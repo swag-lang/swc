@@ -11,7 +11,9 @@ struct ProductNarrower
     private
     {
         definitions: maybe *Definitions
-        uses:        Array!{u32}     // Reads of each value
+        uses:        Array!{u32}        // Reads of each value
+        after:       Array!{IrInst}     // Products that need a separate instruction for their constant
+        code:        Array!{IrInst}
     }
 }
 
@@ -23,8 +25,11 @@ impl ProductNarrower
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
         where .definitions keeps graph
         where ends .uses
+        where ends .after
+        where ends function.code
         where ends function.values
     {
+        .after.clear()
         .definitions = graph.describeValues(function)
         reset(ref .uses, function.values.count, 0)
         for ref inst in function.code
@@ -41,13 +46,19 @@ impl ProductNarrower
             let last = function.blocks[block].first + function.blocks[block].count
             for at in function.blocks[block].first until last where function.code[at].op == .Truncate
             {
+                let result = function.code[at].dst
                 if .narrow(function, block, at)
                 {
                     // A second truncation must not use the old counts or look up a newly made operand.
-                    .uses[function.code[at].dst] = 0
-                    hasChanged = true
+                    .uses[result] = 0
+                    hasChanged    = true
                 }
             }
+        }
+
+        if .after.count
+        {
+            .rebuild(function)
         }
 
         return hasChanged
@@ -78,7 +89,11 @@ private impl ProductNarrower
         let first = .sourceOf(function, wide.a, inst.type, block, at)
         if first == NoValue
         {
-            return false
+            return wide.op == .Mul and
+                   wide.type == .I64 and
+                   inst.type == .I32 and
+                   definitions.isConstant[wide.b] and
+                   .narrowConstant(function, wide, inst, at)
         }
 
         if not definitions.isConstant[wide.b]
@@ -121,6 +136,45 @@ private impl ProductNarrower
         deref inst = {op: wide.op, type: inst.type, dst: inst.dst, a: first, b: constant, position: inst.position}
         deref wide = {op: .Const, type: inst.type, dst: constant, a: NoValue, b: NoValue, imm: bits & maskOf(inst.type), position: wide.position}
         return true
+    }
+
+    // The low product only needs the low bits of the original factor.
+    // Read them at the original product so intervening assignments do not matter.
+    mtd narrowConstant(function: *IrFunction, wide, inst: *IrInst, at: u32)->bool
+    {
+        let factor = function.addValue(.I32)
+        let amount = function.addValue(.I32)
+        let bits   = function.code[.definitions!.at[wide.b]].imm & maskOf(.I32)
+        if not .after.count
+        {
+            reset(ref .after, function.code.count, IrInst{})
+        }
+
+        .after[at] = IrInst{op: .Mul, type: .I32, dst: inst.dst, a: factor, b: amount, position: inst.position}
+        deref wide = IrInst{op: .Truncate, type: .I32, dst: factor, a: wide.a, position: wide.position}
+        deref inst = IrInst{op: .Const, type: .I32, dst: amount, imm: bits, position: inst.position}
+        return true
+    }
+
+    mtd rebuild(function: *IrFunction)
+    {
+        .code.clear()
+        for ref block in function.blocks
+        {
+            let first = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                .code.add(function.code[at])
+                if .after[at].op != .Nop
+                {
+                    .code.add(.after[at])
+                }
+            }
+
+            deref block = IrBlock{first, cast(u32, .code.count) - first}
+        }
+
+        swap(ref function.code, ref .code)
     }
 
     // A single-use extension from fewer bits can stop at the width of the product.

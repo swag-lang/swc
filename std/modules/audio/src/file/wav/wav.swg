@@ -260,55 +260,21 @@ public func formatEncoding(formatTag, bitsPerSample: u32)->SoundFileEncoding
     }
 }
 
-private func isSubformat(bytes: [..] const u8, value: SubformatUuid)->bool
-{
-    return bytes.count == #sizeof(SubformatUuid) and
-           Math.readLittleEndian!{u32}(bytes, 0) == value.data1 and
-           Math.readLittleEndian!{u16}(bytes, 4) == value.data2 and
-           Math.readLittleEndian!{u16}(bytes, 6) == value.data3 and
-           bytes[8 to ] == value.data4
-}
-
-// Returns the classic format tag an extensible subformat stands for.
-private func subformatTag(subformat: [..] const u8)->u16 fail
-{
-    if isSubformat(subformat, SubformatPcm)
-    {
-        return WAVE_FORMAT_PCM
-    }
-
-    if isSubformat(subformat, SubformatIeeeFloat)
-    {
-        return WAVE_FORMAT_IEEE_FLOAT
-    }
-
-    if isSubformat(subformat, SubformatAdpcm)
-    {
-        return WAVE_FORMAT_ADPCM
-    }
-
-    if isSubformat(subformat, SubformatALaw)
-    {
-        return WAVE_FORMAT_ALAW
-    }
-
-    if isSubformat(subformat, SubformatMuLaw)
-    {
-        return WAVE_FORMAT_MULAW
-    }
-
-    if isSubformat(subformat, SubformatImaAdpcm)
-    {
-        return WAVE_FORMAT_IMA_ADPCM
-    }
-
-    fail UnsupportedFormatError{"unsupported wav format"}
-}
-
 // Returns the format tag that the 16-byte `subformat` of an extensible `WAVEFORMAT` stands for, or zero.
 //
-// Such a description states 0xFFFE as its own tag. [[Audio.Wav.formatEncoding]] takes the result.
-public func extensibleFormatTag(subformat: [..] const u8)->u32 => catch subformatTag(subformat) orelse 0
+// Such a description states 0xFFFE as its own tag. The subformat of a registered format is its tag followed by
+// bytes they all share. [[Audio.Wav.formatEncoding]] takes the result.
+public func extensibleFormatTag(subformat: [..] const u8)->u32
+{
+    const TagSize         = 4_u64
+    const Shared: [12] u8 = [0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]
+    if subformat.count != TagSize + Shared.count or subformat[TagSize to ] != Shared
+    {
+        return 0
+    }
+
+    return Math.readLittleEndian!{u32}(subformat, 0)
+}
 
 // Reads what a `fmt ` chunk declares.
 private func parseFormat(bytes: [..] const u8)->Format fail
@@ -366,7 +332,7 @@ private func parseFormat(bytes: [..] const u8)->Format fail
         extraEnd = FormatExtraSize + extraSize
     }
 
-    var classicTag = tag
+    var classicTag: u32 = tag
     if tag == WAVE_FORMAT_EXTENSIBLE
     {
         if size < FormatExtensibleSize or extraEnd < FormatExtensibleSize
@@ -377,7 +343,7 @@ private func parseFormat(bytes: [..] const u8)->Format fail
         result.validBits     = Math.readLittleEndian!{u16}(bytes, 18)
         result.speakerMask   = Math.readLittleEndian!{u32}(bytes, 20)
         result.hasExtensible = true
-        classicTag           = try subformatTag(bytes[24 until 40])
+        classicTag           = extensibleFormatTag(bytes[24 until 40])
         extraStart           = FormatExtensibleSize
     }
 

@@ -186,8 +186,11 @@ func decode(sound: *const SoundFile)->Array!{f32}
     let source   = expect Reader.open(original)
     let expected = unwrap source.audioTrack(0)
     let bytes    = expect expected.readPayload(0, expected.payloadSize())
-    let format   = soundFormat(0x55, 1, 48_000, 1, 0, [])
-    let path     = videoTempPath("avi-cut-frames", "avi")
+
+    // The extensible form of the format tag, with no speaker stated.
+    const Extensible: [22] u8 = [0, 0, 0, 0, 0, 0, 0x55, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]
+    let format = soundFormat(0xFFFE, 1, 48_000, 1, 0, Extensible)
+    let path   = videoTempPath("avi-cut-frames", "avi")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, aviWithSound(format.toSlice(), bytes.toSlice(), 100, 250).toSlice())
     let reader = expect Reader.open(path)

@@ -666,6 +666,7 @@ private impl OverflowFlags
             body.release(b)
         }
 
+        body.foldCheckedLoad(operation, .first)
         return true
     }
 

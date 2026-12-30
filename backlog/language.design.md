@@ -680,17 +680,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
 - Related: language.design.094.
 
-### language.design.103 — Set a value until the end of the scope
-
-- Tags: #feature #design #language
-- Evidence: saving a field, setting it and putting it back takes a local and two assignments, as in `parseHeader`
-  of [parser.swg](../std/modules/compiler/src/syntax/parser.swg). `defer` shortens it to three lines, and nothing
-  reports a restore that an early `return` skips.
-- Proposed contract: one statement sets a place and restores it on every exit of the block. A returned value is
-  computed before the restore, as with `defer`.
-- Next: count the save and restore sequences, and check how many `defer` alone already covers well.
-- Done when: the statement exists, or `defer` is retained as the one spelling.
-
 ### language.design.104 — Name several places in one clause
 
 - Tags: #feature #design #safety #language

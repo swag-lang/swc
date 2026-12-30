@@ -40,12 +40,12 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <div class="line score"><div class="ok">Release gagne 43 fois</div><div class="bad">Le concurrent gagne 32 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,2 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>3,1 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:72.00000%"></i></div>
 <div class="line score"><div class="ok">Release gagne 54 fois</div><div class="bad">Release-safe gagne 21 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>2,3 %</b> de temps en plus</span></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>2,1 %</b> de temps en plus</span></div>
 <div class="bar"><i style="width:38.66667%"></i></div>
 <div class="line score"><div class="ok">Release-safe gagne 29 fois</div><div class="bad">Le concurrent gagne 46 fois</div></div>
 </article>
@@ -72,7 +72,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>dct</td><td>51,284</td><td>89,143</td><td>Clang O3 v3</td><td><b class="ok">48,983</b></td></tr>
 <tr><td>digits</td><td>216,257</td><td>214,867</td><td>Clang O3 v3</td><td><b class="ok">198,872</b></td></tr>
 <tr><td>edit</td><td><b class="ok">231,633</b></td><td>255,788</td><td>Clang O3 v3</td><td>293,311</td></tr>
-<tr><td>expr</td><td><b class="ok">195,929</b></td><td>227,159</td><td>Rust</td><td>210,850</td></tr>
+<tr><td>expr</td><td><b class="ok">191,815</b></td><td>219,781</td><td>Clang O2</td><td>209,989</td></tr>
 <tr><td>fannkuch</td><td><b class="ok">156,214</b></td><td>176,615</td><td>Rust</td><td>170,332</td></tr>
 <tr><td>fft</td><td><b class="ok">57,235</b></td><td>74,285</td><td>GCC O3 v3</td><td>78,372</td></tr>
 <tr><td>fib</td><td><b class="ok">0,258</b></td><td>1,078</td><td>GCC O2</td><td>441,604</td></tr>
@@ -108,7 +108,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>raster</td><td><b class="ok">194,925</b></td><td>256,405</td><td>Clang O3 v3</td><td>202,015</td></tr>
 <tr><td>rays</td><td><b class="ok">203,345</b></td><td>225,979</td><td>Clang O3 v3</td><td>220,156</td></tr>
 <tr><td>reduce</td><td><b class="ok">24,263</b></td><td>25,398</td><td>Clang O3 v3</td><td>24,945</td></tr>
-<tr><td>regex</td><td><b class="ok">217,944</b></td><td>225,100</td><td>GCC O3 v3</td><td>220,009</td></tr>
+<tr><td>regex</td><td><b class="ok">184,433</b></td><td>190,107</td><td>GCC O3 v3</td><td>187,538</td></tr>
 <tr><td>resize</td><td><b class="ok">31,313</b></td><td>34,317</td><td>Clang O3 v3</td><td>81,173</td></tr>
 <tr><td>reversi</td><td><b class="ok">87,865</b></td><td>91,175</td><td>GCC O3 v3</td><td>102,229</td></tr>
 <tr><td>saxpy</td><td><b class="ok">48,487</b></td><td>50,031</td><td>Clang O2</td><td>210,156</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 870c591f0a, 5 mesures après échauffement. Varint sur 593a9ecc4b et Floyd sur 97bb2d2b9d, 9 mesures chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 870c591f0a, 5 mesures après échauffement. Varint sur 593a9ecc4b, Floyd sur 97bb2d2b9d, regex et expr sur adab7a2479. Neuf mesures pour chacun. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

@@ -146,3 +146,27 @@ using Swag, Math
     Swag.require(single[0] == 0 and single[7] == 0)
     Swag.require(double[0] == 0 and double[3] == 0)
 }
+
+// Every lane rounds as a number does, next to one half and where the numbers have no fraction left.
+#test
+{
+    let singles: [?] Simd.F32x8 = [[0.49999997, 8_388_609, -8_388_609, -0.49999997, 2.5, -2.5, 16_777_215, -3.25]]
+    let doubles: [?] Simd.F64x4 = [[0.49999999999999994, 4_503_599_627_370_497, -4_503_599_627_370_497, -2.5]]
+    for values in singles
+    {
+        let rounded = Math.round(values)
+        for lane in 8
+        {
+            Swag.require(rounded[lane] == Math.round(values[lane]))
+        }
+    }
+
+    for values in doubles
+    {
+        let rounded = Math.round(values)
+        for lane in 4
+        {
+            Swag.require(rounded[lane] == Math.round(values[lane]))
+        }
+    }
+}

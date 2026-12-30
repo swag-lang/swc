@@ -553,3 +553,27 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     let double = Math.wrap(cast(Simd.F64x2, [-1e-20_f64, -0.25]), Simd.splat(0_f64), Simd.splat(1_f64))
     Swag.require(double[0] == 0 and double[1] == 0.75_f64)
 }
+
+// Every lane rounds as a number does, next to one half and where the numbers have no fraction left.
+#test
+{
+    let singles: [?] Simd.F32x4 = [[0.49999997, 8_388_609, -8_388_609, -0.49999997], [2.5, -2.5, 16_777_215, -3.25]]
+    let doubles: [?] Simd.F64x2 = [[0.49999999999999994, 4_503_599_627_370_497], [-4_503_599_627_370_497, -2.5]]
+    for values in singles
+    {
+        let rounded = Math.round(values)
+        for lane in 4
+        {
+            Swag.require(rounded[lane] == Math.round(values[lane]))
+        }
+    }
+
+    for values in doubles
+    {
+        let rounded = Math.round(values)
+        for lane in 2
+        {
+            Swag.require(rounded[lane] == Math.round(values[lane]))
+        }
+    }
+}

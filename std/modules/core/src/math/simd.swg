@@ -519,8 +519,22 @@ namespace Simd
     func trunc(x: Simd.F64x2)->Simd.F64x2 => Swag.trunc(x)
 
     // Rounds each lane to the nearest integer, with halfway cases away from zero.
-    func round(x: Simd.F32x4)->Simd.F32x4 => copysign(floor(abs(x) + Swag.vecSplat(0.5_f32)), x)
-    func round(x: Simd.F64x2)->Simd.F64x2 => copysign(floor(abs(x) + Swag.vecSplat(0.5_f64)), x)
+    //
+    // Adding one half first would round too: it moves the odd numbers of the largest exponents and
+    // the number just below one half.
+    func round(x: Simd.F32x4)->Simd.F32x4
+    {
+        let size  = abs(x)
+        let whole = trunc(size)
+        return copysign(whole + Simd.select(size - whole >= Swag.vecSplat(0.5_f32), Swag.vecSplat(1_f32), Swag.vecSplat(0_f32)), x)
+    }
+
+    func round(x: Simd.F64x2)->Simd.F64x2
+    {
+        let size  = abs(x)
+        let whole = trunc(size)
+        return copysign(whole + Simd.select(size - whole >= Swag.vecSplat(0.5_f64), Swag.vecSplat(1_f64), Swag.vecSplat(0_f64)), x)
+    }
 
     // Rotates the bits of every lane left by `y`, taken modulo the lane width.
     func rol(x: Simd.U8x16, y: u8)->Simd.U8x16 => Swag.rol(x, y)

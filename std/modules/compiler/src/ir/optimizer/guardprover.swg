@@ -823,6 +823,38 @@ private impl GuardProver
 // Indices.
 private impl GuardProver
 {
+    // Keep the sign extension of a checked square so the backend can
+    // use the overflow flag of a single signed 32-bit multiplication.
+    func feedsCheckedSquare(f: *IrFunction, at, end: u32)->bool
+    {
+        if end - at != 6 or f.code[at].detail
+        {
+            return false
+        }
+
+        let mul = f.code[at + 1]
+        if mul.op != .Mul or mul.type != .I64 or mul.a != f.code[at].dst or mul.b != mul.a
+        {
+            return false
+        }
+
+        let low    = f.code[at + 2]
+        let back   = f.code[at + 3]
+        let test   = f.code[at + 4]
+        let branch = f.code[at + 5]
+        return low.op == .Truncate and
+               low.type == .I32 and
+               low.a == mul.dst and
+               back.op == .ExtendS and
+               back.a == low.dst and
+               test.op == .Ne and
+               test.a == back.dst and
+               test.b == mul.dst and
+               branch.op == .Branch and
+               branch.dst == test.dst and
+               isStop(f, branch.a)
+    }
+
     // Finds the extensions of 32-bit numbers that need no sign, or that can be done before a constant is added, and tells
     // whether [[computeLong]] has something to write.
     //
@@ -836,6 +868,11 @@ private impl GuardProver
             let first = function.blocks[block].first
             for at in first until first + function.blocks[block].count where isIndex(function, ref function.code[at])
             {
+                if feedsCheckedSquare(function, at, first + function.blocks[block].count)
+                {
+                    continue
+                }
+
                 .beginProof(MaxSteps)
                 let inst = ref function.code[at]
                 let name = .code[at].a

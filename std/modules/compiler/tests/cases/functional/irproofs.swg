@@ -671,3 +671,16 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     const Any = "func run(x: u64, d: u8)->u64 => x * 10 + d"
     expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U64.Max / 10 - 1, 16)) }", Any), .Overflow, 1, 40)
 }
+
+// The overflow flag of a signed word product suffices even after
+// a branch proves the operand nonnegative.
+#test
+{
+    const Square = "func run(x: s32)->s32\n{\nif x < 0 { return 0 }\nreturn x * x\n}"
+    let program = optimized(Square, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .ExtendU) == 0, printFunction(ref program.module, program.run).toString())
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 1)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(46340)) }", Square), "2147395600")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Square), "0")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(46341)) }", Square), .Overflow, 4, 10)
+}

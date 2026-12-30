@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core
@@ -12,7 +14,7 @@ using Swag, Core
     painter.begin()
     paintClipStateTransitionScene(ref painter)
     painter.end()
-    expect renderer.draw(ref painter)
+    expect painter.render()
     renderer.end()
     var image = cpu.surfaceImage()
     Swag.require(image.isValid())

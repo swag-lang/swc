@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 #test
@@ -121,7 +123,7 @@ using Swag, Core
         painter.end()
         Swag.require(paths.at(0).isFlatten == (pass == 0))
         contours[pass] = painter.scanContourEnds.count
-        expect renderer.draw(ref painter)
+        expect painter.render()
         images[pass] = cpu.surfaceImage()
     }
 

@@ -1,6 +1,41 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
+
+private func requirePackedNearestFormat(source: *const Image, background: Color)
+{
+    var cpu: RenderCpu
+    cpu.begin(77, 61)
+
+    var texture = cpu.addBorrowedImage(source)
+    defer cpu.IRenderer.end()
+    defer cpu.IRenderer.removeTexture(ref texture)
+    var outputs: [2] Image
+    for index in outputs.count
+    {
+        var painter = Painter.createScanline(ref cpu)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(background)
+        painter.setColorMaskColor()
+        painter.setInterpolationMode(.Pixel)
+        painter.pushClippingRect({3, 5, 65, 51})
+        painter.setTransform(Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
+        painter.drawTexture({0, 0, 56, 49}, texture)
+        painter.popClippingRect()
+        painter.end()
+
+        // Keep the command stream identical while selecting the general sampler.
+        painter.useScanlineFills = index == 0
+        expect painter.render()
+        outputs[index] = cpu.surfaceImage()
+    }
+
+    Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
+    Swag.require(outputs[0].pixelColor(32, 24) != background)
+}
 
 // Packing four nearest samples preserves the scalar texel, coverage and color mask.
 #test
@@ -18,35 +53,7 @@ using Core
     for format in [PixelFormat.RGB8, .BGR8, .Gray8]
     {
         let source = picture.convertedTo(format)
-        var cpu: RenderCpu
-        cpu.begin(77, 61)
-        let renderer: IRenderer = ref cpu
-        var texture = cpu.addBorrowedImage(ref source)
-        defer renderer.end()
-        defer renderer.removeTexture(ref texture)
-        var outputs: [2] Image
-        for index in outputs.count
-        {
-            var painter = Painter.createScanline(ref cpu)
-            painter.begin()
-            painter.setColorMaskFull()
-            painter.clear(background)
-            painter.setColorMaskColor()
-            painter.setInterpolationMode(.Pixel)
-            painter.pushClippingRect({3, 5, 65, 51})
-            painter.setTransform(Math.Transform2{1.25, 0, 0, 1.125, -2.375, 4.375})
-            painter.drawTexture({0, 0, 56, 49}, texture)
-            painter.popClippingRect()
-            painter.end()
-
-            // Keep the command stream identical while selecting the general sampler.
-            painter.useScanlineFills = index == 0
-            expect renderer.draw(ref painter)
-            outputs[index] = cpu.surfaceImage()
-        }
-
-        Swag.require(Slice.equals(outputs[0].pixels.toSlice(), outputs[1].pixels.toSlice()))
-        Swag.require(outputs[0].pixelColor(32, 24) != background)
+        requirePackedNearestFormat(ref source, background)
     }
 }
 
@@ -57,10 +64,10 @@ using Core
     let source = Image.create(4, 3, .Gray8, Samples)
     var cpu: RenderCpu
     cpu.begin(31, 43)
-    let renderer: IRenderer = ref cpu
+
     var texture = cpu.addBorrowedImage(ref source)
-    defer renderer.end()
-    defer renderer.removeTexture(ref texture)
+    defer cpu.IRenderer.end()
+    defer cpu.IRenderer.removeTexture(ref texture)
     for position in [0.25_f32, 0.505859375_f32]
     {
         var outputs: [2] Image
@@ -77,7 +84,7 @@ using Core
             painter.popClippingRect()
             painter.end()
             painter.useScanlineFills = index == 0
-            expect renderer.draw(ref painter)
+            expect painter.render()
             outputs[index] = cpu.surfaceImage()
         }
 
@@ -93,10 +100,10 @@ using Core
     let white  = Color.fromArgb(Argb.White)
     var cpu: RenderCpu
     cpu.begin(351, 281)
-    let renderer: IRenderer = ref cpu
+
     var texture = cpu.addBorrowedImage(ref source)
-    defer renderer.end()
-    defer renderer.removeTexture(ref texture)
+    defer cpu.IRenderer.end()
+    defer cpu.IRenderer.removeTexture(ref texture)
     var outputs: [2] Image
     for index in outputs.count
     {
@@ -109,7 +116,7 @@ using Core
         painter.drawTexture({0, 0, 312, 252}, texture)
         painter.end()
         painter.useScanlineFills = index == 0
-        expect renderer.draw(ref painter)
+        expect painter.render()
         outputs[index] = cpu.surfaceImage()
     }
 

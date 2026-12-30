@@ -65,18 +65,11 @@ impl TotalWriter
         discard .b.begin("totals", .I64, [.I64, .I64, .I64, .I64])
         let size = cast(u32, 1) << X64.sizeLog2(.type)
         .place = .b.emit(.SlotAddress, .I64, .I64, .b.slot(Floats * 8), NoValue, 0)
-        let fill = .b.value(.I64)
-        .b.copy(fill, .b.constant(.I64, 0))
-        let filling = .b.newBlock()
-        let filled  = .b.newBlock()
-        .b.jump(filling)
-        .b.enter(filling)
+        let {index: fill, loop: filling, done: filled} = .b.beginTurns()
         let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .b.constant(.I64, 62))
         let value = .b.unary(.IntToFloatS, .type, .b.binary(.Or, .I64, mixed, .b.constant(.I64, 1)))
         .b.store(.type, .b.binary(.Add, .I64, .place, .b.binary(.Mul, .I64, fill, .b.constant(.I64, size))), value)
-        .b.copy(fill, .b.binary(.Add, .I64, fill, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, fill, .b.constant(.I64, Floats)), filling, filled)
-        .b.enter(filled)
+        .b.nextTurnBelow(fill, Floats, filling, filled)
 
         let count = 2 + .dice.below(8)
         for i in count
@@ -127,9 +120,7 @@ impl TotalWriter
             }
         }
 
-        .b.copy(.counter, .b.binary(.Add, .I64, .counter, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, .counter, .b.constant(.I64, 5 + .dice.below(30))), loop, done)
-        .b.enter(done)
+        .b.nextTurnBelow(.counter, 5 + .dice.below(30), loop, done)
         for total, i in .totals
         {
             .b.store(.type, .place, total, i * size)
@@ -195,13 +186,9 @@ func buildInverses(b: *IrBuilder, divides: bool)
     b.enter(loop)
     let number = b.unary(.IntToFloatS, .F64, b.binary(.Add, .I64, b.binary(.Add, .I64, row, k), b.constant(.I64, 1)))
     b.copy(total, b.binary(.AddF, .F64, total, b.binary(divides ? .DivF : .MulF, .F64, b.float64(1.5), number)))
-    b.copy(k, b.binary(.Add, .I64, k, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, k, b.constant(.I64, Row)), loop, after)
-    b.enter(after)
+    b.nextTurnBelow(k, Row, loop, after)
     b.store(.F64, b.binary(.Add, .I64, sums, b.binary(.Shl, .I64, j, b.constant(.I64, 3))), total)
-    b.copy(j, b.binary(.Add, .I64, j, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, j, b.constant(.I64, Row)), next, done)
-    b.enter(done)
+    b.nextTurnBelow(j, Row, next, done)
     b.ret(.I64, b.load(.I64, sums, 8 * 7))
 }
 

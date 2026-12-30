@@ -153,9 +153,7 @@ private func termsOf(x: u32)->u32
         }
 
         b.store(.I32, b.op(.Add, .I64, 1, offset), total)
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, count)), loop, done)
-        b.begin(done)
+        b.nextTurnBelow(index, count, loop, done)
         b.ret(NoValue)
         let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)

@@ -29,9 +29,7 @@ impl EmptyBlockWriter
     {
         let b    = ref .builder
         let next = b.addBlock()
-        b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, i, b.integer(.I64, count)), head, next)
-        b.begin(next)
+        b.nextTurnBelow(i, count, head, next)
     }
 
     mtd write()

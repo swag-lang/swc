@@ -76,10 +76,7 @@ func buildSums(seed: u64, lane: IrType)->IrModule
         b.store(type, 1, sums[dice.below(cast(u32, sums.count))], i * size)
     }
 
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 3)), body, after)
-
-    b.begin(after)
+    b.nextTurnBelow(index, 3, body, after)
     for value, i in kept
     {
         b.store(type, 1, value, (i + 4) * size)

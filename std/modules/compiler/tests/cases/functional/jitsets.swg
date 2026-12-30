@@ -55,9 +55,7 @@ func buildSet(b: *IrBuilder, set: SetBranch)
     b.copy(sum, b.binary(.Xor, .I64, sum, b.constant(.I64, 0x55)))
     b.jump(next)
     b.enter(next)
-    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
-    b.branch(b.compare(.LtU, .I64, turn, 1), loop, done)
-    b.enter(done)
+    b.nextTurn(turn, 1, loop, done)
     b.ret(.I64, sum)
 }
 

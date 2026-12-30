@@ -27,9 +27,7 @@ private func buildSide(module: *IrModule, op: IrOp, limit: s64, type: IrType)
     b.copy(sum, b.op(.Xor, .I64, sum, b.integer(.I64, SideMark)))
     b.jump(next)
     b.begin(next)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(index, 50, head, done)
     b.ret(b.op(.Xor, .I64, sum, b.integer(.I64, DoneMark)))
 }
 
@@ -108,9 +106,7 @@ private func buildSides(module: *IrModule, kind: SidesKind)
     b.copy(sum, b.op(.Mul, .I64, sum, b.integer(.I64, 7)))
     b.jump(last)
     b.begin(last)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(index, 50, head, done)
     b.ret(b.op(.Xor, .I64, sum, b.integer(.I64, DoneMark)))
 }
 

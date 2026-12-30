@@ -80,7 +80,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   need an additional proof about the stored views before their targets can stay apart.
   The refusal persists through `toSlice()` and with constant indices. Two separate fixed arrays
   pass the same call. The dynamic case reaches the shared-region comparison before visiting
-  any of the second argument's fields.
+  any of the second argument's fields. The search in `readWay` merges unnamed
+  targets of the same type at the first recursive step. Distinguish a view into
+  the buffer itself from one reached through an element field. Exercise both
+  cases before using that distinction in the disjointness check.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -911,7 +914,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 70 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 135 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 513 of 563 | 359 of 406 |
+  | `compiler` | 513 of 564 | 360 of 407 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.

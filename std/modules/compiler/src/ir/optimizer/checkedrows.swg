@@ -251,6 +251,7 @@ private impl CheckedRows
         var known: [8] u32
         var used         = 0_u32
         var checkSigns   = .count <= 2048
+        var bias         = NoValue
         for _ in 8
         {
             let range = function.blocks[block]
@@ -343,7 +344,7 @@ private impl CheckedRows
                 continue
             }
 
-            if (test.op != .LtS and (test.op != .LtU or .lane != .I32)) or
+            if (test.op != .LtS and test.op != .LtU) or
                test.type != .lane or
                branch.op != .Branch or
                branch.dst != test.dst or
@@ -369,6 +370,27 @@ private impl CheckedRows
                 .signs     = .signs == NoValue ? failure : .packed(.Or, .signs, failure)
                 checkSigns = true
                 block      = branch.b
+                continue
+            }
+
+            // AVX2 has no unsigned minimum for 64-bit lanes. Flipping
+            // both sign bits maps unsigned order to signed order.
+            if .lane == .I64
+            {
+                var failure = b
+                if .constant(function, test.a) != 0x7FFF_FFFF_FFFF_FFFF
+                {
+                    if bias == NoValue
+                    {
+                        let top = .literal(.I64, 0x8000_0000_0000_0000)
+                        bias = .packed(.Splat, top, top)
+                    }
+
+                    failure = .packed(.Gt, .packed(.Xor, b, bias), .packed(.Xor, a, bias))
+                }
+
+                .signs = .signs == NoValue ? failure : .packed(.Or, .signs, failure)
+                block  = branch.b
                 continue
             }
 
@@ -456,11 +478,43 @@ private impl CheckedRows
         return .emit(IrInst{op: .Const, type: type, a: NoValue, b: NoValue, imm: bits})
     }
 
+    // Only constants feed splats. Build them once before entering the row,
+    // including the sign bit used by each unsigned 64-bit comparison.
+    mtd prepare(function: *IrFunction, row: u32)->u32
+    {
+        let start = cast(u32, function.code.count)
+        var used  = 0_u32
+        for inst in .code
+        {
+            if inst.op == .Const or inst.op == .Packed and vectorOpOf(inst.detail) == .Splat
+            {
+                function.code.add(inst)
+            }
+            else
+            {
+                .code[used] = inst
+                used += 1
+            }
+        }
+
+        .code.resize(used)
+        if function.code.count == start
+        {
+            return row
+        }
+
+        let init = function.addBlock()
+        function.code.add(IrInst{op: .Jump, dst: NoValue, a: row, b: NoValue, position: .position})
+        function.blocks[init] = {start, cast(u32, function.code.count) - start}
+        return init
+    }
+
     mtd write(function: *IrFunction, entry, header: u32)
     {
         let row    = function.addBlock()
         let commit = function.addBlock()
-        function.terminatorOf(entry).a = row
+        let init   = .prepare(function, row)
+        function.terminatorOf(entry).a = init
         var mask = .valid
         if .signs != NoValue
         {

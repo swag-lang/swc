@@ -330,3 +330,61 @@ func updateWide()
         }
     }
 }
+
+var words, offsets, totals: [Count] u64
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func adjustWords()
+{
+    for i in Count
+    {
+        totals[i] = words[i] + offsets[i] - 3
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func narrowWords()
+{
+    for i in Count
+    {
+        wideLeft[i] = cast(s64, words[i] + offsets[i])
+    }
+}
+
+// Crossing the sign bit in either direction is safe. Unsigned overflow
+// and underflow still trap at the first failing element.
+#test
+{
+    const Top = 0x8000_0000_0000_0000_u64
+    for kind in 2
+    {
+        for stop in Count
+        {
+            for i in Count
+            {
+                words[i]    = Top - 1
+                offsets[i]  = 2
+                totals[i]   = 0
+                wideLeft[i] = 0
+            }
+
+            words[stop] = kind == 0 ? Swag.U64.Max : 0
+            let caught = Swag.catchPanic(func() { adjustWords() })
+            Swag.require(caught.raised)
+            for i in Count
+            {
+                Swag.require(totals[i] == (i < stop ? Top - 2 : 0))
+                words[i] = Top - 3
+            }
+
+            // A wrapped sum can fit in s64 even when the addition failed.
+            words[stop] = kind == 0 ? Swag.U64.Max : Top - 2
+            let failed = Swag.catchPanic(func() { narrowWords() })
+            Swag.require(failed.raised)
+            for i in Count
+            {
+                Swag.require(wideLeft[i] == (i < stop ? Swag.S64.Max : 0))
+            }
+        }
+    }
+}

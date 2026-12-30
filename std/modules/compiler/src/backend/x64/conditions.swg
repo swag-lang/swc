@@ -272,7 +272,9 @@ private impl Emitter
             for ref it in .body.blocks
             {
                 let last = ref .body.insts[it.end - 1]
-                if last.op == .Branch or last.op == .Jump and last.form != .Table
+
+                // The default edge of a table goes to last.a, outside its entries.
+                if last.op == .Branch or last.op == .Jump
                 {
                     .arrivals[last.a] += 1
                 }

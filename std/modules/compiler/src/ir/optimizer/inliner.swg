@@ -556,14 +556,16 @@ private impl Inliner
                 var chosen  = sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
                               (isFit or
                                (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
-                               (isPair and calls.isRecursive[index] and size <= MaxPairSize))
+                               (calls.isRecursive[index] and size <= (isPair ? MaxPairSize : MaxLoopSize)))
                 if chosen and not isFit
                 {
                     reads.add(target << 2 | cast(u32, isCopy ? KeptRead.Input : .Output))
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
 
                     // Constants that remove a third of a function called in two places are worth two versions of it.
+                    // A checked scanner can run at every level of a recursive descent.
                     let fitsLoop = rest <= .folded and
+                                   (depth > 0 or isPair or fitsGuardedLoop(callee, size)) and
                                    (rest <= MaxLoopSize or
                                     (depth > 1 and
                                      rest < size and

@@ -1166,3 +1166,39 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         requireSame(241, ref source, ref module)
     }
 }
+
+// On recursive descent the scanner can share its checked index with its caller.
+// The first byte past the end must still stop the scan at the same position.
+#test
+{
+    const Scan = """
+        var data: [64] u8
+        var pos: s64
+        func skip()
+        {
+            while data[pos] == 32 or data[pos] == 9 or data[pos] == 10 or data[pos] == 13
+            {
+                pos += 1
+            }
+        }
+        func run(n: s32)->u8
+        {
+            skip()
+            if n == 0 { return data[pos] }
+            pos += 1
+            let c = run(n - 1)
+            skip()
+            pos += 1
+            skip()
+            return c ^ data[pos]
+        }
+        """
+    let program = optimized(Scan, #curlocation)
+    for ref inst in program.module.functions[program.run].code where inst.op == .Call
+    {
+        Swag.require(inst.a == program.run, printFunction(ref program.module, program.run).toString())
+    }
+
+    expectOutput(Format.toString("%\n#main { pos = 60\n data[61] = 32\n data[62] = 1\n data[63] = 42\n Swag.print(run(1)) }", Scan), "43")
+    expectTrap(Format.toString("%\n#main { pos = 62\n data[63] = 9\n Swag.print(run(1)) }", Scan), .Bounds, 5, 16)
+}

@@ -491,6 +491,49 @@ func fieldOf(type: IrType, shift, mask: u64, change: FieldChange = .Nothing)->St
     Swag.require(fieldOf(.I32, 8, 0xFF, .Reuse) == "more")
 }
 
+// A conversion can reuse the register of a clean unsigned input. Truncation alone
+// can leave the discarded bits in it and needs an explicit zero extension.
+#test
+{
+    var b: IrBuilder
+    for from in [IrType.I8, .I16, .I32]
+    {
+        for into in [IrType.F32, .F64]
+        {
+            for clean in [false, true]
+            {
+                let bits: IrType = into == .F64 ? .I64 : .I32
+                discard b.begin("unsigned", bits, [.I64])
+                var value = b.emit(.Truncate, from, from, 0)
+                if clean
+                {
+                    value = b.binary(.And, from, value, b.constant(from, 0xAAAA_AAAA & maskOf(from)))
+                }
+
+                let number = b.emit(.IntToFloatU, into, into, value)
+                b.ret(bits, b.emit(.BitCast, bits, bits, number))
+            }
+        }
+    }
+
+    Swag.require(verifyModule(ref b.module).isValid())
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for i in b.module.functions.count
+        {
+            let index = cast(u32, i)
+            for x in [0_u64, 0xFFFF_FFFF_0000_0000, 0x8000_0080_8000_8080, Swag.U64.Max]
+            {
+                var interpreter = IrInterpreter{module: ref b.module}
+                let wanted      = interpreter.run(index, [x])
+                let mask        = maskOf(b.module.functions[i].returnType)
+                Swag.require((variant.call(index, x, 0, 0, 0) & mask) == (wanted & mask))
+            }
+        }
+    }
+}
+
 // Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one
 // load, with a store after the first byte when `isWritten`.
 func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool

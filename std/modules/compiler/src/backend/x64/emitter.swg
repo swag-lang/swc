@@ -3411,23 +3411,33 @@ private impl Emitter
             return
         }
 
-        if from == .I32
-        {
-            .load(R10, inst.a)
-            asm.mov(false, R10, R10)
-        }
-        else
-        {
-            .loadExtended(R10, inst.a, isSigned)
-        }
-
-        asm.clearFloat(target)
+        // A clean register already holds the zero extension needed for an unsigned input.
         if from != .I64
         {
-            asm.toFloat(double, from == .I32, target, regOperand(R10))
+            let value = ref .body.values[inst.a]
+            var input = isSigned or value.dirty or value.remat ? NoReg : .regOf(inst.a)
+            if input == NoReg
+            {
+                input = R10
+                if from == .I32
+                {
+                    // A single 32-bit move also clears the upper half when the source is R10.
+                    asm.op(0, 0x8B, 0, input, .source(inst.a, input))
+                }
+                else
+                {
+                    .loadExtended(input, inst.a, isSigned)
+                }
+            }
+
+            asm.clearFloat(target)
+            asm.toFloat(double, from == .I32, target, regOperand(input))
             .storePlace(inst.dst, target)
             return
         }
+
+        .load(R10, inst.a)
+        asm.clearFloat(target)
 
         // A 32-bit result is rounded from the 64-bit one.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 struct MyStruct
@@ -74,6 +75,7 @@ only the last value discards the ones before it rather than naming them.
 #[Swag.Opaque]
 struct ReversedMyStruct
 {
+    #[Swag.View]
     source: *const MyStruct
 }
 

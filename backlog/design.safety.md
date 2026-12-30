@@ -821,8 +821,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` still has 19 memory fixtures outside the normal strict suite. Two
-  depend on unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 19 memory fixtures outside the normal strict suite. Twelve
+  produce an unexpected diagnostic, five miss an expected diagnostic, and two depend on the
+  unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -854,9 +855,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 76 of 160 | 29 of 167 | |
-  | `video` | 116 of 315 | 156 of 202 | 1 |
-  | `gui` | 214 of 281 | 333 of 358 | 1 |
+  | `gpu` | 74 of 160 | 29 of 167 | |
+  | `video` | 115 of 315 | 156 of 202 | 1 |
+  | `gui` | 213 of 281 | 333 of 358 | 1 |
   | `compiler` | 533 of 534 | 386 of 387 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -947,6 +948,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  The PDF destination, outline and page label readers need parser views that distinguish node
+  storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
+  and recursive appends to its output.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.
@@ -955,8 +959,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
   part ends the stream of `me`, which no clause can set apart from these pixels.
 - Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
-  (`tests/strict/open/memory.fixed_array_element_end.swg`); a function that takes the array as `*[4] Array!{u32}` is accepted, which
-  `device/cpu/scancoverage.swg` uses. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
+  (`tests/strict/open/memory.fixed_array_element_end.swg`). The varying index loses its offset in the
+  checker, so clause comparison asks for `ends me`. Carry the bounds of the indexed field into that
+  comparison while retaining uncertainty about its individual elements. A function taking the array
+  as `*[4] Array!{u32}` is accepted, as in `device/cpu/scancoverage.swg`. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
   is refused: the clause that is accepted is `where ends rows`.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
@@ -1243,9 +1249,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. Two module files and
-  761 of 764 application test files remain unmarked. Vault setup and three Vault test files are
-  strict. The eight selected tests passed natively on Linux and passed the Windows target check.
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
+  setup files are strict. Of 764 application test files, 761 remain unmarked. The three strict
+  Vault test files passed their eight tests natively on Linux and passed the Windows target check.
   Vault still has application-level trust around platform calls. Window creation and stored callbacks
   depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
@@ -1268,10 +1274,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 156 of the 316 tracked example sources or scripts still lack the file attribute.
-  All 31 example module setup files are strict. The reference has 108 unmarked sources and two unmarked
-  module files. It describes safety guards and borrow checks separately. The strict guarantee and
-  its tested conditions still need their reference page.
+- Evidence: 124 of the 316 tracked example sources or scripts still lack the file attribute.
+  All 31 example module setup files and both reference module setup files are strict. The language
+  reference has 27 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
+  need their reference page.
+- Evidence: the eight remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
+  bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

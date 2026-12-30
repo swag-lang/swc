@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Swag provides fixed arrays, slices, tuples, records, enums, unions, pointers, and the

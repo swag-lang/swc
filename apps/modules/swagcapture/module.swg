@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #import("gui", location: "swag@std")
 #static if #os == Swag.TargetOs.Windows
 {

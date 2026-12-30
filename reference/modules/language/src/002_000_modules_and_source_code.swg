@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 A Swag program is organized as source files inside modules, and modules inside

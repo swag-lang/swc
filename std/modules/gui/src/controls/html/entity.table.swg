@@ -2334,7 +2334,7 @@ const HtmlPackedNamedRefs = #run
 
         table.slots[slot]    = cast(u16, index + 1)
         table.entries[index] = {offset: cast(u16, offset), length: cast(u8, entry.name.count), first: entry.first, second: entry.second}
-        Swag.memcpy(ref table.names[offset], entry.name.buffer, entry.name.count)
+        Core.Slice.copy(table.names[offset until offset + entry.name.count], entry.name)
         offset += entry.name.count
     }
 

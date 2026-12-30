@@ -898,7 +898,7 @@ impl GuardProver
         .loop = loop
         defer .loop = NoValue
         .beginProof(MaxLoopSteps)
-        if isStop(function, last.a) and .canCount(last.dst, loop)
+        if isStop(function, last.a) and (.canCount(last.dst, loop) or .accumulatesInLoop(last.dst, loop))
         {
             return true
         }
@@ -2463,6 +2463,196 @@ private impl GuardProver
         var divisor = NoValue
         let count   = .backEdges(header, paths[back], back, ref divisor)
         return count != Swag.U64.Max and .addNeed(Need{Question{seed, NoValue, false, false, false, {Swag.U64.Max - count - 1, 0}}})
+    }
+
+    // A loop may advance a bounded radix accumulation. Protect both the sum and
+    // the product with the same bound on the number of characters it can visit.
+    mtd accumulatesInLoop(condition, loop: u32)->bool
+    {
+        let check = .definitionOf(condition)
+        if not check
+        {
+            return false
+        }
+
+        let result = .resultTestedBy(check)
+        let value  = .definitionOf(result.name)
+        if not result.isSigned or not value or value.type != .I64 or value.op != .Add and value.op != .Mul
+        {
+            return false
+        }
+
+        let graph  = unwrap .graph
+        let header = graph.loops[loop].header
+        let paths  = graph.predecessorsOf(header)
+        if paths.count != 2
+        {
+            return false
+        }
+
+        let back = graph.isInLoop(paths[0], loop) ? 0_u32 : 1_u32
+        if not graph.isInLoop(paths[back], loop) or graph.isInLoop(paths[1 - back], loop)
+        {
+            return false
+        }
+
+        // The back edge can carry either the sum or the product for the next turn.
+        var sum = value
+        if value.op == .Mul
+        {
+            let input = .radixInput(value).value
+            if input == NoValue
+            {
+                return false
+            }
+
+            let carry = .names[input]
+            let from  = carry.block == header and carry.input != NoValue ? .beforeCopy(.inputs[carry.input + back]) : input
+            sum = .definitionOf(from)
+        }
+
+        if not sum or sum.op != .Add or sum.type != .I64
+        {
+            return false
+        }
+
+        for partial in [sum.a, sum.b]
+        {
+            let first   = .radixInput(.definitionOf(partial))
+            let hasMul  = first.value != NoValue
+            let carry   = hasMul ? first.value : partial
+            let phi     = .names[carry]
+            if phi.block != header or phi.input == NoValue
+            {
+                continue
+            }
+
+            let seed = .constantOf(.beforeCopy(.inputs[phi.input + (1 - back)]))
+            let next = .beforeCopy(.inputs[phi.input + back])
+            if not seed.isKnown or seed.bits != 0
+            {
+                continue
+            }
+
+            let last = hasMul ? first : .radixInput(.definitionOf(next))
+            if (hasMul ? next != sum.dst : last.value != sum.dst) or
+               (value.op == .Mul and result.name != (hasMul ? partial : next))
+            {
+                continue
+            }
+
+            let term   = partial == sum.a ? sum.b : sum.a
+            let low    = .rangeOf(term, true, true, {header}, MaxRange)
+            let high   = .rangeOf(term, true, false, {header}, MaxRange)
+            let largest = high.isBelow(low.negated()) ? low.negated() : high
+            let limit  = .unitStepLimit(loop, header, paths[back], back)
+            if limit == NoValue or largest.high != 0 or largest.low > cast(u64, Swag.S64.Max)
+            {
+                continue
+            }
+
+            let turns = accumulationTurns(last.radix, largest.low)
+            if turns != 0
+            {
+                return .addNeed(Need{Question{limit, NoValue, false, false, false, {turns, 0}}})
+            }
+        }
+
+        return false
+    }
+
+    // Give the variable of a signed product and its constant positive factor.
+    mtd radixInput(inst: maybe *const IrInst)->struct {value: u32, radix: u64}
+    {
+        if not inst or inst.op != .Mul or inst.type != .I64
+        {
+            return {NoValue, 0}
+        }
+
+        let b = .constantOf(inst.b)
+        let k = b.isKnown ? b : .constantOf(inst.a)
+        if not k.isKnown or k.bits < 2 or k.bits > cast(u64, Swag.S64.Max)
+        {
+            return {NoValue, 0}
+        }
+
+        return {b.isKnown ? inst.a : inst.b, k.bits}
+    }
+
+    // Find the exclusive bound of an increasing unsigned index. A check at
+    // the latch can be reached after the index has already been tested.
+    mtd unitStepLimit(loop, header, latch, back: u32)->u32
+    {
+        let graph = unwrap .graph
+        let f     = unwrap .function
+        var block = latch
+        var enter = header
+        var last  = f.terminatorOf(block)
+        if last.op != .Branch or graph.isInLoop(last.b, loop)
+        {
+            let paths = graph.predecessorsOf(latch)
+            if paths.count != 1 or not graph.isInLoop(paths[0], loop)
+            {
+                return NoValue
+            }
+
+            block = paths[0]
+            enter = latch
+            last  = f.terminatorOf(block)
+        }
+
+        if last.op != .Branch or last.a != enter or graph.isInLoop(last.b, loop)
+        {
+            return NoValue
+        }
+
+        let place = f.blocks[block]
+        let test  = .definitionOf(.code[place.first + place.count - 1].dst)
+        if not test or test.op != .LtU or not .isBefore(test.b)
+        {
+            return NoValue
+        }
+
+        let next = .beforeCopy(test.a)
+        let step = .definitionOf(next)
+        if not step or step.op != .Add
+        {
+            return NoValue
+        }
+
+        let stride = .constantOf(step.b)
+        if not stride.isKnown or stride.bits != 1
+        {
+            return NoValue
+        }
+
+        let phi = .names[step.a]
+        if phi.block != header or phi.input == NoValue or .beforeCopy(.inputs[phi.input + back]) != next
+        {
+            return NoValue
+        }
+
+        // Only the first increment can start at a value that the test has not seen.
+        let seed = .inputs[phi.input + (1 - back)]
+        let from = graph.predecessorsOf(header)[1 - back]
+        let most = .rangeOf(seed, false, false, {from, header}, MaxRange)
+        return most.high == 0 and most.low < maskOf(step.type) ? test.b : NoValue
+    }
+
+    // Bound the magnitude after each addition and multiplication. A larger
+    // radix reaches the limit sooner, as does a larger term.
+    func accumulationTurns(radix, term: u64)->u64
+    {
+        const MaxAccumulationTurns = 63_u64
+        let most = cast(u64, Swag.S64.Max) / radix
+        var size, turns: u64
+        while turns < MaxAccumulationTurns and term <= most and size <= most - term
+        {
+            size = (size + term) * radix
+            turns += 1
+        }
+
+        return turns
     }
 
     // Answers a question with what is known only.

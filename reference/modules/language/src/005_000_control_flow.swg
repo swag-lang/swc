@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 /**
 Control flow is expression-oriented but explicit. The following sections cover

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -92,8 +93,8 @@ impl Decoder
     // Emits an access chain: the constant part folds into the pointer, the dynamic part becomes
     // arithmetic on the pointer.
     mtd emitChain(at, len: u32) fail
-        where ends any Module.code
-        where ends any Module.sites
+        where ends .mod.code
+        where ends .mod.sites
     {
         let resId    = .word(at, 2)
         let base     = .ids[.word(at, 3)]

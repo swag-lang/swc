@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Advent of Code 2015 • https://adventofcode.com/2015
 // Each call runs one puzzle part against its bundled input.
 

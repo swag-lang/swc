@@ -13,20 +13,20 @@ zazbz[bzb]cdb supports SSL (zaz has no corresponding aza, but zbz has a correspo
 How many IPs in your puzzle input support SSL?
 */
 
+#global #[Swag.StrictSafety]
+
 using Core
 
 func day7B()
 {
     let dataPath = Path.combine(Path.directoryName(#file), "7.txt")
-    var lines    = expect File.readAllLines(dataPath)
+    let lines    = expect File.readAllLines(dataPath)
 
     var total = 0
-    for ref l in lines
+    for line in lines
     {
-        l.replace("]", "[")
-
         var outside, inside: String
-        for it, i in Tokenize.split(deref l, '['_u8)
+        for it, i in Tokenize.splitAny(line.toString(), ['['_rune, ']'_rune])
         {
             if not (i & 1)
             {

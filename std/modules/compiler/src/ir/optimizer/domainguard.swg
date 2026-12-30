@@ -13,6 +13,8 @@ struct DomainGuard
     private
     {
         facts:   Array!{DomainFact}
+        inputs:  Array!{u64}     // Original words on which each fact depends
+        needed:  u64
         code:    Array!{IrInst}
         base:    IrInst
         bytes:   u64
@@ -54,6 +56,8 @@ impl DomainGuard
         }
 
         reset(ref .facts, f.values.count, DomainFact.Unknown)
+        reset(ref .inputs, f.values.count, 0_u64)
+        .needed  = 0
         .bytes   = 0
         .changed = 0
         .code.clear()
@@ -82,17 +86,32 @@ impl DomainGuard
             }
         }
 
-        if .bytes == 0
+        if .needed == 0
         {
             return false
         }
 
-        let fast = f.addBlock()
-        let slow = f.addBlock()
-        f.blocks[slow] = f.blocks[0]
-        f.blocks[fast] = IrBlock{cast(u32, f.code.count), cast(u32, .code.count)}
+        // Keep the entry and the straight line together. The original
+        // chain, including the shared failure block, follows them.
+        const Fast = 1_u32
+        const Slow = 2_u32
+        let count = cast(u32, f.blocks.count)
+        f.blocks.resize(count + Slow)
+        for i in count
+        {
+            let from = count - i - 1
+            f.blocks[from + Slow] = f.blocks[from]
+            if from + 1 < stop
+            {
+                let branch = f.terminatorOf(from + Slow)
+                branch.a += Slow
+                branch.b += Slow
+            }
+        }
+
+        f.blocks[Fast] = IrBlock{cast(u32, f.code.count), cast(u32, .code.count)}
         f.code.add(.code.toSlice())
-        .enter(f, fast, slow)
+        .enter(f, Fast, Slow)
         return true
     }
 }
@@ -101,7 +120,8 @@ private impl DomainGuard
 {
     mtd read(inst: *const IrInst, places: [..] const KeptPlace)->bool
     {
-        var fact = DomainFact.Unknown
+        var fact  = DomainFact.Unknown
+        var words = 0_u64
         switch inst.op
         {
         case .GlobalAddress:
@@ -144,7 +164,8 @@ private impl DomainGuard
 
             if not (.changed & bit)
             {
-                fact = .Finite
+                fact  = .Finite
+                words = bit
             }
 
         case .Const:
@@ -164,7 +185,8 @@ private impl DomainGuard
         case .SubF:
             if inst.type == .F64 and .facts[inst.a] == .Finite and .facts[inst.b] == .Finite
             {
-                fact = .Ordered
+                fact  = .Ordered
+                words = .inputs[inst.a] | .inputs[inst.b]
             }
 
         case .MulF, .MulAddF:
@@ -173,19 +195,26 @@ private impl DomainGuard
                (.facts[inst.a] == .Finite or .facts[inst.a] == .Ordered) and
                (inst.op == .MulF or (inst.detail == 0 and .facts[inst.imm] == .Sum))
             {
-                fact = .Sum
+                fact  = .Sum
+                words = .inputs[inst.a] | .inputs[inst.b]
+                if inst.op == .MulAddF
+                {
+                    words |= .inputs[inst.imm]
+                }
             }
 
         case .AddF:
             if inst.type == .F64 and .facts[inst.a] == .Sum and .facts[inst.b] == .Sum
             {
-                fact = .Sum
+                fact  = .Sum
+                words = .inputs[inst.a] | .inputs[inst.b]
             }
 
         case .LeF:
             if inst.type == .F64 and .facts[inst.a] == .Zero and .facts[inst.b] == .Sum
             {
-                fact = .Pass
+                fact    = .Pass
+                .needed |= .inputs[inst.b]
             }
 
         case .Eq:
@@ -206,7 +235,8 @@ private impl DomainGuard
             return false
         }
 
-        .facts[inst.dst] = fact
+        .facts[inst.dst]  = fact
+        .inputs[inst.dst] = words
         return true
     }
 
@@ -230,9 +260,15 @@ private impl DomainGuard
         .code.add(IrInst{.Const, .I64, exponent, NoValue, NoValue, pos, imm: 0x7FF0000000000000_u64})
         let bits = .wide(f, .Splat, exponent, exponent)
         var bad  = NoValue
-        for i in (.bytes + 31) / 32
+
+        // Start each vector at the first uncovered input. Unrelated
+        // fields between groups need no separate test.
+        var left = .needed
+        while left
         {
-            let at   = Math.min(i * 32, .bytes - 32)
+            let first = Math.min(cast(u64, Math.trailingZeros(left)), .bytes / 8 - 4)
+            left &= ~(15_u64 << first)
+            let at   = first * 8
             let data = f.addValue(.V256)
             .code.add(IrInst{.Load, .V256, data, .base.dst, NoValue, pos, imm: at})
             let exp  = .wide(f, .And, data, bits)

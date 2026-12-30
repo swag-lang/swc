@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace SoftGpu
 
@@ -77,6 +78,21 @@ func loadBlockFixture(name, extension: string, headerBytes, blockBytes, texelByt
     return result
 }
 
+private func reportBlockMismatch!{Alpha}(index, texel: u64, actual: Math.Vector4, red, green, blue: u8, alpha: Alpha)
+{
+    Console.printf("block % texel % got % % % % expected % % % %\n",
+                   index,
+                   texel,
+                   actual.x,
+                   actual.y,
+                   actual.z,
+                   actual.w,
+                   red,
+                   green,
+                   blue,
+                   alpha)
+}
+
 // Decodes known-answer blocks. `cases` holds, for each case, the bytes of one block of `blockBytes`
 // bytes followed by the 16 expected RGBA texels as bytes, row by row. An sRGB format decodes its
 // color through the exact 8-bit curve and keeps alpha linear.
@@ -108,17 +124,7 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
 
             if bad
             {
-                Console.printf("block % texel % got % % % % expected % % % %\n",
-                               index,
-                               texel,
-                               value.x,
-                               value.y,
-                               value.z,
-                               value.w,
-                               cases[offset],
-                               cases[offset + 1],
-                               cases[offset + 2],
-                               cases[offset + 3])
+                reportBlockMismatch(index, texel, value, cases[offset], cases[offset + 1], cases[offset + 2], cases[offset + 3])
                 wrong += 1
             }
         }
@@ -131,6 +137,11 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
 // the expected 16 RGBA texels, each channel as the 16-bit pattern of a half-float, little-endian.
 func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
 {
+    func reportHalfChannelMismatch(index, texel, channel: u64, actual, expected: f32)
+    {
+        Console.printf("block % texel % channel % got % expected %\n", index, texel, channel, actual, expected)
+    }
+
     let stride  = 16 + 128
     var texture = makeTexture2D(format, 4, 4)
     var wrong   = 0
@@ -150,7 +161,7 @@ func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
                 let expected = halfToFloat(low | (high << 8))
                 if bits(channel[c]) != bits(expected)
                 {
-                    Console.printf("block % texel % channel % got % expected %\n", index, texel, c, channel[c], expected)
+                    reportHalfChannelMismatch(index, texel, c, channel[c], expected)
                     wrong += 1
                 }
             }
@@ -191,16 +202,7 @@ func requireAstcSrgb(cases: [..] const u8)
 
             if bad
             {
-                Console.printf("block % texel % got % % % % expected % % %\n",
-                               index,
-                               texel,
-                               value.x,
-                               value.y,
-                               value.z,
-                               value.w,
-                               cases[offset],
-                               cases[offset + 1],
-                               cases[offset + 2])
+                reportBlockMismatch(index, texel, value, cases[offset], cases[offset + 1], cases[offset + 2], alpha)
                 wrong += 1
             }
         }

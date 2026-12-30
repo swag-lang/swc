@@ -5462,7 +5462,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <p>Converting a picture to packed RGB is, at high resolutions, the most expensive stage of decoding it, and a consumer that draws through a renderer does not need it: hand the view from <a href="#Video_PlanarFrame_view">Video.PlanarFrame.view</a> to <a href="std.pixel.html#Pixel_IRenderer_addImage">Pixel.IRenderer.addImage</a> or <a href="std.pixel.html#Pixel_IRenderer_updateTexture">Pixel.IRenderer.updateTexture</a>. <span class="code-inline">target</span> takes the size the picture is coded at, and keeps its storage across calls, so decoding a whole stream allocates one picture.</p>
 <p>Fails on a stream whose codec does not produce planar pictures; ask <a href="#Video_Reader_hasPlanarFrames">Video.Reader.hasPlanarFrames</a> first. A damaged frame fails as it does for <a href="#Video_Reader_decodeFrameInto">Video.Reader.decodeFrameInto</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decodeFramePlanesInto</span>(target: *<span class="SCst"><a href="#Video_PlanarFrame">PlanarFrame</a></span>, index: <span class="STpe">u64</span>) <span class="SKwd">fail</span>
-    <span class="SLgc">where</span> .planarDecoder keeps target
+    <span class="SLgc">where</span> lends target
     <span class="SLgc">where</span> ends .missingFrames</span></div>
 </section>
 <section class="api-symbol">
@@ -5470,7 +5470,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <p>Decodes the frame presented at <span class="code-inline">seconds</span> into <span class="code-inline">target</span> in the codec's own planar layout.</p>
 <p>See <a href="#Video_Reader_decodeFrameNear">Video.Reader.decodeFrameNear</a> for which frame that is and what the position means, and <a href="#Video_Reader_decodeFramePlanesInto">Video.Reader.decodeFramePlanesInto</a> for the layout.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decodeFramePlanesNear</span>(target: *<span class="SCst"><a href="#Video_PlanarFrame">PlanarFrame</a></span>, seconds: <span class="STpe">f64</span>)-&gt;<span class="SCst"><a href="#Video_FramePosition">FramePosition</a></span> <span class="SKwd">fail</span>
-    <span class="SLgc">where</span> .planarDecoder keeps target
+    <span class="SLgc">where</span> lends target
     <span class="SLgc">where</span> ends .missingFrames</span></div>
 </section>
 <section class="api-symbol">

@@ -2851,13 +2851,14 @@ private impl Codec
             return produced
         }
 
-        // The first run starts at position zero and the later ones where the previous one ended;
-        // a run decoded fresh after a seek knows neither, and keeps what it produced.
+        // The first run plays at most up to its granule position, which may also count sound that
+        // came before the file, and the later ones start where the previous one ended. A run
+        // decoded fresh after a seek knows neither, and keeps what it produced.
         var expected = produced
         var known    = false
         if firstSequence == .firstAudioSequence
         {
-            expected = lastGranule
+            expected = Math.min(lastGranule, produced)
             known    = true
         }
         else if .granuleKnown

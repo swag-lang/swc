@@ -97,7 +97,7 @@ func arrangeBraces(model: *Model)
 }
 
 // Returns the option that tells whether a body can stand on one line.
-func shortStyleOf(model: *const Model, block: *const Block)->ShortBlockStyle
+private func shortStyleOf(model: *const Model, block: *const Block)->ShortBlockStyle
 {
     let options = ref model.options
     if block.exprLevel
@@ -147,7 +147,7 @@ func shortStyleOf(model: *const Model, block: *const Block)->ShortBlockStyle
 }
 
 // Returns whether a body and its header stand on one line in the source.
-func wasOneLine(model: *const Model, block: *const Block)->bool
+private func wasOneLine(model: *const Model, block: *const Block)->bool
 {
     for i in block.head + 1 until block.close + 1 where model.gaps[i].wasBreak
     {

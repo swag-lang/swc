@@ -143,7 +143,7 @@ func rejectAutoName(body: *Body, node: NodeId, id: NameId)->Operand
 }
 
 // Reports a name after a dot that none of the places it can come from has, and names these.
-func rejectAutoScope(body: *Body, node: NodeId, name: NameId, expected: TypeId)->Operand
+private func rejectAutoScope(body: *Body, node: NodeId, name: NameId, expected: TypeId)->Operand
     where ends any Program.kept
 {
     let program = body.program
@@ -197,7 +197,7 @@ private func rejectAutoMember(body: *Body, type: TypeId, node: NodeId, name: Nam
 // would hide a mistake. `depth` is the place of the subject from the outermost one, and zero for `me`.
 //
 // The code of a macro also sees the subjects of its caller, which nothing there tells apart.
-func requireInnermost(body: *Body, depth: u64, type: TypeId, node: NodeId)->bool
+private func requireInnermost(body: *Body, depth: u64, type: TypeId, node: NodeId)->bool
     where ends any Program.kept
 {
     if depth == body.subjects.count or body.expansion != 0 or body.subjects.back().kind == .Scope

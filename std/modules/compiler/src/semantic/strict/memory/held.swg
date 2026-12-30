@@ -25,7 +25,7 @@ struct HeldLink
 }
 
 // Refers to a call that ends some of these parts.
-struct HeldEnd
+private struct HeldEnd
 {
     key:   u64     // Of the parts
     event: u64

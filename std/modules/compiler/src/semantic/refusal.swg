@@ -37,7 +37,7 @@ func describeType(program: *Program, type: TypeId)->string
 
 // Returns what an expression that is not a value names, and what this is, for a message. Both are empty when it
 // names nothing.
-func describeName(body: *Body, value: Operand)->struct {name: String, family: String}
+private func describeName(body: *Body, value: Operand)->struct {name: String, family: String}
 {
     let program = body.program
     switch value.kind
@@ -227,7 +227,7 @@ func reportMissingField(body: *Body, type: TypeId, layout: StructLayout, given: 
 }
 
 // Adds to an error the names of the fields of a struct.
-func noteFields(program: *Program, layout: StructLayout)
+private func noteFields(program: *Program, layout: StructLayout)
 {
     var names: NameList
     for i in layout.fieldCount

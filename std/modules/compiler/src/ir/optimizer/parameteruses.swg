@@ -44,7 +44,7 @@ struct ParameterFinder
     }
 }
 
-const MaxDescribed = 64_u32
+private const MaxDescribed = 64_u32
 
 impl ParameterUses
 {

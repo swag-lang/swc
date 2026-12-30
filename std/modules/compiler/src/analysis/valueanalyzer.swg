@@ -12,7 +12,7 @@ enum ValueKind: u8
     Moved       // For the word of a variable: `#move` abandoned the bytes of the mask `bits`, in move `slot`
 }
 
-struct ValueFact
+private struct ValueFact
 {
     kind:  ValueKind
     isOld: bool     // An address that is older than the `#move` of what it shows

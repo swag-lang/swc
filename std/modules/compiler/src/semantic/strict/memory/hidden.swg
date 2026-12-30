@@ -452,7 +452,7 @@ struct SilentFinding
 }
 
 // Adds a field to a list, once.
-func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
+private func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
     where ends list
 {
     let key = keyOf(types, place)

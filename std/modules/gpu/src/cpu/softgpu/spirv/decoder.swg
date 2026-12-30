@@ -174,14 +174,14 @@ impl Decoder
     // Appends one word of code.
     #[Swag.Inline]
     mtd emit(value: u32)
-        where ends any Module.code
+        where ends .mod.code
     {
         .mod.code.add(value)
     }
 
     // Returns the site of the instruction being emitted.
     mtd site()->u32
-        where ends any Module.sites
+        where ends .mod.sites
     {
         if .curSite == NoValue
         {
@@ -196,8 +196,8 @@ impl Decoder
     // Appends an operation of the decoded program, after its check in a checked module.
     #[Swag.Inline]
     mtd op(value: Ins)
-        where ends any Module.code
-        where ends any Module.sites
+        where ends .mod.code
+        where ends .mod.sites
     {
         if value == Ins.Atomic64 or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
         {
@@ -216,8 +216,8 @@ impl Decoder
 
     // Appends an operation and its operands.
     mtd emitIns(ins: Ins, operands: [..] const u32)
-        where ends any Module.code
-        where ends any Module.sites
+        where ends .mod.code
+        where ends .mod.sites
     {
         .op(ins)
         for value in operands
@@ -266,8 +266,8 @@ impl Decoder
 
     // Checks an index against the number of elements of what it indexes, in a checked module.
     mtd emitIndexCheck(indexId, count: u32)
-        where ends any Module.code
-        where ends any Module.sites
+        where ends .mod.code
+        where ends .mod.sites
     {
         let index = ref .ids[indexId]
         if not .mod.checked or (index.constant and index.cv < count)

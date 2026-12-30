@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -26,9 +27,9 @@ private func htmlNamedEntity(name: string)->HtmlEntity
             return {}
         }
 
-        let entry = ref HtmlPackedNamedRefs.entries[index - 1]
-        if entry.length == name.count and
-           not Swag.memcmp(ref HtmlPackedNamedRefs.names[entry.offset], name.buffer, name.count)
+        let entry  = ref HtmlPackedNamedRefs.entries[index - 1]
+        let offset = cast(u64, entry.offset)
+        if entry.length == name.count and Slice.equals(HtmlPackedNamedRefs.names[offset until offset + name.count], name)
         {
             return {first: entry.first, second: entry.second}
         }
@@ -257,6 +258,8 @@ func htmlDecodeText(source: string)->String
 // Most text carries none, and the scan for the next `&` is the vectorized one, so the common run
 // is appended in a single copy.
 func htmlDecodeInto(output: *String, source: string, inAttribute = false)
+    where ends output.buffer
+    where output.buffer apart from source
 {
     var index  = 0_u64
     var copied = 0_u64

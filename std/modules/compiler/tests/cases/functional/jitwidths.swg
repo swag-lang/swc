@@ -342,3 +342,50 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// Three bytes or two overlapping words cover a short copy. A store before a load can
+// change its input when the destination follows the source by a few bytes.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "forward", .I64, [.I64, .I64, .I64])
+    let {index, loop, done} = b.beginTurns()
+    let byte = b.op(.Load, .I8, b.op(.Add, .I64, 0, index))
+    b.store(.I8, b.op(.Add, .I64, 1, index), byte)
+    b.nextTurn(index, 2, loop, done)
+    b.ret(index)
+    requireValid(ref module)
+    let body  = bodyOf(ref module)
+    var words = 0
+    for ref inst in body.insts where inst.op == .Store and inst.type == .I32
+    {
+        words += 1
+    }
+
+    Swag.require(words == 2 and body.vectorLoops.count == 1)
+    let compiled = compileVariant(ref module, 0)
+    var pool: [192] u8
+    for i in pool.count
+    {
+        pool[i] = cast(u8, ((i * 0x9E37) >> 7) & 0xFF)
+    }
+
+    // The test follows the body, so even a limit of zero copies one byte.
+    for limit in 0_u64 to 97
+    {
+        let count = Swag.max(limit, 1)
+        for into in 0_u64 to 64
+        {
+            var wanted = pool
+            for i in count
+            {
+                wanted[into + i] = wanted[32 + i]
+            }
+
+            var bytes = pool
+            let base  = cast(u64, ref bytes[0])
+            Swag.require(compiled.call(0, base + 32, base + into, limit, 0) == count)
+            Swag.require(not Memory.compare(ref bytes, ref wanted, pool.count), Format.toString("count % into %", count, into))
+        }
+    }
+}

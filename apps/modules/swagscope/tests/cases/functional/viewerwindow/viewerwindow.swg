@@ -994,7 +994,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(window.surface!.wnd.name.text == ProductName)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Open).name == "Ouvrir…")
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Close).name == "Fermer le fichier")
-    Swag.require(window.dropHighlight.prompt.text() == "Déposez un fichier pour l'afficher")
+    Swag.require(window.dropHighlight.prompt == "Déposez un fichier pour l'afficher")
     Swag.require(host.openedSurfaceCount() == 0)
 }
 
@@ -2056,8 +2056,8 @@ var selectionRetireCalls: u32
     Swag.require(host.dragFilesOver(point, [file.toString()]) == DropEffect.Copy)
     Swag.require(window.dropHighlight.isLocallyVisible())
     Swag.require(window.dropHighlight.parent == window)
-    Swag.require(window.dropHighlight.prompt.text() == appStrings().ui_DropTitle)
-    Swag.require(not window.dropHighlight.prompt.isLocallyVisible())
+    Swag.require(window.dropHighlight.prompt == appStrings().ui_DropTitle)
+    Swag.require(window.dropHighlight.label.isEmpty())
     Swag.require(window.dropHighlight.wndFlags.has(.Disabled))
     Swag.require(window.dropHighlight.surfaceRect() == window.surfaceRect())
     Swag.require(window.pendingFile.isEmpty() and window.startupTimer == null)
@@ -2079,7 +2079,7 @@ var selectionRetireCalls: u32
     Swag.require(window.currentFile == file)
 
     Swag.require(host.dragFilesOver(point, [file.toString()]) == DropEffect.Copy)
-    Swag.require(window.dropHighlight.prompt.isLocallyVisible())
+    Swag.require(window.dropHighlight.label == appStrings().ui_DropTitle)
     host.cancelDrag()
 }
 

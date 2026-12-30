@@ -526,7 +526,6 @@ struct ViewerWorkspace
     alignSound:          SceneSoundAlignment
     dropView:            u64 = Swag.U64.Max
     dragSource:          maybe *ViewerWindow     // The pane the running drag left from.
-    dropHighlight:       maybe *FileDropHighlight
     vacancy:             maybe *ViewerWindow
     vacantCell:          u64
     emptyCrosses:        [16] maybe *IconButton
@@ -560,7 +559,6 @@ impl ViewerWorkspace
         result.inspector.backgroundStyle = .Transparent
         result.inspector.hide()
         result.tabs = SceneTabs.create(result)
-        result.dropHighlight = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
         for slot in result.columnDividers.count
         {
             result.columnDividers[slot] = SceneDivider.create(result, slot + 1, columns: true)

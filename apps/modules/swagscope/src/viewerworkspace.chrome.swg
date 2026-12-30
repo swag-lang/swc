@@ -1146,16 +1146,7 @@ impl ViewerWorkspace
         .stopTimer(ref .dropLeaveTimer)
         .forgetDropEdge()
         .dropZones?.leave()
-        discard .app().animator.leave(.primary.dropHighlight)
-        .hideDropFrame()
-    }
-
-    private mtd hideDropFrame()
-    {
-        if .dropHighlight
-        {
-            discard .app().animator.leave(.dropHighlight)
-        }
+        .primary.dropHighlight.leave()
     }
 
     mtd vacantCellAt(scene: *const ViewerScene, point: Math.Point)->u64
@@ -1306,21 +1297,11 @@ impl ViewerWorkspace
         else if index == Swag.U64.Max
         {
             .dropView = Swag.U64.Max
-            .forgetDropEdge()
-            .dropZones?.leave()
-            if onTabs
-            {
-                .dropHighlight?.showTargetIn(.tabs.position)
-            }
-            else
-            {
-                .dropHighlight?.showTarget(false)
-            }
+            .aimDropCell(onTabs ? .tabs.position : .clientRect())
         }
         else
         {
             .dropView = index
-            .hideDropFrame()
             if view == Swag.U64.Max
             {
                 .aimDropCell(.gridCellRect(unwrap scene, index))

@@ -318,6 +318,14 @@ be noticed: if a viewer remembers an animation, it was too much.
 
 ## Shared components
 
+### Drop target
+
+`FileDropHighlight` shows every drop, in every application. A 14% Arc wash with a hairline covers the
+place that takes the file, and one chip names the result when the content does not already invite the
+drop. The content stays readable. The wash fades in and out, glides inside one area and fades between
+two. An application that needs more, such as the edges of the Scope panes, embeds the control and adds
+only its own marks.
+
 ### Lens
 
 ![The lens on Papier](imgs/scope.lens.paper.png)

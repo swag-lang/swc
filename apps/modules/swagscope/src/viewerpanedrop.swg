@@ -12,27 +12,15 @@ enum PaneDropZone
     Below
 }
 
-// Shows where releasing a drag puts the file, as one light picture over the panes.
-//
-// The picture glides from one place of a pane to another and fades from one pane to the next. The
-// content stays readable under it. The edges that take a new pane only show a short mark.
+// The drop picture of the panes, with a short mark on each edge that takes a new pane.
 struct PaneDropZones
 {
-    using wnd: Wnd
-    hot:       PaneDropZone       // What releasing does now.
-    target:    Math.Rectangle     // Where the picture goes; empty when releasing does nothing.
-    pending:   PaneDropZone       // The edge the pointer has reached and not chosen yet.
-    pane:      Math.Rectangle     // The hovered pane.
-    offered:   [5] bool           // The edges marked at rest, indexed by zone.
-    label:     String
-    icon:      ThemeIcons = .File
-
-    shown:        Math.Rectangle     // The picture on screen.
-    shownAlpha:   f32
-    ghost:        Math.Rectangle     // The picture that leaves the previous pane.
-    ghostAlpha:   f32
-    labelAlpha:   f32 = 1
+    using highlight: FileDropHighlight
+    hot:          PaneDropZone       // What releasing does now.
+    pending:      PaneDropZone       // The edge the pointer has reached and not chosen yet.
     pendingAlpha: f32
+    pane:         Math.Rectangle     // The hovered pane.
+    offered:      [5] bool           // The edges marked at rest, indexed by zone.
 }
 
 impl PaneDropZones
@@ -42,89 +30,16 @@ impl PaneDropZones
     func create(parent: *Wnd)->*PaneDropZones
     {
         let zones = Wnd.create!{PaneDropZones}(parent, "scope.pane.dropZones")
-        zones.backgroundStyle = .Transparent
-        zones.wndFlags        |= WndFlags.TopMost | WndFlags.Disabled
-        zones.hide()
+        zones.setupLayer()
         return zones
     }
 
-    // Moves the picture to `target`, in the coordinates of the parent, from what is on screen.
-    mtd aim(pane, target: Math.Rectangle, zone: PaneDropZone, label: string = "", icon = ThemeIcons.File)
+    // Shows what releasing on `zone` of `pane` does. A new pane grows from the edge it stands against.
+    mtd aimZone(pane, place: Math.Rectangle, zone: PaneDropZone, label: string = "", icon = ThemeIcons.File)
     {
-        let animator = ref .app().animator
-        let metrics  = .themeMetrics()
-        let quick    = AnimationOptions{duration: Time.Duration.fromSeconds(metrics.motion_QuickSeconds), easing: .EaseOut}
-        let glide    = AnimationOptions{duration: Time.Duration.fromSeconds(metrics.motion_PageSeconds), easing: .EaseOut}
-        let visible  = .isLocallyVisible()
-        let leaving  = not visible and animator.isActive(me, AnimationChannel.from("Gui.Float.Opacity"))
-        if not visible
-        {
-            .setPosition(.parent!.clientRect(), computeLayout: false)
-            discard animator.fadeIn(me, glide.duration)
-            .bringToFront()
-        }
-
-        let newPane   = .pane != pane
-        let newTarget = .target != target
         .hot  = zone
-        .icon = icon
         .pane = pane
-        if .label != label
-        {
-            .label = String.from(label)
-            if visible
-            {
-                discard animator.animateF32(me, AnimationChannel.from("scope.drop.label"), 0, 1, func(wnd, value) { wnd.labelAlpha = value }, glide)
-            }
-        }
-
-        if not visible and not leaving
-        {
-            .ghostAlpha = 0
-            .labelAlpha = 1
-            .shown      = target
-            .shownAlpha = target.isEmpty() ? 0 : 1
-            .target     = target
-            .invalidate()
-            return
-        }
-
-        if not newTarget and not newPane
-        {
-            return
-        }
-
-        .target = target
-        let shape   = AnimationChannel.from("scope.drop.shape")
-        let opacity = AnimationChannel.from("scope.drop.opacity")
-        if target.isEmpty()
-        {
-            discard animator.animateF32(me, opacity, .shownAlpha, 0, func(wnd, value) { wnd.shownAlpha = value }, quick)
-            return
-        }
-
-        if newPane
-        {
-            // Another pane: nothing travels across the window.
-            .ghost      = .shown
-            .shown      = target
-            discard animator.animateRectangle(me, shape, target, target, func(wnd, value) { wnd.shown = value }, quick)
-            .ghostAlpha = .shownAlpha
-            .shownAlpha = 0
-            discard animator.animateF32(me, AnimationChannel.from("scope.drop.ghost"), .ghostAlpha, 0, func(wnd, value) { wnd.ghostAlpha = value }, quick)
-        }
-        else
-        {
-            // A new pane grows from the edge it stands against.
-            if .shownAlpha == 0
-            {
-                .shown = .markRect(zone)
-            }
-
-            discard animator.animateRectangle(me, shape, .shown, target, func(wnd, value) { wnd.shown = value }, glide)
-        }
-
-        discard animator.animateF32(me, opacity, .shownAlpha, 1, func(wnd, value) { wnd.shownAlpha = value }, glide)
+        .aim(pane, place, label, icon, origin: .markRect(zone))
     }
 
     // Lights the mark of the edge that the pointer has reached.
@@ -159,28 +74,6 @@ impl PaneDropZones
         default:     return {}
         }
     }
-
-    mtd leave()
-    {
-        discard .app().animator.leave(me)
-    }
-
-    private mtd paintPlace(painter: *Painter, bounds: Math.Rectangle, alpha: f32)
-    {
-        var area = bounds
-        area.inflate(-Math.min(Explorer.HeaderGap * 0.5, Math.min(area.width, area.height) * 0.25))
-        if alpha <= 0 or area.isEmpty()
-        {
-            return
-        }
-
-        let colors = .themeColors()
-        let corner = .themeMetrics().corner_Control
-        painter.fillRoundRect(area, corner, corner, colors.arc.withAlphaF32(0.14 * alpha))
-        var pen = Pen.createSolid(colors.arc.withAlphaF32(0.45 * alpha), painter.hairline(1))
-        pen.borderPos = .Inside
-        painter.drawRoundRect(area, corner, corner, pen)
-    }
 }
 
 impl IWnd for PaneDropZones
@@ -189,12 +82,7 @@ impl IWnd for PaneDropZones
     {
         let painter = evt.paintContext.painter
         let colors  = .themeColors()
-        let metrics = .themeMetrics()
-        let corner  = metrics.corner_Control
-        let gap     = Explorer.HeaderGap
-
-        .paintPlace(painter, .ghost, .ghostAlpha)
-        .paintPlace(painter, .shown, .shownAlpha)
+        .paintWash(painter)
 
         // The marks say that an edge takes a pane, without asking for the eye.
         for edge in [PaneDropZone.Left, .Right, .Below]
@@ -211,38 +99,7 @@ impl IWnd for PaneDropZones
             }
         }
 
-        let alpha = .shownAlpha * .labelAlpha
-        if .label.isEmpty() or alpha <= 0
-        {
-            return
-        }
-
-        // The words keep a ground of their own, so the content never has to be hidden.
-        let font   = .theme().createDefaultFont(metrics.defaultFontSize)
-        let size   = metrics.menuPopup_IconSize
-        let height = Explorer.ControlSize
-        let room   = .target.width - 2 * gap
-        let words  = Math.ceil(Painter.measureString(.label.toString(), font).width)
-        let full   = size + 3 * gap + words
-        let fits   = full <= room
-        let width  = fits ? full : size + 2 * gap
-        if width > room or height > .shown.height
-        {
-            return
-        }
-
-        let x    = Math.round(.shown.horzCenter() - width * 0.5)
-        let y    = Math.round(.shown.vertCenter() - height * 0.5)
-        let chip = Math.Rectangle{x, y, width, height}
-        painter.fillRoundRect(chip, corner, corner, colors.menuPopup_Bk.withAlphaF32(alpha))
-        var line = Pen.createSolid(colors.menuPopup_Border.withAlphaF32(alpha * cast(f32, colors.menuPopup_Border.a) / 255), painter.hairline(1))
-        line.borderPos = .Inside
-        painter.drawRoundRect(chip, corner, corner, line)
-        .theme().icon(.icon, size).paint(painter, x + gap, Math.round(chip.vertCenter() - size * 0.5), colors.arc.withAlphaF32(alpha))
-        if fits
-        {
-            painter.drawStringCenter(x + size + 2 * gap + words * 0.5, chip.vertCenter(), .label.toString(), font, colors.text.withAlphaF32(alpha))
-        }
+        .paintLabel(painter)
     }
 }
 
@@ -412,7 +269,7 @@ impl ViewerWorkspace
         let zones = .dropLayer()
         zones.offered = [false, false, false, false, false]
         zones.setPending(.Refused)
-        zones.aim(cell, cell, .Centre)
+        zones.aimZone(cell, cell, .Centre)
     }
 
     // What releasing `path` onto the pane of `document` does, in words.
@@ -509,7 +366,7 @@ impl ViewerWorkspace
             zones.offered[index] = index >= 2 and not ownPane and not areas[index].isEmpty()
         }
 
-        zones.aim(rect, .dropPlace(rect, zone), zone, label.toString(), icon)
+        zones.aimZone(rect, .dropPlace(rect, zone), zone, label.toString(), icon)
         zones.setPending(pending ? .dropEdge.zone : .Refused)
         return zone
     }

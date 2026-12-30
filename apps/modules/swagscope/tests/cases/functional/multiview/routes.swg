@@ -150,24 +150,21 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     host.surface.surfaceToScreen(ref right)
     host.surface.surfaceToScreen(ref empty)
     Swag.require(host.dragFilesOver(left, [path]) == .Copy and workspace.dropView == 0)
-    let highlight = unwrap workspace.dropHighlight
     let zones     = unwrap workspace.dropZones
-    Swag.require(not highlight.isLocallyVisible() and
-                 zones.isLocallyVisible() and
+    Swag.require(zones.isLocallyVisible() and
                  zones.target == workspace.dropRect(scene, 0))
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     Swag.require(zones.target == workspace.dropRect(scene, 1) and zones.hot == .Centre)
     Swag.require(workspace.activeDocument() == original)
     Swag.require(host.dragFilesOver(empty, [path]) == .Copy and workspace.dropView == 3)
     Swag.require(zones.isLocallyVisible() and
-                 not highlight.isLocallyVisible() and
                  zones.target == workspace.gridCellRect(scene, 3))
     Swag.require(workspace.activeDocument() == original and scene.views.count == 3)
     Swag.require(scene.views[1].path == second)
     Swag.require(host.dragFilesOver(right, [path]) == .Copy and workspace.dropView == 1)
     host.cancelDrag()
     Swag.require(workspace.dropView == Swag.U64.Max and scene.views[1].path == second)
-    Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
+    Swag.require(not zones.isLocallyVisible())
 
     Swag.require(host.dropFiles(right, [path]) == .Copy)
     openViews(ref host, workspace)
@@ -230,15 +227,14 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     var peer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref own)
     host.surface.surfaceToScreen(ref peer)
-    let highlight = unwrap workspace.dropHighlight
-    Swag.require(host.dragFilesOver(own, [file.toString()]) == .None and not highlight.isLocallyVisible())
-    Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy and not highlight.isLocallyVisible())
+    Swag.require(host.dragFilesOver(own, [file.toString()]) == .None and not workspace.dropZones)
+    Swag.require(host.dragFilesOver(peer, [file.toString()]) == .Copy)
     let zones = unwrap workspace.dropZones
     Swag.require(zones.isLocallyVisible() and
                  zones.target == workspace.dropRect(scene, 1) and
                  zones.hot == .Centre)
     host.cancelDrag()
-    Swag.require(not highlight.isLocallyVisible() and not zones.isLocallyVisible())
+    Swag.require(not zones.isLocallyVisible())
 }
 
 // An edge is chosen by resting on it. A drag that starts on an edge or only crosses one shows

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: AVIF still image with a single native AV1 palette key frame.
 //! Role: Adapts the fixed SDR palette encoder to Pixel's image encoder registry.
 #global namespace Avif
@@ -43,6 +44,7 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => EncodeFormat
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buffer
     {
         let color  = image.pixelFormat == .RGB8
         let gray16 = image.pixelFormat == .Gray16

@@ -901,7 +901,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
   | `gpu` | 72 of 167 | 28 of 170 |
-  | `video` | 101 of 318 | 138 of 205 |
+  | `video` | 100 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 515 of 559 | 356 of 402 |
 
@@ -1106,6 +1106,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sources are strict. The still writer reads bounded blocks and selects one of its existing
   partition models by index. Seven files keep the same bitstreams, including compact RGB
   with interior and edge partitions.
+- Evidence: the HEIF encoder writes its JPEG header before appending the payload buckets and
+  copies uncompressed rows through bounded slices. Raw output is still written in place and
+  16-bit byte swapping uses vectors. Compressed paths use initialized temporary slices.
+  Nine HEIF files and seven AVIF files retain their bytes. The sample set includes a JPEG payload
+  spanning several buckets, 16-bit samples and 4:4:4, 4:2:2 and 4:2:0 YUV. Native Release and
+  Release Safe tests pass, and the Video semantic and public clause checks pass on both targets.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

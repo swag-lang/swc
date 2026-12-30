@@ -136,3 +136,62 @@ private func termsOf(x: u32)->u32
         }
     }
 }
+
+// A single step can broadcast into the product register. A second step
+// still needs the invariant vectors in the frame.
+#test
+{
+    for count in [8_u64, 32_u64]
+    {
+        var module:  IrModule
+        var b = IrWriter.start(ref module, "products", .Void, [.I64, .I64, .I64])
+        var factors: [24] u32
+        for ref factor, k in factors
+        {
+            deref factor = b.op(.Load, .I32, 0, imm: k * 4)
+        }
+
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
+        let x      = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
+        var total  = x
+        for factor in factors
+        {
+            total = b.op(.Add, .I32, total, b.op(.Mul, .I32, x, factor))
+        }
+
+        b.store(.I32, b.op(.Add, .I64, 1, offset), total)
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, count)), loop, done)
+        b.begin(done)
+        b.ret(NoValue)
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count == 1)
+        let homes = body.vectorLoops[0].homes
+        Swag.require((homes <= 1) == (count == 8), Format.toString("count %, homes %", count, homes).toString())
+        let program = expect JitProgram.compile(ref module)
+        var from, into: [32] u32
+        for ref value, i in from
+        {
+            deref value = cast #wrap(u32, (i + 1) * 0x9E3779B1)
+        }
+
+        cast(Loop, program.address(0))(ref from, ref into, count)
+        for i in into.count
+        {
+            var wanted = i < count ? from[i] : 0_u32
+            for k in factors.count where i < count
+            {
+                wanted += #wrap from[i] * #wrap from[k]
+            }
+
+            Swag.require(into[i] == wanted)
+        }
+    }
+}

@@ -52,7 +52,7 @@ func isTagged(program: *Program, type: TypeId)->bool
 func isTaggedSubject(program: *Program, type: TypeId)->bool
 {
     let record = deref program.types.get(type)
-    let isLink = record.kind == .Pointer or record.kind == .BlockPointer
+    let isLink = TypeTable.isPointer(record.kind)
     return isTagged(program, isLink ? record.element : type)
 }
 

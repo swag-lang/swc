@@ -131,7 +131,7 @@ private func selectableFieldType(body: *Body, subject: Operand, name: NameId)->T
 
     let program = body.program
     let source  = body.typeOf(subject.type)
-    let type    = source.kind == .Pointer or source.kind == .BlockPointer ? source.element : subject.type
+    let type    = TypeTable.isPointer(source.kind) ? source.element : subject.type
     let record  = body.typeOf(type)
     if (record.kind != .Struct and record.kind != .Record) or record.flags & (TypeFlags.Union | .Tuple)
     {

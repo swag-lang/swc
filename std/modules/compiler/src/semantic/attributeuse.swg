@@ -240,7 +240,7 @@ private func checkMark(program: *Program, number: u32, mark: string)
 
         let name      = program.names.get(field.name)
         let kind      = program.types.kindOf(field.type)
-        let isPointer = kind == .Pointer or kind == .BlockPointer
+        let isPointer = TypeTable.isPointer(kind)
         if mark == "View"
         {
             if isNumber(program, field.type)

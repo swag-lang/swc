@@ -1079,7 +1079,7 @@ impl MemoryChecker
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
-        let isView = record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice
+        let isView = TypeTable.isPointer(record.kind) or record.kind == .Slice
         return .types.holds(isView ? record.element : item, goal)
     }
 

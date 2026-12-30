@@ -133,7 +133,7 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
 func writesTarget(program: *const Program, type: TypeId)->bool
 {
     let record = program.types.get(type)
-    return (record.kind == .Pointer or record.kind == .BlockPointer) and not (record.flags & .Const)
+    return TypeTable.isPointer(record.kind) and not (record.flags & .Const)
 }
 
 // Forgets what was proven about the variables that a closure holds the address of, which any closure that is

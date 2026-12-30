@@ -285,7 +285,7 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         body.report(.SemaErrInvalidCountofType, what, {"type", body.program.typeName(value.type)})
         return

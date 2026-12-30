@@ -132,7 +132,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Next: make the GPU implementations strict and resolve their incoming views, pipeline observers and
   driver handles before marking `Gpu.IDevice` or `IShaderStore`. Then recheck what `rendergpu` still has
   to trust. For the other GUI fields, work through ownership and callback lifetimes before adding any
-  assumption to the checker.
+  assumption to the checker. Separate renderer and command-buffer parameters can express the
+  proof. Controls on both targets accept a known separate renderer and refuse a renderer that
+  retains the exact command slice. The current clause cannot compare the two fields of one
+  painter, which is the form in the open fixture.
 - Open: writing the missing clauses of `gui` does not lower its count of errors. With every source strict it has 10,910 errors, 3,349 of them
   missing clauses. Inserting the clauses that the compiler proposes, in rounds until no new place is found, gives 15,499 errors after twelve
   rounds and 7,914 clauses: `drops` and `ends` clauses reach the lists of the whole application (`Application.timersToDelete`,
@@ -1204,6 +1207,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   count for a seek. The codec close and reset calls keep their order. The 13 seek, omission,
   loop and continuation cases pass natively in both Release configurations and check for
   Windows. The generated module documentation is identical.
+- Evidence: the post-seek PCM suffix check and copy are strict. The 14 seek and streaming cases
+  pass natively in both Release configurations and check for Windows. The packet decoder keeps
+  the original validation order and diagnostics.
 - Evidence: 23 MP3 tests check the decoder, seek index, range reads and read-ahead in strict
   code. The malformed-padding fixture checks the tag before editing its bounded delay field.
   The two playback cases keep their original code. All 25 cases run natively in both Release

@@ -145,6 +145,40 @@ impl Voice
         return shift
     }
 
+    // Copies the audible suffix of a packet decoded while discarding frames for a seek.
+    mtd copySeekPacket(destination: [..] u8, packetFrames: u32,
+                       writtenBytes, producedBytes, packetDecodedBytes, bytesPerFrame, trimBytes: u64)->u64 fail
+    {
+        if producedBytes > packetDecodedBytes
+        {
+            fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
+        }
+
+        let missingBytes  = packetDecodedBytes - producedBytes
+        let discardFrames = Math.min(.seekDiscardFrames, packetFrames)
+        let discardBytes  = cast(u64, discardFrames) * bytesPerFrame
+        if discardBytes < missingBytes
+        {
+            fail InvalidFormatError{"compressed sound packet decoded fewer frames than its index states"}
+        }
+
+        let availableDiscardBytes = discardBytes - missingBytes
+        if trimBytes > producedBytes - availableDiscardBytes
+        {
+            fail InvalidFormatError{"compressed sound packet ends before its audible frames"}
+        }
+
+        let keptBytes = producedBytes - availableDiscardBytes - trimBytes
+        if keptBytes
+        {
+            Slice.copy(destination[writtenBytes until writtenBytes + keptBytes],
+                       .packetScratch.toSlice()[availableDiscardBytes until availableDiscardBytes + keptBytes])
+        }
+
+        .seekDiscardFrames -= discardFrames
+        return keptBytes
+    }
+
     // Asks the source of a computed sound for the whole frames that fit in `destBuffer`.
     mtd readSampleSource(destBuffer: [..] u8)->u64
     {

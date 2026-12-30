@@ -357,34 +357,8 @@ impl Voice
                                                       bytesPerFrame,
                                                       ref .packetWhole,
                                                       .packetScratch.toSlice())
-                if producedBytes > packetDecodedBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
-                }
-
-                let missingBytes  = packetDecodedBytes - producedBytes
-                let discardFrames = Math.min(.seekDiscardFrames, packet.sampleFrameCount)
-                let discardBytes  = cast(u64, discardFrames) * bytesPerFrame
-                if discardBytes < missingBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet decoded fewer frames than its index states"}
-                }
-
-                let availableDiscardBytes = discardBytes - missingBytes
-                if trimBytes > producedBytes - availableDiscardBytes
-                {
-                    fail InvalidFormatError{"compressed sound packet ends before its audible frames"}
-                }
-
-                let keptBytes = producedBytes - availableDiscardBytes - trimBytes
-                if keptBytes
-                {
-                    Slice.copy(destination[writtenBytes until writtenBytes + keptBytes],
-                               .packetScratch.toSlice()[availableDiscardBytes until availableDiscardBytes + keptBytes])
-                    writtenBytes += keptBytes
-                }
-
-                .seekDiscardFrames -= discardFrames
+                writtenBytes += try .copySeekPacket(destination, packet.sampleFrameCount, writtenBytes, producedBytes,
+                                                    packetDecodedBytes, bytesPerFrame, trimBytes)
             }
             else
             {

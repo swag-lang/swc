@@ -59,7 +59,7 @@ impl MemoryChecker
                     }
                 }
 
-                let after = successorsOf(ref code.code[block.first + block.count - 1])
+                let after = successorsOf(code.lastOf(block))
                 for successor in [after.first, after.second] where successor != NoValue
                 {
                     if entered[successor] | current != entered[successor]

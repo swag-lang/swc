@@ -32,7 +32,7 @@ impl MemoryFlags
         var count: u32
         for ref block in code.blocks where block.count != 0
         {
-            let last = ref code.code[block.first + block.count - 1]
+            let last = code.lastOf(block)
             if last.op == .Branch and writes[last.dst] > 1
             {
                 count = 1
@@ -56,8 +56,11 @@ impl MemoryFlags
 
         for ref block in code.blocks where block.count != 0
         {
-            let last = ref code.code[block.first + block.count - 1]
-            if last.op == .Branch and writes[last.dst] > 1 and .numberOf[last.dst] == NoValue and count < MaxFlags
+            let last = code.lastOf(block)
+            if last.op == .Branch and
+               writes[last.dst] > 1 and
+               .numberOf[last.dst] == NoValue and
+               count < MaxFlags
             {
                 .numberOf[last.dst] = count
                 count += 1
@@ -108,7 +111,7 @@ impl MemoryFlags
                 high = isOn ? high | bit : high & ~bit
             }
 
-            let last = ref code.code[block.first + block.count - 1]
+            let last = code.lastOf(block)
             let flag = last.op == .Branch and last.a != last.b and .numberOf[last.dst] < MaxFlags ? 1_u64 << .numberOf[last.dst] : 0_u64
             let next = successorsOf(last)
             .dead[b] = flag == 0 ? 0_u8 : high & flag == 0 ? 1 : low & flag == 0 ? 2 : 0

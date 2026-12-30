@@ -627,7 +627,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   cached, on a 20-thread laptop without the renderer. Three of its meshes,
   near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
   budget. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
-  import, and the whole map is read before first display. Workers read the actor packages and the
+  import. A map of at least 2,048 external actors first shows the scene of its first 512, without the
+  lights and sky that later actors bring, and the complete scene replaces it once. Workers read the actor packages and the
   meshes they place in windows of 512, one window ahead of the scene (`unreal/prefetch.swg`). A mesh
   over the inline limit is only scanned for its counts, slots and saved box. Of the warm import,
   listing 10,520 folders takes 0.2 s, reading the first window 0.5 s, waiting for later windows
@@ -635,9 +636,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   opening 1,148 packages. Cold, opening the small actor packages
   takes over 2 s. After the import, the scene summary takes 0.05 s, the extraction of the world
   0.25 s, and the upload 0.3 s of processor time beside it. In Swag Scope,
-  the first frame is displayed 4.3 to 4.7 s after the viewer opens from a warm file cache. With the
-  files of the map evicted, seven openings took 4.6 to 15.9 s, 6.3 s in the median, on a laptop
-  shared with other work. About 0.3 s of it separates the import from the upload, 0.25 s is the
+  the partial scene is displayed 0.9 to 1 s after the viewer opens from a warm file cache, and the
+  complete one after 4 to 4.5 s. With the files of the map evicted, two openings showed the partial
+  scene after 1.1 and 2.4 s and the complete one after 6.5 and 10.2 s, on a laptop shared with other
+  work. Without the partial scene, seven such openings took 4.6 to 15.9 s, 6.3 s in the median. About 0.3 s of it separates the import from the upload, 0.25 s is the
   upload and 0.9 to 1.6 s the first frame, which costs about as much as the next ones. In the
   displayed scene the process holds about 10 GB, and
   half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
@@ -648,8 +650,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
-- Next: decide what a first partial scene shows before every actor is placed, since each replacement
-  costs another extraction, upload and frame, about 1.5 s. A cache of
+- Next: measure with more cold openings whether the meshes of the partial scene, which cook during
+  the import, delay the complete scene. Bring the lights and the sky of the map into the partial
+  scene, which needs a way to find their actors without opening every package. A cache of
   mesh descriptions, keyed by path, size and modification time, would spare most of the 10 s of
   processor time that a warm import still uses. Opening the materials and textures ahead, as the
   meshes are, would mostly help a cold import. Reading the instance transforms ahead does not:

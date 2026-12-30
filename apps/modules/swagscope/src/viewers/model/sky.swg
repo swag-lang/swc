@@ -153,7 +153,14 @@ impl ModelView
     {
         if .load.isPending()
         {
+            // The complete scene takes this sky too.
             .openingSky = #move image
+            if .partial
+            {
+                var sky = .openingSky
+                .view!.setEnvironment(#move sky, extractSun: .usesPanoramaSun())
+            }
+
             return
         }
 

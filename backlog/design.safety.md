@@ -1644,13 +1644,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 570 of 579. All three module
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 579. All three module
   setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
+  reading API tests pass natively in both Release configurations and check for Windows. The
+  Linux Release application also builds.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

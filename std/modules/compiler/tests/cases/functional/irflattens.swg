@@ -150,7 +150,7 @@ func addChoices(module: *IrModule, shape: FlatShape)
     }
 
     b.ret(total)
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
 }
 
 func flatten(module: *IrModule, function: *IrFunction)->bool
@@ -167,7 +167,7 @@ func flatten(module: *IrModule, function: *IrFunction)->bool
     }
 
     discard cfg.run(function)
-    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+    requireValid(module)
     return true
 }
 
@@ -343,7 +343,7 @@ impl FlatWriter
         var module: IrModule
         var writer = FlatWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), pool: {}, kinds: [0, 0], test: 0}
         writer.write()
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
         changed += flatten(ref module, ref module.functions[0]) ? 1 : 0
         Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())

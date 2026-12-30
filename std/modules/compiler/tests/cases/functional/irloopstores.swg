@@ -147,8 +147,7 @@ private func loadsInInner(function: *IrFunction)->u32
             var source: IrModule
             buildLoads(ref source, written, isNested)
             let place = Format.toString("% %", written, isNested)
-            let check = verifyModule(ref source)
-            Swag.require(check.isValid(), check.message.toString())
+            requireValid(ref source)
             var module   = source
             let function = ref module.functions[1]
             var graph: FlowGraph

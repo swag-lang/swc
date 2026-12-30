@@ -89,8 +89,7 @@ func resultOf(module: *const IrModule)->u64
             let source = module
             var promoter: SlotPromoter
             discard promoter.run(ref module.functions[1])
-            let after = verifyModule(ref module)
-            Swag.require(after.isValid(), after.message.toString())
+            requireValid(ref module)
             Swag.require(resultOf(ref module) == resultOf(ref source), Format.toString("seed %", seed).toString())
             for ref inst in module.functions[1].code
             {
@@ -113,8 +112,7 @@ func resultOf(module: *const IrModule)->u64
             let source = module
             var promoter: SlotPromoter
             discard promoter.run(ref module.functions[1])
-            let after = verifyModule(ref module)
-            Swag.require(after.isValid(), after.message.toString())
+            requireValid(ref module)
             Swag.require(resultOf(ref module) == resultOf(ref source), Format.toString("seed %", seed).toString())
         }
     }

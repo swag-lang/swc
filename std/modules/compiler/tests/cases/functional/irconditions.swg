@@ -126,21 +126,7 @@ impl TestWriter
         var writer: TestWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
-
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
-        if not checkModule(ref module, source)
-        {
-            Console.println("seed ", seed)
-            Swag.require(false)
-        }
+        discard optimizedLike(source, seed)
     }
 }
 
@@ -272,7 +258,7 @@ func countOnlySideBlocks(test: OnlySide)->u64
     b.jump(end)
     b.begin(end)
     b.ret(test.isReal ? b.op(.FloatToIntS, .I64, result) : result)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     let source = module
     optimizeModule(ref module)
     let expected = expect JitProgram.compile(ref source)
@@ -384,7 +370,7 @@ func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
         graph.build(function)
         graph.findLoops()
         Swag.require(converter.run(function, ref graph) == balanced)
-        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        requireValid(ref b.module)
         let variant = compileVariant(ref b.module, 0)
         Swag.require(variant.call(0, 2, 5, 6, 3) == (balanced ? 17 : 12))
         Swag.require(variant.call(0, 7, 5, 6, 3) == (balanced ? 13 : 8))
@@ -471,7 +457,7 @@ func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
         graph.build(function)
         let converted = converter.run(function, ref graph, isLate: true)
         Swag.require(converted == (shape == .Pair or shape == .Guarded), Format.toString("%", shape))
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         if not converted
         {
             continue

@@ -63,7 +63,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
             b.ret(b.op(.Mul, .I64, 0, 0))
             module.functions[0].isKept = true
             addCallingLoop(ref module, calls, isHot)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
 
             var body:      X64.Body
             var allocator: X64.Allocator
@@ -116,7 +116,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     b.branch(b.op(.LtU, .I64, i, b.integer(.I64, 100)), head, end)
     b.begin(end)
     b.ret(b.op(.BitCast, .I64, more))
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
 
     var body:      X64.Body
     var allocator: X64.Allocator
@@ -176,7 +176,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
             }
 
             b.trap(.Unreachable)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             Swag.require(checkModule(ref module), Format.toString("% returns", exits).toString())
 
             var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
@@ -219,7 +219,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
         b.jump(end)
         b.begin(end)
         b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, b.op(.Xor, .I64, 0, sum), 1), 0))
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
 
         var body:      X64.Body
         var allocator: X64.Allocator

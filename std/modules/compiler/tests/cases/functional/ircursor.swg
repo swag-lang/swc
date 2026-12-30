@@ -41,7 +41,7 @@ private func buildScan(module: *IrModule, isCursor: bool)
     {
         var module: IrModule
         buildScan(ref module, isCursor)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         optimizeModule(ref module)
         Swag.require(countOf(ref module, 0, .Select) == (isCursor ? 0 : 1))
 

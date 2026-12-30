@@ -96,12 +96,7 @@ func writeCounter(b: *IrBuilder, seed: u64)
         var b: IrBuilder
         writeCounter(ref b, seed)
         let source = ref b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
+        requireValid(source)
 
         // The numbers that nothing reads would stop the vectors.
         var module = deref source

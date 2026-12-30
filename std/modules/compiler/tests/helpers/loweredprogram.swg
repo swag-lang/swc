@@ -189,15 +189,6 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
     return report
 }
 
-private func requireValid(module: *const IrModule, caller: Swag.SourceCodeLocation)
-{
-    let check = verifyModule(module)
-    if not check.isValid()
-    {
-        Swag.panic(Format.toString("%\n%", check.message, printModule(module)), caller)
-    }
-}
-
 // Runs functions in order, until one of them does not return.
 private func runFunctions(module: *const IrModule, functions: [..] const u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation, callsAddresses: bool)
 {

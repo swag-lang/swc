@@ -94,8 +94,7 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
             b.ret(b.integer(.I64, i))
         }
 
-        let check = verifyModule(ref module)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref module)
         optimizeModule(ref module, .Full, workers)
         Swag.require(verifyModule(ref module).isValid())
         let text = printModule(ref module)

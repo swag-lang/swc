@@ -27,8 +27,7 @@ private func checkTails(module: *IrModule, calls: u32)
 {
     let reference = deref module
     mergeTails(module)
-    let state = verifyModule(module)
-    Swag.require(state.isValid(), state.message.toString())
+    requireValid(module)
     Swag.require(callCount(module) == calls, Format.toString("% calls", callCount(module)).toString())
     Swag.require(checkModule(module, ref reference))
 }
@@ -213,8 +212,7 @@ private func copyTargets(function: *IrFunction)
 
         let copied = deref module
         mergeTails(module, 1)
-        let state = verifyModule(module)
-        Swag.require(state.isValid(), state.message.toString())
+        requireValid(module)
         for ref function, i in module.functions where function.code.count < copied.functions[i].code.count
         {
             merged += 1

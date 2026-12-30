@@ -374,10 +374,7 @@ impl CrowdWriter
         var writer: CrowdWriter
         writer.write(seed)
         let source = ref writer.b.module
-        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        let module = optimizedLike(source, seed)
 
         // Some loops must have places of their own.
         var body:      X64.Body

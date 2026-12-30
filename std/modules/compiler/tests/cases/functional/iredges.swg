@@ -142,7 +142,7 @@ impl EdgeWriter
         var module: IrModule
         var writer = EdgeWriter{dice: IrDice{seed}, b: IrWriter{ref module, 0, 0}, type: .I64}
         writer.write(ref module)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
 
         var graph:    FlowGraph
@@ -155,7 +155,7 @@ impl EdgeWriter
         }
 
         changed += 1
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         for x in 40_u64
         {
             var before = IrInterpreter{module: ref source}

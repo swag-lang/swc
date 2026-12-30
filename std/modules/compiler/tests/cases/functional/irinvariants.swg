@@ -31,7 +31,7 @@ func endLoop(b: *IrWriter, sum, term, turn, count, loop: u32)
 func countInLoops(source: *const IrModule, ops: [..] const IrOp, what: string)->u32
 {
     var module = deref source
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     optimizeModule(ref module, .Full)
     Swag.require(verifyModule(ref module).isValid())
     Swag.require(checkModule(ref module, source), what)

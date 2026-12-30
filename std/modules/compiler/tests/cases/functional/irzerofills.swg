@@ -188,8 +188,7 @@ private func trimZeros(module: *IrModule)->bool
         let fill   = buildFill(seed)
         let source = ref fill.module
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(source)
         Swag.require(hasZeroToTrim(ref source.functions[0]), place.toString())
         var module = deref source
         if trimZeros(ref module)

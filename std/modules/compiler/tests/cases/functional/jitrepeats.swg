@@ -92,7 +92,7 @@ func addComparisons(module: *IrModule, dice: *IrDice, count: u32)
         var module: IrModule
         var dice = IrDice{seed}
         addComparisons(ref module, ref dice, 3 + dice.below(12))
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         let source = module
         optimizeModule(ref module)
         Swag.require(checkModule(ref source), Format.toString("seed %", seed).toString())
@@ -148,7 +148,7 @@ func comparisonsIn(shape: RepeatShape, type: IrType)->u32
         b.ret(b.integer(.I64, i + 1))
     }
 
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     let program = expect JitProgram.compile(ref module)
     let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
     var count   = 0_u32

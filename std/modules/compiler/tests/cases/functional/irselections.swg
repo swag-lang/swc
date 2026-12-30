@@ -182,7 +182,7 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
     b.jump(outer)
     b.begin(done)
     b.ret(count)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     optimizeModule(ref module, .Full)
     Swag.require(verifyModule(ref module).isValid())
     for ref inst in module.functions[0].code

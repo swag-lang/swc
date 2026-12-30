@@ -211,8 +211,7 @@ private func hasVectorTurn(module: *const IrModule)->bool
     {
         let source = buildTurns(seed)
         let place  = Format.toString("seed %", seed)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module = source
         if packLanes(ref module)
         {
@@ -296,7 +295,7 @@ private func buildReread(isChanged: bool)->IrModule
     for isChanged in [false, true]
     {
         let source = buildReread(isChanged)
-        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        requireValid(ref source)
         var module = source
         Swag.require(packLanes(ref module) != isChanged, Format.toString("%", isChanged).toString())
         Swag.require(checkModule(ref module, ref source))

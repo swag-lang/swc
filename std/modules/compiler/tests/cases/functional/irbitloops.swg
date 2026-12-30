@@ -135,8 +135,7 @@ const Types: [4] IrType = [.I8, .I16, .I32, .I64]
                     let it        = BitCase{turn: turn, type: type, total: total, step: Steps[dice.below(4)], isGuarded: isGuarded, readsLast: (form & 2) != 0, readsSum: not isGuarded and (form & 4) != 0}
                     var source: IrModule
                     addCount(ref source, it, ref dice)
-                    let check = verifyModule(ref source)
-                    Swag.require(check.isValid(), check.message.toString())
+                    requireValid(ref source)
                     var module = source
                     optimizeModule(ref module, .Full)
 

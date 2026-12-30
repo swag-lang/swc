@@ -92,12 +92,7 @@ func writeClamp(b: *IrBuilder, seed: u64)
         var b: IrBuilder
         writeClamp(ref b, seed)
         let source = ref b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
+        requireValid(source)
 
         vectors += countVectorLoops(source)
         count   += 1

@@ -315,8 +315,7 @@ impl SearchWriter
         var writer: SearchWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let state  = verifyModule(source)
-        Swag.require(state.isValid(), state.message.toString())
+        requireValid(source)
 
         // The function alone first, then with all the passes.
         var part:   IrFunction
@@ -337,15 +336,13 @@ impl SearchWriter
                 inst.a = index - 1
             }
 
-            let after = verifyModule(ref module)
-            Swag.require(after.isValid(), after.message.toString())
+            requireValid(ref module)
             Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
         }
 
         var module = deref source
         optimizeModule(ref module, .Full)
-        let after = verifyModule(ref module)
-        Swag.require(after.isValid(), after.message.toString())
+        requireValid(ref module)
         Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
     }
 
@@ -500,8 +497,7 @@ func addBitSearch(b: *IrBuilder, dice: *IrDice)
         var dice = IrDice{seed}
         var b: IrBuilder
         addBitSearch(ref b, ref dice)
-        let state = verifyModule(ref b.module)
-        Swag.require(state.isValid(), state.message.toString())
+        requireValid(ref b.module)
         var module = b.module
         var main   = module.functions.popBack()
         if seed & 1
@@ -517,8 +513,7 @@ func addBitSearch(b: *IrBuilder, dice: *IrDice)
         }
 
         module.functions.add(#move main)
-        let after = verifyModule(ref module)
-        Swag.require(after.isValid(), after.message.toString())
+        requireValid(ref module)
         Swag.require(checkModule(ref module, ref b.module), Format.toString("seed %", seed).toString())
     }
 

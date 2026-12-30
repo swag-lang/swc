@@ -908,7 +908,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 167 | 29 of 171 |
   | `video` | 100 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 517 of 561 | 358 of 404 |
+  | `compiler` | 516 of 562 | 358 of 405 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -932,6 +932,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   copied from compiler metadata at compile time, and `Options.load` states that it borrows
   the option text. The complete styles round-trip, and the dumped configuration and formatted
   corpus keep the same bytes.
+- Evidence: the native line index reads vectors from the bounded, padded source bytes in
+  strict code. The source fixture covers a CRLF split between vectors and a final lone CR.
+  The interpreter's addition, multiplication and fused operation helpers are strict and take
+  no locks. They retain the first-NaN rule for compile-time and interpreted operations.
 - Waiting in the compiler formatter: the public entry needs a checked output borrow contract
   that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths
@@ -1021,7 +1025,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Release Safe fixtures exercise cold startup with one, two and three workers and the background
   scheduler with four. The native Windows Release run at `68d6b2937e` passed all 4,730 tests,
   including the process-storage name, scheduler policy and background work. The worker startup
-  and parking machinery still need checking.
+  and parking machinery still need checking. The cold-start fixture still needs the contract
+  for a captured local submitted through an indexed task array and joined before scope exit.
 - Evidence: the Windows process-storage name is formed in strict code as a fixed UTF-16
   value. The host still opens the native mapping during borrow-registry bootstrap. The
   guarded Windows executable calls no borrow guard while forming the name, including

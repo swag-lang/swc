@@ -10,17 +10,19 @@ struct ScanFold
 {
     private
     {
-        code:   Array!{IrInst}
-        paths:  [2] ScanPath
-        count:  u32
-        sum:    u32
-        data:   u32
-        size:   u32
-        index:  u32
-        factor: u64
-        bias:   u64
-        prefix: u64
-        type:   IrType
+        code:       Array!{IrInst}
+        paths:      [2] ScanPath
+        versioned:  bool
+        prefixTest: u32
+        count:      u32
+        sum:        u32
+        data:       u32
+        size:       u32
+        index:      u32
+        factor:     u64
+        bias:       u64
+        prefix:     u64
+        type:       IrType
     }
 }
 
@@ -57,19 +59,51 @@ impl ScanFold
                 continue
             }
 
-            let enter = function.terminatorOf(h - 1)
-            if enter.op != .Branch or enter.a != h or enter.b != last.b or enter.b == h
+            graph.build(function)
+            if graph.predecessorsOf(h).count != 2 or last.b == h
             {
                 continue
             }
 
-            graph.build(function)
-            let defs = graph.describeValues(function)
-            if graph.predecessorsOf(h).count == 2 and
-               .consumer(function, defs, h) and
-               .sources(function, graph, defs, h - 1)
+            let preds  = graph.predecessorsOf(h)
+            let q      = preds[0] == h ? preds[1] : preds[0]
+            let choice = function.terminatorOf(q)
+            if choice.op != .Branch or choice.a != h or q >= h or q == 0
             {
-                .replace(function, h - 1)
+                continue
+            }
+
+            .versioned = choice.b != last.b
+            var p = q
+            if .versioned
+            {
+                // A short-input guard selects an unchecked version of the
+                // fold. Keep the guard and the fallback, including all traps.
+                let block = function.blocks[q]
+                if graph.predecessorsOf(q).count != 1 or
+                   block.count != 2 or
+                   function.code[block.first].op != .LtU
+                {
+                    continue
+                }
+
+                p = q - 1
+                let enter = function.terminatorOf(p)
+                if enter.op != .Branch or enter.a != q or enter.b != last.b
+                {
+                    continue
+                }
+            }
+
+            let defs = graph.describeValues(function)
+            if .versioned and function.code[function.blocks[q].first].a != function.code[body.first + body.count - 2].b
+            {
+                continue
+            }
+
+            if .consumer(function, defs, h, p) and .sources(function, graph, defs, p)
+            {
+                .replace(function, .versioned ? h : p)
                 return true
             }
         }
@@ -80,7 +114,7 @@ impl ScanFold
 
 private impl ScanFold
 {
-    mtd consumer(function: *IrFunction, defs: *const Definitions, h: u32)->bool
+    mtd consumer(function: *IrFunction, defs: *const Definitions, h, p: u32)->bool
     {
         let body = function.blocks[h]
         let end  = body.first + body.count
@@ -113,8 +147,8 @@ private impl ScanFold
         .size   = test.b
         .factor = defs.numberOf(function, mul.b, 0)
 
-        // The loop has exactly two carried values. Nothing else it
-        // defines may escape, including the final index.
+        // Two values are carried. A versioned fold may share them with
+        // its fallback. It must still write them just once per iteration.
         if .factor <= 1 or
            .sum == .index or
            .data == .size or
@@ -122,8 +156,7 @@ private impl ScanFold
            .size == .index or
            .data == .sum or
            .data == .index or
-           defs.writes[.index] != 2 or
-           defs.writes[.sum] != 2 or
+           (not .versioned and (defs.writes[.index] != 2 or defs.writes[.sum] != 2)) or
            defs.writes[.size] == 0 or
            defs.writes[.size] > 2 or
            defs.writes[.data] != defs.writes[.size]
@@ -192,21 +225,36 @@ private impl ScanFold
             next += 1
         }
 
-        if next != end - 2 or not .starts(function, defs, h - 1)
+        if next != end - 2 or not .starts(function, defs, p)
         {
             return false
         }
 
+        var setsIndex = 0
+        var setsSum   = 0
         for at in body.first until end - 1
         {
             let v = function.code[at].dst
-            if v != .sum and v != .index and defs.isVariable[v]
+            if v == .index
+            {
+                setsIndex += 1
+            }
+            else if v == .sum
+            {
+                setsSum += 1
+            }
+            else if defs.isVariable[v]
             {
                 return false
             }
         }
 
-        let before = function.blocks[h - 1]
+        if setsIndex != 1 or setsSum != 1
+        {
+            return false
+        }
+
+        let before = function.blocks[p]
         let skip   = .prefix == 256 ? NoValue : before.first + before.count - 2
         for ref inst, at in function.code where at < body.first or at >= end
         {
@@ -214,7 +262,7 @@ private impl ScanFold
             visitReads(function, inst)
             {
                 let v = deref operand
-                if (v == .index and at != skip) or (v != .sum and v != .index and defs.block[v] == h)
+                if (not .versioned and v == .index and at != skip) or (v != .sum and v != .index and defs.block[v] == h)
                 {
                     bad = true
                 }
@@ -271,7 +319,8 @@ private impl ScanFold
                 return false
             }
 
-            .prefix = defs.numberOf(function, eq.b, 256)
+            .prefixTest = end - 4
+            .prefix     = defs.numberOf(function, eq.b, 256)
             if .prefix > 255 or 0_u64 - #wrap .bias > 255
             {
                 return false
@@ -313,12 +362,38 @@ private impl ScanFold
             }
 
             let len = function.code[block.first]
-            if len.op != .Sub or len.dst != .size
+            if len.op != .Sub
             {
                 continue
             }
 
-            let exit = function.terminatorOf(e)
+            var exit = function.terminatorOf(e)
+            if len.dst != .size
+            {
+                // A checked difference commits its result in the next block.
+                if exit.op != .Branch or
+                   exit.b != e + 1 or
+                   exit.b >= p or
+                   graph.predecessorsOf(exit.b).count != 1 or
+                   function.blocks[exit.b].count < 2
+                {
+                    continue
+                }
+
+                let copy = function.code[function.blocks[exit.b].first]
+                if copy.op != .Copy or
+                   copy.dst != .size or
+                   copy.a != len.dst or
+                   defs.isVariable[len.dst] or
+                   not .pure(function, exit.b) or
+                   function.terminatorOf(exit.a).op != .Trap
+                {
+                    continue
+                }
+
+                exit = function.terminatorOf(exit.b)
+            }
+
             if exit.op != .Jump or exit.a <= e or exit.a > p or (join != NoValue and exit.a != join)
             {
                 return false
@@ -364,6 +439,11 @@ private impl ScanFold
         // memory intact. Paths that leave early still take their old exits.
         for i in join until p + 1
         {
+            if function.terminatorOf(i).op == .Trap
+            {
+                continue
+            }
+
             if i != join
             {
                 for src in graph.predecessorsOf(i) where src < join or src > p
@@ -580,6 +660,9 @@ private impl ScanFold
         return true
     }
 
+    // For a versioned fold, leave the seed and choice in place. Replace
+    // only the unchecked loop, writing both the result and the exact
+    // final index on its sole exit. The slow path is untouched.
     mtd replace(function: *IrFunction, p: u32)
         where ends .code
         where ends function.code
@@ -588,8 +671,9 @@ private impl ScanFold
 
         // The last read is the delimiter. Accumulate the previous
         // byte only when the cursor advances past it.
-        let prev   = function.addValue(.I8)
-        let result = function.addValue(.type)
+        let remembered = .versioned and .prefix < 256 ? function.addValue(.I8) : NoValue
+        let prev       = function.addValue(.I8)
+        let result     = function.addValue(.type)
         rewriteBlocks(function, ref .code)
         {
             let position = function.code[block.first].position
@@ -610,9 +694,19 @@ private impl ScanFold
                 }
             }
 
-            for at in block.first until block.first + block.count - 1
+            let keepBody = not .versioned or index != p
+            for at in block.first until block.first + block.count - 1 where keepBody
             {
-                .code.add(function.code[at])
+                // The same first byte reaches the guard, so reuse its
+                // prefix comparison across the two versions.
+                if remembered != NoValue and at == .prefixTest
+                {
+                    .code.add(IrInst{op: .Copy, type: .I8, dst: function.code[at].dst, a: remembered, position: position})
+                }
+                else
+                {
+                    .code.add(function.code[at])
+                }
             }
 
             for i in .count
@@ -627,6 +721,11 @@ private impl ScanFold
                         // zero seed. Later occurrences are ordinary bytes.
                         let sign = function.constant(ref .code, .I8, .prefix, position)
                         let skip = function.compute(ref .code, IrInst{op: .Eq, type: .I8, a: first, b: sign, position: position})
+                        if remembered != NoValue
+                        {
+                            .code.add(IrInst{op: .Copy, type: .I8, dst: remembered, a: skip, position: position})
+                        }
+
                         let zero = function.constant(ref .code, .I8, 0_u64 - #wrap .bias, position)
                         first = function.compute(ref .code, IrInst{op: .Select, type: .I8, a: zero, b: first, imm: skip, position: position})
                     }
@@ -645,6 +744,11 @@ private impl ScanFold
             if index == p
             {
                 .code.add(IrInst{op: .Copy, type: .type, dst: .sum, a: result, position: position})
+                if .versioned
+                {
+                    .code.add(IrInst{op: .Copy, type: .I64, dst: .index, a: .size, position: position})
+                }
+
                 .code.add(IrInst{op: .Jump, dst: NoValue, a: term.b, position: position})
             }
             else

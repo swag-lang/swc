@@ -1979,7 +1979,7 @@ private impl Vectorizer
         return total
     }
 
-    // Converts integers of at most 32 bits to floats of 32 bits.
+    // Converts integers of at most 32 bits to floats.
     mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
     {
         const Convert   = VectorCode{.None, .Op0F, 0x5B}
@@ -1988,16 +1988,25 @@ private impl Vectorizer
         const BothStart = 0x5300_0080_u64     // Their sum
 
         let from = .body().values[inst.a].type
-        if inst.type != .F32 or from == .I64
+        if from == .I64
         {
             return false
         }
 
         let isSigned = inst.op == .IntToFloatS
-        let a        = .widen(.operand(inst.a, from, at), .I32, isSigned)
+        let a        = .widen(.operand(inst.a, from, at), inst.type == .F64 ? .I64 : .I32, isSigned)
         if a == NoValue
         {
             return false
+        }
+
+        if inst.type == .F64
+        {
+            // At 2^52 each bit pattern advances by one. The extra 2^31 covers
+            // negative inputs, so both signed and unsigned sums stay in that range.
+            let bias = .constantOp(.I64, 0x4330_0000_8000_0000)
+            let bits = .binaryOp(.Add, .I64, a, bias)
+            return .setVector(inst.dst, .binaryOp(.SubF, .F64, bits, bias))
         }
 
         if isSigned or .body().vectorOps[a].max <= greatestSigned(.I32)

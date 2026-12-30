@@ -142,6 +142,62 @@ private func isVectorized(module: *const IrModule)->bool
     }
 }
 
+// Every signed or unsigned input of up to 32 bits has an exact double, including
+// the two values on each side of the bit where the sign changes.
+#test
+{
+    var dice = IrDice{79}
+    for type in [IrType.I8, .I16, .I32]
+    {
+        let size = cast(s64, sizeOf(type))
+        var bytes: [1040] u8
+        var raw:   [259] u64
+        for i in 259
+        {
+            raw[i] = dice.next() & maskOf(type)
+        }
+
+        raw[0] = 0
+        raw[1] = maskOf(type)
+        raw[2] = maskOf(type) >> 1
+        raw[3] = raw[2] + 1
+        for x, i in raw
+        {
+            for j in size
+            {
+                bytes[i * cast(u64, size) + cast(u64, j)] = cast(u8, (x >> cast(u32, j * 8)) & 255)
+            }
+        }
+
+        for op in [IrOp.IntToFloatS, .IntToFloatU]
+        {
+            var module: IrModule
+            buildLoop(ref module, size, func|op, type, size|(b, offset)
+            {
+                let x    = b.op(.Load, type, b.op(.Add, .I64, 1, offset))
+                let into = b.op(.Mul, .I64, offset, b.integer(.I64, 8 / size))
+                b.store(.F64, b.op(.Add, .I64, 0, into), b.op(op, .F64, x))
+            })
+
+            Swag.require(isVectorized(ref module), Format.toString("% %", op, type).toString())
+            let program = expect JitProgram.compile(ref module)
+            for count in [1_u64, 7, 8, 15, 16, 31, 32, 33, 259]
+            {
+                var out: [260] f64
+                cast(Loop, program.address(0))(ref out, ref bytes, ref bytes, count)
+                for i in count
+                {
+                    let below    = op == .IntToFloatS and raw[i] > maskOf(type) >> 1
+                    let expected = cast(f64, cast(s64, raw[i]) - (below ? cast(s64, maskOf(type) + 1) : 0))
+                    Swag.require(cast #bit(u64, out[i]) == cast #bit(u64, expected))
+                }
+
+                Swag.require(out[count] == 0)
+            }
+        }
+    }
+}
+
 // A shift of a byte must keep even the set bits of its neighbor out of its result.
 #test
 {

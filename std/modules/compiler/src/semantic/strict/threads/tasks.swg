@@ -399,9 +399,8 @@ private impl TaskChecker
 
         let place = .origins.places.placeOf(closure)
         let code  = ref program.functions[body]
-        for i in code.captureCount
+        for ref capture, i in program.capturesOf(code)
         {
-            let capture = ref program.closureCaptures[code.firstCapture + i]
             let isShown = function.signatures.isView(program, capture.type)
             let held    = isShown ? HeldViews{} : viewsHeld(program, function.signatures, capture.type)
             let isView  = isShown or held.isAny
@@ -450,7 +449,7 @@ private impl TaskChecker
             }
 
             let first = .loans.count
-            .addLoans(at, i, group, isLoop, ref sent)
+            .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             if capture.isAddress and isView and not sent.isShared
             {
                 // What the variable shows goes with it, and can be written when the variable is only read.
@@ -473,7 +472,7 @@ private impl TaskChecker
                 sent.shown    = program.types.sizeOf(capture.type)
                 sent.isRead   = capture.flags & .Mutable == .Zero
                 sent.value    = NoValue
-                .addLoans(at, i, group, isLoop, ref sent)
+                .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             }
 
             if showsViews(program, function.signatures, capture.type, capture.isAddress)
@@ -487,7 +486,7 @@ private impl TaskChecker
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
                 sent.write    = NoValue
-                .addLoans(at, i, group, isLoop, ref sent)
+                .addLoans(at, cast(u32, i), group, isLoop, ref sent)
             }
 
             // What the captured value shows comes from the same call.

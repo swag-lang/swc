@@ -1113,6 +1113,13 @@ impl Program
     // Returns what a closure captures.
     mtd const capturesOf(info: *const FunctionInfo)->[..] const ClosureCapture => rangeOf(ref .closureCaptures, info.firstCapture, info.captureCount)
 
+    // Returns the parameters of a generic declaration.
+    mtd const paramsOf(decl: *const GenericDecl)->[..] const GenericParam => rangeOf(ref .genericParams, decl.firstParam, decl.paramCount)
+
+    // Returns the arguments of an instance.
+    mtd const argumentsOf(instance: *const GenericInstance)->[..] const Operand =>
+        rangeOf(ref .genericArgs, instance.firstArg, .generics[instance.generic].paramCount)
+
     // Returns the name of a symbol alone, such as `area`, valid until the next name is added.
     mtd const simpleName(symbol: SymbolId)->string
         where never writes => .names.get(.symbols[symbol].name)

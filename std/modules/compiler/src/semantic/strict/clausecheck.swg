@@ -820,9 +820,9 @@ private impl ClauseCheck
         {
             let instance = ref program.instances[number - 1]
             let generic  = ref program.generics[instance.generic]
-            for i in generic.paramCount where program.genericArgs[instance.firstArg + i].type == type
+            for ref argument, i in program.argumentsOf(instance) where argument.type == type
             {
-                return String.from(program.names.get(program.genericParams[generic.firstParam + i].name))
+                return String.from(program.names.get(program.paramsOf(generic)[i].name))
             }
         }
 

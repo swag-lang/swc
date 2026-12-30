@@ -300,6 +300,12 @@ struct IrDevice
     public fields:    Array!{IrStageField}       // Fields of the inputs and of the outputs, one for each member of their structures
 }
 
+internal impl IrDevice
+{
+    // Returns the members of a structure.
+    mtd const membersOf(layout: *const IrLayout)->[..] const IrLayoutMember => rangeOf(ref .members, layout.first, layout.count)
+}
+
 // Returns the vector of `count` lanes of type `lane`, or `Void` when no device has it.
 func vectorTypeOf(lane: IrType, count: u32)->IrType
 {

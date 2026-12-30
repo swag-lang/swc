@@ -414,6 +414,11 @@ impl GuardProver
             }
         }
 
+        if isTested and hasIndexStop(function, graph) and .foldRecords(function, graph)
+        {
+            .hasDivided = true
+        }
+
         if hasLong
         {
             .computeLong(function)
@@ -1126,6 +1131,17 @@ func isIndexStop(function: *IrFunction, block: u32)->bool
 {
     let last = function.terminatorOf(block)
     return function.blocks[block].count == 1 and last.op == .Trap and last.imm == cast(u8, IrTrap.Bounds)
+}
+
+// Like the record proofs, this only looks at reachable blocks.
+private func hasIndexStop(function: *IrFunction, graph: *const FlowGraph)->bool
+{
+    for block in graph.order where isIndexStop(function, block)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Tells whether `inst` depends on the sign of its first operand, which a division by a power of two looks for too.
@@ -5968,6 +5984,66 @@ private impl GuardProver
         }
 
         return true
+    }
+
+    // On a selected arm, an immutable record can have only one value in a field.
+    mtd foldRecords(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        if not .places.count or function.code.count > MaxTableCode
+        {
+            return false
+        }
+
+        var changed = false
+        for block in graph.order
+        {
+            let home = function.blocks[block]
+            for at in home.first until home.first + home.count where function.code[at].op == .Load and isInteger(function.code[at].type)
+            {
+                let load  = ref .code[at]
+                let field = .recordField(load)
+                if field.count == 0
+                {
+                    continue
+                }
+
+                var filters: [12] RecordFilter
+                let used = .recordFilters(field, {block}, filters[until filters.count])
+                if not used
+                {
+                    continue
+                }
+
+                .beginProof(MaxSteps)
+                let end = .provenRecordEnd(load, {block}, MaxDepth)
+                if end.high != 0 or end.low / field.stride >= field.count
+                {
+                    continue
+                }
+
+                var value: Folded
+                for i in end.low / field.stride + 1 where .recordReaches(i, filters[until used])
+                {
+                    let bits = .readRecord(field, i, sizeOf(load.type))
+                    if value.isKnown and bits != value.bits
+                    {
+                        value.isKnown = false
+                        break
+                    }
+
+                    value = {true, bits}
+                }
+
+                if value.isKnown
+                {
+                    let inst = ref function.code[at]
+                    deref inst = {op: .Const, dst: inst.dst, type: inst.type, imm: value.bits, position: inst.position}
+                    changed = true
+                }
+            }
+        }
+
+        return changed
     }
 
     // A checked index can only fetch one of the known words in a table. Read all

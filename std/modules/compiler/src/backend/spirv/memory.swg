@@ -668,7 +668,7 @@ private impl SpirvMemory
             return .canDeclare(layout)
         }
 
-        for i in it.count where not .isWhole(.module!.device.members[it.first + i].layout)
+        for ref member in .module!.device.membersOf(ref it) where not .isWhole(member.layout)
         {
             return false
         }
@@ -753,9 +753,8 @@ private impl SpirvMemory
 
         case .Structure:
             var members: Array!{u32}
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if isPlain or .canDeclare(member.layout)
                 {
                     members.add(.typeOf(member.layout, isPlain))
@@ -764,9 +763,8 @@ private impl SpirvMemory
 
             id = words.newType(.TypeStruct, members.toSlice())
             var place = 0_u32
-            for i in it.count
+            for ref member in .module.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if not isPlain and .canDeclare(member.layout)
                 {
                     words.decorateMember(id, place, .Offset, [member.offset])
@@ -886,9 +884,8 @@ private impl SpirvMemory
                 return false
             }
 
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if .canDeclare(member.layout) and not .validBlockLayout(member.layout, at + member.offset)
                 {
                     return false
@@ -913,9 +910,8 @@ private impl SpirvMemory
             return .blockAlignment(it.element)
         case .Structure:
             var alignment = 4_u32
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if .canDeclare(member.layout)
                 {
                     alignment = Math.max(alignment, .blockAlignment(member.layout))
@@ -1021,9 +1017,8 @@ private impl SpirvMemory
                 var found    = NoValue
                 var index    = 0_u32
                 var isHidden = false
-                for i in layout.count
+                for ref member in .module!.device.membersOf(ref layout)
                 {
-                    let member     = .module!.device.members[layout.first + i]
                     let isDeclared = isPlain or .canDeclare(member.layout)
                     let isThere    = offset >= member.offset and offset < member.offset + .layouts[member.layout].size
                     isHidden = isHidden or isThere

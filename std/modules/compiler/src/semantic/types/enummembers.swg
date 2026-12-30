@@ -58,9 +58,9 @@ impl TypeTable
             return known ? known.value : NoValue
         }
 
-        for i in layout.memberCount where .members[layout.firstMember + i].name == name
+        for ref member, i in .membersOf(layout) where member.name == name
         {
-            return i
+            return cast(u32, i)
         }
 
         return NoValue

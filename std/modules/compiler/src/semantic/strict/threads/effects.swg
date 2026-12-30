@@ -1375,10 +1375,9 @@ private impl ThreadEffects
             break
         }
 
-        for i in started.captureCount where closure.root == .Slot
+        for ref capture in program.capturesOf(started) where closure.root == .Slot
         {
-            let offset  = program.closureCaptures[started.firstCapture + i].offset
-            let place   = closure.at(#sizeof(u64) + offset)
+            let place   = closure.at(ClosureCaptureStart + capture.offset)
             var isKnown = false
             var isRight = true
             for ref write in code.code where write.op == .Store or write.op == .MemCopy
@@ -1400,7 +1399,7 @@ private impl ThreadEffects
 
             if isKnown and isRight
             {
-                .many.add({body, offset})
+                .many.add({body, capture.offset})
             }
         }
     }

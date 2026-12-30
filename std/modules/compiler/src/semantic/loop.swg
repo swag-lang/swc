@@ -546,9 +546,9 @@ private func enumValues(body: *Body, type: TypeId)->Operand
     let layout = deref program.types.enumOf(type)
     let size   = program.types.sizeOf(type)
     let offset = program.addData(size * layout.memberCount, Math.max(size, 1))
-    for i in layout.memberCount
+    for ref member, i in program.types.membersOf(ref layout)
     {
-        body.storeData(offset + i * size, memberValue(type, ref program.types.members[layout.firstMember + i]))
+        body.storeData(offset + i * size, memberValue(type, member))
     }
 
     return Operand.data(program.types.arrayOf(type, layout.memberCount), offset)

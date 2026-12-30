@@ -818,3 +818,23 @@ var ToolDockDynamicId:   String
         sheet.hookOnEvent = null
     }
 }
+
+// Folding hides what the inspector holds, also what comes meanwhile, and unfolding brings back
+// only what showed.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 900, 600, false)
+    let inspector = Inspector.create(ref host.root)
+    inspector.setTitle("Selection")
+    let kept   = inspector.addAction("Reset")
+    let unused = inspector.addAction("Detach")
+    unused.hide()
+    inspector.setFolded(true)
+    let added = inspector.addAction("Late")
+    let row  = inspector.addRow("Name", EditBox.create(inspector, ""))
+    Swag.require(kept.isHidden() and added.isHidden() and row.isHidden())
+    inspector.setFolded(false)
+    Swag.require(not kept.isHidden() and not added.isHidden() and not row.isHidden())
+    Swag.require(unused.isHidden())
+}

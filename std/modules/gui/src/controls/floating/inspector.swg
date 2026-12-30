@@ -48,6 +48,7 @@ struct Inspector
 
     rows:    Array!{InspectorRow}
     actions: Array!{*IconButton}
+    hidden:  Array!{*const Wnd}     // Children that the application had hidden when the inspector folded.
     #[Swag.View]
     content: maybe *Wnd
 }
@@ -155,15 +156,12 @@ impl IWnd for Inspector
         // A middle dot between two actions of the head that are written in words. Glyphs need
         // none: the air between their cells already parts them.
         let dotFont = theme.createDefaultFont(metrics.defaultFontSize - 1)
-        for i in 1 until .actions.count
+        var previous: maybe *IconButton
+        for action in .actions where action.isLocallyVisible()
         {
-            let action = .actions[i]
-            if not action.isLocallyVisible()
-            {
-                continue
-            }
-
-            if action.flags.has(.IconOnly) or .actions[i - 1].flags.has(.IconOnly)
+            let before = previous
+            previous = action
+            if not before or before.flags.has(.IconOnly) or action.flags.has(.IconOnly)
             {
                 continue
             }
@@ -257,6 +255,7 @@ impl Inspector
         }
 
         .actions.add(button)
+        .foldAway(button)
         .relayout()
         return button
     }
@@ -284,6 +283,7 @@ impl Inspector
         }
 
         .rows.add(InspectorRow{label: label, editor: editor, fill: fill})
+        .foldAway(editor)
         .relayout()
         return editor
     }
@@ -312,6 +312,7 @@ impl Inspector
         }
 
         .content = content
+        .foldAway(content)
         .relayout()
         return content
     }
@@ -334,6 +335,7 @@ impl Inspector
 
         .rows.clear()
         .actions.clear()
+        .hidden.clear()
         .title.clear()
         .detail.clear()
         .relayout()
@@ -349,7 +351,16 @@ impl Inspector
         }
 
         .folded = folded
-        for child in .children
+        if folded
+        {
+            .hidden.clear()
+            for child in .children where not child.isLocallyVisible()
+            {
+                .hidden.add(child)
+            }
+        }
+
+        for child in .children where not .hidden.contains(child)
         {
             child.show(not folded)
         }
@@ -465,6 +476,15 @@ impl Inspector
         let font    = .theme().createDefaultFont(metrics.defaultFontSize - 1)
         let length  = Painter.measureString(.tabText(), font).width + 2 * metrics.inspector_LabelGap
         return {metrics.control_InspectorHeight, Math.ceil(length)}
+    }
+
+    // Hides a child that comes while only the edge tab shows, until the inspector unfolds.
+    private mtd foldAway(child: *Wnd)
+    {
+        if .folded
+        {
+            child.hide()
+        }
     }
 
     private mtd relayout()

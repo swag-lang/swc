@@ -316,7 +316,14 @@ impl PushButton
     {
         let metrics = .themeMetrics()
 
+        // A resting button turns bold when the keyboard makes it the answer: its caption still
+        // fits then, on a narrower margin.
         var result = .captionWidth(bold: .form == .Strong) + 2 * metrics.btnPush_TextMargin
+        if .form == .Normal or .form == .Default
+        {
+            result = Math.max(result, .captionWidth(bold: true) + 2 * metrics.btnPush_Padding)
+        }
+
         if .icon.isValid() and not .name.isEmpty()
         {
             result += metrics.iconText_Margin

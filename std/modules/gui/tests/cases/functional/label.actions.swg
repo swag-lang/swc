@@ -118,3 +118,30 @@ using Core, Pixel
     label.setText("Saved <draft>")
     Swag.require(label.name.isPlain())
 }
+
+// The link under the pointer lights up whole, on every line it takes, and the one that the pointer
+// left goes out even when the next one touches it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(360, 170)
+    let label = Label.createMarkup(ref host.root, "<a href=\"one\">first link on several lines</a><a href=\"two\">second</a>", {20, 20, 110, 100}, flags: .WordWrap)
+    discard host.renderSettled(ref host.root)
+    let first  = label.name.chunks.front().urlStart
+    let second = label.name.chunks.back().urlStart
+    Swag.require(first != second)
+    for target in [first, second, first]
+    {
+        for chunk in label.name.chunks where chunk.urlStart == target
+        {
+            host.moveMouse(chunk.boundRect.center() + chunk.pos + label.surfaceRect().topLeft())
+            break
+        }
+
+        discard host.renderSettled(ref host.root)
+        for chunk in label.name.chunks where chunk.isUrl
+        {
+            Swag.require(chunk.isHotUrl == (chunk.urlStart == target))
+        }
+    }
+}

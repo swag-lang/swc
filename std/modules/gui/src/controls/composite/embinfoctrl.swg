@@ -62,7 +62,6 @@ impl IWnd for InfoBar
 
     mtd impl onTimerEvent(_: *TimerEvent)
     {
-        .timer = null
         .dismiss()
     }
 

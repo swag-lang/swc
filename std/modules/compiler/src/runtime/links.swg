@@ -169,14 +169,7 @@ private impl ProgramLinker
             let first = guarded.addBlock()
             guarded.beginBlock(first)
             let isMet = entry.kind == .Drop ? .isOwned(ref guarded, mark) : isLibrary ? readData(ref guarded, .I8, mark.claim) : isNotSet(ref guarded, mark)
-            let work  = guarded.addBlock()
-            let next  = guarded.addBlock()
-            guarded.emit(first, IrInst{op: .Branch, type: .I8, dst: isMet, a: work, b: next, position: NoValue})
-            guarded.beginBlock(work)
-            addCall(ref guarded, work, .Call, entry.function, [])
-            guarded.emit(work, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
-            guarded.beginBlock(next)
-            endFunction(ref guarded, next)
+            endFunction(ref guarded, callWhen(ref guarded, first, isMet, entry.function, []))
             entry.function = cast(u32, program.module.functions.count)
             program.module.functions.add(#move guarded)
         }
@@ -337,14 +330,7 @@ private impl ProgramLinker
                 made.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: slot, a: NoValue, b: NoValue, position: NoValue, imm: .slotOf(variable)})
                 made.emit(block, IrInst{op: .Load, type: .I64, dst: held, a: slot, b: NoValue, position: NoValue})
                 made.emit(block, IrInst{op: .Eq, type: .I64, dst: same, a: held, b: own, position: NoValue})
-                let ended = made.addBlock()
-                let next  = made.addBlock()
-                made.emit(block, IrInst{op: .Branch, type: .I8, dst: same, a: ended, b: next, position: NoValue})
-                made.beginBlock(ended)
-                addCall(ref made, ended, .Call, inst.a, [own])
-                made.emit(ended, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
-                block = next
-                made.beginBlock(block)
+                block = callWhen(ref made, block, same, inst.a, [own])
             }
 
             endFunction(ref made, block)
@@ -585,6 +571,19 @@ private func addCall(function: *IrFunction, block: u32, op: IrOp, callee: u32, a
     let first = cast(u32, function.arguments.count)
     function.arguments.add(arguments)
     function.emit(block, IrInst{op: op, type: .Void, dst: NoValue, a: callee, b: first, position: NoValue, imm: arguments.count})
+}
+
+// Ends `block` with a call that only runs when a truth value is set, and returns the block that follows, which is open.
+private func callWhen(function: *IrFunction, block: u32, isMet: IrValue, callee: u32, arguments: [..] const IrValue)->u32
+{
+    let work = function.addBlock()
+    let next = function.addBlock()
+    function.emit(block, IrInst{op: .Branch, type: .I8, dst: isMet, a: work, b: next, position: NoValue})
+    function.beginBlock(work)
+    addCall(function, work, .Call, callee, arguments)
+    function.emit(work, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
+    function.beginBlock(next)
+    return next
 }
 
 private func endFunction(function: *IrFunction, block: u32)

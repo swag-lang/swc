@@ -17,6 +17,9 @@ struct BackwardMinimum
         costs:     u32
         bias:      u32
         weight:    u32
+        lastA:     u32
+        lastB:     u32
+        guarded:   bool
         capacity:  u64
         temporary: Array!{bool}
     }
@@ -33,21 +36,27 @@ impl BackwardMinimum
 
         for h in 1 until cast(u32, f.blocks.count) - 1
         {
-            let head  = f.terminatorOf(h)
-            let tail  = f.terminatorOf(h + 1)
             let entry = f.terminatorOf(h - 1)
-            if f.blocks[h].count != 8 or f.blocks[h + 1].count != 11 or
-               head.op != .Branch or head.a <= h + 1 or head.b != h + 1 or
-               tail.op != .Branch or tail.a != h or tail.b != head.a or
-               entry.op != .Jump or entry.a != h
+            if f.blocks[h].count != 8 or entry.op != .Jump or entry.a != h
             {
                 continue
             }
 
+            let head = f.terminatorOf(h)
+            let tail = f.terminatorOf(h + 1)
             graph.build(f)
-            if graph.predecessorsOf(h).count == 2 and
-               graph.predecessorsOf(h + 1).count == 1 and
-               .matches(f, graph.describeValues(f), places, h)
+            .guarded = false
+            let simple = f.blocks[h + 1].count == 11 and
+                         head.op == .Branch and head.a > h + 1 and head.b == h + 1 and
+                         tail.op == .Branch and tail.a == h and tail.b == head.a and
+                         graph.predecessorsOf(h).count == 2 and graph.predecessorsOf(h + 1).count == 1 and
+                         .matches(f, graph.describeValues(f), places, h)
+            if not simple
+            {
+                .guarded = .matchesGuarded(f, graph, places, h)
+            }
+
+            if simple or .guarded
             {
                 .emit(f, h)
                 return true
@@ -165,6 +174,165 @@ private impl BackwardMinimum
         return true
     }
 
+    mtd needs(f: *IrFunction, index: u32, operations: [..] const IrOp)->bool
+    {
+        let block = f.blocks[index]
+        if block.count != operations.count
+        {
+            return false
+        }
+
+        for op, i in operations where f.code[block.first + i].op != op
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd matchesGuarded(f: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace, h: u32)->bool
+    {
+        if h + 8 >= f.blocks.count or
+           not .needs(f, h, [.Add, .Copy, .Shl, .Add, .Load, .Add, .LtS, .Branch]) or
+           not .needs(f, h + 1, [.Add, .Eq, .Branch]) or
+           not .needs(f, h + 2, [.Mul, .Copy, .Jump]) or
+           not .needs(f, h + 3, [.Copy, .Jump]) or
+           not .needs(f, h + 4, [.Load, .Add, .Xor, .Xor, .And, .LtS, .Branch]) or
+           not .needs(f, h + 5, [.LtS, .Branch]) or
+           not .needs(f, h + 6, [.Copy, .Truncate, .Copy, .Jump]) or
+           not .needs(f, h + 7, [.LtS, .Branch])
+        {
+            return false
+        }
+
+        let first = f.terminatorOf(h)
+        let choose = f.terminatorOf(h + 1)
+        let trapped = f.terminatorOf(h + 4)
+        let better = f.terminatorOf(h + 5)
+        let repeat = f.terminatorOf(h + 7)
+        if first.a != h + 8 or first.b != h + 1 or
+           choose.a != h + 3 or choose.b != h + 2 or
+           f.terminatorOf(h + 2).a != h + 4 or f.terminatorOf(h + 3).a != h + 4 or
+           trapped.b != h + 5 or f.blocks[trapped.a].count != 1 or f.terminatorOf(trapped.a).op != .Trap or
+           (trapped.a >= h and trapped.a <= h + 7) or
+           better.a != h + 6 or better.b != h + 7 or
+           f.terminatorOf(h + 6).a != h + 7 or repeat.a != h or repeat.b != first.a
+        {
+            return false
+        }
+
+        for count, i in [2_u32, 1, 1, 1, 2, 1, 1, 2] where graph.predecessorsOf(h + cast(u32, i)).count != count
+        {
+            return false
+        }
+
+        let defs  = graph.describeValues(f)
+        let head  = f.code.toSlice()[f.blocks[h].first until f.blocks[h].first + 7]
+        let cond  = f.code.toSlice()[f.blocks[h + 1].first until f.blocks[h + 1].first + 2]
+        let mul   = f.code.toSlice()[f.blocks[h + 2].first until f.blocks[h + 2].first + 2]
+        let none  = f.code[f.blocks[h + 3].first]
+        let costs = f.code.toSlice()[f.blocks[h + 4].first until f.blocks[h + 4].first + 6]
+        let test  = f.code[f.blocks[h + 5].first]
+        let take  = f.code.toSlice()[f.blocks[h + 6].first until f.blocks[h + 6].first + 3]
+        let step  = f.code[f.blocks[h + 7].first]
+        .index = head[0].a
+        .best = take[0].dst
+        .source = take[2].dst
+        .edges = head[3].a
+        .costs = cond[0].a
+        .bias = head[5].b
+        .lastA = cond[1].a
+        .lastB = cond[1].b
+
+        let next = head[0].dst
+        let span = head[5].dst
+        let extra = mul[1].dst
+        let score = costs[1].dst
+        if head[1].dst != .index or head[1].a != next or head[2].a != next or
+           defs.numberOf(f, head[0].b, 0) != Swag.U64.Max or defs.numberOf(f, head[2].b, 0) != 2 or
+           head[3].b != head[2].dst or head[4].a != head[3].dst or head[4].type != .I32 or head[4].imm or
+           head[5].a != head[4].dst or head[6].a != span or
+           defs.numberOf(f, head[6].b, 1) != 0 or head[6].dst != first.dst or
+           cond[0].b != head[2].dst or cond[1].type != .I64 or cond[1].dst != choose.dst or
+           mul[0].a != span or mul[0].b != span or mul[1].a != mul[0].dst or
+           none.dst != extra or defs.numberOf(f, none.a, 1) != 0 or defs.writes[extra] != 2 or
+           costs[0].type != .I32 or costs[0].a != cond[0].dst or costs[0].imm or
+           costs[1].a != costs[0].dst or costs[1].b != extra or
+           costs[2].a != costs[0].dst or costs[2].b != score or
+           costs[3].a != extra or costs[3].b != score or
+           costs[4].a != costs[2].dst or costs[4].b != costs[3].dst or
+           costs[5].a != costs[4].dst or defs.numberOf(f, costs[5].b, 1) != 0 or costs[5].dst != trapped.dst or
+           test.a != score or test.b != .best or test.dst != better.dst or
+           take[0].a != score or take[1].a != next or take[1].type != .I32 or take[2].a != take[1].dst or
+           .source == .best or
+           step.b != next or defs.numberOf(f, step.a, 1) != 0 or step.dst != repeat.dst
+        {
+            return false
+        }
+
+        let edges = defs.instructionOf(f, .edges)
+        let data = defs.instructionOf(f, .costs)
+        if not edges or not data
+        {
+            return false
+        }
+
+        let a = KeptCode.objectAt(places, edges, 33)
+        let b = KeptCode.objectAt(places, data, 33)
+        if a == NoValue or b == NoValue
+        {
+            return false
+        }
+
+        .capacity = Math.min(1_u64 << 30, (Math.min(places[a].size, places[b].size) - 1) / 4)
+        reset(ref .temporary, f.values.count, false)
+        for block in h until h + 8
+        {
+            let item = f.blocks[block]
+            for at in item.first until item.first + item.count - 1
+            {
+                let v = f.code[at].dst
+                if (v == .index and at != f.blocks[h].first + 1) or
+                   (v == .best and at != f.blocks[h + 6].first) or
+                   (v == .source and at != f.blocks[h + 6].first + 2)
+                {
+                    return false
+                }
+
+                if v != .index and v != .best and v != .source
+                {
+                    if v != extra and defs.isVariable[v]
+                    {
+                        return false
+                    }
+
+                    .temporary[v] = true
+                }
+            }
+        }
+
+        for v in [.edges, .costs, .bias, .lastA, .lastB] where .temporary[v] or v == .index or v == .best or v == .source
+        {
+            return false
+        }
+
+        for block, i in f.blocks where i < h or i > h + 7
+        {
+            for at in block.first until block.first + block.count
+            {
+                visitReads(f, ref f.code[at])
+                {
+                    if .temporary[deref operand]
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return true
+    }
+
     mtd packed(f: *IrFunction, pos: u32, op: IrVector, a, b: u32, slot = 0_u8)->u32
     {
         return f.compute(ref f.code, packedInst(packedDetail(op, .I32, true, slot), a, b, pos))
@@ -220,7 +388,15 @@ private impl BackwardMinimum
         let rangeBias = .packed(f, pos, .Splat, biasWord, biasWord)
         let rangeBound = .packed(f, pos, .Splat, boundWord, boundWord)
         let bias = .packed(f, pos, .Splat, .bias, .bias)
-        let weight = .packed(f, pos, .Splat, .weight, .weight)
+        var maskWord = .weight
+        if .guarded
+        {
+            let lastLine = f.compute(ref f.code, IrInst{op: .Eq, type: .I64, a: .lastA, b: .lastB, position: pos})
+            let fullMask = f.constant(ref f.code, .I32, Swag.U32.Max, pos)
+            maskWord = f.compute(ref f.code, IrInst{op: .Select, type: .I32, a: zeroWord, b: fullMask, imm: lastLine, position: pos})
+        }
+
+        let weight = .packed(f, pos, .Splat, maskWord, maskWord)
         let zeroLanes = .packed(f, pos, .Splat, zeroWord, zeroWord)
         var lanes = .packed(f, pos, .Splat, zeroWord, zeroWord)
         for lane in 1 until 8
@@ -255,7 +431,15 @@ private impl BackwardMinimum
         // Signed 24-bit costs leave the low byte for the distance from
         // the start. Reserve the greatest key for lanes never visited.
         let biased = .packed(f, pos, .Add, totals, rangeBias)
-        let outside = .packed(f, pos, .Gt, .packed(f, pos, .Xor, biased, sign), rangeBound)
+        var outside = .packed(f, pos, .Gt, .packed(f, pos, .Xor, biased, sign), rangeBound)
+        if .guarded
+        {
+            let changedCost = .packed(f, pos, .Xor, costs, totals)
+            let changedTerm = .packed(f, pos, .Xor, square, totals)
+            let overflow = .packed(f, pos, .And, changedCost, changedTerm)
+            outside = .packed(f, pos, .Or, outside, overflow)
+        }
+
         let relevant = .packed(f, pos, .AndNot, negative, outside)
         let missed = .packed(f, pos, .SignMask, relevant, relevant)
 

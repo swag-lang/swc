@@ -15,14 +15,14 @@ struct CheckedRows
         first:    u32
         counter:  u32
         count:    u64
+        lane:     IrType
+        rowSize:  u32
         valid:    u32
         signs:    u32
         position: u32
         store:    u32
     }
 }
-
-private const RowSize = 8_u32
 
 impl CheckedRows
 {
@@ -86,11 +86,15 @@ private impl CheckedRows
         }
 
         let at   = end.first + end.count - 1
+        let dest = function.code[at - 4]
         let step = function.code[at - 3]
         let copy = function.code[at - 2]
         let test = function.code[at - 1]
         let back = function.code[at]
-        if step.op != .Add or
+        if dest.op != .Store or
+           (dest.type != .I32 and dest.type != .I64) or
+           dest.imm != 0 or
+           step.op != .Add or
            step.type != .I64 or
            step.a != copy.dst or
            .constant(function, step.b) != 1 or
@@ -109,9 +113,11 @@ private impl CheckedRows
             return false
         }
 
+        .lane    = dest.type
+        .rowSize = 32 / sizeOf(.lane)
         .counter = copy.dst
         .count   = .constant(function, test.b)
-        if .count < 4 * RowSize or .count > Swag.U32.Max
+        if .count < 4 * .rowSize or .count > Swag.U32.Max
         {
             return false
         }
@@ -140,18 +146,31 @@ private impl CheckedRows
 
     mtd packed(op: IrVector, a, b: u32)->u32
     {
-        let detail = packedDetail(op, .I32, true)
+        let detail = packedDetail(op, .lane, true)
         return .emit(IrInst{op: .Packed, type: packedResult(detail), a: a, b: b, imm: a, detail: detail})
     }
 
-    mtd vector(function: *IrFunction, value: u32)->u32
+    // A scalar address and a packed value can both come from an I64.
+    // Only the former can feed a row load or store.
+    mtd isAddress(value: u32)->bool
     {
-        if .lanes[value] == NoValue and .constant(function, value) <= Swag.U32.Max
+        return .lanes[value] != NoValue and .types[.lanes[value] - .first] == .I64
+    }
+
+    mtd vector(value: u32)->u32
+    {
+        if .lanes[value] == NoValue
         {
+            // All bits set is a valid 64-bit constant, also the sentinel of constant().
+            if not .defs!.isConstant[value] or .defs.isVariable[value]
+            {
+                return NoValue
+            }
+
             .lanes[value] = .packed(.Splat, value, value)
         }
 
-        return .lanes[value]
+        return .isAddress(value) ? NoValue : .lanes[value]
     }
 
     // The row has already checked these unsigned comparisons on every lane.
@@ -250,45 +269,44 @@ private impl CheckedRows
                     return false
                 }
 
-                if inst.type == .I64
+                if inst.type == .I64 and inst.op == .Shl and inst.a == .counter
                 {
-                    var address = inst
-                    if inst.op == .Shl and inst.a == .counter and .constant(function, inst.b) == 2
-                    {
-                        offset       = inst.dst
-                        displacement = .emit(inst)
-                    }
-                    else if inst.op == .Add and
-                            offset != NoValue and
-                            inst.b == offset and
-                            not .defs!.isVariable[inst.a] and
-                            .defs!.at[inst.a] != NoValue
-                    {
-                        // All accesses start at a whole global and use the same index. Even an
-                        // in-place update cannot change the inputs of a later lane.
-                        let base = function.code[.defs!.at[inst.a]]
-                        if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
-                        {
-                            return false
-                        }
-
-                        let index = KeptCode.findPlace(places, base.imm)
-                        if index == NoValue or
-                           places[index].offset != base.imm or
-                           places[index].size < .count * 4
-                        {
-                            return false
-                        }
-
-                        address.b        = displacement
-                        .lanes[inst.dst] = .emit(address)
-                    }
-                    else
+                    if .constant(function, inst.b) != (.lane == .I64 ? 3 : 2)
                     {
                         return false
                     }
+
+                    offset       = inst.dst
+                    displacement = .emit(inst)
                 }
-                else if inst.type != .I32 or not .operation(function, inst)
+                else if inst.type == .I64 and inst.op == .Add and offset != NoValue and inst.b == offset
+                {
+                    // All accesses start at a whole global and use the same index. Even an
+                    // in-place update cannot change the inputs of a later lane.
+                    if .defs!.isVariable[inst.a] or .defs.at[inst.a] == NoValue
+                    {
+                        return false
+                    }
+
+                    let base = function.code[.defs.at[inst.a]]
+                    if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
+                    {
+                        return false
+                    }
+
+                    let index = KeptCode.findPlace(places, base.imm)
+                    if index == NoValue or
+                       places[index].offset != base.imm or
+                       places[index].size < .count * sizeOf(.lane)
+                    {
+                        return false
+                    }
+
+                    var address = inst
+                    address.b        = displacement
+                    .lanes[inst.dst] = .emit(address)
+                }
+                else if inst.type != .lane or not .operation(function, inst)
                 {
                     return false
                 }
@@ -298,11 +316,7 @@ private impl CheckedRows
             {
                 let store = function.code[last]
                 .store = last
-                if store.op != .Store or
-                   store.type != .I32 or
-                   store.imm != 0 or
-                   .lanes[store.a] == NoValue or
-                   .lanes[store.b] == NoValue
+                if not .isAddress(store.a) or .lanes[store.b] == NoValue or .isAddress(store.b)
                 {
                     return false
                 }
@@ -329,8 +343,8 @@ private impl CheckedRows
                 continue
             }
 
-            if (test.op != .LtU and test.op != .LtS) or
-               test.type != .I32 or
+            if (test.op != .LtS and (test.op != .LtU or .lane != .I32)) or
+               test.type != .lane or
                branch.op != .Branch or
                branch.dst != test.dst or
                .defs!.isVariable[test.dst] or
@@ -340,8 +354,8 @@ private impl CheckedRows
                 return false
             }
 
-            let a = .vector(function, test.a)
-            let b = .vector(function, test.b)
+            let a = .vector(test.a)
+            let b = .vector(test.b)
             if a == NoValue or b == NoValue
             {
                 return false
@@ -393,7 +407,7 @@ private impl CheckedRows
 
     mtd operation(function: *IrFunction, inst: IrInst)->bool
     {
-        if inst.op == .Load and inst.imm == 0 and .lanes[inst.a] != NoValue
+        if inst.op == .Load and inst.imm == 0 and .isAddress(inst.a)
         {
             .lanes[inst.dst] = .emit(IrInst{op: .Load, type: .V256, a: .lanes[inst.a], b: NoValue})
             return true
@@ -401,9 +415,9 @@ private impl CheckedRows
 
         const Ops     = [IrOp.Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrU, .ShrS]
         const Vectors = [IrVector.Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrU, .ShrS]
-        for op, i in Ops where inst.op == op
+        for op, i in Ops where inst.op == op and acceptsLanes(Vectors[i], .lane)
         {
-            let a = .vector(function, inst.a)
+            let a = .vector(inst.a)
             if a == NoValue
             {
                 return false
@@ -413,7 +427,7 @@ private impl CheckedRows
             if op == .Shl or op == .ShrU or op == .ShrS
             {
                 let bits = .constant(function, inst.b)
-                if bits >= 32
+                if bits >= sizeOf(.lane) * 8
                 {
                     return false
                 }
@@ -422,7 +436,7 @@ private impl CheckedRows
             }
             else
             {
-                b = .vector(function, inst.b)
+                b = .vector(inst.b)
             }
 
             if b == NoValue
@@ -454,7 +468,7 @@ private impl CheckedRows
         }
 
         let bits     = .packed(.SignMask, mask, mask)
-        let expected = .literal(.I32, .valid == NoValue ? 0 : (1 << RowSize) - 1)
+        let expected = .literal(.I32, .valid == NoValue ? 0 : (1 << .rowSize) - 1)
         let holds    = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: expected})
         .code.add(IrInst{op: .Branch, dst: holds, a: commit, b: header, position: .position})
         let size = cast(u32, .code.count)
@@ -462,11 +476,11 @@ private impl CheckedRows
 
         let store = function.code[.store]
         .code.add(IrInst{op: .Store, type: .V256, dst: NoValue, a: .lanes[store.a], b: .lanes[store.b], position: store.position})
-        let step = .literal(.I64, RowSize)
+        let step = .literal(.I64, .rowSize)
         .code.add(IrInst{op: .Add, type: .I64, dst: .counter, a: .counter, b: step, position: .position})
 
         // Leave at least one scalar turn to define every value live after the loop.
-        let end  = .literal(.I64, .count - RowSize)
+        let end  = .literal(.I64, .count - .rowSize)
         let more = .emit(IrInst{op: .LtU, type: .I64, a: .counter, b: end})
         .code.add(IrInst{op: .Branch, dst: more, a: row, b: header, position: .position})
         function.blocks[commit] = {cast(u32, function.code.count) + size, cast(u32, .code.count) - size}

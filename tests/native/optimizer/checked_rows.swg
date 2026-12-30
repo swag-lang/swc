@@ -292,3 +292,41 @@ func incrementSigned()
         Swag.require(value == -1)
     }
 }
+
+var wideLeft, wideRight: [Count] s64
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func updateWide()
+{
+    for i in Count
+    {
+        wideLeft[i] = wideLeft[i] + wideRight[i] - 0x1_0000_0000
+    }
+}
+
+// Both the addition and the subtraction must succeed before a lane can
+// change its input. The subtraction needs a constant wider than 32 bits.
+#test
+{
+    for kind in 3
+    {
+        for stop in Count
+        {
+            for i in Count
+            {
+                wideLeft[i]  = 0x1_0000_0001
+                wideRight[i] = 4
+            }
+
+            let before = kind == 0 ? Swag.S64.Max : Swag.S64.Min
+            wideLeft[stop]  = before
+            wideRight[stop] = kind == 1 ? -1 : 1
+            let caught = Swag.catchPanic(func() { updateWide() })
+            Swag.require(caught.raised)
+            for i in Count
+            {
+                Swag.require(wideLeft[i] == (i < stop ? 5 : i == stop ? before : 0x1_0000_0001))
+            }
+        }
+    }
+}

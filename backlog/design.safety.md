@@ -915,7 +915,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 103 of 485 |
-  | `gpu` | 65 of 170 | 28 of 172 |
+  | `gpu` | 65 of 170 | 27 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 496 of 567 | 356 of 412 |
@@ -992,6 +992,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   SPIR-V bytes.
 - Evidence: SoftGpu raster coverage and interpolation use bounded vector loads in strict code.
   The remaining rasterizer retains input and quad views across clipping and shading.
+  The strict test driver stores observed quads by value without their temporary rasterizer view.
 - Evidence: SoftGpu SPIR-V scalar conversions are strict. Narrow and two-word accesses
   use the bounds of each lane's value and definedness arrays. The other typed instruction
   families still use the raw instruction adapters.

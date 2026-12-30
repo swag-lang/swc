@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Swag
 
 // The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.
@@ -38,6 +39,7 @@ impl Work
 {
     // Waits for the unit before its storage is released.
     mtd opDrop()
+        where waits
     {
         .wait()
     }
@@ -62,7 +64,7 @@ impl Work
     mtd submit(body: #move MovedFunc!{func||()}, priority = TaskPriority.Normal, executor: maybe *Executor = null)
     {
         Swag.assert(not .isPending(), "work is submitted again only once it has finished")
-        .release    = body.moveInto(cast(*func||(), ref .body))
+        .release    = body.moveInto(ref .body)
         .priority   = priority
         .node.entry = ref workEntry
         dispatchWork(ref .node, priority, executor)
@@ -76,7 +78,11 @@ impl Work
 
     // Waits until the last submission has finished; the waiting thread runs it if it is still
     // queued. Returns at once for a unit that was never submitted.
-    mtd wait() => waitWork(ref .node)
+    mtd wait()
+        where waits
+    {
+        waitWork(ref .node)
+    }
 }
 
 private func workEntry(node: *WorkNode)

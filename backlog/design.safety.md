@@ -877,7 +877,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 52 | |
+  | `runtime` | 27 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 74 of 328 |
@@ -910,6 +910,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: the compiler holds the runtime with which it was built. `sema -d runtime` judges only its bodies: build `swc` again, then run the strict
   suites and the workspaces, which also judge its macros and generic instances. The remaining
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
+- Evidence: `Work` uses the real optional destination type for moved closures, shared with the
+  task and task-group submission paths. Its wait and destruction contracts expose the wait
+  effect to strict callers.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
   injector needs thread isolation and explicit protection for process-wide test state. Error
   transport needs an ownership mark for its drop counters, and the foreign-thread hooks still
@@ -1338,7 +1341,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 116 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
@@ -1349,6 +1352,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
   routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain
   without the annotation.
+- Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
+  dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
+  natively. Hardware-only script validation remains part of the GPU gate.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

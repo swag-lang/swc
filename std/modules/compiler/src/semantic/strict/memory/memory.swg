@@ -1439,6 +1439,7 @@ private func textOfRaw(kind: RawKind)->string
     switch kind
     {
     case .Index:   return "the element of a block without a bound"
+    case .BlockExtent: return TrustedBlockExtent
     case .Number:  return "an address made from a number"
     case .Type:    return "an address that another type is read through"
     case .Const:   return "the write that '#unconst' opens"

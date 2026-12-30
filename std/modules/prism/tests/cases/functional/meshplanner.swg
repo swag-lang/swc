@@ -182,6 +182,12 @@ enum ClassicPolicyEdit
     meshes[1].rootBytes = 1_000
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 160, 0, 1, 1) == 80)
 
+    // Small roots still leave the clusters their share: a quarter of 140 bytes keeps a level of 60
+    // out, though it would fit beside the root alone.
+    meshes[1].rootBytes = 1
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
+    Swag.require(meshes[0].target == 0 and meshes[1].target == 1)
+
     // A hierarchy out of view asks for nothing, and one that needs no finer level leaves it free.
     meshes[1].seen = false
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
@@ -727,4 +733,62 @@ enum ClassicPolicyEdit
     expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
     planner.work.wait()
     Swag.require(images.images[0].stage == .Complete and not renderer.streamTrim)
+}
+
+// The proxies the traced scene waits for leave room to the roots and to what the camera sees: past
+// their share, the heaviest move to coarser levels, and one the traced scene holds stays as it is.
+// Within their share, none moves.
+#test
+{
+    func plan(budget: u64, meshes: *Array!{StreamedMesh})->u64
+    {
+        meshes.clear()
+        for index in 8_u32
+        {
+            var mesh: StreamedMesh
+            mesh.stage     = .Levels
+            mesh.seen      = true
+            mesh.scale     = 0.01
+            mesh.rootBytes = 4
+            mesh.resident  = 4
+            mesh.traced    = index == 7
+            let size = index < 2 ? 1000_u64 : 100_u64
+            mesh.levels.add(StreamedMeshLevel{bytes: size * 4})
+            mesh.levels.add(StreamedMeshLevel{bytes: size, error: 0.1})
+            mesh.levels.add(StreamedMeshLevel{bytes: size / 10, error: 0.2})
+            mesh.levels.add(StreamedMeshLevel{bytes: 4, error: 0.4})
+            mesh.proxy = 0
+            meshes.add(#move mesh)
+        }
+
+        var active: Array!{u32}
+        for index in 8_u32
+        {
+            active.add(index)
+        }
+
+        var scratch: MeshPlanScratch
+        return scratch.planMeshes!{StreamedMesh}(meshes.toSlice(), active.toSlice(), budget, 0, 1, 1)
+    }
+
+    var meshes: Array!{StreamedMesh}
+    discard plan(100_000, ref meshes)
+    for mesh in meshes
+    {
+        Swag.require(mesh.proxy == 0, "a proxy within the share moved")
+    }
+
+    let left = plan(2000, ref meshes)
+    var held = 0_u64
+    for mesh in meshes
+    {
+        for level in mesh.base() until 3
+        {
+            held += mesh.levels[level].bytes
+        }
+    }
+
+    Swag.require(held <= 1000 and left >= 8 * 4, "the proxies leave no room to the roots")
+    Swag.require(meshes[0].proxy > meshes[2].proxy, "the heaviest proxies are not the first to move")
+    Swag.require(meshes[7].proxy == 0, "a proxy the traced scene holds moved")
 }

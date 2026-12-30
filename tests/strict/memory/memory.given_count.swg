@@ -2,7 +2,7 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a trusted function counts on its caller for the length of a `[*] T`, and the call does not have to prove it.
+// A trusted function counts on its caller for the length of a `[*] T`.
 
 #[Swag.Trusted("The caller gives storage for 'count' numbers")]
 func fillMany(target: [*] u64, count: u64)
@@ -32,3 +32,12 @@ func givesWhatIsThere()->u64
 
     return values[3]
 }
+
+// Taking the function's address transfers the same obligation.
+func takesAddress()
+{
+    let fill = ref fillMany     // swc-expected-error {{strict_err_untrusted_operation}}
+    discard fill
+}
+
+const Address = ref fillMany     // swc-expected-error {{strict_err_untrusted_operation}}

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -34,9 +35,20 @@ func choosesTests(arguments: *const Array!{String})->bool
 // Keeps the entries of the tests that the arguments ask for, and adds the names of the tests to `list` in place of
 // all of them when the arguments ask for that. Returns what no test matches, or nothing.
 func chooseTests(lowered: *LoweredProgram, sources: [..] const LoweringSource, arguments: *const Array!{String}, list: *String)->String
+    where ends lowered.entries
+    where ends list.buffer
 {
     let entries   = #move lowered.entries
     let isListing = listsTests(arguments)
+    var listed: String
+    defer
+    {
+        if isListing
+        {
+            list.append(listed)
+        }
+    }
+
     var hasTests  = false
     var isAny     = false
     for entry in entries
@@ -57,7 +69,7 @@ func chooseTests(lowered: *LoweredProgram, sources: [..] const LoweringSource, a
         isAny = true
         if isListing
         {
-            list.appendFormat("[swag.test] path=%\n", path)
+            listed.appendFormat("[swag.test] path=%\n", path)
         }
         else
         {

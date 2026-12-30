@@ -13,7 +13,7 @@ struct Padded
 #assert(Slice.isNumberValue(u8))
 #assert(Slice.isNumberValue(f64))
 #assert(Slice.isNumberValue(Simd.U8x16))
-#assert(Slice.isNumberValue([4] u32))
+#assert(Slice.isNumberValue(#type [4] u32))
 #assert(not Slice.isNumberValue(bool))
 #assert(not Slice.isNumberValue(rune))
 #assert(not Slice.isNumberValue(Padded))
@@ -33,7 +33,7 @@ struct Addressed
 
 // A struct of numbers can be read and written, but neither an address nor what only its owner can write.
 #assert(Slice.isRecordValue(Padded))
-#assert(Slice.isRecordValue([2] Padded))
+#assert(Slice.isRecordValue(#type [2] Padded))
 #assert(not Slice.isRecordValue(Guarded))
 #assert(not Slice.isRecordValue(Addressed))
 #assert(not Slice.isRecordValue(bool))

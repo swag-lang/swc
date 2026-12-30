@@ -1143,9 +1143,10 @@ impl ViewerWorkspace
     mtd clearDropHighlight()
     {
         .dropView = Swag.U64.Max
-        .dropHighlight?.hide()
-        .dropZones?.hide()
-        .primary.dropHighlight.hide()
+        .stopTimer(ref .dropLeaveTimer)
+        .forgetDropEdge()
+        .dropZones?.leave()
+        .primary.dropHighlight.leave()
     }
 
     mtd vacantCellAt(scene: *const ViewerScene, point: Math.Point)->u64
@@ -1161,11 +1162,22 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    mtd dropFiles(evt: *DragDropEvent, onTabs = false, ownPane: maybe *ViewerWindow = null)->bool
+    mtd dropFiles(evt: *DragDropEvent, onTabs = false)->bool
     {
+        .stopTimer(ref .dropLeaveTimer)
         if evt.kind == .Leave
         {
-            .clearDropHighlight()
+            // Passing from one control to another inside the window changes nothing on screen,
+            // unless the next one keeps the drag for itself.
+            if evt.nextTarget and (evt.nextTarget == me or .isOwnerOf(evt.nextTarget))
+            {
+                .dropLeaveTimer = .addTimer(50_ms)
+            }
+            else
+            {
+                .clearDropHighlight()
+            }
+
             return true
         }
 
@@ -1216,17 +1228,25 @@ impl ViewerWorkspace
         let view = scene and index != Swag.U64.Max ? scene.viewInCell(index) : Swag.U64.Max
         if view != Swag.U64.Max
         {
-            let own = ownPane != null and scene!.views[view].document == ownPane
+            // The whole pane is the source, whatever control of it is under the pointer.
+            let document = scene!.views[view].document
+            let own      = document == .activeDocument() and (document?.explorer?.draggingFile orelse false)
             zone = .hoverDropZones(view, evt.data.files[0], .surfaceToLocal(evt.surfacePos), own)
             if zone == .Refused
             {
-                .clearDropHighlight()
+                // The desktop only delivers a drop that the last position accepted, and the edge
+                // may be chosen without another move.
+                if .isDropEdgePending() and evt.kind != .Drop
+                {
+                    evt.effect = effect
+                }
+                else
+                {
+                    .clearDropHighlight()
+                }
+
                 return true
             }
-        }
-        else
-        {
-            .dropZones?.hide()
         }
 
         if evt.kind == .Drop
@@ -1277,25 +1297,14 @@ impl ViewerWorkspace
         else if index == Swag.U64.Max
         {
             .dropView = Swag.U64.Max
-            if onTabs
-            {
-                .dropHighlight?.showTargetIn(.tabs.position)
-            }
-            else
-            {
-                .dropHighlight?.showTarget(false)
-            }
+            .aimDropCell(onTabs ? .tabs.position : .clientRect())
         }
         else
         {
             .dropView = index
             if view == Swag.U64.Max
             {
-                .dropHighlight?.showTargetIn(.gridCellRect(unwrap scene, index))
-            }
-            else
-            {
-                .dropHighlight?.hide()
+                .aimDropCell(.gridCellRect(unwrap scene, index))
             }
         }
 

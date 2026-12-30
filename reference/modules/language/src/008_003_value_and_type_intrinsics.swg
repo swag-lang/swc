@@ -29,7 +29,7 @@ must not outlive its backing memory.
     let slice = Swag.makeSlice(ref bytes[0], bytes.count)
     let text  = Swag.makeString(ref bytes[0], bytes.count)
 
-    #assert(#typeof(slice) == [..] u8)
+    #assert(#typeof(slice) == #type [..] u8)
     Swag.require(slice.count == 4)
     Swag.require(text == "Swag")
 }

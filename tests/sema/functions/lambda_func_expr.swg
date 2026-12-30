@@ -97,7 +97,7 @@ func semaTest001()
     let cb: LambdaAggregate = func(payload, values, boxed)
     {
         #assert(#typeof(payload) == LambdaPayload)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         #assert(#typeof(boxed) == any)
 
         return {
@@ -110,7 +110,7 @@ func semaTest001()
     var holder: LambdaHolder = LambdaHolder{cb: cb}
     let result = invokeAggregate(holder.cb, {base: 7, step: 9, marks: [3_u16, 4_u16, 5_u16]}, [10, 20, 30, 40], 6)
     #assert(#typeof(result) == LambdaResult)
-    #assert(#typeof(result.mirrored) == [4] s32)
+    #assert(#typeof(result.mirrored) == #type [4] s32)
 }
 
 func semaTest002()
@@ -118,12 +118,12 @@ func semaTest002()
     let explicit = func(pair: LambdaPair, values: [4] s32)->[4] s32
     {
         #assert(#typeof(pair) == LambdaPair)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         return [values[0] + pair.a, values[1] + pair.b, values[2] - pair.a, values[3] - pair.b]
     }
 
     let result = explicit({a: 2, b: 5}, [10, 20, 30, 40])
-    #assert(#typeof(result) == [4] s32)
+    #assert(#typeof(result) == #type [4] s32)
 }
 
 func semaTest003()
@@ -131,7 +131,7 @@ func semaTest003()
     let cb: LambdaTypedVariadic = func(pair, marks, payloads)->u64
     {
         #assert(#typeof(pair) == LambdaPair)
-        #assert(#typeof(marks) == [2] u16)
+        #assert(#typeof(marks) == #type [2] u16)
         #assert(#typeof(payloads[0]) == LambdaPayload)
 
         var acc: u64 = cast(u64, pair.a) + cast(u64, pair.b) + cast(u64, marks[0]) + cast(u64, marks[1])
@@ -265,8 +265,8 @@ func semaTest011()
 
     let nested = makeArrayHolder()
 
-    #assert(#typeof(callbacks) == [3] LambdaUnary)
-    #assert(#typeof(nested.callbacks) == [2] LambdaUnary)
+    #assert(#typeof(callbacks) == #type [3] LambdaUnary)
+    #assert(#typeof(nested.callbacks) == #type [2] LambdaUnary)
 }
 
 func semaTest012()

@@ -69,7 +69,7 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
 - Tags: #feature #design #safety #language #compiler #tooling
-- Evidence: release disables `.Assert` outside `swc test`, so an assertion's argument is not
+- Evidence: release disables `.Assert` outside ordinary `swc test` runs, so an assertion's argument is not
   evaluated there. `Swag.assert(re.match(deref l))` in `examples/modules/aoc2017` silently
   skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
   the argument's effect.
@@ -80,21 +80,6 @@ propose language declarations where they can express facts that the compiler can
   existing assertions in the Swag workspaces the rule would flag, and pick the severity from that count.
 - Done when: a call with proven observable effects in an assertion operand is rejected and the workspaces
   is clean.
-
-### language.design.049 — Start new projects with guards and test the shipped configuration
-
-- Tags: #design #test #safety #language #build #tooling
-- Evidence: `release-safe` already enables runtime guards with release optimization. A
-  `release` test enables `.Assert` by default even though a `release` program normally
-  disables it. The assertions change with the command
-  ([sourceprogram.swg](../std/modules/compiler/src/driver/sourceprogram.swg), `asserts`).
-- Next: make `release-safe` the default for new script and module starters. Add a native
-  delivery check that can run targeted tests with the actual shipped safety and optimization
-  settings, including assertion elision when the application ships that way. Keep test verdicts
-  on `Swag.require` and `Swag.check` and report the effective artifact settings.
-- Done when: a new project starts guarded, the delivery check detects regressions hidden by
-  a guard present only in tests, and explicit preset choices retain their defined behavior.
-- Related: language.design.048, std.compiler.069.
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
@@ -552,23 +537,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
-### language.design.078 — Read an array type without scanning to its closing bracket
-
-- Tags: #bug #design #language #compiler
-- Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
-  closing `]`, then guesses from the next token of the same line (`isArrayType` in
-  `std/modules/compiler/src/syntax/parser.swg`). The guess can be wrong: `[n] (4)` and `[n] * 3`
-  report `expected a type here`, which hides the real error. The same tokens on two lines are a value,
-  so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
-- Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
-  `#type`, as `#type [3] s32` already does. Places that only accept a type do not change.
-- Evidence: an array literal cannot be indexed: after `let a = [10, 20][1]`, the parser reports
-  `expected a type here` on the next line.
-- Next: count the array types in expressions with the syntax tree, mostly in `#sizeof(...)`, casts and
-  generic arguments, and list the ones where the grammar already expects a type and needs no mark.
-- Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
-  is wrong with it.
-
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
@@ -626,17 +594,18 @@ propose language declarations where they can express facts that the compiler can
 - Next: require an explicit return type on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
-### language.design.099 — Decide each construct without scanning ahead
+### language.design.099 — Mark destructuring assignments before their pattern
 
 - Tags: #refactor #design #language #compiler
-- Evidence: every `cast(` searches its parentheses for a comma (`hasTopLevelComma`), and a statement that
-  starts with `{` or `(` searches for a later `=` to know whether it destructures (`atDestructuring`), both
-  in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: the first tokens tell what a construct is, for example with a keyword before a
-  destructuring into existing places.
-- Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
-- Done when: these two scans are gone.
-- Related: language.design.078.
+- Evidence: a statement that starts with `{` or `(` searches for a later `=` in
+  [`atDestructuring`](../std/modules/compiler/src/syntax/parser.swg) to distinguish destructuring
+  assignments from blocks and ordinary expressions. The workspaces have 112 standalone uses and
+  the compiler tests have 15 more in embedded source.
+- Proposed contract: write `destructure (...) = value` or `destructure {...} = value` when assigning
+  to existing places. Declaration patterns still start with `let` or `var`.
+- Next: migrate both pattern forms in the workspaces and embedded sources, preserving ordinary
+  assignments with parentheses, blocks and the evaluation order of destructuring.
+- Done when: the parser selects destructuring from the leading keyword and `atDestructuring` is gone.
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 

@@ -125,7 +125,7 @@ func clearedBytes(module: *const IrModule)->u64
         {
             var interpreter: Interpreter
             requireLoaded(ref interpreter, module)
-            interpreter.allowMemory(cast([*] const void, place), #sizeof([Inputs] u64))
+            interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [Inputs] u64))
             let result = interpreter.call(1, [cast(u64, place)])
             Swag.require(result.isFinished())
             return result.value

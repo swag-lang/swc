@@ -33,7 +33,7 @@ private struct PartJob
 {
     source:    PartSource
     order:     Array!{u64}     // Channels sorted by name, as the file lists them.
-    sources:   Array!{[..] const u8}     // Samples of each plane.
+    sources:   Array!{#type [..] const u8}     // Samples of each plane.
     planes:    Array!{ChunkPlane}
     blocks:    Array!{CompressedBlock}
     rowBytes:  u64

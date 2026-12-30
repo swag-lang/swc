@@ -291,9 +291,8 @@ private impl ReadSplitter
     mtd rebuild(function: *IrFunction)
     {
         .code.clear()
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 for added in .added where added.at == at
@@ -303,10 +302,6 @@ private impl ReadSplitter
 
                 deref append(ref .code) = function.code[at]
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
-
-        swap(ref function.code, ref .code)
     }
 }

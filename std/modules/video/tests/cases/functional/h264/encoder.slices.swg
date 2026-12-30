@@ -158,7 +158,7 @@ func sliceTestPacket(packet: [..] const u8, count, mbWidth, mbHeight: u32, key: 
     var encoder = expect H264.Encoder.create(Width, Height, sliceCount: 3)
     let packet  = expect encoder.encode(ref source, 0, 3_000)
     let bytes   = packet.bytes
-    var slices: Array!{[..] const u8}
+    var slices: Array!{#type [..] const u8}
     var offset  = 0_u64
     for _ in 3
     {

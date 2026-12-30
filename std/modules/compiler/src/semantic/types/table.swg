@@ -630,6 +630,22 @@ impl TypeTable
         return record.kind == .Record ? record.element - 1 : record.index
     }
 
+    // Returns the first field of a struct that holds the byte at `offset`, or `NoValue`.
+    internal mtd const fieldHolding(type: TypeId, offset: u64)->u32
+    {
+        let layout = .structOf(type)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref .fields[i]
+            if field.offset <= offset and offset < field.offset + .sizeOf(field.type)
+            {
+                return i
+            }
+        }
+
+        return NoValue
+    }
+
     // Returns the layout of a struct or of a record.
     mtd const structOf(type: TypeId)->*const StructLayout
         where never writes => ref .structs[.structIndex(type)]

@@ -271,7 +271,7 @@ private func storeInkRows(image: *Image, layout: *const ColorLayout, chosen: [..
     let height   = cast(u64, image.height)
     let stride   = cast(u64, image.rowStride)
     let rowBytes = layout.rowBytes(width)
-    var rows: Array!{[..] const u8}
+    var rows: Array!{#type [..] const u8}
     rows.reserve(chosen.count)
     for y in height
     {

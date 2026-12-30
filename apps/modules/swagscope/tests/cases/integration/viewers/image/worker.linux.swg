@@ -185,7 +185,7 @@ private func requestDecode(child: *Env.Process, jobId: u32, size: u64)
     Swag.require(result.matches(.Raster, JobId, cast(u32, #sizeof(Raster) + 16)))
     let raster = readTestValue!{Raster}(ref healthy, ref offset)
     Swag.require(raster.width == 2 and raster.height == 2 and raster.stride == 8)
-    let color    = readTestValue!{[16] u8}(ref healthy, ref offset)
+    let color    = readTestValue!{#type [16] u8}(ref healthy, ref offset)
     let expected = [0x1E_u8, 0x5C_u8, 0x96_u8, 0xFF_u8, 0xE8_u8, 0xAE_u8, 0x39_u8, 0xFF_u8,
                     0x3A_u8, 0x91_u8, 0x60_u8, 0xFF_u8, 0xB0_u8, 0x4C_u8, 0x55_u8, 0xC0_u8]
     Swag.require(Memory.compare(color.buffer, expected.buffer, expected.count) == 0)

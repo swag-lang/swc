@@ -28,8 +28,8 @@ func explicitNullabilityAccept(
     optionalText: maybe string)
 {
     #assert(#typeof(valuePointer) == *ExplicitNullabilityItem)
-    #assert(#typeof(blockPointer) == [*] ExplicitNullabilityItem)
-    #assert(#typeof(slice) == [..] ExplicitNullabilityItem)
+    #assert(#typeof(blockPointer) == #type [*] ExplicitNullabilityItem)
+    #assert(#typeof(slice) == #type [..] ExplicitNullabilityItem)
     #assert(#typeof(text) == string)
     #assert(#typeof(ctext) == cstring)
     #assert(#typeof(boxed) == any)

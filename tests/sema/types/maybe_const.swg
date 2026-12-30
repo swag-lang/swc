@@ -23,9 +23,9 @@ alias A5 = [2] maybe *s32
 #assert(A1 == *maybe *s32)
 #assert(A1 != maybe *s32)
 #assert(A2 == maybe string)
-#assert(A3 == [..] maybe *s32)
+#assert(A3 == #type [..] maybe *s32)
 #assert(A4 == maybe [..] s32)
-#assert(A5 == [2] maybe *s32)
+#assert(A5 == #type [2] maybe *s32)
 
 // 'const' sits directly before the type it makes read-only.
 alias B0 = *const Point
@@ -50,9 +50,9 @@ alias B8 = maybe [..] const s32
 
 #assert(B0 == *const Point)
 #assert(B0 != *Point)
-#assert(B1 == [..] const s32)
-#assert(B1 != [..] s32)
-#assert(B2 == [4] const s32)
+#assert(B1 == #type [..] const s32)
+#assert(B1 != #type [..] s32)
+#assert(B2 == #type [4] const s32)
 #assert(B4 == **const Point)
 #assert(B4 != *const (*Point))
 #assert(B7 == maybe *const Point)

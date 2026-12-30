@@ -89,8 +89,7 @@ struct Decoder
     curLabel:      u32
     curFunction:   u32
     curOrd:        u32     // Position of the instruction being emitted in its function.
-    variableSlots: Array!{SlotRange}     // Words of the variables of the invocation.
-    sharedSlots:   Array!{SlotRange}     // Values that a lane reads in the memory of another.
+    laneLayout:    LaneLayout
     sharedTop:     u32
     usesDiscard:   bool
     curAt:         u32     // Word position of the instruction being emitted.
@@ -382,7 +381,7 @@ impl Decoder
         }
 
         try .resolveEntryPoints()
-        .resolveResets()
+        .laneLayout.resolveResets(cast(u32, .mod.template.count), ref .mod.variableEnds, ref .mod.resets)
         .mod.sharedWords = .sharedTop
         if .mod.checked
         {

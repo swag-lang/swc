@@ -249,7 +249,7 @@ func ofAnotherList()->u64
 func inOwnList()->u64
 {
     var list:  Array!{u64}
-    var views: Array!{[..] const u64}
+    var views: Array!{#type [..] const u64}
     list.add(5)
     views.add(list.toSlice())
     return views[0].count
@@ -258,7 +258,7 @@ func inOwnList()->u64
 func inOwnListBefore()->u64
 {
     var list:  Array!{u64}
-    var views: Array!{[..] const u64}
+    var views: Array!{#type [..] const u64}
     views.add(list.toSlice())
     list.add(5)
     return views[0].count     // swc-expected-error {{strict_err_ended_view}}
@@ -267,7 +267,7 @@ func inOwnListBefore()->u64
 func inOwnListOfTurns()->u64
 {
     var list:  Array!{u64}
-    var views: Array!{[..] const u64}
+    var views: Array!{#type [..] const u64}
     for _ in 3
     {
         list.add(5)
@@ -278,7 +278,7 @@ func inOwnListOfTurns()->u64
 }
 
 // The list belongs to the function, and came with views.
-func inGivenList(views: #move Array!{[..] const u64}, list: *Array!{u64})->u64
+func inGivenList(views: #move Array!{#type [..] const u64}, list: *Array!{u64})->u64
     where ends list.buffer
 {
     var mine = #move views

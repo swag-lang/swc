@@ -116,12 +116,10 @@ swc build -w hello -m hello -bc release
 swc build -w hello -m hello --debug
 ```
 
-`devmode` is the default. It keeps safety and sanity checks while using optimized code,
-so it is the right choice while you write the program. `release` drops the runtime
-guards and favors speed. Neither emits debug information. Add `--debug` when a debugger
-needs symbols and line mappings; the build then keeps its artifacts in a directory of
-its own, so the plain build is never disturbed. `swc help build` lists every option, and
-`--show-config` prints the value of every option.
+`release-safe` is the default for scripts and modules. It optimizes the program and keeps runtime
+safety and static sanity checks. Choose `devmode` for faster compilation or `release` to optimize
+without runtime guards. Add `--debug` for symbols and source line mappings. Debug artifacts go in
+their own directory. `swc help build` lists every option, and `--show-config` prints their values.
 
 ## Where to go next
 

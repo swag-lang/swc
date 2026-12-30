@@ -208,7 +208,7 @@ func trianglePositions()->Array!{u8}
     Swag.require(primitive.normals == memory.meshes[0].primitives[0].normals)
     Swag.require(eager.images[0].width == 1 and memory.images[0].width == 1)
     Swag.require(eager.bounds().min == automatic.bounds().min and eager.bounds().max == automatic.bounds().max)
-    var ranges: Array!{[..] const u8}
+    var ranges: Array!{#type [..] const u8}
     for ref range in automaticFile.ranges
     {
         ranges.add(range.path == path ? positions.toSlice() : normals[until 36])

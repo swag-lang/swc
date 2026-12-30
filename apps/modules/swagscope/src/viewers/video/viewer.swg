@@ -1144,7 +1144,7 @@ private impl IWnd for Panel
     {
         if evt.kind == .Leave
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             evt.accepted = false
             return
         }
@@ -1153,7 +1153,7 @@ private impl IWnd for Panel
         let effect   = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if not fileName or not hasSubtitleExtension(fileName) or not .hasFrame or effect == .None
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             evt.accepted = false
             return
         }
@@ -1161,7 +1161,7 @@ private impl IWnd for Panel
         evt.effect = effect
         if evt.kind == .Drop
         {
-            .dropHighlight?.hide()
+            .dropHighlight?.leave()
             .pendingSubtitle = fileName
         }
         else

@@ -116,7 +116,7 @@ impl RayTracingScene
             return false
         }
 
-        var blobs: Array!{[..] const u8}
+        var blobs: Array!{#type [..] const u8}
         var offset = 16_u64
         for _ in handles.count
         {

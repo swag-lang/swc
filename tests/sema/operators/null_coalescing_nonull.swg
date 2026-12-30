@@ -44,8 +44,8 @@ func checkBlockPointerTypes(nullable: maybe [*] OrelseNonNullItem, fallback: [*]
     let requiredResult = nullable orelse required
     let nullableResult = nullable orelse nullable
 
-    #assert(#typeof(legacyResult) == [*] OrelseNonNullItem)
-    #assert(#typeof(requiredResult) == [*] OrelseNonNullItem)
+    #assert(#typeof(legacyResult) == #type [*] OrelseNonNullItem)
+    #assert(#typeof(requiredResult) == #type [*] OrelseNonNullItem)
     #assert(#typeof(nullableResult) == maybe [*] OrelseNonNullItem)
 }
 
@@ -55,8 +55,8 @@ func checkSliceTypes(nullable: maybe [..] OrelseNonNullItem, fallback: [..] Orel
     let requiredResult = nullable orelse required
     let nullableResult = nullable orelse nullable
 
-    #assert(#typeof(legacyResult) == [..] OrelseNonNullItem)
-    #assert(#typeof(requiredResult) == [..] OrelseNonNullItem)
+    #assert(#typeof(legacyResult) == #type [..] OrelseNonNullItem)
+    #assert(#typeof(requiredResult) == #type [..] OrelseNonNullItem)
     #assert(#typeof(nullableResult) == maybe [..] OrelseNonNullItem)
 }
 

@@ -10,7 +10,7 @@ const F         = E orelse "f"
 
 const S0: maybe [..] const u8 = null
 const S1 = S0 orelse "abc"
-#assert(#typeof(S1) == [..] const u8)
+#assert(#typeof(S1) == #type [..] const u8)
 #assert(S1[0] == 'a')
 #assert(S1[1] == 'b')
 #assert(S1[2] != 'd')

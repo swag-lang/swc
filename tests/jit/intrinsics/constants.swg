@@ -9,7 +9,7 @@ func checkProcessInfoAndArgs()->bool
     let c = Swag.jit()
     #assert(#typeof(c) == bool)
     let d = Swag.args()
-    #assert(#typeof(d) == [..] const string)
+    #assert(#typeof(d) == #type [..] const string)
     let e = Swag.jit()
     #assert(#typeof(e) == bool)
     #assert(#typeof(a) == u64)
@@ -22,7 +22,7 @@ func checkProcessInfoAndArgs()->bool
 func checkArgs()->bool
 {
     let a = Swag.args()
-    #assert(#typeof(a) == [..] const string)
+    #assert(#typeof(a) == #type [..] const string)
     Swag.assert(a.count >= 0)
     return true
 }

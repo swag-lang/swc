@@ -242,7 +242,11 @@ uses it with, and for those of `tests/cases/functional/clauses.swg` in the modul
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
 place that does it, and `swc audit` lists it. It also lists the functions with `#[Swag.NeedsTrust("reason")]`, which strict code only calls there.
 Use `swc audit --workspace std --os linux` and `swc audit --workspace std --os windows` to see the active
-sources and trusted code for each target.
+sources and trusted code for each target. The strict file count uses `#global #[Swag.StrictSafety]`
+and its unqualified form. The call count matches names without resolving them.
+Add `--include-tests` to include module test sources and read all sources with `#command` set
+to `Swag.CompilerCommand.Test`. Run the default audit as well to cover build-only conditions.
+Both forms read syntax only.
 
 Use the test command to perform the full semantic and strict safety checks for another target.
 
@@ -539,6 +543,21 @@ The hardware and runtime maximum still apply. Existing binaries need to be rebui
 runtime before they honor the variable.
 
 ## Compiler suites and campaigns
+
+### Test the build configuration
+
+Use `swc test --delivery` to build and run a native test executable with the build's safety and
+optimization settings. Select tests with `--test-file` or `--test-tag`. The setup in `module.swg`
+sees `Swag.CompilerCommand.Build`. During compilation of the test executable, source files
+see `Swag.CompilerCommand.Test` and can use test-only code.
+
+```sh
+swc test --workspace <workspace> --workspace-module <module> -bc release --delivery --test-file shipping.swg
+```
+
+Keep test verdicts on `Swag.require` and `Swag.check`. Delivery follows the build's assertion
+policy, so `-bc release` can elide `Swag.assert`. The `delivery` record identifies the native
+executable and reports its preset, optimization level, runtime safety mask, and assertion default.
 
 ### Repository test passes
 

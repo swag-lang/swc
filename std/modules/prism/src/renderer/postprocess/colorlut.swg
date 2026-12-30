@@ -10,7 +10,7 @@ struct ColorLut
 {
     public readonly size: u32     // Samples along each axis, or zero for an empty table.
 
-    texels: Array!{[4] u16}
+    texels: Array!{#type [4] u16}
 }
 
 impl ColorLut
@@ -162,7 +162,7 @@ impl Renderer
 
             let side   = lut.size
             let values = lut.texels.toSlice()
-            let bytes  = Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof([4] u16))
+            let bytes  = Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(#type [4] u16))
             texture = try .device.createTexture({width: side, height: side, depth: side, format: .Rgba16Float,
                                                   dimension: .Texture3D, mipmaps: false}, bytes)
             defer #fail .device.destroyTexture(texture)

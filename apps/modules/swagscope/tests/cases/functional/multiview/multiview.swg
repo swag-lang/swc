@@ -399,6 +399,11 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     Swag.require(short.playing and long.playing)
     host.sendMouseEvent(short.playButton, .DoubleClick, point, .Left, .None)
     Swag.require(not scene.maximized)
+
+    // The double click presses the button. Released outside of it, the press plays nothing.
+    host.sendMouseEvent(short.playButton, .Move, {-100, -100}, .Left, .None)
+    host.sendMouseEvent(short.playButton, .Released, {-100, -100}, .Left, .None)
+    Swag.require(short.playing and long.playing)
     short.elapsed = short.video.durationInSeconds()
 
     // The other film must not reach its end while the wait lasts, however long that is.

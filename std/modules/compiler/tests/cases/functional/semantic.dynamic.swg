@@ -6,7 +6,7 @@
         """
             #[Swag.DynCast]
             struct D { value: s32 }
-            #main { Swag.print(#typeof(D).flags & .HasDynamicStorage != .Zero, #sizeof(D), #typeof([2] D).flags & .HasDynamicStorage != .Zero)
+            #main { Swag.print(#typeof(D).flags & .HasDynamicStorage != .Zero, #sizeof(D), #typeof(#type [2] D).flags & .HasDynamicStorage != .Zero)
              let t = #typeof(D)
              Swag.print(t.flags & .HasDynamicStorage != .Zero) }
             """

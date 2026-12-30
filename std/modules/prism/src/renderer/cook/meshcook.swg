@@ -340,7 +340,7 @@ impl MeshCook
         }
         else
         {
-            var parts: Array!{[..] const u8}
+            var parts: Array!{#type [..] const u8}
             for index in cooked.levels.count
             {
                 parts.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
@@ -540,7 +540,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     let cacheable = cook.enabled and not cook.key.isEmpty()
-    var ranges:  Array!{[..] const u8}
+    var ranges:  Array!{#type [..] const u8}
     var digests: Array!{Hash.Md5.Digest}
     for index in context.dependencyCount()
     {
@@ -693,7 +693,7 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
-func cookedLevelsOf(data: [..] const u8)->struct {levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
+func cookedLevelsOf(data: [..] const u8)->struct {levels: [..] const CookedMeshLevel, parts: Array!{#type [..] const u8}, pagedPack: bool} fail
 {
     var head: CookedMeshDescriptor
     if data.count <= #sizeof(CookedMeshDescriptor)
@@ -722,7 +722,7 @@ func cookedLevelsOf(data: [..] const u8)->struct {levels: [..] const CookedMeshL
     }
 
     let partCount = flag == cast(u8, CookedMeshDeliveryFlag.PagedBase) ? 1 : levels.count
-    var parts: Array!{[..] const u8}
+    var parts: Array!{#type [..] const u8}
     var offset    = size
     for level in levels[0 until partCount]
     {

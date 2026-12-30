@@ -35,7 +35,7 @@ alias StrictAddressArray = [3] s32
 {
     var x: [4] s32
     var px = ref x
-    #assert(#typeof(px) == [*][4] s32)
+    #assert(#typeof(px) == #type [*][4] s32)
     Swag.require(px == ref x)
 }
 
@@ -43,7 +43,7 @@ alias StrictAddressArray = [3] s32
 {
     var x: StrictAddressArray = cast(StrictAddressArray, [1, 2, 3])
     var px = ref x
-    #assert(#typeof(px) == [*]StrictAddressArray)
+    #assert(#typeof(px) == #type [*]StrictAddressArray)
     Swag.require(px == ref x)
 }
 

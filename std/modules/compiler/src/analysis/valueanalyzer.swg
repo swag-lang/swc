@@ -241,25 +241,10 @@ private impl ValueAnalyzer
 
         let blocks = function.blocks.count
         reset(ref .rowOf, blocks, NoValue)
-        reset(ref .rank, blocks, NoValue)
         .freeRows.clear()
         .rowCount  = 0
         .isWidened = false
-        .isCyclic  = false
-        for block, i in .graph.order
-        {
-            .rank[block] = cast(u32, i)
-        }
-
-        for block in .graph.order
-        {
-            let next = successorsOf(function.terminatorOf(block))
-            .isCyclic = .isCyclic or
-                        next.count > 0 and
-                        .rank[next.first] <= .rank[block] or
-                        next.count > 1 and
-                        .rank[next.second] <= .rank[block]
-        }
+        .isCyclic  = .graph.rankBlocks(function, ref .rank)
     }
 
     // Goes once through every block that a path reaches.

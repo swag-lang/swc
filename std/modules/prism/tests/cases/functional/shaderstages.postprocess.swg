@@ -125,7 +125,7 @@ func sceneTexels()->Array!{Shading.F32x4}
         var random: Random.Generator
         random.seedU32(kind + 5)
         var colors, opaques, history: Array!{Shading.F32x4}
-        var weights: Array!{[4] u8}
+        var weights: Array!{#type [4] u8}
         var locks: Array!{u16}
         for normal, i in scene.normals
         {

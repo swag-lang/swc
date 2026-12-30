@@ -7,6 +7,11 @@ using Core
 func checkOptions(options: *const Options, writer: *RecordWriter)->bool
 {
     let isWorkspace = options.workspace.length != 0
+    if options.isDelivery and not checkDelivery(options, writer)
+    {
+        return false
+    }
+
     if options.command == .New
     {
         if options.project == .Script and isWorkspace
@@ -116,6 +121,51 @@ func checkOptions(options: *const Options, writer: *RecordWriter)->bool
     return checkWarnings(options.warnAsErrors.toSlice(), "--warn-as-error", writer) and
            checkWarnings(options.warnAsWarnings.toSlice(), "--warn-as-warning", writer) and
            checkWarnings(options.warnDisabled.toSlice(), "--warn-disable", writer)
+}
+
+private func checkDelivery(options: *const Options, writer: *RecordWriter)->bool
+{
+    if options.command != .Test
+    {
+        writer.error("cmd_err_invalid_arg", "'--delivery' can only be used with 'test'")
+        return false
+    }
+
+    if options.stage != .All
+    {
+        const Stopped = ["--lex-only", "--syntax-only", "--sema-only", "", "--check-only"]
+        return reportConflict(writer, "--delivery", Stopped[cast(u64, options.stage)])
+    }
+
+    if not options.hasOutput
+    {
+        return reportConflict(writer, "--delivery", "--no-output")
+    }
+
+    if not options.testsAsFile
+    {
+        return reportConflict(writer, "--delivery", "--no-test-native")
+    }
+
+    for engine in options.engines where engine != .Native
+    {
+        writer.error("cmd_err_conflicting_arg", "'--delivery' needs the native engine", help: "leave out '--engine' or use '--engine native'")
+        return false
+    }
+
+    let artifact = options.artifact
+    if artifact != .Default and artifact != .Executable and artifact != .Test
+    {
+        writer.error("cmd_err_conflicting_arg", "'--delivery' needs a native test executable", help: "leave out '--artifact-kind' or use '--artifact-kind executable'")
+        return false
+    }
+
+    if listsTests(ref options.arguments)
+    {
+        return reportConflict(writer, "--delivery", "--run-arg swag.test-list")
+    }
+
+    return true
 }
 
 // Reports two options that exclude each other, and returns false.

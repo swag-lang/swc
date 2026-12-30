@@ -255,7 +255,8 @@ impl Decoder
         case SpvStorage.Function, SpvStorage.Private, SpvStorage.Input, SpvStorage.Output:
             let words = .typeOf(pointee).words
             w0 = SpaceLocal
-            w1 = .allocVariable(words)
+            w1 = .alloc(words)
+            .laneLayout.addVariable(w1, words)
             if len > 4 and not inFunction
             {
                 .copyTemplate(w1, .operand(at, 4), words)

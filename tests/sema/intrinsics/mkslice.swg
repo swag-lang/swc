@@ -4,17 +4,17 @@ func semaTest001()
 {
     var buf: [100] u8
     let str = Swag.makeSlice(ref buf[0], buf.count)
-    #assert(#typeof(str) == [..] u8)
+    #assert(#typeof(str) == #type [..] u8)
 
     let str1 = Swag.makeSlice(ref buf[0], 10)
-    #assert(#typeof(str1) == [..] u8)
+    #assert(#typeof(str1) == #type [..] u8)
     let str2 = Swag.makeSlice(ref buf[0], 10_s16)
-    #assert(#typeof(str2) == [..] u8)
+    #assert(#typeof(str2) == #type [..] u8)
 
     var xv:  s32
     var ptr: *const s32 = ref xv
     let str3 = Swag.makeSlice(ptr, 20)
-    #assert(#typeof(str3) == [..] const s32)
+    #assert(#typeof(str3) == #type [..] const s32)
 }
 
 func semaTest002()

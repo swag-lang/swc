@@ -63,7 +63,7 @@ impl ImpostorAtlas
                              0x00070000, 0, 0, 255, 0x01070008, 0, 0, 255,
                              0x02070010, 0, 0, 255, 0x0F070018, 0, 0, 255]
         var offset = cast(u64, header[12] + header[13])
-        var entries: Array!{[3] u64}
+        var entries: Array!{#type [3] u64}
         entries.resize(count)
         for index in reversed(count)
         {

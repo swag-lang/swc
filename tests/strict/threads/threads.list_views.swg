@@ -25,7 +25,7 @@ impl Views
     mtd opDrop() { .items = null }
 }
 
-func firstOf(parts: *Views!{[..] u32})
+func firstOf(parts: *Views!{#type [..] u32})
 {
     if let item = parts.items
     {
@@ -41,7 +41,7 @@ func twoWays() fail
 {
     var values: [4] u32
     var part = values[0 until 4]
-    var parts: Views!{[..] u32}
+    var parts: Views!{#type [..] u32}
     parts.put(part)
     var group: Swag.TaskGroup
     group.spawn(func|#move parts|() { firstOf(ref parts) })
@@ -53,7 +53,7 @@ func twoWays() fail
 func apart() fail
 {
     var values, others: [4] u32
-    var parts: Views!{[..] u32}
+    var parts: Views!{#type [..] u32}
     parts.put(values[0 until 4])
     var part = others[0 until 4]
     var group: Swag.TaskGroup
@@ -67,7 +67,7 @@ func onlyReads() fail
 {
     var values: [4] u32
     let part: [..] const u32 = values[0 until 4]
-    var one, two: Views!{[..] const u32}
+    var one, two: Views!{#type [..] const u32}
     one.put(part)
     two.put(part)
     var group: Swag.TaskGroup

@@ -389,9 +389,8 @@ private impl LoopCloser
         .additions.sort(func(left, right)->s32 => left.at < right.at ? -1 : left.at > right.at ? 1 : left.order < right.order ? -1 : 1)
         .code.clear()
         var next = 0_u64
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 while next < .additions.count and .additions[next].at == at
@@ -402,11 +401,8 @@ private impl LoopCloser
 
                 .code.add(function.code[at])
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
 
-        swap(ref function.code, ref .code)
         return true
     }
 

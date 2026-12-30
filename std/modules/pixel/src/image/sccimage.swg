@@ -21,7 +21,7 @@ private struct Descriptor
     #[TagBinFieldId(5)]
     metadata: Array!{ImageMetadata}
     #[TagBinFieldId(6)]
-    blocks: Array!{[16] u8}
+    blocks: Array!{#type [16] u8}
     #[TagBinFieldId(7)]
     encoding: ColorEncoding     // Absent from files written before images stated it.
 }

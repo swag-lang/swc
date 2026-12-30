@@ -46,9 +46,8 @@ impl VectorLifter
         .data   = ref module.data
         .findDefinitions(function)
         .code.clear()
-        for ref block in function.blocks
+        rewriteBlocks(function, ref .code)
         {
-            let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
@@ -61,11 +60,8 @@ impl VectorLifter
                     .code.add(deref inst)
                 }
             }
-
-            deref block = IrBlock{first, cast(u32, .code.count) - first}
         }
 
-        swap(ref function.code, ref .code)
         return true
     }
 }

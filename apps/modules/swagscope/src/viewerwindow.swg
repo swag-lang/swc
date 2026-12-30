@@ -563,7 +563,7 @@ impl IWnd for ViewerWindow
 
         if evt.kind == .Leave
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             evt.accepted = true
             return
         }
@@ -572,7 +572,7 @@ impl IWnd for ViewerWindow
         let effect   = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if not fileName or effect == .None
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             evt.accepted = false
             return
         }
@@ -583,7 +583,7 @@ impl IWnd for ViewerWindow
         // drag is over and both windows can paint again.
         if evt.kind == .Drop
         {
-            .dropHighlight.hide()
+            .dropHighlight.leave()
             .queueFile(fileName)
         }
         else
@@ -1080,7 +1080,6 @@ impl IWnd for ViewerWindow
 
             .refreshArtwork()
             .refreshHome()
-            .dropHighlight.refreshTheme()
             .layoutFloatingParts()
 
         case .KeyboardLayoutChanged, .ShortcutsChanged:

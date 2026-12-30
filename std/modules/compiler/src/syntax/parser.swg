@@ -1685,14 +1685,6 @@ private impl SyntaxParser
             return .parseErrorExpression()
 
         case .SymLeftBracket:
-
-            // The one form that types and values share.
-            let next = .next()
-            if next == .SymDotDot or next == .SymQuestion or next == .SymAsterisk or .isArrayType()
-            {
-                return .parseType()
-            }
-
             let token = .index
             return .add(.ArrayLiteral, token, .parseList(.Arguments, .SymLeftBracket))
 
@@ -1985,65 +1977,67 @@ private impl SyntaxParser
         }
 
         let open = .consume()
-        if not .hasTopLevelComma()
-        {
-            .error(.ParserErrCastRequiresTarget, token)
-            let value = .kind == .SymRightParen ? 0_u32 : .parseExpression()
-            discard .expectClosing(.SymRightParen, open)
-            return value
-        }
-
-        // The target can be an expression that yields a type.
         var first = .index
-        while .items[first].kind == .SymLeftParen
+        while .kindAt(first) == .SymLeftParen
         {
             first += 1
         }
 
-        let target = .items[first].kind == .Identifier ? .parseDynamicType() : .parseType()
-        if target == 0
+        let firstKind = .kindAt(first)
+        let dynamic   = firstKind == .Identifier
+        let type      = dynamic or .canStartCastType(firstKind)
+        var target: NodeId
+        if dynamic
         {
-            discard .skipTo(false, .SymRightParen)
+            target = .parseDynamicType()
+        }
+        else if type
+        {
+            target = .parseType()
+        }
+        else if .kind != .SymRightParen
+        {
+            // Recover the operand of the retired one-argument form.
+            target = .parseExpression()
         }
 
-        discard .expectToken(.SymComma, .ParserErrExpectedTokenBefore)
+        if not .accept(.SymComma)
+        {
+            .error(.ParserErrCastRequiresTarget, token)
+            discard .skipTo(true, .SymRightParen, .SymRightCurly, .SymRightBracket)
+            discard .accept(.SymRightParen)
+            return target
+        }
+
+        if not type
+        {
+            .error(.ParserErrInvalidType, first)
+        }
+
         let value = .parseExpression()
         discard .accept(.SymComma)
         discard .expectClosing(.SymRightParen, open)
         return .add(.CastExpr, token, target, value, NodeFlag.CastExplicit, modifiers)
     }
 
-    // Returns whether a comma comes before the delimiter that closes the current list.
-    mtd const hasTopLevelComma()->bool
+    mtd const canStartCastType(kind: TokenKind)->bool
     {
-        var nested = 0_u32
-        for i in .index until .last
+        if kind.isType()
         {
-            switch .items[i].kind
-            {
-            case .SymComma:
-                if nested == 0
-                {
-                    return true
-                }
-
-            case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:
-                nested += 1
-
-            case .SymRightParen, .SymRightBracket, .SymRightCurly:
-                if nested == 0
-                {
-                    return false
-                }
-
-                nested -= 1
-
-            default:
-                break
-            }
+            return true
         }
 
-        return false
+        switch kind
+        {
+        case .KwdMaybe, .KwdConst, .KwdStruct, .KwdUnion, .KwdFunc, .KwdMtd,
+             .SymAsterisk, .SymLeftBracket, .SymLeftCurly, .SymDotDotDot,
+             .ModifierMove, .ModifierFwd, .ModifierSimd, .CompilerDeclType,
+             .CompilerReturnType, .CompilerCode:
+            return true
+
+        default:
+            return false
+        }
     }
 
     mtd parseModifiers()->u16
@@ -3113,31 +3107,6 @@ private impl SyntaxParser
         .error(.ParserErrConstBeforeConstructor, token)
         .note(.ParserNoteConstMovesHere, .operandFirst)
         .note(.ParserNoteConstOperandEndsHere, .operandLast)
-    }
-
-    // Returns whether a `[` opens an array type: only a type can follow its `]` on the same line.
-    mtd const isArrayType()->bool
-    {
-        let close = .findClosing(.index, .SymLeftBracket, .SymRightBracket)
-        if close >= .last or (.items[close + 1].flags & .EolBefore) != .Zero
-        {
-            return false
-        }
-
-        let after = .kindAt(close + 1)
-        if after.isType()
-        {
-            return true
-        }
-
-        switch after
-        {
-        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe, .KwdStruct,
-             .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .CompilerDeclType:
-            return true
-
-        default: return false
-        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////

@@ -179,7 +179,7 @@ impl Environment
                 deref face = [128, 128, 128, 255]
             }
             let texture = try device.createTexture({width: 1, height: 1, dimension: .Cube, mipmaps: false},
-                                                   Slice.asBytes!{[4] u8}(faces))
+                                                   Slice.asBytes!{#type [4] u8}(faces))
             defer #fail device.destroyTexture(texture)
             return {texture, 1, 1, try device.createTextureDescriptor(texture)}
         }
@@ -193,7 +193,7 @@ impl Environment
         result.specular   = try cube(device)
         result.sheen      = try cube(device)
         result.irradiance = try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false},
-                                                    Slice.asBytes!{[4] f32}(diffuse))
+                                                    Slice.asBytes!{#type [4] f32}(diffuse))
         result.irradianceEntry = try device.createTextureDescriptor(result.irradiance)
         return result
     }

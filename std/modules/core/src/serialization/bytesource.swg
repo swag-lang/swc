@@ -443,8 +443,8 @@ impl ByteSource
         where ends .window
     {
         let count = Math.min(Math.max(WindowSize, wanted), .remaining())
-        .window.reserve(count)
         .window.clear()
+        .window.reserve(count)
         .windowCount = 0
         try .fetch(.window.emplaceSlice(count))
         .windowStart = .cursor

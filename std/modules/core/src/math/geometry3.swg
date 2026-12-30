@@ -489,13 +489,18 @@ func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->struct { inter
 }
 
 // Returns the intersection of a ray with a triangle using a two-sided Möller–Trumbore test.
+//
+// A ray almost parallel to the triangle misses it, whatever the size of the triangle and the length of the direction.
 func intersectRayTriangle(ray: Ray3, a, b, c: Vector3)->struct { intersects: bool, distance: f32, barycentric: Vector3, point: Vector3 }
 {
     let edge1       = b - a
     let edge2       = c - a
     let p           = ray.direction.cross(edge2)
     let determinant = edge1.dot(p)
-    if Math.isZeroEpsilon(determinant)
+
+    // The determinant grows with these three lengths, which say nothing of the angle.
+    let least = ConstF32.Epsilon * edge1.length() * edge2.length() * ray.direction.length()
+    if Math.abs(determinant) <= Math.max(least, Swag.F32.MinNormal)
     {
         return {intersects: false, distance: 0, barycentric: Vector3.Zero, point: ray.origin}
     }

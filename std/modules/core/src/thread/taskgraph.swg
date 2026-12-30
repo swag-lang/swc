@@ -81,9 +81,7 @@ struct TaskJob
 }
 
 // One job of a graph. Its address does not change while the graph lives.
-#[Swag.NoDoc,
-    Swag.NoCopy]
-
+#[Swag.NoDoc, Swag.NoCopy]
 struct TaskGraphNode
 {
     work:         Swag.Work     // Runs the job on the pool or on its executor.

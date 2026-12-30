@@ -72,3 +72,24 @@ using Swag
     Swag.require(rng.z == 362436069_u32)
     Swag.require(rng.nextU32() == 0x20874650_u32)
 }
+
+// A component that its own multiplier brings back to itself would never change again.
+#test
+{
+    for seed in [1179647999_u32, 2359295998, 3538943997]
+    {
+        var rng: Random.MultiplyWithCarry32
+        rng.seedU32(seed)
+        discard rng.nextU32()
+        let first = rng.w
+        discard rng.nextU32()
+        Swag.require(rng.w != first)
+    }
+
+    var rng: Random.MultiplyWithCarry32
+    rng.seedU32(1, 2422800383)
+    discard rng.nextU32()
+    let first = rng.z
+    discard rng.nextU32()
+    Swag.require(rng.z != first)
+}

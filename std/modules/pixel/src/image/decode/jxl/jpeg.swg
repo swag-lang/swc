@@ -627,9 +627,10 @@ impl JpegWriter
         .output[first + 1] = cast(u8, size & 0xFF)
     }
 
-    mtd writeCodes() fail
+    // Defines the Huffman tables of the next segment and returns its bytes.
+    mtd defineSegmentCodes()->Array!{u8} fail
     {
-        var segment: Array!{u8}
+        var segment: #returntype
         for
         {
             if .code >= .data.codes.count
@@ -670,6 +671,12 @@ impl JpegWriter
             }
         }
 
+        return segment
+    }
+
+    mtd writeCodes() fail
+    {
+        let segment = try .defineSegmentCodes()
         .addWord(cast(u32, segment.count) + 2)
         .output.add(segment.toSlice())
     }

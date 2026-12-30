@@ -193,11 +193,16 @@ impl TemporalState
 
     #[Swag.Inline]
     private mtd const savedTransform(world: *const RenderWorld, slot: u32)->maybe *const Matrix4x4
-        where result from me
     {
         if not (.valid or .outputValid) or .previousLifetime != world.lifetime
         {
             return null
+        }
+
+        // The instances of a still world stand where they stood.
+        if world.still
+        {
+            return slot < world.slotCount() ? ref world.transforms[slot] : null
         }
 
         if .sparseSnapshot
@@ -235,6 +240,16 @@ impl TemporalState
         let revision = world.placementRevision
         if not revision or revision != .previousRevision or .previousLifetime != world.lifetime
         {
+            if world.still
+            {
+                .forgetTransforms()
+                .previousRevision = revision
+                .previousLifetime = world.lifetime
+                .previousCursor   = world.changeCursor()
+                .finished         = true
+                return
+            }
+
             let slots = world.slotCount()
             let live  = world.instanceCount()
             // Hysteresis keeps a few additions or retirements at either threshold from
@@ -262,6 +277,22 @@ impl TemporalState
         }
 
         .finished = true
+    }
+
+    // Releases the instance transforms of the previous frame, in either form.
+    private mtd forgetTransforms()
+        where ends .previousChanges
+        where ends .previousChangeMasks
+        where ends .previousGenerations
+        where ends .previousTransforms
+        where ends .sparseTransforms
+    {
+        .sparseSnapshot = false
+        .sparseTransforms.free()
+        .previousTransforms.free()
+        .previousGenerations.free()
+        .previousChangeMasks.free()
+        .previousChanges.free()
     }
 
     private mtd rememberSparse(world: *const RenderWorld, live: u64)

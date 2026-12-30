@@ -91,10 +91,9 @@ internal const StreamGridParallelMin = 32_768_u64
 // The transform and culling data of a static placement, computed before assigning a live slot.
 internal struct PreparedStreamPlacement
 {
-    normalMatrix: Matrix4x4
-    box:          WorldBox
-    mirrored:     bool
-    singular:     bool
+    box:      WorldBox
+    mirrored: bool
+    singular: bool
 }
 
 internal impl WorldBox
@@ -335,7 +334,6 @@ struct RenderWorld
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:        Array!{Matrix4x4}
     placementRevision: u64                   // Identifies the current placements and model transforms.
-    normalMatrices:    Array!{Matrix4x4}     // Inverse transpose, or the cofactors of a singular transform.
     boxes:             Array!{WorldBox}      // World box of each instance.
     meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
     mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
@@ -431,6 +429,7 @@ struct RenderWorld
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
+    still:        bool     // Whether nothing edits the world until it is cleared: it has no ring, and its readers keep no copy of what they read.
 }
 
 impl RenderWorld
@@ -439,9 +438,16 @@ impl RenderWorld
     //
     // Every node that a root reaches and that places a mesh becomes one instance per placement,
     // whose handles [[Prism.RenderWorld.instancesOf]] returns.
-    mtd extract(scene: *const Scene)
+    mtd extract(scene: *const Scene)->void => .extractScene(scene, still: false)
+
+    // Extracts a scene whose placements never change: the owner makes no edit before the next
+    // extraction. The world then keeps no change log, and its readers no copy of its instances.
+    internal mtd extractStill(scene: *const Scene)->void => .extractScene(scene, still: true)
+
+    private mtd extractScene(scene: *const Scene, still: bool)
     {
         .clear()
+        .still          = still
         .drawAtmosphere = scene.drawAtmosphere
         .environmentIntensity = scene.environmentIntensity
 
@@ -454,6 +460,7 @@ impl RenderWorld
         }
 
         .appendMeshCatalog(scene)
+        .reservePlacements(scene)
 
         // Walk the hierarchy from the roots, parents before children.
         let nodeCount = scene.nodes.count
@@ -619,7 +626,6 @@ impl RenderWorld
         {
             slot = cast(u32, .meshes.count)
             .transforms.add(transform)
-            .normalMatrices.add({})
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
@@ -924,7 +930,6 @@ impl RenderWorld
         .transforms.clear()
         .placementRevision = 0
         .originRevision = 0
-        .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()
         .irradianceSlots = {}
@@ -989,6 +994,7 @@ impl RenderWorld
         .castersQueued     = false
         .instancesRevision += 1
         .changeRing.clear()
+        .still = false
         .restartChanges(newLifetime: true)
     }
 
@@ -1286,7 +1292,7 @@ internal impl RenderWorld
         let determinant = transform.determinant()
         let box         = .meshBoxes[placement.mesh]
         let local       = .windBoxOf(box, placement.mesh)
-        return {rasterNormalMatrix(transform, determinant), local.transformed(transform), determinant < 0, determinant == 0}
+        return {local.transformed(transform), determinant < 0, determinant == 0}
     }
 
     // Writes the complete cell at once. The only work here is claiming slots and copying
@@ -1332,7 +1338,6 @@ internal impl RenderWorld
                 let mesh      = placement.mesh
                 world.meshes[slot]         = mesh
                 world.transforms[slot]     = placement.translated(input.offset)
-                world.normalMatrices[slot] = pose.normalMatrix
                 world.boxes[slot]          = pose.box
                 world.localBoxes[slot]     = world.meshBoxes[mesh]
                 world.mirrored[slot]       = pose.mirrored
@@ -1474,6 +1479,7 @@ internal impl RenderWorld
     {
         if not .changeRing.count
         {
+            Swag.assert(not .still or .extracting, "a still world is edited")
             return
         }
 
@@ -1516,6 +1522,11 @@ internal impl RenderWorld
     mtd reserveChanges()
         where ends .changeRing
     {
+        if .still
+        {
+            return
+        }
+
         let oldSize = .changeRing.count
         let needed  = Math.max(.meshes.count * 4, 1024)
         if oldSize >= needed
@@ -1620,6 +1631,35 @@ internal impl RenderWorld
         return result
     }
 
+    // Sizes the per-slot arrays for every placement of `scene`: growing them one instance at a
+    // time copies them again and again, and leaves room that nothing uses.
+    mtd reservePlacements(scene: *const Scene)
+    {
+        var count = 0_u64
+        for ref node in scene.nodes where node.mesh < .meshBoxes.count
+        {
+            count += node.placementCount()
+        }
+
+        .placements.reserve(count)
+        .placementNodes.reserve(count)
+        .placementSources.reserve(count)
+        .transforms.reserve(count)
+        .boxes.reserve(count)
+        .meshes.reserve(count)
+        .mirrored.reserve(count)
+        .singular.reserve(count)
+        .moving.reserve(count)
+        .cellFades.reserve(count)
+        .localBoxes.reserve(count)
+        .jointCounts.reserve(count)
+        .jointSkins.reserve(count)
+        .weightCounts.reserve(count)
+        .deformFirst.reserve(count)
+        .deformCapacity.reserve(count)
+        .generations.reserve(count)
+    }
+
     // Drops the free slots at the end of the per-slot arrays. Generations and palette
     // reservations stay available when those slots are used again.
     mtd dropFreeTail()
@@ -1636,7 +1676,6 @@ internal impl RenderWorld
         }
 
         .transforms.resize(count)
-        .normalMatrices.resize(count)
         .boxes.resize(count)
         .meshes.resize(count)
         .mirrored.resize(count)
@@ -1687,6 +1726,14 @@ internal impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Returns what maps the normals of slot `slot` to the world: the inverse transpose of its
+    // transform, or the cofactors of a singular one.
+    mtd const normalMatrix(slot: u64)->Matrix4x4
+    {
+        let transform = .transforms[slot]
+        return rasterNormalMatrix(transform, transform.determinant())
+    }
+
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
 
@@ -2111,7 +2158,6 @@ private impl RenderWorld
     {
         let determinant = transform.determinant()
         .transforms[slot]     = transform
-        .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
         .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)

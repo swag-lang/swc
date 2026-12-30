@@ -109,6 +109,15 @@ impl FileDropHighlight
             .bringToFront()
         }
 
+        // Leaving stopped the motions of the wash on their way: they start again from where they went.
+        if leaving
+        {
+            .shown      = .target
+            .shownAlpha = .target.isEmpty() ? 0 : 1
+            .ghostAlpha = 0
+            .labelAlpha = 1
+        }
+
         let newArea   = .area != area
         let newTarget = .target != target
         .area     = area

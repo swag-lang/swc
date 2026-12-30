@@ -78,6 +78,19 @@ impl MemoryChecker
         }
     }
 
+    // Ends the views of a variable of the program.
+    private mtd endGlobal(at: u32, symbol: SymbolId, region, callee: u32)
+    {
+        .graph.steps += 1
+        .events.add(MemoryEvent{
+            at: at,
+            kind: .Ends,
+            place: {region: region, type: .program!.symbols[symbol].type, flags: .Global, root: symbol},
+            isStorage: true,
+            isGiven: true,
+            callee: callee})
+    }
+
     // Ends the views of the variables `tls`.
     private mtd endThread(at: u32, inst: *const IrInst)
     {
@@ -85,14 +98,7 @@ impl MemoryChecker
         let callee  = inst.op == .Call ? program.owners[inst.a] : NoValue
         for ref known in .globalList where isThreadLocal(program, known.symbol)
         {
-            .graph.steps += 1
-            .events.add(MemoryEvent{
-                at: at,
-                kind: .Ends,
-                place: {region: known.region, type: program.symbols[known.symbol].type, flags: .Global, root: known.symbol},
-                isStorage: true,
-                isGiven: true,
-                callee: callee})
+            .endGlobal(at, known.symbol, known.region, callee)
         }
     }
 
@@ -134,14 +140,7 @@ impl MemoryChecker
             for ref other in .globalList where levels.guardOf(program, program.symbols[other.symbol].attributes.uses) == symbol.name and
                                                program.symbols[other.symbol].parent == symbol.parent
             {
-                .graph.steps += 1
-                .events.add(MemoryEvent{
-                    at: at,
-                    kind: .Ends,
-                    place: {region: other.region, type: program.symbols[other.symbol].type, flags: .Global, root: other.symbol},
-                    isStorage: true,
-                    isGiven: true,
-                    callee: callee})
+                .endGlobal(at, other.symbol, other.region, callee)
             }
         }
 

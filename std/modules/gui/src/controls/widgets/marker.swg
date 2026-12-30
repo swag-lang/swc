@@ -148,6 +148,26 @@ func createMarkerButton!{T}(parent: *Wnd, name: string, position: Math.Rectangle
     return result
 }
 
+private const MarkerPresence = "Gui.Marker.Presence"
+
+// Returns how much of the chosen look `button` shows now.
+//
+// A mark that no longer moves, such as one hidden on its way, is where the state puts it.
+func shownMarkPresence!{T}(button: *T, chosen, disabled: bool)->f32
+{
+    if disabled
+    {
+        return chosen ? 1 : 0
+    }
+
+    if not button.app().animator.isActive(button, AnimationChannel.from(MarkerPresence))
+    {
+        button.markPresence = chosen ? 1 : 0
+    }
+
+    return button.markPresence
+}
+
 // Eases the chosen look of `button` in or out; a control nobody can see takes it at once.
 func easeMarkPresence!{T}(button: *T, chosen: bool)
 {
@@ -159,7 +179,7 @@ func easeMarkPresence!{T}(button: *T, chosen: bool)
         return
     }
 
-    let channel  = AnimationChannel.from("Gui.Marker.Presence")
+    let channel  = AnimationChannel.from(MarkerPresence)
     let animator = ref button.app().animator
     if not button.isVisible() or button.app().isReducedMotion()
     {

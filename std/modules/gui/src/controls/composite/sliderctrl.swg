@@ -107,8 +107,8 @@ impl SliderCtrl
                 var val: String
                 switch ctrl.edit.inputMode
                 {
-                case .UnsignedInteger:    val = Format.toString("%", cast(u64, wnd.value()))
-                case .SignedInteger:      val = Format.toString("%", cast(s64, wnd.value()))
+                case .UnsignedInteger:    val = Format.toString("%", cast(u64, Math.round(wnd.value())))
+                case .SignedInteger:      val = Format.toString("%", cast(s64, Math.round(wnd.value())))
                 case .FloatingPoint:      val = Format.toString("%{f2}", wnd.value())
                 case .Text, .Hexadecimal: break
                 }

@@ -359,3 +359,21 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     path.layout()
     Swag.require(path.firstVisible == 0 and path.overflowRect.isEmpty())
 }
+
+// Filling a child menu can shorten the path: a level that is gone has no menu.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 60)
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 400, 32})
+    path.addItem("Home")
+    path.addItem("Docs")
+    path.sigFillMenu += func|path|(_, index, menu)
+    {
+        menu.addItem("Child", "Test.Child")
+        path.removeItemsFrom(index)
+    }
+
+    path.openMenu(1)
+    Swag.require(path.items.count == 1)
+}

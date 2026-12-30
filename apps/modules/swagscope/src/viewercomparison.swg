@@ -672,7 +672,7 @@ impl IWnd for SceneComparison
 
             if document.lens.isOpen()
             {
-                document.lens.refresh()
+                document.lens.update()
             }
         }
 

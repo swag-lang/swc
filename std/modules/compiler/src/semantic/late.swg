@@ -63,18 +63,24 @@ func readLate(body: *Body, value: Operand, node: NodeId)->Operand
 // `isWritten` asks an element for its place, instead of its value.
 func evaluateSlot(body: *Body, node: NodeId, isWritten = true)->Operand
 {
-    let tree = body.tree()
-    var slot = node
-    while tree.kindOf(slot) == .ParenExpr
-    {
-        slot = tree.slot(slot, 0)
-    }
-
     let outer = body.slotNode
-    body.slotNode = slot
+    body.slotNode = insideParens(body.tree(), node)
     let value = isWritten ? evaluatePlace(body, node) : evaluate(body, node)
     body.slotNode = outer
     return value
+}
+
+// Returns the variable that an expression names, itself or one of its fields, or zero.
+func localWithFields(body: *Body, node: NodeId)->u32
+{
+    let tree = body.tree()
+    var root = node
+    while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .ParenExpr
+    {
+        root = tree.slot(root, 0)
+    }
+
+    return tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0
 }
 
 // Gives a `late` place the type of what can be written there, which is null only when `isReleased`.
@@ -86,14 +92,7 @@ func openSlot(body: *Body, value: Operand, node: NodeId, isReleased = false)->Op
         return value
     }
 
-    let tree = body.tree()
-    var root = node
-    while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .ParenExpr
-    {
-        root = tree.slot(root, 0)
-    }
-
-    let local = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    let local = localWithFields(body, node)
     if local != 0
     {
         body.locals[local - 1].isFresh = false

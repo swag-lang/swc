@@ -137,3 +137,19 @@ func checkButtonHeadlessChanged(_: *CheckButton)
     host.finishAnimations()
     Swag.require(first.markPresence == 0 and second.markPresence == 1)
 }
+
+// A mark that is hidden on its way comes back where the state puts it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 80)
+    host.setReducedMotion(false)
+    let check = CheckButton.create(ref host.root, "Hidden on its way", {10, 10, 160, 24})
+    discard host.renderSettled(ref host.root)
+    check.setState(.Checked)
+    Swag.require(check.markPresence < 1)
+    check.hide()
+    check.show()
+    discard host.renderSettled(ref host.root)
+    Swag.require(check.markPresence == 1)
+}

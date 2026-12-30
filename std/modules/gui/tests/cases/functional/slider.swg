@@ -260,3 +260,18 @@ func sliderHeadlessReset()
     host.clickWnd(slider)
     Swag.require(slider.value() >= 0 and slider.value() <= 1)
 }
+
+// When both values stand at the end of the track, the marker that is taken there is the one that
+// can leave it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(280, 80)
+    let slider = Slider.create(ref host.root, {20, 20, 220, 30}, null, true)
+    slider.setRange(1, 1)
+    let grab = Math.Point{slider.surfaceRect().right() - 8, slider.surfaceRect().vertCenter()}
+    host.moveMouse(grab)
+    Swag.require(slider.isLowerHot and not slider.isUpperHot)
+    host.drag(grab, {130, 35})
+    Swag.require(slider.lowerValue() < 0.6 and slider.upperValue() == 1)
+}

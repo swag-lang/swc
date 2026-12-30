@@ -41,8 +41,8 @@ impl Decoder
             return true
         }
 
-        let local = .isPrivateTo(variable)
-        for h in .hazards
+        let local = isPrivateFunctionVariable(.ids.toSlice(), .mod.types.toSlice(), variable)
+        for h in .analysis.hazards
         {
             if h.ord <= from or h.ord > id.lastUse or not h.write
             {
@@ -69,12 +69,6 @@ impl Decoder
         }
 
         return true
-    }
-
-    // Returns whether only the instructions of the function itself can reach a variable.
-    mtd isPrivateTo(variable: u32)->bool
-    {
-        return .typeOf(.ids[variable].type).storage == .Function and not .ids[variable].varEscaped
     }
 
     // Makes `value` read the words of a variable at `slot` instead of copying them, and returns whether it can.

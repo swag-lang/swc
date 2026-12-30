@@ -6,19 +6,23 @@ using Swag, Core
 // Whether an invocation is a helper: `OpIsHelperInvocationEXT`, and the built-in variable
 // `HelperInvocation` once a demotion has changed the answer.
 
-impl Decoder
+// Returns the variable that holds the built-in `HelperInvocation`, or `NoValue`.
+func findHelperVariable(count: u32, heads: [..] const u32, decorations: [..] const Deco)->u32
 {
-    // Returns the variable that holds the built-in `HelperInvocation`, or `NoValue`.
-    mtd helperVariable()->u32
+    for id in count
     {
-        for id in cast(u32, .ids.count) where .decoValue(id, .BuiltIn, NoValue) == cast(u32, SpvBuiltIn.HelperInvocation)
+        let deco = findDecoration(heads, decorations, id, .BuiltIn)
+        if deco and deco.value == cast(u32, SpvBuiltIn.HelperInvocation)
         {
             return id
         }
-
-        return NoValue
     }
 
+    return NoValue
+}
+
+impl Decoder
+{
     // Emits a demotion, after which a load of `HelperInvocation` reads true.
     mtd emitDemote()
         where ends any Module.code
@@ -27,7 +31,7 @@ impl Decoder
     {
         .usesDiscard = true
         .op(.Demote)
-        let variable = .helperVariable()
+        let variable = findHelperVariable(cast(u32, .ids.count), .decoHead.toSlice(), .decos.toSlice())
         if variable != NoValue
         {
             let yes = .alloc(1)

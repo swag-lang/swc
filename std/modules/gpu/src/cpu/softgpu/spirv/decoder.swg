@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -55,21 +56,13 @@ struct IdInfo
     defCopies:  bool     // The definition is a run of copies, otherwise one instruction that writes its first operand.
 }
 
-// A decoration of an id or of a member of a struct.
-struct Deco
-{
-    member: u32     // Position of the member, or `WholeId`.
-    kind:   SpvDeco
-    value:  u32     // First operand of the decoration, zero without one.
-    next:   u32     // Next decoration of the same id, or `NoValue`.
-}
-
 // Decodes a SPIR-V module into the form that the interpreter runs.
 //
 // The decoder lives only while a [[Gpu.SoftGpu.Spirv.Module]] is being parsed.
 struct Decoder
 {
     words:         [..] const u32
+    #[Swag.View]
     mod:           *Module
     ids:           Array!{IdInfo}
     decos:         Array!{Deco}
@@ -77,9 +70,7 @@ struct Decoder
     glslSet:       u32 = NoValue
     entries:       Array!{EntryDecl}
     functionAt:    Array!{u32}     // Word offset of each OpFunction.
-    hazards:       Array!{Hazard}
-    stores:        Array!{StoreSite}
-    spans:         Array!{Span}
+    analysis:      FunctionAnalysis
     phis:          Array!{PhiInfo}
     phiOps:        Array!{u32}
     patches:       Array!{Patch}
@@ -103,21 +94,32 @@ struct Decoder
     widened:       bool     // The operands of the instruction being emitted moved to 32-bit words, see half.swg.
 }
 
-// The text of the last rejection. An error carries a view of its message, so a message that is
-// built at run time lives here until the next rejection replaces it.
-var g_rejection: String
-
-// Keeps `message` alive past the function that built it and returns the error that rejects a module.
-func rejection(message: String)->SpirvError
+// Reads a nul-terminated string of an instruction and returns its length in words.
+func readInstructionString(words: [..] const u32, at, end: u32, text: *String)->u32
+    where ends text.buffer
+    where text.buffer apart from words
 {
-    g_rejection = message
-    return SpirvError{g_rejection.toString()}
-}
+    var index = at
+    var done  = false
+    while index < end and not done
+    {
+        let value = words[index]
+        for byte in 4
+        {
+            let c = cast(u8, (value >> (byte * 8)) & 0xFF)
+            if c == 0
+            {
+                done = true
+                break
+            }
 
-// Builds the error that rejects a module.
-func reject(message: string)->SpirvError
-{
-    return SpirvError{message}
+            text.append(c)
+        }
+
+        index += 1
+    }
+
+    return index - at
 }
 
 impl Decoder
@@ -247,7 +249,9 @@ impl Decoder
         if .mod.checked
         {
             .mod.unset.resize(.mod.template.count)
-            fillUnset(.mod.unset.storage() + first, count, NoValue)
+            // NoValue sets every bit in the undefined mask for a word.
+            let masks = .mod.unset[first until cast(u64, first) + count]
+            Slice.fill(Slice.asMutableBytes(masks), 0xFF_u8)
         }
     }
 
@@ -255,11 +259,15 @@ impl Decoder
     mtd copyTemplate(dst, src, count: u32)
         where ends any Module.unset
     {
-        Memory.copy(.mod.template.storage() + dst, .mod.template.storage() + src, count * 4)
+        let dstEnd   = cast(u64, dst) + count
+        let srcEnd   = cast(u64, src) + count
+        let template = .mod.template.toSlice()
+        Slice.copyOverlapping(template[dst until dstEnd], template[src until srcEnd])
         if .mod.checked
         {
             .mod.unset.resize(.mod.template.count)
-            Memory.copy(.mod.unset.storage() + dst, .mod.unset.storage() + src, count * 4)
+            let unset = .mod.unset.toSlice()
+            Slice.copyOverlapping(unset[dst until dstEnd], unset[src until srcEnd])
         }
     }
 
@@ -280,68 +288,16 @@ impl Decoder
         .emit(count)
     }
 
-    // Returns a decoration of `id`, or of a member of the struct `id`, or null.
-    mtd findDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->maybe *const Deco
-    {
-        var index = .decoHead[id]
-        while index != NoValue
-        {
-            let deco = ref .decos[index]
-            if deco.member == member and deco.kind == kind
-            {
-                return deco
-            }
-
-            index = deco.next
-        }
-
-        return null
-    }
-
-    // Returns whether `id`, or a member of the struct `id`, has the decoration `kind`.
-    mtd hasDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->bool => .findDeco(id, kind, member) != null
-
-    // Returns the first operand of a decoration of `id`, or of a member of the struct `id`, `fallback` without it.
-    mtd decoValue(id: u32, kind: SpvDeco, fallback: u32 = 0, member: u32 = WholeId)->u32
-    {
-        let deco = .findDeco(id, kind, member)
-        return deco ? deco.value : fallback
-    }
-
-    // Reads a nul-terminated string of an instruction and returns its length in words.
-    mtd readString(at, end: u32, text: *String)->u32
-    {
-        var index = at
-        var done  = false
-        while index < end and not done
-        {
-            let value = .words[index]
-            for byte in 4
-            {
-                let c = cast(u8, (value >> (byte * 8)) & 0xFF)
-                if c == 0
-                {
-                    done = true
-                    break
-                }
-
-                text.append(c)
-            }
-
-            index += 1
-        }
-
-        return index - at
-    }
-
     // Rejects an opcode that the interpreter does not run.
     mtd unsupportedOp(opcode: SpvOp) fail
     {
         fail rejection(Format.toString("unsupported SPIR-V opcode %", spvOpName(cast(u32, opcode))))
     }
 
-    // Decodes the whole module.
-    mtd run() fail
+    // Validates the module header and initializes the ID tables.
+    mtd prepare()->u32 fail
+        where ends .ids
+        where ends .decoHead
     {
         let count = cast(u32, .words.count)
         if count < 5 or .words[0] != 0x07230203
@@ -357,10 +313,20 @@ impl Decoder
             .decoHead[i] = NoValue
         }
 
-        // Reserved first word of the move table: index zero means no moves.
-        .mod.moves.add(0)
-        .mod.moves.add(0)
+        return count
+    }
 
+    // Decodes the module after preparing its ID tables.
+    mtd run(count: u32) fail
+        where ends .decos
+        where ends .functionAt
+        where ends .mod.resets
+        where ends .mod.variableEnds
+        where ends .mod.files
+        where ends .mod.source
+        where ends .mod.unset
+        where ends .mod.code
+    {
         .scanDecorations(count)
         try .declareModuleScope(count)
 
@@ -407,7 +373,11 @@ impl Decoder
 
     // Collects the decorations, the sources and the instruction sets, which other declarations name.
     mtd scanDecorations(count: u32)
+        where ends .decos
+        where ends .mod.files
+        where ends .mod.source
     {
+        var source: String
         var at = 5_u32
         while at < count
         {
@@ -425,7 +395,7 @@ impl Decoder
                 if .mod.checked
                 {
                     var file: String
-                    discard .readString(at + 2, at + len, ref file)
+                    discard readInstructionString(.words, at + 2, at + len, ref file)
                     .ids[.word(at, 1)].index = cast(u32, .mod.files.count)
                     .mod.files.add(#move file)
                 }
@@ -433,21 +403,21 @@ impl Decoder
             case SpvOp.Source:
 
                 // The text follows the language, its version and its file.
-                if .mod.checked and len > 4 and .mod.source.isEmpty()
+                if .mod.checked and len > 4 and source.isEmpty()
                 {
                     .mod.sourceFile = .ids[.word(at, 3)].index
-                    discard .readString(at + 4, at + len, ref .mod.source)
+                    discard readInstructionString(.words, at + 4, at + len, ref source)
                 }
 
             case SpvOp.SourceContinued:
                 if .mod.checked
                 {
-                    discard .readString(at + 1, at + len, ref .mod.source)
+                    discard readInstructionString(.words, at + 1, at + len, ref source)
                 }
 
             case SpvOp.ExtInstImport:
                 var set: String
-                discard .readString(at + 2, at + len, ref set)
+                discard readInstructionString(.words, at + 2, at + len, ref set)
                 if set == "GLSL.std.450"
                 {
                     .glslSet = .word(at, 1)
@@ -458,6 +428,11 @@ impl Decoder
             }
 
             at += len
+        }
+
+        if .mod.checked
+        {
+            .mod.source = #move source
         }
     }
 }

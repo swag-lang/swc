@@ -1,5 +1,4 @@
 #global #[Swag.StrictSafety]
-#global if #os == Swag.TargetOs.Windows
 #global private
 
 using Swag, Core
@@ -27,13 +26,11 @@ using Swag, Core
         Slice.fill(source.toSlice()[start until start + RowBytes], cast(u8, row + 1))
     }
 
-    #[Swag.Trusted("Both arrays hold every row from 'Top' to 'Bottom' at the pitches given, as the constants show")]
-    {
-        let sourceTop         = source.storage() + Top * SourcePitch + SourceLeft * 4
-        let destinationBottom = destination.storage() +
-                                (Height - 1 - Top) * DestinationPitch + DestinationLeft * 4
-        copyMappedBgraRows(destinationBottom, DestinationPitch, sourceTop, SourcePitch, RowBytes, Bottom - Top)
-    }
+    let sourceStart      = Top * SourcePitch + SourceLeft * 4
+    let destinationStart = (Height - Bottom) * DestinationPitch + DestinationLeft * 4
+    let sourceRows       = source.toSlice()[sourceStart until sourceStart + (Bottom - Top - 1) * SourcePitch + RowBytes]
+    let destinationRows  = destination.toSlice()[destinationStart until destinationStart + (Bottom - Top - 1) * DestinationPitch + RowBytes]
+    copyMappedBgraRows(destinationRows, sourceRows, MappedRowLayout{DestinationPitch, SourcePitch, RowBytes, Bottom - Top})
 
     for row in Height
     {

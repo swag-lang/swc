@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Ends a function by a jump to the function that gives its result.
 //
 // `return f(x)` gives back the frame first, and `f` returns to the caller in its place. A function that only does this

@@ -128,16 +128,6 @@ impl TreeWriter
     }
 }
 
-// Runs the packer alone.
-private func packLanes(module: *IrModule)->bool
-{
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
-    var packer: LanePacker
-    return packer.run(ref module.functions[0], [], ref graph)
-}
-
 // Writes the four trees, with some code that reads a result before the next tree or that writes the memory.
 private func buildLanes(seed: u64)->IrModule
 {

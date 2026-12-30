@@ -110,20 +110,7 @@ impl VariableUses
     // Returns the variable that a place belongs to, or `NoValue`.
     private mtd const find(offset: u64)->u32
     {
-        var first = 0_u32
-        var end   = cast(u32, .variables.count)
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if .variables[middle].first <= offset
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        let first = cast(u32, countFirst(.variables.toSlice(), it.first <= offset))
 
         return first != 0 and offset < .variables[first - 1].last ? first - 1 : NoValue
     }

@@ -1,8 +1,6 @@
 #global internal
 #global namespace Formatting
 
-using Core
-
 // Sorts and places attribute lists.
 func arrangeAttributes(model: *Model)
     where ends model

@@ -220,7 +220,7 @@ private func groupsOf(count: u64)->u64 => (count + GroupSize - 1) / GroupSize
 // It returns when all of them are done. Their order is not specified.
 func forEachGroup(count: u64, workers: u32, body: func||(start: u64, end: u64))
 {
-    Driver.forEachIndex(groupsOf(count), workers, func|ref body, count|(group: u64)
+    forEachIndex(groupsOf(count), workers, func|ref body, count|(group: u64)
     {
         body(group * GroupSize, Math.min((group + 1) * GroupSize, count))
     })

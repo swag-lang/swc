@@ -95,8 +95,6 @@ private func check(first, second, third: string)->String
     return work.run("sema -w w -m use")
 }
 
-private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
-
 #test
 {
     // The module alone has no error: it has no larger object.
@@ -104,7 +102,7 @@ private func holds(result, text: string)->bool => Utf8.contains(cast([..] const 
     work.add("w/modules/mm/module.swg", Library)
     work.add("w/modules/mm/src/m.swg", Shelves)
     let alone = work.run("sema -w w -m mm")
-    Swag.require(not holds(alone, "error["), alone.toString())
+    Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())
 
     for name in ["emptied", "passes"]
     {
@@ -112,11 +110,11 @@ private func holds(result, text: string)->bool => Utf8.contains(cast([..] const 
         let second = Format.toString("return Mm.%(page, shelf)", name)
         let result = check(first.toString(), second.toString(), "return reader.reads(ref whole.page, shelf)")
         let text   = Format.toString("error[strict_err_shared_argument]: this argument cannot show what '%' ends", name)
-        Swag.require(holds(result, text.toString()), result.toString())
-        Swag.require(holds(result, "u.swg:13:"), result.toString())
-        Swag.require(holds(result, "u.swg:18:"), result.toString())
-        Swag.require(holds(result, "u.swg:24:"), result.toString())
-        Swag.require(not holds(result, "m.swg:"), result.toString())
+        Swag.require(Utf8.contains(result.toSlice(), text.toString()), result.toString())
+        Swag.require(Utf8.contains(result.toSlice(), "u.swg:13:"), result.toString())
+        Swag.require(Utf8.contains(result.toSlice(), "u.swg:18:"), result.toString())
+        Swag.require(Utf8.contains(result.toSlice(), "u.swg:24:"), result.toString())
+        Swag.require(not Utf8.contains(result.toSlice(), "m.swg:"), result.toString())
     }
 }
 
@@ -125,9 +123,9 @@ private func holds(result, text: string)->bool => Utf8.contains(cast([..] const 
 {
     let far    = "var pocket: Mm.Pocket\npocket.page = ref whole.page\nreturn Mm.looks(ref pocket, shelf)"
     let result = check(far, "var pocket: Mm.Pocket\npocket.page = page\nreturn Mm.looks(ref pocket, shelf)", Format.toString("discard reader\n%", far).toString())
-    Swag.require(holds(result, "u.swg:15:"), result.toString())
-    Swag.require(holds(result, "u.swg:22:"), result.toString())
-    Swag.require(holds(result, "u.swg:31:"), result.toString())
+    Swag.require(Utf8.contains(result.toSlice(), "u.swg:15:"), result.toString())
+    Swag.require(Utf8.contains(result.toSlice(), "u.swg:22:"), result.toString())
+    Swag.require(Utf8.contains(result.toSlice(), "u.swg:31:"), result.toString())
 }
 
 // Right: a page that is in no object of the shelf.
@@ -137,5 +135,5 @@ private func holds(result, text: string)->bool => Utf8.contains(cast([..] const 
     let pocket = "var own: Mm.Page\nvar pocket: Mm.Pocket\npocket.page = ref own\nown.count = whole.page.count\nreturn Mm.looks(ref pocket, shelf)"
     let read   = "var own: Mm.Page\nown.count = whole.page.count\nreturn reader.reads(ref own, shelf)"
     let result = check(pocket, own, read)
-    Swag.require(not holds(result, "error["), result.toString())
+    Swag.require(not Utf8.contains(result.toSlice(), "error["), result.toString())
 }

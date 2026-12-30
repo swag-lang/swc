@@ -161,8 +161,7 @@ impl ModuleSet
             return cast(u32, i)
         }
 
-        .modules.add(ModuleSetup{name: name, directory: directory, isExternal: true, isInterface: true})
-        return cast(u32, .modules.count - 1)
+        return addIndexed(ref .modules, ModuleSetup{name: name, directory: directory, isExternal: true, isInterface: true})
     }
 
     private mtd addModule(directory: string, isExternal: bool)

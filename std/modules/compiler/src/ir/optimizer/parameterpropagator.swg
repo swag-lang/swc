@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Gives a function the constants that all its calls pass, such as the length of the only array it reads.
 //

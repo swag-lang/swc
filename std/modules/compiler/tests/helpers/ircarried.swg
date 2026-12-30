@@ -30,15 +30,7 @@ func buildCarriedModule(seed: u64)->IrModule
 }
 
 // Returns whether the loops of `seed` do the same in the interpreter, optimized or not, and as machine code.
-func checkCarried(seed: u64)->bool
-{
-    var module = buildCarriedModule(seed)
-    let source = module
-    optimizeModule(ref module, .Full)
-    return verifyModule(ref source).isValid() and
-           verifyModule(ref module).isValid() and
-           checkModule(ref module, ref source)
-}
+func checkCarried(seed: u64)->bool => keepsMeaning(buildCarriedModule(seed))
 
 // Returns how many values a block loads for a loop of one block that writes them again.
 func countCarried(module: *const IrModule)->u32

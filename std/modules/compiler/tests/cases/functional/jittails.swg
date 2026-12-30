@@ -1,8 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
-using Core
-
 // Starts a recursive function: returns the block that recurses, entered, after `result` was
 // returned for a first parameter of zero.
 func beginRecursion(b: *IrBuilder, type: IrType, params: [..] const IrType, result: u32)->u32

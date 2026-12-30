@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // Reports the types whose values cannot start as zeros.
 
 // Reports a value that does not get everything its type needs.

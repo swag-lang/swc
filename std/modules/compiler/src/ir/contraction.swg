@@ -140,13 +140,9 @@ private impl Contraction
         {
             let last  = ref function.code[block.first + block.count - 1]
             var start = cast(u32, number) + 1
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                start = Swag.min(start, last.a)
-                if last.op == .Branch
-                {
-                    start = Swag.min(start, last.b)
-                }
+                start = Swag.min(start, deref target)
             }
 
             for i in start until cast(u32, number) + 1

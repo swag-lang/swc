@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Gives the lanes of an operation another size.
 //
 // A value goes in the narrowest lanes that can compute the bits that something reads, so that a register holds more

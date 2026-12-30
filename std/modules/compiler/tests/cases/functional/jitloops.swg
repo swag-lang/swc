@@ -40,9 +40,7 @@ private func buildLoop(module: *IrModule, stride: s64, body: func||(b: *IrWriter
 // Returns whether the machine code of the loop works on vectors.
 private func isVectorized(module: *const IrModule)->bool
 {
-    var body: X64.Body
-    body.build(module, 0)
-    return body.vectorLoops.count != 0
+    return countVectorLoops(module) != 0
 }
 
 // A masked count can put every turn below the minimum for a wide dot product.

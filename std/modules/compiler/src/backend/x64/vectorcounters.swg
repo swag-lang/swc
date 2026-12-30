@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Finds the counter of a loop, and up to what it goes.
 //
 // The loop can count apart from it, or read the next element after it: the counter is first written back in its

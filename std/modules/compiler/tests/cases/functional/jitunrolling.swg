@@ -20,19 +20,17 @@ struct LoopWriter
 
 impl LoopWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
     // Returns an address of the table, close to the element of the counter.
     mtd address()->u32
     {
         var at = .index
-        switch .next(5)
+        switch .dice.below(5)
         {
         case 0:
             at = .b.binary(.Sub, .counter, .b.constant(.counter, Elements - 1), at)
 
         case 1:
-            at = .totals[.next(3)]
+            at = .totals[.dice.below(3)]
             if .type != .counter
             {
                 at = .b.emit(.type == .I64 ? .Truncate : .ExtendU, .counter, .counter, at)
@@ -66,13 +64,13 @@ impl LoopWriter
 
     mtd operand()->u32
     {
-        switch .next(5)
+        switch .dice.below(5)
         {
         case 0:  return .position()
-        case 1:  return .b.constant(.type, .next(200))
-        case 2:  return .b.load(.type, .address(), cast(u64, .next(2)) << X64.sizeLog2(.type))
-        case 3:  return .locals.count ? .locals[.next(cast(u32, .locals.count))] : .totals[0]
-        default: return .totals[.next(3)]
+        case 1:  return .b.constant(.type, .dice.below(200))
+        case 2:  return .b.load(.type, .address(), cast(u64, .dice.below(2)) << X64.sizeLog2(.type))
+        case 3:  return .locals.count ? .locals[.dice.below(cast(u32, .locals.count))] : .totals[0]
+        default: return .totals[.dice.below(3)]
         }
     }
 
@@ -80,34 +78,34 @@ impl LoopWriter
     {
         const Ops:   [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
         const Tests: [4] IrOp = [.Eq, .Ne, .LtS, .LtU]
-        switch .next(8)
+        switch .dice.below(8)
         {
         case 7:
 
             // A sequence of numbers, that other statements can read or break.
-            let total   = .totals[.next(3)]
-            let product = .b.binary(.Mul, .type, total, .b.constant(.type, 2 + .next(300)))
-            .b.copy(total, .b.binary(.Add, .type, product, .b.constant(.type, .next(70000))))
+            let total   = .totals[.dice.below(3)]
+            let product = .b.binary(.Mul, .type, total, .b.constant(.type, 2 + .dice.below(300)))
+            .b.copy(total, .b.binary(.Add, .type, product, .b.constant(.type, .dice.below(70000))))
 
         case 0, 1:
             let left  = .operand()
-            let value = .b.binary(Ops[.next(6)], .type, left, .operand())
+            let value = .b.binary(Ops[.dice.below(6)], .type, left, .operand())
             if not isNested
             {
                 .locals.add(value)
             }
 
-            .b.copy(.totals[.next(3)], value)
+            .b.copy(.totals[.dice.below(3)], value)
 
         case 2:
             let value = .operand()
-            .b.store(.type, .address(), value, cast(u64, .next(2)) << X64.sizeLog2(.type))
+            .b.store(.type, .address(), value, cast(u64, .dice.below(2)) << X64.sizeLog2(.type))
 
         case 3:
             let left  = .operand()
-            let truth = .b.compare(Tests[.next(4)], .type, left, .operand())
-            let yes   = .totals[.next(3)]
-            .b.raw(.Select, .type, .totals[.next(3)], yes, .totals[.next(3)], cast(u64, truth))
+            let truth = .b.compare(Tests[.dice.below(4)], .type, left, .operand())
+            let yes   = .totals[.dice.below(3)]
+            .b.raw(.Select, .type, .totals[.dice.below(3)], yes, .totals[.dice.below(3)], cast(u64, truth))
 
         case 4:
             if isNested
@@ -115,8 +113,8 @@ impl LoopWriter
                 return
             }
 
-            let half  = .b.constant(.counter, .next(40))
-            let truth = .next(2) ? .b.compare(Tests[.next(4)], .counter, .index, half) : .b.compare(.LtS, .type, .operand(), .operand())
+            let half  = .b.constant(.counter, .dice.below(40))
+            let truth = .dice.below(2) ? .b.compare(Tests[.dice.below(4)], .counter, .index, half) : .b.compare(.LtS, .type, .operand(), .operand())
             let yes   = .b.newBlock()
             let join  = .b.newBlock()
             .b.branch(truth, yes, join)
@@ -126,7 +124,7 @@ impl LoopWriter
             .b.enter(join)
 
         default:
-            .b.copy(.totals[.next(3)], .b.binary(.Add, .type, .totals[.next(3)], .operand()))
+            .b.copy(.totals[.dice.below(3)], .b.binary(.Add, .type, .totals[.dice.below(3)], .operand()))
         }
     }
 
@@ -134,8 +132,8 @@ impl LoopWriter
     {
         const Counts: [14] u32 = [1, 2, 3, 7, 8, 9, 15, 16, 17, 18, 32, 60, 63, 64]
         .dice    = IrDice{seed}
-        .type    = .next(2) ? .I32 : .I64
-        .counter = .next(2) ? .I32 : .I64
+        .type    = .dice.below(2) ? .I32 : .I64
+        .counter = .dice.below(2) ? .I32 : .I64
         discard .b.begin("loops", .I64, [.I64, .I64, .I64, .I64])
         .memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot((Elements + 2) * 8), NoValue)
         .b.raw(.MemZero, .Void, NoValue, .memory, NoValue, (Elements + 2) * 8)
@@ -152,11 +150,11 @@ impl LoopWriter
         let loop  = .b.newBlock()
         let after = .b.newBlock()
         let end   = .b.newBlock()
-        let step  = 1 + .next(3) / 2
-        let start = .next(3) ? 0 : .next(8)
+        let step  = 1 + .dice.below(3) / 2
+        let start = .dice.below(3) ? 0 : .dice.below(8)
         .index = .b.value(.counter)
         .b.copy(outer, .b.constant(.I64, 0))
-        let isShared = .next(8) == 0
+        let isShared = .dice.below(8) == 0
         if isShared
         {
             .b.copy(.index, .b.constant(.counter, start))
@@ -172,13 +170,13 @@ impl LoopWriter
         .b.copy(.totals[0], .b.binary(.Mul, .type, .totals[0], .b.constant(.type, 7)))
         .b.jump(loop)
         .b.enter(loop)
-        for _ in 1 + .next(4)
+        for _ in 1 + .dice.below(4)
         {
             .statement()
         }
 
         // A loop can end early, before what follows changes the values.
-        let hasBreak = .next(4) == 0
+        let hasBreak = .dice.below(4) == 0
         if hasBreak
         {
             let rest = .b.newBlock()
@@ -188,15 +186,15 @@ impl LoopWriter
         }
 
         // The number of turns is a multiple of the number of copies, or not.
-        let limit = start + step * Counts[.next(14)] + .next(4) / 3
+        let limit = start + step * Counts[.dice.below(14)] + .dice.below(4) / 3
         .b.copy(.index, .b.binary(.Add, .counter, .index, .b.constant(.counter, step)))
-        if not .next(8)
+        if not .dice.below(8)
         {
             .b.copy(.totals[0], .b.binary(.Xor, .type, .totals[0], .position()))
         }
 
         let bound = .b.constant(.counter, Math.min(limit, Elements - 1))
-        switch .next(7)
+        switch .dice.below(7)
         {
         case 6:
 
@@ -221,14 +219,14 @@ impl LoopWriter
         }
 
         .b.enter(after)
-        if .next(2)
+        if .dice.below(2)
         {
             .b.copy(.totals[1], .b.binary(.Add, .type, .totals[1], .position()))
         }
 
-        if .locals.count and not hasBreak and .next(2)
+        if .locals.count and not hasBreak and .dice.below(2)
         {
-            .b.copy(.totals[2], .b.binary(.Xor, .type, .totals[2], .locals[.next(cast(u32, .locals.count))]))
+            .b.copy(.totals[2], .b.binary(.Xor, .type, .totals[2], .locals[.dice.below(cast(u32, .locals.count))]))
         }
 
         .b.copy(outer, .b.binary(.Add, .I64, outer, .b.constant(.I64, 1)))

@@ -179,6 +179,19 @@ struct IrInst
     public imm:      u64        // Constant operand
 }
 
+// Position of the first source that the compiler adds, after all those of a program.
+internal const LibraryBase = 0xC000_0000_u32
+
+// Adds `inst` to `code`, for what the source has at `position`.
+#[Swag.Inline]
+internal func addAt(code: *Array!{IrInst}, inst: IrInst, position: u32)
+    where ends code
+{
+    let added = append(code)
+    deref added    = inst
+    added.position = position
+}
+
 // Holds a run of instructions entered at its first one and left by its last one.
 struct IrBlock
 {
@@ -244,8 +257,7 @@ impl IrFunction
     mtd addSlot(size, align: u32)->u32
         where ends .slots
     {
-        .slots.add(IrSlot{size, align})
-        return cast(u32, .slots.count - 1)
+        return addIndexed(ref .slots, IrSlot{size, align})
     }
 
     // Reserves a block, to be referred to before it is filled.
@@ -260,6 +272,18 @@ impl IrFunction
     mtd beginBlock(block: u32)
     {
         .blocks[block].first = cast(u32, .code.count)
+    }
+
+    // Adds to `code` an instruction that computes a new value, and returns this value.
+    internal mtd compute(code: *Array!{IrInst}, inst: IrInst)->IrValue
+        where ends .values
+        where ends code
+    {
+        let value = .addValue(traitsOf(inst.op) & .Compares ? .I8 : inst.type)
+        let added = append(code)
+        deref added = inst
+        added.dst   = value
+        return value
     }
 
     // Gives back the storage that its lists do not use, once nothing is to be added for long.

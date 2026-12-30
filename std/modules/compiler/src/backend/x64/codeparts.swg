@@ -341,7 +341,7 @@ func emitFunctions(emitter: *Emitter, workers: u32, kept: maybe *KeptPieces = nu
     var parts: Array!{CodePart}
     parts.resize(bounds.count - 1)
     var next: Swag.AtomicValue!{u64}
-    Driver.forEachIndex(threads, threads, func|ref parts, ref bounds, ref next, emitter, kept|(_: u64)
+    forEachIndex(threads, threads, func|ref parts, ref bounds, ref next, emitter, kept|(_: u64)
     {
         var writer = Emitter{module: emitter.module, abi: emitter.abi, isNative: emitter.isNative, hasPlaces: emitter.hasPlaces, isPart: true, isOpen: emitter.isOpen,
                              checkStack: emitter.checkStack, trap: emitter.trap, split: emitter.split}

@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Recognizes a reserved word with one hash, one table load and one 16-byte comparison.
 //

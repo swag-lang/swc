@@ -750,7 +750,7 @@ internal impl Lowering
             .addSource(source, ref base)
         }
 
-        program.units[0].base = Semantic.LibraryBase
+        program.units[0].base = LibraryBase
         if options.workers != 1 and options.modules.count > 1 and use == null
         {
             // The modules that others need are large enough to use the whole runtime.

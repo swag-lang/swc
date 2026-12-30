@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Changes an integer in memory with one instruction instead of three.
 //
 // ```text
@@ -74,7 +72,7 @@ private impl StoreUpdater
         }
 
         var other = operation.b
-        var from  = .indexOf(operation)
+        var from  = .body().indexOf(operation)
         let since = from
         if operation.flags & .MemB
         {
@@ -103,7 +101,7 @@ private impl StoreUpdater
                 return
             }
 
-            from = .indexOf(load)
+            from = .body().indexOf(load)
         }
 
         let isImmediate = operation.flags & .ImmB == .ImmB
@@ -130,26 +128,7 @@ private impl StoreUpdater
     }
 
     // Returns the instruction of the block that computes `value` for its only use, if there is one.
-    mtd innerDef(value: u32)->maybe *Inst
-    {
-        if value == NoValue
-        {
-            return null
-        }
-
-        let info = ref .body().values[value]
-        if info.uses != 1 or
-           info.defs != 1 or
-           info.lastDef <= .first or
-           info.lastDef > .at or
-           .at - info.lastDef > MaxDistance
-        {
-            return null
-        }
-
-        let def = ref .body().insts[info.lastDef - 1]
-        return def.dst == value ? def : null
-    }
+    mtd innerDef(value: u32)->maybe *Inst => .body().innerDef(value, .first, .at, MaxDistance)
 
     // Returns the load that gives `value` from the place that `store` writes, if there is one.
     mtd loadOf(value: u32, store: *const Inst)->maybe *Inst
@@ -163,16 +142,7 @@ private impl StoreUpdater
         return isLoad ? def : null
     }
 
-    mtd isSamePlace(left, right: u32)->bool
-    {
-        let a = ref .body().addresses[left]
-        let b = ref .body().addresses[right]
-        return a.kind == b.kind and
-               a.base == b.base and
-               a.index == b.index and
-               a.scale == b.scale and
-               a.disp == b.disp
-    }
+    mtd isSamePlace(left, right: u32)->bool => .body().addresses[left].isSame(ref .body().addresses[right])
 
     // Tells whether nothing after the instruction at `from` writes memory before `store`, or changes its address.
     mtd isQuiet(from: u32, store: *const Inst)->bool
@@ -205,6 +175,4 @@ private impl StoreUpdater
 
         return true
     }
-
-    mtd indexOf(inst: *const Inst)->u32 => .body().values[inst.dst].lastDef - 1
 }

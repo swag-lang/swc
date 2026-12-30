@@ -64,18 +64,7 @@ func buildLoopModule(seed: u64)->IrModule
 
 // Returns whether the loops of `seed` do the same in the interpreter and as machine code, before
 // and after the optimizer.
-func checkLoops(seed: u64)->bool
-{
-    var module = buildLoopModule(seed)
-    let source = module
-    if not verifyModule(ref module).isValid() or not checkModule(ref module)
-    {
-        return false
-    }
-
-    optimizeModule(ref module, .Full)
-    return verifyModule(ref module).isValid() and checkModule(ref module, ref source)
-}
+func checkLoops(seed: u64)->bool => keepsMeaning(buildLoopModule(seed))
 
 impl IrLoopWriter
 {
@@ -194,16 +183,8 @@ impl IrLoopWriter
         let b     = ref .builder
         let loop  = .beginWords()
         let place = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), .counter)
-        .mix(b.op(.Load, .I64, place))
+        .builder.mix(.hash, b.op(.Load, .I64, place))
         .endWords(loop, 8)
-    }
-
-    // Adds `value`, an `I64`, to the hash.
-    private mtd mix(value: u32)
-    {
-        let b     = ref .builder
-        let mixed = b.op(.Mul, .I64, b.op(.Xor, .I64, .hash, value), b.integer(.I64, 0x100000001B3))
-        b.copy(.hash, b.op(.Xor, .I64, mixed, b.op(.ShrU, .I64, mixed, b.integer(.I64, 29))))
     }
 
     private mtd callLoop(callee: u32, slots: [4] u32)
@@ -215,7 +196,7 @@ impl IrLoopWriter
         let from  = b.op(.SlotAddress, .I64, slots[first], imm: 128 + .offset())
         let into  = b.op(.SlotAddress, .I64, slots[other], imm: 128 + .offset())
         let bound = .boundOf(.I64)
-        .mix(b.call(.Call, .I64, callee, [from, into, bound, .dice.below(4), .dice.below(4), .dice.below(4)]))
+        .builder.mix(.hash, b.call(.Call, .I64, callee, [from, into, bound, .dice.below(4), .dice.below(4), .dice.below(4)]))
     }
 
     // Returns the array that function `callee` expects, read from the type of its loads.
@@ -283,7 +264,7 @@ private impl IrLoopWriter
 
         // The arrays start at any offset, and an offset that is not a multiple of a lane is rare. Floats
         // have none: they would be NaN with different bits, and an operation can return either one.
-        let size = laneSize(.type)
+        let size = sizeOf(.type)
         for ref array in .addresses
         {
             array.first = bound ? 0 : 128 + cast(s64, .offset())
@@ -342,18 +323,7 @@ private impl IrLoopWriter
         }
 
         .mixValue(.values.back())
-        .mix(.index == .I64 ? .counter : b.op(.ExtendU, .I64, .counter))
-    }
-
-    func laneSize(type: IrType)->u32
-    {
-        switch type
-        {
-        case .I8:        return 1
-        case .I16:       return 2
-        case .I32, .F32: return 4
-        default:         return 8
-        }
+        .builder.mix(.hash, .index == .I64 ? .counter : b.op(.ExtendU, .I64, .counter))
     }
 
     // Returns `value`, an `I64`, as a value of the type of the lanes.
@@ -379,10 +349,10 @@ private impl IrLoopWriter
         let b = ref .builder
         switch .type
         {
-        case .I64: .mix(value)
-        case .F64: .mix(b.op(.BitCast, .I64, value))
-        case .F32: .mix(b.op(.ExtendU, .I64, b.op(.BitCast, .I32, value)))
-        default:   .mix(b.op(.ExtendU, .I64, value))
+        case .I64: .builder.mix(.hash, value)
+        case .F64: .builder.mix(.hash, b.op(.BitCast, .I64, value))
+        case .F32: .builder.mix(.hash, b.op(.ExtendU, .I64, b.op(.BitCast, .I32, value)))
+        default:   .builder.mix(.hash, b.op(.ExtendU, .I64, value))
         }
     }
 
@@ -515,7 +485,7 @@ private impl IrLoopWriter
             {
                 // The low bits, in a narrower lane.
                 let narrow  = LaneTypes[.dice.below(Math.trailingZeros(cast(u64, size)))]
-                let address = .laneAddress(array, laneSize(narrow), into, ref offset)
+                let address = .laneAddress(array, sizeOf(narrow), into, ref offset)
                 .builder.store(narrow, address, .builder.op(.Truncate, narrow, value), offset)
                 return
             }
@@ -587,7 +557,7 @@ private impl IrLoopWriter
         {
             // A small number.
             let narrow  = LaneTypes[.dice.below(3)]
-            let address = .laneAddress(source, laneSize(narrow), into, ref offset)
+            let address = .laneAddress(source, sizeOf(narrow), into, ref offset)
             var lane    = b.op(.Load, narrow, address, imm: offset)
             if narrow != .I32
             {
@@ -602,7 +572,7 @@ private impl IrLoopWriter
         {
             // A narrower lane.
             let narrow  = LaneTypes[.dice.below(Math.trailingZeros(cast(u64, size)))]
-            let address = .laneAddress(array, laneSize(narrow), into, ref offset)
+            let address = .laneAddress(array, sizeOf(narrow), into, ref offset)
             let lane    = b.op(.Load, narrow, address, imm: offset)
             .values.add(b.op(.dice.chance(50) ? .ExtendU : .ExtendS, .type, lane))
             return
@@ -687,7 +657,7 @@ private impl IrLoopWriter
                 return
             }
 
-            .values.add(b.op(.dice.pick(ShiftOps), .type, x, b.integer(.type, .dice.below(laneSize(.type) * 8))))
+            .values.add(b.op(.dice.pick(ShiftOps), .type, x, b.integer(.type, .dice.below(sizeOf(.type) * 8))))
 
         default:
 

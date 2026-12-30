@@ -190,14 +190,9 @@ private impl Vectorizer
         for block, k in .body().blocks
         {
             let last = ref .body().insts[block.end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                .sources[last.a].add(cast(u32, k))
-            }
-
-            if last.op == .Branch
-            {
-                .sources[last.b].add(cast(u32, k))
+                .sources[deref target].add(cast(u32, k))
             }
         }
     }

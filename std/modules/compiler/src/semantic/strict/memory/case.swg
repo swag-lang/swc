@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // The addresses that an event ends alone, and not with their region.
 //
 // Another case of a tagged union ends the value of the first one, even a number that owns nothing: an address of this value then shows

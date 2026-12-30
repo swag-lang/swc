@@ -69,6 +69,8 @@ cancelled automatically when their target is hidden or destroyed. The Animation
 guide below covers the motion and presentation contract.
 */
 
+#global #[Swag.StrictSafety]
+
 #import("pixel")
 #import("gpu")
 #static if #os == Swag.TargetOs.Windows

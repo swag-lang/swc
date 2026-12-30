@@ -105,9 +105,7 @@ func writeCounter(b: *IrBuilder, seed: u64)
         // The numbers that nothing reads would stop the vectors.
         var module = deref source
         optimizeModule(ref module, .Full)
-        var body: X64.Body
-        body.build(ref module, 0)
-        vectors += body.vectorLoops.count
+        vectors += countVectorLoops(ref module)
         if not checkModule(ref module, source)
         {
             Console.println("seed ", seed)

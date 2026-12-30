@@ -301,14 +301,8 @@ func appendAscii(text: *String, value: string)
     text.append(value[from until value.count])
 }
 
-// Returns a path as the records show it: relative to `root` when it is inside, else unchanged.
-func displayPath(root, path: string)->string
-    where result from path
-{
-    let prefix = root.count and root[root.count - 1] == '/' ? root.count - 1 : root.count
-    let inside = prefix != 0 and path.count > prefix + 1 and Path.equals(path[until prefix], root[until prefix])
-    return inside and Path.isDirectorySeparator(path[prefix]) ? path[prefix + 1 to] : path
-}
+// Returns a path as the records show it: relative to a root when it is inside, else unchanged.
+alias displayPath = Compiler.displayPath
 
 // Returns a number with its unit, as in `1 file` and `3 files`.
 func countText(value: u64, unit: string)->String
@@ -402,7 +396,7 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     }
 
     var first = start
-    while first < stop and isBlank(whole[first])
+    while first < stop and isBlankByte(whole[first])
     {
         first += 1
     }
@@ -413,7 +407,7 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     }
 
     var end = stop
-    while isBlank(whole[end - 1])
+    while isBlankByte(whole[end - 1])
     {
         end -= 1
     }
@@ -458,5 +452,3 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     text.append(last < end ? " ..." : "")
     text.append("\n")
 }
-
-private func isBlank(c: u8)->bool => c == ' ' or c == '\t'

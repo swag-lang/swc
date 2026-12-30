@@ -1248,9 +1248,6 @@ impl Model
     }
 }
 
-#[Swag.Inline]
-func isEolByte(c: u8)->bool => c == '\n' or c == '\r'
-
 // Returns the columns that `text` takes when it starts at `column`.
 func textColumns(text: string, tabWidth: u32, column = 0_u32)->u32
 {

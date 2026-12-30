@@ -300,13 +300,7 @@ private impl Emitter
             return false
         }
 
-        let a = .body.addresses[op.address]
-        let b = .body.addresses[ops[other].address]
-        return a.kind == b.kind and
-               a.base == b.base and
-               a.index == b.index and
-               a.scale == b.scale and
-               a.disp == b.disp
+        return .body.addresses[op.address].isSame(ref .body.addresses[ops[other].address])
     }
 
     mtd emitVectorStep(op: *const VectorOp, copies: u32)

@@ -95,15 +95,8 @@ private struct Linker
 private const BindGlobal = 1_u8
 private const BindWeak   = 2_u8
 
-private const KindData    = 1_u8
-private const KindSection = 3_u8
-private const KindThread  = 6_u8
-private const KindChoice  = 10_u8     // A function that returns the function to call
-
-private func refuse(message: String) fail
-{
-    fail Errors.BadParameterError{Errors.mkString(message.toString())}
-}
+private const KindData   = 1_u8
+private const KindChoice = 10_u8     // A function that returns the function to call
 
 // Takes from the archives the objects that the program needs, and resolves their symbols.
 //
@@ -245,7 +238,7 @@ private impl Linker
 
     mtd take(archives: [..] const NativeArchive) fail
     {
-        for ref it in .program.imports where isFrom(archives, it.library) and not isMade(it.symbol)
+        for ref it in .program.imports where isArchive(archives, it.library) and not isMade(it.symbol)
         {
             let provider = .providers.tryFind(it.symbol)
             if not provider
@@ -386,7 +379,7 @@ private impl Linker
     // Leaves the functions of the archives out of the imports. The others keep their order.
     mtd keepImports(archives: [..] const NativeArchive)
     {
-        for ref it in .program.imports where not isFrom(archives, it.library)
+        for ref it in .program.imports where not isArchive(archives, it.library)
         {
             .imports.add(it.symbol, cast(u32, .imports.count))
         }
@@ -753,13 +746,7 @@ private impl Linker
     }
 
     // Adds an instruction that reads a place of the data.
-    mtd addLoad(code: [..] const u8, place: u32)
-    {
-        let text = .out.part(.Text)
-        text.add(code)
-        text.addLittleEndian(0_u32)
-        .out.add(.Text, .Distance, cast(u32, text.count - 4), Native.LinkedPlace{.Part, .Data, 0, place}, -4)
-    }
+    mtd addLoad(code: [..] const u8, place: u32) { .out.addCode(code, {.Part, .Data, 0, place}) }
 
     // Lists the places of the addresses of the constructors, in the order that they run.
     mtd constructors()->Array!{u32}
@@ -816,7 +803,7 @@ private impl Linker
         {
             moved.add(cast(u32, kept.count))
             slots.add(NoValue)
-            if not isFrom(archives, it.library)
+            if not isArchive(archives, it.library)
             {
                 kept.add(it)
                 continue
@@ -855,16 +842,6 @@ private impl Linker
 }
 
 private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop
-
-private func isFrom(archives: [..] const NativeArchive, library: string)->bool
-{
-    for ref it in archives where it.name == library
-    {
-        return true
-    }
-
-    return false
-}
 
 private func readSections(object: *InputObject) fail
 {

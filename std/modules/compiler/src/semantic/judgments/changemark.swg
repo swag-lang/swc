@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Names what an instruction does to the storage that views can show.
 enum ChangeKind: u8
@@ -165,22 +165,7 @@ impl KeptChanges
     // Returns the first change at or after an instruction, by index.
     mtd const find(at: u32)->u64
     {
-        var low, high = 0_u64
-        high = .changes.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .changes[middle].at < at
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low
+        return countFirst(.changes, it.at < at)
     }
 }
 

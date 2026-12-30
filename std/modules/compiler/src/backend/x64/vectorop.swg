@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Tells how to write a vector operation.
 struct VectorCode
 {

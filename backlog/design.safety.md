@@ -844,21 +844,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Marked files also need semantic checks on their targets, exercise of their generic instances and review
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
-  | Area | Unmarked source files | Unmarked test files | Unmarked `module.swg` |
-  | --- | ---: | ---: | ---: |
-  | `runtime` | 30 of 49 | | |
-  | `linux` | 0 of 57 | 0 of 3 | |
-  | `win32` | 0 of 26 | 0 of 9 | |
-  | `core` | 62 of 396 | 75 of 326 | 1 |
-  | `net` | 3 of 28 | 4 of 20 | |
-  | `truetype` | 0 of 39 | 1 of 31 | |
-  | `audio` | 8 of 140 | 24 of 96 | |
-  | `screen` | 1 of 4 | 2 of 8 | |
-  | `pixel` | 43 of 486 | 113 of 481 | 1 |
-  | `gpu` | 74 of 160 | 29 of 167 | |
-  | `video` | 115 of 315 | 156 of 202 | 1 |
-  | `gui` | 213 of 281 | 333 of 358 | 1 |
-  | `compiler` | 533 of 534 | 386 of 387 | 1 |
+  All 13 standard module setup files have the file-level annotation.
+
+  | Area | Unmarked source files | Unmarked test files |
+  | --- | ---: | ---: |
+  | `runtime` | 30 of 49 | |
+  | `linux` | 0 of 57 | 0 of 3 |
+  | `win32` | 0 of 26 | 0 of 9 |
+  | `core` | 62 of 396 | 75 of 326 |
+  | `net` | 3 of 28 | 4 of 20 |
+  | `truetype` | 0 of 39 | 1 of 31 |
+  | `audio` | 8 of 140 | 24 of 96 |
+  | `screen` | 1 of 4 | 2 of 8 |
+  | `pixel` | 43 of 486 | 113 of 481 |
+  | `gpu` | 74 of 160 | 29 of 167 |
+  | `video` | 115 of 315 | 156 of 202 |
+  | `gui` | 213 of 281 | 333 of 358 |
+  | `compiler` | 533 of 534 | 386 of 387 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1263,8 +1265,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.036 — Finish strict migration of Prism
 
 - Tags: #refactor #test #safety #gpu
-- Evidence: 440 of 667 production files, all 576 test files and the module file still lack the strict
-  annotation. The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
+- Evidence: 440 of 667 production files and all 576 test files still lack the strict annotation.
+  The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
 - Next: track the ownership and wait contracts of the device, frame and streaming paths as their
   dependencies become strict. Convert the tests that instantiate each migrated path.
 - Done when: Prism is strict as a whole, its functional tests, goldens and real renderer checks pass on

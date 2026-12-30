@@ -257,20 +257,7 @@ impl KeptMarks
     // nothing tells it.
     mtd const roomOf(value: IrValue, needsBounds = false)->u32
     {
-        var low, high = 0_u64
-        high = .elements.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .elements[middle].value < value
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        let low = countFirst(.elements, it.value < value)
 
         return low < .elements.count and
                .elements[low].value == value and

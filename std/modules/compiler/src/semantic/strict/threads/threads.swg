@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Checks what tasks reach, the levels of the locks and the waits.
 //

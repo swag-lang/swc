@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Returns whether a function of the system goes on at a place that the program saved before, in a frame that is still there.
 // Such a function takes the address of what was saved first.
 func jumpsBack(name: string)->bool => name == "siglongjmp" or name == "longjmp" or name == "_longjmp" or name == "RtlRestoreContext"

@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // A program can start before all of its functions are compiled. An address in its data, null at first, leads to the
 // body of each function that comes later. The code of a function that is there but can change looks at it too.
 

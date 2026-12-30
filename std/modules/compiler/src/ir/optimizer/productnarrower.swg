@@ -240,8 +240,8 @@ private impl ProductNarrower
     mtd sourceOf(function: *const IrFunction, value: u32, type: IrType, block, at: u32)->u32
     {
         let definitions = unwrap .definitions
-        let place       = definitions.at[value]
-        if definitions.isVariable[value] or place == NoValue
+        let place       = definitions.homeOf(value)
+        if place == NoValue
         {
             return NoValue
         }

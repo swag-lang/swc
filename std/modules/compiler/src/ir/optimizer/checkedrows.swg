@@ -81,11 +81,6 @@ impl CheckedRows
 
 private impl CheckedRows
 {
-    mtd constant(function: *IrFunction, value: u32)->u64
-    {
-        return .defs!.isConstant[value] and not .defs.isVariable[value] ? function.code[.defs.at[value]].imm : Swag.U64.Max
-    }
-
     mtd matches(function: *IrFunction, entry, header, latch: u32)->bool
     {
         let start = function.blocks[entry]
@@ -107,7 +102,7 @@ private impl CheckedRows
            step.op != .Add or
            step.type != .I64 or
            step.a != copy.dst or
-           .constant(function, step.b) != 1 or
+           .defs!.numberOf(function, step.b, Swag.U64.Max) != 1 or
            copy.op != .Copy or
            copy.a != step.dst or
            (test.op != .LtS and test.op != .LtU) or
@@ -126,7 +121,7 @@ private impl CheckedRows
         .lane    = dest.type
         .rowSize = 32 / sizeOf(.lane)
         .counter = copy.dst
-        .count   = .constant(function, test.b)
+        .count   = .defs!.numberOf(function, test.b, Swag.U64.Max)
         if .count < 4 * .rowSize or .count > Swag.U32.Max
         {
             return false
@@ -137,7 +132,7 @@ private impl CheckedRows
             let init = function.code[index]
             if init.op == .Copy and init.type == .I64 and init.dst == .counter
             {
-                return .constant(function, init.a) == 0
+                return .defs.numberOf(function, init.a, Swag.U64.Max) == 0
             }
         }
 
@@ -209,10 +204,10 @@ private impl CheckedRows
         let scale = function.code[.defs.at[greater]]
         if scale.op == .Mul and scale.a == base
         {
-            let factor = .constant(function, scale.b)
+            let factor = .defs.numberOf(function, scale.b, Swag.U64.Max)
             if factor > 0 and factor <= Swag.U32.Max
             {
-                for at in known where function.code[at].b == base and .constant(function, function.code[at].a) <= Swag.U32.Max / factor
+                for at in known where function.code[at].b == base and .defs.numberOf(function, function.code[at].a, Swag.U64.Max) <= Swag.U32.Max / factor
                 {
                     return true
                 }
@@ -285,7 +280,7 @@ private impl CheckedRows
 
                 if inst.type == .I64 and inst.op == .Shl and inst.a == .counter
                 {
-                    let shift = .constant(function, inst.b)
+                    let shift = .defs!.numberOf(function, inst.b, Swag.U64.Max)
                     if shift > 3 or 1_u32 << shift != sizeOf(.lane)
                     {
                         return false
@@ -349,7 +344,7 @@ private impl CheckedRows
                test.op == .LeU and
                test.type == .I64 and
                test.b == .counter and
-               .constant(function, test.a) == .count and
+               .defs!.numberOf(function, test.a, Swag.U64.Max) == .count and
                not .defs!.isVariable[test.dst] and
                branch.dst == test.dst and
                graph.predecessorsOf(branch.b).count == 1
@@ -380,7 +375,7 @@ private impl CheckedRows
             // Other signed comparisons give that bit with packed greater-than.
             if test.op == .LtS
             {
-                let failure = .constant(function, test.b) == 0 ? a : .packed(.Gt, b, a)
+                let failure = .defs!.numberOf(function, test.b, Swag.U64.Max) == 0 ? a : .packed(.Gt, b, a)
                 .signs     = .signs == NoValue ? failure : .packed(.Or, .signs, failure)
                 checkSigns = true
                 block      = branch.b
@@ -392,7 +387,7 @@ private impl CheckedRows
             if .lane == .I64
             {
                 var failure = b
-                if .constant(function, test.a) != 0x7FFF_FFFF_FFFF_FFFF
+                if .defs!.numberOf(function, test.a, Swag.U64.Max) != 0x7FFF_FFFF_FFFF_FFFF
                 {
                     if bias == NoValue
                     {
@@ -421,7 +416,7 @@ private impl CheckedRows
             // One sign mask tests the whole row, including several conversions.
             // When only conversions need checking, keep the full comparisons
             // beyond 8 KiB per array. The sign mask alone slows streaming loads.
-            let isCast = .constant(function, test.a) == (maskOf(.lane) >> 1)
+            let isCast = .defs!.numberOf(function, test.a, Swag.U64.Max) == (maskOf(.lane) >> 1)
             if isCast and checkSigns
             {
                 .signs = .signs == NoValue ? b : .packed(.Or, .signs, b)
@@ -462,7 +457,7 @@ private impl CheckedRows
             var b = NoValue
             if op == .Shl or op == .ShrU or op == .ShrS
             {
-                let bits = .constant(function, inst.b)
+                let bits = .defs!.numberOf(function, inst.b, Swag.U64.Max)
                 if bits >= sizeOf(.lane) * 8
                 {
                     return false

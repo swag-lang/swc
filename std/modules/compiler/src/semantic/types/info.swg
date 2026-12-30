@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Holds the descriptions of the types that the program can look at while it runs.
 //
@@ -762,7 +762,7 @@ private func writeText(program: *Program, offset: u64, text: string)
 }
 
 // Reserves `count` records of `size` bytes and writes their slice at `offset`.
-private func reserveList(program: *Program, offset, count, size: u64)->u64
+func reserveList(program: *Program, offset, count, size: u64)->u64
 {
     if count == 0
     {

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Driver
 
-using Core, Swag
+using Core
 using Swag
 
 // Memory at an address that does not depend on the process, so that a file can keep it with all its addresses.

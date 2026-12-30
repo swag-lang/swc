@@ -72,22 +72,7 @@ impl DataMap
     // Returns the index of the value that holds byte `offset`.
     mtd const indexOf(offset: u64)->u32
     {
-        var first, last = 0_u64
-        last = .starts.count
-        while last - first > 1
-        {
-            let middle = (first + last) / 2
-            if .starts[middle] <= offset
-            {
-                first = middle
-            }
-            else
-            {
-                last = middle
-            }
-        }
-
-        return cast(u32, first)
+        return cast(u32, Swag.max(countFirst(.starts.toSlice(), deref it <= offset), 1) - 1)
     }
 
     private func mark(bits: *Array!{u64}, index: u64)

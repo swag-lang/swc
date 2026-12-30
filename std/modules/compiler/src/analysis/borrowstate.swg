@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Holds what some bytes of memory can be, at one place of a function.
 //
@@ -152,23 +152,7 @@ impl BorrowState
     // Returns the index of the first entry at or after an offset of a region.
     mtd const find(region: u32, offset: u64)->u64
     {
-        var low, high = 0_u64
-        high = .entries.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            let entry  = ref .entries[middle]
-            if entry.region < region or entry.region == region and entry.offset < offset
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low
+        return countFirst(.entries.toSlice(), it.region < region or it.region == region and it.offset < offset)
     }
 
     // Returns what a register is.

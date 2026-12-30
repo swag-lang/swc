@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Finds what a dot gives without a name before it, in the type that is expected or in the subjects around.
 

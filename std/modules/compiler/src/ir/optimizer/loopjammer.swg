@@ -149,17 +149,17 @@ private impl LoopJammer
 
         let end   = function.terminatorOf(.tail)
         let range = function.blocks[.tail]
-        let test  = indices.definitionOf(function, end.dst)
+        let test  = indices.definitions!.instructionOf(function, end.dst)
         if not test or
            (test.op != .LtS and test.op != .LtU) or
            (test.type != .I32 and test.type != .I64) or
-           indices.definitions!.block[end.dst] != .tail
+           indices.definitions.block[end.dst] != .tail
         {
             return false
         }
 
         var limit: u64
-        .test     = indices.definitions!.at[end.dst]
+        .test     = indices.definitions.at[end.dst]
         .position = test.position
         if not indices.isConstant(function, test.b, ref limit)
         {
@@ -219,7 +219,7 @@ private impl LoopJammer
         .growth = inside.at
         if writer.op == .Copy
         {
-            let sum = indices.definitionOf(function, writer.a)
+            let sum = indices.definitions.instructionOf(function, writer.a)
             if not sum or
                indices.definitions.block[writer.a] != .tail or
                (.next != NoValue and .next != writer.a)
@@ -639,7 +639,7 @@ private impl LoopJammer
 
                 if inst.op == .Copy
                 {
-                    let sum = indices.definitionOf(function, inst.a)
+                    let sum = indices.definitions.instructionOf(function, inst.a)
                     if not sum or indices.definitions.block[inst.a] != .inner
                     {
                         return false
@@ -664,7 +664,7 @@ private impl LoopJammer
             return false
         }
 
-        let def = indices.definitionOf(function, value)
+        let def = indices.definitions.instructionOf(function, value)
         if not def or depth > MaxDepth or def.type != .I64
         {
             return false
@@ -727,7 +727,7 @@ private impl LoopJammer
             return numberReach(.mostAt(function, graph, indices, value, at, block))
         }
 
-        let def = indices.definitionOf(function, value)
+        let def = indices.definitions.instructionOf(function, value)
         if not def
         {
             return Reach{}
@@ -815,7 +815,7 @@ private impl LoopJammer
             var inst = ref function.code[step.at]
             if inst.op == .Copy
             {
-                inst = indices.definitionOf(function, inst.a) orelse inst
+                inst = indices.definitions!.instructionOf(function, inst.a) orelse inst
             }
 
             var bits: u64
@@ -867,6 +867,7 @@ private impl LoopJammer
     mtd rebuild(function: *IrFunction)
     {
         const Added = 3_u32
+        let old = OldLoop{head: .head, tail: .tail, counter: .counter, next: .next, added: Added}
 
         let isAll = .turns % Copies == 0
         reset(ref .shared, function.values.count, NoValue)
@@ -877,44 +878,17 @@ private impl LoopJammer
         {
             if i == .head
             {
-                .writeLoop(function, i, isAll)
+                .writeLoop(function, ref old, i, isAll)
             }
 
-            let old   = function.blocks[i]
-            let first = cast(u32, .code.count)
-            .code.add(function.code[old.first until old.first + old.count])
-            .blocks.add(IrBlock{first, old.count})
-            for ref inst in .code[first until .code.count] where .next != NoValue and i != .tail
-            {
-                visitReads(function, inst)
-                {
-                    deref operand = deref operand == .next ? .counter : deref operand
-                }
-            }
-
-            let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
-            {
-                last.a = .targetOf(i, last.a, Added)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(i, last.b, Added)
-            }
+            old.copyBlock(function, ref .code, ref .blocks, i)
         }
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
     }
 
-    // Returns the new index of `target`, a block that the old block `from` goes to.
-    mtd targetOf(from, target, added: u32)->u32
-    {
-        return target < .head or (target == .head and from != .tail) ? target : target + added
-    }
-
-    mtd writeLoop(function: *IrFunction, place: u32, isAll: bool)
+    mtd writeLoop(function: *IrFunction, old: *const OldLoop, place: u32, isAll: bool)
     {
         // Before the loop inside.
         var first = cast(u32, .code.count)
@@ -923,7 +897,7 @@ private impl LoopJammer
         for copy in 1 until Copies
         {
             let distance = .constant(function, type, .step * copy)
-            .names[copy * .shared.count + .counter] = .emit(function, IrInst{op: .Add, type: type, dst: NoValue, a: .counter, b: distance, position: .position})
+            .names[copy * .shared.count + .counter] = function.compute(ref .code, IrInst{op: .Add, type: type, dst: NoValue, a: .counter, b: distance, position: .position})
         }
 
         .copyTurns(function, .head, NoValue)
@@ -952,7 +926,7 @@ private impl LoopJammer
         let limit = .constant(function, type, .start + .step * (.turns / Copies * Copies))
         let truth = function.addValue(.I8)
         .code.add(IrInst{op: function.code[.test].op, type: type, dst: truth, a: .counter, b: limit, position: .position})
-        let done = isAll ? .targetOf(.tail, .exit, 3) : place + 3
+        let done = isAll ? old.targetOf(.tail, .exit) : place + 3
         .code.add(IrInst{op: .Branch, dst: truth, a: place, b: done, position: .position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }
@@ -1036,17 +1010,8 @@ private impl LoopJammer
         return deref name
     }
 
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
-    }
-
     mtd constant(function: *IrFunction, type: IrType, bits: u64)->u32
     {
-        return .emit(function, IrInst{op: .Const, type: type, dst: NoValue, imm: bits, position: .position})
+        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, imm: bits, position: .position})
     }
 }

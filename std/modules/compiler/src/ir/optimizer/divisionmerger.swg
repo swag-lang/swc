@@ -183,20 +183,7 @@ private impl DivisionMerger
 
     mtd const partAt(at: u32)->maybe *const DivisionPart
     {
-        var low  = 0_u64
-        var high = .parts.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .parts[middle].at < at
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
+        let low = countFirst(.parts.toSlice(), it.at < at)
 
         return low < .parts.count and .parts[low].at == at ? ref .parts[low] : null
     }

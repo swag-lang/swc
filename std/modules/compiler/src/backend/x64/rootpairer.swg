@@ -230,8 +230,7 @@ private impl RootPairer
             return NoValue
         }
 
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
+        return addIndexed(ref .nodes, node)
     }
 
     // Tells whether `value` comes from a root or a division, by operations that a vector can do.

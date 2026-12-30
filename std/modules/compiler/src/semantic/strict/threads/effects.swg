@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // What the calls take and wait for: what the signatures say, and what is found in the bodies that need no clause.
 
@@ -541,26 +541,15 @@ impl ThreadEffects
     // Returns the function that a call starts in a task, or `NoValue`.
     mtd const bodyStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
     {
-        // The body is the first closure among the parameters.
-        let info = ref program.functions[program.owners[inst.a]]
-        for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
-        {
-            return .closureAt(program, places, places.placeOf(code.arguments[inst.b + argumentOf(program, info, i)]))
-        }
-
-        return NoValue
+        let closure = closureStarted(program, code, inst)
+        return closure == NoValue ? NoValue : .closureAt(program, places, places.placeOf(closure))
     }
 
     // Returns the function that ends what the closure of a call that starts a task owns, or `NoValue`.
     mtd const releaseStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
     {
-        let info = ref program.functions[program.owners[inst.a]]
-        for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
-        {
-            return .releaseOf(program, places, code.arguments[inst.b + argumentOf(program, info, i)])
-        }
-
-        return NoValue
+        let closure = closureStarted(program, code, inst)
+        return closure == NoValue ? NoValue : .releaseOf(program, places, closure)
     }
 
     // Returns the function that ends what the closure at an address owns, or `NoValue` when it is not known.
@@ -732,9 +721,6 @@ impl ThreadEffects
 
         return false
     }
-
-    // Returns what the body of a function does.
-    mtd const ofBody(function: u32)->ThreadEffect => .items[function].effect
 
     // Returns what a call through an address does, at instruction `at` of a function.
     mtd const ofIndirect(program: *const Program, function, at: u32)->ThreadEffect
@@ -1993,6 +1979,28 @@ private impl ThreadEffects
         let places = .placesOf(program, function, code)
         return .levelOfLock(program, function, places, code.arguments[inst.b])
     }
+}
+
+// Returns the address of the closure that a call starts in a task, or `NoValue`.
+private func closureStarted(program: *const Program, code: *const IrFunction, inst: *const IrInst)->IrValue
+{
+    // The body is the first closure among the parameters.
+    let info = ref program.functions[program.owners[inst.a]]
+    for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
+    {
+        return code.arguments[inst.b + argumentOf(program, info, i)]
+    }
+
+    return NoValue
+}
+
+// Returns whether a function is the one of the runtime that a program calls `Swag.name`.
+func isRuntimeFunction(program: *const Program, info: *const FunctionInfo, name: string)->bool
+{
+    return info.symbol != 0 and
+           info.receiver == Native.Invalid and
+           moduleOf(program, info.unit) == RuntimeModule and
+           program.names.get(program.symbols[info.symbol].name) == name
 }
 
 // Returns whether code outside of the source of a function can call it by its name.

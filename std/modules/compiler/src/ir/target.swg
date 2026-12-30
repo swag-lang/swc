@@ -1,7 +1,5 @@
 #global public
 
-using Core
-
 // Names the machine that code is made for.
 //
 // Everything before a backend asks a [[Compiler.CodeTarget]] what the machine can do, and never which one it is.

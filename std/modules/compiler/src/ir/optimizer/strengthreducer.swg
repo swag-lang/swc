@@ -166,9 +166,8 @@ private impl StrengthReducer
             return inst.op == .Mul ? inst.a : NoValue
         }
 
-        let at = .definitions!.at[inst.a]
+        let at = .definitions!.homeOf(inst.a)
         if inst.type != .I32 or
-           .definitions.isVariable[inst.a] or
            at == NoValue or
            .definitions.block[inst.a] != block
         {
@@ -210,16 +209,9 @@ private impl StrengthReducer
             return 0
         }
 
-        let factor  = .constantOf(function, inst.b)
+        let factor  = .definitions!.numberOf(function, inst.b, 0)
         let isCheap = isPowerOfTwo(factor) or factor == 3 or factor == 5 or factor == 9
         return isCheap ? 0_u64 : factor
-    }
-
-    // Returns the constant that `value` holds, or zero.
-    mtd constantOf(function: *IrFunction, value: u32)->u64
-    {
-        let at = .definitions!.at[value]
-        return .definitions.isVariable[value] or at == NoValue or function.code[at].op != .Const ? 0_u64 : function.code[at].imm
     }
 
     mtd productOf(counter: u32, factor: u64, loop: u32)->u32
@@ -255,7 +247,7 @@ private impl StrengthReducer
                     {
                         product.steps  += 1
                         product.step   = cast(u32, i)
-                        product.growth = .stepOf(function, graph, inst, product.loop) * #wrap product.factor
+                        product.growth = .definitions!.growthOf(function, graph, inst, product.loop) * #wrap product.factor
                     }
                     else
                     {
@@ -285,27 +277,6 @@ private impl StrengthReducer
         }
 
         return found
-    }
-
-    // Returns the constant that `inst` adds to the counter it writes, or zero.
-    mtd stepOf(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst, loop: u32)->u64
-    {
-        var sum = inst
-        if inst.op == .Copy
-        {
-            // The sum can have a name, as long as the same turn computes it.
-            let at = .definitions!.at[inst.a]
-            if .definitions.isVariable[inst.a] or
-               at == NoValue or
-               not graph.isInLoop(.definitions.block[inst.a], loop)
-            {
-                return 0
-            }
-
-            sum = ref function.code[at]
-        }
-
-        return sum.op == .Add and sum.a == inst.dst ? .constantOf(function, sum.b) : 0_u64
     }
 
     mtd rebuild(function: *IrFunction)
@@ -350,7 +321,7 @@ private impl StrengthReducer
             return NoValue
         }
 
-        let factor = .constantOf(function, inst.b)
+        let factor = .definitions!.numberOf(function, inst.b, 0)
         var it     = .firstOf[counter]
         while it != NoValue
         {

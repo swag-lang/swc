@@ -154,6 +154,55 @@ impl Definitions
         }
     }
 
+    // Returns the place in the code of the only instruction that writes `value`, or `NoValue`.
+    #[Swag.Inline]
+    mtd const homeOf(value: u32)->u32 => .isVariable[value] ? NoValue : .at[value]
+
+    // Returns the only instruction that writes `value`, or null.
+    #[Swag.Inline]
+    mtd const instructionOf(function: *IrFunction, value: u32)->maybe *IrInst
+        where result from function
+    {
+        let at = .homeOf(value)
+        return at == NoValue ? null : ref function.code[at]
+    }
+
+    // Returns the only instruction that writes `value` when it is a constant, or null.
+    #[Swag.Inline]
+    mtd const constantOf(function: *IrFunction, value: u32)->maybe *IrInst
+        where result from function
+    {
+        let inst = .instructionOf(function, value)
+        return inst != null and inst.op == .Const ? inst : null
+    }
+
+    // Returns the number that `value` always is, or `unknown`.
+    #[Swag.Inline]
+    mtd const numberOf(function: *IrFunction, value: u32, unknown: u64)->u64
+    {
+        let inst = .constantOf(function, value)
+        return inst != null ? inst.imm : unknown
+    }
+
+    // Returns the constant that `inst` adds at each turn of `loop` to the counter it writes, or zero.
+    mtd const growthOf(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst, loop: u32)->u64
+    {
+        var sum = inst
+        if inst.op == .Copy
+        {
+            // The sum can have a name, as long as the same turn computes it.
+            let at = .homeOf(inst.a)
+            if at == NoValue or not graph.isInLoop(.block[inst.a], loop)
+            {
+                return 0
+            }
+
+            sum = ref function.code[at]
+        }
+
+        return sum.op == .Add and sum.a == inst.dst ? .numberOf(function, sum.b, 0) : 0_u64
+    }
+
     // Tells whether both class the values that something writes in the same way.
     mtd const isSame(other: *const Definitions)->bool
     {

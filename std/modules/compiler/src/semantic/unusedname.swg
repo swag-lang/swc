@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Holds a name declared for nothing, reported before the views of its function are judged.
 struct SpareName

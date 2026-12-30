@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Core.Math
+using Core
 
 // Names the place a value is converted for, which decides what is allowed and how it is reported.
 enum CastRole: u8

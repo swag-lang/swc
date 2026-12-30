@@ -311,8 +311,7 @@ private func privateTable(body: *Body, symbol: Symbol)->u32
         return NoValue
     }
 
-    program.tables.add(DeviceTable{.Private, 0, place, symbol.value.type})
-    return cast(u32, program.tables.count - 1)
+    return addIndexed(ref program.tables, DeviceTable{.Private, 0, place, symbol.value.type})
 }
 
 // Makes an entry point start by giving their initial value to the `tls` variables of the program.

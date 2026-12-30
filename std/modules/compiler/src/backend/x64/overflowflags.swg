@@ -118,7 +118,7 @@ private impl OverflowFlags
                 continue
             }
 
-            let from  = .indexOf(sum)
+            let from  = .body().indexOf(sum)
             let other = result == less ? more : less
             if sum.flags & .ImmB
             {
@@ -199,7 +199,7 @@ private impl OverflowFlags
         for result in [first.a, first.b, second.a, second.b]
         {
             let from = .resultAt(result, jump)
-            if from == NoValue or (.body().values[result].defs != 1 and (from >= .indexOf(first) or from >= .indexOf(second)))
+            if from == NoValue or (.body().values[result].defs != 1 and (from >= .body().indexOf(first) or from >= .body().indexOf(second)))
             {
                 continue
             }
@@ -221,10 +221,10 @@ private impl OverflowFlags
                 continue
             }
 
-            if .isSame(def.a, from, .indexOf(first)) and
-               .isSame(def.a, from, .indexOf(second)) and
-               .isSame(b.value, from, .indexOf(first)) and
-               .isSame(b.value, from, .indexOf(second))
+            if .isSame(def.a, from, .body().indexOf(first)) and
+               .isSame(def.a, from, .body().indexOf(second)) and
+               .isSame(b.value, from, .body().indexOf(first)) and
+               .isSame(b.value, from, .body().indexOf(second))
             {
                 .addInner(compare.a)
                 .addInner(both.a)
@@ -301,7 +301,7 @@ private impl OverflowFlags
             return body.values[value].uses == 1 ? def : null
         }
 
-        return isPlain(def) and .isSame(def.a, .indexOf(def), low) ? def : null
+        return isPlain(def) and .isSame(def.a, .body().indexOf(def), low) ? def : null
     }
 
     mtd takeFactor(def: *Inst)->u32
@@ -360,8 +360,8 @@ private impl OverflowFlags
             }
 
             // The operation goes where the low half is.
-            let from  = .indexOf(product)
-            let low   = .indexOf(narrow)
+            let from  = .body().indexOf(product)
+            let low   = .body().indexOf(narrow)
             let left  = .signedFactor(product.a, low)
             let right = product.flags & .ImmB ? null : .signedFactor(product.b, low)
             if low < from or not left or not (product.flags & .ImmB) and not right
@@ -434,13 +434,13 @@ private impl OverflowFlags
 
             let a = Factor{product.a}
             let b = isShift ? Factor{NoValue, 1_u64 << cast(u32, product.imm)} : .second(product)
-            if not .isWholeOf(whole, a, b, .indexOf(product), jump)
+            if not .isWholeOf(whole, a, b, .body().indexOf(product), jump)
             {
                 continue
             }
 
             .addInner(other)
-            if not .isReached(.indexOf(product), jump)
+            if not .isReached(.body().indexOf(product), jump)
             {
                 return false
             }
@@ -466,7 +466,7 @@ private impl OverflowFlags
             return true
         }
 
-        let at = .indexOf(use)
+        let at = .body().indexOf(use)
         return at < jump and .isSame(factor.value, low, at)
     }
 
@@ -550,7 +550,7 @@ private impl OverflowFlags
     mtd change(compare, operation: *Inst, jump: u32, isSigned: bool, at = NoValue)->bool
     {
         let body = .body()
-        if not .isReached(at == NoValue ? .indexOf(operation) : at, jump)
+        if not .isReached(at == NoValue ? .body().indexOf(operation) : at, jump)
         {
             return false
         }
@@ -619,7 +619,6 @@ private impl OverflowFlags
     func isPlain(inst: *const Inst)->bool   => inst.form == .None and not (inst.flags & ~InstFlags.ImmB) and inst.dst != NoValue
     func isPositive(factor: Factor)->bool   => factor.value == NoValue and cast #bit(s64, factor.imm) >= 0
     func areSame(left, right: Factor)->bool => left.value == right.value and (left.value != NoValue or left.imm == right.imm)
-    mtd indexOf(inst: *const Inst)->u32     => .body().values[inst.dst].lastDef - 1
     mtd second(inst: *const Inst)->Factor   => inst.flags & .ImmB ? Factor{NoValue, inst.imm} : .factorOf(inst.b)
 
     mtd factorOf(value: u32)->Factor

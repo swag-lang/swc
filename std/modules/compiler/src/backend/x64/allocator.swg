@@ -1272,21 +1272,7 @@ private impl Allocator
         {
             // Find the first instruction past the start of the range.
             let range = ref .ranges[index]
-            var low   = 0_u64
-            var high  = count
-            while low < high
-            {
-                let middle = (low + high) / 2
-                if clobbers[middle].at < range.from
-                {
-                    low = middle + 1
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
+            var low   = countFirst(.clobbers.toSlice(), it.at < range.from)
             while low < count and clobbers[low].at < range.end
             {
                 // Successive calls destroy the same registers.

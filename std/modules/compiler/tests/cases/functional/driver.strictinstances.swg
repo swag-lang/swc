@@ -73,8 +73,6 @@ private func check(head, mark, call: string)->String
     return work.run("sema -w w -m use")
 }
 
-private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
-
 private const Strict = "#global #[Swag.StrictSafety]"
 private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nholder.ends(node)"]
 
@@ -83,13 +81,13 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
     for call in Calls
     {
         let plain = check("", "", call)
-        Swag.require(not holds(plain, "error["), plain.toString())
+        Swag.require(not Utf8.contains(plain.toSlice(), "error["), plain.toString())
 
         // The field of a strict source says that it is a view, and the error says for which type.
         let strict = check(Strict, "#[Swag.View]", call)
-        Swag.require(holds(strict, "error[strict_err_ended_view]: '.other' still shows storage that 'releaseBytes' ended"), strict.toString())
-        Swag.require(holds(strict, "T = "), strict.toString())
-        Swag.require(holds(strict, "Node"), strict.toString())
+        Swag.require(Utf8.contains(strict.toSlice(), "error[strict_err_ended_view]: '.other' still shows storage that 'releaseBytes' ended"), strict.toString())
+        Swag.require(Utf8.contains(strict.toSlice(), "T = "), strict.toString())
+        Swag.require(Utf8.contains(strict.toSlice(), "Node"), strict.toString())
     }
 }
 
@@ -119,6 +117,6 @@ private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nhold
     work.add("w/modules/use/module.swg", Alone)
     work.add("w/modules/use/src/u.swg", Own)
     let result = work.run("sema -w w -m use")
-    Swag.require(holds(result, "error[strict_err_untrusted_operation]"), result.toString())
+    Swag.require(Utf8.contains(result.toSlice(), "error[strict_err_untrusted_operation]"), result.toString())
 }
 

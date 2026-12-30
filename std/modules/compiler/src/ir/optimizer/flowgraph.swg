@@ -74,6 +74,12 @@ impl IrFunction
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
     }
+
+    internal mtd const terminatorOf(block: u32)->*const IrInst
+    {
+        let it = .blocks[block]
+        return ref .code[it.first + it.count - 1]
+    }
 }
 
 impl FlowGraph
@@ -550,6 +556,37 @@ private impl FlowGraph
 
         return loop
     }
+
+    // States in `isClosed` that `loop` and the ones around it stay as they are.
+    internal mtd const closeAround(isClosed: *Array!{bool}, loop: u32)
+    {
+        var at = loop
+        while at != NoValue and not isClosed[at]
+        {
+            isClosed[at] = true
+            at = .loops[at].parent
+        }
+    }
+}
+
+// Gives `variable` another name until [[Compiler.restoreNames]] takes back what `saved` holds.
+#[Swag.Inline]
+func rename(names: *Array!{u32}, saved: *Array!{Merge}, variable, name: u32)
+    where ends saved
+{
+    deref append(saved) = Merge{variable, names[variable]}
+    names[variable]     = name
+}
+
+// Gives back the names that the variables had when `saved` had `mark` elements.
+#[Swag.Inline]
+func restoreNames(names: *Array!{u32}, saved: *Array!{Merge}, mark: u32)
+{
+    while saved.count > mark
+    {
+        let it = saved.popBack()
+        names[it.value] = it.next
+    }
 }
 
 // Gives `array` `count` elements that the caller must write before it reads them.
@@ -567,6 +604,15 @@ func append!{T}(array: *Array!{T})->*T
     where ends array
 {
     return array.emplaceAddress()
+}
+
+// Adds `value` to `array` and returns its index.
+#[Swag.Inline]
+func addIndexed!{T}(array: *Array!{T}, value: T)->u32
+    where ends array
+{
+    array.add(value)
+    return cast(u32, array.count - 1)
 }
 
 // Gives back the storage that `array` does not use, when it is worth a copy.

@@ -18,8 +18,7 @@ struct QuotientTester
 {
     private
     {
-        writes: Array!{u32}           // Number of instructions that write each value
-        at:     Array!{u32}           // The last of them, or `NoValue`
+        writes: ValueWrites
         open:   Array!{Quotient}      // Divisions of the block whose quotient did not change
         tests:  Array!{LimitTest}     // In the order of their comparisons
         saved:  Array!{u32}           // Value that has the number that each instruction divides, or `NoValue`
@@ -64,7 +63,7 @@ impl QuotientTester
             return false
         }
 
-        .count(function)
+        .writes.find(function, function.code.toSlice())
         .tests.clear()
         reset(ref .saved, function.code.count, NoValue)
         for ref block in function.blocks
@@ -93,27 +92,6 @@ private func isQuotient(inst: *const IrInst)->bool
 
 private impl QuotientTester
 {
-    mtd count(function: *IrFunction)
-    {
-        reset(ref .writes, function.values.count, 0_u32)
-        reset(ref .at, function.values.count, NoValue)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst, i in function.code where writesValue(inst)
-        {
-            .writes[inst.dst] += 1
-            .at[inst.dst]     = cast(u32, i)
-        }
-    }
-
-    mtd const isConstant(function: *const IrFunction, value: u32)->bool
-    {
-        return .writes[value] == 1 and .at[value] != NoValue and function.code[.at[value]].op == .Const
-    }
-
     mtd visit(function: *IrFunction, at: u32)
         where ends .open
         where ends .tests
@@ -145,13 +123,15 @@ private impl QuotientTester
             }
         }
 
-        if not isQuotient(inst) or .open.count == MaxOpen or not .isConstant(function, inst.b)
+        if not isQuotient(inst) or
+           .open.count == MaxOpen or
+           not .writes.isConstant(function.code.toSlice(), inst.b)
         {
             return
         }
 
         let most    = inst.op == .DivS ? maskOf(inst.type) >> 1 : maskOf(inst.type)
-        let divisor = function.code[.at[inst.b]].imm & maskOf(inst.type)
+        let divisor = function.code[.writes.last[inst.b]].imm & maskOf(inst.type)
         if divisor > 1 and divisor <= most
         {
             .open.add(Quotient{at, divisor, inst.dst == inst.a})
@@ -177,13 +157,13 @@ private impl QuotientTester
             let isSigned = division.op == .DivS
             if test.type != division.type or
                (not isLeft and test.b != division.dst) or
-               not .isConstant(function, isLeft ? test.b : test.a)
+               not .writes.isConstant(function.code.toSlice(), isLeft ? test.b : test.a)
             {
                 continue
             }
 
             // Write it as `quotient < count` or its opposite.
-            var count   = function.code[.at[isLeft ? test.b : test.a]].imm & maskOf(test.type)
+            var count   = function.code[.writes.last[isLeft ? test.b : test.a]].imm & maskOf(test.type)
             var isBelow = isLeft
             let most    = isSigned ? maskOf(test.type) >> 1 : maskOf(test.type)
             if count >= most

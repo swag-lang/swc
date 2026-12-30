@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Names the operations of the decoded form the interpreter runs.
 //
 // A register always holds its value zero-extended to 64 bits, which lets one 64-bit operation serve

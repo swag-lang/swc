@@ -305,14 +305,9 @@ private impl CfgSimplifier
         {
             let block = .blocks[i]
             let last  = code + block.first + block.count - 1
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .newIndex[last.a]
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .newIndex[last.b]
+                deref target = .newIndex[deref target]
             }
         }
 

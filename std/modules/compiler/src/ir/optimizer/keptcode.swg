@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Keeps the optimized code of a module in a file, for the functions that are the same the next time.
 //
@@ -170,7 +170,7 @@ impl KeptCode
         .isRead  = .read()
         let count = module.functions.count
         .indexPlaces()
-        Driver.forEachIndex(.sources.count, workers, func|me|(i: u64)
+        forEachIndex(.sources.count, workers, func|me|(i: u64)
         {
             me.sources[i].text = hashItems(me.texts[i])
         })
@@ -475,7 +475,7 @@ private impl KeptCode
         // Read the lines.
         var lines: Array!{Array!{u32}}
         lines.resize(.sources.count)
-        Driver.forEachIndex(.sources.count, .workers, func|me, ref lines|(i: u64)
+        forEachIndex(.sources.count, .workers, func|me, ref lines|(i: u64)
         {
             readLines(me.texts[i], ref lines[i])
         })
@@ -566,7 +566,7 @@ private impl KeptCode
                 parts.add(list.toSlice())
             }
 
-            Driver.writeCachedParts(me.path, parts.toSlice())
+            writeCachedParts(me.path, parts.toSlice())
         })
     }
 
@@ -846,7 +846,7 @@ private impl KeptCode
     mtd const positionBefore(position: u32, last: *u64)->u32
     {
         // The sources of the compiler always have the same place when the program reads the same ones.
-        if position >= Semantic.LibraryBase or position == 0
+        if position >= LibraryBase or position == 0
         {
             return position
         }
@@ -856,20 +856,7 @@ private impl KeptCode
             return position - #wrap .moves[deref last].now + #wrap .moves[deref last].before
         }
 
-        var first = 0_u64
-        var end   = .moves.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if .moves[middle].now <= position
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        var first = countFirst(.moves.toSlice(), it.now <= position)
 
         // An empty part can start where another one does.
         while first != 0
@@ -895,7 +882,7 @@ private impl KeptCode
     mtd const positionNow(position: u32, last: *u64)->u32
     {
         // The sources of the compiler always have the same place when the program reads the same ones.
-        if position >= Semantic.LibraryBase or position == 0
+        if position >= LibraryBase or position == 0
         {
             return position
         }
@@ -951,20 +938,7 @@ private impl KeptCode
     // Returns the value that holds a byte, or the one after its last. The next value wins.
     internal func findPlace(places: [..] const KeptPlace, offset: u64)->u32
     {
-        var first = 0_u64
-        var end   = places.count
-        while first < end
-        {
-            let middle = (first + end) / 2
-            if places[middle].offset <= offset
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
+        let first = countFirst(places, it.offset <= offset)
 
         return first != 0 and offset - places[first - 1].offset < places[first - 1].size ? cast(u32, first - 1) : NoValue
     }

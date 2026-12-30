@@ -130,14 +130,14 @@ private impl QuickPart
                 continue
             }
 
-            let at = definitions.isVariable[last.dst] ? NoValue : definitions.at[last.dst]
+            let at = definitions.homeOf(last.dst)
             if at == NoValue
             {
                 continue
             }
 
             let test  = ref function.code[at]
-            let other = test.op != .Eq and test.op != .Ne or definitions.isVariable[test.b] ? NoValue : definitions.at[test.b]
+            let other = test.op != .Eq and test.op != .Ne ? NoValue : definitions.homeOf(test.b)
             if traitsOf(test.op) & .Compares and
                (test.op != .Eq and
                 test.op != .Ne or

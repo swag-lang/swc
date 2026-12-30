@@ -57,9 +57,6 @@ private const Traits: [256] OpTrait = #run {
 func traits(op: IrOp)->OpTrait
     where never writes => Traits[cast(u8, op)]
 
-func isFloat(type: IrType)->bool
-    where never writes => type == .F32 or type == .F64
-
 // Tells whether a value of type `type` lives in a vector register.
 func isInXmm(type: IrType)->bool => type >= .F32
 
@@ -189,6 +186,21 @@ struct Address
     index:  u32 = NoValue
     object: u32     // In the module data, the variable that it starts from plus one, or zero
     disp:   s64
+}
+
+impl Address
+{
+    // Tells whether both only differ by their offset.
+    mtd const isNear(other: *const Address)->bool
+    {
+        return .kind == other.kind and
+               .base == other.base and
+               .index == other.index and
+               .scale == other.scale
+    }
+
+    // Tells whether both are the same one.
+    mtd const isSame(other: *const Address)->bool => .isNear(other) and .disp == other.disp
 }
 
 // Holds one block, in the order of the machine code.
@@ -493,6 +505,60 @@ impl Body
     // Returns the instruction that computes `value`, which has only one.
     mtd const definition(value: u32)->*const Inst => ref .insts[.values[value].lastDef - 1]
 
+    // Returns the position of `inst`, the only one that computes its value.
+    #[Swag.Inline]
+    mtd const indexOf(inst: *const Inst)->u32 => .values[inst.dst].lastDef - 1
+
+    // Returns the instruction that computes `value` for its only use, when it is at `first` or after it, before `at` and at
+    // most `reach` instructions from there.
+    mtd innerDef(value, first, at, reach: u32)->maybe *Inst
+    {
+        if value == NoValue
+        {
+            return null
+        }
+
+        let info = ref .values[value]
+        if info.uses != 1 or
+           info.defs != 1 or
+           info.lastDef <= first or
+           info.lastDef > at or
+           at - info.lastDef > reach
+        {
+            return null
+        }
+
+        let def = ref .insts[info.lastDef - 1]
+        return def.dst == value ? def : null
+    }
+
+    // Copies to `insts` the instructions from `first` until `end`, and keeps in `moved` their new positions plus one.
+    mtd copyInsts(insts: *Array!{Inst}, moved: *Array!{u32}, first, end: u32)
+        where ends insts
+    {
+        for i in first until end
+        {
+            var inst = .insts[i]
+            moved[i] = cast(u32, insts.count) + 1
+            if (inst.op == .Branch or inst.op == .Select) and (inst.flags & .Fused)
+            {
+                inst.c = moved[inst.c] - 1
+            }
+
+            insts.add(inst)
+        }
+    }
+
+    // Changes the definition of each value for its new position plus one, that `moved` gives.
+    mtd moveDefs(moved: *const Array!{u32})
+    {
+        for ref info in .values where info.lastDef != 0
+        {
+            // A value that nothing computes any more can still name an instruction that is gone.
+            info.lastDef = info.lastDef <= moved.count ? moved[info.lastDef - 1] : 0
+        }
+    }
+
     private mtd const addressUses(index: u32, uses: *UseList)
     {
         let address = ref .addresses[index]
@@ -648,7 +714,7 @@ private impl Body
             return last.type == .Void or last.a == inner.dst ? 2 : 0
         }
 
-        if block.count < 3 or X64.isFloat(function.returnType)
+        if block.count < 3 or IrType.isFloat(function.returnType)
         {
             return 0
         }
@@ -790,8 +856,7 @@ private impl Body
     internal mtd addTemporary(type: IrType)->u32
         where ends .values
     {
-        .values.add(ValueInfo{type: type})
-        return cast(u32, .values.count - 1)
+        return addIndexed(ref .values, ValueInfo{type: type})
     }
 
     mtd copyInst(function: *const IrFunction, inst: *const IrInst)
@@ -916,15 +981,9 @@ private impl Body
     {
         for i in .blocks.count
         {
-            let last = .insts[.blocks[i].end - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(ref .insts[.blocks[i].end - 1])
             {
-                .addEdge(cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                .addEdge(cast(u32, i), last.b)
+                .addEdge(cast(u32, i), deref target)
             }
         }
     }
@@ -1591,8 +1650,7 @@ private impl Body
     internal mtd addAddress(address: Address)->u32
         where ends .addresses
     {
-        .addresses.add(address)
-        return cast(u32, .addresses.count - 1)
+        return addIndexed(ref .addresses, address)
     }
 
     // After vectorization, replace (x + ((x >> sign) >>> (width - k))) >> k.

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // The places that one function handles, and how they lead to each other.
 //
@@ -371,30 +371,13 @@ impl RegionGraph
                not .hasPlace(region)
     }
 
-    // Returns whether a link tells where a region is.
-    mtd const hasPlace(region: u32)->bool
+    // Returns whether a link tells where a region is, or what shows it with `isShown`.
+    mtd const hasPlace(region: u32, isShown = false)->bool
     {
         var at = .regions[region].firstLink
         while at != NoValue
         {
-            if .links[at].kind == .Inside or .links[at].kind == .Same
-            {
-                return true
-            }
-
-            at = .links[at].next
-        }
-
-        return false
-    }
-
-    // Returns whether a link says where a region is, or what shows it.
-    mtd const hasWay(region: u32)->bool
-    {
-        var at = .regions[region].firstLink
-        while at != NoValue
-        {
-            if .links[at].kind == .Inside or .links[at].kind == .Same or .links[at].kind == .Shown
+            if .links[at].kind == .Inside or .links[at].kind == .Same or isShown and .links[at].kind == .Shown
             {
                 return true
             }
@@ -409,12 +392,12 @@ impl RegionGraph
     mtd putInside(region: u32, link: RegionLink)
         where ends .links
     {
-        let start = .find(region)
-        let item  = ref .regions[start]
+        let start  = .find(region)
+        let item   = ref .regions[start]
         let isLate = not item.isEmpty and item.flags == .Zero
         item.isLost   = item.isLost or isLate and not .hasPlace(start)
-        item.isAdrift = item.isAdrift or isLate and not .hasWay(start)
-        item.isEmpty = false
+        item.isAdrift = item.isAdrift or isLate and not .hasPlace(start, isShown: true)
+        item.isEmpty  = false
         .link(start, link)
     }
 
@@ -1142,7 +1125,7 @@ impl RegionGraph
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
             let isBoth = not kept.isEmpty and not item.isEmpty
             kept.isLost    = kept.isLost or item.isLost or isBoth and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
-            kept.isAdrift  = kept.isAdrift or item.isAdrift or isBoth and (kept.flags == .Zero and not .hasWay(into) or item.flags == .Zero and not .hasWay(from))
+            kept.isAdrift  = kept.isAdrift or item.isAdrift or isBoth and (kept.flags == .Zero and not .hasPlace(into, isShown: true) or item.flags == .Zero and not .hasPlace(from, isShown: true))
             kept.isEmpty   = kept.isEmpty and item.isEmpty
             kept.isMixed   = isKnown
             kept.isLoose   = kept.isLoose or item.isLoose

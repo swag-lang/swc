@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Resolves the parameters and the return type of a function, and compares those of overloads.
 

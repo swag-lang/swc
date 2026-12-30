@@ -39,20 +39,16 @@ struct ColumnWriter
 
 impl ColumnWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd number(value: u64)->u32 => .b.constant(.I64, value)
-
     // Chooses what the lanes compute, and returns its index.
     mtd choose(depth: u32)->u32
     {
         const Ops: [6] IrOp = [.AddF, .MulF, .AddF, .MulF, .SubF, .MulAddF]
         var part: Part
-        let isWork = depth < 2 or (depth < 5 and .next(2))
+        let isWork = depth < 2 or (depth < 5 and .dice.below(2))
         if isWork
         {
             part.kind = .Work
-            part.op   = Ops[.next(6)]
+            part.op   = Ops[.dice.below(6)]
             part.a    = .choose(depth + 1)
             part.b    = .choose(depth + 1)
             part.c    = part.op == .MulAddF ? .choose(depth + 1) : 0
@@ -60,9 +56,9 @@ impl ColumnWriter
         else
         {
             const Kinds: [4] PartKind = [.Shared, .Row, .Column, .Column]
-            part.kind = Kinds[.next(4)]
-            part.at   = .next(4) * 4
-            part.step = part.kind == .Row or .next(4) == 0 ? 4 : 16
+            part.kind = Kinds[.dice.below(4)]
+            part.at   = .dice.below(4) * 4
+            part.step = part.kind == .Row or .dice.below(4) == 0 ? 4 : 16
         }
 
         .parts.add(part)
@@ -104,35 +100,35 @@ impl ColumnWriter
         let slot = .b.slot(Size)
         let base = .b.emit(.SlotAddress, .I64, .I64, slot, NoValue, 0)
         let fill = .b.value(.I64)
-        .b.copy(fill, .number(0))
+        .b.copy(fill, .b.constant(.I64, 0))
         let filling = .b.newBlock()
         let filled  = .b.newBlock()
         .b.jump(filling)
         .b.enter(filling)
 
         // Small numbers that are not zero never give infinities.
-        let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .number(31))
-        let value = .b.unary(.IntToFloatS, .F32, .b.binary(.Or, .I64, mixed, .number(1)))
+        let mixed = .b.binary(.And, .I64, .b.binary(.Xor, .I64, fill, 0), .b.constant(.I64, 31))
+        let value = .b.unary(.IntToFloatS, .F32, .b.binary(.Or, .I64, mixed, .b.constant(.I64, 1)))
         .b.store(.F32, .b.binary(.Add, .I64, base, fill), value)
-        .b.copy(fill, .b.binary(.Add, .I64, fill, .number(4)))
-        .b.branch(.b.compare(.LtU, .I64, fill, .number(Size)), filling, filled)
+        .b.copy(fill, .b.binary(.Add, .I64, fill, .b.constant(.I64, 4)))
+        .b.branch(.b.compare(.LtU, .I64, fill, .b.constant(.I64, Size)), filling, filled)
         .b.enter(filled)
 
         // The matrix can be before the vectors, among them or after them.
         const Places: [6] u32 = [0, 0, 60, 96, 1200, 1500]
-        .matrix = .b.binary(.Add, .I64, base, .number(Places[.next(6)]))
-        .vector = .b.binary(.Add, .I64, base, .number(80 + cast(u64, .next(3)) * 4))
-        let slots = 4 + .next(Vectors)
+        .matrix = .b.binary(.Add, .I64, base, .b.constant(.I64, Places[.dice.below(6)]))
+        .vector = .b.binary(.Add, .I64, base, .b.constant(.I64, 80 + cast(u64, .dice.below(3)) * 4))
+        let slots = 4 + .dice.below(Vectors)
         let index = .b.value(.I64)
-        let start = .next(3)
-        let last  = .b.binary(.Sub, .I64, .number(slots), .number(.next(2)))
-        .b.copy(index, .number(start))
+        let start = .dice.below(3)
+        let last  = .b.binary(.Sub, .I64, .b.constant(.I64, slots), .b.constant(.I64, .dice.below(2)))
+        .b.copy(index, .b.constant(.I64, start))
         let loop = .b.newBlock()
         let done = .b.newBlock()
         .b.jump(loop)
         .b.enter(loop)
-        let isWide = .next(4) == 0
-        let place  = .b.binary(.Add, .I64, .vector, .b.binary(.Shl, .I64, index, .number(isWide ? 5 : 4)))
+        let isWide = .dice.below(4) == 0
+        let place  = .b.binary(.Add, .I64, .vector, .b.binary(.Shl, .I64, index, .b.constant(.I64, isWide ? 5 : 4)))
         for i in 4
         {
             .early.add(.b.load(.F32, place, i * 4))
@@ -148,21 +144,21 @@ impl ColumnWriter
             }
         }
 
-        .b.copy(index, .b.binary(.Add, .I64, index, .number(1)))
-        .b.branch(.b.compare(.next(2) ? .LtU : .LtS, .I64, index, last), loop, done)
+        .b.copy(index, .b.binary(.Add, .I64, index, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.dice.below(2) ? .LtU : .LtS, .I64, index, last), loop, done)
         .b.enter(done)
         let at  = .b.value(.I64)
         let sum = .b.value(.I64)
-        .b.copy(at, .number(0))
+        .b.copy(at, .b.constant(.I64, 0))
         .b.copy(sum, index)
         let adding = .b.newBlock()
         let end    = .b.newBlock()
         .b.jump(adding)
         .b.enter(adding)
         let word = .b.load(.I64, .b.binary(.Add, .I64, base, at))
-        .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), word))
-        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
-        .b.branch(.b.compare(.LtU, .I64, at, .number(Size)), adding, end)
+        .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .b.constant(.I64, 31)), word))
+        .b.copy(at, .b.binary(.Add, .I64, at, .b.constant(.I64, 8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .b.constant(.I64, Size)), adding, end)
         .b.enter(end)
         .b.ret(.I64, sum)
     }

@@ -62,9 +62,7 @@ private func checkSaturation!{T}(type: IrType, low, high: s64)
         var module: IrModule
         buildSaturation(ref module, type, low, high, isHighFirst)
         Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-        var body: X64.Body
-        body.build(ref module, 0)
-        Swag.require(body.vectorLoops.count == 1, name.toString())
+        Swag.require(countVectorLoops(ref module) == 1, name.toString())
         let program = expect JitProgram.compile(ref module)
         var into: [Count] T
         Swag.require(cast(Loop, program.address(0))(ref from[0], ref into[0], Count) == Count)

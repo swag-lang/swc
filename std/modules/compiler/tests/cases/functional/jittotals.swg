@@ -397,9 +397,7 @@ private enum Dot
     b.begin(done)
     b.ret(index)
 
-    var body: X64.Body
-    body.build(ref module, 0)
-    Swag.require(body.vectorLoops.count == 1)
+    Swag.require(countVectorLoops(ref module) == 1)
 
     var values: [Count] u32
     var into:   [Count] f32
@@ -502,9 +500,7 @@ private enum Dot
         b.begin(done)
         b.ret(index)
 
-        var body: X64.Body
-        body.build(ref module, 0)
-        Swag.require((body.vectorLoops.count == 1) == (stride <= 4))
+        Swag.require((countVectorLoops(ref module) == 1) == (stride <= 4))
 
         var values: [Count * 5] u8
         for i in values.count

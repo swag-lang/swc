@@ -49,9 +49,7 @@ private func buildBlur(module: *IrModule)
     var module: IrModule
     buildBlur(ref module)
     Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-    var body: X64.Body
-    body.build(ref module, 0)
-    Swag.require(body.vectorLoops.count == 1)
+    Swag.require(countVectorLoops(ref module) == 1)
 
     var from: [Row * 3] u8
     for i in from.count

@@ -85,9 +85,7 @@ private func buildShape(module: *IrModule, shape: Shape, left, right, shift: IrO
 
 private func check(module: *IrModule, name: string)
 {
-    var body: X64.Body
-    body.build(module, 0)
-    Swag.require(body.vectorLoops.count == 1, name)
+    Swag.require(countVectorLoops(module) == 1, name)
 }
 
 // The low bits of a product after a shift only need the high and the low halves of the product.

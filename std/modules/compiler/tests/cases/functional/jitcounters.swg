@@ -57,9 +57,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
             var module: IrModule
             buildNeighbors(ref module, shape, step)
             Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-            var body: X64.Body
-            body.build(ref module, 0)
-            Swag.require((body.vectorLoops.count == 1) == (shape != .Value and step == 1), name.toString())
+            Swag.require((countVectorLoops(ref module) == 1) == (shape != .Value and step == 1), name.toString())
             let program = expect JitProgram.compile(ref module)
             for count in [1_u64, 2, 7, 8, 9, 16, 33, Count - 2]
             {
@@ -289,9 +287,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
             b.begin(done)
             b.ret(b.op(.ExtendU, .I64, index))
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
-            Swag.require(body.vectorLoops.count == 1)
+            Swag.require(countVectorLoops(ref module) == 1)
             let program = expect JitProgram.compile(ref module)
             for count in 2_u64 until Count
             {

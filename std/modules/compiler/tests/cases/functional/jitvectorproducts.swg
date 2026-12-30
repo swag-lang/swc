@@ -32,9 +32,7 @@ private func checkProducts!{T}(type: IrType, factor: s64)
     var module: IrModule
     buildProducts(ref module, type, factor)
     Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-    var body: X64.Body
-    body.build(ref module, 0)
-    Swag.require(body.vectorLoops.count == 1, Format.toString("% %", type, factor).toString())
+    Swag.require(countVectorLoops(ref module) == 1, Format.toString("% %", type, factor).toString())
 
     var from, into: [Count] T
     for i in Count

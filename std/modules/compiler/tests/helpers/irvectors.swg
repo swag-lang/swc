@@ -143,7 +143,7 @@ impl IrVectorWriter
     private mtd mix(value: u32)
     {
         let b = ref .builder
-        b.copy(.hash, b.op(.Add, .I64, b.op(.Mul, .I64, .hash, b.integer(.I64, 31)), value))
+        b.copy(.hash, b.addTo(.hash, value))
     }
 
     private mtd writeBlock(depth: u32)

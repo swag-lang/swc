@@ -47,6 +47,16 @@ impl IrWriter
         .function().emit(.block, inst)
     }
 
+    // Adds `value`, an `I64`, to the hash that the variable `hash` holds.
+    mtd mix(hash, value: u32)
+    {
+        let mixed = .op(.Mul, .I64, .op(.Xor, .I64, hash, value), .integer(.I64, 0x100000001B3))
+        .copy(hash, .op(.Xor, .I64, mixed, .op(.ShrU, .I64, mixed, .integer(.I64, 29))))
+    }
+
+    // Returns `sum` times 31 plus `value`, a hash that is quick to compute.
+    mtd addTo(sum, value: u32)->u32 => .op(.Add, .I64, .op(.Mul, .I64, sum, .integer(.I64, 31)), value)
+
     // Adds an operation that writes a new value, and returns that value.
     mtd op(op: IrOp, type: IrType, a = 0_u32, b = 0_u32, imm = 0_u64)->u32
     {

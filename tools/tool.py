@@ -29,6 +29,7 @@ import tempfile
 SOURCE_SUITES = ('lexer', 'parser', 'sema', 'jit', 'safety', 'sanity', 'native')
 WORKSPACES = ('std', 'examples', 'apps', 'reference')
 COMPILER_SUITES = (*SOURCE_SUITES, 'workspace')
+DEFAULT_BUILD_CONFIG = 'release-safe'
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
@@ -139,7 +140,7 @@ def source_stages(compiler, source_root, suite, options, output_root=None):
 
 def workspace_stages(compiler, source_root, options, *, windows=False, modules=None, script=True, execution=None):
     workspace = source_root / 'tests/workspace'
-    cfg = option_value(options, ('-bc', '--build-cfg'), 'devmode')
+    cfg = option_value(options, ('-bc', '--build-cfg'), DEFAULT_BUILD_CONFIG)
     workers = option_value(options, ('-j', '--num-cores'), '0')
     extension = '.dll' if windows else '.so'
     library = workspace / '.output/runtime_context_dynamic_dll/shared-library' / cfg / 'x86_64' / ('runtime_context_dynamic_dll' + extension)
@@ -451,7 +452,7 @@ def script_stages(compiler, source_root, options):
 def package_vault(source_root, module, options, *, before_run=False, output=None):
     if module and module != 'swagvault':
         return
-    cfg = option_value(options, ('-bc', '--build-cfg'), 'devmode')
+    cfg = option_value(options, ('-bc', '--build-cfg'), DEFAULT_BUILD_CONFIG)
     if '--debug' in options:
         cfg += '-debug'
     if output is None:

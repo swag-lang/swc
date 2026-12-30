@@ -81,7 +81,7 @@ swc run --workspace hello --workspace-module hello</span></div>
 swc build -w hello -m hello -bc devmode
 swc build -w hello -m hello -bc release
 swc build -w hello -m hello --debug</span></div>
-<p><span class="code-inline">devmode</span> is the default. It keeps safety and sanity checks while using optimized code, so it is the right choice while you write the program. <span class="code-inline">release</span> drops the runtime guards and favors speed. Neither emits debug information. Add <span class="code-inline">--debug</span> when a debugger needs symbols and line mappings; the build then keeps its artifacts in a directory of its own, so the plain build is never disturbed. <span class="code-inline">swc help build</span> lists every option, and <span class="code-inline">--show-config</span> prints the value of every option.</p>
+<p><span class="code-inline">release-safe</span> is the default for scripts and modules. It optimizes the program and keeps runtime safety and static sanity checks. Choose <span class="code-inline">devmode</span> for faster compilation or <span class="code-inline">release</span> to optimize without runtime guards. Add <span class="code-inline">--debug</span> for symbols and source line mappings. Debug artifacts go in their own directory. <span class="code-inline">swc help build</span> lists every option, and <span class="code-inline">--show-config</span> prints their values.</p>
 <h2 id="Where_to_go_next">Where to go next</h2>
 <ul>
 <li><b>Learn the language.</b> Take the <a href="language.html#_001_002_language_tour_swg">language tour</a>, then read the chapters in order or jump to the topic you need.</li>

@@ -22,8 +22,8 @@ private const AllocatorHasDiagnostics = #hastag("Swag.AllocatorDiagnostics")
 //   - With 'Swag.AllocatorSafety', a free block's links are keyed, so a stray write into a freed block
 //     cannot aim a free list at chosen memory, and a corrupted link is rejected when it is followed.
 //     This is mitigation, not detection: the write itself is not reported.
-//   - With 'Swag.AllocatorSafety' (on in devmode and absent in release unless requested), a free
-//     of an address that starts no block, of a block already on a free list,
+//   - With 'Swag.AllocatorSafety', a free of an address that starts no block,
+//     of a block already on a free list,
 //     and of a header-path block already freed is reported, as is a write into the first sixteen
 //     bytes of a freed page block of sixteen bytes or more, when that block is handed out again. A
 //     write further into a freed page block or into a freed 8-byte block, a write past the requested
@@ -41,8 +41,8 @@ private const AllocatorHasDiagnostics = #hastag("Swag.AllocatorDiagnostics")
 //     for the life of the allocator: electric mode trades address space for detection.
 //
 // Allocator checks, including compiler-inserted guards, use the early 'Swag.AllocatorSafety' tag.
-// Diagnostic modes need 'Swag.AllocatorDiagnostics'. Both tags are present in devmode and absent in release
-// unless explicitly requested with '--tag'. Use '=false' to remove either default tag;
+// Diagnostic modes need 'Swag.AllocatorDiagnostics'. Both tags are present in devmode and release-safe.
+// Use '--tag' to enable either capability in release and '=false' to disable either default tag;
 // module setup cannot change the selection.
 
 const AllocatorClassCount   = 45_u32

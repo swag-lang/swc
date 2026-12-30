@@ -90,8 +90,8 @@ The '.Lifecycle' proof does not establish that every allocated block is eventual
 released. A custom 'Swag.IAllocator' may use an arena or temporary storage where
 individual frees are not required. Allocator leak reports can show outstanding blocks
 at runtime, but they are diagnostic instrumentation rather than a compile-time guarantee:
-the 'Swag.AllocatorDiagnostics' capability is enabled by default in 'devmode' and absent
-in 'release'.
+the 'Swag.AllocatorDiagnostics' capability is enabled by default in 'devmode' and
+'release-safe'. The 'release' preset leaves it off by default.
 */
 #test
 {

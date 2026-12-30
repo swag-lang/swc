@@ -540,6 +540,21 @@ runtime before they honor the variable.
 
 ## Compiler suites and campaigns
 
+### Test the build configuration
+
+Use `swc test --delivery` to build and run a native test executable with the build's safety and
+optimization settings. Select tests with `--test-file` or `--test-tag`. The setup in `module.swg`
+sees `Swag.CompilerCommand.Build`. During compilation of the test executable, source files
+see `Swag.CompilerCommand.Test` and can use test-only code.
+
+```sh
+swc test --workspace <workspace> --workspace-module <module> -bc release --delivery --test-file shipping.swg
+```
+
+Keep test verdicts on `Swag.require` and `Swag.check`. Delivery follows the build's assertion
+policy, so `-bc release` can elide `Swag.assert`. The `delivery` record identifies the native
+executable and reports its preset, optimization level, runtime safety mask, and assertion default.
+
 ### Repository test passes
 
 ```text

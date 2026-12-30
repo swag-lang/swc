@@ -183,7 +183,7 @@ impl ModuleSetup
         var lowered = lowerSources(sources, {
             isSetup: true,
             target: options.os,
-            hasTests: options.command == .Test,
+            hasTests: options.command == .Test and not options.isDelivery,
             isDevmode: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             config: ref config,

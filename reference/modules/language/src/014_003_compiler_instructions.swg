@@ -104,8 +104,8 @@ presence to mean that support is compiled: setting one to 'false' removes it ins
 | --- | --- | --- | --- |
 | 'Swag.Endian' | 'string' | Every configuration | Target byte order; '"little"' on x86-64 |
 | 'swag.test' | 'bool' | The 'test' command | Compile-time test marker |
-| 'Swag.AllocatorSafety' | 'bool' | 'devmode' | Compile allocator address checks, double-free checks, freed-block canaries and keyed free-list links |
-| 'Swag.AllocatorDiagnostics' | 'bool' | 'devmode' | Compile allocator tracking, stack capture, leak reports, memory filling, quarantine and electric mode |
+| 'Swag.AllocatorSafety' | 'bool' | 'devmode', 'release-safe' | Compile allocator address checks, double-free checks, freed-block canaries and keyed free-list links |
+| 'Swag.AllocatorDiagnostics' | 'bool' | 'devmode', 'release-safe' | Compile allocator tracking, stack capture, leak reports, memory filling, quarantine and electric mode |
 
 Both allocator tags are absent by default in 'release', including `release --debug`: debug
 information is independent of allocator instrumentation. Add or remove either capability on

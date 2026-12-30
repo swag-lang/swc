@@ -456,3 +456,59 @@ func scaleFactors()
         }
     }
 }
+
+const SmallCount = 131
+var bytesA, bytesB: [SmallCount] u8
+var bytesOut:       [SmallCount] s8
+var wordsA, wordsB: [SmallCount] u16
+var wordsOut:       [SmallCount] s16
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func adjustBytes()
+{
+    for i in SmallCount
+    {
+        bytesOut[i] = cast(s8, bytesA[i] + bytesB[i]) + cast(s8, bytesB[i])
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func adjustHalves()
+{
+    for i in SmallCount
+    {
+        wordsOut[i] = cast(s16, wordsA[i] + wordsB[i]) + cast(s16, wordsB[i])
+    }
+}
+
+// Fail the unsigned sum, the conversion and the signed sum in turn.
+// Bit 7 is set in the ordinary 16-bit inputs and must not signal failure.
+#test
+{
+    for kind in 3
+    {
+        for stop in SmallCount
+        {
+            for i in SmallCount
+            {
+                bytesA[i]   = 17
+                bytesB[i]   = 1
+                bytesOut[i] = 0
+                wordsA[i]   = 128
+                wordsB[i]   = 1
+                wordsOut[i] = 0
+            }
+
+            bytesA[stop] = kind == 0 ? 255 : kind == 1 ? 127 : 126
+            wordsA[stop] = kind == 0 ? 65535 : kind == 1 ? 32767 : 32766
+            let byteTrap = Swag.catchPanic(func() { adjustBytes() })
+            let wordTrap = Swag.catchPanic(func() { adjustHalves() })
+            Swag.require(byteTrap.raised and wordTrap.raised)
+            for i in SmallCount
+            {
+                Swag.require(bytesOut[i] == (i < stop ? 19 : 0))
+                Swag.require(wordsOut[i] == (i < stop ? 130 : 0))
+            }
+        }
+    }
+}

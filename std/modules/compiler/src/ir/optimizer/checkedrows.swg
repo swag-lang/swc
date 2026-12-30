@@ -102,7 +102,7 @@ private impl CheckedRows
         let test = function.code[at - 1]
         let back = function.code[at]
         if dest.op != .Store or
-           (dest.type != .I32 and dest.type != .I64) or
+           (dest.type < .I8 or dest.type > .I64) or
            dest.imm != 0 or
            step.op != .Add or
            step.type != .I64 or
@@ -158,7 +158,8 @@ private impl CheckedRows
 
     mtd packed(op: IrVector, a, b: u32)->u32
     {
-        let detail = packedDetail(op, .lane, true)
+        let lane   = op == .SignMask and .lane == .I16 ? IrType.I8 : .lane
+        let detail = packedDetail(op, lane, true)
         return .emit(IrInst{op: .Packed, type: packedResult(detail), a: a, b: b, imm: a, detail: detail})
     }
 
@@ -258,8 +259,8 @@ private impl CheckedRows
         .valid = NoValue
         .signs = NoValue
         var block        = header
-        var offset       = NoValue
-        var displacement = NoValue
+        var offset       = .lane == .I8 ? .counter : NoValue
+        var displacement = offset
         var known: [8] u32
         var used         = 0_u32
         var checkSigns   = .isShort()
@@ -284,7 +285,8 @@ private impl CheckedRows
 
                 if inst.type == .I64 and inst.op == .Shl and inst.a == .counter
                 {
-                    if .constant(function, inst.b) != (.lane == .I64 ? 3 : 2)
+                    let shift = .constant(function, inst.b)
+                    if shift > 3 or 1_u32 << shift != sizeOf(.lane)
                     {
                         return false
                     }
@@ -406,7 +408,7 @@ private impl CheckedRows
                 continue
             }
 
-            if .staysAbove(function, test.a, test.b, known[until used])
+            if .lane == .I32 and .staysAbove(function, test.a, test.b, known[until used])
             {
                 block = branch.b
                 continue
@@ -419,7 +421,7 @@ private impl CheckedRows
             // One sign mask tests the whole row, including several conversions.
             // When only conversions need checking, keep the full comparisons
             // beyond 8 KiB per array. The sign mask alone slows streaming loads.
-            let isCast = .constant(function, test.a) == 0x7FFF_FFFF
+            let isCast = .constant(function, test.a) == (maskOf(.lane) >> 1)
             if isCast and checkSigns
             {
                 .signs = .signs == NoValue ? b : .packed(.Or, .signs, b)
@@ -603,8 +605,16 @@ private impl CheckedRows
             second = .nextRow(ref mask, .lanes[store.b])
         }
 
+        // SignMask extracts bytes for 16-bit lanes. Replicate each sign
+        // into both bytes unless comparisons already filled the word.
+        if .lane == .I16 and .signs != NoValue
+        {
+            mask = .packed(.ShrS, mask, .literal(.I64, 15))
+        }
+
         let bits     = .packed(.SignMask, mask, mask)
-        let expected = .literal(.I32, .valid == NoValue ? 0 : (1 << .rowSize) - 1)
+        let all      = .rowSize >= 16 ? Swag.U32.Max : (1_u32 << .rowSize) - 1
+        let expected = .literal(.I32, .valid == NoValue ? 0 : all)
         let holds    = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: expected})
         .code.add(IrInst{op: .Branch, dst: holds, a: commit, b: header, position: .position})
         let size = cast(u32, .code.count)

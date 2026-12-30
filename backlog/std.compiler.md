@@ -337,9 +337,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: the `raster` pixel loop retains one index check shared by both image arrays. Asserting the clipped coordinate bounds
   outside the loop makes that check and three integer overflow checks redundant, but does not make the benchmark faster. Color
   conversions and the conditional pixel counter still have checks.
+- Evidence: in `wrap`, the inner search keeps checks on differences of prefix lengths, the square of the remaining width, and
+  the sum with a saved cost. Moving the last-line test outside the search and combining the sign and square tests did not make
+  the search faster. The bounds depend on earlier writes to the prefix and cost arrays.
 - Next: trace the bounds through the floating-point selection and the checked conversion, including NaNs and out-of-range values.
-  Measure the pixel loop after each proof; keep the checks where an input can fail. The `wrap` and `csv` benchmarks also retain a
-  measurable cost for integer overflow checks. Read which guards stay in the loops of `mpeg2`, `h265` and `zstd`.
+  Measure the pixel loop after each proof and keep the checks where an input can fail. Check which bounds on the prefix and cost
+  arrays in `wrap` can follow from their initialization and updates. Read which guards stay in `mpeg2`, `h265` and `zstd`.
   For arrays whose sums can overflow, look at computing a group with vectors and using the original loop to report any failure.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
@@ -1217,3 +1220,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   of `any RegExp` without an `apart from` clause.
 - Next: reduce the `dynamicstorage` refusal in a module that compiles the source of `Array`.
 - Done when: each case is accepted, or its message says what to write, and the two core sources are marked.
+
+### std.compiler.142 — Specialize dispatch through immutable instruction records
+
+- Tags: #optim #compiler
+- Evidence: `vm` still runs Release-safe faster than Release in several paired series. Padding the byte dispatch table to
+  remove its range branch did not speed it up. A source probe that dispatched on the record index and made the selected
+  record's operands constant ran in 436 ms in Release and 495 ms in Release-safe. The ordinary Release witnesses ran in
+  568 and 555 ms, and ordinary Release-safe ran in 524 ms, with identical output on the same core.
+- Next: prove the byte selector and the other fields come from the same immutable record. Try specialization on the
+  source record index with a small bound on copied code. Keep the original dispatch for indices outside a proven range.
+- Done when: both modes retain the correct case and operand reads over the full input domain and the new dispatch gives a
+  repeatable gain with the checksum and fallback paths verified.

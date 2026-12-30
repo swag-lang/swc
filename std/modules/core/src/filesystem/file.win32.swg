@@ -129,7 +129,7 @@ func exists(fullName: string)->bool
         return false
     }
 
-    let winPath    = catch Path.nativePath(fullName) { return false }
+    let winPath = catch Path.nativePath(fullName) { return false }
     var attributes: DWORD
     #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {

@@ -1509,7 +1509,7 @@ func stripJsonFixtureBlanks(input: string)->String
 
     struct Record
     {
-        state: Color = .Green
+        state: Color     = .Green
         many:  [2] Color = [.Green, .Green]
     }
 

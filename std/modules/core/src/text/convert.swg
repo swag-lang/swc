@@ -195,11 +195,11 @@ internal func magnitudeOf(number: s64)->u64
 internal func convertMagnitude(buf: *ConcatBuffer, value: u64, negative: bool, fmt: ConvertFormatInt)
     where ends buf.firstBucket
 {
-    Swag.assert(0 < fmt.base and fmt.base <= 16, "invalid convert base")
+    Swag.assert(2 <= fmt.base and fmt.base <= 16, "invalid convert base")
 
     // 255 is the maximum supported width. Leave index 0 available as a leading-sign slot.
     var tmp: [256] u8
-    var cpt = 255_u32
+    var cpt       = 255_u32
     var magnitude = value
 
     if fmt.base == 10

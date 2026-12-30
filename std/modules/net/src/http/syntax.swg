@@ -148,6 +148,22 @@ func methodName(method: Method)->string
     }
 }
 
+// Returns whether a header carries a value meant for the origin that its caller chose, which a
+// redirect must not take to another one.
+func isOriginBound(name: string)->bool
+{
+    return isSameName(name, "host") or
+           isSameName(name, "authorization") or
+           isSameName(name, "cookie") or
+           isSameName(name, "proxy-authorization")
+}
+
+// Returns whether a header describes a request body, and goes away with it.
+func isBodyField(name: string)->bool
+{
+    return Utf8.startsWith(name, "content-", .Latin1NoCase) or isSameName(name, "transfer-encoding")
+}
+
 // Returns the method of the request that follows a redirect of status `status`.
 func redirectedMethod(status: u32, method: Method)->Method
 {

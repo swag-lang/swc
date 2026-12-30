@@ -40,3 +40,18 @@ func adds(shared: *Shared)
     Swag.require(shared.lock.waitUntil(func|ref shared|()->bool => shared.count == 1, 10_000))
     Swag.require(not shared.lock.tryLock())
 }
+
+// Without a deadline, the longest wait that a `u32` can say, it only ends with the change.
+#test
+{
+    var shared: Shared
+    var looks:  u32
+    Swag.scopedLock(ref shared.lock)
+    Swag.require(shared.lock.waitUntil(func|ref looks|()->bool
+    {
+        looks += 1
+        return looks == 3
+    },
+                                       Swag.InfiniteWait))
+    Swag.require(not shared.lock.tryLock())
+}

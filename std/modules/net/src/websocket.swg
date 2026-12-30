@@ -130,6 +130,20 @@ private func singleHeader!{T}(headers: [..] const T, name: string)->string
     return count == 1 ? result : ""
 }
 
+// Returns whether the list that all the headers `name` make together contains `token`.
+private func headersContain!{T}(headers: [..] const T, name, token: string)->bool
+{
+    for header in headers where Http.isSameName(header.name.toString(), name)
+    {
+        if Http.listContains(header.value.toString(), token)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 internal func webSocketValidateUpgrade(request: Http.ServerRequest)->String fail
 {
     if request.method != "GET" or request.version != "HTTP/1.1"
@@ -137,17 +151,11 @@ internal func webSocketValidateUpgrade(request: Http.ServerRequest)->String fail
         fail Errors.InvalidFormatError{"WebSocket upgrade requires HTTP/1.1 GET"}
     }
 
-    let headers       = request.headers.toSlice()
-    var hasConnection = false
-    for header in headers where Http.isSameName(header.name.toString(), "Connection")
-    {
-        hasConnection = hasConnection or Http.listContains(header.value.toString(), "Upgrade")
-    }
-
-    let key = singleHeader(headers, "Sec-WebSocket-Key")
-    if not hasConnection or
+    let headers = request.headers.toSlice()
+    let key     = singleHeader(headers, "Sec-WebSocket-Key")
+    if not headersContain(headers, "Connection", "Upgrade") or
+       not headersContain(headers, "Upgrade", "websocket") or
        singleHeader(headers, "Host").count == 0 or
-       not Http.listContains(singleHeader(headers, "Upgrade"), "websocket") or
        singleHeader(headers, "Sec-WebSocket-Version") != "13" or
        key.count == 0
     {
@@ -587,11 +595,18 @@ impl WebSocket
             headers.add({name: String.from(field.name), value: String.from(field.value)})
         }
 
-        if not Http.listContains(singleHeader(headers.toSlice(), "Upgrade"), "websocket") or
-           not Http.listContains(singleHeader(headers.toSlice(), "Connection"), "Upgrade") or
+        if not headersContain(headers.toSlice(), "Upgrade", "websocket") or
+           not headersContain(headers.toSlice(), "Connection", "Upgrade") or
            singleHeader(headers.toSlice(), "Sec-WebSocket-Accept") != try webSocketAccept(key)
         {
             fail Errors.InvalidFormatError{"server returned an invalid WebSocket upgrade response"}
+        }
+
+        // The request offers neither, so RFC 6455 section 4.1 refuses a server that chooses one.
+        for header in headers where Http.isSameName(header.name, "Sec-WebSocket-Protocol") or
+                                    Http.isSameName(header.name, "Sec-WebSocket-Extensions")
+        {
+            fail Errors.InvalidFormatError{"server chose a WebSocket protocol or extension that was not offered"}
         }
     }
 }

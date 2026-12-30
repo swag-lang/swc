@@ -700,8 +700,10 @@ private impl RegExp
         // faster than the simulation does — four times faster on a line with capture groups,
         // because it follows one path instead of advancing every branch together. The
         // simulation, which no pattern can make explode, answers the rare one that exhausts
-        // the budget given here.
-        if anchored or wholeSubject
+        // the budget given here. A loop that can turn on nothing goes to the simulation too: the
+        // backtracker leaves it at the first empty turn, where the automata go on with the other
+        // branches of its body, and the answer must not depend on the engine.
+        if (anchored or wholeSubject) and .program.loopSlotCount == 0
         {
             const AnchoredBudgetBase = 4096_u64
             const AnchoredBudgetRate = 256_u64
@@ -749,10 +751,11 @@ private impl RegExp
             return
         }
 
+        // The backtracker keeps the slots of its loops after those of the groups.
         let destination = .slots.toSlice()
-        for slot, index in source
+        for ref slot, index in destination
         {
-            destination[index] = slot
+            deref slot = source[index]
         }
 
         .matchStart = destination[0]
@@ -980,7 +983,7 @@ private impl RegExp
             const ShortSpanBudgetRate = 64_u64
 
             let span = matchEnd - matchStart
-            if span <= ShortSpanBudgetBase
+            if span <= ShortSpanBudgetBase and .program.loopSlotCount == 0
             {
                 let budget = ShortSpanBudgetBase + ShortSpanBudgetRate * span
                 if .backtracker.run(ref .program, hay, matchStart, limit, true, false, budget)

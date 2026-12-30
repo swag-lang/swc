@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 private func assertionCondition(count: *s32)->bool
 {
     deref count += 1

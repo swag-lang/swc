@@ -4,7 +4,8 @@ using Swag, Core.Errors
 
 // Fixed bytes of the wire format that docs/design/tagbin.md states, which an independent codec also reads and writes.
 #[Serialization.TagBinTypeId("00010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinPythonGolden
 {
     #[Serialization.TagBinFieldId(1)]
@@ -22,7 +23,8 @@ enum TagBinPackedMode: u8
 }
 
 #[Serialization.TagBinTypeId("10010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinPackedDirect
 {
     #[Serialization.TagBinFieldId(1)]
@@ -45,7 +47,8 @@ struct TagBinPackedDirect
 }
 
 #[Serialization.TagBinTypeId("20010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinPackedEnumOnly
 {
     #[Serialization.TagBinFieldId(1)]
@@ -53,7 +56,8 @@ struct TagBinPackedEnumOnly
 }
 
 #[Serialization.TagBinTypeId("30010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinBulkScores
 {
     #[Serialization.TagBinFieldId(1)]
@@ -61,7 +65,8 @@ struct TagBinBulkScores
 }
 
 #[Serialization.TagBinTypeId("31010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinCustomSerialize
 {
     #[Serialization.TagBinFieldId(1)]
@@ -78,7 +83,8 @@ impl Serialization.ISerialize for TagBinCustomSerialize
 }
 
 #[Serialization.TagBinTypeId("32010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinCustomSerializeParent
 {
     #[Serialization.TagBinFieldId(1)]
@@ -86,7 +92,8 @@ struct TagBinCustomSerializeParent
 }
 
 #[Serialization.TagBinTypeId("42010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinNestedInner
 {
     #[Serialization.TagBinFieldId(1)]
@@ -97,7 +104,8 @@ struct TagBinNestedInner
 }
 
 #[Serialization.TagBinTypeId("41010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinNestedMiddle
 {
     #[Serialization.TagBinFieldId(1)]
@@ -108,7 +116,8 @@ struct TagBinNestedMiddle
 }
 
 #[Serialization.TagBinTypeId("40010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinNestedGolden
 {
     #[Serialization.TagBinFieldId(1)]
@@ -119,7 +128,8 @@ struct TagBinNestedGolden
 }
 
 #[Serialization.TagBinTypeId("51010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinManyFieldsRow
 {
     #[Serialization.TagBinFieldId(1)]
@@ -139,7 +149,8 @@ struct TagBinManyFieldsRow
 }
 
 #[Serialization.TagBinTypeId("50010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinManyFieldsRoot
 {
     #[Serialization.TagBinFieldId(1)]
@@ -147,7 +158,8 @@ struct TagBinManyFieldsRoot
 }
 
 #[Serialization.TagBinTypeId("52010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinCursorOrder
 {
     // Deliberately declare fields out of stable-ID order: the wire ranges and cached
@@ -163,7 +175,8 @@ struct TagBinCursorOrder
 }
 
 #[Serialization.TagBinTypeId("53010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinScalarVarintBounds
 {
     #[Serialization.TagBinFieldId(1)]
@@ -192,7 +205,8 @@ struct TagBinScalarVarintBounds
 }
 
 #[Serialization.TagBinTypeId("54010203-0405-0607-0809-0a0b0c0d0e0f"),
-  Serialization.Version(1)]
+    Serialization.Version(1)]
+
 struct TagBinVarintFramingBounds
 {
     #[Serialization.TagBinFieldId(127)]

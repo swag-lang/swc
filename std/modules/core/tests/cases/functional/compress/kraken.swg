@@ -24,7 +24,7 @@ using Core.Compress
 #test
 {
     const Sparse = [140_u8, 6, 0, 0, 13, 32, 0, 92, 0, 9, 0, 130, 10, 16, 1, 0, 170, 170, 85]
-    const Rice = [140_u8, 6, 0, 0, 14, 32, 0, 92, 0, 10, 176, 21, 65, 164, 32, 1, 0, 170, 170, 85]
+    const Rice   = [140_u8, 6, 0, 0, 14, 32, 0, 92, 0, 10, 176, 21, 65, 164, 32, 1, 0, 170, 170, 85]
     var output: [24] u8
     expect Kraken.decompressInto(output, Sparse)
     Swag.require(Slice.equals(output, cast([..] const u8, "ABABABABABABABABABABABAB")))

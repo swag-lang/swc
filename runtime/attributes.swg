@@ -517,28 +517,28 @@ namespace Swag
     // encoding so an importer can match a returned alias with a later global release.
     #[AttrUsage(AttributeUsage.Function)]
     attr BorrowSummary(returns: u64,
-                       stores: u64 = 0,
-                       into: u64 = 0,
-                       frees: u64 = 0,
-                       reallocates: u64 = 0,
-                       returnsPayload: u64 = 0,
-                       returnsStorage: u64 = 0xFFFFFFFFFFFFFFFF,
-                       observesExternal: bool = true,
-                       returnsIndirect: u64 = 0,
-                       storesIndirect: u64 = 0,
-                       intoIndirect: u64 = 0,
-                       freesIndirect: u64 = 0,
-                       returnsFields: string = "",
-                       freesFields: string = "",
-                       resetsFields: string = "",
-                       writesFields: string = "",
-                       writesFieldsComplete: bool = false,
-                       returnsGlobals: string = "",
-                       freesGlobals: string = "",
-                       writesGlobals: string = "",
-                       resetsGlobals: string = "",
-                       writesNothing: bool = false,
-                       earlyReadParams: u64 = 0)
+                       stores:               u64    = 0,
+                       into:                 u64    = 0,
+                       frees:                u64    = 0,
+                       reallocates:          u64    = 0,
+                       returnsPayload:       u64    = 0,
+                       returnsStorage:       u64    = 0xFFFFFFFFFFFFFFFF,
+                       observesExternal:     bool   = true,
+                       returnsIndirect:      u64    = 0,
+                       storesIndirect:       u64    = 0,
+                       intoIndirect:         u64    = 0,
+                       freesIndirect:        u64    = 0,
+                       returnsFields:        string = "",
+                       freesFields:          string = "",
+                       resetsFields:         string = "",
+                       writesFields:         string = "",
+                       writesFieldsComplete: bool   = false,
+                       returnsGlobals:       string = "",
+                       freesGlobals:         string = "",
+                       writesGlobals:        string = "",
+                       resetsGlobals:        string = "",
+                       writesNothing:        bool   = false,
+                       earlyReadParams:      u64    = 0)
 
     // Safety checks, selected by [[Safety]] at runtime and by [[Sanity]] at compile time.
     #[Swag.EnumFlags]
@@ -709,9 +709,9 @@ namespace Swag
         hasVaryingInfo: bool = false     // True when the interface lists describe this code.
 
         // The declared function or generated parallel loop. Empty and zero when no source is known.
-        sourceFile:   string = ""    // Relative to the compilation directory, or just the file name outside it.
-        sourceLine:   u32 = 0        // One-based line.
-        sourceColumn: u32 = 0        // One-based byte column.
+        sourceFile:   string = ""     // Relative to the compilation directory, or just the file name outside it.
+        sourceLine:   u32    = 0      // One-based line.
+        sourceColumn: u32    = 0      // One-based byte column.
 
         // Optional physical entry for large compute arguments. Its sole push word selects the
         // read-only parameter buffer at set 0, binding 2. This record retains the logical layout.

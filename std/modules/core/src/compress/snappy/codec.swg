@@ -132,8 +132,8 @@ private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocat
 {
     const ChunkBytes = 1024_u64 * 1024
     const BatchSize  = 16_u64
-    let chunkCount   = (buffer.count - 1) / ChunkBytes + 1
-    var first        = 0_u64
+    let chunkCount = (buffer.count - 1) / ChunkBytes + 1
+    var first      = 0_u64
     while first < chunkCount
     {
         var packed: [BatchSize] Array!{u8}

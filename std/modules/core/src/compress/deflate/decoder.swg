@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 // @LICENCE: Zlib
 // @ORIGIN: Odin, https://github.com/odin-lang/Odin/tree/master/core/compress/zlib
 // @MODIFIED: Ported and modified for Swag.
@@ -516,7 +517,7 @@ impl Inflate
                 }
 
                 output[count] = cast(u8, value)
-                count       += 1
+                count         += 1
 
                 #static if LiteralBits == WideLiteralBits
                 {
@@ -533,9 +534,9 @@ impl Inflate
 
                             let length = cast(u32, (next >> SymbolBits))
                             output[count] = cast(u8, (next & 255))
-                            count       += 1
-                            cb          >>= length
-                            nb          -= #wrap length
+                            count         += 1
+                            cb            >>= length
+                            nb            -= #wrap length
                         }
 
                         continue
@@ -551,9 +552,9 @@ impl Inflate
                     {
                         let length = cast(u32, (next >> SymbolBits))
                         output[count] = cast(u8, (next & 255))
-                        count       += 1
-                        cb          >>= length
-                        nb          -= #wrap length
+                        count         += 1
+                        cb            >>= length
+                        nb            -= #wrap length
                     }
                 }
 
@@ -575,7 +576,7 @@ impl Inflate
                 .stream.codeBuffer = cb
                 .stream.numBits    = cast(u8, nb)
                 .stream.curByte    = cur
-                kept               = count
+                kept = count
 
                 if .computeAdler
                 {

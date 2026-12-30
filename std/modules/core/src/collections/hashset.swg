@@ -16,8 +16,9 @@ struct HashSetEntry!{K}
 
 // An open-addressing hash set of unique keys.
 //
-// Lookups, insertions, and removals take expected constant time. The set grows by rehashing, which
-// moves every key and invalidates every entry pointer borrowed from it.
+// Lookups, insertions, and removals take expected constant time. Insertion can rehash the set to
+// reclaim deleted slots or to grow it. Rehashing moves every key and invalidates every entry
+// pointer borrowed from the set.
 // Keys are compared with `==` after their hashes match, so equal keys must produce the same
 // [[Core.Hash.hash32]]. Do not mutate data that affects hashing or equality while a key is stored.
 struct HashSet!{K}
@@ -295,7 +296,7 @@ impl HashSet
 
     // Visits every key in storage-slot order, binding it to `key`.
     //
-    // The order is unspecified and changes when the set grows. Visiting by address binds a
+    // The order is unspecified and changes when the set rehashes. Visiting by address binds a
     // constant pointer so a key cannot be changed without updating its hash position.
     #[Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(key))
@@ -379,21 +380,28 @@ impl HashSet
         .count, .capacity, .deleted = 0
     }
 
-    // Doubles the capacity when the used slots, deleted ones included, reach half of it.
-    private mtd grow()
-    {
-        if .growsOnInsert()
-        {
-            .reserve(.capacity == 0 ? 32_u64 : .capacity * 2)
-        }
-    }
-
-    // Returns whether the next insertion grows, and so rehashes, the set.
+    // Returns whether inserting a new key requires rehashing.
     //
     // Linear probing degrades sharply past half full: a failed lookup averages 2.5 probes at a
     // 50% load factor, but 8.5 probes at 75%.
     #[Inline]
-    private mtd const growsOnInsert()->bool => .capacity == 0 or .capacity - (.count + .deleted) <= .capacity / 2
+    private mtd const rehashesOnInsert()->bool => .count + .deleted >= .capacity / 2
+
+    // Reclaims deleted slots when they account for at least half the occupied slots.
+    private mtd prepareInsert()
+    {
+        if .rehashesOnInsert()
+        {
+            if .deleted and .deleted >= .count
+            {
+                .rehash(.capacity)
+            }
+            else
+            {
+                .rehash(normalizeCapacity(.capacity * 2))
+            }
+        }
+    }
 
     // Grows the set to at least `newCapacity` slots, rehashing every key.
     //
@@ -403,24 +411,23 @@ impl HashSet
         where ends .table
         where drops K
     {
-        if newCapacity <= .capacity
+        if newCapacity > .capacity
         {
-            return
+            .rehash(normalizeCapacity(newCapacity))
         }
+    }
 
-        let reqCapacity = normalizeCapacity(newCapacity)
-        if reqCapacity <= .capacity
-        {
-            return
-        }
-
+    private mtd rehash(newCapacity: u64)
+        where ends .table
+        where drops K
+    {
         if not .allocator
         {
             .allocator = Swag.getContext().allocator
         }
 
         let oldTable = .slots()
-        let newTable = newSlots(reqCapacity, .allocator)
+        let newTable = newSlots(newCapacity, .allocator)
 
         // Relocate the live keys into the new slots and drop the deleted ones.
         for ref slot in oldTable
@@ -528,7 +535,7 @@ impl HashSet
     {
         if not .table
         {
-            .grow()
+            .prepareInsert()
             return .insert(#fwd key)
         }
 
@@ -545,18 +552,18 @@ impl HashSet
             }
         }
 
-        // Growing rehashes the set a struct `key` may live in, so take it out first.
-        if .growsOnInsert()
+        // Rehashing invalidates a struct `key` stored in the set, so take it out first.
+        if .rehashesOnInsert()
         {
             #static if Reflection.isStruct(K)
             {
                 var staged: K = #fwd key
-                .grow()
+                .prepareInsert()
                 return .insert(#move staged)
             }
             else
             {
-                .grow()
+                .prepareInsert()
                 return .insert(#fwd key)
             }
         }
@@ -612,7 +619,7 @@ impl HashSet
     {
         if not .table
         {
-            .grow()
+            .prepareInsert()
             return .toggle(#fwd key)
         }
 
@@ -647,18 +654,18 @@ impl HashSet
             }
         }
 
-        // Preserve a borrowed key before growth invalidates the old storage.
-        if .growsOnInsert()
+        // Rehashing invalidates a struct `key` stored in the set, so take it out first.
+        if .rehashesOnInsert()
         {
             #static if Reflection.isStruct(K)
             {
                 var staged: K = #fwd key
-                .grow()
+                .prepareInsert()
                 return .toggle(#move staged)
             }
             else
             {
-                .grow()
+                .prepareInsert()
                 return .toggle(#fwd key)
             }
         }
@@ -717,7 +724,7 @@ impl HashSet
     // Removes `key`; does nothing when it is absent.
     //
     // The slot is only marked as deleted: its key is dropped when the slot is reused, when the set
-    // grows, or when it is cleared or freed.
+    // rehashes, or when it is cleared or freed.
     mtd remove(key: K)
     {
         let index = .findSlot(key)

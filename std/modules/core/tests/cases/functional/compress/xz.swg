@@ -67,3 +67,36 @@ const WholeHash = 0x1E3D3A2E_u32
     requireError(try Xz.decompress(damaged.toSlice(), 1 << 20))
     requireError(try Xz.decompress(cast([..] const u8, "not an xz stream"), 1 << 20))
 }
+
+// Each structure around the blocks is checked: the stream and block headers, the index and the footer.
+#test
+{
+    const HeadersSize  = 24_u64
+    const TrailersSize = 20_u64
+    for index in XzData.count where index < HeadersSize or index >= XzData.count - TrailersSize
+    {
+        var damaged: Array!{u8}
+        damaged.add(XzData)
+        damaged[index] ^= 0x01
+        requireError(try Xz.decompress(damaged.toSlice(), 1 << 20))
+    }
+
+    for missing in 1 to TrailersSize
+    {
+        requireError(try Xz.decompress(XzData[until XzData.count - missing], 1 << 20))
+    }
+}
+
+// Streams decode one after the other with their zero padding, and bytes after the last one are ignored.
+#test
+{
+    var both: Array!{u8}
+    both.add(XzData)
+    both.add([0_u8, 0, 0, 0])
+    both.add(XzCrc64)
+    both.add(cast([..] const u8, "trailing"))
+    let first  = expect Xz.decompress(XzData, 1 << 20)
+    let second = expect Xz.decompress(XzCrc64, 1 << 20)
+    let plain  = expect Xz.decompress(both.toSlice(), 1 << 20)
+    Swag.require(plain.count == first.count + second.count)
+}

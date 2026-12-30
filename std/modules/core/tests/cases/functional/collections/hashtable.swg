@@ -544,3 +544,23 @@ func assertTableStringValue(table: HashTable!{string, String}, key: string, expe
 
     Swag.require(keys.count == 101 and keys.getOrDefault("first key that is long enough to allocate", 0) == 1)
 }
+
+// A value that cannot be copied is default-initialized in place, in a new slot and in a reused one.
+#test
+{
+    var table: HashTable!{u32, HashTableNonCopyValue}
+    table.findOrAdd(1).value.value = 10
+    table.remove(1)
+    Swag.require(table.findOrAdd(1).value.value == 0)
+}
+
+// Reserving no more than the current capacity does not allocate.
+#test
+{
+    var reject: RejectHashTableGrowthAllocator
+    var table:  HashTable!{s32, s32}
+    table.allocator = ref reject
+
+    let result = Swag.catchPanic(func|ref table|() { table.reserve(0) })
+    Swag.require(not result.raised and table.capacity == 0)
+}

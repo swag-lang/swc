@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -91,7 +92,8 @@ perform primitive operations ('Swag.sqrt', 'Swag.memcpy', 'Swag.atomicAdd').
 
     Swag.require(values.count == 3)
     let data = values.buffer
-    Swag.require(data[1] == 20)
+    Swag.require(data == ref values[0])
+    Swag.require(values[1] == 20)
 
     // The same intrinsic can be evaluated by the compiler in a constant context.
     const Minimum = Swag.min(7_s32, 3_s32)

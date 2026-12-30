@@ -146,6 +146,10 @@ private func dropWatcherNative(state: *WatcherNative)
 
 internal impl WatcherNative
 {
+    // Watches `root`, and with `recurse` the directories below it.
+    //
+    // A directory below `root` can disappear while this runs, and is then left out. One that this watcher already
+    // watches under the same path keeps its subscription.
     mtd addWatchTree(options: WatchOptions, root: string) fail
         where ends .directories
     {
@@ -159,13 +163,26 @@ internal impl WatcherNative
             let descriptor = addPathWatch(.descriptor, ref native, mask)
             if descriptor < 0
             {
-                try Errors.failLinuxError(Linux.errno(), path)
+                let error = Linux.errno()
+                if path != root and (error == Linux.ENOENT or error == Linux.ENOTDIR)
+                {
+                    continue
+                }
+
+                try Errors.failLinuxError(error, path)
             }
 
-            // Multiple directory paths can alias one inode through bind mounts.
-            // Reject ambiguity rather than overwrite a watch's path or recurse forever.
-            if .findWatch(descriptor) != Swag.U64.Max
+            let known = .findWatch(descriptor)
+            if known != Swag.U64.Max
             {
+                // A directory created while its parent was listed is found there and reported by an event.
+                if .directories[known].path == path
+                {
+                    continue
+                }
+
+                // Multiple directory paths can alias one inode through bind mounts.
+                // Reject ambiguity rather than overwrite a watch's path or recurse forever.
                 try Errors.failLinuxError(Linux.ENOTSUP, path)
             }
 
@@ -178,7 +195,16 @@ internal impl WatcherNative
                 continue
             }
 
-            let entries = try enumerateOneNative(path)
+            let entries = catch enumerateOneNative(path) as error
+            {
+                if path != root and error is Errors.FileNotFoundError
+                {
+                    continue
+                }
+
+                fail error
+            }
+
             for entry in entries
             {
                 let name = Path.fileName(entry.fullName) orelse ""
@@ -222,6 +248,17 @@ internal impl WatcherNative
         return Swag.U64.Max
     }
 
+    // Returns whether the directory `path` has its own subscription.
+    private mtd const isWatched(path: string)->bool
+    {
+        for ref directory in .directories where directory.path == path
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns the index of the pending move that `cookie` identifies, or [[Swag.U64.Max]].
     private mtd const findMove(cookie: u32)->u64
     {
@@ -235,14 +272,21 @@ internal impl WatcherNative
 
     // Subscribes to a directory that appeared inside a recursive scope.
     //
-    // Changes made before the subscription are lost, so the batch asks for a rescan.
+    // Changes made before the subscription are lost, so the batch asks for a rescan. The directory can be gone
+    // already: the events that follow its creation then tell where it went.
     private mtd addNewDirectory(options: WatchOptions, path: string, batch: *WatchBatch) fail
         where ends .directories
     {
         if options.recurse
         {
-            try .addWatchTree(options, path)
             batch.status = .Overflow
+            catch .addWatchTree(options, path) as error
+            {
+                if not (error is Errors.FileNotFoundError)
+                {
+                    fail error
+                }
+            }
         }
     }
 
@@ -381,6 +425,12 @@ internal impl WatcherNative
                 if directory
                 {
                     .renameWatchTree(move.path.toString(), path.toString())
+
+                    // A new directory can be renamed before its creation is read, which found nothing to watch.
+                    if not .isWatched(path.toString())
+                    {
+                        try .addNewDirectory(options, path.toString(), batch)
+                    }
                 }
 
                 if report

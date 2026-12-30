@@ -462,8 +462,8 @@ private impl BlockEncoder
     #[Swag.Inline]
     mtd writeSequenceBits!{Adaptive: bool}(codes: [..] const u32,
                                            literalTable: maybe *const AdaptiveEncodeTable!{36} = null,
-                                           offsetTable: maybe *const AdaptiveEncodeTable!{29} = null,
-                                           matchTable: maybe *const AdaptiveEncodeTable!{53} = null)
+                                           offsetTable:  maybe *const AdaptiveEncodeTable!{29} = null,
+                                           matchTable:   maybe *const AdaptiveEncodeTable!{53} = null)
     {
         // Each sequence has one offset field and three state transitions. The literal
         // and match-length extra bits are bounded both per sequence and per block.

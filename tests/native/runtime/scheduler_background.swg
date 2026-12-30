@@ -83,21 +83,12 @@ func roomySample()->Swag.WorkPressure
     Swag.require(budget.limit == 8)
 }
 
-func pauseObserver()
-{
-    var mutex:     Swag.Mutex
-    var condition: Swag.Condition
-    mutex.lock()
-    defer mutex.unlock()
-    discard condition.waitFor(ref mutex, 1)
-}
-
 // Returns once the value is the expected one. The launcher stops a test that hangs.
 func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)
 {
     while value.load() != expected
     {
-        pauseObserver()
+        Swag.testSleep(1)
     }
 }
 
@@ -180,7 +171,7 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)
         running.store(1)
         while not release.isRaised()
         {
-            pauseObserver()
+            Swag.testSleep(1)
         }
     }, priority: .Background)
     awaitValue(ref running, 1)

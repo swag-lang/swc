@@ -1,20 +1,11 @@
 #global private
-#global if #os == Swag.TargetOs.Windows
-
-#[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
-{
-    func CreateThread(attributes: maybe *void, stackSize: u64, entry: func(maybe *void)->u32, param: maybe *void, flags: u32, id: maybe *u32)->maybe *void
-    func WaitForSingleObject(handle: maybe *void, milliseconds: u32)->u32
-    func CloseHandle(handle: maybe *void)->s32
-    func Sleep(milliseconds: u32)
-}
 
 // The waits below have no deadline: the launcher stops a test that hangs.
 func awaitFlag(flag: *Swag.AtomicFlag)
 {
     while not flag.isRaised()
     {
-        Sleep(1)
+        Swag.testSleep(1)
     }
 }
 
@@ -23,7 +14,7 @@ func awaitParked(count: u32)
     let scheduler = Swag.schedulerInstance()
     while scheduler.joining.load() < count
     {
-        Sleep(1)
+        Swag.testSleep(1)
     }
 }
 
@@ -57,7 +48,7 @@ func awaitParked(count: u32)
         blocked.raise()
         while not release.isRaised()
         {
-            Sleep(1)
+            Swag.testSleep(1)
         }
     })
 
@@ -79,11 +70,12 @@ func awaitParked(count: u32)
 struct Observer
 {
     context:     Swag.Context
-    handle:      maybe *void
+    thread:      maybe *void
     late target: *Swag.Task
     finished:    bool
 }
 
+#[Swag.CallingConvention(.C)]
 func observe(param: maybe *void)->u32
 {
     let observer = cast(*Observer, unwrap param)
@@ -129,20 +121,14 @@ func observe(param: maybe *void)->u32
             observer.context.allocator        = allocator
             observer.context.defaultAllocator = allocator
             observer.target                   = ref target
-            observer.handle                   = CreateThread(null, 0, ref observe, observer, 0, null)
+            observer.thread                   = Swag.testStartThread(ref observe, observer)
         }
         target.wait()
         var joined = true
         for ref observer in observers
         {
-            if not observer.handle
-            {
-                joined = false
-                continue
-            }
-            let waited = WaitForSingleObject(observer.handle, 0xFFFF_FFFF)
-            let closed = CloseHandle(observer.handle)
-            joined = joined and waited == 0 and closed != 0 and observer.finished
+            Swag.testJoinThread(unwrap observer.thread)
+            joined = joined and observer.finished
         }
         Swag.require(parked and joined)
         Swag.require(Swag.schedulerInstance().joining.load() == 0)

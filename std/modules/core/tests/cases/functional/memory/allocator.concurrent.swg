@@ -30,6 +30,7 @@ func remoteFreeWorker(thread: *const Threading.Thread)
     {
         shared = cast(*RemoteFreeShared, unwrap thread.userParam)
     }
+
     discard Swag.atomicAdd(ref shared.ready, 1)
     while Swag.atomicLoad(ref shared.start) == 0
     {
@@ -71,6 +72,7 @@ func pageCommitWorker(thread: *const Threading.Thread)
     {
         shared = cast(*PageCommitShared, unwrap thread.userParam)
     }
+
     discard Swag.atomicAdd(ref shared.ready, 1)
     while Swag.atomicLoad(ref shared.start) == 0
     {
@@ -95,7 +97,6 @@ func pageCommitWorker(thread: *const Threading.Thread)
                 bytes[size - 1] = cast(u8, (round & 255))
                 addresses[i]    = cast(u64, request.address)
             }
-
         }
 
         Threading.Thread.yield()
@@ -113,7 +114,6 @@ func pageCommitWorker(thread: *const Threading.Thread)
                 request.address = cast(*void, addresses[i])
                 shared.allocator.free(ref request)
             }
-
         }
 
         Swag.releaseAllocatorThreadCache()

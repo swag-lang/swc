@@ -15,7 +15,7 @@ using Swag
         storage[index] = packed[index]
     }
 
-    let input  = storage[until packed.count]
+    let input = storage[until packed.count]
     var output: Array!{u8}
     #[Swag.Trusted("The empty array shows the local storage past its first 4 bytes, and lets it go before it is dropped")]
     {

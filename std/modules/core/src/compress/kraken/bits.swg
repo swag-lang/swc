@@ -25,15 +25,15 @@ impl Bits
         }
 
         var value = 0_u64
-        var left = count
+        var left  = count
         while left
         {
-            let index = .used >> 3
-            let byte = cast(u64, .bytes[.reverse ? .bytes.count - 1 - index : index])
+            let index     = .used >> 3
+            let byte      = cast(u64, .bytes[.reverse ? .bytes.count - 1 - index : index])
             let available = 8 - (.used & 7)
-            let n = Math.min(left, available)
+            let n         = Math.min(left, available)
             value = (value << n) | ((byte >> (available - n)) & ((1_u64 << n) - 1))
-            left -= n
+            left  -= n
             .used += n
         }
 
@@ -70,7 +70,7 @@ impl Bits
             width += 1
         }
 
-        let short = (1_u64 << width) - limit
+        let short  = (1_u64 << width) - limit
         let prefix = try .read(width - 1)
         if prefix < short
         {

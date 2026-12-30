@@ -57,6 +57,7 @@ using Swag
     {
         allocator = ref scratch
     }
+
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)

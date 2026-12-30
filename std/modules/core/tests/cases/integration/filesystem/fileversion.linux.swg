@@ -21,6 +21,7 @@
     {
         linked = Linux.symlinkat(nativeTarget.storage(), Linux.AT_FDCWD, nativeLink.storage())
     }
+
     Swag.require(linked == 0)
 
     let original = expect File.version(link)
@@ -44,6 +45,7 @@
     {
         Swag.require(Linux.pipe2(pipe.buffer, Linux.O_CLOEXEC) == 0)
     }
+
     defer
     {
         #[Swag.Trusted("The call takes only numbers")]
@@ -51,6 +53,7 @@
             discard Linux.close(pipe[0])
         }
     }
+
     defer
     {
         #[Swag.Trusted("The call takes only numbers")]
@@ -58,6 +61,7 @@
             discard Linux.close(pipe[1])
         }
     }
+
     let path = Format.toString("/proc/self/fd/%", pipe[0])
     requireError(try File.openReadRegular(path), Errors.BadParameterError)
 }

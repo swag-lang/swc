@@ -288,8 +288,9 @@ impl TransferHandle
     {
         #[Swag.Trusted("The transfer and the headers live until the call returns, and libcurl calls the functions only before")]
         {
-            let options = transfer.options
+            let options     = transfer.options
             let user: *void = transfer
+
             func setOne!{T}(handle: *TransferHandle, code: *s32, option: s32, value: T)
             {
                 if deref code == Curl.CURLE_OK
@@ -431,13 +432,14 @@ private struct Transfer
     requestBodyRemaining: u64
     failure:              TransferFailure
     #[Swag.View]
-    request:              *const TransferHandle
-    method:               Method
-    followsBySelf:        bool     // The caller follows redirects, and has no use for their bodies.
+    request:       *const TransferHandle
+    method:        Method
+    followsBySelf: bool     // The caller follows redirects, and has no use for their bodies.
 }
 
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and a place for 'length' bytes"),
-  Swag.CallingConvention(.C)]
+    Swag.CallingConvention(.C)]
+
 private func sendBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
@@ -465,7 +467,8 @@ private func sendChunk(transfer: *Transfer, bytes: [..] u8)->u64
 }
 
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
-  Swag.CallingConvention(.C)]
+    Swag.CallingConvention(.C)]
+
 private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
@@ -508,7 +511,8 @@ private func receiveChunk(transfer: *Transfer, bytes: [..] const u8)->u64
 }
 
 #[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
-  Swag.CallingConvention(.C)]
+    Swag.CallingConvention(.C)]
+
 private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
@@ -633,12 +637,12 @@ private func setConnectionOptions(request: *TransferHandle, secure: bool, option
 }
 
 internal func requestNative(session: maybe *NativeSession,
-                            host: string,
-                            port: u16,
-                            path: string,
-                            secure: bool,
-                            method: Method,
-                            options: RequestOptions,
+                            host:          string,
+                            port:          u16,
+                            path:          string,
+                            secure:        bool,
+                            method:        Method,
+                            options:       RequestOptions,
                             followsBySelf: bool)->Response fail
 {
     let api = try ensureCurl()

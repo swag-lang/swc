@@ -245,3 +245,46 @@ struct TweakTexts
 
     requireError(try tweak.parse("/TweakAlpha\nfoo 1\nfooo 2\n"), Errors.SyntaxError)
 }
+
+namespace TweakScope
+{
+    struct Named
+    {
+        value: s32
+        text:  String
+        list:  Array!{s32}
+    }
+}
+
+// A folder line names its struct with or without its namespace, and nothing else follows it.
+#test
+{
+    var folder: TweakScope.Named
+    var tweak:  File.TweakFile
+    tweak.registerFolder(ref folder)
+    for text in ["/Named\nvalue 1", "/TweakScope.Named\nvalue 2", "/Named # note\nvalue 3"]
+    {
+        expect tweak.parse(text)
+    }
+
+    Swag.require(folder.value == 3)
+    requireError(try tweak.parse("/Named extra\n"), Errors.SyntaxError)
+    requireError(try tweak.parse("/Other.Named\n"), Errors.SyntaxError)
+    requireError(try tweak.parse("/Scope.Named\n"), Errors.SyntaxError)
+}
+
+// A name does not reach the storage of a text or of an array.
+#test
+{
+    var folder: TweakScope.Named
+    folder.text = "kept"
+    folder.list.add([1, 2])
+    var tweak: File.TweakFile
+    tweak.registerFolder(ref folder)
+    for text in ["text.length 100", "text.capacity 5", "list.count 100", "value.other 1"]
+    {
+        requireError(try tweak.parse(text), Errors.SyntaxError)
+    }
+
+    Swag.require(folder.text == "kept" and folder.list.count == 2)
+}

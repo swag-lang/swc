@@ -182,14 +182,17 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     {
         Swag.require(initialized[0] == 0 and initialized[1] == 0)
     }
+
     #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
     {
         initialized[0] = 1
     }
+
     #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
     {
         initialized[1] = 2
     }
+
     values.add(3)
     values.add(4)
     values.add(5)
@@ -319,6 +322,7 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     {
         appended[0].value = 3
     }
+
     values.free()
     Swag.require(values.isEmpty() and StaticArrayDropCount == 3)
 }

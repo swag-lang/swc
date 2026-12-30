@@ -278,20 +278,8 @@ private func isBareJson(type: typeinfo, value: string)->bool
 // Writes `value` as a JSON text.
 private func jsonText(value: string)->String
 {
-    var result = String.from("\"")
-    for c in value
-    {
-        switch c
-        {
-        case '"':  result.append("\\\"")
-        case '\\': result.append("\\\\")
-        case '\n': result.append("\\n")
-        case '\r': result.append("\\r")
-        case '\t': result.append("\\t")
-        default:   result.append(c)
-        }
-    }
-
-    result.append('"'_u8)
-    return result
+    var buffer: ConcatBuffer
+    var writer = Serialization.Write.Json{output: ref buffer}
+    writer.writeString(value)
+    return buffer.moveToString()
 }

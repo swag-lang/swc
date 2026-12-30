@@ -12,6 +12,7 @@ private func modeOf(path: string)->u32
     {
         Swag.require(Linux.fstatat(Linux.AT_FDCWD, name.storage(), ref status, 0) == 0)
     }
+
     return status.st_mode & 0xFFF
 }
 

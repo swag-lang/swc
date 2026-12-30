@@ -85,3 +85,24 @@ func expectedRuns()->Array!{u8}
     requireError(try Bzip2.decompress(damaged.toSlice(), 1 << 20))
     requireError(try Bzip2.decompress(cast([..] const u8, "not bzip2"), 1 << 20))
 }
+
+// A block size outside of one to nine fails, whichever side it is on.
+#test
+{
+    for level in [0_u8, '0', ':', 0xFF]
+    {
+        var damaged: Array!{u8}
+        damaged.add(TextStream)
+        damaged[3] = level
+        requireError(try Bzip2.decompress(damaged.toSlice(), 1 << 20), Errors.InvalidFormatError)
+    }
+}
+
+// The checksum of the whole stream is verified too. It ends within the last two bytes.
+#test
+{
+    var damaged: Array!{u8}
+    damaged.add(TextStream)
+    damaged[damaged.count - 2] ^= 0x01
+    requireError(try Bzip2.decompress(damaged.toSlice(), 1 << 20), Errors.InvalidFormatError)
+}

@@ -21,11 +21,13 @@ func serveSite(thread: *const Threading.Thread)
         {
             return
         }
+
         var request: [4096] u8
         let count = catch stream.read(request[0 until 4096])
         {
             return
         }
+
         let text  = cast(string, request[until count])
         let first = Utf8.indexOf(text, ' '_rune) + 1
         let path  = text[first until Utf8.indexOf(text, ' ', first)]
@@ -56,7 +58,7 @@ func startSite(site: *ScriptedSite, count: u32) fail
     expect queue.open(ref client, {concurrency: 3})
 
     let paths: [3] string = ["/a", "/b", "/c"]
-    var ids: Array!{u64}
+    var ids:   Array!{u64}
     for path in paths
     {
         var address = Format.toString("http://127.0.0.1:%", site.port)
@@ -65,7 +67,7 @@ func startSite(site: *ScriptedSite, count: u32) fail
     }
 
     ids.add(queue.add("ftp://127.0.0.1/"))
-    var seen: u64
+    var seen:   u64
     var result: Http.FetchResult
     while queue.pendingCount() != 0
     {

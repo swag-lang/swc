@@ -156,14 +156,15 @@ impl Quaternion
     mtd const toAxisAngle()->struct { axis: Vector3, angle: f32 }
     {
         let q        = .normalized()
-        let angle    = 2 * Math.acos(Math.clamp(q.w, -1_f32, 1_f32))
-        let sineHalf = sqrt(Math.max(0_f32, 1 - q.w * q.w))
-        if sineHalf <= ConstF32.Epsilon
+        let vector   = Vector3{q.x, q.y, q.z}
+        let sineHalf = vector.length()
+        if sineHalf == 0
         {
             return {axis: Vector3.UnitX, angle: 0}
         }
 
-        return {axis: Vector3{q.x, q.y, q.z} / sineHalf, angle: angle}
+        // The scalar part rounds to one for a small angle: only the vector part still tells it.
+        return {axis: vector / sineHalf, angle: 2 * Math.atan2(sineHalf, q.w)}
     }
 
     // Creates a rotation of `angle` radians about `axis`; a zero axis returns identity.

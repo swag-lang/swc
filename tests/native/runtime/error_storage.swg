@@ -2,6 +2,38 @@
 
 using Swag
 
+// Installs a context whose messages come from an allocator of its own, which counts what they keep.
+internal struct ErrorStorageProbe
+{
+    allocator:     Allocator
+    context:       Context
+    late previous: *Context
+}
+
+impl ErrorStorageProbe
+{
+    // Installs the context, with `capacity` bytes for its messages before they take blocks of their own.
+    internal mtd open(capacity: u64)
+    {
+        .allocator.setup()
+        .allocator.configure(false, false, false, false, false)
+        .previous = Swag.getContext()
+        .context.allocator        = Swag.makeInterface(ref .allocator, Allocator, IAllocator)
+        .context.defaultAllocator = .context.allocator
+        .context.runtimeFlags     = .previous.runtimeFlags
+        .context.errorAllocator.setCapacity(capacity, .context.allocator)
+        Swag.setContext(ref .context)
+    }
+
+    // Puts the context of the thread back, then releases what the messages keep.
+    internal mtd close()
+    {
+        Swag.setContext(.previous)
+        .context.releaseErrorStorage()
+        .allocator.release()
+    }
+}
+
 func failStoredScalar() fail
 {
     fail 7_s64
@@ -32,35 +64,24 @@ func returnStoredText(text: string)->maybe string fail
 // Dismissing a scalar failure releases its payload, without waiting for context teardown.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
+    var probe: ErrorStorageProbe
+    probe.open(256)
+    defer probe.close()
 
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(256, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
-
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     for _ in 32
     {
         catch failStoredScalar()
     }
-    let after32 = allocator.stats().countAlloc
+    let after32 = probe.allocator.stats().countAlloc
     for _ in 32
     {
         catch failStoredScalar()
     }
-    let after64 = allocator.stats().countAlloc
-    context.errorAllocator.release()
-    let afterRelease = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    let after64 = probe.allocator.stats().countAlloc
+    probe.context.errorAllocator.release()
+    let afterRelease = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
 
     Swag.require(after32 == baseline)
     Swag.require(after64 == baseline)
@@ -71,22 +92,11 @@ func returnStoredText(text: string)->maybe string fail
 // their last lexical owners reclaim the detached storage.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
+    var probe: ErrorStorageProbe
+    probe.open(16)
+    defer probe.close()
 
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(16, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
-
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var shortValid, longValid: bool
     scope
     {
@@ -96,7 +106,7 @@ func returnStoredText(text: string)->maybe string fail
         var longErrorOutcome: Swag.Error
         catch failStoredText("a long retained message stored beyond the small bump buffer") into longErrorOutcome
         let longError = longErrorOutcome.value()
-        context.errorAllocator.release()
+        probe.context.errorAllocator.release()
         if shortError is BaseError as error
         {
             shortValid = error.message == "short"
@@ -106,8 +116,8 @@ func returnStoredText(text: string)->maybe string fail
             longValid = error.message == "a long retained message stored beyond the small bump buffer"
         }
     }
-    let afterOwners = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    let afterOwners = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
 
     Swag.require(shortValid and longValid)
     Swag.require(afterOwners == baseline)
@@ -117,32 +127,22 @@ func returnStoredText(text: string)->maybe string fail
 // between failures. Small capacity exercises tracked spill blocks as well as the bump block.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(32, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(32)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     for _ in 32
     {
         catch failStoredText("a copied failure message larger than the configured error buffer")
     }
-    let after32 = allocator.stats().countAlloc
+    let after32 = probe.allocator.stats().countAlloc
     for _ in 32
     {
         catch failStoredText("a copied failure message larger than the configured error buffer")
     }
-    let after64 = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    let after64 = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
     Swag.require(after32 == baseline and after64 == baseline)
 }
 
@@ -150,30 +150,20 @@ func returnStoredText(text: string)->maybe string fail
 // neither consumes those views nor a pending copy made before entering any operand.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(32, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(32)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     let pending  = copyStoredText("pending parent text")
     let expected = expect returnStoredText("returned by successful expect")
     let caught   = catch returnStoredText("returned by successful catch") orelse null
     catch failStoredText("an unrelated handled message")
     let valid = pending == "pending parent text" and expected == "returned by successful expect" and
                 caught == "returned by successful catch"
-    context.errorAllocator.release()
-    let afterRelease = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    probe.context.errorAllocator.release()
+    let afterRelease = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
     Swag.require(valid)
     Swag.require(afterRelease == baseline)
 }
@@ -208,19 +198,9 @@ func failStoredTextWithCleanup() fail
 // and dismiss errors without losing the original message or leaking any of the frame arenas.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(16, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(16)
+    defer probe.close()
 
     // Both scenarios nest deeper than the levels a context holds itself. The error stack block
     // they add belongs to the context until its error storage is released, so it is acquired
@@ -228,7 +208,7 @@ func failStoredTextWithCleanup() fail
     catch failNestedStoredText()
     catch failStoredTextWithCleanup()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var pairValid, cleanupValid: bool
     scope
     {
@@ -241,7 +221,7 @@ func failStoredTextWithCleanup() fail
                         error.second == "returned from the successful child"
         }
     }
-    let afterPair = allocator.stats().countAlloc
+    let afterPair = probe.allocator.stats().countAlloc
     storedTextCleanupCount = 0
     scope
     {
@@ -253,9 +233,9 @@ func failStoredTextWithCleanup() fail
             cleanupValid = error.message == "the original failure survives cleanup"
         }
     }
-    let afterCleanup = allocator.stats().countAlloc
-    context.releaseErrorStorage()
-    Swag.setContext(previous)
+    let afterCleanup = probe.allocator.stats().countAlloc
+    probe.context.releaseErrorStorage()
+    Swag.setContext(probe.previous)
     Swag.require(pairValid and cleanupValid)
     Swag.require(storedTextCleanupCount == 1)
     Swag.require(afterPair == baseline and afterCleanup == baseline)
@@ -265,30 +245,20 @@ func failStoredTextWithCleanup() fail
 // Teardown must not consume stack depth proportional to that success history.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(32, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(32)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var last: maybe string = ""
     for _ in 16384
     {
         last = expect returnStoredText("a successful copied message")
     }
     let valid = last == "a successful copied message"
-    context.errorAllocator.release()
-    let afterRelease = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    probe.context.errorAllocator.release()
+    let afterRelease = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
     Swag.require(valid)
     Swag.require(afterRelease == baseline)
 }
@@ -297,21 +267,11 @@ func failStoredTextWithCleanup() fail
 // capture and transport owner have gone. The ordinary context can release independently.
 #test
 {
-    var allocator: Allocator
-    allocator.setup()
-    allocator.configure(false, false, false, false, false)
-    defer allocator.release()
-    let previous = Swag.getContext()
-    defer Swag.setContext(previous)
-    var context: Context
-    context.allocator        = Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator)
-    context.defaultAllocator = context.allocator
-    context.runtimeFlags     = previous.runtimeFlags
-    context.errorAllocator.setCapacity(16, context.allocator)
-    defer context.errorAllocator.release()
-    Swag.setContext(context)
+    var probe: ErrorStorageProbe
+    probe.open(16)
+    defer probe.close()
 
-    let baseline = allocator.stats().countAlloc
+    let baseline = probe.allocator.stats().countAlloc
     var valid: bool
     scope
     {
@@ -321,14 +281,14 @@ func failStoredTextWithCleanup() fail
             try failStoredText("the copied parallel error retains its message")
         } into transportedOutcome
         let transported = transportedOutcome.value()
-        context.errorAllocator.release()
+        probe.context.errorAllocator.release()
         if transported is BaseError as error
         {
             valid = error.message == "the copied parallel error retains its message"
         }
     }
-    let afterOwner = allocator.stats().countAlloc
-    Swag.setContext(previous)
+    let afterOwner = probe.allocator.stats().countAlloc
+    Swag.setContext(probe.previous)
     Swag.require(valid)
     Swag.require(afterOwner == baseline)
 }

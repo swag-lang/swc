@@ -244,8 +244,8 @@ namespace Swag
         {
             fileName:  maybe string     // Full path name of the source file
             funcName:  maybe string     // Name of the function
-            lineStart: u32              // Start line (starts at 0)
-            colStart:  u32              // Start column
+            lineStart: u32              // Start line, counted from 1
+            colStart:  u32              // Start column, counted from 1
             lineEnd:   u32              // End line
             colEnd:    u32              // End column
         }

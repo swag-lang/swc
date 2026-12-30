@@ -101,3 +101,19 @@ func isThere(root: String, path: string)->bool => File.exists(Path.combine(root,
 
     Swag.require(contentOf(target, "app") == "old")
 }
+
+// A file to remove can be named twice, and a name that the journal cannot hold is refused before any change.
+#test
+{
+    let target = makeTree(["app", "old", "gone", "old"])
+    let staged = makeTree(["app", "new"])
+    defer discard catch Directory.delete(target, recurse: true)
+    defer discard catch Directory.delete(staged, recurse: true)
+
+    var failure: Swag.Error
+    catch Env.replaceInstallation(staged, target, ["gone\nR app"]) into failure
+    Swag.require(not failure.isEmpty() and contentOf(target, "app") == "old")
+
+    expect Env.replaceInstallation(staged, target, ["gone", "gone"])
+    Swag.require(contentOf(target, "app") == "new" and not isThere(target, "gone"))
+}

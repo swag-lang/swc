@@ -128,82 +128,58 @@ func fillFirstPages(itf: IAllocator, held: *[HeldCount] maybe *void)->*Allocator
     Swag.require(allocator.purgeDeadline == 0)
 }
 
-#static if #os == Swag.TargetOs.Windows
+struct IdleOwner
 {
-    namespace Th
+    itf:       maybe IAllocator
+    blocks:    [8] maybe *void
+    allocated: s32
+    release:   s32
+}
+
+// Allocates a few blocks, then stays idle until told to retire its heap.
+#[Swag.CallingConvention(.C)]
+func idleOwnerThread(param: maybe *void)->u32
+{
+    let owner = cast(*IdleOwner, unwrap param)
+    for i in owner.blocks.count
     {
-        alias HANDLE = *void
-        alias DWORD  = u32
-        alias SIZE_T = u64
-        #[Swag.CallingConvention(.C)]
-        alias LPTHREAD_START_ROUTINE = func(*void)->DWORD
-
-        const INFINITE = 0xFFFF_FFFF_u32
-
-        #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
-        {
-            func CreateThread(lpThreadAttributes: maybe *void, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE
-            func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
-            func CloseHandle(handle: HANDLE)
-        }
+        owner.blocks[i] = allocOne(unwrap owner.itf, 64)
     }
+    discard Swag.atomicExchange(ref owner.allocated, 1)
+    while Swag.atomicCompareExchange(ref owner.release, 0, 0) == 0 {}
 
-    struct IdleOwner
+    releaseAllocatorThreadCache()
+    return 0
+}
+
+// Blocks freed by another thread wait on their page's remote list: the statistics already count
+// them as free, but the page stays for its idle owner, whom no other thread's trim can stand in
+// for, until that owner allocates, trims, or retires.
+#test
+{
+    var allocator: Allocator
+    let itf = idleAllocator(ref allocator)
+    defer allocator.releaseAll()
+
+    var owner: IdleOwner
+    owner.itf = itf
+    let thread = Swag.testStartThread(ref idleOwnerThread, ref owner)
+    while Swag.atomicCompareExchange(ref owner.allocated, 0, 0) == 0 {}
+    Swag.require(allocator.stats().countAlloc == owner.blocks.count)
+
+    for block in owner.blocks
     {
-        itf:       maybe IAllocator
-        blocks:    [8] maybe *void
-        allocated: s32
-        release:   s32
+        freeOne(itf, block)
     }
+    let page = unwrap allocatorPageOf(cast(u64, owner.blocks[0]))
+    Swag.require(page.remoteCount() == owner.blocks.count)
+    Swag.require(allocator.stats().countAlloc == 0)
+    Swag.require(allocator.stats().countPage == 1)
 
-    // Allocates a few blocks, then stays idle until told to retire its heap.
-    #[Swag.CallingConvention(.C)]
-    func idleOwnerThread(param: *void)->Th.DWORD
-    {
-        let owner = cast(*IdleOwner, param)
-        for i in owner.blocks.count
-        {
-            owner.blocks[i] = allocOne(unwrap owner.itf, 64)
-        }
-        discard Swag.atomicExchange(ref owner.allocated, 1)
-        while Swag.atomicCompareExchange(ref owner.release, 0, 0) == 0 {}
+    allocator.trim()
+    Swag.require(allocator.stats().countPage == 1)
 
-        releaseAllocatorThreadCache()
-        return 0
-    }
-
-    // Blocks freed by another thread wait on their page's remote list: the statistics already count
-    // them as free, but the page stays for its idle owner, whom no other thread's trim can stand in
-    // for, until that owner allocates, trims, or retires.
-    #test
-    {
-        var allocator: Allocator
-        let itf = idleAllocator(ref allocator)
-        defer allocator.releaseAll()
-
-        var owner: IdleOwner
-        owner.itf = itf
-        var tid: Th.DWORD
-        let thread = Th.CreateThread(null, 0, ref idleOwnerThread, ref owner, 0, ref tid)
-        Swag.require(thread != null)
-        while Swag.atomicCompareExchange(ref owner.allocated, 0, 0) == 0 {}
-        Swag.require(allocator.stats().countAlloc == owner.blocks.count)
-
-        for block in owner.blocks
-        {
-            freeOne(itf, block)
-        }
-        let page = unwrap allocatorPageOf(cast(u64, owner.blocks[0]))
-        Swag.require(page.remoteCount() == owner.blocks.count)
-        Swag.require(allocator.stats().countAlloc == 0)
-        Swag.require(allocator.stats().countPage == 1)
-
-        allocator.trim()
-        Swag.require(allocator.stats().countPage == 1)
-
-        discard Swag.atomicExchange(ref owner.release, 1)
-        discard Th.WaitForSingleObject(thread, Th.INFINITE)
-        Th.CloseHandle(thread)
-        Swag.require(allocator.stats().countPage == 0)
-    }
+    discard Swag.atomicExchange(ref owner.release, 1)
+    Swag.testJoinThread(thread)
+    Swag.require(allocator.stats().countPage == 0)
 }

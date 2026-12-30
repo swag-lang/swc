@@ -140,10 +140,13 @@ impl OwnedOutcome
             var group: Swag.TaskGroup
             for _ in 4
             {
-                group.spawn(func|ref seen|() { if Swag.isCancelled()
+                group.spawn(func|ref seen|()
+                {
+                    if Swag.isCancelled()
                     {
                         seen.add(1)
-                    } })
+                    }
+                })
             }
         }
 
@@ -220,10 +223,13 @@ impl OwnedOutcome
         group.cancel()
         for _ in 3
         {
-            group.spawn(func|ref seen|() { if Swag.isCancelled()
+            group.spawn(func|ref seen|()
+            {
+                if Swag.isCancelled()
                 {
                     seen.add(1)
-                } })
+                }
+            })
         }
     }
 
@@ -313,10 +319,13 @@ impl OwnedOutcome
     let error = errorOutcome.value()
     Swag.require(error is OutcomeFailure and stopped.load() == 3)
 
-    group.spawn(func|ref fresh|() { if not Swag.isCancelled()
+    group.spawn(func|ref fresh|()
+    {
+        if not Swag.isCancelled()
         {
             fresh.add(1)
-        } })
+        }
+    })
     expect group.join()
     Swag.require(fresh.load() == 1)
 }

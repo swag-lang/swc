@@ -50,7 +50,7 @@ internal impl FileAttributes
 // Returns the operating-system attributes of `fullName`.
 func attributes(fullName: string)->FileAttributes fail
 {
-    let winPath    = try Path.nativePath(fullName)
+    let winPath = try Path.nativePath(fullName)
     var attributes: DWORD
     #[Swag.Trusted("'Path.nativePath' ended the path with a zero")]
     {

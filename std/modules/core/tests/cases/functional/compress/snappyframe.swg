@@ -81,6 +81,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     {
         allocator = ref scratch
     }
+
     Memory.withAllocator(allocator)
     {
         let single = expect SnappyFrame.compress(input.toSlice()[until input.count - 4])

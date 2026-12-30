@@ -1,14 +1,5 @@
 #global private
 
-func pause()
-{
-    var mutex: Swag.Mutex
-    var never: Swag.Condition
-    mutex.lock()
-    discard never.waitFor(ref mutex, 1)
-    mutex.unlock()
-}
-
 // A holder that outlasts the spin sends the other threads to sleep, so losing one wake would leave
 // this test hanging.
 #test
@@ -27,7 +18,7 @@ func pause()
                 let seen = value
                 if round % 256 == 0
                 {
-                    pause()
+                    Swag.testSleep(1)
                 }
 
                 value = seen + 1
@@ -39,7 +30,7 @@ func pause()
                 let seen = value
                 if round % 256 == 0
                 {
-                    pause()
+                    Swag.testSleep(1)
                 }
 
                 Swag.require(value == seen, "a writer ran beside a reader")

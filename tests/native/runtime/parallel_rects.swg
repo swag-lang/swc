@@ -76,7 +76,7 @@ func isApart(values: [..] u8, stride: u64, rects: [..] const Swag.Rect2)->bool
     {
         var rects:  [12] Swag.Rect2
         var filled: [160] u8
-        let count   = 1 + turn % 12
+        let count    = 1 + turn % 12
         var areApart = true
         for i in count
         {

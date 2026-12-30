@@ -52,6 +52,7 @@ func writeDesktopRevealLauncher(path: string, ending: string)
     {
         created = Linux.mkdtemp(temporary.storage())
     }
+
     Swag.require(created == temporary.buffer)
     let root = temporary.toString()
     defer expect Directory.delete(root, recurse: true)

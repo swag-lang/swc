@@ -23,6 +23,7 @@
         {
             Swag.require(Linux.symlinkat("target".buffer, Linux.AT_FDCWD, path.storage()) == 0)
         }
+
         #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
         {
             Swag.require(Linux.unlinkat(Linux.AT_FDCWD, path.storage(), 0) == 0)
@@ -111,6 +112,7 @@
     {
         linked = Linux.symlinkat(targetNative.storage(), Linux.AT_FDCWD, linkNative.storage())
     }
+
     Swag.require(linked == 0)
     var watcher = expect Directory.watch(root, {recurse: true})
     let file    = Path.combine(outside, "unobserved")
@@ -156,4 +158,63 @@
     // Parent removal must not be followed by a delayed removal at an obsolete child path.
     Swag.require((expect watcher.next()).status == .Overflow)
     Swag.require((expect watcher.next(0)).status == .Cancelled)
+}
+
+// A directory that disappears before the watcher reads its creation asks for a rescan, and leaves the stream open.
+#[Swag.TestTag("integration.watcher")]
+#test
+{
+    let root = CoreTests.makeFilesystemTestPath("core_watcher_short_lived")
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    var watcher = expect Directory.watch(root, {recurse: true})
+    let gone    = Path.combine(root, "gone")
+    expect Directory.create(gone)
+    expect Directory.delete(gone)
+    Swag.require((expect watcher.next()).status == .Overflow)
+
+    let file = Path.combine(root, "observed")
+    discard expect File.writeAllBytes(file, ['x'_u8])
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
+    Swag.require((expect watcher.next(0)).status != .Cancelled)
+}
+
+// A new directory renamed before the watcher reads its creation is watched under its final name.
+#[Swag.TestTag("integration.watcher")]
+#test
+{
+    let root = CoreTests.makeFilesystemTestPath("core_watcher_renamed_new")
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    var watcher = expect Directory.watch(root, {recurse: true})
+    let first   = Path.combine(root, "first")
+    let last    = Path.combine(root, "last")
+    expect Directory.create(first)
+    expect File.move(last, first)
+    Swag.require((expect watcher.next()).status == .Overflow)
+
+    let file = Path.combine(last, "observed")
+    discard expect File.writeAllBytes(file, ['x'_u8])
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
+}
+
+// A subdirectory found while its parent is read, and reported by an event too, is watched once.
+#[Swag.TestTag("integration.watcher")]
+#test
+{
+    let root = CoreTests.makeFilesystemTestPath("core_watcher_nested_new")
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    let inner = Path.combine(root, "inner")
+    expect Directory.create(inner)
+    var watcher = expect Directory.watch(root, {recurse: true})
+
+    // What the event of a directory created between the subscription to its parent and the listing does.
+    let native = unwrap watcher.native
+    expect native.addWatchTree(watcher.options, inner)
+    Swag.require(native.directories.count == 2)
+
+    let file = Path.combine(inner, "observed")
+    discard expect File.writeAllBytes(file, ['x'_u8])
+    Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
 }

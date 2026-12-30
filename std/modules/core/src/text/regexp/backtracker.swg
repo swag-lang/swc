@@ -33,7 +33,7 @@ struct Backtracker
     trailTop:      u64                     // How much of it is in use.
     choices:       Array!{ChoicePoint}     // Branches left to try.
     choicesTop:    u64                     // How many of them there are.
-    slots:         Array!{u64}             // Capture slots of the branch being explored, and of the match once one is found.
+    slots:         Array!{u64}             // Capture slots, then loop slots, of the branch being explored, then of the match.
     budget:        u64                     // Steps left before the search gives up.
     stackEntries:  u64                     // Most live entries allowed in each work stack.
     untilCheck:    u64                     // Work units before the next task cancellation check.
@@ -57,19 +57,20 @@ impl Backtracker
     // fall back on passes a small one and treats a refusal as "ask the other engine"; the
     // default is large enough that only a genuinely pathological pattern reaches it.
     mtd run(program: *const Program,
-            hay: [..] const u8,
-            start: u64,
-            limit: u64,
-            anchored: bool,
+            hay:          [..] const u8,
+            start:        u64,
+            limit:        u64,
+            anchored:     bool,
             wholeSubject: bool,
-            budget = BacktrackBudget,
-            stackEntries = Swag.U64.Max,
+            budget        = BacktrackBudget,
+            stackEntries  = Swag.U64.Max,
             interruptible = false)->bool
         where ends .slots
         where ends .choices
         where ends .trail
     {
-        .slots.resize(program.slotCount)
+        let slotCount = program.slotCount + program.loopSlotCount
+        .slots.resize(slotCount)
         .budget        = budget
         .stackEntries  = stackEntries
         .untilCheck    = 0
@@ -83,7 +84,7 @@ impl Backtracker
         var pos = start
         for
         {
-            if .interruptible and not .spendSteps(program.slotCount)
+            if .interruptible and not .spendSteps(slotCount)
             {
                 return false
             }
@@ -174,25 +175,9 @@ impl Backtracker
                 }
 
             case .Save:
-                let slot = instruction.slot
-                if slot < slotCount
+                if not .saveSlot(instruction.slot, pos)
                 {
-                    if .trailTop >= .stackEntries
-                    {
-                        .exhausted = true
-                        return false
-                    }
-
-                    if .trailTop >= .trail.count
-                    {
-                        me.growTrail()
-                    }
-
-                    let entry = ref .trail[.trailTop]
-                    entry.slot  = slot
-                    entry.value = slots[slot]
-                    .trailTop   += 1
-                    slots[slot] = pos
+                    return false
                 }
 
                 pc = instruction.next
@@ -208,6 +193,21 @@ impl Backtracker
                 }
 
             case .Split:
+                if instruction.slot != 0
+                {
+                    // A turn that matched nothing is the last one: another would do the same.
+                    if slots[instruction.slot] == pos
+                    {
+                        pc = instruction.lo != 0 ? instruction.next : instruction.alt
+                        break
+                    }
+
+                    if not .saveSlot(instruction.slot, pos)
+                    {
+                        return false
+                    }
+                }
+
                 if .choicesTop >= .stackEntries
                 {
                     .exhausted = true
@@ -314,6 +314,30 @@ impl Backtracker
         return true
     }
 
+    // Writes one slot, and notes what it held for a branch that fails.
+    #[Swag.Inline]
+    mtd saveSlot(slot: u32, value: u64)->bool
+        where ends .trail
+    {
+        if .trailTop >= .stackEntries
+        {
+            .exhausted = true
+            return false
+        }
+
+        if .trailTop >= .trail.count
+        {
+            me.growTrail()
+        }
+
+        let entry = ref .trail[.trailTop]
+        entry.slot   = slot
+        entry.value  = .slots[slot]
+        .trailTop    += 1
+        .slots[slot] = value
+        return true
+    }
+
     // Both stacks grow by doubling, and only when a pattern actually needs the room.
     mtd growTrail()
         where ends .trail
@@ -396,7 +420,7 @@ impl Backtracker
                 return NoSlot
             }
 
-            let subjectRune = Utf8.decodeRune(hay[subjectOffset until .limit])
+            let subjectRune   = Utf8.decodeRune(hay[subjectOffset until .limit])
             let referenceRune = Utf8.decodeRune(referenced[referenceOffset to])
             if Unicode.toUpper(subjectRune.c) != Unicode.toUpper(referenceRune.c)
             {

@@ -34,7 +34,7 @@ const Long = "a text that is too long to stay inside its value"
     var group: Swag.TaskGroup
     for _ in 40
     {
-        var name  = String.from(Long)
+        var name = String.from(Long)
         var items: Array!{String}
         items.add(String.from(Long))
         group.spawn(func|#move name, ref total|()

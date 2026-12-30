@@ -212,7 +212,7 @@ struct CullBucket
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
     level:            u32 = NoLevel                     // Entry of `Renderer.meshLevels` when this bucket draws a classic level.
-    seededClassic:    bool                              // Seeded instances with one counted draw each, in the first phase alone.
+    seededClassic:    bool                              // Seeded instances drawn by one instanced command, in the first phase alone.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -1221,9 +1221,9 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 pipeline = drawn
             }
 
-            // The classic level of the camera's seeded instances that draw it: one draw of its
-            // indices each, whose first instance is its place in the slots of the bucket. They draw
-            // in the first phase of occlusion alone.
+            // The classic level of the camera's seeded instances that draw it: one instanced draw of
+            // its indices, whose instances are places in the slots of the bucket. They draw in the
+            // first phase of occlusion alone.
             let gpu = ref renderer.primitives[bucket.primitive]
             if bucket.seededClassic
             {
@@ -1239,7 +1239,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
                 commands.setPushConstants(constants)
-                commands.drawIndexedIndirectCount(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+                commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), 1)
                 continue
             }
 

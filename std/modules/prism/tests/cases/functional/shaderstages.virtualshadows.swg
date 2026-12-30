@@ -243,8 +243,13 @@ private func sortLists(bytes: *Array!{u8})
     for i in Runs * RunRoom
     {
         let page = i < 3 * RunRoom ? i : starts[i % starts.count] << Shading.ClusterPageCornerBits
-        cut.add([90 + i, 1, i * 3, page, i % RunRoom])
+        let shared = i / RunRoom == 2     // The draws of the third run take the same indices.
+        cut.add([shared ? 90 : 90 + i, 1, shared ? 12 : i * 3, shared ? 0 : page, i % RunRoom])
     }
+
+    // One command that draws all of them.
+    let commandAt = cast(u32, cut.count)
+    cut.add([90_u32, cut[2], 12, 0, 0])
 
     // The table.
     var table, templates, runs, jobs: Array!{u32}
@@ -298,9 +303,17 @@ private func sortLists(bytes: *Array!{u8})
     table.add(runs.toSlice())
     table.add(jobs.toSlice())
 
+    // The paged boxes, then the only command of a run, list the same draws.
     var reference: Array!{u8}
-    for paged in [false, true]
+    for way in 3
     {
+        let paged = way == 1
+        if way == 2
+        {
+            table[jobsAt + cast(u32, #offsetof(Shading.BinJob.count) / 4)]     = commandAt + 1
+            table[jobsAt + cast(u32, #offsetof(Shading.BinJob.arguments) / 4)] = commandAt
+        }
+
         var trial: StageTrial
         trial.add(stateBytes.toSlice())
         trial.add(table.toSlice())
@@ -363,7 +376,7 @@ private func sortLists(bytes: *Array!{u8})
         }
 
         sortLists(ref trial.results[3])
-        if paged
+        if way != 0
         {
             Swag.require(Slice.equals(reference.toSlice(), trial.results[3].toSlice()))
         }

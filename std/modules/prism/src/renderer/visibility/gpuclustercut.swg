@@ -664,7 +664,14 @@ impl ClusterCutTables
 struct ClusterCutBucket
 {
     using draws: Shading.CutBucket
-    meshRecord:  u32     // Word of the arguments of its mesh task draw: a task workgroup per 32 draws.
+    meshRecord:  u32      // Word of the arguments of its mesh task draw: a task workgroup per 32 draws.
+    instanced:   bool     // Whether its draws take the same indices, from one command that counts them as its instances.
+}
+
+impl ClusterCutBucket
+{
+    // Words that each draw takes: its slot and its offset, after its arguments unless one command draws them all.
+    mtd const entryWords()->u64 => .instanced ? 2 : GpuClusterCut.ArgumentWords + 2
 }
 
 // The cut of cluster hierarchies on the GPU for the frames of one view (std.prism.012): the rule
@@ -1228,14 +1235,21 @@ impl GpuClusterCut
         }
 
         // The wanted indices of each view, then the feedback of the seeded casters, then the
-        // demand, the bucket counts, their mesh task arguments, and the room the seeded casters
-        // reserved in each run.
+        // demand, the bucket counts, their mesh task arguments, the room the seeded casters
+        // reserved in each run, and the command of each instanced bucket, which the reset zeroes.
         let gated    = cast(u64, HeaderWords) + views.count
         let wanted   = gated + seeding.feedbackWords
         let counts   = wanted + demands
         let meshes   = counts + buckets.count
         let runs     = meshes + buckets.count * MeshTaskWords
-        let values   = runs + seeding.runs + seeding.cameraRuns
+        let shared   = runs + seeding.runs + seeding.cameraRuns
+        var commons  = 0_u64
+        for bucket in buckets where bucket.instanced
+        {
+            commons += ArgumentWords
+        }
+
+        let values   = shared + commons
         var groups   = 0_u64
         var pairs    = 0_u64
         var tests    = 0_u64
@@ -1279,7 +1293,7 @@ impl GpuClusterCut
         var secondWords = 0_u64
         for bucket, index in buckets
         {
-            let entries = cast(u64, bucket.capacity) * (ArgumentWords + 2)
+            let entries = bucket.capacity * bucket.entryWords()
             if index >= secondFirst and index < secondEnd
             {
                 secondWords += entries
@@ -1358,6 +1372,7 @@ impl GpuClusterCut
 
         let table = Swag.makeSlice(cast([*] Shading.CutBucket, frame.viewData.buffer + viewWords), buckets.count)
         var commands = listBase + pairs * 2
+        var common   = shared
         for ref bucket, index in buckets
         {
             let capacity = not occludes and index >= secondFirst and index < secondEnd ? 0_u64 : bucket.capacity
@@ -1365,7 +1380,15 @@ impl GpuClusterCut
             bucket.meshRecord     = cast(u32, meshes + index * MeshTaskWords)
             bucket.commands       = cast(u32, commands)
             bucket.slots          = cast(u32, commands + capacity * ArgumentWords)
-            commands              += capacity * (ArgumentWords + 2)
+            if bucket.instanced
+            {
+                bucket.commands = cast(u32, common)
+                bucket.count    = cast(u32, common + 1)
+                bucket.slots    = cast(u32, commands)
+                common          += ArgumentWords
+            }
+
+            commands              += capacity * bucket.entryWords()
             table[index]          = bucket.draws
             table[index].capacity = cast(u32, capacity)
         }
@@ -2037,7 +2060,8 @@ impl ClusterCutItem
 // of the primitive. After the instance slot of each draw, the bucket holds the distance its
 // caster moves away from the light, the error of the cluster's level in world units. A bucket of
 // the classic level `level` holds the seeded casters that draw that level instead of their
-// clusters ([[ClusterSeeding]]), each one draw of its indices with the primitive's shadow pipeline.
+// clusters ([[ClusterSeeding]]), the instances of one draw of its indices with the primitive's
+// shadow pipeline.
 struct ShadowClusterBucket
 {
     pageBin:      u32 = NoLevel     // Word of its compact draw list within a page slot, when binned.
@@ -2053,6 +2077,12 @@ struct ShadowClusterBucket
     meshPipeline: u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, when its clusters draw through the mesh stages,
     meshBuffers:  [3] u32           // with the storage entry of the words of the chunk, then two unused words.
     level:        u32 = NoLevel     // Entry of `Renderer.meshLevels` a bucket of a classic level draws, `NoLevel` for clusters.
+}
+
+impl ShadowClusterBucket
+{
+    // Whether one command draws every caster of the bucket, its instances ([[ClusterCutBucket]]).
+    mtd const isInstanced()->bool => .count == .arguments + 1
 }
 
 // The pass that cuts the hierarchies of the frame on the GPU ([[GpuClusterCut]]), before the
@@ -2966,7 +2996,7 @@ impl Renderer
                 {
                     let entry    = gpu.levelFirst + level
                     let resident = level >= gpu.levelResident and .meshLevels[entry].indices.isValid()
-                    buckets.add({draws: {capacity: resident ? cast(u32, gate.slots[mirrored]) : 0}})
+                    buckets.add({draws: {capacity: resident ? cast(u32, gate.slots[mirrored]) : 0}, instanced: true})
                     if resident
                     {
                         let resolve = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) ? pipelines.resolve : PipelineCache.Missing
@@ -3000,7 +3030,8 @@ impl Renderer
         {
             for index in first
             {
-                buckets.add({draws: {capacity: buckets[index].capacity}})
+                // A classic level draws in the first phase alone.
+                buckets.add({draws: {capacity: buckets[index].instanced ? 0 : buckets[index].capacity}})
             }
 
             try .prepareInstanceCullPipelines(true)
@@ -3162,7 +3193,7 @@ impl Renderer
                     for level in gpu.levelCount
                     {
                         let resident = level >= gpu.levelResident and .meshLevels[gpu.levelFirst + level].indices.isValid()
-                        buckets.add({draws: {capacity: resident ? cast(u32, caster.slots) : 0}})
+                        buckets.add({draws: {capacity: resident ? cast(u32, caster.slots) : 0}, instanced: true})
                     }
                 }
             }

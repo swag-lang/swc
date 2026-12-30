@@ -143,6 +143,12 @@ struct CutBucket
     capacity: u32
 }
 
+impl CutBucket
+{
+    // Tells whether the bucket has one command for all its draws, whose instances are the count of the bucket.
+    mtd const isInstanced()->bool => .count == .commands + 1
+}
+
 // An instance that the culling gives to the cut.
 struct CutSeed
 {

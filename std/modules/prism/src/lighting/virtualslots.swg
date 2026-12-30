@@ -246,7 +246,7 @@ impl Renderer
                 counts.add(bucket.position)
                 let bin = binWords and bucket.pageBin != NoLevel
                 counts.add(bin ? 1_u32 : 0_u32)
-                counts.add(bucket.meshPipeline == PipelineCache.Missing and bucket.capacity == 1 ? bucket.arguments : NoLevel)
+                counts.add(bucket.meshPipeline == PipelineCache.Missing and (bucket.capacity == 1 or bucket.isInstanced()) ? bucket.arguments : NoLevel)
                 if bin
                 {
                     let job: [8] u32 = [group.first, group.count, bucket.count, bucket.capacity, bucket.position, bucket.arguments, bucket.meshPipeline == PipelineCache.Missing ? NoLevel : bucket.meshBuffers[0], bucket.pageBin]

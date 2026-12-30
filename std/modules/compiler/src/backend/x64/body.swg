@@ -135,7 +135,8 @@ enum InstForm: u8
     Packed          // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled          // `Add`: `a + (b << imm)`
     SwapBytes       // `Load` and `Store`: the first byte is the highest one
-    BoundedDiv      // Neither zero nor minus one can be the divisor
+    BoundedDiv      // The divisor cannot be minus one
+    ShortDiv        // Both operands fit an unsigned 32-bit integer
     CheckedDiv      // Trap at position `imm` if signed division overflows
     Checked         // `Add`, `Sub` and `Mul`: a test after it reads its flags
     Overflow        // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
@@ -2065,6 +2066,21 @@ private impl Body
             }
 
             .boundDivisor(inst)
+            if inst.type == .I64 or inst.type == .I32
+            {
+                let most = .divisionBound(inst.b, inst.type)
+                if inst.type == .I64 and
+                   most <= Swag.U32.Max and
+                   .divisionBound(inst.a, .I64) <= Swag.U32.Max
+                {
+                    inst.form = .ShortDiv
+                }
+                else if (inst.op == .DivS or inst.op == .RemS) and most < maskOf(inst.type)
+                {
+                    inst.form = .BoundedDiv
+                }
+            }
+
             if not (inst.flags & .NonZero) and .isCheckedDivisor(inst.b, block)
             {
                 inst.flags |= .NonZero
@@ -2101,6 +2117,72 @@ private impl Body
         }
     }
 
+    // Rotating a loop can duplicate a widening at entry and on the back edge.
+    // Count every definition before using their common unsigned bound.
+    mtd divisionBound(value: u32, type: IrType)->u64
+    {
+        let info = .values[value]
+        if info.defs <= 1
+        {
+            return .mostUnsigned(value, type)
+        }
+
+        let mask = maskOf(type)
+        if info.isParam or
+           .insts.count > 1024 or
+           not info.lastDef or
+           .insts[info.lastDef - 1].op != .ExtendU
+        {
+            return mask
+        }
+
+        var count: u32
+        var most:  u64
+        for ref def in .insts where def.dst == value
+        {
+            if def.op != .ExtendU or def.form != .None or def.flags != .Zero or def.type != type
+            {
+                return mask
+            }
+
+            most  = Swag.max(most, maskOf(.values[def.a].type))
+            count += 1
+        }
+
+        return count == info.defs ? most : mask
+    }
+
+    // A single mask, shift or widening may bound the value even when its input is unknown.
+    internal mtd mostUnsigned(value: u32, type: IrType)->u64
+    {
+        let mask = zeroExtend(type, Swag.U64.Max)
+        let def  = .onlyDef(value)
+        if not def or def.form != .None or def.type != type
+        {
+            return mask
+        }
+
+        if def.op == .ExtendU and def.flags == .Zero
+        {
+            return zeroExtend(.values[def.a].type, Swag.U64.Max)
+        }
+
+        if def.flags == .ImmB
+        {
+            if def.op == .And
+            {
+                return def.imm & mask
+            }
+
+            if def.op == .ShrU and def.imm < sizeOf(type) * 8
+            {
+                return mask >> cast(u32, def.imm)
+            }
+        }
+
+        return mask
+    }
+
     // A small unsigned term added to or subtracted from a constant
     // can exclude both exceptional divisors. Compare distances modulo
     // the operand width so a wrapped offset cannot hide either value.
@@ -2134,31 +2216,8 @@ private impl Body
             return
         }
 
-        let part = .onlyDef(term)
-        if not part or part.form != .None or part.type != type
-        {
-            return
-        }
-
         let mask = zeroExtend(type, Swag.U64.Max)
-        var most: u64
-        if part.op == .ExtendU and part.flags == .Zero
-        {
-            most = zeroExtend(.values[part.a].type, Swag.U64.Max)
-        }
-        else if part.op == .And and part.flags == .ImmB
-        {
-            most = part.imm & mask
-        }
-        else if part.op == .ShrU and part.flags == .ImmB
-        {
-            most = mask >> cast(u32, part.imm)
-        }
-        else
-        {
-            return
-        }
-
+        let most = .mostUnsigned(term, type)
         constant &= mask
         let zero     = def.op == .Sub ? constant : (0 - #wrap constant) & mask
         let minusOne = def.op == .Sub ? (constant + #wrap 1) & mask : mask - constant

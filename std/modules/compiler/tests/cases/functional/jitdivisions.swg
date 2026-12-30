@@ -455,3 +455,101 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// The high halves of both operands must be clear on every incoming edge.
+// Choosing the short instruction still needs the divide-by-zero trap.
+#test
+{
+    enum Width
+    {
+        Pair
+        Shift
+        WiderLeft
+        WiderRight
+        Parameter
+    }
+
+    for kind in Width
+    {
+        for op in DivisionOps
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "short", .I64, [.I64, .I64, .I64, .I64])
+            let left  = b.value(.I64)
+            let right = kind == .Parameter ? 1_u32 : b.value(.I64)
+            let first = b.addBlock()
+            let other = b.addBlock()
+            let done  = b.addBlock()
+            b.branch(b.op(.Eq, .I64, 2, b.integer(.I64, 0)), first, other)
+            b.begin(first)
+            b.emit({op: .ExtendU, type: .I64, dst: left, a: b.op(.Truncate, .I32, 0)})
+            if kind != .Parameter
+            {
+                b.emit({op: .ExtendU, type: .I64, dst: right, a: b.op(.Truncate, .I32, 1)})
+            }
+
+            b.jump(done)
+            b.begin(other)
+            if kind == .WiderLeft
+            {
+                b.copy(left, 0)
+            }
+            else
+            {
+                b.emit({op: .ExtendU, type: .I64, dst: left, a: b.op(.Truncate, .I16, 0)})
+            }
+
+            if kind == .WiderRight
+            {
+                b.copy(right, 1)
+            }
+            else
+            {
+                b.emit({op: .ExtendU, type: .I64, dst: right, a: b.op(.Truncate, .I32, 1)})
+            }
+
+            b.jump(done)
+            b.begin(done)
+            let shift = b.integer(.I64, 32)
+            let a     = kind == .Shift ? b.op(.ShrU, .I64, 0, shift) : left
+            let d     = kind == .Shift ? b.op(.ShrU, .I64, 1, shift) : right
+            b.ret(b.op(op, .I64, a, d))
+            Swag.require(verifyModule(ref module).isValid())
+            var body: X64.Body
+            body.build(ref module, 0)
+            var found = false
+            for ref inst in body.insts where inst.op == op
+            {
+                found = true
+                Swag.require((inst.form == .ShortDiv) == (kind == .Pair or kind == .Shift))
+                Swag.require((inst.form == .BoundedDiv) == (kind == .WiderLeft and (op == .DivS or op == .RemS)))
+            }
+
+            Swag.require(found)
+            let variant = compileVariant(ref module, 0)
+            for path in [0_u64, 1]
+            {
+                for input in [Swag.U64.Max, 0x8000_0000_8000_0000, 0x1_0000_0000]
+                {
+                    for divisor in [0_u64, 1, 0x1_0000_0000, Swag.U64.Max]
+                    {
+                        let lhs    = kind == .Shift ? input >> 32 : not path ? input & 0xFFFF_FFFF : kind == .WiderLeft ? input : input & 65535
+                        let wide   = path and kind == .WiderRight or not path and kind == .Parameter
+                        let rhs    = kind == .Shift ? divisor >> 32 : wide ? divisor : divisor & 0xFFFF_FFFF
+                        let actual = variant.call(0, input, divisor, path, 0)
+                        let trap   = variant.program.trap()
+                        if rhs == 0
+                        {
+                            Swag.require(trap.reason == .Trap and trap.code == .DivideByZero)
+                        }
+                        else
+                        {
+                            let expected = foldBinary(op, .I64, lhs, rhs)
+                            Swag.require(trap.reason == .None and expected.isKnown and actual == expected.bits)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

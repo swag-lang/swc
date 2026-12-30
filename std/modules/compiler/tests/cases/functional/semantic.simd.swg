@@ -250,9 +250,10 @@
             check(a, b, -7, 7)
             check(a, b, -1, 1)
             check(a, b, -32768, 0xFFFF_FFFF)
+            check(a, b, 32767, 0x8000_0001)
             }
             """
-    expectOutput(source, "000")
+    expectOutput(source, "0000")
 }
 
 // A dynamic zero still traps at the vector division.

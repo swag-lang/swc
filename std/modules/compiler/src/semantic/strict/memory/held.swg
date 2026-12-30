@@ -196,13 +196,11 @@ impl MemoryChecker
             let place = ref item.place
             let step  = MemoryRoot{region: place.region, first: place.first, size: place.size}
             .pushWords(place.region, place.first, place.size, ref event)
-            var next = item.firstLink
-            while next != NoValue
+            for next in chainOf(ref .heldLinks, item.firstLink)
             {
                 let known = .heldLinks[next]
                 var back  = .graph.links[known.link]
-                back.region = known.region
-                next        = known.next
+                back.region  = known.region
                 .graph.steps += 1
                 .pushPart(ref step, ref back, place.region, place.type, false)
             }
@@ -327,11 +325,9 @@ impl MemoryChecker
                     continue
                 }
 
-                var known = item.firstType
-                while known != NoValue
+                for known in chainOf(ref .graph.regionTypes, item.firstType)
                 {
                     .noteHidersIn(.graph.regionTypes[known].type, link.first, link.size, false)
-                    known = .graph.regionTypes[known].next
                 }
             }
 

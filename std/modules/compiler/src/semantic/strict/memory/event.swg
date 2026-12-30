@@ -459,12 +459,10 @@ impl MemoryChecker
             if item.flags != .Zero
             {
                 .addClimbed(ref step, item.flags, item.root, allowed)
-                var other = item.firstAlias
-                while other != NoValue
+                for other in chainOf(ref .graph.aliases, item.firstAlias)
                 {
                     let named = .graph.aliases[other]
                     .addClimbed(ref step, named.flags, named.root, allowed)
-                    other = named.next
                 }
             }
 
@@ -1053,8 +1051,7 @@ impl MemoryChecker
     private mtd endsRegion(held: TypeId, region: u32, isStorage: bool)->bool
     {
         let item = ref .graph.regions[region]
-        var link = item.isCarved ? item.firstLink : NoValue
-        while link != NoValue
+        for link in .graph.linksFrom(item.isCarved ? item.firstLink : NoValue)
         {
             // Its type does not tell where it is: what it was made from does.
             let part = ref .graph.links[link]
@@ -1063,8 +1060,6 @@ impl MemoryChecker
             {
                 return true
             }
-
-            link = part.next
         }
 
         if item.firstType == NoValue
@@ -1072,16 +1067,13 @@ impl MemoryChecker
             return isStorage ? .types.endsWith(held, item.type) : .types.ownsInside(held, item.type)
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             if isStorage ? .types.endsWith(held, known.type) : .types.ownsInside(held, known.type)
             {
                 return true
             }
-
-            at = known.next
         }
 
         return false
@@ -2142,8 +2134,7 @@ impl MemoryChecker
         }
 
         var result: bool
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             if .hidesBytes(known.type, bytes) and (not isTold or .areNumbers(known.type))
@@ -2155,8 +2146,6 @@ impl MemoryChecker
             {
                 result = true
             }
-
-            at = known.next
         }
 
         return result

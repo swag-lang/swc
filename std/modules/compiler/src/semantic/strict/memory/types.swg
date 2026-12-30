@@ -955,8 +955,7 @@ impl MemoryTypes
     {
         let types = ref .program!.types
         let facts = unwrap .facts
-        var at    = facts.firstHeir[base]
-        while at != NoValue
+        for at in chainOf(ref facts.heirs, facts.firstHeir[base])
         {
             let heir = facts.heirs[at].item
             let type = types.structs[heir].type
@@ -969,8 +968,6 @@ impl MemoryTypes
                 .waiting.add({type, true})
                 .addHeirs(heir)
             }
-
-            at = facts.heirs[at].next
         }
     }
 

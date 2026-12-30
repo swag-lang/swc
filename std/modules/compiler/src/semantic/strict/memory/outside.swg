@@ -322,11 +322,9 @@ impl MemoryChecker
     {
         let item   = ref .graph.regions[region]
         var result = outsideBy(item.flags, isShown)
-        var other  = item.firstAlias
-        while other != NoValue
+        for other in chainOf(ref .graph.aliases, item.firstAlias)
         {
             result = Math.max(result, outsideBy(.graph.aliases[other].flags, isShown))
-            other  = .graph.aliases[other].next
         }
 
         return .isCaptured(region) ? Math.max(result, isShown ? OfOthers : OfParam) : result

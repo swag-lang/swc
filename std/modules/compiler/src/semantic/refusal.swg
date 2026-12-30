@@ -217,6 +217,15 @@ func noteScope(body: *Body, scope_: *const JumpScope)
     }
 }
 
+// Reports a value given to a field that a struct does not have.
+func reportMissingField(body: *Body, type: TypeId, layout: StructLayout, given: NodeId)
+{
+    let program = body.program
+    let name    = program.names.get(body.nameOf(given))
+    body.report(.SemaErrMissingStructMember, given, {"requested-type", program.typeName(type)}, {"value", name})
+    noteFields(program, layout)
+}
+
 // Adds to an error the names of the fields of a struct.
 func noteFields(program: *Program, layout: StructLayout)
 {

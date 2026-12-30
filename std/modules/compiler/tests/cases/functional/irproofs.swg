@@ -1132,6 +1132,16 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// A word that fills a register can overflow in either direction.
+#test
+{
+    for width in [0_s64, 60, Swag.S64.Max - 2, -2]
+    {
+        checkGap(width, true, .Difference, type: .I64)
+        checkGap(width, true, .Sum, type: .I64)
+    }
+}
+
 private enum GapKind
 {
     WithOffset
@@ -1139,20 +1149,20 @@ private enum GapKind
     Sum
 }
 
-private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, usesSign = false)
+private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, usesSign = false, type = IrType.I32)
 {
     var source: IrModule
     var b      = IrWriter.start(ref source, "difference", .I64, [.I64, .I64, .I64, .I64])
-    let limit  = b.integer(.I32, width)
-    let zero   = b.integer(.I32, 0)
-    let input  = b.op(.Truncate, .I32, 0)
+    let limit  = b.integer(type, width)
+    let zero   = b.integer(type, 0)
+    let input  = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
     var offset = input
     if kind == .WithOffset
     {
         let first = b.addBlock()
         let next  = b.addBlock()
-        offset = b.op(.Add, .I32, input, b.integer(.I32, -3))
-        b.branch(b.op(.LtS, .I32, input, offset), first, next)
+        offset = b.op(.Add, type, input, b.integer(type, -3))
+        b.branch(b.op(.LtS, type, input, offset), first, next)
         b.begin(first)
         b.trap(.Overflow)
         b.begin(next)
@@ -1161,11 +1171,11 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     let second = b.addBlock()
     let done   = b.addBlock()
     let isSum  = kind == .Sum
-    let gap    = b.op(isSum ? .Add : .Sub, .I32, limit, offset)
-    let left   = b.op(.Xor, .I32, limit, isSum ? gap : offset)
-    let right  = b.op(.Xor, .I32, isSum ? offset : limit, gap)
-    let both   = b.op(.And, .I32, left, right)
-    b.branch(b.op(.LtS, .I32, both, zero), second, done)
+    let gap    = b.op(isSum ? .Add : .Sub, type, limit, offset)
+    let left   = b.op(.Xor, type, limit, isSum ? gap : offset)
+    let right  = b.op(.Xor, type, isSum ? offset : limit, gap)
+    let both   = b.op(.And, type, left, right)
+    b.branch(b.op(.LtS, type, both, zero), second, done)
     b.begin(second)
     b.trap(.Bounds)
     b.begin(done)
@@ -1173,14 +1183,14 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     {
         let below = b.addBlock()
         let above = b.addBlock()
-        let sign  = b.op(.LtS, .I32, gap, zero)
+        let sign  = b.op(.LtS, type, gap, zero)
         b.branch(sign, below, above)
         b.begin(below)
         b.ret(usesSign ? b.op(.ExtendU, .I64, sign) : b.integer(.I64, -1))
         b.begin(above)
     }
 
-    b.ret(b.op(.ExtendS, .I64, gap))
+    b.ret(type == .I64 ? gap : b.op(.ExtendS, .I64, gap))
     Swag.require(verifyModule(ref source).isValid())
     var module   = source
     let function = ref module.functions[0]
@@ -1191,7 +1201,8 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     let merged = kind == .WithOffset and width >= 0 and width <= 0x7FFF_FFFC
     let folded = testSign and not usesSign and width >= 0 and not (isSum and width == 0)
     Swag.require(function.blocks.count == source.functions[0].blocks.count + (merged ? 1 : 0) + (folded ? 1 : 0))
-    for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0]
+    for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0,
+              0x8000_0000_0000_0000, 0x8000_0000_0000_0001, 0x7FFF_FFFF_FFFF_FFFF, 1, 2, 3]
     {
         let args: [4] u64 = [x, 0, 0, 0]
         var before = IrInterpreter{module: ref source, steps: 100}

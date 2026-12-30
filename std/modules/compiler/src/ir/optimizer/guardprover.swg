@@ -351,9 +351,9 @@ impl GuardProver
         }
 
         let compare = function.code[end - 1]
-        if compare.op == .LtS and compare.type == .I32 and compare.dst == first.dst
+        if compare.op == .LtS and (compare.type == .I32 or compare.type == .I64) and compare.dst == first.dst
         {
-            if range.count >= 3 and function.code[end - 2].op == .Add and
+            if compare.type == .I32 and range.count >= 3 and function.code[end - 2].op == .Add and
                function.blocks[first.b].count == 6 and .combineDifferences(function, graph, block, end, first)
             {
                 return true
@@ -365,7 +365,7 @@ impl GuardProver
                 return true
             }
 
-            return .checkedChoice(function, graph, end, first)
+            return compare.type == .I32 and .checkedChoice(function, graph, end, first)
         }
 
         // A negative signed index exceeds the limit after either extension.
@@ -503,11 +503,11 @@ impl GuardProver
         let test  = f.code[start + 4]
         let last  = f.code[start + 5]
         let isSum = calc.op == .Add
-        if not isSum and calc.op != .Sub or calc.type != .I32 or
+        if not isSum and calc.op != .Sub or calc.type != .I32 and calc.type != .I64 or
            left.op != .Xor or left.a != calc.a or left.b != (isSum ? calc.dst : calc.b) or
            right.op != .Xor or right.a != (isSum ? calc.b : calc.a) or right.b != calc.dst or
            both.op != .And or both.a != left.dst or both.b != right.dst or
-           test.op != .LtS or test.type != .I32 or test.a != both.dst or
+           test.op != .LtS or test.type != calc.type or test.a != both.dst or
            last.op != .Branch or last.dst != test.dst or
            f.blocks[last.a].count != 1 or not isStop(f, last.a)
         {
@@ -601,7 +601,7 @@ impl GuardProver
 
         let sign = f.code[follow.first]
         let exit = f.code[follow.first + 1]
-        if sign.op != .LtS or sign.type != .I32 or sign.a != calc.dst or sign.b != test.b or
+        if sign.op != .LtS or sign.type != calc.type or sign.a != calc.dst or sign.b != test.b or
            exit.op != .Branch or exit.dst != sign.dst or
            .definitions!.isVariable[sign.dst] or .indexReads[sign.dst] != 1
         {
@@ -613,7 +613,7 @@ impl GuardProver
         {
             .beginProof(MaxSteps)
             let width = .rangeOf(.code[start].a, false, false, {block}, MaxRange)
-            if width.high != 0 or width.low > 0x7FFF_FFFF
+            if width.high != 0 or width.low > maskOf(calc.type) >> 1
             {
                 return false
             }
@@ -631,7 +631,7 @@ impl GuardProver
         f.code[follow.first]     = {op: .Nop, dst: NoValue}
         f.code[follow.first + 1] = {op: .Jump, a: exit.b, dst: NoValue, position: exit.position}
         f.blocks[negative]       = {cast(u32, f.code.count), 2}
-        f.code.add(IrInst{op: .LtS, type: .I32, dst: sign.dst, a: calc.b, b: test.b, position: sign.position})
+        f.code.add(IrInst{op: .LtS, type: calc.type, dst: sign.dst, a: calc.b, b: test.b, position: sign.position})
         f.code.add(IrInst{op: .Branch, dst: sign.dst, a: isSum ? exit.a : last.a, b: isSum ? last.a : exit.a, position: exit.position})
         return true
     }

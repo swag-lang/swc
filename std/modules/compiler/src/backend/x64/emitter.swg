@@ -1670,7 +1670,7 @@ private impl Emitter
     // directly instead of testing the result of a three-register lea.
     mtd const wantsSign(sum: *const Inst, at: u32)->bool
     {
-        if sum.type != .I32 or at + 2 >= .body.insts.count
+        if sum.type < .I32 or at + 2 >= .body.insts.count
         {
             return false
         }

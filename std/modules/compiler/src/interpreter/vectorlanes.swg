@@ -162,8 +162,8 @@ private func computeInteger(op: IrVector, type: IrType, a, b: u64)->u64
         let low = Swag.mulWide(a & Low, b & Low, ref high)
         return op == .MulAdd52Low ? low & Low : high << 12 | low >> 52
 
-    case .ShiftEachU:
-        return shift(.ShrU, type, a, b)
+    case .ShiftEachU, .ShiftEachLeft:
+        return shift(op == .ShiftEachU ? .ShrU : .Shl, type, a, b)
 
     case .ApplySign:
         return y < 0 ? 0 - #wrap a : y == 0 ? 0 : a
@@ -473,7 +473,7 @@ private impl Lanes
             }
 
         default:
-            if op >= .AesEncrypt
+            if op >= .AesEncrypt and op < .CpuId
             {
                 .runCrypto(op, selector, 0)
                 if bytes == 32
@@ -572,7 +572,7 @@ func runVector(detail: u32, type: IrType, target, first, second: u64)
     let op    = vectorOpOf(detail)
     let bytes = isWideVector(detail) ? 32_u64 : 16
     let place = cast(*u8, target)
-    if op >= .CpuId
+    if op == .CpuId or op == .ReadXcr0
     {
         let registers = cast([*] u32, target)
         let found     = processorOf(op == .CpuId ? registers[0] : 0)

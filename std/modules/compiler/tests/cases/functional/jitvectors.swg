@@ -49,9 +49,9 @@ func listCases(cases: *Array!{VectorCase})
 {
     for op in IrVector
     {
-        if op >= .CpuId
+        if op >= .CpuId and op <= .Constant
         {
-            break
+            continue
         }
 
         for type in LaneTypes

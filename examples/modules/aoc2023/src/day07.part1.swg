@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 7: Camel Cards ---
 Your all-expenses-paid trip turns out to be a one-way, five-minute ride in an airship. (At least it's a cool airship!) It drops you off at the edge of a vast desert and descends back to Island Island.
@@ -56,42 +58,19 @@ using Core
 
 private struct Card
 {
-    labels:              string = ""
+    labels:              [5] u8
     bid:                 u64
     countByRank:         [13] s32
     ranksByMultiplicity: [6] s32
     handType:            s32
 }
 
-private var strengthByLabel: HashTable!{u8, u8}
-private var hands: Array!{Card}
-
-private func sort()
-{
-    hands.sort(func(leftHand, rightHand)
-    {
-        if leftHand.handType != rightHand.handType
-        {
-            return leftHand.handType <=> rightHand.handType
-        }
-
-        for i in leftHand.labels.count
-        {
-            let leftStrength  = strengthByLabel.find(leftHand.labels[i])
-            let rightStrength = strengthByLabel.find(rightHand.labels[i])
-            if leftStrength.value != rightStrength.value
-            {
-                return leftStrength.value <=> rightStrength.value
-            }
-        }
-
-        return 0
-    })
-}
-
 func day7A()
 {
     let lines = readPuzzleLines("day07.txt")
+
+    var strengthByLabel: HashTable!{u8, u8}
+    var hands: Array!{Card}
 
     strengthByLabel.add('A', 12)
     strengthByLabel.add('K', 11)
@@ -133,12 +112,30 @@ func day7A()
         case hand.ranksByMultiplicity[2]:      hand.handType = 1
         }
 
-        hand.labels = handAndBid[0]
-        hand.bid    = expect StrConv.toU64(handAndBid[1])
+        Slice.copy(hand.labels, cast([..] const u8, handAndBid[0]))
+        hand.bid = expect StrConv.toU64(handAndBid[1])
         hands.add(hand)
     }
 
-    sort()
+    hands.sort(func|ref strengthByLabel|(leftHand, rightHand)
+    {
+        if leftHand.handType != rightHand.handType
+        {
+            return leftHand.handType <=> rightHand.handType
+        }
+
+        for i in leftHand.labels.count
+        {
+            let leftStrength  = strengthByLabel.find(leftHand.labels[i])
+            let rightStrength = strengthByLabel.find(rightHand.labels[i])
+            if leftStrength.value != rightStrength.value
+            {
+                return leftStrength.value <=> rightStrength.value
+            }
+        }
+
+        return 0
+    })
 
     var total: u64
     for hand, rank in hands

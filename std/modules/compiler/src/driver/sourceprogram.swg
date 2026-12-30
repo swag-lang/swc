@@ -30,7 +30,7 @@ struct SourceProgram
     cache:    maybe *ScriptCache = null          // Keeps the code of the script that the command runs
     held:     HeldImports                        // Keeps what is known of the imports
     record:   maybe *BuildRecord = null          // Remembers the files that `build` writes
-    passed:   u32                                // Number of tests that passed
+    passed:   u32                                // Tests that passed, or test bodies checked
     facts:    maybe *Semantic.SourceFacts        // Receives what the sources do not say by themselves
     proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
@@ -146,6 +146,25 @@ impl SourceProgram
         let tokens = countText(tokenCount, "token")
         .stage("sema", [files.toString(), tokens.toString()], .watch.elapsedMicroseconds())
         .reportWithheld()
+        if last == .Check
+        {
+            .reportMissing()
+            if not .writer.errorCount
+            {
+                for entry in .lowered.entries where entry.kind == .Test
+                {
+                    .passed += 1
+                }
+
+                if options.needsTests() and not .passed and options.workspace.isEmpty()
+                {
+                    reportNoTest(.writer)
+                }
+            }
+
+            .stage("check", [countText(.passed, "test").toString()], .watch.elapsedMicroseconds())
+            return
+        }
 
         // The errors that are expected leave the tests that they do not reach.
         let isPart = isTest and last != .Sema and .lowered.errorCount != 0 and not .writer.errorCount

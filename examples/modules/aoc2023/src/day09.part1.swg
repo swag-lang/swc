@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 9: Mirage Maintenance ---
 You ride the camel through the sandstorm and stop where the ghost's maps told you to stop. The sandstorm subsequently subsides, somehow seeing you standing at an oasis!
@@ -95,7 +97,7 @@ func day9A()
                 hasNonzeroDifference = differences[index] or hasNonzeroDifference
             }
 
-            differences.count -= 1
+            differences.removeBack()
             total += differences.back()
         }
     }

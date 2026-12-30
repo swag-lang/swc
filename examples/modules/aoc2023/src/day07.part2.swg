@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 To make things a little more interesting, the Elf introduces one additional rule. Now, J cards are jokers - wildcards that can act like whatever card would make the hand the strongest type possible.
@@ -25,42 +27,19 @@ using Core
 
 private struct Card
 {
-    labels:              string = ""
+    labels:              [5] u8
     bid:                 u64
     countByRank:         [13] s32
     ranksByMultiplicity: [6] s32
     handType:            s32
 }
 
-private var strengthByLabel: [256] u8
-private var hands: Array!{Card}
-
-private func sort()
-{
-    hands.sort(func(leftHand, rightHand)
-    {
-        if leftHand.handType != rightHand.handType
-        {
-            return leftHand.handType <=> rightHand.handType
-        }
-
-        for i in leftHand.labels.count
-        {
-            let leftStrength  = strengthByLabel[leftHand.labels[i]]
-            let rightStrength = strengthByLabel[rightHand.labels[i]]
-            if leftStrength != rightStrength
-            {
-                return leftStrength <=> rightStrength
-            }
-        }
-
-        return 0
-    })
-}
-
 func day7B()
 {
     let lines = readPuzzleLines("day07.txt")
+
+    var strengthByLabel: [256] u8
+    var hands: Array!{Card}
 
     strengthByLabel['A'_u8] = 12
     strengthByLabel['K'_u8] = 11
@@ -115,12 +94,30 @@ func day7B()
         case hand.ranksByMultiplicity[2]:      hand.handType = 1
         }
 
-        hand.labels = handAndBid[0]
-        hand.bid    = expect StrConv.toU64(handAndBid[1])
+        Slice.copy(hand.labels, cast([..] const u8, handAndBid[0]))
+        hand.bid = expect StrConv.toU64(handAndBid[1])
         hands.add(hand)
     }
 
-    sort()
+    hands.sort(func|ref strengthByLabel|(leftHand, rightHand)
+    {
+        if leftHand.handType != rightHand.handType
+        {
+            return leftHand.handType <=> rightHand.handType
+        }
+
+        for i in leftHand.labels.count
+        {
+            let leftStrength  = strengthByLabel[leftHand.labels[i]]
+            let rightStrength = strengthByLabel[rightHand.labels[i]]
+            if leftStrength != rightStrength
+            {
+                return leftStrength <=> rightStrength
+            }
+        }
+
+        return 0
+    })
 
     var total: u64
     for hand, rank in hands

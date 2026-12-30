@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Everyone will starve if you only plant such a small number of seeds. Re-reading the almanac, it looks like the seeds: line actually describes ranges of seed numbers.
@@ -39,13 +41,12 @@ private struct SeedRange
     start, end: u64
 }
 
-private var seeds:   Array!{u64}
-private var convert: [7] Array!{Range}
-
 func day5B()
 {
     let lines = readPuzzleLines("day05.txt")
 
+    var seeds:   Array!{u64}
+    var convert: [7] Array!{Range}
     var mode = Mode.Invalid
     for l in lines
     {

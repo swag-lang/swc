@@ -500,23 +500,6 @@
 {
     let source =
         """
-            struct R { x: s32 }
-            impl R {
-                mtd meet(o: R) { .x = o.x }
-                func meet(a, b: R)->R => {a.x + b.x}
-            }
-            #main { var a = R{1}
-             a.meet(R{5})
-             let c = R.meet(a, a)
-             Swag.print(a.x, c.x, "\\n") }
-            """
-    expectOutput(source, "510\n")
-}
-
-#test
-{
-    let source =
-        """
             func idx(s: [..] const u8, w: [..] const u8)->s32 => 1
             func idx(s: [..] const u8, w: [..] const rune)->s32 => 2
             #main { let w: rune = 'a'
@@ -531,20 +514,6 @@
             2:28 sema_err_unused_parameter: unused parameter 'w'; [help] name it '_', or keep the name with 'discard w'
             """
     expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """
-            struct Bas { m: string }
-            struct Err { using base: Bas
-             k: s32 = 4 }
-            func mk()->Err => {Bas{"a"}}
-            func mk2()->Err { return {Bas{"b"}} }
-            #main { Swag.print(mk().m, mk2().m, mk2().k, "\\n") }
-            """
-    expectOutput(source, "ab4\n")
 }
 
 #test

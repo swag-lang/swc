@@ -1236,13 +1236,17 @@ private enum GridBorder: u8
     Mirror
 }
 
+private func isNegated(body: *Body, node: NodeId)->bool => body.tree().kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
+
+// Returns a literal without its sign.
+private func magnitudeOf(body: *Body, node: NodeId)->NodeId => isNegated(body, node) ? body.tree().child(node, Slot.UnaryExpr.Value) : node
+
 private func neighborDelta(body: *Body, node: NodeId, delta: *s32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
+    let negative = isNegated(body, node)
+    let amount   = magnitudeOf(body, node)
     var value: Operand
-    if tree.kindOf(amount) != .IntegerLiteral or
+    if body.tree().kindOf(amount) != .IntegerLiteral or
        not coefficient(body, amount, ref value) or
        value.bits > 1
     {
@@ -1322,16 +1326,17 @@ private func floatLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 
 private func borderLiteralBits(body: *Body, node: NodeId, bits: *u32)->bool
 {
-    let tree     = body.tree()
-    let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
-    let amount   = negative ? tree.child(node, Slot.UnaryExpr.Value) : node
-    if not floatLiteralBits(body, amount, bits)
+    if not floatLiteralBits(body, magnitudeOf(body, node), bits)
     {
         return false
     }
 
     // Preserve a negative zero without subtracting from zero.
-    if negative { deref bits ^= 0x8000_0000_u32 }
+    if isNegated(body, node)
+    {
+        deref bits ^= 0x8000_0000_u32
+    }
+
     return true
 }
 

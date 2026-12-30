@@ -137,7 +137,7 @@ impl IrPackWriter
         var state = b.op(.Add, .I64, .dice.below(4), b.integer(.I64, index))
         for at in PackBytes / cast(u32, .size)
         {
-            state = b.op(.Add, .I64, b.op(.Mul, .I64, state, b.integer(.I64, 0x5851F42D4C957F2D)), b.integer(.I64, 0x14057B7EF767814F))
+            state = b.nextNumber(state)
             let value = .number(b.op(.ShrU, .I64, state, b.integer(.I64, 33)))
             b.store(.type, b.op(.SlotAddress, .I64, slot), value, at * .size)
         }

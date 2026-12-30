@@ -485,7 +485,15 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Measured by importing the map without a renderer: no image of the scene was compared.
   [Material translation](../apps/modules/swagscope/src/viewers/model/unreal/material.swg)
   · [Graph reader](../apps/modules/swagscope/src/viewers/model/unreal/materialsource.swg)
-- Evidence: the computed images are not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
+- Fixed-camera follow-up on Electric Dreams. The projected bounds of translucent mist cards
+  match the rectangular occluders across the trees. Preserve recoverable coverage in a partial
+  material bake and evaluate affine UV expressions at texel centers. The mask now reveals the
+  fallen trunk and trees once streamed. The static preview assumes normal incidence and full
+  distance from intersections and the camera. It uses default coordinates when a runtime
+  offset cannot be evaluated. These limitations are reported. Still needed are actual view
+  and depth inputs, sky illumination and coverage before the first translucent draw.
+  The first trial stopped at 31 s with 789 MiB free and many missing meshes and textures.
+- Earlier evidence: the computed images were not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
   evaluation, without the specular maps, had one frame of 18 s and frames of 3 to 5 s. Two without it stayed at 1 to
   2.9 s. That is too few to name a cause; the compilation of the pipelines took only 0.2 s of a whole trial.
 - Next: trace one material instance through its parent, function outputs and texture parameters.

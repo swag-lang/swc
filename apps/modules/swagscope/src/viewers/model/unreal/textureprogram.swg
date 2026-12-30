@@ -377,7 +377,7 @@ private impl ProgramRun
         {
             var node: TexelNode
             let operator = try .steps.number!{u8}()
-            if operator > cast(u8, TexelOperator.Append)
+            if operator > cast(u8, TexelOperator.Coordinate)
             {
                 fail InvalidFormatError{"Unknown Unreal texel operation."}
             }
@@ -398,7 +398,7 @@ private impl ProgramRun
             node.b     = try .steps.number!{u32}()
             node.c     = try .steps.number!{u32}()
             node.value = try .vector()
-            let isLeaf = node.operator == .Constant or node.operator == .Sample
+            let isLeaf = texelOperandCount(node.operator) == 0
             if node.width > 4 or
                node.offset > 4 or
                (node.operator == .Sample and node.a >= images) or

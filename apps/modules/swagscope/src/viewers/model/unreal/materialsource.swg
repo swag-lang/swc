@@ -441,7 +441,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
 }
 
 // Replaces the inputs whose graph evaluates to constants and texels. A front material replaces
-// them all. The other materials keep their reading unless the whole graph evaluates.
+// them all. A partial bake can still recover missing coverage independently of the color inputs.
 private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *const MaterialParameters, settings: *SurfaceSettings) fail
 {
     var baked = catch bakeMaterial(mounts, package, object, parameters, {settings.alphaMode, settings.blend, settings.model, settings.useMaterialAttributes, settings.tangentNormal}) as error
@@ -454,6 +454,12 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
     let isExact = baked.bake.problems.isEmpty()
     if not isExact and not baked.front
     {
+        let slot = cast(u32, settings.alphaMode == .Mask ? SurfaceInput.OpacityMask : SurfaceInput.Opacity)
+        if not result.values[slot].present and baked.bake.known & (1_u32 << slot)
+        {
+            result.values[slot] = #move baked.bake.values[slot]
+        }
+
         result.problems = #move baked.bake.problems
         return
     }

@@ -38,6 +38,7 @@ enum TexelOperator: u8
     Normalize
     Swizzle     // The lanes of `a` named by the bytes of `lanes`.
     Append      // The `offset` first lanes of `a`, then those of `b`.
+    Coordinate  // Affine function of UV at the texel center. The set is in `a`.
 }
 
 enum SampleDecoding: u32
@@ -88,7 +89,7 @@ func texelOperation(node: *const TexelNode, a, b, c: Vector4)->Vector4
     var result: Vector4
     switch node.operator
     {
-    case .Constant, .Sample:
+    case .Constant, .Sample, .Coordinate:
         return node.value
 
     case .Add:
@@ -281,7 +282,7 @@ impl TexelProgram
 
                 node.a = imagePlaces[node.a]
             }
-            else
+            else if node.operator != .Coordinate
             {
                 node.a = places[node.a]
                 node.b = places[node.b]
@@ -299,6 +300,15 @@ impl TexelProgram
     // Reports whether one image can hold the result: its textures share a single layout.
     mtd const hasOneLayout()->bool
     {
+        for ref node in .nodes where node.operator == .Coordinate
+        {
+            if .images.isEmpty() or .images[0].coordinate != node.a or
+               .images[0].scale != (Vector2{1, 1}) or .images[0].offset != (Vector2{0, 0})
+            {
+                return false
+            }
+        }
+
         for ref image in .images
         {
             let first = ref .images[0]
@@ -318,7 +328,7 @@ func texelOperandCount(operator: TexelOperator)->u32
 {
     switch operator
     {
-    case .Constant, .Sample: return 0
+    case .Constant, .Sample, .Coordinate: return 0
     case .Lerp, .Select, .SmoothStep: return 3
 
     case .Add, .Subtract, .Multiply, .Divide, .Power, .Minimum,
@@ -389,6 +399,19 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
             for ref node, index in program.nodes where node.operator != .Constant
             {
                 let output = registers.toSlice()[index * Run until index * Run + count]
+                if node.operator == .Coordinate
+                {
+                    let v = (cast(f32, y) + 0.5) / cast(f32, height)
+                    for place in count
+                    {
+                        let u = (cast(f32, start + place) + 0.5) / cast(f32, width)
+                        let t = node.value.x * u + node.value.y * v + node.value.z
+                        output[place] = {t, t, t, t}
+                    }
+
+                    continue
+                }
+
                 if node.operator == .Sample
                 {
                     let texture = ref images[node.a]

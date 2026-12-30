@@ -70,6 +70,8 @@ private enum BakeKind
     Coordinates     // Texture coordinates, moved and scaled.
     Texture         // The texture `text`, not sampled.
     Attributes      // `bundle`.
+    ViewDirection
+    VertexNormal
     Model           // The shading model `text`.
 }
 
@@ -120,13 +122,18 @@ private struct BakeFunction
 // blocked, with the name of the expression that blocks it.
 private struct MaterialBaker
 {
-    mounts:     *ProjectMounts
-    parameters: *const MaterialParameters
-    program:    TexelProgram
-    units:      Array!{bool}     // Per node of the program.
-    bundles:    Array!{PinBundle}
-    scopes:     List!{BakeScope}     // Lists keep their items in place.
-    functions:  List!{BakeFunction}
+    mounts:          *ProjectMounts
+    parameters:      *const MaterialParameters
+    program:         TexelProgram
+    depthFade:       bool
+    cameraFade:      bool
+    faceOn:          bool
+    translucent:     bool
+    defaultCoordinates: String
+    units:           Array!{bool}     // Per node of the program.
+    bundles:         Array!{PinBundle}
+    scopes:          List!{BakeScope}     // Lists keep their items in place.
+    functions:       List!{BakeFunction}
 }
 
 private struct ExpressionLink
@@ -329,7 +336,7 @@ private impl MaterialBaker
             case .Texels:      isText = true
             case .Blocked:     return deref operand
             case .Missing:     return blocked("an input that is not connected")
-            case .Coordinates: return blocked("a computation on texture coordinates")
+            case .Coordinates: isText = true
             default:           return blocked("a value that is not a number")
             }
 
@@ -375,6 +382,20 @@ private impl MaterialBaker
 
     mtd place(value: *const BakeValue)->u32
     {
+        if value.kind == .Coordinates
+        {
+            let u = value.axes[0]
+            let x = .push({operator: .Coordinate, a: value.set, value: {u.x, u.y, u.z, 0}}, false)
+            if value.width == 1
+            {
+                return x.node
+            }
+
+            let v = value.axes[1]
+            let y = .push({operator: .Coordinate, a: value.set, value: {v.x, v.y, v.z, 0}}, false)
+            return .append(x, y).node
+        }
+
         return value.kind == .Texels ? value.node : .push({operator: .Constant, width: cast(u8, value.width), value: value.value}, value.unit).node
     }
 
@@ -665,6 +686,21 @@ private impl MaterialBaker
              "BreakMaterialAttributes", "BlendMaterialAttributes":
             return try .attributes(frame, object, kind, output, depth)
 
+        case "CameraVectorWS":
+            return {kind: .ViewDirection}
+
+        case "VertexNormalWS":
+            return {kind: .VertexNormal}
+
+        case "VertexInterpolator":
+            let value = try .input(frame, object, "Input", depth)
+            if value.kind == .Coordinates or value.kind == .Constant or value.kind == .Blocked or value.kind == .VertexNormal
+            {
+                return value
+            }
+
+            return blocked("interpolation of a vertex expression")
+
         case "TextureCoordinate":
             let index = try landscapeExpressionProperty(package, object, "CoordinateIndex")
             return {kind: .Coordinates, width: 2, set: index.count == 4 ? Math.readLittleEndian!{u32}(index, 0) : 0,
@@ -730,6 +766,20 @@ private impl MaterialBaker
 
             return mode == "CMODE_ClampMin" ? value : .apply(.Minimum, value, high)
 
+        case "Remap", "MaterialXRemap":
+            let value = try .input(frame, object, "Input", depth)
+            let low   = try .operand(frame, object, "InputLow", "InputLowDefault", 0, depth)
+            let high  = try .operand(frame, object, "InputHigh", "InputHighDefault", 1, depth)
+            let start = try .operand(frame, object, "TargetLow", "TargetLowDefault", 0, depth)
+            let end   = try .operand(frame, object, "TargetHigh", "TargetHighDefault", 1, depth)
+            let slope = .divide(.subtract(end, start), .subtract(high, low))
+            return .add(start, .multiply(.subtract(value, low), slope))
+
+        case "DepthFade":
+            // Scene depth is unavailable at bake time. Preserve opacity away from intersections.
+            .depthFade = true
+            return try .operand(frame, object, "InOpacity", "OpacityDefault", 1, depth)
+
         case "Saturate":
             return .saturate(try .input(frame, object, "Input", depth))
 
@@ -761,7 +811,13 @@ private impl MaterialBaker
             return .apply(.SquareRoot, try .input(frame, object, "Input", depth))
 
         case "Normalize":
-            return .apply(.Normalize, try .input(frame, object, "VectorInput", depth))
+            let vector = try .input(frame, object, "VectorInput", depth)
+            if vector.kind == .ViewDirection or vector.kind == .VertexNormal
+            {
+                return vector
+            }
+
+            return .apply(.Normalize, vector)
 
         case "Length":
             return .apply(.Length, try .input(frame, object, "Input", depth), width: 1)
@@ -773,7 +829,16 @@ private impl MaterialBaker
                           period > 0 ? .multiply(angle, scalarValue(ConstF32.TwoPi / period)) : angle)
 
         case "DotProduct":
-            return .dot(try .input(frame, object, "A", depth), try .input(frame, object, "B", depth))
+            let a = try .input(frame, object, "A", depth)
+            let b = try .input(frame, object, "B", depth)
+            if .translucent and ((a.kind == .ViewDirection and b.kind == .VertexNormal) or
+                                 (b.kind == .ViewDirection and a.kind == .VertexNormal))
+            {
+                .faceOn = true
+                return scalarValue(1)
+            }
+
+            return .dot(a, b)
 
         case "CrossProduct":
             return .apply(.Cross, try .input(frame, object, "A", depth), try .input(frame, object, "B", depth), width: 3)
@@ -1000,6 +1065,13 @@ private impl MaterialBaker
         }
 
         var place = try .input(frame, object, "Coordinates", depth)
+        if place.kind == .Blocked and .translucent
+        {
+            // Keep the sampled mask when a runtime UV offset cannot be baked.
+            .defaultCoordinates = place.text
+            place = {}
+        }
+
         if place.kind == .Blocked
         {
             return place
@@ -1119,6 +1191,34 @@ private impl MaterialBaker
         if not isContentReference(path)
         {
             return blocked("a function without a package")
+        }
+
+        if .translucent and output == 0 and path == "/Engine/Functions/Engine_MaterialFunctions01/Opacity/CameraDepthFade"
+        {
+            .cameraFade = true
+            return scalarValue(1)
+        }
+
+        let split3 = path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components"
+        let split4 = path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat4Components"
+        let make2  = path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat2"
+        if (split3 and output < 3) or (split4 and output < 4) or (make2 and output == 0)
+        {
+            var inputs: [2] [..] const u8 = [[], []]
+            let raw = try landscapeExpressionProperty(package, object, "FunctionInputs")
+            if not raw.count
+            {
+                return blocked("a missing vector input")
+            }
+
+            try readFunctionInputs(package, raw, inputs)
+            let value = try .link(frame, inputs[0], depth + 1)
+            if make2
+            {
+                return .append(value, try .link(frame, inputs[1], depth + 1))
+            }
+
+            return .masked(value, [output == 0, output == 1, output == 2, output == 3])
         }
 
         var nested: maybe *BakeScope
@@ -1444,7 +1544,7 @@ private enum BakeUse
 // Evaluates the inputs of `object`. Its editor data holds them in recent packages.
 func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *const MaterialParameters, settings: BakeSettings)->struct {bake: MaterialBake, front: bool} fail
 {
-    var baker = MaterialBaker{mounts: mounts, parameters: parameters}
+    var baker = MaterialBaker{mounts: mounts, parameters: parameters, translucent: settings.alphaMode == .Blend}
     let frame = ref baker.scopes.addBack({source: package}).value
 
     var root:  PinBundle
@@ -1520,6 +1620,26 @@ func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: Objec
     else if isFront and front.kind != .Attributes
     {
         bake.problems.add(Format.toString("Front material needs %.", front.kind == .Blocked ? front.text.toString() : "a surface"))
+    }
+
+    if not baker.defaultCoordinates.isEmpty()
+    {
+        bake.problems.add(Format.toString("Texture samples use the default UVs because their coordinates need %.", baker.defaultCoordinates))
+    }
+
+    if baker.cameraFade
+    {
+        bake.problems.add("The static preview evaluates camera depth fade beyond its fade distance.")
+    }
+
+    if baker.faceOn
+    {
+        bake.problems.add("The static preview evaluates the viewing angle at normal incidence.")
+    }
+
+    if baker.depthFade
+    {
+        bake.problems.add("Depth fade uses the opacity away from surface intersections.")
     }
 
     return {#move bake, isFront}

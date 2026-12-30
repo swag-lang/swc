@@ -293,6 +293,56 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     Swag.require(pinValue(ref bake, .Roughness).factor.x == 0.125)
 }
 
+// An unsupported color input must not turn a translucent surface opaque.
+#test
+{
+    var graph = GraphWriter.create()
+    let sourceAlpha = graph.constant(0.625)
+    graph.begin()
+    graph.link("Input", sourceAlpha)
+    graph.scalar("InputLowDefault", 0.5)
+    let alpha = graph.end("MaterialExpressionRemap")
+    graph.begin()
+    graph.link("InOpacity", alpha)
+    let fade = graph.end("MaterialExpressionDepthFade")
+    graph.begin()
+    let color = graph.end("MaterialExpressionCameraVectorWS")
+    graph.begin()
+    graph.link("BaseColor", color)
+    graph.link("Opacity", fade)
+    graph.named("BlendMode", "BLEND_Translucent")
+    let object = graph.end("Material")
+
+    var mounts: ProjectMounts
+    let source = expect readSurface(ref mounts, ref graph.package, graph.package.exports[object - 1])
+    let opacity = ref source.values[cast(u32, SurfaceInput.Opacity)]
+    Swag.require(source.approximate and source.alphaMode == .Blend)
+    Swag.require(opacity.present and opacity.factor.x == 0.25)
+}
+
+// Evaluate a mask at the centers of the source texels, including through an interpolator.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    let uv = graph.end("MaterialExpressionTextureCoordinate")
+    graph.begin()
+    graph.link("Input", uv)
+    let interpolated = graph.end("MaterialExpressionVertexInterpolator")
+    let mask = graph.texture("/Game/Mask", "SAMPLERTYPE_Masks")
+    let product = graph.binary("MaterialExpressionMultiply", mask, interpolated, 1)
+    graph.begin()
+    graph.link("Opacity", product)
+    discard graph.end("Material")
+
+    let bake = graph.bake({alphaMode: .Blend, tangentNormal: true})
+    let value = pinValue(ref bake, .Opacity)
+    var sources: Array!{SourceTexture}
+    sources.add(solidTexture([255, 0, 0, 255]))
+    let image = expect computeTexels(ref value.texels, sources.toSlice(), .Data)
+    Swag.require(image.pixels[0] == 64 and image.pixels[4] == 191)
+}
+
 // Scaled and moved coordinates become the layout of the texture, without its whole turns.
 #test
 {

@@ -88,7 +88,7 @@
             func fill(start: u64)->Wide
             {
             var result: Wide
-            for i in 8 { result.values[i] = start + i }
+            for i in 8_u32 { result.values[i] = start + i }
             return result
             }
             #[Swag.NoInline]

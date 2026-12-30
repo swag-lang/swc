@@ -110,15 +110,15 @@ using Core
             {
             var memory: [512] u8
             var weights: [64] s8
-            for i in 512 { memory[i] = seed == 0 ? 255 : cast #wrap (u8, (i * 31 + seed * 7) ^ (i >> 2)) }
-            for i in 64 { weights[i] = i % 3 == 0 ? -128 : i % 3 == 1 ? 127 : cast #wrap (s8, i * seed) }
+            for i in 512_u32 { memory[i] = seed == 0 ? 255 : cast #wrap (u8, (i * 31 + seed * 7) ^ (i >> 2)) }
+            for i in 64_u32 { weights[i] = i % 3 == 0 ? -128 : i % 3 == 1 ? 127 : cast #wrap (s8, i * seed) }
             var sums, totals: [16] u32
             for group in groups
             {
-               for lane in 16
+               for lane in 16_u32
                {
                    totals[lane] = totals[lane] + #wrap sums[lane] * #wrap 64
-                   for k in 4
+                   for k in 4_u32
                    {
                        let byte = memory[group * 64 + lane * 4 + k]
                        sums[lane] += byte
@@ -182,13 +182,13 @@ using Core
                var expected = state
                for group in groups
                {
-                   for i in 16
+                   for i in 16_u32
                    {
                        let row = i / 4
                        let at  = i % 4 * 2
                        let low  = multiply(expected[row, at], state[4, at])
                        let high = multiply(expected[row, at + 1], state[4, at + 1])
-                       for k in 2 { expected[row, at + k] = low[k] ^ high[k] ^ input[group * 32 + i * 2 + k] }
+                       for k in 2_u32 { expected[row, at + k] = low[k] ^ high[k] ^ input[group * 32 + i * 2 + k] }
                    }
                }
                Swag.vecCarrylessMul2XorQuad(ref state, cast([*] const u8, ref input[0]), groups)

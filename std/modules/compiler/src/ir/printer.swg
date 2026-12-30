@@ -249,7 +249,7 @@ private func appendConstant(buffer: *ConcatBuffer, inst: *const IrInst)
     case .F32:         Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
     case .F64:         Format.append(buffer, " %", cast #bit (f64, inst.imm))
     case .F32x2, .F32x3, .F32x4: Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
-    case .V128, .V256: Format.append(buffer, " %{x16}", inst.imm)
+    case .V128, .V256: Format.append(buffer, " 0x%{X016}", inst.imm)
     default:           Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : signedOf(inst.imm, .I32))
     }
 }

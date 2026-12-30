@@ -16,9 +16,7 @@ ResetTexture0
 EndFont
 StartFont
 ResetTexture0
-StartNoOverlap
-DrawTriangles n=30 bbox=(35.5,17.391)-(114.391,19.391) colors=[595A5A5A] cov=aa
-StopNoOverlap
+DrawTriangles n=6 bbox=(36,18)-(114,19) colors=[595A5A5A] cov=solid
 BindTextureFont font#0 atlas=0
 DrawTriangles n=54 bbox=(38,5)-(114,18) uv=(0,0.203)-(0.828,0.594) colors=[FF5A5A5A] cov=solid
 ResetTextureFont

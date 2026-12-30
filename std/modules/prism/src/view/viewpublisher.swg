@@ -689,13 +689,12 @@ internal func renderViewRequest(renderer: *Renderer,
     where pending.picking.generations keeps worlds
 {
     let request = ref pending.request
-    let slot    = worlds.nextSlot()
-    let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
+    let world   = worlds.nextWorld(renderer, mirrored, work)
+    let prepare = func|worlds, world, view, renderer, mirrored, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
-        worlds.prepare(view, renderer, mirrored, slot, simulationTick: ref pending.request.simulationTick)
-        worlds.slots[slot].serial = serial
+        worlds.prepare(view, renderer, mirrored, simulationTick: ref pending.request.simulationTick)
+        worlds.slots[worlds.slot].serial = serial
         pending.request.originRevision = world.originRevision
     }
 

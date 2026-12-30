@@ -2,52 +2,6 @@
 
 using Core, Vulkan
 
-private func appendLossValidation(report: *String, validation: *const VulkanValidationReport)
-{
-    if not validation.layerVersion and not validation.received
-    {
-        return
-    }
-
-    let version = validation.layerVersion
-    report.appendFormat("\nVulkan validation layer %.%.% implementation % received % waived % retained %\n",
-                        apiVersionMajor(version),
-                        apiVersionMinor(version),
-                        apiVersionPatch(version),
-                        validation.layerImplementation,
-                        validation.received,
-                        validation.waived,
-                        validation.messages.count)
-    for ref message in validation.messages
-    {
-        report.appendFormat("diagnostic % number % severity % types % waived % truncated % host tick % thread %\n",
-                            message.id,
-                            message.number,
-                            message.severity,
-                            message.types,
-                            message.waived,
-                            message.truncated,
-                            message.observedAt,
-                            message.thread)
-        for ref object in message.objects
-        {
-            report.appendFormat("  object % handle % name %\n", object.type, object.handle, object.name)
-        }
-
-        for ref label in message.queueLabels
-        {
-            report.appendFormat("  queue label % color %\n", label.name, label.color)
-        }
-
-        for ref label in message.commandBufferLabels
-        {
-            report.appendFormat("  command buffer label % color %\n", label.name, label.color)
-        }
-
-        report.appendFormat("%\n", message.text)
-    }
-}
-
 private func saveLossReport(path, text: string, replace: bool)->bool
 {
     catch File.writeAllTextAtomic(path, text, replace) as error
@@ -90,21 +44,7 @@ impl VulkanDevice
 
         let observedAt = Time.monotonicTicks()
         let process    = Env.Process.currentProcessId()
-        var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
-        report.appendFormat("process % device issuer % Vulkan adapter %\n", process, .ticketIssuer, .selectedAdapterId)
-        report.appendFormat("host monotonic tick % at % ticks/second\n", observedAt, Time.monotonicFrequency())
-        for ref queue, index in .queues
-        {
-            report.appendFormat("queue % family % submitted % last known complete %\n",
-                                index,
-                                queue.family,
-                                queue.submitted,
-                                Swag.atomicLoad(ref queue.completed))
-        }
-
-        report.appendFormat("stream submitted % last known complete %\n", Swag.atomicLoad(ref .streamSubmitted), Swag.atomicLoad(ref .streamCompleted))
-        report.append("Recent queue submissions and failed attempts in host order (the GPU may execute queues concurrently)\n")
-        .flightLog.appendTo(ref report)
+        var report = .formatLossHistory(operation, queueIndex, value, process, observedAt)
         let validation = .validationReport()
         appendLossValidation(ref report, ref validation)
 

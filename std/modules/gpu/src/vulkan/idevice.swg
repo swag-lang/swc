@@ -1986,13 +1986,15 @@ internal impl VulkanDevice
         let queue      = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBuffer}
         var lanes:   Array!{u32}
+        var weights: Array!{u64}
         buffers.reserve(desc.lists.count)
         lanes.reserve(desc.lists.count)
+        weights.resize(desc.lists.count)
         defer #fail
         {
             for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
             {
-                .recycle(queue, buffer, lanes[index])
+                .recycle(queue, buffer, lanes[index], weights[index], queue.submitted)
             }
         }
 
@@ -2016,7 +2018,7 @@ internal impl VulkanDevice
             for list, index in desc.lists
             {
                 let begin = timed ? Time.monotonicTicks() : 0
-                buffers.add(try .beginCommands(queue))
+                buffers.add(try .beginCommands(queue, count: list.commands.count, weight: ref weights[index]))
                 lanes.add(0)
                 var encoder = .encoder(list, queueIndex, buffers.back())
                 try .recordList(list)
@@ -2055,12 +2057,13 @@ internal impl VulkanDevice
             var counts: Array!{VulkanDeviceStats}
             counts.resize(desc.lists.count)
             var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
-                            commands: buffers.toSlice(), counts: counts.toSlice(), timings: timings}
+                            commands: buffers.toSlice(), weights: weights.toSlice(), counts: counts.toSlice(), timings: timings}
             try parallel for |ref encoding| job in desc.lists.count
             {
                 let index    = encoding.order[job] & 0xFFFF
                 let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
-                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
+                let count    = encoding.lists[index].commands.count
+                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index), count, ref encoding.weights[index])
                 encoding.commands[index] = commands
                 var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
                 try encoder.run()
@@ -2077,7 +2080,7 @@ internal impl VulkanDevice
             }
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists,
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), weights.toSlice(), acquire, present, desc.lists,
                                         presentTimeline: presentTimeline, trace: desc.trace)
         addCounts(ref .counters, encoded)
         .counters.stateMismatches += .submissionState.mismatches

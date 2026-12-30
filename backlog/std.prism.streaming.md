@@ -1664,9 +1664,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.183 — Find why a shared HLOD cook sometimes does not publish
 
 - Tags: #bug #flaky #concurrency #3d #streaming
-- Next: run `hlodcook.streaming.swg` repeatedly while two other builds load the processors, and record why the
-  first `buildHlod` of the shared cache test counts no local publication.
+- Next: read the message of the failed `Swag.require`, which now gives the refused writes. A count above zero
+  means that `Cook.Cache.writeLocal` met an error: `noteLocalWriteError` drops it, so make it keep the last one.
 - Done when: the cause is explained and the test passes under that load, or the count waits for what it states.
 - Evidence: `Swag.require(stats.published == 1)` after a first cook with a local and a shared tier failed
   once while three campaigns ran together. The same file passed when it ran again.
+  It failed again on Windows, in release, at d67d71fd41, in a batch of 150 tests beside a second one. Later runs did not
+  show it: two of the same tests, 223 of the first cook, 98 of them in four processes, and the whole module.
+  A lack of cook memory is excluded: it fails with `Cook.MemoryBudgetError` instead.
 - Related: std.prism.streaming.175

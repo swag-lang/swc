@@ -155,6 +155,10 @@
 <li><a href="#Gpu_VulkanProxyRecording">Gpu.VulkanProxyRecording</a></li>
 <li><a href="#Gpu_VulkanStartupError">Gpu.VulkanStartupError</a></li>
 <li><a href="#Gpu_VulkanStreamBatch">Gpu.VulkanStreamBatch</a></li>
+<li><a href="#Gpu_VulkanValidationLabel">Gpu.VulkanValidationLabel</a></li>
+<li><a href="#Gpu_VulkanValidationMessage">Gpu.VulkanValidationMessage</a></li>
+<li><a href="#Gpu_VulkanValidationObject">Gpu.VulkanValidationObject</a></li>
+<li><a href="#Gpu_VulkanValidationReport">Gpu.VulkanValidationReport</a></li>
 <li><a href="#Gpu_VulkanWindow">Gpu.VulkanWindow</a></li>
 <li><a href="#Gpu_VulkanWindowComposition">Gpu.VulkanWindowComposition</a></li>
 <li><a href="#Gpu_WindowDeviceServices">Gpu.WindowDeviceServices</a></li>
@@ -2400,6 +2404,14 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanStartupError">Gpu.VulkanStartupError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a Vulkan startup prerequisite that the system does not meet.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanStreamBatch">Gpu.VulkanStreamBatch</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationLabel">Gpu.VulkanValidationLabel</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A queue or command-buffer label attached to a Vulkan diagnostic.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationMessage">Gpu.VulkanValidationMessage</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A copy of the metadata and text received by the validation messenger.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationObject">Gpu.VulkanValidationObject</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An object attached to a Vulkan diagnostic by the loader, layer or driver.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationReport">Gpu.VulkanValidationReport</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A snapshot of the warning and error counts, with up to 64 recent messages in log insertion order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanWindow">Gpu.VulkanWindow</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Presents a Vulkan color image through an app-owned D3D11 composition swapchain buffer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanWindowComposition">Gpu.VulkanWindowComposition</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
@@ -4704,11 +4716,11 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_onStreamRetired">VulkanDevice.onStreamRetired</a></td><td><p>Runs release when this transfer retires or the device drains its transfers.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_opDrop">VulkanDevice.opDrop</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_open">VulkanDevice.open</a></td><td><p>Opens a Vulkan device using shader code compiled with the program.</p>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_open">VulkanDevice.open</a></td><td><p>Opens a headless Vulkan device using shader code compiled with the program.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_openForWindow">VulkanDevice.openForWindow</a></td><td><p>Opens the shared device for a Win32 composition window.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_openObserved">VulkanDevice.openObserved</a></td><td><p>Opens a device as <a href="#Gpu_VulkanDevice_open">Gpu.VulkanDevice.open</a> does, through <span class="code-inline">loader</span> in place of the loader of</p>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_openObserved">VulkanDevice.openObserved</a></td><td><p>Opens a Vulkan device with the specified stores and optional loader and observer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_pipelineConcurrency">VulkanDevice.pipelineConcurrency</a></td><td><p>Returns the maximum number of concurrent background pipeline builds.</p>
 </td></tr>
@@ -4985,6 +4997,14 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanStartupError">Gpu.VulkanStartupError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a Vulkan startup prerequisite that the system does not meet.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanStreamBatch">Gpu.VulkanStreamBatch</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationLabel">Gpu.VulkanValidationLabel</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A queue or command-buffer label attached to a Vulkan diagnostic.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationMessage">Gpu.VulkanValidationMessage</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A copy of the metadata and text received by the validation messenger.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationObject">Gpu.VulkanValidationObject</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An object attached to a Vulkan diagnostic by the loader, layer or driver.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanValidationReport">Gpu.VulkanValidationReport</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A snapshot of the warning and error counts, with up to 64 recent messages in log insertion order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanWindow">Gpu.VulkanWindow</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Presents a Vulkan color image through an app-owned D3D11 composition swapchain buffer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanWindowComposition">Gpu.VulkanWindowComposition</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
@@ -9053,11 +9073,11 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_onStreamRetired">onStreamRetired</a></td><td><p>Runs release when this transfer retires or the device drains its transfers.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_opDrop">opDrop</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_open">open</a></td><td><p>Opens a Vulkan device using shader code compiled with the program.</p>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_open">open</a></td><td><p>Opens a headless Vulkan device using shader code compiled with the program.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_openForWindow">openForWindow</a></td><td><p>Opens the shared device for a Win32 composition window.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_openObserved">openObserved</a></td><td><p>Opens a device as <a href="#Gpu_VulkanDevice_open">Gpu.VulkanDevice.open</a> does, through <span class="code-inline">loader</span> in place of the loader of</p>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_openObserved">openObserved</a></td><td><p>Opens a Vulkan device with the specified stores and optional loader and observer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_pipelineConcurrency">pipelineConcurrency</a></td><td><p>Returns the maximum number of concurrent background pipeline builds.</p>
 </td></tr>
@@ -9313,6 +9333,95 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">VulkanStreamBatch</span></span></div>
 </section>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gpu_VulkanValidationLabel" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.VulkanValidationLabel</span> <a class="api-item-permalink" href="#Gpu_VulkanValidationLabel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/validation.swg#L17">src</a></div>
+<p>A queue or command-buffer label attached to a Vulkan diagnostic.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VulkanValidationLabel</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gpu_VulkanValidationLabel_color" class="code-type">color</td><td class="code-type">[4] f32</td><td><p>RGBA components supplied for the label.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationLabel_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Name supplied for the debug label.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gpu_VulkanValidationMessage" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.VulkanValidationMessage</span> <a class="api-item-permalink" href="#Gpu_VulkanValidationMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/validation.swg#L30">src</a></div>
+<p>A copy of the metadata and text received by the validation messenger.</p>
+<p>Text truncated to its storage limit ends on a UTF-8 character boundary. The report retains up to 16 labels from each list in their callback order.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VulkanValidationMessage</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gpu_VulkanValidationMessage_commandBufferLabels" class="code-type">commandBufferLabels</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gpu_VulkanValidationLabel">Gpu.VulkanValidationLabel</a>}</td><td><p>Labels attached to the command buffer.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_id" class="code-type">id</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Identifier supplied by the messenger.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_number" class="code-type">number</td><td class="code-type">s32</td><td><p>Numeric identifier supplied by the messenger.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_objects" class="code-type">objects</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gpu_VulkanValidationObject">Gpu.VulkanValidationObject</a>}</td><td><p>Objects attached to this diagnostic.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_observedAt" class="code-type">observedAt</td><td class="code-type">u64</td><td><p><a href="std.core.html#Core_Time_monotonicTicks">Core.Time.monotonicTicks</a> at insertion in the host log.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_queueLabels" class="code-type">queueLabels</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gpu_VulkanValidationLabel">Gpu.VulkanValidationLabel</a>}</td><td><p>Labels attached to the queue.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_severity" class="code-type">severity</td><td class="code-type"><a href="#Gpu_Vulkan_VkDebugUtilsMessageSeverityFlagBitsEXT">Gpu.Vulkan.VkDebugUtilsMessageSeverityFlagBitsEXT</a></td><td><p>Severity supplied by the messenger.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_text" class="code-type">text</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Diagnostic text.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_thread" class="code-type">thread</td><td class="code-type">u64</td><td><p>Host thread that received the validation callback.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_truncated" class="code-type">truncated</td><td class="code-type">bool</td><td><p>The diagnostic exceeded a text, object or label limit.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_types" class="code-type">types</td><td class="code-type"><a href="#Gpu_Vulkan_VkDebugUtilsMessageTypeFlagBitsEXT">Gpu.Vulkan.VkDebugUtilsMessageTypeFlagBitsEXT</a></td><td><p>Message categories supplied by the messenger.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationMessage_waived" class="code-type">waived</td><td class="code-type">bool</td><td><p>A known false positive with a verified submission context.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gpu_VulkanValidationObject" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.VulkanValidationObject</span> <a class="api-item-permalink" href="#Gpu_VulkanValidationObject" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/validation.swg#L6">src</a></div>
+<p>An object attached to a Vulkan diagnostic by the loader, layer or driver.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VulkanValidationObject</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gpu_VulkanValidationObject_handle" class="code-type">handle</td><td class="code-type">u64</td><td><p>Raw Vulkan object handle.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationObject_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Debug name supplied for this object.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationObject_type" class="code-type">type</td><td class="code-type"><a href="#Gpu_Vulkan_VkObjectType">Gpu.Vulkan.VkObjectType</a></td><td><p>Vulkan object type reported by the messenger.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gpu_VulkanValidationReport" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.VulkanValidationReport</span> <a class="api-item-permalink" href="#Gpu_VulkanValidationReport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/validation.swg#L50">src</a></div>
+<p>A snapshot of the warning and error counts, with up to 64 recent messages in log insertion order.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VulkanValidationReport</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gpu_VulkanValidationReport_layerImplementation" class="code-type">layerImplementation</td><td class="code-type">u32</td><td><p>Implementation version declared by the Khronos layer.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationReport_layerVersion" class="code-type">layerVersion</td><td class="code-type">u32</td><td><p>Packed Vulkan API version declared by the Khronos layer, or zero.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationReport_messages" class="code-type">messages</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gpu_VulkanValidationMessage">Gpu.VulkanValidationMessage</a>}</td><td><p>Owned copies of the recent diagnostics.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationReport_received" class="code-type">received</td><td class="code-type">u64</td><td><p>Warnings and errors received since opening the device.</p>
+</td></tr>
+<tr><td id="Gpu_VulkanValidationReport_waived" class="code-type">waived</td><td class="code-type">u64</td><td><p>Of <span class="code-inline">received</span>, reports with a verified waiver.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Gpu_VulkanWindow" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gpu.VulkanWindow</span> <a class="api-item-permalink" href="#Gpu_VulkanWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/windowoutput.win32.swg#L22">src</a></div>
 <p>Presents a Vulkan color image through an app-owned D3D11 composition swapchain buffer.</p>
@@ -26562,10 +26671,13 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">capturesTransfers</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/device.swg#L397">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/lifecycle.swg#L53">src</a></div>
 <p>Waits for the device, then releases every resource, the device and the instance.</p>
+<p>Any remaining view of the device or its resources expires when it closes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">close</span>(device: *<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span>)
-    <span class="SLgc">where</span> ends device</span></div>
+    <span class="SLgc">where</span> waits
+    <span class="SLgc">where</span> ends device
+    <span class="SLgc">where</span> drops <span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_collectStreamTransfers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.collectStreamTransfers</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_collectStreamTransfers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/streamtransfers.swg#L484">src</a></div>
@@ -26720,9 +26832,18 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/device.swg#L1367">src</a></div>
-<p>Opens a Vulkan device using shader code compiled with the program.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span> = {}, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span></span></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/lifecycle.swg#L11">src</a></div>
+<p>Opens a headless Vulkan device using shader code compiled with the program.</p>
+<p>The device takes ownership of <span class="code-inline">pipelineStore</span>. A failed opening releases the store.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span> = {}, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> waits
+    <span class="SLgc">where</span> result keeps pipelineStore</span></div>
+<p>Opens a headless Vulkan device and copies the diagnostics received through initialization.</p>
+<p>Set <a href="#Gpu_VulkanDeviceOptions_validation">Gpu.VulkanDeviceOptions.validation</a> to enable diagnostics. The supplied snapshot is replaced on each attempt and remains available if opening the device raises a startup error.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span>, startupValidation: *<span class="SCst"><a href="#Gpu_VulkanValidationReport">VulkanValidationReport</a></span>, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> waits
+    <span class="SLgc">where</span> ends startupValidation
+    <span class="SLgc">where</span> result keeps pipelineStore</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_openForWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.openForWindow</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_openForWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/vulkancomposition.win32.swg#L158">src</a></div>
@@ -26730,9 +26851,24 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openForWindow</span>(window: <span class="SCst"><a href="std.win32.html#Win32_HWND">HWND</a></span>, options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span> = {}, services: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_WindowDeviceServicesFactory">WindowDeviceServicesFactory</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_openObserved" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.openObserved</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_openObserved" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/device.swg#L320">src</a></div>
-<p>Opens a device as <a href="#Gpu_VulkanDevice_open">Gpu.VulkanDevice.open</a> does, through <span class="code-inline">loader</span> in place of the loader of the process when it is given: the tests lend devices to one another through theirs. The device takes ownership of the supplied stores.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openObserved</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span>, shaderCache: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IShaderStore">IShaderStore</a></span>, directory: <span class="STpe">string</span> = <span class="SStr">""</span>, profile: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IDeviceProfile">IDeviceProfile</a></span> = <span class="SKwd">null</span>, loader: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> = <span class="SKwd">null</span>, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span></span></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_openObserved" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.openObserved</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_openObserved" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/lifecycle.swg#L30">src</a></div>
+<p>Opens a Vulkan device with the specified stores and optional loader and observer.</p>
+<p>The device takes ownership of the supplied stores. The observer and loader must remain valid until <a href="#Gpu_VulkanDevice_close">Gpu.VulkanDevice.close</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openObserved</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span>, shaderCache: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IShaderStore">IShaderStore</a></span>, directory: <span class="STpe">string</span> = <span class="SStr">""</span>, profile: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IDeviceProfile">IDeviceProfile</a></span> = <span class="SKwd">null</span>, loader: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> = <span class="SKwd">null</span>, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> waits
+    <span class="SLgc">where</span> result keeps shaderCache
+    <span class="SLgc">where</span> result keeps profile
+    <span class="SLgc">where</span> result keeps loader
+    <span class="SLgc">where</span> result keeps pipelineStore</span></div>
+<p>Opens a device with the specified stores, observer and loader and copies its startup validation report.</p>
+<p>The report is available after both a successful and a failed initialization.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openObserved</span>(options: <span class="SCst"><a href="#Gpu_VulkanDeviceOptions">VulkanDeviceOptions</a></span>, shaderCache: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IShaderStore">IShaderStore</a></span>, startupValidation: *<span class="SCst"><a href="#Gpu_VulkanValidationReport">VulkanValidationReport</a></span>, directory: <span class="STpe">string</span> = <span class="SStr">""</span>, profile: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IDeviceProfile">IDeviceProfile</a></span> = <span class="SKwd">null</span>, loader: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_Vulkan_Loader">Loader</a></span> = <span class="SKwd">null</span>, pipelineStore: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineStore">IPipelineStore</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> waits
+    <span class="SLgc">where</span> ends startupValidation
+    <span class="SLgc">where</span> result keeps shaderCache
+    <span class="SLgc">where</span> result keeps profile
+    <span class="SLgc">where</span> result keeps loader
+    <span class="SLgc">where</span> result keeps pipelineStore</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_pipelineConcurrency" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.pipelineConcurrency</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_pipelineConcurrency" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/pipelinelanes.swg#L64">src</a></div>
@@ -28004,6 +28140,10 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "v|Gpu.VulkanStartupError.reason|Gpu_VulkanStartupError_reason|",
 "v|Gpu.VulkanStartupError.requirement|Gpu_VulkanStartupError_requirement|The missing requirement for RequiredFeature.",
 "s|Gpu.VulkanStreamBatch|Gpu_VulkanStreamBatch|",
+"s|Gpu.VulkanValidationLabel|Gpu_VulkanValidationLabel|A queue or command-buffer label attached to a Vulkan diagnostic.",
+"s|Gpu.VulkanValidationMessage|Gpu_VulkanValidationMessage|A copy of the metadata and text received by the validation messenger.",
+"s|Gpu.VulkanValidationObject|Gpu_VulkanValidationObject|An object attached to a Vulkan diagnostic by the loader, layer or driver.",
+"s|Gpu.VulkanValidationReport|Gpu_VulkanValidationReport|A snapshot of the warning and error counts, with up to 64 recent messages in log insertion order.",
 "s|Gpu.VulkanWindow|Gpu_VulkanWindow|Presents a Vulkan color image through an app-owned D3D11 composition swapchain buffer.",
 "s|Gpu.Vulkan.DeviceTable|Gpu_Vulkan_DeviceTable|Device, queue and command-buffer entry points of one device.",
 "v|Gpu.Vulkan.DeviceTable.vkAcquireNextImage2KHR|Gpu_Vulkan_DeviceTable_vkAcquireNextImage2KHR|",
@@ -33990,9 +34130,9 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "f|Gpu.VulkanDevice.observePipelines|Gpu_VulkanDevice_observePipelines|",
 "f|Gpu.VulkanDevice.onStreamRetired|Gpu_VulkanDevice_onStreamRetired|Runs release when this transfer retires or the device drains its transfers.",
 "f|Gpu.VulkanDevice.opDrop|Gpu_VulkanDevice_opDrop|",
-"f|Gpu.VulkanDevice.open|Gpu_VulkanDevice_open|Opens a Vulkan device using shader code compiled with the program.",
+"f|Gpu.VulkanDevice.open|Gpu_VulkanDevice_open|Opens a headless Vulkan device using shader code compiled with the program.",
 "f|Gpu.VulkanDevice.openForWindow|Gpu_VulkanDevice_openForWindow|Opens the shared device for a Win32 composition window.",
-"f|Gpu.VulkanDevice.openObserved|Gpu_VulkanDevice_openObserved|Opens a device as Gpu.VulkanDevice.open does, through loader in place of the loader of",
+"f|Gpu.VulkanDevice.openObserved|Gpu_VulkanDevice_openObserved|Opens a Vulkan device with the specified stores and optional loader and observer.",
 "f|Gpu.VulkanDevice.pipelineConcurrency|Gpu_VulkanDevice_pipelineConcurrency|Returns the maximum number of concurrent background pipeline builds.",
 "f|Gpu.VulkanDevice.pollTicket|Gpu_VulkanDevice_pollTicket|",
 "f|Gpu.VulkanDevice.prepareAccelerationWarmup|Gpu_VulkanDevice_prepareAccelerationWarmup|Starts the driver's first BLAS and TLAS recording away from the render thread.",

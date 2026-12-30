@@ -261,7 +261,7 @@ impl TupleRecordHandle
     scope
     {
         var owners = makeReorderedDestructuringOwners()
-        {kept: owners.skipped, skipped: owners.kept} = owners
+        destructure {kept: owners.skipped, skipped: owners.kept} = owners
         Swag.require(owners.kept.storage == 70 and owners.skipped.storage == 80)
         Swag.require(owners.kept.isValid() and owners.skipped.isValid())
         Swag.require(DestructuringCopies == 2 and DestructuringDrops == 2)

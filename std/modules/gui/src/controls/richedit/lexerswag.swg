@@ -116,7 +116,7 @@ impl RichEditLexerSwag
             "not", "to", "until", "in", "as", "is", "do"])
 
         .addWords(.Keyword, [
-            "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
+            "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard", "destructure",
             "late", "tls", "groupshared", "global", "ref", "deref", "maybe", "export", "generated", "location", "link", "version"])
 
         .addWords(.Declaration, [

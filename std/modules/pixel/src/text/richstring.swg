@@ -741,7 +741,7 @@ impl RichString
                     while eat and isBreakingSpace(c) and c != '\r' and c != '\n'
                     {
                         index    += eat
-                        {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
+                        destructure {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
                     }
 
                     .addChunk(chunkStart, index, span, space: true)

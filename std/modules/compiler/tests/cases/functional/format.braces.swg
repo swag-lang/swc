@@ -167,8 +167,8 @@
                 let {a, b} = value
                 var {x: left, y: right} = value
                 const {x: first} = value
-                {a, b} = value
-                {x: a, y: b} = value
+                destructure {a, b} = value
+                destructure {x: a, y: b} = value
         }
 
         """
@@ -179,8 +179,8 @@
             let {a, b} = value
             var {x: left, y: right} = value
             const {x: first} = value
-            {a, b} = value
-            {x: a, y: b} = value
+            destructure {a, b} = value
+            destructure {x: a, y: b} = value
         }
 
         """
@@ -206,8 +206,8 @@
                 let (a, b) = value
                 var (x, {y: left}) = value
                 const (first,) = value
-                (a, b) = value
-                ({x: left}, (first, second)) = value
+                destructure (a, b) = value
+                destructure ({x: left}, (first, second)) = value
                 let single = (42,)
                 var pair: (s32, s32) = (1, 2)
         }
@@ -220,8 +220,8 @@
             let (a, b) = value
             var (x, {y: left}) = value
             const (first,) = value
-            (a, b) = value
-            ({x: left}, (first, second)) = value
+            destructure (a, b) = value
+            destructure ({x: left}, (first, second)) = value
             let single = (42,)
             var pair: (s32, s32) = (1, 2)
         }

@@ -26,7 +26,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
     var s: Pair
     var a: s32
     var b: bool
-    {a, b} = s
+    destructure {a, b} = s
     Swag.require(a == 0)
     Swag.require(not b)
 }
@@ -35,7 +35,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     var s: Pair
     var a: s32
-    {a, b: _} = s
+    destructure {a, b: _} = s
     Swag.require(a == 0)
 }
 
@@ -48,7 +48,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 
     var outA: s32
     var outB: bool
-    {b: outB, a: outA} = pair
+    destructure {b: outB, a: outA} = pair
     Swag.require(outA == 81)
     Swag.require(outB)
 }
@@ -58,12 +58,12 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
     var namedThenUnnamed = {x: 91_s32, item1: 92_s32}
     var first:  s32
     var second: s32
-    {item1: second, x: first} = namedThenUnnamed
+    destructure {item1: second, x: first} = namedThenUnnamed
     Swag.require(first == 91)
     Swag.require(second == 92)
 
     var unnamedThenNamed = {item0: 101_s32, y: 102_s32}
-    {y: second, item0: first} = unnamedThenNamed
+    destructure {y: second, item0: first} = unnamedThenNamed
     Swag.require(first == 101)
     Swag.require(second == 102)
 }
@@ -72,15 +72,15 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     var first:  s32
     var second: s32
-    (first, second) = (111, 112)
+    destructure (first, second) = (111, 112)
     Swag.require(first == 111)
     Swag.require(second == 112)
 
-    {x: first, item1: second} = {x: 113, item1: 114}
+    destructure {x: first, item1: second} = {x: 113, item1: 114}
     Swag.require(first == 113)
     Swag.require(second == 114)
 
-    {item0: first, y: second} = {item0: 115, y: 116}
+    destructure {item0: first, y: second} = {item0: 115, y: 116}
     Swag.require(first == 115)
     Swag.require(second == 116)
 }
@@ -89,7 +89,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     var first:  u32
     var second: u32
-    {first, second} = nativeMakeAssignDestructRet(11, 22)
+    destructure {first, second} = nativeMakeAssignDestructRet(11, 22)
     Swag.require(first == 11)
     Swag.require(second == 22)
 }
@@ -97,7 +97,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 #test
 {
     var second: u32
-    {first: _, second} = nativeMakeAssignDestructRet(33, 44)
+    destructure {first: _, second} = nativeMakeAssignDestructRet(33, 44)
     Swag.require(second == 44)
 }
 
@@ -105,7 +105,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     var first:  u32 = 7
     var second: u32
-    {first, second} = nativeMakeAssignDestructRet(first + 1, first + 2)
+    destructure {first, second} = nativeMakeAssignDestructRet(first + 1, first + 2)
     Swag.require(first == 8)
     Swag.require(second == 9)
 }
@@ -114,7 +114,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     var first:  u32
     var second: u32
-    {first, second} = nativeMakeAnonymousAssignDestructRet(55, 66)
+    destructure {first, second} = nativeMakeAnonymousAssignDestructRet(55, 66)
     Swag.require(first == 55)
     Swag.require(second == 66)
 }
@@ -122,7 +122,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 #test
 {
     var second: u32
-    {first: _, second} = nativeMakeAnonymousAssignDestructRet(77, 88)
+    destructure {first: _, second} = nativeMakeAnonymousAssignDestructRet(77, 88)
     Swag.require(second == 88)
 }
 
@@ -139,12 +139,12 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 
             var next = value
             var sum: u32
-            {next, sum} = read(value + 1)
+            destructure {next, sum} = read(value + 1)
             return {next: next, sum: sum + value}
         }
 
         var total: u32
-        {next: _, sum: total} = read(1)
+        destructure {next: _, sum: total} = read(1)
         return total
     }
 
@@ -175,7 +175,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
         for i in nc
         {
             var sum: u32
-            {next: start, sum} = read(n, start)
+            destructure {next: start, sum} = read(n, start)
             childValues[i]     = sum
         }
 
@@ -201,6 +201,6 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
     Swag.require(sumBranch == 0)
 
     var total: u32
-    {next: _, sum: total} = read(data[to], 0)
+    destructure {next: _, sum: total} = read(data[to], 0)
     Swag.require(total == 66)
 }

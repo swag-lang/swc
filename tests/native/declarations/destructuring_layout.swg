@@ -46,7 +46,7 @@ func runtimeByte(value: u8)->u8 => value
     var head, tail: u8
     var wide:       u64
     var word:       u16
-    (head, _, wide, word, tail) = (
+    destructure (head, _, wide, word, tail) = (
         runtimeByte(7), Empty{}, cast(u64, runtimeByte(17)) << 40,
         cast(u16, runtimeByte(31)), runtimeByte(37))
     Swag.require(head == 7)
@@ -54,7 +54,7 @@ func runtimeByte(value: u8)->u8 => value
     Swag.require(word == 31)
     Swag.require(tail == 37)
 
-    {tail: tail, word: word, wide: wide, head: head} = {
+    destructure {tail: tail, word: word, wide: wide, head: head} = {
         head: runtimeByte(11), wide: cast(u64, runtimeByte(19)) << 40,
         word: cast(u16, runtimeByte(41)), tail: runtimeByte(43)}
     Swag.require(head == 11)

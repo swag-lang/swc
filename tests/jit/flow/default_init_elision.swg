@@ -164,7 +164,7 @@ func defaultPair()->struct { x: s32, y: s32 }
 {
     var a: s32
     var b: s32
-    {x: a, y: b} = defaultPair()
+    destructure {x: a, y: b} = defaultPair()
     Swag.require(a == 1 and b == 2)
 }
 

@@ -677,13 +677,13 @@ private impl ColorPicker
     mtd computeRGB()
     {
         let color = Color.fromHsl(.hue, .saturation, .lightness)
-        {r: .red, g: .green, b: .blue} = color.toRgbF32()
+        destructure {r: .red, g: .green, b: .blue} = color.toRgbF32()
     }
 
     mtd computeHsl()
     {
         let color = Color.fromRgbF32(.red, .green, .blue)
-        {h: .hue, s: .saturation, l: .lightness} = color.toHsl()
+        destructure {h: .hue, s: .saturation, l: .lightness} = color.toHsl()
     }
 }
 
@@ -754,7 +754,7 @@ impl ColorPicker
             return
         }
 
-        {newAlpha: .alpha, newRed: .red, newGreen: .green, newBlue: .blue} = {newAlpha, newRed, newGreen, newBlue}
+        destructure {newAlpha: .alpha, newRed: .red, newGreen: .green, newBlue: .blue} = {newAlpha, newRed, newGreen, newBlue}
         .computeHsl()
         .dirty = true
         .computeXY()

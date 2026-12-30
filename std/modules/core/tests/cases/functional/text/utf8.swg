@@ -334,32 +334,32 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(c == 'A'_rune)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf8.decodeRune(text[1 until text.count])
+    destructure {c, eat} = Utf8.decodeRune(text[1 until text.count])
     Swag.require(c == '\u00E9'_rune)
     Swag.require(eat == 2)
 
-    {c, eat} = Utf8.decodeRune(text[3 until text.count])
+    destructure {c, eat} = Utf8.decodeRune(text[3 until text.count])
     Swag.require(c == '\u20AC'_rune)
     Swag.require(eat == 3)
 
-    {c, eat} = Utf8.decodeRune(text[6 until text.count])
+    destructure {c, eat} = Utf8.decodeRune(text[6 until text.count])
     Swag.require(c == '\U0001F642'_rune)
     Swag.require(eat == 4)
 
-    {c, eat} = Utf8.decodeLastRune(text)
+    destructure {c, eat} = Utf8.decodeLastRune(text)
     Swag.require(c == '\U0001F642'_rune)
     Swag.require(eat == 4)
 
-    {c, eat} = Utf8.decodeLastRune(text[0 until 6])
+    destructure {c, eat} = Utf8.decodeLastRune(text[0 until 6])
     Swag.require(c == '\u20AC'_rune)
     Swag.require(eat == 3)
 
     let emptyText = cast([..] const u8, "")
-    {c, eat} = Utf8.decodeRune(emptyText)
+    destructure {c, eat} = Utf8.decodeRune(emptyText)
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 0)
 
-    {c, eat} = Utf8.decodeLastRune(emptyText)
+    destructure {c, eat} = Utf8.decodeLastRune(emptyText)
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 0)
 }
@@ -380,11 +380,11 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf8.decodeRune(truncated)
+    destructure {c, eat} = Utf8.decodeRune(truncated)
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 1)
 
-    {c, eat} = Utf8.decodeLastRune(truncated)
+    destructure {c, eat} = Utf8.decodeLastRune(truncated)
     Swag.require(c == Utf8.RuneError)
     Swag.require(eat == 1)
 

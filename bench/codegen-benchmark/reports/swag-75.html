@@ -35,9 +35,9 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <h1>Swag en trois comparaisons</h1>
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
-<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>7,7 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:77.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 58 fois</div><div class="bad">Le concurrent gagne 17 fois</div></div>
+<div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>8,4 %</b> de temps en moins</span></div>
+<div class="bar"><i style="width:78.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 59 fois</div><div class="bad">Le concurrent gagne 16 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,9 %</b> de temps en moins</span></div>
@@ -115,7 +115,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>sha256</td><td>246,956</td><td>219,350</td><td>GCC O3 v3</td><td><b class="ok">202,238</b></td></tr>
 <tr><td>sieve</td><td><b class="ok">648,469</b></td><td>696,226</td><td>Clang O2</td><td>659,678</td></tr>
 <tr><td>skin</td><td><b class="ok">53,079</b></td><td>55,592</td><td>Clang O3 v3</td><td>67,277</td></tr>
-<tr><td>sparse</td><td>216,021</td><td>246,206</td><td>GCC O3 v3</td><td><b class="ok">207,342</b></td></tr>
+<tr><td>sparse</td><td><b class="ok">122,703</b></td><td>144,113</td><td>Clang O2</td><td>143,308</td></tr>
 <tr><td>spectral</td><td><b class="ok">259,374</b></td><td>259,435</td><td>Clang O3 v3</td><td>465,044</td></tr>
 <tr><td>stencil</td><td>142,400</td><td><b class="ok">141,171</b></td><td>GCC O3 v3</td><td>149,669</td></tr>
 <tr><td>sudoku</td><td><b class="ok">147,669</b></td><td>149,597</td><td>GCC O3 v3</td><td>180,561</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master fa6e765ed5, 7 mesures après échauffement. Dernier contrôle sur master, 9 mesures pour suffix (ef62bfd542). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master fa6e765ed5, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour suffix (ef62bfd542) et sparse (41c35fa745). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

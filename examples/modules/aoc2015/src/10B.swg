@@ -8,8 +8,7 @@ Now, starting again with the digits in your puzzle input, apply this process 50 
 
 using Core
 
-func day10B()
+func day10B(length: u64)
 {
-    day10EnsureLengths()
-    Swag.assert(day10Length50 == 5103798)
+    Swag.assert(length == 5103798)
 }

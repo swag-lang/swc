@@ -866,7 +866,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 30 of 49 | |
+  | `runtime` | 29 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 396 | 77 of 328 |
@@ -878,7 +878,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 72 of 160 | 27 of 168 |
   | `video` | 112 of 316 | 152 of 202 |
   | `gui` | 209 of 282 | 336 of 362 |
-  | `compiler` | 531 of 542 | 367 of 391 |
+  | `compiler` | 522 of 542 | 367 of 391 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -897,8 +897,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
   injector needs thread isolation and explicit protection for process-wide test state. The command-line
-  seam needs bounded Windows argument storage, error transport needs an ownership mark for its drop
-  counters, and the print seam needs to state the size it requires of its caller's buffer.
+  seam needs bounded Windows argument storage, and error transport needs an ownership mark for
+  its drop counters. The numeric print seams now take fixed-size buffers and return the
+  terminator index, checked by the native numeric text tests.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -1307,13 +1308,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 121 of the 316 tracked example sources or scripts still lack the file attribute.
+- Evidence: 119 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
   need their reference page.
-- Evidence: the five remaining sources in `aoc2015` and `aoc2016` need local or guarded caches,
-  bounded slices at raw buffer accesses, or ownership contracts for parsed instructions and values.
+- Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
+  locally and use bounded views for grid and sequence writes. Three sources in `aoc2015`
+  and `aoc2016` remain without the annotation.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 /*
 --- Day 10: Elves Look, Elves Say ---
 Today, the Elves are playing a game called look-and-say. They take turns making sequences by reading aloud the previous sequence and using that reading as the next sequence. For example, 211 is read as "one two, two ones", which becomes 1221 (1 2, 2 1s).
@@ -18,97 +19,85 @@ Your puzzle input is 1113122113.
 
 using Core
 
-internal var day10LengthsReady = false
-internal var day10Length40, day10Length50: u64
-
-internal func day10WriteCount(write: [*] u8, count: u64)->[*] u8
+private func day10WriteLargeCount(destination: [..] u8, count: u64)->u64
 {
-    if count < 10
-    {
-        write[0] = cast(u8, count) + '0'
-        return write + 1
-    }
-
-    var scan       = write
     var digits: [20] u8
     var digitCount = 0_u64
     var remaining  = count
-    for
+    while remaining
     {
-        digits[digitCount] = cast(u8, (remaining % 10)) + '0'
+        digits[digitCount] = cast(u8, remaining % 10) + '0'
         digitCount         += 1
         remaining          /= 10
-        if not remaining
-        {
-            break
-        }
     }
 
-    while digitCount
+    for index in digitCount
     {
-        digitCount -= 1
-        scan[0]    = digits[digitCount]
-        scan       += 1
+        destination[index] = digits[digitCount - index - 1]
     }
 
-    return scan
+    return digitCount
 }
 
-internal func day10RunStep(input: string, output: *String)
+private func day10RunStep(input: [..] const u8, output: *Array!{u8})
+    where ends output.buffer
+    where output.buffer apart from input
 {
-    output.clear()
-    output.reserve((input.count * 2) + 1)
+    // A run of n bytes uses at most n digits and one byte for the symbol.
+    output.resize(input.count * 2)
+    let destination = output.toSlice()
 
-    let inputLen = input.count
-    var i        = 0_u64
-    var write    = output.storage()
-    while i < inputLen
+    var index   = 0_u64
+    var written = 0_u64
+    while index < input.count
     {
-        let digit = input[i]
+        let digit = input[index]
         var count = 1_u64
-        i += 1
-        while i < inputLen and input[i] == digit
+        index += 1
+        while index < input.count and input[index] == digit
         {
             count += 1
-            i     += 1
+            index += 1
         }
 
-        write    = day10WriteCount(write, count)
-        write[0] = digit
-        write    += 1
+        if count < 10
+        {
+            destination[written] = cast(u8, count) + '0'
+            written += 1
+        }
+        else
+        {
+            written += day10WriteLargeCount(destination[written until], count)
+        }
+
+        destination[written] = digit
+        written += 1
     }
 
-    output.length = cast(u64, (write - output.buffer))
-    let outBuf = output.storage()
-    outBuf[output.length] = 0
+    output.truncate(written)
 }
 
-internal func day10EnsureLengths()
+internal func day10Lengths()->(u64, u64)
 {
-    if day10LengthsReady
-    {
-        return
-    }
+    var current, next: Array!{u8}
+    current.add(cast([..] const u8, "1113122113"))
 
-    var current: String = "1113122113"
-    var next:    String
+    var length40: u64
     for index in 50
     {
-        day10RunStep(current.toString(), ref next)
+        day10RunStep(current.toSlice(), ref next)
         swap(ref current, ref next)
 
         if index == 39
         {
-            day10Length40 = current.length
+            length40 = current.count
         }
     }
 
-    day10Length50     = current.length
-    day10LengthsReady = true
+    return (length40, current.count)
 }
 
-func day10A()
+func day10A(length: u64)
 {
-    day10EnsureLengths()
-    Swag.assert(day10Length40 == 360154)
+    Swag.assert(length == 360154)
 }

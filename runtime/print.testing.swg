@@ -1,14 +1,27 @@
 #global if #command == Swag.CompilerCommand.Test
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global namespace Swag
 
-// The conversions behind 'Swag.print' and the panic messages use names reserved to the runtime.
-// These seams let a test read the text they write.
+// These seams call the runtime printers with space for every possible spelling and its terminator.
+// Each result is the index of the null terminator in the caller's buffer.
 
 #[Swag.NoDoc]
-public func testSignedText(result: [*] u8, value: s64)->[*] u8 => __itoa(result, value)
+public func testSignedText(result: *[32] u8, value: s64)->u64
+{
+    let first: [*] u8 = ref (deref result)[0]
+    return cast(u64, __itoa(first, value) - first)
+}
 
 #[Swag.NoDoc]
-public func testUnsignedText(result: [*] u8, value: u64)->[*] u8 => __utoa(result, value)
+public func testUnsignedText(result: *[32] u8, value: u64)->u64
+{
+    let first: [*] u8 = ref (deref result)[0]
+    return cast(u64, __utoa(first, value) - first)
+}
 
 #[Swag.NoDoc]
-public func testFloatText(result: [*] u8, value: f64)->[*] u8 => __ftoa(result, value)
+public func testFloatText(result: *[64] u8, value: f64)->u64
+{
+    let first: [*] u8 = ref (deref result)[0]
+    return cast(u64, __ftoa(first, value) - first)
+}

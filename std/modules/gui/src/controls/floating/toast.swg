@@ -220,7 +220,6 @@ impl IWnd for Toast
 
     mtd impl onTimerEvent(_: *TimerEvent)
     {
-        .timer = null
         .dismiss()
     }
 

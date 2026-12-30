@@ -59,8 +59,59 @@ struct PreparedMesh
     ready:    bool     // Whether `mesh` holds the geometry; the scene reads the others itself.
 }
 
+// The packages that one step of an import places, read before it on the workers.
+struct ActorBatch
+{
+    actors:    Array!{ActorPackage}
+    meshes:    Array!{PreparedMesh}         // The meshes that no earlier batch places.
+    meshIndex: HashTable!{String, u32}      // Position in `meshes` by asset name.
+}
+
+// Reads the batches of a map in the order the scene places them.
+//
+// It shares nothing with the scene, so that one batch is read while the scene places the one before.
+struct ActorPrefetch
+{
+    mounts:    ProjectMounts
+    requested: HashSet!{String}     // Meshes that the scene holds or that a batch has read.
+    progress:  maybe *ImportProgress
+}
+
+impl ActorPrefetch
+{
+    // Replaces what `batch` holds with the packages of `files`, and the new meshes they place.
+    mtd read(batch: *ActorBatch, files: [..] const String)
+    {
+        deref batch = {}
+        batch.actors.resize(files.count)
+        for file, index in files
+        {
+            batch.actors[index].path = file
+        }
+
+        openActors(batch.actors.toSlice())
+        for ref actor in batch.actors
+        {
+            for ref mesh in actor.meshes where not .requested.contains(mesh.asset)
+            {
+                discard .requested.add(mesh.asset)
+
+                // The scene resolves the others itself, and reports them.
+                let path = catch projectAsset(ref .mounts, mesh.asset) orelse ""
+                if not path.isEmpty() and File.exists(path)
+                {
+                    batch.meshIndex[mesh.asset] = cast(u32, batch.meshes.count)
+                    batch.meshes.add({asset: mesh.asset, path: path, skeletal: mesh.skeletal})
+                }
+            }
+        }
+
+        readMeshes(batch.meshes.toSlice(), .progress)
+    }
+}
+
 // Opens the packages of `actors` on the workers, and lists the meshes that each one places.
-func openActors(actors: [..] ActorPackage)
+private func openActors(actors: [..] ActorPackage)
 {
     parallel for |actors| index in actors.count
     {
@@ -79,7 +130,7 @@ func openActors(actors: [..] ActorPackage)
 // Reads the geometry of `meshes` on the workers.
 //
 // A mesh that fails is left to the scene, which reads it again and reports the reason.
-func readMeshes(meshes: [..] PreparedMesh, progress: maybe *ImportProgress)
+private func readMeshes(meshes: [..] PreparedMesh, progress: maybe *ImportProgress)
 {
     parallel for |meshes| index in meshes.count
     {

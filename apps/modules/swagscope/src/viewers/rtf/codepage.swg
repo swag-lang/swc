@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Rtf
 
@@ -122,6 +123,7 @@ impl Decoder
 
     // Writes a lead byte that never met its second byte as an unknown character.
     mtd flush(output: *String)
+        where ends output.buffer
     {
         if .lead
         {
@@ -131,6 +133,8 @@ impl Decoder
     }
 
     mtd append(output: *String, bytes: [..] const u8, page: u32)
+        where ends output.buffer
+        where output.buffer apart from bytes
     {
         for byte in bytes
         {

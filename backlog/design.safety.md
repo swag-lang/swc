@@ -1322,11 +1322,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 576 of 576. All three module
-  setup files are strict. Of 765 application test files, 744 remain unmarked. Scope has strict DOCX,
-  ODT and PPTX fixtures, but the remaining chart fixtures need the result contract of
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 577. All three module
+  setup files are strict. Of 765 application test files, 740 remain unmarked. Scope's strict
+  sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
+  code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
+  PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
+  the application's modal-exit callback after adding an embedded resource. Their outline
+  fixtures also need the contracts that say how the tree keeps its rows.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation

@@ -946,7 +946,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 78 of 349 |
+  | `core` | 58 of 407 | 78 of 351 |
   | `net` | 3 of 30 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
@@ -1333,6 +1333,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise
   their distinct ownership shapes. Run those callers when changing a collection's signatures or annotations.
+- Evidence: 34 HashSet and HashTable tests are strict, including collisions, moves and
+  ownership assertions. Their literal comparison callbacks declare that they never lock. The 11
+  allocator and reborrow cases stay in the suite. All 45 run natively in both Release
+  configurations and check for Windows.
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
@@ -1596,6 +1600,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: put `#global #[Swag.StrictSafety]` on it and run `python3 tools/tool.py std test core -bc release`: three `strict_err_ended_view`
   with `T = Thing` of `clauses.swg`. `push` reads `me` after `items.add`, and `pop` reads it after `items.swap` and `items.popBack`. `Array.swap`
   says `drops T` for the elements that are unions, and `pop` gives away a block that a view of another element can show.
+- Evidence: the three ended-view diagnostics also reproduce with the rebuilt compiler for
+  both targets. Reacquiring the bounded element view still leaves the receiver ended after
+  `add` or `popBack`. The current queue operations preserve their move and drop contracts.
 - Next: tell a caller of `swap` that two values only change places when their type has no union, and decide what `pop` may assume of the
   views of the elements that stay.
 - Done when: `priorityqueue.swg` is strict and the tests of `core` pass.

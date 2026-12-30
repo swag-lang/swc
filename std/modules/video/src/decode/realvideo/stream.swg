@@ -333,6 +333,10 @@ internal impl IPictureDecoder for Stream
         where ends target.chromaB
         where ends target.chromaR
         where ends target.luma
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
     {
         try decodeWidened(me, source, target)
     }

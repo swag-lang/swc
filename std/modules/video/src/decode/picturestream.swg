@@ -115,10 +115,20 @@ interface IPictureDecoder
 
     // Decodes the picture with the current display rank and converts it to packed colour.
     mtd decodeNext(source: *ByteSource, target: *Image) fail
+        where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
+        where ends target
+        where lends target
+        where target apart from me
 
     // Decodes the picture with the current display rank at the depth of the codec.
     mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
         where ends me
+        where ends source.window
+        where source.window apart from me
+        where me apart from source
         where ends target.alpha
         where ends target.chromaB
         where ends target.chromaR
@@ -127,6 +137,10 @@ interface IPictureDecoder
 
 // Decodes the next picture of a codec that decodes eight bits.
 func decodeWidened(decoder: IPictureDecoder, source: *ByteSource, target: *DeepFrame) fail
+    where ends decoder
+    where ends source.window
+    where source.window apart from decoder
+    where decoder apart from source
     where ends target.alpha
     where ends target.chromaB
     where ends target.chromaR

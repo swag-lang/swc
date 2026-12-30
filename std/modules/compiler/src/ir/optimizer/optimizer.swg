@@ -849,6 +849,12 @@ internal impl Optimizer
                 // The unroller must not count extensions that only the wide products needed.
                 .deadCode.run(module, function)
             }
+
+            // The overflow path could have kept a shared subtraction inside the loop.
+            if .guards.removedPrefixGuard
+            {
+                .moveInvariants(module, function)
+            }
         }
     }
 

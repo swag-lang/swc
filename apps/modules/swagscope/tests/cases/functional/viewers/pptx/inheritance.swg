@@ -16,8 +16,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let master = ref deck.slides[1].shapes[1]
     Swag.require(master.textBold and master.textColor == "1F3A5F")
 
-    // The master dims body text with `lumMod` and `lumOff`; Impress 24.2 draws it as 545454.
-    Swag.require(deck.slides[1].shapes[2].textColor == "535353")
+    // The master dims body text with `lumMod` and `lumOff`, as Impress 24.2 draws it.
+    Swag.require(deck.slides[1].shapes[2].textColor == "545454")
     let canvas = deck.slides[1].canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "font-weight:700;"))
     Swag.require(Utf8.contains(canvas, "color:#1F3A5F;"))

@@ -41,7 +41,7 @@ public struct FaceMetadata
         style:                 StyleFlag          // Bold and italic traits declared by the style tables or subfamily name.
         isFixedPitch:          bool = false       // True when the `post` table declares a nonzero fixed-pitch value.
         italicAngle:           s32  = 0           // Signed 16.16 degrees from `post`; divide by 65536 to obtain degrees.
-        underlinePosition:     s16  = 0           // Underline center relative to the baseline, in design units.
+        underlinePosition:     s16  = 0           // Top of the underline relative to the baseline, in design units.
         underlineThickness:    s16  = 0           // Recommended underline thickness in design units.
     }
 }
@@ -101,8 +101,8 @@ public struct Face
     public readonly
     {
         style:              StyleFlag     // Declared bold and italic traits.
-        isFixedPitch:       bool          // True when the `post` table declares a nonzero fixed-pitch value.
-        italicAngle:        s32           // Signed 16.16 degrees from `post`; divide by 65536 to obtain degrees.
+        isFixedPitch:       bool          // True when the `post` table, or a bare PostScript program, declares a fixed pitch.
+        italicAngle:        s32           // Signed 16.16 degrees; divide by 65536 to obtain degrees.
         glyphCount:         u32           // Number of glyphs in the face.
         familyName:         String        // Owned font-family name.
         styleName:          String        // Owned style name such as `Regular` or `Bold`.
@@ -115,7 +115,7 @@ public struct Face
         descender:          s16           // Typographic descender in design units.
         height:             s16           // Recommended line height in design units.
         maxAdvanceWidth:    s16           // Maximum horizontal advance in design units.
-        underlinePosition:  s16           // Underline center relative to the baseline.
+        underlinePosition:  s16           // Top of the underline relative to the baseline, in design units.
         underlineThickness: s16           // Recommended underline thickness in design units.
         xHeight:            s16           // Height of a lowercase `x` in design units, or zero when the face declares none.
         capHeight:          s16           // Height of an uppercase letter in design units, or zero when the face declares none.
@@ -140,7 +140,6 @@ public struct Face
         chosenCMap:        FontRange
         cmapFormat:        u16
         numLongMetrics:    u16
-        lineGap:           s16
         macStyle:          u16
         indexToLocFormat:  s16
 

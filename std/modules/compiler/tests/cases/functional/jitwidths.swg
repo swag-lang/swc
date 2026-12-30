@@ -275,3 +275,70 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// The final vector can repeat a turn only when none of the earlier stores has changed
+// any of the three bytes read there. The first read lies between the other two.
+#test
+{
+    var pool: [512] u8
+    for i in pool.count
+    {
+        pool[i] = cast(u8, ((i * 0x9E37) >> 7) & 0xFF)
+    }
+
+    for gap in [1_u64, 64]
+    {
+        for isBack in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "neighbors", .I64, [.I64, .I64, .I64])
+            let i    = b.value(.I64)
+            let loop = b.addBlock()
+            let done = b.addBlock()
+            let zero = b.integer(.I64, 0)
+            let one  = b.integer(.I64, 1)
+            b.copy(i, zero)
+            b.jump(loop)
+            b.begin(loop)
+            let move   = isBack ? IrOp.Sub : .Add
+            let from   = b.op(move, .I64, 0, i)
+            let middle = b.op(.Load, .I8, from, imm: gap)
+            let left   = b.op(.Load, .I8, from)
+            let right  = b.op(.Load, .I8, from, imm: 2 * gap)
+            b.store(.I8, b.op(move, .I64, 1, i), b.op(.Xor, .I8, middle, b.op(.Add, .I8, left, right)))
+            b.copy(i, b.op(.Add, .I64, i, one))
+            b.branch(b.op(.LtU, .I64, i, 2), loop, done)
+            b.begin(done)
+            b.ret(i)
+            requireValid(ref module)
+            let body = bodyOf(ref module)
+            Swag.require(body.vectorLoops.count == 1)
+            var steps = 0
+            for ref inst in body.insts where inst.flags & .Vector and inst.form == .Step
+            {
+                steps += 1
+            }
+
+            Swag.require((steps >= 3) == (gap == 1), Format.toString("gap % back % steps %", gap, isBack, steps))
+            let compiled = compileVariant(ref module, 0)
+            const Counts: [12] u64 = [1, 15, 16, 17, 31, 32, 33, 47, 63, 64, 65, 97]
+            for count in Counts
+            {
+                for into in 80_u64 to 176
+                {
+                    var wanted = pool
+                    for j in count
+                    {
+                        let k = isBack ? count - 1 - j : j
+                        wanted[into + k] = wanted[128 + gap + k] ^ (wanted[128 + k] + #wrap wanted[128 + 2 * gap + k])
+                    }
+
+                    var bytes = pool
+                    let base  = cast(u64, ref bytes[0]) + (isBack ? count - 1 : 0)
+                    Swag.require(compiled.call(0, base + 128, base + into, count, 0) == count)
+                    Swag.require(not Memory.compare(ref bytes, ref wanted, 512), Format.toString("back % count % into %", isBack, count, into))
+                }
+            }
+        }
+    }
+}

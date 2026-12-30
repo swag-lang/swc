@@ -1118,7 +1118,8 @@ impl Painter
         {
             var decoration = brush.color
             decoration.a = cast(u8, Math.round(decoration.a * Math.clamp(underlineOpacity, 0, 1)))
-            var pen = Pen.createSolid(decoration, .hairline(Math.floor(font.underlineSize)))
+            let thickness = Math.floor(font.underlineSize * zoom)
+            var pen       = Pen.createSolid(decoration, .hairline(thickness))
             pen.begCapStyle = .None
             pen.endCapStyle = .None
 
@@ -1130,11 +1131,12 @@ impl Painter
                 .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
 
             case .Underline, .DoubleUnderline:
-                let yUnder = y - font.underlinePos
+                // The font states the top of the line, and a pen draws on both sides of its path.
+                let yUnder = y - font.underlinePos * zoom + thickness / 2
                 .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
                 if under == .DoubleUnderline
                 {
-                    let second = yUnder + Math.max(Math.floor(font.underlineSize), 1) + 1
+                    let second = yUnder + Math.max(thickness, 1) + 1
                     .drawLine(drawLeft, second, drawLeft + shaped.metrics.width * zoom, second, pen)
                 }
 

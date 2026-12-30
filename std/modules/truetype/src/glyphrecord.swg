@@ -199,13 +199,10 @@ public impl Face
             break
         }
 
-        // Entries past the long metrics keep only their bearing.
         if .numLongMetrics
         {
-            let long  = cast(u64, .numLongMetrics)
-            let entry = glyphIndex < long ? cast(u64, glyphIndex) * 4 + 2 : long * 4 + (glyphIndex - long) * 2
             result.hasLeftSideBearing = true
-            result.leftSideBearing    = try readS16(.horizontalMetrics.of(.fontBytes()), entry)
+            result.leftSideBearing    = .glyphLeftSideBearing(glyphIndex)
         }
 
         let gdef = findTable(me, TAG_GDEF)

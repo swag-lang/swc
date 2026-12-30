@@ -920,16 +920,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 81 of 348 |
+  | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 99 of 486 |
+  | `pixel` | 43 of 488 | 99 of 487 |
   | `gpu` | 65 of 170 | 27 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
-  | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 496 of 567 | 355 of 412 |
+  | `gui` | 210 of 283 | 338 of 365 |
+  | `compiler` | 498 of 569 | 358 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -953,6 +953,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the 22 compiler view-analysis fixtures are strict. The repeated-source test picks
   its failure message inside the failing branch and keeps both diagnostics paths. All cases
   pass natively on Linux in Release and Release Safe and check on Windows.
+- Evidence: the seven ImageReader animation blend operations and 18 reader fixtures are strict.
+  The 26 reader tests include the alpha-pair sweep and the separate allocator case. That case
+  still needs a lifetime contract for the two allocator interfaces.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.
@@ -1592,7 +1595,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.036 — Finish strict migration of Prism
 
 - Tags: #refactor #test #safety #gpu
-- Evidence: 442 of 668 production files and all 579 test files still lack the strict annotation.
+- Evidence: 442 of 668 production files and all 580 test files still lack the strict annotation.
   The remaining rendering and task paths sit on top of `core`, `gpu` and `pixel`.
 - Next: track the ownership and wait contracts of the device, frame and streaming paths as their
   dependencies become strict. Convert the tests that instantiate each migrated path.

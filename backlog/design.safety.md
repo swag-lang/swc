@@ -62,13 +62,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   function through a call, even when another branch returns a different copy.
 - Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
   (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
+- Decided: a local nested closure can carry an apart requirement to the creator of its enclosing
+  closure when both captures preserve their exact provenance and the enclosing effect ends the same
+  place. Known aliases, missing proofs and escaping closures are still refused
+  (`memory.nested_closure_apart.swg`, `memory.nested_closure_apart_rejected.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
   value do not lead there (`memory.apart_kept.swg`). The value itself, which a call can give by its address, is judged as before.
 - Open: an element of each of two lists is refused in `memory.two_lists.swg`. The graph gives both
-  traversals one view target at depth one because their element types match. Check the distinct
-  array roots and keep the rejection when a stored view links the lists.
+  traversals one view target at depth one because their element types match. A result declared
+  `from pages.buffer` can legally return a view stored in a page. Distinct array roots therefore
+  need an additional proof about the stored views before their targets can stay apart.
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
@@ -262,7 +267,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   receives, and the checker does not forget what the locals of the turn before showed. The smallest rewrite gives the turn a function. No
   function of `core`, `pixel`, the compiler, `swagvault` and `gui` is newly refused for this shape, with every source strict. A cure: forget what
   ended with a scope, once all its locals have left and all its drops have run, in the regions that can only be the inline storage of its
-  locals. What a local owned, or a local that was moved, can live longer and is left out.
+  locals. The ended slots in the fixture are exact, but the diagnostic reads a summarized region
+  shared with live slots. A reset needs provenance for each holder. What a local owned, or a local
+  that was moved, can live longer and is left out.
 - Refused though right: with every source strict, the same reading refuses five functions more, which only read such objects:
   - `readJpegLevels` of `oldjpeg.swg` in `pixel`: `me`, after the end of a `header` that only read a stream;
   - `found` of `borrowtable.swg` in the compiler: `me`, after `.only` ended lists of numbers of the same object;
@@ -832,7 +839,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 15 memory fixtures outside the normal strict suite. Nine
+- Evidence: `tests/strict/open` has 14 memory fixtures outside the normal strict suite. Eight
   produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
   diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
   Two depend on the unfinished arena and pin rules.
@@ -870,7 +877,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 51 | |
+  | `runtime` | 28 of 52 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 77 of 328 |
@@ -880,7 +887,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 110 of 316 | 151 of 202 |
+  | `video` | 110 of 316 | 146 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -916,7 +923,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
-  return the terminator index, checked by the native numeric text tests.
+  return the terminator index, checked by the native numeric text tests. Decimal integer output
+  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
+  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -981,6 +990,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in `video`: strict Y4M encoding refuses the view returned by `ByteSink.reserveMemory`
   as already ended. A local temporary and explicit provenance from the sink buffer did not remove
   the refusal. Preserve the in-place write and check both memory and file output when fixing it.
+  The planar decode fixtures in `selection` and `discard.padding` still fail when their target
+  outlives the reader: `decodeFramePlanesInto` keeps that target and also requires it apart.
+  Clarify the contract for returning or reusing the supplied planes.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1129,15 +1141,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Next: nothing until a source needs one of the two.
 - Done when: the form that a source needs is accepted, and the same with an array, an `opDrop` or a group declared first is refused.
 - Related: design.safety.005
-
-### design.safety.020 — A closure made in a closure cannot prove its captures apart
-
-- Problem: a closure that a closure makes can need two captured values apart. The outer closure has no clause and does not say in its turn that
-  its own captured values are, so the creation is refused with `strict_err_shared_capture`, although the function says `apart from`.
-- Evidence: `tests/strict/open/memory.nested_closure_apart.swg`. No source of the workspaces has the form.
-- Next: nothing until a source needs it.
-- Done when: that program is accepted, and the same without the clause of the function is refused.
-- Related: design.safety.004
 
 ### design.safety.024 — A list that ends can end an object with no type that it cannot own
 

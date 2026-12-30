@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Errors that leave the function that made their text, and the ones nothing handles.
 
 #test

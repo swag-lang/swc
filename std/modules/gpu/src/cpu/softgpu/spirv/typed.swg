@@ -526,13 +526,13 @@ func execTyped(storage: [..] u32, rec: TypedInstruction)
         execHalfFma(storage, args)
 
     case TypedFamily.Double:
-        execDouble(mem, args.buffer)
+        execDouble(storage, args)
 
     case TypedFamily.DoubleDot:
-        setDouble(mem, args[0], 0, dotDouble(mem, args[1], args[2], args[3]))
+        execDoubleDot(storage, args)
 
     case TypedFamily.DoubleFunction:
-        execDoubleFunction(mem, args.buffer)
+        execDoubleFunction(storage, args)
 
     default:
         break
@@ -588,13 +588,13 @@ impl Machine
             checkHalfFma(lane.unset.toSlice(), args)
 
         case TypedFamily.Double:
-            .checkDouble(lane, args.buffer)
+            .checkDouble(lane, args)
 
         case TypedFamily.DoubleDot:
-            fillUnset(unset + args[0], 2, spread(anyUnset(unset, args[1], args[3] * 2) | anyUnset(unset, args[2], args[3] * 2)))
+            checkDoubleDot(lane.unset.toSlice(), args)
 
         case TypedFamily.DoubleFunction:
-            .checkDoubleFunction(mod, lane, args.buffer)
+            .checkDoubleFunction(mod, lane, args)
 
         default:
             break

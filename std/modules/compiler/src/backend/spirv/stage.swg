@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -7,8 +8,11 @@ struct SpirvStage
 {
     private
     {
+        #[Swag.View]
         module:   maybe *const IrModule
+        #[Swag.View]
         shader:   maybe *const IrShader
+        #[Swag.View]
         words:    maybe *SpirvWords
         fields:   Array!{u32}     // Variable of each field in [[Compiler.IrDevice.fields]], or zero
         builtIns: [cast(u8, FirstDeviceEffect)] u32     // Variable of each function that reads one, or zero
@@ -42,6 +46,7 @@ impl SpirvStage
         where .module keeps module
         where .shader keeps shader
         where .words keeps words
+        where ends .fields
     {
         .module   = module
         .shader   = shader
@@ -117,6 +122,7 @@ impl SpirvStage
 
     // Reads what a function of the device tells of the invocation. `types` has the types of the IR.
     mtd read(call: IrDeviceCall, types: *SpirvMemory)->u32
+        where ends .words.code
     {
         let words = unwrap .words
         for item in BuiltIns where item.call == call

@@ -1,5 +1,5 @@
 #global namespace SoftGpu.Spirv
-#global #[Swag.StrictFloat]
+#global #[Swag.StrictFloat, Swag.StrictSafety]
 
 using Swag, Core
 
@@ -169,13 +169,13 @@ impl Decoder
 
 // Returns component `i` of the vector of 64-bit floats at `at`.
 #[Swag.Inline]
-func getDouble(mem: [*] u32, at: u32, i: u32 = 0)->f64 => cast #bit (f64, get64(mem, at + i * 2))
+func getDouble(mem: [..] const u32, at: u32, i: u32 = 0)->f64 => cast #bit (f64, readScalar(mem, at, .F64, i))
 
 // Writes component `i` of the vector of 64-bit floats at `at`.
 #[Swag.Inline]
-func setDouble(mem: [*] u32, at, i: u32, value: f64)
+func setDouble(mem: [..] u32, at, i: u32, value: f64)
 {
-    set64(mem, at + i * 2, floatBits(value, .F64))
+    writeScalar(mem, at, .F64, i, floatBits(value, .F64))
 }
 
 // Returns `value` with the sign of `sign`.
@@ -233,7 +233,7 @@ func splitDouble(value: f64, exponent: *s32)->f64
 
 // Returns the determinant of the matrix `m` of `n` columns without the column `column` and the row
 // `row`, which are `n` for the whole matrix.
-func minorDouble(m: [*] f64, n, column, row: u32)->f64
+func minorDouble(m: [..] const f64, n, column, row: u32)->f64
 {
     var part: [16] f64
     var size = 0_u32
@@ -246,11 +246,11 @@ func minorDouble(m: [*] f64, n, column, row: u32)->f64
         }
     }
 
-    return determinantDouble(part.buffer, row == n ? n : n - 1)
+    return determinantDouble(part[0 until size], row == n ? n : n - 1)
 }
 
 // Returns the determinant of a matrix of `n` columns, expanded along its first column.
-func determinantDouble(m: [*] f64, n: u32)->f64
+func determinantDouble(m: [..] const f64, n: u32)->f64
 {
     if n == 1
     {
@@ -275,7 +275,7 @@ func determinantDouble(m: [*] f64, n: u32)->f64
 func squareColumns(count: u32)->u32 => count == 16 ? 4 : (count == 9 ? 3 : 2)
 
 // Returns the dot product of two vectors at `a` and `b`.
-func dotDouble(mem: [*] u32, a, b, n: u32)->f64
+func dotDouble(mem: [..] const u32, a, b, n: u32)->f64
 {
     var sum = getDouble(mem, a) * getDouble(mem, b)
     for i in 1 until n
@@ -286,9 +286,16 @@ func dotDouble(mem: [*] u32, a, b, n: u32)->f64
     return sum
 }
 
-// Executes a `TypedFamily.Double` from its operands.
-#[Swag.Safety(.All, false)]
-func execDouble(mem: [*] u32, args: [*] const u32)
+// Executes a `TypedFamily.DoubleDot` from its operands.
+func execDoubleDot(mem: [..] u32, args: [..] const u32)
+{
+    setDouble(mem, args[0], 0, dotDouble(mem, args[1], args[2], args[3]))
+}
+
+// Executes a `TypedFamily.Double` from its operands. Floating-point division and arithmetic keep
+// IEEE infinities and NaNs.
+#[Swag.Safety(.Math | .NaN, false)]
+func execDouble(mem: [..] u32, args: [..] const u32)
 {
     let d = args[1]
     if args[0] == DoubleMulAdd
@@ -311,7 +318,7 @@ func execDouble(mem: [*] u32, args: [*] const u32)
         switch op
         {
         case SpvOp.FNegate:
-            set64(mem, d + i * 2, get64(mem, args[2] + i * 2) ^ 0x8000_0000_0000_0000)
+            writeScalar(mem, d, .F64, i, readScalar(mem, args[2], .F64, i) ^ 0x8000_0000_0000_0000)
             continue
 
         case SpvOp.FAdd:
@@ -381,7 +388,7 @@ func execDouble(mem: [*] u32, args: [*] const u32)
             truth = unordered
 
         case SpvOp.IsInf:
-            truth = (get64(mem, args[2] + i * 2) << 1) == 0xFFE0_0000_0000_0000
+            truth = (readScalar(mem, args[2], .F64, i) << 1) == 0xFFE0_0000_0000_0000
 
         default:
             break
@@ -391,9 +398,10 @@ func execDouble(mem: [*] u32, args: [*] const u32)
     }
 }
 
-// Executes a `TypedFamily.DoubleFunction` from its operands.
-#[Swag.Safety(.All, false)]
-func execDoubleFunction(mem: [*] u32, args: [*] const u32)
+// Executes a `TypedFamily.DoubleFunction` from its operands. Numeric results keep IEEE infinities
+// and NaNs, with undefined domains reported separately by `checkDoubleFunction`.
+#[Swag.Safety(.Math | .NaN, false)]
+func execDoubleFunction(mem: [..] u32, args: [..] const u32)
 {
     let op    = cast(GlslOp, args[0])
     let d     = args[1]
@@ -411,8 +419,9 @@ func execDoubleFunction(mem: [*] u32, args: [*] const u32)
             m[i] = getDouble(mem, a, i)
         }
 
-        let size = squareColumns(n)
-        let det  = determinantDouble(m.buffer, size)
+        let matrix = m[0 until n]
+        let size   = squareColumns(n)
+        let det    = determinantDouble(matrix, size)
         if op == GlslOp.Determinant
         {
             setDouble(mem, d, 0, det)
@@ -424,7 +433,7 @@ func execDoubleFunction(mem: [*] u32, args: [*] const u32)
         {
             for row in size
             {
-                let minor = minorDouble(m.buffer, size, row, col)
+                let minor = minorDouble(matrix, size, row, col)
                 setDouble(mem, d, col * size + row, (((col + row) & 1) == 0 ? minor : -minor) / det)
             }
         }
@@ -586,13 +595,40 @@ func execDoubleFunction(mem: [*] u32, args: [*] const u32)
     }
 }
 
+// Returns the bits that hold no value in any of `count` words of a bounded mask array.
+#[Swag.Inline]
+func anyUnset(unset: [..] const u32, first, count: u32)->u32
+{
+    var result = 0_u32
+    for i in count
+    {
+        result |= unset[first + i]
+    }
+
+    return result
+}
+
+// Writes the definedness masks within a bounded range of `unset`.
+#[Swag.Inline]
+func fillUnset(unset: [..] u32, first, count, mask: u32)
+{
+    Slice.fill(unset[first until cast(u64, first) + count], mask)
+}
+
+// Writes the definedness mask of a `TypedFamily.DoubleDot` result.
+func checkDoubleDot(unset: [..] u32, args: [..] const u32)
+{
+    let words = args[3] * 2
+    let mask  = anyUnset(unset, args[1], words) | anyUnset(unset, args[2], words)
+    fillUnset(unset, args[0], 2, spread(mask))
+}
+
 impl Machine
 {
     // Checks a `TypedFamily.Double`, and writes the masks of its result.
-    #[Swag.Safety(.All, false)]
-    mtd checkDouble(lane: *Lane, args: [*] const u32)
+    mtd checkDouble(lane: *Lane, args: [..] const u32)
     {
-        let unset = lane.unset.storage()
+        let unset = lane.unset.toSlice()
         let op    = cast(SpvOp, args[0])
         let d     = args[1]
         for i in args[4]
@@ -605,7 +641,7 @@ impl Machine
 
             if args[0] == DoubleMulAdd or (op >= SpvOp.FNegate and op <= SpvOp.FMod)
             {
-                fillUnset(unset + d + i * 2, 2, spread(mask))
+                fillUnset(unset, d + i * 2, 2, spread(mask))
             }
             else
             {
@@ -615,12 +651,11 @@ impl Machine
     }
 
     // Checks a `TypedFamily.DoubleFunction`, and writes the masks of its results.
-    #[Swag.Safety(.All, false)]
-    mtd checkDoubleFunction(mod: *const Module, lane: *Lane, args: [*] const u32)
+    mtd checkDoubleFunction(mod: *const Module, lane: *Lane, args: [..] const u32)
         where ends .faults
     {
-        let unset = lane.unset.storage()
-        let mem   = lane.mem.storage()
+        let unset = lane.unset.toSlice()
+        let mem   = lane.mem.toSlice()
         let op    = cast(GlslOp, args[0])
         let d     = args[1]
         let a     = args[4]
@@ -635,7 +670,7 @@ impl Machine
             var mask = anyUnset(unset, a, n * 2)
             mask |= b != 0 ? anyUnset(unset, b, n * 2) : 0
             mask |= c != 0 ? anyUnset(unset, c, op == GlslOp.Refract ? 2 : n * 2) : 0
-            fillUnset(unset + d, args[3] * 2, spread(mask))
+            fillUnset(unset, d, args[3] * 2, spread(mask))
             if op != GlslOp.MatrixInverse or mask != 0
             {
                 return
@@ -647,12 +682,9 @@ impl Machine
                 m[i] = getDouble(mem, a, i)
             }
 
-            if determinantDouble(m.buffer, squareColumns(n)) == 0
+            if determinantDouble(m[0 until n], squareColumns(n)) == 0
             {
-                if let fault = .report(mod, lane, .Domain)
-                {
-                    fault.detail = "inverts a matrix that has no inverse"
-                }
+                discard .report(mod, lane, .Domain, "inverts a matrix that has no inverse")
             }
 
             return
@@ -664,14 +696,14 @@ impl Machine
             var mask  = anyUnset(unset, a + i * 2, 2)
             mask |= b == 0 ? 0 : (scale ? unset[b + i] : anyUnset(unset, b + i * 2, 2))
             mask |= c == 0 ? 0 : anyUnset(unset, c + i * 2, 2)
-            fillUnset(unset + d + i * 2, 2, spread(mask))
+            fillUnset(unset, d + i * 2, 2, spread(mask))
             if op == GlslOp.Frexp or op == GlslOp.FrexpStruct
             {
                 unset[args[2] + i] = spread(mask)
             }
             else if op == GlslOp.Modf or op == GlslOp.ModfStruct
             {
-                fillUnset(unset + args[2] + i * 2, 2, spread(mask))
+                fillUnset(unset, args[2] + i * 2, 2, spread(mask))
             }
 
             if mask != 0
@@ -698,20 +730,17 @@ impl Machine
                 continue
             }
 
-            if let fault = .report(mod, lane, .Domain)
+            if scale
             {
-                if scale
-                {
-                    fault.detail = Format.toString("arguments %, % outside its domain", x, cast #bit (s32, mem[b + i]))
-                }
-                else if c != 0
-                {
-                    fault.detail = Format.toString("arguments %, %, % outside its domain", x, y, z)
-                }
-                else
-                {
-                    fault.detail = Format.toString("argument % outside its domain", x)
-                }
+                discard .report(mod, lane, .Domain, "arguments %, % outside its domain", x, cast #bit (s32, mem[b + i]))
+            }
+            else if c != 0
+            {
+                discard .report(mod, lane, .Domain, "arguments %, %, % outside its domain", x, y, z)
+            }
+            else
+            {
+                discard .report(mod, lane, .Domain, "argument % outside its domain", x)
             }
         }
     }

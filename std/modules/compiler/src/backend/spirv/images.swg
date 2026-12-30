@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -7,7 +8,9 @@ struct SpirvImages
 {
     private
     {
+        #[Swag.View]
         module: maybe *const IrModule
+        #[Swag.View]
         words:  maybe *SpirvWords
         views:  Array!{ImageView}
         loaded: Array!{LoadedImage}
@@ -37,6 +40,7 @@ impl SpirvImages
     mtd start(module: *const IrModule, words: *SpirvWords)
         where .module keeps module
         where .words keeps words
+        where ends .views
     {
         .module = module
         .words  = words
@@ -67,6 +71,8 @@ impl SpirvImages
     // Reads the four channels of a texture between its texels, in the mip level that the coordinates of the neighbor
     // fragments give, plus `bias` unless it is zero.
     mtd sample(texture, sampler: SpirvPlace, at, bias: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         var given: Array!{u32} = [.combine(texture, sampler), at]
         if bias != 0
@@ -79,30 +85,40 @@ impl SpirvImages
 
     // Does the same in the mip level `level`.
     mtd sampleLevel(texture, sampler: SpirvPlace, at, level: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         return .words!.compute(.ImageSampleExplicitLod, .texelType(), [.combine(texture, sampler), at, SpvLodOperand, level])
     }
 
     // Does the same in the mip level that the changes `dx` and `dy` of the coordinates give.
     mtd sampleGradient(texture, sampler: SpirvPlace, at, dx, dy: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         return .words!.compute(.ImageSampleExplicitLod, .texelType(), [.combine(texture, sampler), at, SpvGradOperand, dx, dy])
     }
 
     // Compares the texels around some coordinates with `reference`, in the mip level `level`.
     mtd sampleCompare(texture, sampler: SpirvPlace, at, reference, level: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         return .words!.compute(.ImageSampleDrefExplicitLod, .words.floatType(), [.combine(texture, sampler), at, reference, SpvLodOperand, level])
     }
 
     // Reads one channel of four texels.
     mtd gather(texture, sampler: SpirvPlace, at, channel: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         return .words!.compute(.ImageGather, .texelType(), [.combine(texture, sampler), at, channel])
     }
 
     // Reads a texel of a texture. `part` is its mip level, or its sample when it has several.
     mtd fetch(texture: SpirvPlace, at, part: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         let resource = ref .module!.device.resources[texture.index]
         let type     = resource.isInteger ? .words!.vectorType(.words.uintType(), 4) : .texelType()
@@ -112,6 +128,8 @@ impl SpirvImages
 
     // Returns the size of a texture or of an image, as a value of type `type`. `level` is zero for one without mip levels.
     mtd extent(texture: SpirvPlace, level, type: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         .words!.use(.ImageQuery)
         return level == 0
@@ -121,6 +139,8 @@ impl SpirvImages
 
     // Returns the number that `op` gives of a texture.
     mtd count(op: SpvOp, texture: SpirvPlace)->u32
+        where ends .words.code
+        where ends .views
     {
         .words!.use(.ImageQuery)
         return .words.compute(op, .words.uintType(), [.load(texture)])
@@ -128,6 +148,8 @@ impl SpirvImages
 
     // Reads a texel of an image.
     mtd read(image: SpirvPlace, at: u32)->u32
+        where ends .words.code
+        where ends .views
     {
         let view = .viewOf(image.index)
         .views[view].isRead = true
@@ -136,6 +158,8 @@ impl SpirvImages
 
     // Writes a texel of an image.
     mtd write(image: SpirvPlace, at, value: u32)
+        where ends .words.code
+        where ends .views
     {
         let view = .viewOf(image.index)
         .views[view].isWritten = true

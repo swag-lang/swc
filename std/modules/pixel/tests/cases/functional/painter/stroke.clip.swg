@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
@@ -41,10 +43,7 @@ using Core
     for index in frames.count
     {
         var paths = source
-        var renderer: RenderCpu
-        renderer.begin(96, 72)
-        let render: IRenderer = ref renderer
-        var painter = Painter.create(render)
+        var painter: Painter
         painter.begin()
         painter.clear(Color.fromArgb(Argb.White))
         painter.setColorMaskColor()
@@ -55,9 +54,7 @@ using Core
         painter.end()
         Swag.require(paths.at(2).isFlatten == (index == 0))
         vertices[index] = painter.vertexBuffer.count
-        expect render.draw(ref painter)
-        render.end()
-        frames[index] = renderer.surfaceImage()
+        frames[index]   = renderCpu(96, 72, ref painter)
     }
 
     Swag.require(vertices[1] < vertices[0])

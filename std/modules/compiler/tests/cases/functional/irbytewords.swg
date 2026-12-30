@@ -2,7 +2,7 @@
 
 // A reader leaves the final offset with its value. Checked reads may fail
 // before any byte, during a continuation, or on an oversized shift.
-func makeWordReader(module: *IrModule, checked: bool, offset, length: u32, changedStart = false)
+func makeWordReader(module: *IrModule, checked: bool, offset, length: u32, changedStart = false, readsWidth = false, readsAddress = false)
 {
     const Capacity = 16_u32
     module.data.resize(8 + Capacity)
@@ -88,7 +88,17 @@ func makeWordReader(module: *IrModule, checked: bool, offset, length: u32, chang
         b.begin(last)
     }
 
-    let value = b.op(.Or, .I64, sum, b.op(.Shl, .I64, end, b.op(.And, .I64, len, wrap)))
+    var value = b.op(.Or, .I64, sum, b.op(.Shl, .I64, end, b.op(.And, .I64, len, wrap)))
+    if readsWidth
+    {
+        value = b.op(.Xor, .I64, value, len)
+    }
+
+    if readsAddress
+    {
+        value = b.op(.Xor, .I64, value, b.op(.ExtendU, .I64, b.op(.Load, .I8, address)))
+    }
+
     b.ret(b.op(.Xor, .I64, value, b.op(.Mul, .I64, b.op(.Add, .I64, index, one), b.integer(.I64, 169))))
     if checked
     {
@@ -153,4 +163,30 @@ func makeWordReader(module: *IrModule, checked: bool, offset, length: u32, chang
     let a = runOnce(ref source, 0, [0_u64])
     let b = runOnce(ref module, 0, [0_u64])
     Swag.require(a.isFinished() and b.isFinished() and a.value == b.value)
+}
+
+// A later use of the first address or the running shift still sees its
+// original value. The word path can skip only the corresponding dead work.
+#test
+{
+    for readsWidth in [false, true]
+    {
+        for readsAddress in [false, true]
+        {
+            var source: IrModule
+            makeWordReader(ref source, true, 0, 7, readsWidth: readsWidth, readsAddress: readsAddress)
+            var module = source
+            let f = ref module.functions[0]
+            var graph = loopsOf(f)
+            var peeler: BytePeeler
+            Swag.require(peeler.run(f, ref graph, [KeptPlace{8, 17}]))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countOf(ref module, 0, .TrailingZeros) == 1)
+            Swag.require(countOf(ref module, 0, .Truncate) == (readsWidth ? 2 : 0))
+            Swag.require(f.terminatorOf(1).op == (readsWidth or readsAddress ? IrOp.Branch : .Jump))
+            let a = runOnce(ref source, 0, [0_u64])
+            let b = runOnce(ref module, 0, [0_u64])
+            Swag.require(a.isFinished() and b.isFinished() and a.value == b.value)
+        }
+    }
 }

@@ -258,7 +258,7 @@ private impl SweepMover
     }
 }
 
-private func sweepPlace(function: *IrFunction, defs: *const Definitions, places: [..] const KeptPlace, block: u32, sweep: RowCounter, inst: *const IrInst)->u32
+func sweepPlace(function: *IrFunction, defs: *const Definitions, places: [..] const KeptPlace, block: u32, sweep: RowCounter, inst: *const IrInst)->u32
 {
     let address = defs.instructionOf(function, inst.a)
     if inst.imm != 0 or
@@ -599,7 +599,7 @@ private impl SweepMover
     }
 }
 
-private func isTotalInteger(inst: *const IrInst)->bool
+func isTotalInteger(inst: *const IrInst)->bool
 {
     switch inst.op
     {

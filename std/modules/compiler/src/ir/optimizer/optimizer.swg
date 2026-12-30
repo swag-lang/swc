@@ -1109,6 +1109,14 @@ internal impl Optimizer
             .renumber(module, function)
         }
 
+        var partition: PartitionScan
+        if not .mover.isForDevice and partition.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         var product: WordProduct
         if not .mover.isForDevice and product.run(function, ref .graph, .plan.places.toSlice())
         {

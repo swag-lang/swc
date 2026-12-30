@@ -951,7 +951,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 494 | 98 of 487 |
+  | `pixel` | 43 of 495 | 98 of 488 |
   | `gpu` | 62 of 176 | 26 of 175 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
@@ -969,6 +969,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: symbol lookup and string extraction are strict after the table is validated. The
   returned name and path borrow the mapped bytes. The native lookup fixture checks the exclusive
   end address and truncated entries. Mapping and the raw native adapter stay in `symbols.swg`.
+- Evidence: SVG number, length and path-coordinate scanning is strict. The 29 parsing cases
+  use bounded comparisons. The separate allocator case keeps its assertions and still needs an
+  allocator lifetime proof. All 226 SVG tests pass natively in both Release configurations, and
+  the 2,156 Pixel cases check on both targets. The two benchmark renderings match exactly.
 - Evidence: SVG filter planning and evaluation and SVG mask coverage are strict. All 226 SVG
   tests pass natively in each Release configuration. The full Pixel test tree checks on Linux and
   Windows with the counted-pointer gate. Paint orchestration still needs renderer image aliases

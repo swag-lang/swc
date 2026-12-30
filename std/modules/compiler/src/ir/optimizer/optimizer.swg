@@ -979,8 +979,8 @@ internal impl Optimizer
         }
 
         // A kept value can expose a checked position inside the loop.
-        // The final store can expose the same position after the loop.
-        let checked = (kept or sunk) and GuardProver.hasStop(function)
+        // A final store or a split index can also expose bounds that were hidden before.
+        let checked = (kept or sunk or isSplit) and GuardProver.hasStop(function)
         if checked
         {
             .removeGuards(module, function)

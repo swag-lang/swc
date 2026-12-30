@@ -3,6 +3,7 @@
 //! Role: Serializes the HEIF item directory and writes the primary payload.
 #global namespace Heif
 #global internal
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors, Pixel
 
@@ -94,10 +95,9 @@ public func encodeUncompressedYuv(planes: *const YuvPlanarView, options: Uncompr
     if options.compression != .None
     {
         var input: Array!{u8}
-        input.reserve(size)
-        input.count = size
-        copyUncompressedYuvPlanes(input.storage(), planes, width, height, chromaWidth, chromaHeight)
-        try writeCompressedUncompressedSamples(ref result, input.toSlice(), cast(u32, width), cast(u32, height), 3, 0, 8, ref options, ref color)
+        let samples = input.emplaceInitSlice(size)
+        copyUncompressedYuvPlanes(samples, planes, width, height, chromaWidth, chromaHeight)
+        try writeCompressedUncompressedSamples(ref result, samples, cast(u32, width), cast(u32, height), 3, 0, 8, ref options, ref color)
         return #move result
     }
 
@@ -107,30 +107,30 @@ public func encodeUncompressedYuv(planes: *const YuvPlanarView, options: Uncompr
     target[matrixOffset]     = cast(u8, color.matrix >> 8)
     target[matrixOffset + 1] = cast(u8, color.matrix)
     target[matrixOffset + 2] = color.fullRange ? 128 : 0
-    copyUncompressedYuvPlanes(target + header.size, planes, width, height, chromaWidth, chromaHeight)
+    copyUncompressedYuvPlanes(target[header.size until], planes, width, height, chromaWidth, chromaHeight)
     return #move result
 }
 
-private func copyUncompressedYuvPlanes(target: [*] u8, planes: *const YuvPlanarView, width, height, chromaWidth, chromaHeight: u64)
+private func copyUncompressedYuvPlanes(target: [..] u8, planes: *const YuvPlanarView, width, height, chromaWidth, chromaHeight: u64)
 {
     let yBytes = width * height
     let cBytes = chromaWidth * chromaHeight
-    copyUncompressedYuvPlane(target, planes.luma, planes.lumaStride, width, height)
-    copyUncompressedYuvPlane(target + yBytes, planes.chromaB, planes.chromaStride, chromaWidth, chromaHeight)
-    copyUncompressedYuvPlane(target + yBytes + cBytes, planes.chromaR, planes.chromaStride, chromaWidth, chromaHeight)
+    copyUncompressedYuvPlane(target[until yBytes], planes.luma, planes.lumaStride, width, height)
+    copyUncompressedYuvPlane(target[yBytes until yBytes + cBytes], planes.chromaB, planes.chromaStride, chromaWidth, chromaHeight)
+    copyUncompressedYuvPlane(target[yBytes + cBytes until], planes.chromaR, planes.chromaStride, chromaWidth, chromaHeight)
 }
 
-private func copyUncompressedYuvPlane(output: [*] u8, input: [..] const u8, stride, width, height: u64)
+private func copyUncompressedYuvPlane(output: [..] u8, input: [..] const u8, stride, width, height: u64)
 {
     if stride == width
     {
-        Memory.copy(output, input[until width * height].buffer, width * height)
+        Slice.copy(output, input[until width * height])
         return
     }
 
     for row in height
     {
-        Memory.copy(output + row * width, input[row * stride until row * stride + width].buffer, width)
+        Slice.copy(output[row * width until (row + 1) * width], input[row * stride until row * stride + width])
     }
 }
 
@@ -141,17 +141,18 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => EncodeFormat
 
     mtd impl encode(buffer: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends buffer
     {
         if Swag.kindOf(options) == UncompressedEncodeOptions
         {
-            let settings = cast(*const UncompressedEncodeOptions, unwrap options.buffer)
-            try writeUncompressed(buffer, ref image, settings)
+            let settings = assume cast(UncompressedEncodeOptions, options)
+            try writeUncompressed(buffer, ref image, ref settings)
             return
         }
 
         if image.pixelFormat == .RGBA8 or image.pixelFormat == .BGRA8
         {
-            let rgba = image.pixels.storage()
+            let rgba = image.pixels.toSlice()
             for index in image.byteCount / 4 where rgba[4 * index + 3] != 255
             {
                 fail UnsupportedFormatError{"HEIF JPEG encoding requires opaque pixels"}
@@ -165,15 +166,12 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"HEIF JPEG item exceeds the compact box size limit"}
         }
 
-        var sink     = ByteSink.createMemory(buffer)
         let channels = image.pixelFormat == .Gray8 ? 1_u8 : 3_u8
-        try writeHeader(ref sink, cast(u32, image.width), cast(u32, image.height), channels, cast(u32, size), JpegId)
+        try writeHeaderToMemory(buffer, cast(u32, image.width), cast(u32, image.height), channels, cast(u32, size), JpegId)
         for bucket in jpeg where bucket.count
         {
-            try sink.write(bucket.bytes())
+            buffer.addBytes(bucket.bytes(), contiguous: false)
         }
-
-        try sink.close()
     }
 }
 
@@ -204,17 +202,19 @@ private func writeUncompressed(buffer: *ConcatBuffer, image: *const Image, optio
     let header   = depth == 16 ? (channels == 1 ? RawGray16Header : channels == 4 ? RawRgba16Header : RawRgb16Header) :
                    (channels == 1 ? RawGray8Header : channels == 4 ? RawRgba8Header : RawRgb8Header)
     let bytes = writeStoredRawHeader(buffer, ref header, cast(u32, image.width), cast(u32, image.height), cast(u32, image.byteCount))
-    copyUncompressedRows(bytes + header.size, image, depth)
+    copyUncompressedRows(bytes[header.size until], image, depth)
 }
 
-private func writeStoredRawHeader(buffer: *ConcatBuffer, header: *const StoredItemHeader, width, height, size: u32)->[*] u8
+private func writeStoredRawHeader(buffer: *ConcatBuffer, header: *const StoredItemHeader, width, height, size: u32)->[..] u8
+    where result from buffer
+    where ends buffer.firstBucket
 {
-    let bytes = buffer.reserveInPlace(header.size + size).buffer
-    Memory.copy(bytes, ref header.bytes[0], header.size)
-    Math.writeBigEndian!{u32}(bytes + header.patches.dimensions, width)
-    Math.writeBigEndian!{u32}(bytes + header.patches.dimensions + 4, height)
-    Math.writeBigEndian!{u32}(bytes + header.patches.extentSize, size)
-    Math.writeBigEndian!{u32}(bytes + header.patches.mediaSize, size + 8)
+    let bytes = buffer.reserveInPlace(header.size + size)
+    Slice.copy(bytes[until header.size], header.bytes[until header.size])
+    Math.writeBigEndian(bytes, header.patches.dimensions, width)
+    Math.writeBigEndian(bytes, header.patches.dimensions + 4, height)
+    Math.writeBigEndian(bytes, header.patches.extentSize, size)
+    Math.writeBigEndian(bytes, header.patches.mediaSize, size + 8)
     return bytes
 }
 
@@ -223,11 +223,10 @@ private func writeCompressedUncompressed(buffer: *ConcatBuffer, image: *const Im
     let depth    = image.pixelFormat.bitDepth()
     let channels = image.bytesPerPixel / (depth / 8)
     var input: Array!{u8}
-    input.reserve(image.byteCount)
-    input.count = image.byteCount
-    copyUncompressedRows(input.storage(), image, depth)
+    let samples  = input.emplaceInitSlice(image.byteCount)
+    copyUncompressedRows(samples, image, depth)
     try writeCompressedUncompressedSamples(buffer,
-                                           input.toSlice(),
+                                           samples,
                                            cast(u32, image.width),
                                            cast(u32, image.height),
                                            channels,
@@ -266,26 +265,43 @@ private func writeCompressedUncompressedSamples(buffer: *ConcatBuffer, samples: 
     try sink.close()
 }
 
-private func copyUncompressedRows(target: [*] u8, image: *const Image, depth: u8)
+private func copyUncompressedRows(target: [..] u8, image: *const Image, depth: u8)
 {
     let stride = cast(u64, image.rowStride)
-    let source = image.pixels.storage()
-    for y in cast(u64, image.height)
+    let height = cast(u64, image.height)
+    let source = image.pixels.toSlice()
+    for y in height
     {
-        let row         = source + (cast(u64, image.height - 1) - y) * stride
-        let destination = target + y * stride
+        let start       = (height - 1 - y) * stride
+        let row         = source[start until start + stride]
+        let destination = target[y * stride until (y + 1) * stride]
         if not Core.BIG_ENDIAN and depth == 16
         {
-            swapUncompressedWordBytes(destination, row, stride)
+            using Math.Simd
+            var at = 0_u64
+            while at + 16 <= stride
+            {
+                let samples = Slice.loadAt!{U16x8}(row, at)
+                Slice.storeAt(destination, at, Swag.byteSwap(samples))
+                at += 16
+            }
+
+            while at < stride
+            {
+                destination[at]     = row[at + 1]
+                destination[at + 1] = row[at]
+                at += 2
+            }
         }
         else
         {
-            Memory.copy(destination, row, stride)
+            Slice.copy(destination, row)
         }
     }
 }
 
 func writeAvif(buffer: *ConcatBuffer, width, height: u32, level: u8, payload: [..] const u8, color = false, depth = 8_u8) fail
+    where ends buffer
 {
     var sink     = ByteSink.createMemory(buffer)
     let channels = color ? 3_u8 : 1_u8
@@ -312,9 +328,7 @@ private func buildStoredItemHeader(channels: u8, profile: u32, depth: u8, yuv: m
 {
     var result: #returntype
     var buffer: ConcatBuffer
-    var sink = ByteSink.createMemory(ref buffer)
-    expect writeHeader(ref sink, 0, 0, channels, 0, UncompressedId, profile, depth, patches: ref result.patches, yuv: yuv)
-    expect sink.close()
+    expect writeHeaderToMemory(ref buffer, 0, 0, channels, 0, UncompressedId, profile, depth, patches: ref result.patches, yuv: yuv)
     result.size = buffer.count()
     Swag.assert(result.size <= result.bytes.count)
     var offset = 0_u64
@@ -347,6 +361,15 @@ private func buildStoredYuvHeaders()->[3] StoredItemHeader
 }
 
 private const RawYuvHeaders = #run buildStoredYuvHeaders()
+
+// Writes the directory and leaves the memory buffer positioned for the payload.
+private func writeHeaderToMemory(buffer: *ConcatBuffer, width, height: u32, channels: u8, size, kind: u32, profile = 0_u32, depth = 8_u8, patches: maybe *HeaderPatches = null, yuv: maybe *const EncodedYuvProperties = null) fail
+    where ends buffer
+{
+    var sink = ByteSink.createMemory(buffer)
+    try writeHeader(ref sink, width, height, channels, size, kind, profile, depth, patches: patches, yuv: yuv)
+    try sink.close()
+}
 
 // Emits the single-item HEIF directory and locates its primary payload.
 private func writeHeader(sink: *ByteSink, width, height: u32, channels: u8, size, kind: u32, profile = 0_u32, depth = 8_u8, av1Level = 0_u8, compression = 0_u32, patches: maybe *HeaderPatches = null, yuv: maybe *const EncodedYuvProperties = null) fail

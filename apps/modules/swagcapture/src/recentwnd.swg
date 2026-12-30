@@ -11,6 +11,102 @@ const RecentPadding = 12.0
 const LinkBadgeSize  = 16.0
 const LinkBadgeGlyph = 12.0
 
+// Side of the cross closing the recent strip.
+const RecentCloseSize = 18.0
+
+// The panel holding the recent strip. A cross in its top right margin closes it, and shows only
+// while the pointer is over the panel.
+struct RecentBar
+{
+    using wnd:   Wnd
+    late main:        *MainWnd
+    closeButton:      maybe *IconButton     // Missing while the panel is first sized.
+}
+
+impl RecentBar
+{
+    func create(main: *MainWnd, height: f32)->*RecentBar
+    {
+        with let bar = Wnd.create!{RecentBar}(main, {0, 0, 0, height})
+        {
+            .main = main
+            // The thumbnails take the pointer: the panel watches theirs as well as its own.
+            .hookOnChildEvent = func(wnd, evt)->bool
+            {
+                if evt is MouseEvent as mouse
+                {
+                    (assume cast(*RecentBar, wnd)).revealClose(mouse)
+                }
+
+                return false
+            }
+        }
+
+        return bar
+    }
+
+    // Adds the cross. Call it after the strip is in place, so the cross stands above it.
+    mtd createCloseButton()
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends .children
+    {
+        let icon = .theme().icon(.WndClose, .themeMetrics().embInfo_CloseGlyph)
+        with .closeButton = IconButton.create(me, icon, {0, 0, RecentCloseSize, RecentCloseSize}, flags: .Flat)
+        {
+            .focusPolicy = .None
+            .hide()
+            .sigPressed += func|bar = me|(_)
+            {
+                bar.closeButton?.hide()
+                bar.main.postCommandEvent(ActionView.Recent)
+            }
+        }
+    }
+
+    // Shows the cross while the pointer is over the panel.
+    private mtd revealClose(evt: *MouseEvent)
+    {
+        let close = .closeButton orelse return
+        if evt.kind != .Enter and evt.kind != .Leave and evt.kind != .Move
+        {
+            return
+        }
+
+        let inside = .surfaceRect().contains(evt.surfacePos)
+        if inside == close.isLocallyVisible()
+        {
+            return
+        }
+
+        if inside
+        {
+            // Read here, so a change of language or of palette needs no rebuild.
+            close.setToolTip(appStrings().tip_HideRecent, Input.formatKeyShortcut(.CtrlShift, .H))
+            close.setIconColor(.themeColors().faintText)
+        }
+
+        close.show(inside)
+    }
+}
+
+private impl IWnd for RecentBar
+{
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        let close  = .closeButton orelse return
+        let margin = .themeMetrics().panel_GutterSize
+        close.setPosition({.position.width - margin - RecentCloseSize, Math.max((margin - RecentCloseSize) * 0.5, 0),
+                                  RecentCloseSize, RecentCloseSize})
+    }
+
+    mtd impl onMouseEvent(evt: *MouseEvent)
+    {
+        .revealClose(evt)
+        evt.accepted = false
+    }
+}
+
 // One thumbnail of the recent strip: the capture file, its linked image, and its preview.
 struct RecentItem
 {

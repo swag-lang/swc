@@ -85,16 +85,13 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
 - Tags: #design #api #language
-- Evidence: `opSlice` of `Array` and `String` receives an included upper endpoint, so `items[until 0]` and
-  `items[items.count to]` have no valid form. Release returns an empty slice and devmode panics. Seen
-  in the selected text of an edit box, in the worksheet reader of Swag Scope and twice in its sound markers
-  (`paintMarks`, `loopLine`), and in the DTS-HD downmix of Audio.
-- Next: classify collection slices and index loops in the Swag workspaces by whether their upper endpoint
-  is a bound/count or an included index. Prefer `until` for the first and migrate coherent
-  API families and examples. Pass an exclusive end to custom `opSlice` so empty slices can be
-  expressed. Check for overflow before converting an inclusive maximum endpoint.
-- Done when: the convention is documented and applied across collections, with empty, adjacent,
-  inverted and maximum-endpoint cases covered using existing syntax.
+- Evidence: the compiler and Core now use an exclusive end for `opSlice`, including empty slices.
+  Some index loops, including examples in AoC and the MP4 truncation fixtures, still express a
+  count boundary as `to count - 1`.
+- Next: audit the remaining index loops and slices whose upper endpoint is derived from a collection
+  count. Use `until` for count boundaries and keep `to` for included positions.
+- Done when: count-based loops and slices use the documented half-open convention and the migrated
+  consumers cover empty inputs and the final element.
 
 ### language.design.053 — Make units checkable at standard-library boundaries
 
@@ -144,22 +141,16 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.055 — Serialize tagged unions in TagBin
 
 - Tags: #feature #design #language
-- Evidence: a tagged union's `TypeInfoStruct.unionInfo()` supplies the tag enum and
-  maps its raw values to reflected payload fields
-  ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)).
-- Proposed contract: TagBin writes the tag and only its active payload. It rejects
-  any tag that the enum does not name, including for extensible or incomplete
-  enums. Decode replaces the tag and payload together, releasing the former
-  payload and preserving the destination if decoding fails.
-- Decisions: choose the wire encoding for tagged unions and specify how a tag with
-  no reflected payload is represented. `Scc.MetadataValue` uses explicit field
-  encoders and decoders and retains unknown field IDs
-  ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Decide how existing SCC
-  files and values with several populated fields are handled before migrating it.
-- Next: use the tag descriptor in the planned, direct, dynamic and named TagBin
-  paths, then migrate `Scc.MetadataValue` under the agreed wire policy.
-- Done when: TagBin round-trips only the active payload, rejects unknown tags and
-  preserves the previous value on failure, and SCC uses a tagged representation.
+- Evidence: the [typed and named TagBin paths](../std/modules/core/help/04-files-paths-and-serialization.md#tagged-unions)
+  use unsigned tag bits followed by the active payload, if any. They handle scalar, numeric
+  enum and owned `String` payloads. Planned and streaming paths report unsupported unions.
+- Next: extend atomic case replacement to structured payloads and sequences and use the
+  same representation in the planned and streaming paths. Decide whether to stage whole
+  records when a caller needs rollback across fields.
+- Decisions: `Scc.MetadataValue` uses explicit field encoders and decoders and retains unknown
+  field IDs ([scc.swg](../std/modules/core/src/filesystem/scc.swg)). Define how values with
+  several populated fields and unknown field IDs are handled when migrating to tagged cases.
+- Done when: all TagBin paths agree on tags and payloads, and SCC uses a tagged representation.
 - Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source

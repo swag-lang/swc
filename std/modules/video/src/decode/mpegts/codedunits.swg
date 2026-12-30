@@ -4,6 +4,7 @@
 //! Role: This file finds the units of a video stream while it is read once, without keeping it.
 //
 #global namespace MpegTs
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -40,10 +41,15 @@ struct CodedUnitSplitter
 impl CodedUnitSplitter
 {
     // Takes bytes from the front of `bytes` until they complete a unit.
-    mtd next(bytes: *[..] const u8, unit: *CodedUnit)->bool
-        where unit.head keeps me
+    // The returned head borrows the splitter until the next `next` or `finish`.
+    mtd next(bytes: [..] const u8)->struct { unit: CodedUnit, consumed: u64, isComplete: bool }
+        where result from .taken
+        where ends .head
+        where ends .taken
+        where .head apart from bytes
+        where .taken apart from bytes
     {
-        var input  = deref bytes
+        var input  = bytes
         var offset = 0_u64
         for
         {
@@ -69,24 +75,24 @@ impl CodedUnitSplitter
 
             let start     = .position + index - zeros
             let completes = .hasUnit
+            var unit: CodedUnit
             if completes
             {
                 .keep(input[until index])
-                .complete(start, unit)
+                unit = .complete(start)
             }
 
-            .hasUnit    = true
-            .start      = start
-            .payload    = .position + index + 1
-            .position   += offset
-            .zeros      = 0
-            deref bytes = input[offset until input.count]
+            .hasUnit  = true
+            .start    = start
+            .payload  = .position + index + 1
+            .position += offset
+            .zeros    = 0
             if completes
             {
-                return true
+                return {unit, bytes.count - input.count + offset, true}
             }
 
-            input  = deref bytes
+            input  = input[offset until input.count]
             offset = 0
         }
 
@@ -101,30 +107,32 @@ impl CodedUnitSplitter
             end -= 1
         }
 
-        .zeros      = input.count - end + (end ? 0 : .zeros)
-        .position   += input.count
-        deref bytes = input[input.count until input.count]
-        return false
+        .zeros    = input.count - end + (end ? 0 : .zeros)
+        .position += input.count
+        return {CodedUnit{}, bytes.count, false}
     }
 
     // Completes the unit in progress where the stream ends or breaks off. The next one needs a
     // whole start code after this point.
-    mtd finish(unit: *CodedUnit)->bool
-        where unit.head keeps me
+    mtd finish()->struct { unit: CodedUnit, isComplete: bool }
+        where result from .taken
+        where ends .head
+        where ends .taken
     {
         let end = .position - .zeros
         .zeros = 0
         if not .hasUnit
         {
-            return false
+            return {CodedUnit{}, false}
         }
 
         .hasUnit = false
-        .complete(end, unit)
-        return true
+        return {.complete(end), true}
     }
 
     private mtd keep(bytes: [..] const u8)
+        where ends .head
+        where .head apart from bytes
     {
         if .head.count < UnitHeadBytes
         {
@@ -132,12 +140,15 @@ impl CodedUnitSplitter
         }
     }
 
-    private mtd complete(end: u64, unit: *CodedUnit)
+    private mtd complete(end: u64)->CodedUnit
+        where result from .taken
+        where ends .head
+        where ends .taken
     {
         // The zeros before the next start code were kept before they were known to be padding.
         let size = end > .payload ? end - .payload : 0
         Core.swap(ref .head, ref .taken)
         .head.clear()
-        deref unit = {.start, .payload, size, .taken.toSlice()[until Math.min(.taken.count, size)]}
+        return {.start, .payload, size, .taken.toSlice()[until Math.min(.taken.count, size)]}
     }
 }

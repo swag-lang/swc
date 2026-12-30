@@ -539,3 +539,28 @@ func opaqueIdx(v: u64)->u64
     Swag.require(restOf([1, 2, 3], 3) == 0)
     Swag.require(restOf([1, 2, 3], 1) == 2)
 }
+
+struct SliceEndpointProbe {}
+
+impl SliceEndpointProbe
+{
+    mtd const opSlice(first, end: u64)->string
+    {
+        discard first, end
+        return ""
+    }
+}
+
+#test
+{
+    // Even an unchecked collection must not receive the wrapped end.
+    #[Swag.Safety(.BoundCheck, false), Swag.Safety(.Overflow, false)]
+    func inclusiveEndWithNoSuccessor(last: u64)->string
+    {
+        let values = SliceEndpointProbe{}
+        return values[to last]     // swc-expected-error {{safety_err_runtime}}
+    }
+
+    const result = #run inclusiveEndWithNoSuccessor(Swag.U64.Max)
+    Swag.require(result == "")
+}

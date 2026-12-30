@@ -54,6 +54,12 @@ internal func isTagBinField(field: *const Swag.TypeField)->bool
 // Missing, zero, or duplicate IDs fail with [[Core.Errors.SerializationError]].
 public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
 {
+    // A tagged case is selected by its tag rather than by a record field ID.
+    if TagBin.isTagBinTaggedUnion(type)
+    {
+        return
+    }
+
     var ids: Array!{u32}
     var unknownFieldSidecars = 0_u64
     for field in type.fields

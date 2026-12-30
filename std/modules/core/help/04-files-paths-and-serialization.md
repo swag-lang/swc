@@ -204,6 +204,30 @@ For state with a named schema, [[Core.Serialization.TagBin.encodeNamed]] and
 [[Core.Serialization.Key]] unchanged when renaming a persisted field. Concrete structs stored
 through an interface use [[Core.Serialization.TypeKey]] as their registered wire identity.
 
+### Tagged unions
+
+The typed and named TagBin entry points encode a tagged union as a sequence of
+one or two values. The first is the unsigned storage bits of the discriminator,
+including for signed tags. The second is present only for a tag that selects a
+payload. Keep the numerical tag values stable across schema revisions. A typed
+root union has a `TagBinTypeId` and uses field `1` of its document for the sequence.
+A union field in a record uses the field's ID, and its individual payloads do not
+need field IDs.
+
+A tag must name a declared enum value, even for an incomplete or extensible enum.
+TagBin writes only its active payload. Scalar, numeric enum and owned `String`
+payloads are supported. An empty case is supported when reflection exposes every
+payload field, as reported by `Swag.TypeInfoFlags.CompleteUnionCases`.
+Use the typed or named entry points for unions. The streaming encoder and decoder,
+sequences of unions, named interface objects containing a union as their concrete
+type, and named substitution callbacks for union cases report
+`UnsupportedFormatError`.
+
+A failed decode of a case leaves that union's tag and payload unchanged. On
+success TagBin releases the previous payload before installing the replacement.
+A containing record can still have other fields updated before a later field
+fails.
+
 Treat external input as untrusted. Keep parsing errors at the boundary, add the
 filename or protocol context there, and only pass validated values into the rest
 of the program.

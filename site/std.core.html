@@ -37513,13 +37513,13 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">widenLow</span>(value: <span class="SCst"><a href="#Core_Math_Simd_S32x8">S32x8</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Simd_S64x4">S64x4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_allOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.allOf</span> <a class="api-item-permalink" href="#Core_Slice_allOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L111">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_allOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.allOf</span> <a class="api-item-permalink" href="#Core_Slice_allOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L71">src</a></div>
 <p>Returns whether <span class="code-inline">predicate</span> holds for every element.</p>
 <p>Returns true for an empty slice.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> allOf!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>, predicate: <span class="SKwd">func</span>||(<span class="SCst">T</span>)-&gt;<span class="STpe">bool</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_anyOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.anyOf</span> <a class="api-item-permalink" href="#Core_Slice_anyOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L124">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_anyOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.anyOf</span> <a class="api-item-permalink" href="#Core_Slice_anyOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L84">src</a></div>
 <p>Returns whether <span class="code-inline">predicate</span> holds for at least one element.</p>
 <p>Returns false for an empty slice.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> anyOf!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>, predicate: <span class="SKwd">func</span>||(<span class="SCst">T</span>)-&gt;<span class="STpe">bool</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -37670,26 +37670,26 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> drops <span class="SCst">R</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_max" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.max</span> <a class="api-item-permalink" href="#Core_Slice_max" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L91">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_max" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.max</span> <a class="api-item-permalink" href="#Core_Slice_max" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/order.swg#L31">src</a></div>
 <p>Returns the greatest element and its index.</p>
 <p>When several elements are the greatest, the first one is returned. The slice must not be empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> max!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>)-&gt;{ value: <span class="SCst">T</span>, index: <span class="STpe">u64</span> }</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_min" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.min</span> <a class="api-item-permalink" href="#Core_Slice_min" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L71">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_min" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.min</span> <a class="api-item-permalink" href="#Core_Slice_min" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/order.swg#L10">src</a></div>
 <p>Returns the smallest element and its index.</p>
 <p>When several elements are the smallest, the first one is returned. The slice must not be empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> min!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>)-&gt;{ value: <span class="SCst">T</span>, index: <span class="STpe">u64</span> }</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_nextPermutation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.nextPermutation</span> <a class="api-item-permalink" href="#Core_Slice_nextPermutation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L171">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_nextPermutation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.nextPermutation</span> <a class="api-item-permalink" href="#Core_Slice_nextPermutation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/order.swg#L73">src</a></div>
 <p>Rearranges the elements into the next permutation in lexicographic order.</p>
 <p>Returns false, leaving the slice unchanged, when it already holds the last permutation, which is the descending order. Starting from ascending order and calling it until it returns false visits every distinct permutation once.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> nextPermutation!{<span class="SCst">T</span>}(values: [..] <span class="SCst">T</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> drops <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_noneOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.noneOf</span> <a class="api-item-permalink" href="#Core_Slice_noneOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L137">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_noneOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.noneOf</span> <a class="api-item-permalink" href="#Core_Slice_noneOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L97">src</a></div>
 <p>Returns whether <span class="code-inline">predicate</span> holds for no element.</p>
 <p>Returns true for an empty slice.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> noneOf!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>, predicate: <span class="SKwd">func</span>||(<span class="SCst">T</span>)-&gt;<span class="STpe">bool</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -37713,7 +37713,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> drops <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_reverse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.reverse</span> <a class="api-item-permalink" href="#Core_Slice_reverse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/treat.swg#L148">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_reverse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.reverse</span> <a class="api-item-permalink" href="#Core_Slice_reverse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/slice/order.swg#L50">src</a></div>
 <p>Reverses the order of the elements in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> reverse!{<span class="SCst">T</span>}(values: [..] <span class="SCst">T</span>)
     <span class="SLgc">where</span> drops <span class="SCst">T</span></span></div>

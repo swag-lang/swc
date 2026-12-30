@@ -1198,6 +1198,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   compatibility, finds the shared packet, and sets the decoder cursor and signed frame shift.
   The source replacement and stream close keep their order. The 23 continuation and playback
   cases pass natively in both Release configurations and check for Windows.
+- Evidence: strict Audio code resets the decode cursor and chooses the packet and discard
+  count for a seek. The codec close and reset calls keep their order. The 13 seek, omission,
+  loop and continuation cases pass natively in both Release configurations and check for
+  Windows. The generated module documentation is identical.
 - Evidence: 23 MP3 tests check the decoder, seek index, range reads and read-ahead in strict
   code. The malformed-padding fixture checks the tag before editing its bounded delay field.
   The two playback cases keep their original code. All 25 cases run natively in both Release

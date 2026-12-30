@@ -120,10 +120,7 @@ impl Voice
     {
         let file = unwrap .file
         .destroyCodec()
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = 0
-        .readFrame         = target
+        .resetSourceCursor(target)
         if not file.usesPacketCodec()
         {
             let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
@@ -138,18 +135,7 @@ impl Voice
         }
 
         .packetCodec?.reset()
-        if target >= file.frameCount
-        {
-            .streamPacketIdx = file.packets.count
-            return
-        }
-
-        // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
-        // so a random seek has the same samples as uninterrupted playback.
-        let decodedTarget = target + file.leadingTrim
-        let preroll       = file.prerollPacket(file.packetAtDecodedFrame(decodedTarget))
-        .streamPacketIdx   = preroll
-        .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
+        .seekPacketCursor(file, target)
     }
 
     // Moves decoding to `next`, which indexes other packets of the same stored sound, and keeps the decoder.
@@ -535,10 +521,7 @@ impl Voice
         where ends .codec
         where ends .packetCodec
     {
-        .readFrame         = 0
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = .file ? cast(u32, .file.leadingTrim) : 0
+        .resetSourceCursor(0, .file ? cast(u32, .file.leadingTrim) : 0)
         .destroyCodec()
         if .file and not .file.linkTable.isEmpty()
         {
@@ -551,10 +534,7 @@ impl Voice
     mtd closeData(releaseSource = true)
         where ends .stream
     {
-        .readFrame         = 0
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = 0
+        .resetSourceCursor(0)
         if releaseSource
         {
             .stream.close()

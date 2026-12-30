@@ -61,6 +61,32 @@ impl Voice
         return Math.min(targetBytes, .decodedBufferCapacity())
     }
 
+    // Clears source offsets and sets the audible frame and leading discard.
+    mtd resetSourceCursor(frame: u64, discardFrames = 0_u32)
+    {
+        .streamCurSeek     = 0
+        .streamPacketIdx   = 0
+        .seekDiscardFrames = discardFrames
+        .readFrame         = frame
+    }
+
+    // Selects the first packet to read after a seek and the leading frames to discard.
+    mtd seekPacketCursor(file: *const SoundFile, target: u64)
+    {
+        if target >= file.frameCount
+        {
+            .streamPacketIdx = file.packets.count
+            return
+        }
+
+        // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
+        // so a random seek has the same samples as uninterrupted playback.
+        let decodedTarget = target + file.leadingTrim
+        let preroll       = file.prerollPacket(file.packetAtDecodedFrame(decodedTarget))
+        .streamPacketIdx   = preroll
+        .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
+    }
+
     // Returns the packet of the source that the next buffer starts in.
     mtd const nextPacket()->u64
     {

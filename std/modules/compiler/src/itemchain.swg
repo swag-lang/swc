@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -8,6 +9,7 @@ using Core
 // list is not seen.
 struct ItemChain!{T}
 {
+    #[Swag.View]
     items: *const Array!{T}
     first: u32     // Or `NoValue`
 }
@@ -35,4 +37,5 @@ impl ItemChain
 }
 
 // Returns the chain of `items` that starts at `first`, which is `NoValue` when it is empty.
-func chainOf!{T}(items: *const Array!{T}, first: u32)->ItemChain!{T} => {items, first}
+func chainOf!{T}(items: *const Array!{T}, first: u32)->ItemChain!{T}
+    where result from items => {items, first}

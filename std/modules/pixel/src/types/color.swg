@@ -297,7 +297,7 @@ impl Color
 
         if clampedSaturation == 0
         {
-            .r = cast(u8, (255 * clampedLightness))
+            .r = cast(u8, Math.round(255 * clampedLightness))
             .g = .r
             .b = .r
         }

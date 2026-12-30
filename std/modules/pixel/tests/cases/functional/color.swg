@@ -142,3 +142,15 @@ private func checkColorValue(color: *Color, text: string) fail { discard try Str
     Swag.require(dark.x == 0 and dark.w == 1)
     Swag.require(bright.x > 0.8 and bright.x < bright.y and bright.z <= 1)
 }
+
+// A gray is rounded the way a color of the same lightness is.
+#test
+{
+    Swag.require(Color.fromHsl(0.6, 0, 0.5).r == 128)
+    for level in 256_u32
+    {
+        let gray = Color.fromRgb(cast(u8, level), cast(u8, level), cast(u8, level))
+        let {h, s, l} = gray.toHsl()
+        Swag.require(Color.fromHsl(h, s, l) == gray)
+    }
+}

@@ -357,11 +357,11 @@ func growInPlace(value: Thing, request: *Swag.AllocatorRequest)->u64
     Swag.require(observed == 127 and request.address == address)
 }
 
-// The call-site borrow must survive lowering inside an assertion condition.
+// The call-site borrow must survive lowering inside a requirement condition.
 #test
 {
     var value: Thing = Thing{value: 131}
-    mustReject(func|ref value|() { Swag.assert(readBeside(value, laterArgument(ref value)) == 132) })
+    mustReject(func|ref value|() { Swag.require(readBeside(value, laterArgument(ref value)) == 132) })
     Swag.require(value.value == 131)
 }
 

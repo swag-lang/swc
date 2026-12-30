@@ -66,21 +66,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
-### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
-
-- Tags: #feature #design #safety #language #compiler #tooling
-- Evidence: release disables `.Assert` outside ordinary `swc test` runs, so an assertion's argument is not
-  evaluated there. `Swag.assert(re.match(deref l))` in `examples/modules/aoc2017` silently
-  skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
-  the argument's effect.
-- Proposed contract: diagnose an assertion argument that calls a non-`const` method, assigns,
-  or otherwise writes observable state. Reject provable observable effects, including writes through aliases and transitive
-  callees. Treat a non-const receiver as a lead for effect analysis rather than proof of a write.
-- Next: add an `errors/sema` case for a call with an observable effect inside `Swag.assert`, measure how many
-  existing assertions in the Swag workspaces the rule would flag, and pick the severity from that count.
-- Done when: a call with proven observable effects in an assertion operand is rejected and the workspaces
-  is clean.
-
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
 - Tags: #design #language #compiler

@@ -370,6 +370,7 @@ enum DiagnosticId: u16
     SemaNoteBorrowReadHere
     SemaNoteIterationSourceHere
     SemaErrAssertFailed
+    SemaErrAssertionEffect
     SemaErrCheckFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
@@ -1120,6 +1121,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteBorrowPropagatedThrough,             "sema_note_borrow_propagated_through",               .Note,    "the borrow is propagated through '{sym}'"},
     {.SemaNoteBorrowReadHere,                      "sema_note_borrow_read_here",                        .Note,    "'{sym}' is read here"},
     {.SemaNoteIterationSourceHere,                 "sema_note_iteration_source_here",                   .Note,    "'{sym}' is being iterated here"},
+    {.SemaErrAssertionEffect,                     "sema_err_assertion_effect",                        .Error,   "an operand of 'Swag.assert' has an observable effect; [help] perform the operation before the assertion and pass its result"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold{because}"},
     {.SemaErrCheckFailed,                          "sema_err_check_failed",                             .Error,   "check does not hold{because}"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},

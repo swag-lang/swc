@@ -466,15 +466,15 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   of an approximated material, through functions, static switches, static component masks,
   material attributes, Substrate legacy conversions, slabs and decals. Each input becomes a
   constant, a texture with a factor, or an image computed from its textures when it is cooked.
-  On `ElectricDreams_Env`, 304 of the 368 materials remain approximate, down from 361. The
+  On `ElectricDreams_Env`, 297 of the 368 materials remain approximate, down from 361. The
   report names every blocked input with the expression that stops it. The first obstacles of
   the remaining ones are:
   world-aligned layers and distance-field occlusion for 117 `M_MS_Default_Material_VT` variants;
   the atmosphere, time and scene depth for 74 mist cards;
-  the two-sided foliage model for 68 plants, 48 of which also need more, mostly wind or a random value per
-  instance; material attribute layers for 18 cliffs;
-  a specular level read from a texture, alone, for 7 `M_MS_CustomDefault` instances.
-  Images grow from 393 to 643, 79 of them only inputs of a packed map that no material binds.
+  the two-sided foliage model for 68 plants, 48 of which also need more, mostly wind or a
+  random value per instance; material attribute layers for 18 cliffs.
+  Images grow from 393 to 796, 153 of them for a specular level read from the albedo,
+  and 79 of them only inputs of a packed map that no material binds.
   Measured by importing the map without a renderer: no image of the scene was compared.
   [Material translation](../apps/modules/swagscope/src/viewers/model/unreal/material.swg)
   · [Graph reader](../apps/modules/swagscope/src/viewers/model/unreal/materialsource.swg)

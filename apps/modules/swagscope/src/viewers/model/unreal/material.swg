@@ -324,11 +324,7 @@ impl MaterialLibrary
         {
             // Unreal reflects 0.08 of the light at a level of one, and Prism 0.04 with a white tint.
             material.specular.color = Vector3{level.factor.x, level.factor.y, level.factor.z} * 2
-            if not level.texture.isEmpty()
-            {
-                approximate = true
-                input.problems.add("The specular level comes from a texture.")
-            }
+            material.setTexture(.SpecularColor, .texture(scene, mounts, level, .Color))
         }
 
         if normal.present and not normal.texture.isEmpty()

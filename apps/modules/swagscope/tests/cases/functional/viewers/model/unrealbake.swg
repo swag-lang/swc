@@ -384,3 +384,26 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
         }
     }
 }
+
+// A specular level read from a color is an image too, encoded like the slot that receives it.
+#test
+{
+    var graph  = GraphWriter.create()
+    let albedo = graph.texture("/Game/Albedo", "SAMPLERTYPE_Color")
+    let shares = graph.color(0.5, 0.5, 0.5)
+    let level  = graph.binary("MaterialExpressionDotProduct", albedo, shares)
+    graph.begin()
+    graph.link("Specular", level)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    discard graph.end("Material")
+
+    let bake = graph.bake()
+    Swag.require(bake.problems.isEmpty() and bake.specular.texture == "/Game/Albedo")
+    var sources: Array!{SourceTexture}
+    sources.add(solidTexture([51, 51, 0, 255]))
+    let image    = expect computeTexels(ref bake.specular.texels, sources.toSlice(), .Color)
+    let expected = Pixel.linearToSrgbByte(0.2)
+    Swag.require(image.pixels[0] == expected and image.pixels[1] == expected and image.pixels[2] == expected)
+}

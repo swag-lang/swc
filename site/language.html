@@ -1931,29 +1931,28 @@ swc test -w path/to/workspace -m messages</span></div>
 </div>
 <div class="code-block"><span class="SCde"><span class="SKwd">tls</span> <span class="SKwd">var</span> <span class="SCst">G</span> = <span class="SNum">0</span>     <span class="SCmt">// One copy per thread, each starting at 0</span></span></div>
 <h4 id="_003_005_variables_swg_Global_Variables">Global Variables</h4>
-<p>Write a visibility modifier before a storage modifier, as in <span class="code-inline">public global var count: u32</span>.</p>
-<p>A local variable can be marked with <span class="code-inline">global</span> to make it global within its function’s scope. It behaves similarly to <span class="code-inline">static</span> variables in C/C++, retaining its value between function calls.</p>
+<p>Write a visibility modifier before a storage modifier, as in <span class="code-inline">public global var count: Swag.AtomicValue!{u32}</span>.</p>
+<p>A local variable can be marked with <span class="code-inline">global</span> to make it global within its function’s scope. It behaves similarly to <span class="code-inline">static</span> variables in C/C++, retaining its value between function calls. A function-local global still has one shared value, so this counter updates it atomically.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">func</span> <span class="SFct">toto</span>()-&gt;<span class="STpe">s32</span>
+    <span class="SKwd">func</span> <span class="SFct">nextCount</span>()-&gt;<span class="STpe">s32</span>
     {
-        <span class="SKwd">global</span> <span class="SKwd">var</span> <span class="SCst">G1</span> = <span class="SNum">0</span>
-        <span class="SCst">G1</span> += <span class="SNum">1</span>
-        <span class="SLgc">return</span> <span class="SCst">G1</span>
+        <span class="SKwd">global</span> <span class="SKwd">var</span> count: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">s32</span>}
+        <span class="SLgc">return</span> count.<span class="SFct">add</span>(<span class="SNum">1</span>) + <span class="SNum">1</span>
     }
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">1</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">toto</span>() == <span class="SNum">3</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">2</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">nextCount</span>() == <span class="SNum">3</span>)
 }</span></div>
 <h4 id="_003_005_variables_swg_Compile-Time_Variables">Compile-Time Variables</h4>
 <p>Global variables marked with <span class="code-inline">#[Swag.Compiler]</span> exist only during compile time and are excluded from the final runtime code.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Compiler]</span>
-<span class="SKwd">var</span> <span class="SCst">G2</span> = <span class="SNum">0</span>
+<span class="SKwd">var</span> compileCount: <span class="SNsp">Swag</span>.<span class="SCst">AtomicValue</span>!{<span class="STpe">s32</span>}
 
 <span class="SFct">#run</span>
 {
-    <span class="SCst">G2</span> += <span class="SNum">5</span>     <span class="SCmt">// Executes at compile time</span>
+    <span class="SKwd">discard</span> compileCount.<span class="SFct">add</span>(<span class="SNum">5</span>)     <span class="SCmt">// Executes at compile time</span>
 }</span></div>
 <h3 id="_003_006_operators_swg">Operators</h3>
 <h3 id="_003_006_operators_swg_Arithmetic_Operators">Arithmetic Operators</h3>
@@ -2666,16 +2665,16 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(<span class="SItr">#sizeof</span>(array) == <span class="SNum">2</span> * <span class="SItr">#sizeof</span>(<span class="STpe">s32</span>))
 }</span></div>
 <h3 id="_004_001_array_swg_Obtaining_the_Address_of_an_Array">Obtaining the Address of an Array</h3>
-<p>The <span class="code-inline">.buffer</span> intrinsic retrieves the address of the first element in an array.</p>
+<p>The <span class="code-inline">.buffer</span> intrinsic retrieves the address of the first element in an array. Use the array or a slice to index its elements with the bound still available.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> array: [<span class="SNum">2</span>] <span class="STpe">s32</span>
-    <span class="SKwd">var</span> ptr0 = array.buffer
-    ptr0[<span class="SNum">0</span>] = <span class="SNum">1</span>
+    <span class="SKwd">let</span> ptr   = array.buffer
+    <span class="SKwd">let</span> first = <span class="SKwd">ref</span> array[<span class="SNum">0</span>]
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(ptr == <span class="SKwd">cast</span>([*] <span class="STpe">s32</span>, first))
 
-    <span class="SKwd">var</span> ptr1 = <span class="SKwd">cast</span>([*] <span class="STpe">s32</span>, <span class="SKwd">ref</span> array[<span class="SNum">0</span>])
-    ptr1[<span class="SNum">1</span>] = <span class="SNum">2</span>
-
+    <span class="SKwd">deref</span> first = <span class="SNum">1</span>
+    array[<span class="SNum">1</span>]    = <span class="SNum">2</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(array[<span class="SNum">0</span>] == <span class="SNum">1</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(array[<span class="SNum">1</span>] == <span class="SNum">2</span>)
 }</span></div>
@@ -5323,7 +5322,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Iterate from the last element to the first through a borrowed reverse view. The second visit value is the index within the original collection, which counts down; a loop that needs the position within the view keeps its own counter.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> text = <span class="SKwd">cast</span>(<span class="SKwd">const</span> <span class="STpe">cstring</span>, (<span class="SStr">"ABC"</span>).buffer)
+    <span class="SKwd">let</span> text = <span class="SStr">"ABC"</span>
     <span class="SKwd">var</span> cpt  = <span class="SNum">0</span>
     <span class="SLgc">for</span> value, index <span class="SLgc">in</span> text.<span class="SFct">reversed</span>()
     {
@@ -7415,7 +7414,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a.x == <span class="SNum">666</span> <span class="SLgc">and</span> a.y == <span class="SNum">666</span> <span class="SLgc">and</span> a.z == <span class="SNum">666</span>)     <span class="SCmt">// 'a' reset to defaults after move.</span>
 }
 
-<span class="SKwd">var</span> g_forwardCopies: <span class="STpe">s32</span>
+<span class="SKwd">tls</span> <span class="SKwd">var</span> g_forwardCopies: <span class="STpe">s32</span>
 
 <span class="SKwd">struct</span> <span class="SCst">Forwarded</span>
 {
@@ -7440,6 +7439,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SKwd">func</span> <span class="SFct">make</span>(value: <span class="STpe">s32</span>)-&gt;<span class="SCst">Forwarded</span> =&gt; {value: value}
 
+    g_forwardCopies = <span class="SNum">0</span>
     <span class="SKwd">var</span> stored: <span class="SCst">Forwarded</span>
     <span class="SFct">keep</span>(<span class="SKwd">ref</span> stored, <span class="SCst">Forwarded</span>{<span class="SNum">1</span>})     <span class="SCmt">// A struct literal: no copy.</span>
     <span class="SFct">keep</span>(<span class="SKwd">ref</span> stored, {<span class="SNum">2</span>})              <span class="SCmt">// An untyped literal takes the parameter type: no copy.</span>
@@ -8140,9 +8140,10 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_007_003_closure_swg_Taking_a_Value_with___move_">Taking a Value with <span class="code-inline">#move</span></h3>
 <p>A <span class="code-inline">#move</span> capture gives the variable to the closure, whatever its type is. The variable is then moved, as after any <span class="code-inline">#move</span>. The closure can change the value, keeps it from a call to the next one, and releases it at its own end.</p>
 <p>Such a closure is a <span class="code-inline">Swag.MovedFunc!{F}</span>, where <span class="code-inline">F</span> is the type that it would have without <span class="code-inline">#move</span>. It is called like any closure and cannot be copied: hand it over with <span class="code-inline">#move</span>. A 'parallel for' cannot take a value this way, because several tasks run its body.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Owner</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">tls</span> <span class="SKwd">var</span> g_closureDrops: <span class="STpe">s32</span>
+
+<span class="SKwd">struct</span> <span class="SCst">Owner</span>
 {
-    count: <span class="SKwd">maybe</span> *<span class="STpe">s32</span>
     value: <span class="STpe">s32</span>
 }
 
@@ -8150,20 +8151,16 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()
     {
-        <span class="SLgc">if</span> .count
-        {
-            <span class="SKwd">deref</span> .count += <span class="SNum">1</span>
-        }
+        g_closureDrops += <span class="SNum">1</span>
     }
 }
 
 <span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> count = <span class="SNum">0</span>
-
     <span class="SKwd">func</span> <span class="SFct">run</span>(work: <span class="SItr">#move</span> <span class="SNsp">Swag</span>.<span class="SCst">MovedFunc</span>!{<span class="SKwd">func</span>||()-&gt;<span class="STpe">s32</span>})-&gt;<span class="STpe">s32</span> =&gt; <span class="SFct">work</span>() + <span class="SFct">work</span>()
 
-    <span class="SKwd">var</span> owner = <span class="SCst">Owner</span>{<span class="SKwd">ref</span> count, <span class="SNum">10</span>}
+    g_closureDrops = <span class="SNum">0</span>
+    <span class="SKwd">var</span> owner = <span class="SCst">Owner</span>{<span class="SNum">10</span>}
     <span class="SKwd">let</span> sum   = <span class="SFct">run</span>(<span class="SKwd">func</span>|<span class="SItr">#move</span> owner|()-&gt;<span class="STpe">s32</span>
         {
             owner.value += <span class="SNum">1</span>
@@ -8171,7 +8168,7 @@ swc test -w path/to/workspace -m messages</span></div>
         })
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(sum == <span class="SNum">11</span> + <span class="SNum">12</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(count == <span class="SNum">1</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(g_closureDrops == <span class="SNum">1</span>)
 }</span></div>
 <p>A task owns what its closure took, and releases it once the closure has run.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>

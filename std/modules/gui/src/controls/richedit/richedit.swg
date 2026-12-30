@@ -80,15 +80,15 @@ struct RichEditCtrl
     // The document and everything the control derives from it: the line pool, the cursor and
     // selection, the visible window, and the undo timeline. Edit through the methods and
     // connect to the signals; this state only makes sense together.
-    cursorPos:      RichEditCursor              // Caret, the moving end of the selection.
-    selBeg:         RichEditCursor              // Anchor, the fixed end of the selection.
-    lines:          ArrayPtr!{RichEditLine}     // Logical lines of the document.
-    freeLines:      ArrayPtr!{RichEditLine}     // Removed lines kept for reuse.
+    cursorPos: RichEditCursor              // Caret, the moving end of the selection.
+    selBeg:    RichEditCursor              // Anchor, the fixed end of the selection.
+    lines:     ArrayPtr!{RichEditLine}     // Logical lines of the document.
+    freeLines: ArrayPtr!{RichEditLine}     // Removed lines kept for reuse.
     #[Swag.View]
-    late scrollWnd: *ScrollWnd                  // Scrolling container of the text view.
+    late scrollWnd: *ScrollWnd             // Scrolling container of the text view.
     #[Swag.View]
-    late edView:    *RichEditView               // View that paints the text and reads the input.
-    selRectangle:   Math.Rectangle              // Bounds of a rectangular selection.
+    late edView:  *RichEditView            // View that paints the text and reads the input.
+    selRectangle: Math.Rectangle           // Bounds of a rectangular selection.
     #[Swag.View]
     selectionToast: maybe *Toast
 
@@ -119,6 +119,7 @@ struct RichEditCtrl
     cursorPosUndo:          RichEditCursor              // Caret when the outermost undo group opened.
     caretReported:          RichEditCursor              // Caret as `sigCaretMoved` last reported it.
     selBegUndo:             RichEditCursor              // Anchor when the outermost undo group opened.
+    columnsUndo:            bool                        // Whether the selection was rectangular when the outermost undo group opened.
 }
 
 private impl IWnd for RichEditCtrl
@@ -224,7 +225,8 @@ private impl RichEditCtrl
         .sigModified.call(me)
     }
 
-    mtd resetModified()
+    // Makes the current document the unmodified one, for the undo history too.
+    internal mtd resetModified()
     {
         .setModified(false)
         .modifiedUndoMarker = .currentUndo
@@ -329,26 +331,12 @@ private impl RichEditCtrl
 
     mtd nextVisibleLine(lineIndex: u64)->u64
     {
-        let count = .lines.count
-        if not count or lineIndex >= count
-        {
-            return lineIndex
-        }
-
-        var i = lineIndex + 1
-        for
+        for var i = lineIndex + 1; i < .lines.count; i += 1
         {
             if .lines[i]!.isVisible()
             {
                 return i
             }
-
-            if i == count - 1
-            {
-                break
-            }
-
-            i += 1
         }
 
         return lineIndex

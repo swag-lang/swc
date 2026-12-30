@@ -331,3 +331,20 @@ using Swag
     Swag.require(Math.mulAdd(2_f32, 3_f32, 4_f32) == 10_f32)
     Swag.require(Math.mulAdd(2_f64, 3_f64, 4_f64) == 10_f64)
 }
+
+// Rounding never gives the upper end, which the interval excludes, nor a value below the lower one.
+#test
+{
+    Swag.require(Math.wrap(-1e-9_f32, 0_f32, 1_f32) == 0)
+    Swag.require(Math.wrap(-1e-20_f64, 0_f64, 1_f64) == 0)
+    Swag.require(Math.isNaN(Math.wrap(Swag.F32.NaN, 0_f32, 1_f32)))
+
+    for step in 100_000
+    {
+        let single = Math.wrap(cast(f32, step) * 7.4, 0_f32, 0.3_f32)
+        Swag.require(single >= 0 and single < 0.3_f32)
+
+        let wave = Math.pingPong(cast(f32, step) * 7.4, 0.3_f32)
+        Swag.require(wave >= 0 and wave <= 0.3_f32)
+    }
+}

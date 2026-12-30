@@ -541,3 +541,15 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     let smooth64 = Math.smoothstep(Simd.splat(0_f64), Simd.splat(10_f64), cast(Simd.F64x2, [0_f64, 5]))
     Swag.require(smooth64[0] == 0 and smooth64[1] == 0.5)
 }
+
+// Rounding never gives the upper end, which the interval excludes, nor a value below the lower one.
+#test
+{
+    let zero   = Simd.splat(0_f32)
+    let single = Math.wrap(cast(Simd.F32x4, [-1e-9_f32, 740_000, 0.25, -0.25]), zero, cast(Simd.F32x4, [1_f32, 0.3, 1, 1]))
+    Swag.require(single[0] == 0 and single[1] >= 0 and single[1] < 0.3_f32)
+    Swag.require(single[2] == 0.25_f32 and single[3] == 0.75_f32)
+
+    let double = Math.wrap(cast(Simd.F64x2, [-1e-20_f64, -0.25]), Simd.splat(0_f64), Simd.splat(1_f64))
+    Swag.require(double[0] == 0 and double[1] == 0.75_f64)
+}

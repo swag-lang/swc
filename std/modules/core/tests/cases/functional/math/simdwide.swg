@@ -137,3 +137,12 @@ using Swag, Math
     Swag.require(Simd.sumAbsoluteDifferences(ones, fours) == 96)
     Swag.require(Simd.sumWide(fours) == 128)
 }
+
+// Rounding never gives the upper end, which the interval excludes.
+#test
+{
+    let single = Math.wrap(Simd.splatWide(-1e-9_f32), Simd.splatWide(0_f32), Simd.splatWide(1_f32))
+    let double = Math.wrap(Simd.splatWide(-1e-20_f64), Simd.splatWide(0_f64), Simd.splatWide(1_f64))
+    Swag.require(single[0] == 0 and single[7] == 0)
+    Swag.require(double[0] == 0 and double[3] == 0)
+}

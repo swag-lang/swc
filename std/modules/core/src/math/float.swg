@@ -122,14 +122,20 @@ alias ConstF64 = Const!{f64}
     {
         let width = maximum - minimum
         Debug.safetyBoundCheck(width > 0, "wrap interval must have positive width")
-        return value - floor((value - minimum) / width) * width
+        let wrapped = value - floor((value - minimum) / width) * width
+
+        // Rounding can reach the upper end or pass the lower one.
+        return wrapped < minimum or wrapped >= maximum ? minimum : wrapped
     }
 
     func wrap(value, minimum, maximum: f64)->f64
     {
         let width = maximum - minimum
         Debug.safetyBoundCheck(width > 0, "wrap interval must have positive width")
-        return value - floor((value - minimum) / width) * width
+        let wrapped = value - floor((value - minimum) / width) * width
+
+        // Rounding can reach the upper end or pass the lower one.
+        return wrapped < minimum or wrapped >= maximum ? minimum : wrapped
     }
 
     // Returns a triangle wave between zero and `length`.
@@ -193,7 +199,8 @@ alias ConstF64 = Const!{f64}
 
     // Returns the fractional part of `x`, computed as `x - floor(x)`.
     //
-    // The result lies within [0, 1) for negative values too, so `fract(-0.25)` is 0.75.
+    // The result lies within [0, 1) for negative values too, so `fract(-0.25)` is 0.75. A negative value too small
+    // for that rounds to 1: use [[Core.Math.wrap]] where the upper end must never come out.
     func fract(x: f32)->f32 => x - floor(x)
     func fract(x: f64)->f64 => x - floor(x)
 
@@ -240,8 +247,8 @@ alias ConstF64 = Const!{f64}
         deref currentVelocity = (velocity - omega * offset) * decay
         var result = target + (displacement + offset) * decay
 
-        // A large incoming velocity can still cross the target.
-        if (target - current > 0.0) == (result > target)
+        // A large incoming velocity can still cross the target, or leave it.
+        if displacement == 0 or (displacement < 0) == (result > target)
         {
             result = target
             deref currentVelocity = 0

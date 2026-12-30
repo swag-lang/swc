@@ -376,7 +376,6 @@ private impl PdbWriter
         const ContribVersion  = 0xEFFE_0000_u32 + 19_970_605
         const ToolVersion     = 0x8E32_u16
         const LibraryVersion  = 35_726_u16
-        const Machine         = 0x8664_u16
         const SectionHeaderAt = 5_u32     // Place in the list of the optional parts
 
         // Tells which part of a section the only object holds.
@@ -480,7 +479,7 @@ private impl PdbWriter
         }
 
         bytes.addLittleEndian(0_u16)
-        bytes.addLittleEndian(Machine)
+        bytes.addLittleEndian(MachineX64)
         bytes.addLittleEndian(0_u32)
         for list in [modules.toSlice(), parts.toSlice(), map.toSlice(), files.toSlice(), edits.toSlice(), others.toSlice()]
         {

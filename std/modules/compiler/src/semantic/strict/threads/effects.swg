@@ -2096,7 +2096,6 @@ private func isOnlyGiven(code: *const IrFunction, places: *const ThreadPlaces, c
 // Returns whether a place is in a closure, which has the address of its code and what it captured.
 private func isIn(place, closure: ThreadPlace)->bool
 {
-    const ClosureSize = 72_u64
     return place.root == closure.root and
            place.index == closure.index and
            place.offset - #wrap closure.offset < ClosureSize

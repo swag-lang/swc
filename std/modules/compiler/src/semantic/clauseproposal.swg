@@ -623,7 +623,6 @@ private impl ClauseWriter
 // Returns whether other sources can call a function by its declaration.
 private func hasCallers(program: *const Program, info: *const FunctionInfo)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     return info.node != 0 and
            not program.units[info.unit].isLazy and
            not program.units[info.unit].isOwn and

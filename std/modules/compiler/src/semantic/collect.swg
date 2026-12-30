@@ -678,7 +678,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     added.state = .Done
     added.token = declaration.name
     added.name  = program.nameOf(item.unit, added.token)
-    if item.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    if item.attributes.flags & Expanded != .Zero
     {
         // Its code only exists where it is called.
         info.isLazy = true

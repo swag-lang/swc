@@ -58,7 +58,7 @@ func resolveSignature(program: *Program, index: u32)
     var body      = Body.forConstants(program, info.unit, info.container)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
-    body.takesCode = info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    body.takesCode = info.attributes.flags & Expanded != .Zero
     body.isNative  = cast(bool, info.attributes.flags & .Native)
     body.isWindows = cast(bool, info.attributes.flags & .Windows)
     var params: Array!{Parameter}

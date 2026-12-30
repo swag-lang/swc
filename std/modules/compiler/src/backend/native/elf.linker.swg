@@ -167,7 +167,6 @@ private impl Linker
     mtd read(file: *const NativeArchive) fail
     {
         const Relocatable = 1_u16
-        const MachineX64  = 62_u16
 
         let bytes = file.bytes
         if bytes.count < HeaderSize or

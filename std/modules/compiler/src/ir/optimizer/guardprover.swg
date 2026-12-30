@@ -25,6 +25,7 @@ struct GuardProver
         readsOffset: bool
         readsChoice: bool
         readsRatio:  bool
+        indexReads:  Array!{u32}
         finder:      PlaceFinder
         graph:       maybe *FlowGraph
         definitions: maybe *Definitions
@@ -318,6 +319,7 @@ impl GuardProver
         var changed = false
         if isTested and not .hasDivided
         {
+            .indexReads.clear()
             for block in graph.order
             {
                 if .combineOverflows(function, graph, block)
@@ -349,6 +351,14 @@ impl GuardProver
            compare.dst == compare.b
         {
             return false
+        }
+
+        if compare.type == .I32 and
+           range.count >= 3 and
+           function.code[function.blocks[first.b].first].op == .ExtendU and
+           (function.blocks[first.b].count == 3 or function.blocks[first.b].count == 4)
+        {
+            return .combineIndex(function, graph, end, first)
         }
 
         // The product, optional constant and sum must be the only work before the carry test.
@@ -410,6 +420,86 @@ impl GuardProver
         which.dst = truth
         function.code.add(which)
         function.code.add(IrInst{op: .Branch, dst: truth, a: first.a, b: second.a, position: first.position})
+        return true
+    }
+
+    // A wide sum that fits the array also fits the original index. Distinguish
+    // an overflowing addition from an out-of-range index only on failure.
+    mtd combineIndex(function: *IrFunction, graph: *FlowGraph, end: u32, first: IrInst)->bool
+    {
+        let sum   = function.code[end - 2]
+        let carry = function.code[end - 1]
+        let after = function.blocks[first.b]
+        let start = after.first
+        let last  = start + after.count - 1
+        if after.count == 4 and function.code[start + 1].op != .Const
+        {
+            return false
+        }
+
+        let wide = function.code[start]
+        let test = function.code[last - 1]
+        let next = function.code[last]
+        if sum.op != .Add or
+           sum.type != .I32 or
+           carry.a != sum.dst or
+           carry.b != sum.a or
+           wide.op != .ExtendU or
+           wide.a != sum.dst or
+           wide.type != .I64 or
+           test.op != .LeU or
+           test.b != wide.dst or
+           next.op != .Branch or
+           next.dst != test.dst or
+           function.blocks[next.a].count != 1 or
+           not isStop(function, next.a) or
+           graph.predecessorsOf(first.b).count != 1
+        {
+            return false
+        }
+
+        let limit = .constantOf(.code[last - 1].a)
+        if not limit.isKnown or
+           limit.bits > 0x1_0000_0000 or
+           .definitions!.isVariable[sum.dst] or
+           .definitions!.isVariable[carry.dst] or
+           .definitions!.isVariable[wide.dst]
+        {
+            return false
+        }
+
+        // Only the carry test and the extension may read the narrow sum.
+        // Count once, when the first pair of checks needs it.
+        if .indexReads.isEmpty()
+        {
+            reset(ref .indexReads, function.values.count, 0)
+            for ref inst in function.code
+            {
+                visitReads(function, inst)
+                {
+                    .indexReads[deref operand] += 1
+                }
+            }
+        }
+
+        if .indexReads[sum.dst] != 2 or .indexReads[carry.dst] != 1
+        {
+            return false
+        }
+
+        let cold  = function.addBlock()
+        let left  = function.addValue(.I64)
+        let right = function.addValue(.I64)
+        let max   = function.addValue(.I64)
+        function.code[end - 2] = {op: .ExtendU, type: .I64, dst: left, a: sum.a, position: sum.position}
+        function.code[end - 1] = {op: .ExtendU, type: .I64, dst: right, a: sum.b, position: sum.position}
+        function.code[end]     = {op: .Jump, dst: NoValue, a: first.b, position: first.position}
+        function.code[start]   = {op: .Add, type: .I64, dst: wide.dst, a: left, b: right, position: sum.position}
+        function.code[last].a  = cold
+        function.blocks[cold]  = {cast(u32, function.code.count), 3}
+        function.code.add(IrInst{op: .Const, type: .I64, dst: max, imm: 0xFFFF_FFFF, position: carry.position})
+        function.code.add(IrInst{op: .LtU, type: .I64, dst: carry.dst, a: max, b: wide.dst, position: carry.position})
+        function.code.add(IrInst{op: .Branch, dst: carry.dst, a: first.a, b: next.a, position: first.position})
         return true
     }
 

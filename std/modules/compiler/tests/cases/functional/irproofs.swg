@@ -450,6 +450,24 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectTrap(Format.toString("%\n#main { Swag.print(run(3, Swag.U64.Max - 1)) }", Walk), .Overflow, 5, 22)
 }
 
+// A wide index checks the addition and the bound together. A sum of 2^32
+// must report overflow even though its low word is a valid index.
+#test
+{
+    const Read = "var data: [64] u8\nfunc run(x, y: u32)->u8 => data[x + y]"
+    let program = optimized(Read, #curlocation)
+    let code    = ref program.module.functions[program.run]
+    for ref inst in code.code where inst.op == .Add
+    {
+        Swag.require(inst.type == .I64)
+    }
+
+    Swag.require(countOf(ref program.module, program.run, .Trap) == 2)
+    expectOutput(Format.toString("%\n#main { data[63] = 9\n Swag.print(run(32, 31)) }", Read), "9")
+    expectTrap(Format.toString("%\n#main { Swag.print(run(32, 32)) }", Read), .Bounds, 2, 33)
+    expectTrap(Format.toString("%\n#main { Swag.print(run(Swag.U32.Max, 1)) }", Read), .Overflow, 2, 35)
+}
+
 // A checked scale and offset have a common boundary, with two distinct failure positions.
 #test
 {

@@ -790,26 +790,41 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
     return true
 }
 
+// Returns the next function of a chain of symbols with one name, its signature resolved, or `NoValue`. `symbol` follows the chain.
+func nextFunction(program: *Program, symbol: *u32)->u32
+{
+    while deref symbol != 0
+    {
+        let item = deref ref program.symbols[deref symbol]
+        deref symbol = item.next
+        if item.kind == .Function
+        {
+            resolveSignature(program, item.index)
+            return item.index
+        }
+    }
+
+    return NoValue
+}
+
 // Returns the function `opEquals` that compares two values of one type, or `NoValue`.
 func equalsOf(program: *Program, type: TypeId)->u32
 {
     let owner  = program.types.kindOf(type) == .Struct ? program.types.structOf(type).symbol : 0_u32
     var symbol = owner != 0 ? program.find(owner, program.names.intern("opEquals")) : 0_u32
-    while symbol != 0
+    for
     {
-        let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
+        let index = nextFunction(program, ref symbol)
+        if index == NoValue
         {
-            continue
+            break
         }
 
-        resolveSignature(program, item.index)
-        let info  = deref program.function(item.index)
+        let info  = deref program.function(index)
         let other = info.paramCount == 2 ? program.params[info.firstParam + 1].type : 0_u32
         if other == type or other != 0 and program.types.kindOf(other) == .Pointer and program.types.get(other).element == type
         {
-            return item.index
+            return index
         }
     }
 
@@ -828,17 +843,15 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
                   context.role == .Field
     var best   = NoValue
     var symbol = program.find(program.types.structOf(target).symbol, program.names.intern("opSet"))
-    while symbol != 0
+    for
     {
-        let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
+        let index = nextFunction(program, ref symbol)
+        if index == NoValue
         {
-            continue
+            break
         }
 
-        resolveSignature(program, item.index)
-        let info = deref program.function(item.index)
+        let info = deref program.function(index)
         if info.paramCount != 2 or info.generic != 0 or not isAsked and not (info.attributes.flags & .Implicit)
         {
             continue
@@ -847,7 +860,7 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
         let type = program.params[info.firstParam + 1].type
         if type == value.type
         {
-            return item.index
+            return index
         }
 
         // A struct can only convert itself to something else than a struct.
@@ -856,7 +869,7 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
            type != target and
            planCast(program, value, type, {role: .Argument, isAlone: not isPart}).step != .Fail
         {
-            best = item.index
+            best = index
         }
     }
 
@@ -868,17 +881,15 @@ func findCast(program: *Program, value: Operand, target: TypeId, context: CastCo
 {
     var best   = NoValue
     var symbol = program.find(program.types.structOf(value.type).symbol, program.names.intern("opCast"))
-    while symbol != 0
+    for
     {
-        let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
+        let index = nextFunction(program, ref symbol)
+        if index == NoValue
         {
-            continue
+            break
         }
 
-        resolveSignature(program, item.index)
-        let info = deref program.function(item.index)
+        let info = deref program.function(index)
         if info.paramCount != 1 or context.role != .Explicit and not (info.attributes.flags & .Implicit)
         {
             continue
@@ -902,11 +913,11 @@ func findCast(program: *Program, value: Operand, target: TypeId, context: CastCo
         // One that can write its value is only for a variable, for which it is better.
         if program.types.get(program.params[info.firstParam].type).flags & .Const
         {
-            best = best == NoValue ? item.index : best
+            best = best == NoValue ? index : best
         }
         else if value.flags & .Mutable
         {
-            return item.index
+            return index
         }
     }
 

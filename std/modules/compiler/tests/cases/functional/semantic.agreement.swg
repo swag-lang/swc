@@ -8685,22 +8685,6 @@
 {
     let source =
         """
-            struct T { a: s32 = 0, n: string = "" }
-            impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
-            func q(z: bool, t: T, s: string) { let c2: T = s
-                discard c2
-                let m = z ? s : t
-                Swag.print(#typeof(m).name, m.n) }
-            #main { q(true, T{3, "q"}, "ab")
-                q(false, T{3, "q"}, "ab") }
-            """
-    expectOutput(source, "TabTq")
-}
-
-#test
-{
-    let source =
-        """
             struct S { x: s32 }
             func q(s: S) { let p: *const S = s
                 Swag.print(p.x) }

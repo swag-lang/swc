@@ -1737,9 +1737,9 @@ impl MemoryChecker
         var at = 0_u64
         while at < .queue.count and at < MaxRegions
         {
-            let region = .queue[at]
+            let current = .queue[at]
             at += 1
-            for word in .graph.wordsOf(region)
+            for word in .graph.wordsOf(current)
             {
                 let item = .graph.words[word]
                 .graph.steps += 1

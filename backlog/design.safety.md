@@ -906,7 +906,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
   | `gpu` | 72 of 168 | 29 of 171 |
-  | `video` | 100 of 318 | 138 of 205 |
+  | `video` | 99 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 516 of 562 | 358 of 405 |
 
@@ -968,6 +968,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
   and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Waiting in GPU tests: the queue-family mocks need typed fake handles and bounded callback
+  arrays. Their driver callback writes shared wait state, and the submitted waiter still needs
+  a contract for its captured storage.
 - Waiting in GPU: the native initializer behind `openWithPresentation` and the platform
   window entry points still need checked native request and callback contracts. The clause
   audit reports an end of `g_ProcessLoader` during initialization. The mutex publishes the
@@ -982,7 +985,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
 - Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
   The borrowed regular expression case still runs. It needs a contract that ends the working
-  state of the borrowed expression while preserving the address the matcher retains.
+  state of the borrowed expression while preserving the address the matcher retains. Returning
+  the selected expression merges the two origins. Calling each branch directly makes the
+  mutable receiver visible and refuses the existing calls on `let` values.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
@@ -1002,6 +1007,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
+- Evidence: the classic Motion JPEG MP4 writer is strict. It patches box sizes from
+  fixed-size byte arrays and keeps only frame dimensions and frame rate from the stream info.
+  The shared write helpers state the sink fields whose views can end. Three MP4-family files
+  match their baseline bytes in memory and on disk, including all three chroma modes and a
+  non-square sample aspect ratio. Nine HEIF and seven AVIF files also match through shared writes.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

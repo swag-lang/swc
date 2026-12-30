@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -12,7 +13,7 @@ using Swag, Core, Core.Errors
         var image       = Image.create(Width, Height, format)
         let sampleBytes = format.bitDepth() / 8
         let channels    = cast(s32, image.bytesPerPixel / sampleBytes)
-        let source      = image.pixels.storage()
+        let source      = image.pixels.toSlice()
         for y in Height
         {
             for x in Width
@@ -27,7 +28,7 @@ using Swag, Core, Core.Errors
                     }
                     else
                     {
-                        cast([*] u16, source)[index] = cast(u16, mixed & 65535)
+                        pixelValues!{u16}(source)[index] = cast(u16, mixed & 65535)
                     }
                 }
             }
@@ -60,7 +61,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var single = Image.create(1, 1, .Gray16)
-    cast([*] u16, single.pixels.storage())[0] = 0xA1B2
+    pixelValues!{u16}(single.pixels.toSlice())[0] = 0xA1B2
     let bytes = expect single.encodeToBytes("one-row.sgi")
     Swag.require(bytes[4] == 0 and bytes[5] == 2)
     let decoded = expect Image.decode("one-row.sgi", bytes.toSlice())

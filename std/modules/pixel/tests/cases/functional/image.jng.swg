@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -5,12 +6,12 @@ using Swag, Core, Core.Errors
 func appendNetworkChunk(output: *Array!{u8}, kind: string, data: [..] const u8)
 {
     let length = Math.nativeToBigEndian(cast(u32, data.count))
-    output.add(Swag.makeSlice(cast([*] const u8, ref length), 4))
+    output.add(Slice.asBytes([length]))
     let start = output.count
     output.add(cast([..] const u8, kind))
     output.add(data)
     let crc = Math.nativeToBigEndian(Hash.Crc32.compute(output.toSlice()[start to]))
-    output.add(Swag.makeSlice(cast([*] const u8, ref crc), 4))
+    output.add(Slice.asBytes([crc]))
 }
 
 func buildJng(width, height: u8, jpeg: [..] const u8, alphaDepth: u8 = 0, rawAlpha: [..] const u8 = "")->Array!{u8}
@@ -87,7 +88,7 @@ func buildJng(width, height: u8, jpeg: [..] const u8, alphaDepth: u8 = 0, rawAlp
     let jng   = buildJng(2, 1, jpeg.toSlice(), 16, Raw)
     let image = expect Image.decode("image.jng", jng.toSlice())
     Swag.require(image.pixelFormat == .RGBA16)
-    let words = cast([*] const u16, image.pixels.storage())
+    let words = pixelValues!{u16}(image.pixels.toSlice())
     Swag.require(words[3] == 0xABCD and words[7] == 0x1234)
     for i in 2
     {

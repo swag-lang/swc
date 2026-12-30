@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -10,8 +11,8 @@ func photoCdFixture(rotation: u8, withPixels = true)->Array!{u8}
 {
     var result: #returntype
     result.resize(withPixels ? FixtureOffset + FixtureWidth * FixtureHeight * 3 / 2 : 3 * 2048)
-    let target = result.storage()
-    Memory.copy(target + 2048, "PCD_IPI".buffer, 7)
+    let target = result.toSlice()
+    Slice.copy(target[2048 until 2048 + 7], Slice.asBytes("PCD_IPI")[0 until 7])
     target[0x0E02] = rotation
     target[0x0E09] = 1
     if not withPixels
@@ -19,13 +20,13 @@ func photoCdFixture(rotation: u8, withPixels = true)->Array!{u8}
         return result
     }
 
-    let source = target + FixtureOffset
+    let source = target[FixtureOffset until target.count]
     for y in FixtureHeight / 2
     {
-        let group = source + y * FixtureWidth * 3
-        Memory.set(group, 128, FixtureWidth * 2)
-        Memory.set(group + FixtureWidth * 2, 156, FixtureWidth / 2)
-        Memory.set(group + FixtureWidth * 5 / 2, 137, FixtureWidth / 2)
+        let group = source[y * FixtureWidth * 3 until source.count]
+        Slice.fill(group[0 until FixtureWidth * 2], 128)
+        Slice.fill(group[FixtureWidth * 2 until FixtureWidth * 2 + FixtureWidth / 2], 156)
+        Slice.fill(group[FixtureWidth * 5 / 2 until FixtureWidth * 5 / 2 + FixtureWidth / 2], 137)
     }
 
     source[0]                         = 64
@@ -48,7 +49,7 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
     let w      = cast(u64, image.width)
     let h      = cast(u64, image.height)
     let offset = 3 * ((h - 1 - y) * w + x)
-    return Memory.compare(image.pixels.storage() + offset, rgb.buffer, 3) == 0
+    return Slice.equals(image.pixels.toSlice()[offset until offset + 3], rgb[0 until 3])
 }
 
 #test
@@ -131,18 +132,18 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
     const ThumbBytes  = ThumbWidth * ThumbHeight * 3 / 2
     var bytes: Array!{u8}
     bytes.resize(AlbumStart + 2 * ThumbBytes)
-    let target = bytes.storage()
-    Memory.copy(target, "PCD_OPA".buffer, 7)
+    let target = bytes.toSlice()
+    Slice.copy(target[0 until 7], Slice.asBytes("PCD_OPA")[0 until 7])
     target[11] = 2
     for index in 2
     {
-        let start = target + AlbumStart + index * ThumbBytes
+        let start = target[AlbumStart + index * ThumbBytes until target.count]
         for group in ThumbHeight / 2
         {
-            let row = start + group * ThumbWidth * 3
-            Memory.set(row, index == 0 ? 50_u8 : 180_u8, ThumbWidth * 2)
-            Memory.set(row + ThumbWidth * 2, 156, ThumbWidth / 2)
-            Memory.set(row + ThumbWidth * 5 / 2, 137, ThumbWidth / 2)
+            let row = start[group * ThumbWidth * 3 until start.count]
+            Slice.fill(row[0 until ThumbWidth * 2], index == 0 ? 50_u8 : 180_u8)
+            Slice.fill(row[ThumbWidth * 2 until ThumbWidth * 2 + ThumbWidth / 2], 156)
+            Slice.fill(row[ThumbWidth * 5 / 2 until ThumbWidth * 5 / 2 + ThumbWidth / 2], 137)
         }
     }
 
@@ -158,12 +159,12 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
     requireError(try ImageReader.decode("truncated.pcd", cut), InvalidFormatError)
 }
 
-func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
+func deltaFixtureRows(target: [..] u8, width, height, plane: u64)
 {
     let rowBytes = 5 + width / 8
     for y in height
     {
-        let packet = target + y * rowBytes
+        let packet = target[y * rowBytes until target.count]
         let row    = plane == 0 ? y : y * 2
         let header = (plane << 14) | (row << 1)
         packet[0] = 0xFF
@@ -189,7 +190,7 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
     const End16    = Chroma16 + 2 * 1024 * (5 + 1536 / 8)
     var bytes = photoCdFixture(0)
     bytes.resize(End16 + 5)
-    let target = bytes.storage()
+    let target = bytes.toSlice()
     target[0x0E02]       = 8
     target[0x0E03]       = cast(u8, Stop4 >> 8)
     target[0x0E04]       = cast(u8, Stop4 & 0xFF)
@@ -197,10 +198,10 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
     target[Table16 + 4]  = 5
     target[Table16 + 9]  = 10
     target[Table16 + 14] = 248     // signed -8 Cr.
-    deltaFixtureRows(target + Data4, 1536, Rows4, 0)
-    deltaFixtureRows(target + Data16, 3072, 2048, 0)
-    deltaFixtureRows(target + Chroma16, 1536, 1024, 2)
-    deltaFixtureRows(target + Chroma16 + 1024 * (5 + 1536 / 8), 1536, 1024, 3)
+    deltaFixtureRows(target[Data4 until target.count], 1536, Rows4, 0)
+    deltaFixtureRows(target[Data16 until target.count], 3072, 2048, 0)
+    deltaFixtureRows(target[Chroma16 until target.count], 1536, 1024, 2)
+    deltaFixtureRows(target[Chroma16 + 1024 * (5 + 1536 / 8) until target.count], 1536, 1024, 3)
     target[End4]      = 0xFF
     target[End4 + 1]  = 0xFF
     target[End4 + 2]  = 0xFE

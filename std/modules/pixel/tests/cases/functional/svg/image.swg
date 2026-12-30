@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // A scaled embedded bitmap blends neighboring samples even when the surrounding painter uses
@@ -6,7 +7,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), ref samples, 8)
+    Slice.copy(source.pixels.toSlice()[0 until 8], samples[0 until 8])
     let bytes   = expect source.encodeToBytes("embedded.png")
     let svg     = Format.toString("<svg width='32' height='16'><image width='32' height='16' href='data:image/png;base64,%'/></svg>", Base64.encode(bytes.toSlice()))
     let drawing = expect Svg.Drawing.parse(svg.toString())
@@ -24,7 +25,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), ref samples, 8)
+    Slice.copy(source.pixels.toSlice()[0 until 8], samples[0 until 8])
     let bytes   = expect source.encodeToBytes("embedded.png")
     let svg     = Format.toString("<svg width='64' height='16'><image width='32' height='16' transform='translate(32,0) scale(-1,1)' href='data:image/png;base64,%'/><rect x='32' width='8' height='16' fill='lime' transform='translate(96,0) scale(-1,1)'/></svg>", Base64.encode(bytes.toSlice()))
     let drawing = expect Svg.Drawing.parse(svg.toString())
@@ -44,7 +45,7 @@ using Swag, Core
 {
     var source = Image.create(2, 1, .RGBA8)
     let samples: [8] u8 = [255, 0, 0, 255, 0, 0, 255, 255]
-    Memory.copy(source.pixels.storage(), ref samples, 8)
+    Slice.copy(source.pixels.toSlice()[0 until 8], samples[0 until 8])
     let bytes = expect source.encodeToBytes("embedded.png")
     let data  = Base64.encode(bytes.toSlice())
     let svg   = Format.toString("""
@@ -181,7 +182,7 @@ using Swag, Core
 
     let source8  = Image.create(2, 2, .RGBA8, Samples)
     var source16 = Image.create(2, 2, .RGBA16)
-    let words    = cast([*] u16, source16.pixels.storage())
+    let words    = pixelValues!{u16}(source16.pixels.toSlice())
     for value, index in Samples
     {
         words[index] = cast(u16, cast(u32, value) * 257 + 120)
@@ -191,7 +192,7 @@ using Swag, Core
     let deep  = rasterize(ref source16)
     Swag.require(eight.isValid() and deep.isValid())
     Swag.require(deep.pixelColor(100, 25).a < 255)
-    Swag.require(Memory.compare(eight.pixels.storage(), deep.pixels.storage(), deep.byteCount) == 0)
+    Swag.require(Slice.equals(eight.pixels.toSlice(), deep.pixels.toSlice()))
 
     for samples in [2_u8, 4]
     {
@@ -199,7 +200,7 @@ using Swag, Core
         let separate = rasterize(ref source16, samples, paired: false)
         Swag.require(shared.isValid() and separate.isValid())
         Swag.require(shared.pixelColor(100, 25).a < 255)
-        Swag.require(Memory.compare(shared.pixels.storage(), separate.pixels.storage(), separate.byteCount) == 0)
+        Swag.require(Slice.equals(shared.pixels.toSlice(), separate.pixels.toSlice()))
     }
 }
 

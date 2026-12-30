@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func makeTrianglePath()->LinePath
@@ -176,8 +177,7 @@ func makeTrianglePath()->LinePath
     Swag.require(image.isValid() and expected.isValid())
     Swag.require(image.pixelColor(0, 0).a > 0)
     Swag.require(image.pixelColor(7, 5).a > image.pixelColor(0, 0).a)
-    let cmp = Memory.compare(image.pixels.storage(), expected.pixels.storage(), expected.byteCount)
-    Swag.require(cmp == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice()[0 until expected.byteCount], expected.pixels.toSlice()[0 until expected.byteCount]))
 }
 
 // Zeros at the end of a large integral coordinate are part of the value.

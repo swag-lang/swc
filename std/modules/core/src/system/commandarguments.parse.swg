@@ -10,24 +10,7 @@ using Core.Errors
 private func storeList(destination: *void, type: typeinfo, values: [..] const string)->bool
 {
     let isText = Reflection.dynamicArrayElementType(type) == #typeof(Core.String)
-    var text: String
-    for value in values
-    {
-        // Quote and escape text elements so spaces and path separators remain literal.
-        if isText
-        {
-            var escaped = String.from(value)
-            escaped.replace('\\'_rune, "\\\\")
-            escaped.replace('"'_rune, "\\\"")
-            text.appendFormat("\"%\" ", escaped)
-        }
-        else
-        {
-            text.append(value)
-            text.append(' '_u8)
-        }
-    }
-
+    let text   = ArgumentText.encodeList(values, isText)
     discard catch StrConv.parseValue(destination, type, text.toString()) { return false }
     return true
 }
@@ -153,28 +136,6 @@ private func declaresAll(type, values: typeinfo)->bool
     return true
 }
 
-// Writes the number `value` with the fewest digits that read back as the same value, in the plain
-// spelling [[Core.Commands.parse]] reads whatever the culture. `single` compares them as f32.
-private func shortNumber(value: f64, single: bool)->String
-{
-    for precision in 6 to 9 where single
-    {
-        var short: ConcatBuffer
-        StrConv.Dtoa.appendInvariant(ref short, value, 'g', precision, false)
-        let text = short.moveToString()
-        var read: f32
-        let rest = catch StrConv.parseValue(ref read, #typeof(f32), text) orelse "?"
-        if rest.count == 0 and read == cast(f32, value)
-        {
-            return text
-        }
-    }
-
-    var exact: ConcatBuffer
-    StrConv.Dtoa.appendInvariant(ref exact, value, 'g', -1, false)
-    return exact.moveToString()
-}
-
 // Adds the argument `name` with the value of type `type` at `address` to `result`.
 private func appendArgument(result: *Array!{String}, name: string, type: typeinfo, address: *const void)
 {
@@ -185,11 +146,11 @@ private func appendArgument(result: *Array!{String}, name: string, type: typeinf
     }
     else if type == #typeof(f32)
     {
-        text = shortNumber(deref cast(*const f32, address), single: true)
+        text = ArgumentText.shortNumber(deref cast(*const f32, address), single: true)
     }
     else if type == #typeof(f64)
     {
-        text = shortNumber(deref cast(*const f64, address), single: false)
+        text = ArgumentText.shortNumber(deref cast(*const f64, address), single: false)
     }
     else
     {

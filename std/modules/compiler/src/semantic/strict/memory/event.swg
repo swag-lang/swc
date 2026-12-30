@@ -2936,13 +2936,21 @@ impl MemoryChecker
     // Returns a copy that gives the result the same bytes after a choice saved an in-place call's result in a temporary.
     private mtd const returnedCopy(at: u32)->u32
     {
-        let code = unwrap .code
-        if at + 1 >= code.code.count or code.code[at + 1].op != .Jump
+        let code      = unwrap .code
+        var afterCall = at + 1
+
+        // The borrow guards can leave no-ops before the jump. A no-op cannot end the block.
+        while afterCall < code.code.count and code.code[afterCall].op == .Nop
+        {
+            afterCall += 1
+        }
+
+        if afterCall >= code.code.count or code.code[afterCall].op != .Jump
         {
             return NoValue
         }
 
-        let block = ref code.blocks[code.code[at + 1].a]
+        let block = ref code.blocks[code.code[afterCall].a]
         if block.count != 3
         {
             return NoValue

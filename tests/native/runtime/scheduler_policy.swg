@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Policy is deterministic and does not start the synthetic host's worker threads.

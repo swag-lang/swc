@@ -27392,7 +27392,7 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">argumentHelp</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_arguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.arguments</span> <a class="api-item-permalink" href="#Core_Commands_arguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/system/commandarguments.parse.swg#L211">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_arguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.arguments</span> <a class="api-item-permalink" href="#Core_Commands_arguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/system/commandarguments.parse.swg#L172">src</a></div>
 <p>Writes <span class="code-inline">values</span> as the argument tokens of a command whose arguments are the fields of <span class="code-inline">T</span>.</p>
 <p>Pass a struct literal that names the arguments to give, and only them: an argument left out stays unset for the command. A name <span class="code-inline">T</span> does not declare fails to compile.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> arguments = <span class="SCst"><a href="#namespace_Core_Commands">Commands</a></span>.arguments!{<span class="SCst">SelectOptions</span>}({track: <span class="SNum">3</span>, reveal: <span class="SKwd">true</span>})
@@ -27433,7 +27433,7 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">nameLength</span>(token: <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Commands_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.parse</span> <a class="api-item-permalink" href="#Core_Commands_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/system/commandarguments.parse.swg#L45">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Commands_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Commands.parse</span> <a class="api-item-permalink" href="#Core_Commands_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/system/commandarguments.parse.swg#L28">src</a></div>
 <p>Parses the arguments of a command into the fields of <span class="code-inline">st</span> and returns which fields were set.</p>
 <p>An argument is written <span class="code-inline">name: value</span>, in one token as a program builds it, or in two as a typed line splits them: <span class="code-inline">name:</span> then its value, whatever that value is. It designates the field of <span class="code-inline">T</span> it names as <a href="#Core_CommandLine_getField">Core.CommandLine.getField</a> does, ignoring case and reaching a nested struct at each <span class="code-inline">.</span>. A text is stored as it is given. A list takes every token up to the next name, or the same name again for each value.</p>
 <p>Fails, with fields possibly already set, for a token that names no field, a missing value, or a value its field cannot hold.</p>
@@ -39707,7 +39707,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">transformPoint</span>(point: <span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parse</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L221">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parse</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L201">src</a></div>
 <p>Fills the registered folders from the tweak text <span class="code-inline">content</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">parse</span>(content: <span class="STpe">string</span>) <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends .assigned
@@ -39721,7 +39721,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .folders</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_parseFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parseFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parseFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L211">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_parseFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parseFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parseFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L191">src</a></div>
 <p>Reads the tweak file <span class="code-inline">fileName</span> and fills the registered folders from it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">parseFile</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends .assigned
@@ -39729,7 +39729,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .folders</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_registerFolder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.registerFolder</span> <a class="api-item-permalink" href="#Core_File_TweakFile_registerFolder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L138">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_registerFolder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.registerFolder</span> <a class="api-item-permalink" href="#Core_File_TweakFile_registerFolder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/filesystem/tweakfile.swg#L131">src</a></div>
 <p>Registers the struct instance <span class="code-inline">folder</span> so tweak lines can fill its fields.</p>
 <p><span class="code-inline">folder</span> is borrowed and must outlive every later parsing call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> registerFolder!{<span class="SCst">T</span>}(folder: *<span class="SCst">T</span>)</span></div>

@@ -175,6 +175,8 @@ internal struct Optimizer
     sweeps:    SweepMover
     dot:       RowDot
     readHint:  ReadHint
+    heapRead:  HeapRead
+    rowPrefix: RowPrefix
     search:    RowSearch
     scanFold:  ScanFold
     split:     PolynomialSplit
@@ -427,7 +429,7 @@ internal impl Optimizer
                 .graph.findLoops()
             }
 
-            if .peeler.run(function, ref .graph)
+            if .peeler.run(function, ref .graph, .plan.places.toSlice())
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)
@@ -1030,6 +1032,18 @@ internal impl Optimizer
         }
 
         if not .mover.isForDevice and .readHint.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .heapRead.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .rowPrefix.run(function, ref .graph)
         {
             .graph.forgetValues()
             .renumber(module, function)

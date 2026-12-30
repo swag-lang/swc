@@ -22,7 +22,7 @@ private const MaxSize   = 20_u32     // At most 120 instructions before folding 
 
 impl BytePeeler
 {
-    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace)->bool
         where ends .code
         where ends function.code
         where ends function.blocks
@@ -49,7 +49,13 @@ impl BytePeeler
 
             if entry != NoValue and .starts(function, graph, entry)
             {
+                let word = .readWord(function, graph, entry, places)
                 .peel(function, entry)
+                if word.capacity != 0
+                {
+                    .wordPath(function, entry, word)
+                }
+
                 return true
             }
         }
@@ -212,5 +218,270 @@ private impl BytePeeler
         {
             function.blocks[i].first += cast(u32, .code.count)
         }
+    }
+}
+
+private struct ByteWord
+{
+    base, cursor, total, byte, exit: u32
+    capacity: u64
+}
+
+private impl BytePeeler
+{
+    // Recognize the four values that a counted base-128 scan changes.
+    // The word path will deliver those values at the original final byte.
+    mtd readWord(f: *IrFunction, graph: *FlowGraph, entry: u32, places: [..] const KeptPlace)->ByteWord
+    {
+        let first = f.blocks[entry]
+        let branch = f.terminatorOf(entry)
+        if places.count == 0 or .count == 2 or branch.op != .Branch or branch.a != .path[0] or first.count < 4
+        {
+            return {}
+        }
+
+        let defs    = graph.describeValues(f)
+        let test    = f.code[first.first + first.count - 2]
+        let load    = f.code[first.first + first.count - 3]
+        let address = ref f.code[first.first + first.count - 4]
+        if test.op != .LtS or test.type != .I8 or test.a != load.dst or test.dst != branch.dst or
+           defs.numberOf(f, test.b, 1) != 0 or load.op != .Load or load.type != .I8 or load.imm != 0 or
+           address.op != .Add or address.type != .I64 or address.dst != load.a
+        {
+            return {}
+        }
+
+        let allocation = defs.instructionOf(f, address.a)
+        if not allocation or allocation.op != .GlobalAddress or allocation.detail != 0 or allocation.a == WholeData
+        {
+            return {}
+        }
+
+        let place = KeptCode.findPlace(places, allocation.imm)
+        if place == NoValue or places[place].offset != allocation.imm or places[place].size <= 8
+        {
+            return {}
+        }
+
+        let head  = f.blocks[.path[0]]
+        let body  = f.blocks[.path[.count == 1 ? 0 : 1]]
+        let tail  = f.blocks[.path[.count == 1 ? 0 : 2]]
+        if (.count == 1 and head.count != 12) or
+           (.count == 3 and (head.count != 5 or body.count != 7 or tail.count != 4))
+        {
+            return {}
+        }
+
+        let at     = head.first
+        let begin  = body.first + (.count == 1 ? 3 : 0)
+        let end    = tail.first + tail.count - 4
+        let mask   = f.code[at]
+        let octet  = f.code[at + 1]
+        let width  = f.code[at + 2]
+        let amount = f.code[begin]
+        let part   = f.code[begin + 1]
+        let join   = f.code[begin + 2]
+        let step   = f.code[begin + 3]
+        let bits   = f.code[begin + 4]
+        if mask.op != .And or mask.type != .I8 or mask.a != load.dst or defs.numberOf(f, mask.b, 0) != 127 or
+           octet.op != .ExtendU or octet.type != .I64 or octet.a != mask.dst or
+           width.op != .ExtendU or width.type != .I64 or width.a != .distance or
+           amount.op != .And or amount.type != .I64 or amount.a != width.dst or defs.numberOf(f, amount.b, 0) != 63 or
+           part.op != .Shl or part.type != .I64 or part.a != octet.dst or part.b != amount.dst or
+           join.op != .Or or join.type != .I64 or join.a != join.dst or join.b != part.dst or
+           step.op != .Add or step.type != .I64 or step.a != step.dst or defs.numberOf(f, step.b, 0) != 1 or
+           bits.op != .Add or bits.type != .I32 or bits.a != .distance or bits.dst != .distance or
+           defs.numberOf(f, bits.b, 0) != GroupBits
+        {
+            return {}
+        }
+
+        let cursor = step.dst
+        if cursor == join.dst or not .startsWord(f, defs, first, cursor, address.b)
+        {
+            return {}
+        }
+
+        if .count == 3 and
+           (not guardStops(f, defs, head.first + 3, width.dst, 64, .path[1], .BadShift) or
+            not guardStops(f, defs, body.first + 5, cursor, places[place].size - 1, .path[2], .Bounds))
+        {
+            return {}
+        }
+
+        let next = f.code[end]
+        let byte = f.code[end + 1]
+        let sign = f.code[end + 2]
+        let more = f.code[end + 3]
+        if next.op != .Add or next.type != .I64 or next.a != address.a or next.b != cursor or
+           byte.op != .Load or byte.type != .I8 or byte.dst != load.dst or byte.a != next.dst or byte.imm != 0 or
+           sign.op != .LtS or sign.type != .I8 or sign.a != byte.dst or defs.numberOf(f, sign.b, 1) != 0 or
+           more.dst != sign.dst or more.a != .path[0] or more.b != branch.b or
+           not .hasOnlyState(f, defs, cursor, join.dst, byte.dst)
+        {
+            return {}
+        }
+
+        return {address.a, cursor, join.dst, byte.dst, branch.b, places[place].size - 1}
+    }
+
+    mtd startsWord(f: *IrFunction, defs: *const Definitions, block: IrBlock, cursor, start: u32)->bool
+    {
+        var starts = cursor == start
+        var zero = false
+        for inst in f.code[block.first until block.first + block.count - 4] where writesValue(inst)
+        {
+            if inst.dst == cursor and cursor != start
+            {
+                if starts or inst.op != .Copy or inst.type != .I64 or inst.a != start
+                {
+                    return false
+                }
+
+                starts = true
+            }
+            else if starts and cursor != start and inst.dst == start
+            {
+                return false
+            }
+
+            if inst.dst == .distance
+            {
+                if zero or (inst.op != .Const or inst.imm != 0) and
+                           (inst.op != .Copy or defs.numberOf(f, inst.a, 1) != 0)
+                {
+                    return false
+                }
+
+                zero = true
+            }
+        }
+
+        return starts and zero
+    }
+
+    func guardStops(f: *IrFunction, defs: *const Definitions, at, value: u32, limit: u64, next: u32, reason: IrTrap)->bool
+    {
+        let test = f.code[at]
+        let jump = f.code[at + 1]
+        let stop = f.terminatorOf(jump.a)
+        return test.op == .LeU and test.type == .I64 and test.b == value and
+               defs.numberOf(f, test.a, Swag.U64.Max) == limit and jump.dst == test.dst and jump.b == next and
+               f.blocks[jump.a].count == 1 and stop.op == .Trap and stop.imm == cast(u8, reason)
+    }
+
+    // Values internal to the skipped per-byte computations must stay there.
+    mtd hasOnlyState(f: *IrFunction, defs: *const Definitions, cursor, total, byte: u32)->bool
+    {
+        for block in .path[0 until .count]
+        {
+            let part = f.blocks[block]
+            for i in part.first until part.first + part.count where writesValue(ref f.code[i])
+            {
+                let value = f.code[i].dst
+                if defs.isVariable[value] and value != cursor and value != total and value != byte and value != .distance
+                {
+                    return false
+                }
+            }
+        }
+
+        for block, index in f.blocks where not .onPath(cast(u32, index))
+        {
+            for i in block.first until block.first + block.count
+            {
+                var escapes = false
+                visitReads(f, ref f.code[i])
+                {
+                    let value = deref operand
+                    if not defs.isVariable[value] and .onPath(defs.block[value])
+                    {
+                        escapes = true
+                    }
+                }
+
+                if escapes
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    mtd onPath(block: u32)->bool
+    {
+        for part in .path[0 until .count] where part == block
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // The fast path reads a full word only inside the original byte object.
+    // When all eight bytes continue, the original checked scan still runs.
+    mtd wordPath(f: *IrFunction, entry: u32, shape: ByteWord)
+    {
+        let gate      = f.addBlock()
+        let fetch     = f.addBlock()
+        let consume   = f.addBlock()
+        let previous  = f.terminatorOf(entry).a
+        let position  = f.terminatorOf(entry).position
+        f.terminatorOf(entry).a = gate
+        f.beginBlock(gate)
+        let limit = f.constant(ref f.code, .I64, shape.capacity - 8, position)
+        let fits  = f.compute(ref f.code, IrInst{op: .LeU, type: .I64, a: shape.cursor, b: limit, position: position})
+        f.code.add(IrInst{op: .Branch, dst: fits, a: fetch, b: previous, position: position})
+        f.blocks[gate].count = cast(u32, f.code.count) - f.blocks[gate].first
+
+        f.beginBlock(fetch)
+        let address  = f.compute(ref f.code, IrInst{op: .Add, type: .I64, a: shape.base, b: shape.cursor, position: position})
+        let word     = f.compute(ref f.code, IrInst{op: .Load, type: .I64, a: address, position: position})
+        let high     = maskWord(f, word, 0x8080_8080_8080_8080, position)
+        let bits     = f.constant(ref f.code, .I64, 0x8080_8080_8080_8080, position)
+        let stop     = f.compute(ref f.code, IrInst{op: .Xor, type: .I64, a: high, b: bits, position: position})
+        let zero     = f.constant(ref f.code, .I64, 0, position)
+        let found    = f.compute(ref f.code, IrInst{op: .Ne, type: .I64, a: stop, b: zero, position: position})
+        f.code.add(IrInst{op: .Branch, dst: found, a: consume, b: previous, position: position})
+        f.blocks[fetch].count = cast(u32, f.code.count) - f.blocks[fetch].first
+
+        f.beginBlock(consume)
+        let bit      = f.compute(ref f.code, IrInst{op: .TrailingZeros, type: .I64, a: stop, position: position})
+        let end      = maskWord(f, bit, 56, position)
+        let three    = f.constant(ref f.code, .I64, 3, position)
+        let count    = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: end, b: three, position: position})
+        let last     = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: word, b: end, position: position})
+        let one      = f.constant(ref f.code, .I64, 1, position)
+        let boundary = f.compute(ref f.code, IrInst{op: .Shl, type: .I64, a: one, b: end, position: position})
+        let before   = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: boundary, b: one, position: position})
+        var payload  = f.compute(ref f.code, IrInst{op: .And, type: .I64, a: word, b: before, position: position})
+        // The load is little-endian. Close the gaps between seven-bit groups
+        // in pairs, then between pairs and between the two remaining halves.
+        let masks    = [0x007F_007F_007F_007F_u64, 0x0000_3FFF_0000_3FFF, 0x0000_0000_0FFF_FFFF]
+        let upper    = [0x7F00_7F00_7F00_7F00_u64, 0x3FFF_0000_3FFF_0000, 0x0FFF_FFFF_0000_0000]
+        for offset, i in [1_u64, 2, 4]
+        {
+            let low    = maskWord(f, payload, masks[i], position)
+            let high   = maskWord(f, payload, upper[i], position)
+            let shift  = f.constant(ref f.code, .I64, offset, position)
+            let moved  = f.compute(ref f.code, IrInst{op: .ShrU, type: .I64, a: high, b: shift, position: position})
+            payload = f.compute(ref f.code, IrInst{op: .Or, type: .I64, a: low, b: moved, position: position})
+        }
+
+        let distance = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: end, b: count, position: position})
+        f.code.add(IrInst{op: .Truncate, type: .I8, dst: shape.byte, a: last, position: position})
+        f.code.add(IrInst{op: .Truncate, type: .I32, dst: .distance, a: distance, position: position})
+        f.code.add(IrInst{op: .Or, type: .I64, dst: shape.total, a: shape.total, b: payload, position: position})
+        f.code.add(IrInst{op: .Add, type: .I64, dst: shape.cursor, a: shape.cursor, b: count, position: position})
+        f.code.add(IrInst{op: .Jump, dst: NoValue, a: shape.exit, position: position})
+        f.blocks[consume].count = cast(u32, f.code.count) - f.blocks[consume].first
+    }
+
+    func maskWord(f: *IrFunction, value: u32, mask: u64, position: u32)->u32
+    {
+        let bits = f.constant(ref f.code, .I64, mask, position)
+        return f.compute(ref f.code, IrInst{op: .And, type: .I64, a: value, b: bits, position: position})
     }
 }

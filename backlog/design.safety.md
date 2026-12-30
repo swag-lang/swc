@@ -909,7 +909,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 57 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 59 of 405 | 76 of 334 |
+  | `core` | 59 of 406 | 76 of 334 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -918,7 +918,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 68 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 505 of 564 | 359 of 407 |
+  | `compiler` | 502 of 565 | 357 of 408 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.

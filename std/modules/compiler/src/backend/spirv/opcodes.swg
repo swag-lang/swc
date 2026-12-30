@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Opcodes of the instructions that the backend writes, from the SPIR-V specification.

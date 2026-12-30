@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Shaders written in Swag, compiled to SPIR-V. `spirv-val` checks each module where it is installed.
 
 using Core

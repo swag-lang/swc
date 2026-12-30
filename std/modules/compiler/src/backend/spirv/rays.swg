@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Follows rays through a scene, each one in a variable of the shader.
@@ -5,6 +6,7 @@ struct SpirvRays
 {
     private
     {
+        #[Swag.View]
         words: maybe *SpirvWords
     }
 }

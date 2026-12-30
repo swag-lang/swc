@@ -279,11 +279,9 @@ impl MemoryChecker
         reset(ref .flow.wordOwner, .graph.words.count, NoValue)
         for ref region, i in .graph.regions where .graph.ups[i] == i
         {
-            var at = region.firstWord
-            while at != NoValue
+            for at in .graph.wordsFrom(region.firstWord)
             {
                 .flow.wordOwner[at] = cast(u32, i)
-                at = .graph.words[at].next
             }
         }
     }

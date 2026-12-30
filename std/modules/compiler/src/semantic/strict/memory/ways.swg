@@ -127,16 +127,13 @@ impl MemoryChecker
     // Tells whether an address of a region shows something that the code has an address of.
     private mtd const leadsToRead(region: u32)->bool
     {
-        var at = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region)
         {
             let target = .graph.find(.graph.words[at].target)
             if .graph.words[at].use != .None and (.ways.isRead[target] or .ways.isGiven[target])
             {
                 return true
             }
-
-            at = .graph.words[at].next
         }
 
         return false
@@ -145,15 +142,9 @@ impl MemoryChecker
     // Returns whether a place has an address of something that it does not own, which a store can change.
     private mtd const hasOther(region: u32)->bool
     {
-        var at = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region) where .graph.words[at].use != .Owned
         {
-            if .graph.words[at].use != .Owned
-            {
-                return true
-            }
-
-            at = .graph.words[at].next
+            return true
         }
 
         return false
@@ -173,11 +164,9 @@ impl MemoryChecker
         }
 
         ways.nearFrom = ways.nearLinks.count
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = .graph.links[at]
-            at = link.next
             .graph.steps += 1
             let place = .graph.find(link.region)
             if link.kind == .Inside and ways.isNear[place] and (.graph.regions[place].isLoose or .hasOther(place))
@@ -249,16 +238,11 @@ impl MemoryChecker
         let ways = ref .ways
         while not ways.given.isEmpty()
         {
-            var word = .graph.regions[ways.given.popBack()].firstWord
+            let region = ways.given.popBack()
             .graph.steps += 1
-            while word != NoValue
+            for word in .graph.wordsOf(region) where .graph.words[word].use != .None
             {
-                let item = .graph.words[word]
-                word = item.next
-                if item.use != .None
-                {
-                    .addGivenRegion(item.target)
-                }
+                .addGivenRegion(.graph.words[word].target)
             }
         }
     }
@@ -273,8 +257,7 @@ impl MemoryChecker
         ways.owners.clear()
         for ref region, i in .graph.regions where .graph.ups[i] == i
         {
-            var at = region.firstWord
-            while at != NoValue
+            for at in .graph.wordsFrom(region.firstWord)
             {
                 let word = ref .graph.words[at]
                 if word.use == .Owned or word.use == .Unknown
@@ -283,8 +266,6 @@ impl MemoryChecker
                     ways.owners.add({cast(u32, i), ways.ownerOf[target]})
                     ways.ownerOf[target] = cast(u32, ways.owners.count) - 1
                 }
-
-                at = word.next
             }
         }
 
@@ -350,11 +331,9 @@ impl MemoryChecker
         let ways = ref .ways
         while not ways.queue.isEmpty()
         {
-            var at = .graph.regions[ways.queue.popBack()].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(ways.queue.popBack())
             {
                 .addRead(.graph.links[at].region)
-                at = .graph.links[at].next
             }
         }
     }
@@ -458,15 +437,9 @@ impl MemoryChecker
     private mtd listWords(region: u32, words: *Array!{u32})
     {
         words.clear()
-        var at = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region) where .graph.words[at].use != .None and .graph.words[at].offset != HeadOffset
         {
-            if .graph.words[at].use != .None and .graph.words[at].offset != HeadOffset
-            {
-                words.add(at)
-            }
-
-            at = .graph.words[at].next
+            words.add(at)
         }
     }
 

@@ -322,11 +322,9 @@ impl MemoryChecker
             }
 
             var next = NoValue
-            var link = item.firstLink
-            while link != NoValue
+            for link in .graph.linksFrom(item.firstLink)
             {
                 let part = ref .graph.links[link]
-                link = part.next
                 if part.kind != .Inside or next != NoValue
                 {
                     return false
@@ -555,8 +553,7 @@ impl MemoryChecker
                 return true
             }
 
-            var word = .graph.regions[item].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(item)
             {
                 let next = .graph.find(.graph.words[word].target)
                 if .graph.words[word].use != .None and .outSeen.add(next)
@@ -564,7 +561,6 @@ impl MemoryChecker
                     .outList.add(next)
                 }
 
-                word          = .graph.words[word].next
                 .graph.steps += 1
             }
         }
@@ -771,13 +767,11 @@ impl MemoryChecker
     // Returns the type that the views of a value say of a region without one, or `Invalid`. A strict source reads it as this type.
     private mtd typeSeen(holder, region: u32)->TypeId
     {
-        let type = .graph.regions[holder].type
+        let type   = .graph.regions[holder].type
         var result = Native.Invalid
-        var at     = .graph.regions[holder].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(holder)
         {
             let word = ref .graph.words[at]
-            at            = word.next
             .graph.steps += 1
             if word.use != .View or .graph.find(word.target) != region
             {
@@ -876,15 +870,9 @@ impl MemoryChecker
 
     private mtd const hasWord(region: u32, offset: u64)->bool
     {
-        var at = .graph.regions[region].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(region) where .graph.words[at].offset == offset and .graph.words[at].use != .None
         {
-            if .graph.words[at].offset == offset and .graph.words[at].use != .None
-            {
-                return true
-            }
-
-            at = .graph.words[at].next
+            return true
         }
 
         return false

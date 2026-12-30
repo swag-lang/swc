@@ -28,12 +28,10 @@ impl MemoryChecker
         while k < .flow.seen.count
         {
             let region = .flow.seen[k]
-            var word   = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let index = word
                 let item  = .graph.words[word]
-                word = item.next
                 .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size != 0 ? size : WholeSize)
                 {

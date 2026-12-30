@@ -562,8 +562,7 @@ impl MemoryChecker
             }
 
             var isInside: bool
-            var at = item.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = .graph.links[at]
                 .graph.steps += 1
@@ -580,8 +579,6 @@ impl MemoryChecker
                         .hiddenWays.add(HiddenWay{.graph.find(link.region), link.first, link.size})
                     }
                 }
-
-                at = link.next
             }
 
             if not isInside
@@ -813,13 +810,12 @@ impl MemoryChecker
                 return false
             }
 
-            var at = .graph.regions[.hiddenWays[next].region].firstLink
+            let region = .hiddenWays[next].region
             next += 1
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link   = .graph.links[at]
                 let holder = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind == .Same and .hiddenVisits.add(holder)
                 {
@@ -1432,12 +1428,10 @@ impl MemoryChecker
 
         while not .queue.isEmpty()
         {
-            var at = .graph.regions[.queue.popBack()].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(.queue.popBack())
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Same or next == owner
                 {

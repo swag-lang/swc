@@ -196,12 +196,10 @@ impl MemoryChecker
                 return true
             }
 
-            var at = item.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link   = .graph.links[at]
                 let holder = .graph.find(link.region)
-                at            = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Shown
                 {
@@ -408,12 +406,10 @@ impl MemoryChecker
     // Adds what a part of a region owns, with all that this owns.
     private mtd addOwnedWays(region: u32, first, size: u64, ways: *Array!{MemoryPlace})
     {
-        var word = .graph.regions[region].firstWord
-        while word != NoValue
+        for word in .graph.wordsOf(region)
         {
             let item = .graph.words[word]
             let next = .graph.find(item.target)
-            word         = item.next
             .graph.steps += 1
             if item.use != .Owned or not meets(item.offset, item.size, first, size)
             {
@@ -447,12 +443,10 @@ impl MemoryChecker
             return false
         }
 
-        var at = .graph.regions[region].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(region)
         {
             let link = .graph.links[at]
             let next = .graph.find(link.region)
-            at           = link.next
             .graph.steps += 1
             if (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & bit == 0
             {
@@ -683,16 +677,13 @@ impl MemoryChecker
         let source = .graph.find(store.source)
         var behind: Array!{u32}
         .behindSeen.start(.graph.regions.count)
-        var at = .graph.regions[.graph.find(found.region)].firstWord
-        while at != NoValue
+        for at in .graph.wordsOf(.graph.find(found.region))
         {
             let word = .graph.words[at]
             if word.use != .None and meets(word.offset, 8, found.first, size) and .behindSeen.add(.graph.find(word.target))
             {
                 behind.add(.graph.find(word.target))
             }
-
-            at = word.next
         }
 
         if .behindSeen.contains(source)
@@ -703,13 +694,12 @@ impl MemoryChecker
         var k = 0_u64
         while k < behind.count
         {
-            at  = .graph.regions[behind[k]].firstWord
-            k  += 1
-            while at != NoValue
+            let region = behind[k]
+            k += 1
+            for at in .graph.wordsOf(region)
             {
                 let word = .graph.words[at]
                 let next = .graph.find(word.target)
-                at = word.next
                 .graph.steps += 1
                 if word.use != .None and .behindSeen.add(next)
                 {
@@ -816,12 +806,10 @@ impl MemoryChecker
                 return false
             }
 
-            var at = .graph.regions[seen[k]].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(seen[k])
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside
                 {

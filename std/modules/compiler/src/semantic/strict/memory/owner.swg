@@ -197,12 +197,10 @@ impl MemoryChecker
                 return true
             }
 
-            var at = .graph.regions[region].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 if link.kind != .Inside and link.kind != .Same
                 {
                     continue

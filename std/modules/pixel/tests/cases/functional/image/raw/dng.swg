@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -52,8 +53,8 @@ func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = Dn
     putTiffNumber(bytes, StripLengths + 4, 4, 9, littleEndian)
     const Top:   [9] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255]
     const Lower: [9] u8 = [255, 255, 0, 255, 0, 255, 0, 255, 255]
-    Memory.copy(result.storage() + DngTopStrip, Top.buffer, Top.count)
-    Memory.copy(result.storage() + DngLowerStrip, Lower.buffer, Lower.count)
+    Slice.copy(result.toSlice()[DngTopStrip until DngTopStrip + Top.count], Top)
+    Slice.copy(result.toSlice()[DngLowerStrip until DngLowerStrip + Lower.count], Lower)
     return #move result
 }
 
@@ -82,12 +83,12 @@ func inspectDngPreviewFixture(bytes: [..] const u8, directory: u32, littleEndian
         let image = expect Raw.decodeTiffRgbPreview(bytes, preview, {})
         Swag.require(image.width == 3 and image.height == 2 and image.pixelFormat == .RGB8)
         const BottomUpColors: [18] u8 = [255, 255, 0, 255, 0, 255, 0, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255]
-        Swag.require(Memory.compare(image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), BottomUpColors))
         expect File.writeAllBytes(name, bytes)
         let opened = expect Raw.loadPreview(name)
         Swag.require(opened.format == .TiffRgb and opened.orientation == 6 and opened.encodedBytes == 18)
         Swag.require(opened.image.width == 3 and opened.image.height == 2)
-        Swag.require(Memory.compare(opened.image.pixels.storage(), BottomUpColors.buffer, BottomUpColors.count) == 0)
+        Swag.require(Slice.equals(opened.image.pixels.toSlice(), BottomUpColors))
         let geometry = expect Raw.decodeTiffRgbPreview(bytes, preview, {decodePixels: false})
         Swag.require(geometry.width == 3 and geometry.height == 2 and geometry.pixels.isEmpty())
         var rejected = false

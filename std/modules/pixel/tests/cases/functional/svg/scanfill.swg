@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -141,7 +142,7 @@ using Core
     Swag.require(whole.pixelColor(5, 10).a == 95)
     Swag.require(whole.pixelColor(12, 10).argb == 0x7FFF_0000)
     Swag.require(whole.pixelColor(28, 17).argb == 0xFF00_00FF)
-    Swag.require(Memory.compare(whole.pixels.storage(), tiled.pixels.storage(), whole.byteCount) == 0)
+    Swag.require(Slice.equals(whole.pixels.toSlice(), tiled.pixels.toSlice()))
 }
 
 // Resolve supersamples after the intersecting fills have composed on that grid.
@@ -207,7 +208,7 @@ using Core
     let expected  = reference.rasterize(32, 20, 1)
     Swag.require(image.isValid() and expected.isValid())
     Swag.require(image.pixelColor(3, 5).a == 255)
-    Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), image.pixels.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
 }
 
 // Scan single-row and multi-row edges while reusing scratch across different fill heights.
@@ -259,7 +260,7 @@ using Core
         let expected  = reference.rasterize(51, 13, 1)
         Swag.require(image.isValid() and expected.isValid())
         Swag.require(image.pixelColor(23, 5).a == 127)
-        Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), image.pixels.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }
 
@@ -348,7 +349,7 @@ using Core
         Swag.require(actual.isValid() and expected.isValid())
         let probe = width / 36
         Swag.require(actual.pixelColor(probe, probe).a > 0)
-        Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
+        Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }
 
@@ -409,7 +410,7 @@ using Core
     let expected  = reference.rasterize(144, 112, 1)
     Swag.require(actual.isValid() and expected.isValid())
     Swag.require(actual.pixelColor(64, 56).a > 0)
-    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
+    Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
 }
 
 // Four-lane compositing matches scalar tiles for fractional, transparent and opaque pixels.
@@ -435,7 +436,7 @@ using Core
     Swag.require(packed.pixelColor(0, 7).a > 0)
     Swag.require(packed.pixelColor(13, 7).a == 255)
     Swag.require(packed.pixelColor(30, 7).argb == 0x00FF_FFFF)
-    Swag.require(Memory.compare(packed.pixels.storage(), scalar.pixels.storage(), packed.pixels.count) == 0)
+    Swag.require(Slice.equals(packed.pixels.toSlice(), scalar.pixels.toSlice()))
 }
 
 // A translated, nonuniform view box keeps winding and tangent coverage across tiles.
@@ -470,5 +471,5 @@ using Core
     Swag.require(tiled.pixelColor(16, 16).a == 79)
     Swag.require(tiled.pixelColor(16, 18).a == 0)
     Swag.require(tiled.pixelColor(0, 23).a == 255)
-    Swag.require(Memory.compare(tiled.pixels.storage(), expected.pixels.storage(), tiled.byteCount) == 0)
+    Swag.require(Slice.equals(tiled.pixels.toSlice(), expected.pixels.toSlice()))
 }

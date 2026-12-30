@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func pictWord(bytes: [..] u8, at: u64, value: u16)
@@ -70,7 +71,7 @@ private func endPict(data: *Array!{u8})
     Swag.require(image.width == 17 and image.height == 2 and image.pixelFormat == .RGB8)
     for x in 17_u64
     {
-        let values = image.pixels.storage() + x * 3
+        let values = image.pixels.toSlice()[x * 3 until image.pixels.count]
         Swag.require(values[0] == 80 + x and values[1] == 97 + x and values[2] == 114 + x)
         Swag.require(values[51] == 10 and values[52] == 20 and values[53] == 30)
     }
@@ -95,7 +96,7 @@ private func endPict(data: *Array!{u8})
     Swag.require(image.width == 67 and image.height == 1 and image.pixelFormat == .RGBA8)
     for x in 67_u64
     {
-        let value = image.pixels.storage() + x * 4
+        let value = image.pixels.toSlice()[x * 4 until image.pixels.count]
         Swag.require(value[0] == 4 and value[1] == 5 and value[2] == 6 and value[3] == 160)
     }
 }
@@ -108,6 +109,6 @@ private func endPict(data: *Array!{u8})
     data.add(Row)
     endPict(ref data)
     let image = expect Image.decode("short-prefix.pict", data.toSlice())
-    let value = image.pixels.storage() + 66 * 3
+    let value = image.pixels.toSlice()[66 * 3 until image.pixels.count]
     Swag.require(value[0] == 40 and value[1] == 50 and value[2] == 60)
 }

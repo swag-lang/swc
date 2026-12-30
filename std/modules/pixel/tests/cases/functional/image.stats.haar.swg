@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Downsampling alternating columns must apply the bilinear filter instead of aliasing to black.
 #test
 {
     var image  = Image.create(256, 256, .Gray8)
-    let pixels = image.pixels.storage()
+    let pixels = image.pixels.toSlice()
     for y in image.height
     {
         for x in image.width
@@ -28,7 +29,7 @@ using Swag, Core
     var small = Image.create(3, 3, .Gray8)
     for index in small.byteCount
     {
-        small.pixels.storage()[index] = 100
+        small.pixels[index] = 100
     }
 
     let smallFeatures = ImageStatistics.extractHaarFeatures(small)
@@ -38,7 +39,7 @@ using Swag, Core
     var large = Image.create(256, 256, .Gray8)
     for index in large.byteCount
     {
-        large.pixels.storage()[index] = 64
+        large.pixels[index] = 64
     }
 
     let largeFeatures = ImageStatistics.extractHaarFeatures(large)
@@ -55,8 +56,8 @@ using Swag, Core
     {
         for x in 3
         {
-            vertical.pixels.storage()[y * 3 + x]   = x == 1 ? 255 : 0
-            horizontal.pixels.storage()[y * 3 + x] = y == 1 ? 255 : 0
+            vertical.pixels[y * 3 + x]   = x == 1 ? 255 : 0
+            horizontal.pixels[y * 3 + x] = y == 1 ? 255 : 0
         }
     }
 
@@ -71,7 +72,7 @@ using Swag, Core
 #test
 {
     var single = Image.create(1, 1, .Gray8)
-    single.pixels.storage()[0] = 80
+    single.pixels[0] = 80
     let singleFeatures = ImageStatistics.quickExtractHaarFeatures(single)
     Swag.require(Math.abs(singleFeatures.coefficients[0] - 32 * (80.0 / 255.0)) < 0.001)
     for index in 1 until singleFeatures.coefficients.count
@@ -82,7 +83,7 @@ using Swag, Core
     var equalSize = Image.create(32, 32, .Gray8)
     for index in equalSize.byteCount
     {
-        equalSize.pixels.storage()[index] = 64
+        equalSize.pixels[index] = 64
     }
 
     let equalFeatures = ImageStatistics.quickExtractHaarFeatures(equalSize)
@@ -123,7 +124,7 @@ using Swag, Core
     {
         for x in image.width
         {
-            image.pixels.storage()[y * image.width + x] = cast(u8, (x + y) & 0xFF)
+            image.pixels[y * image.width + x] = cast(u8, (x + y) & 0xFF)
         }
     }
 

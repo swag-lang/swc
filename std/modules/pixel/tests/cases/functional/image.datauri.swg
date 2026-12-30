@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // A data URI round-trips through the codec registry: the media type selects the decoder the
@@ -12,17 +13,17 @@ using Swag, Core
     plain += Base64.encode(bytes.toSlice())
     let decoded = expect Image.fromDataUri(plain.toString())
     Swag.require(decoded.width == 4 and decoded.height == 3)
-    Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.byteCount) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
 
     var uppercaseUri: String = "DATA:IMAGE/PNG;base64,"
     uppercaseUri += Base64.encode(bytes.toSlice())
     let uppercase = expect Image.fromDataUri(uppercaseUri.toString())
-    Swag.require(Memory.compare(source.pixels.storage(), uppercase.pixels.storage(), source.byteCount) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), uppercase.pixels.toSlice()))
 
     var mixedCaseUri: String = "data:IMAGE/PNG;base64,"
     mixedCaseUri += Base64.encode(bytes.toSlice())
     let mixedCase = expect Image.fromDataUri(mixedCaseUri.toString())
-    Swag.require(Memory.compare(source.pixels.storage(), mixedCase.pixels.storage(), source.byteCount) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), mixedCase.pixels.toSlice()))
 
     requireError(try Image.fromDataUri(plain.toString(), {maxInputBytes: 1}), Errors.UnsupportedFormatError)
 

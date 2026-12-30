@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // QOI is registered for loading and saving and is therefore offered by image consumers.
@@ -37,7 +38,7 @@ using Swag, Core
 
     let expected: [24] u8 = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4,
                              10, 20, 30, 255, 11, 19, 30, 255, 15, 24, 36, 255]
-    Swag.require(Memory.compare(image.pixels.storage(), expected.buffer, expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), expected))
 }
 
 // Four consecutive RGBA chunks keep the most recent color in a colliding index slot.
@@ -50,7 +51,7 @@ using Swag, Core
         14, 0, 0, 0, 0, 0, 0, 0, 1]
     const Expected: [20] u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 65, 2, 3, 4, 65, 2, 3, 4]
     let image = expect Image.decode("rgba-batch-index.qoi", Bytes)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Four RGB chunks update colliding indices and write exactly twelve bytes.
@@ -63,7 +64,7 @@ using Swag, Core
     const Expected: [18] u8 = [1, 2, 3, 5, 6, 7, 9, 10, 11, 65, 2, 3, 65, 2, 3, 39, 53, 82]
     let image = expect Image.decode("rgb-batch-index.qoi", Bytes)
     Swag.require(image.pixelFormat == .RGB8 and image.byteCount == Expected.count)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A run updates the QOI index table for a following INDEX chunk of the same pixel.
@@ -72,7 +73,7 @@ using Swag, Core
     const Bytes:    [24] u8 = ['q', 'o', 'i', 'f', 0, 0, 0, 2, 0, 0, 0, 1, 4, 0, 0xC0, 53, 0, 0, 0, 0, 0, 0, 0, 1]
     const Expected: [8] u8  = [0, 0, 0, 255, 0, 0, 0, 255]
     let image = expect Image.decode("run-index.qoi", Bytes, {})
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Runs span bottom-up row boundaries in both RGB and RGBA output.
@@ -108,7 +109,7 @@ using Swag, Core
             for x in source.width
             {
                 let offset = cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * source.bytesPerPixel
-                let pixel  = source.pixels.storage() + offset
+                let pixel  = source.pixels.toSlice()[offset until source.pixels.count]
                 if pixelFormat == .RGB8 or pixelFormat == .RGBA8
                 {
                     pixel[0] = cast(u8, ((x * 13 + y * 3) & 0xFF))
@@ -229,7 +230,7 @@ using Swag, Core
         }
 
         // A different interior pixel must use the ordinary chunk writer.
-        source.pixels.storage()[source.rowStride + source.bytesPerPixel] = 43
+        source.pixels[source.rowStride + source.bytesPerPixel] = 43
         let encoded = expect source.encodeToBytes("mixed.qoi")
         let decoded = expect Image.decode("mixed.qoi", encoded.toSlice())
         for y in source.height

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -24,7 +25,7 @@ func encodeSample()->Array!{u8}
     var image = Image.create(40, 30, .RGB8)
     for index in image.byteCount
     {
-        image.pixels.storage()[index] = cast(u8, index * 7 % 256)
+        image.pixels[index] = cast(u8, index * 7 % 256)
     }
 
     return (expect image.encode("sample.jpg")).toArray()

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -72,7 +73,7 @@ func assertIndexed(encoded: string)
     {
         for x in 8_u64
         {
-            let pixel = image.pixels.storage() + ((7 - y) * 8 + x) * 3
+            let pixel = image.pixels.toSlice()[((7 - y) * 8 + x) * 3 until image.pixels.count]
             let color = Colors[(x + y) % 4]
             Swag.require(pixel[0] == cast(u8, color.x))
             Swag.require(pixel[1] == cast(u8, color.y))

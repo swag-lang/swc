@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -25,7 +26,7 @@ const PairRestartSamples: [40] u16 = [
 {
     let decoded = expect Raw.decodeDngLosslessJpeg(PairRestart, 40, 8, 8)
     Swag.require(decoded.count == PairRestartSamples.count)
-    Swag.require(Memory.compare(decoded.storage(), PairRestartSamples.buffer, #sizeof(PairRestartSamples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(decoded.toSlice()), Slice.asBytes(PairRestartSamples)))
 }
 
 // The monochrome stream uses predictor 5 and ends with a partial interval.
@@ -51,7 +52,7 @@ const MonoRestartSamples: [35] u16 = [
 {
     let decoded = expect Raw.decodeDngLosslessJpeg(MonoRestart, 35, 8, 5)
     Swag.require(decoded.count == MonoRestartSamples.count)
-    Swag.require(Memory.compare(decoded.storage(), MonoRestartSamples.buffer, #sizeof(MonoRestartSamples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(decoded.toSlice()), Slice.asBytes(MonoRestartSamples)))
 }
 
 #test

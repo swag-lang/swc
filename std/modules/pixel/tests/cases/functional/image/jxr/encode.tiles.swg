@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 #test
@@ -5,7 +6,7 @@ using Swag, Core, Core.Errors
     var image = Image.create(1035, 1000, .Gray8)
     for y in cast(u64, image.height)
     {
-        let row = image.pixels.storage() + y * cast(u64, image.rowStride)
+        let row = image.pixels.toSlice()[y * cast(u64, image.rowStride) until image.pixels.count]
         for x in cast(u64, image.width)
         {
             row[x] = cast(u8, (x * 7 + y * 11 + (x / 13) * 5) & 255)
@@ -20,7 +21,7 @@ using Swag, Core, Core.Errors
     Swag.require(decoded.width == image.width and
                  decoded.height == image.height and
                  decoded.pixelFormat == image.pixelFormat)
-    Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
 
     // The second tile is decoded by a worker, and its missing end must refuse the picture.
     requireError(try Image.decode("tiles.jxr", encoded.toSlice()[until encoded.count - 500]), InvalidFormatError)

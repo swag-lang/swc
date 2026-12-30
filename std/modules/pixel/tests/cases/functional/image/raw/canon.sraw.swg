@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -18,7 +19,7 @@ using Swag, Core, Core.Errors
     let layout = Raw.CanonSliceLayout{4, 2, 1, 2, 2}
     var samples: [16] u16
     expect Raw.decodeCanonSmallLossless(Frame, ref layout, samples)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 
     requireError(try Raw.inspectCanonLossless(Frame, ref layout), UnsupportedFormatError)
     let invalid = Raw.CanonSliceLayout{4, 2, 1, 1, 3}

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // The XML declaration, doctype and processing instruction leave the real SVG root visible.
@@ -25,7 +26,7 @@ using Swag, Core
 
     Swag.require(image.pixelColor(9, 8).a == 255 and image.pixelColor(38, 8).a == 255)
     Swag.require(image.pixelColor(52, 8).a == 0)
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }
 
 // A comment cut off before the real root cannot provide substitute dimensions.

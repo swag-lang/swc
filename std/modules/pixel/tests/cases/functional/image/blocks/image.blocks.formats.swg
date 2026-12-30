@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -94,7 +95,7 @@ func fillTexture(bytes: [..] u8)
     for i in bytes.count / 8
     {
         state = state * #wrap 6364136223846793005 + #wrap 1442695040888963407
-        deref cast(*u64, bytes.buffer + i * 8) = state ^ (state >> 32)
+        Slice.storeAt(bytes, i * 8, cast(u64, state ^ (state >> 32)))
     }
 }
 

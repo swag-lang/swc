@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func checkJpegScanCount(bytes: [..] const u8, progressive: bool, scanCount: u32)
@@ -30,7 +31,7 @@ private func checkJpegScanCount(bytes: [..] const u8, progressive: bool, scanCou
         var image  = Image.create(width, height, .RGBA8)
         for i in cast(u64, width) * cast(u64, height)
         {
-            let pixel = image.pixels.storage() + i * 4
+            let pixel = image.pixels.toSlice()[i * 4 until image.pixels.count]
             pixel[0] = cast(u8, ((i * 13 + 19) & 255))
             pixel[1] = cast(u8, ((i * 37 + 23) & 255))
             pixel[2] = cast(u8, ((i * 71 + 43) & 255))

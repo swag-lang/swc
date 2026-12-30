@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func simdTailSeed(width, height: s32, pf: PixelFormat)->Array!{u8}
@@ -24,13 +25,13 @@ private func simdTailSeed(width, height: s32, pf: PixelFormat)->Array!{u8}
 private func simdTailAssertBytes(image: *const Image, expected: *const Array!{u8}, stage: string, pf: PixelFormat, width: s32)
 {
     Swag.require(image.byteCount == expected.count)
-    if Memory.compare(image.pixels.storage(), expected.storage(), expected.count) != 0
+    if not Slice.equals(image.pixels.toSlice()[0 until expected.count], expected.toSlice()[0 until expected.count])
     {
         for index in expected.count
         {
-            if image.pixels.storage()[index] != expected[index]
+            if image.pixels[index] != expected[index]
             {
-                Console.printf("SIMD tail mismatch: stage=%, format=%, width=%, byte=%, actual=%, expected=%\n", stage, cast(u32, pf), width, index, image.pixels.storage()[index], expected[index])
+                Console.printf("SIMD tail mismatch: stage=%, format=%, width=%, byte=%, actual=%, expected=%\n", stage, cast(u32, pf), width, index, image.pixels[index], expected[index])
                 break
             }
         }
@@ -96,7 +97,7 @@ private func simdTailCheckFilters(pf: PixelFormat, width: s32)
         {
             let srcOffset = (cast(u64, row) * cast(u64, width) + cast(u64, (width - x - 1))) * bytesPerPixel
             let dstOffset = (cast(u64, row) * cast(u64, width) + cast(u64, x)) * bytesPerPixel
-            Memory.copy(expected.storage() + dstOffset, source.storage() + srcOffset, bytesPerPixel)
+            Slice.copy(expected.toSlice()[dstOffset until dstOffset + bytesPerPixel], source.toSlice()[srcOffset until srcOffset + bytesPerPixel])
         }
     }
 
@@ -175,8 +176,8 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
     expected.resize(cast(u64, (width * Height)) * dstBpp)
     for pixel in cast(u64, (width * Height))
     {
-        let source = sourceBytes.storage() + pixel * srcBpp
-        let target = expected.storage() + pixel * dstBpp
+        let source = sourceBytes.toSlice()[pixel * srcBpp until sourceBytes.count]
+        let target = expected.toSlice()[pixel * dstBpp until expected.count]
         let red    = srcBlue ? source[2] : source[0]
         let blue   = srcBlue ? source[0] : source[2]
         target[0] = dstBlue ? blue : red
@@ -236,7 +237,7 @@ private func simdTailCheckConversion(srcPf, dstPf: PixelFormat, width: s32)
             }
             else
             {
-                PackedPixel.swapRedBlue32(Swag.makeSlice(source.storage() + 1, pixelCount * 4), Swag.makeSlice(actual.storage() + 3, pixelCount * 4))
+                PackedPixel.swapRedBlue32(source.toSlice()[1 until 1 + pixelCount * 4], actual.toSlice()[3 until 3 + pixelCount * 4])
             }
 
             for i in actual.count

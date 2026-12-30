@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -18,6 +19,6 @@ using Swag, Core
         let decoded = expect Image.decode("profile.jxr", encoded.toSlice())
         Swag.require(decoded.metadata.count == 1 and decoded.metadata[0].isTag("ICC"))
         Swag.require(Slice.equals(decoded.metadata[0].toSlice(), metadata.toSlice()))
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
     }
 }

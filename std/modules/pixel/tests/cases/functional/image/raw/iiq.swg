@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -43,7 +44,7 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
     }
 
     const Pixels: [12] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]
-    Memory.copy(result.storage() + PixelStrip, Pixels.buffer, Pixels.count)
+    Slice.copy(result.toSlice()[PixelStrip until PixelStrip + Pixels.count], Pixels)
     return #move result
 }
 
@@ -59,7 +60,7 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
         Swag.require(main.format == .TiffRgb and main.orientation == 6 and main.encodedBytes == 12)
         Swag.require(main.image.width == 2 and main.image.height == 2 and main.image.pixelFormat == .RGB8)
         const BottomUpPixels: [12] u8 = [0, 0, 255, 255, 255, 0, 255, 0, 0, 0, 255, 0]
-        Swag.require(Memory.compare(main.image.pixels.storage(), BottomUpPixels.buffer, BottomUpPixels.count) == 0)
+        Swag.require(Slice.equals(main.image.pixels.toSlice(), BottomUpPixels))
 
         let thumb = expect Raw.loadPreview(name, preferredSide: 1)
         Swag.require(thumb.format == .TiffRgb and thumb.orientation == 6 and thumb.encodedBytes == 3)

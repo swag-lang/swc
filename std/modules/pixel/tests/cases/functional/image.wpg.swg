@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func makeWpg(version: u8)->Array!{u8}
@@ -39,7 +40,7 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
     Swag.require(image.width == 9 and image.height == 3 and image.pixelFormat == .RGB8)
     for y in 3_u64
     {
-        let row = image.pixels.storage() + y * 27
+        let row = image.pixels.toSlice()[y * 27 until image.pixels.count]
         for x in 27_u64
         {
             Swag.require(row[x] == (x < 3 or x >= 24 ? 255 : 0))
@@ -64,7 +65,7 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
     let image = expect Image.decode("unpacked.wpg", data.toSlice())
     const Expected: [12] u8 = [7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6]
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     data[12] = 1
     requireError(try Image.decode("encrypted.wpg", data.toSlice()), UnsupportedFormatError)
@@ -81,7 +82,7 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
     let image = expect Image.decode("palette.wpg", data.toSlice())
     const Expected: [8] u8 = [10, 20, 30, 200, 40, 50, 60, 255]
     Swag.require(image.pixelFormat == .RGBA8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // WPG2 multibyte samples, extended runs, and the final scanline repeat convention.
@@ -94,6 +95,6 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
     const Expected: [9] u8 = [10, 20, 30, 40, 50, 60, 40, 50, 60]
     for row in 3_u64
     {
-        Swag.require(Memory.compare(image.pixels.storage() + row * 9, Expected.buffer, Expected.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice()[row * 9 until row * 9 + Expected.count], Expected))
     }
 }

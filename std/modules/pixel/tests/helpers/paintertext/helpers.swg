@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Swag, Core, Core.Math
@@ -10,6 +11,7 @@ using Swag, Core, Core.Math
 // coordinates depending on which one ran first. Each test owns its cache, which makes it
 // reproducible whatever the test order without any arrangement between tests.
 func makeTextTestFont(cache: *FontCache, size: u32, mode: FontRenderMode)->*Font
+    where waits
 {
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return cache.createFont(face, size, mode)

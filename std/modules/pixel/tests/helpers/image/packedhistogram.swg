@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -37,6 +38,7 @@ private func packedHistogramInput(format: PixelFormat)->Image
 }
 
 internal func verifyPackedHistogram(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+    where waits
 {
     for format in [PixelFormat.RGB8, .BGR8, .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16]
     {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Closing tag spellings inside a CSS selector and property stay within the stylesheet's CDATA.
@@ -14,7 +15,7 @@ using Swag, Core
     Swag.require(image.pixelColor(20, 8) == Color.fromRgb(0, 255, 0))
     Swag.require(image.pixelColor(36, 8) == Color.fromRgb(0, 0, 255))
     Swag.require(image.pixelColor(52, 8).a == 0)
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }
 
 // A closing style tag inside an unterminated CDATA section cannot close the element.

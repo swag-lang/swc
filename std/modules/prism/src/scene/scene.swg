@@ -116,6 +116,7 @@ struct Scene
         waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:            Array!{Camera}                // Cameras placed by nodes.
         drawAtmosphere:     bool                          // Use atmospheric directional lights to shade the visible sky.
+        rayVisibility:      RayVisibility                 // Authored limits for secondary rays in a static single-camera [[Prism.View]].
         environmentIntensity: f32 = 1                    // Authored multiplier of the environment light, linear and nonnegative.
         environment:        Pixel.Image                   // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.

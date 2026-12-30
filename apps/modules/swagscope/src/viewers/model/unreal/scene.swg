@@ -318,6 +318,7 @@ private impl SceneReader
             if .mapStack.count == 1
             {
                 .lighting.extendedExposure = extendedExposure(.mounts.game, package.version != 0)
+                .result.scene.rayVisibility = projectRayVisibility(.mounts.game)
                 catch
                 {
                     .result.report.partition = try PartitionSettings.read(ref package)

@@ -445,6 +445,7 @@ struct RenderWorld
     distanceEye: Vector3
     distanceAll: bool
     distanceView: bool
+    raySelection: RaySelection
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
     still:        bool     // Whether nothing edits the world until it is cleared: it has no ring, and its readers keep no copy of what they read.
 }
@@ -1000,6 +1001,7 @@ impl RenderWorld
         .primitiveBoxes.clear()
         .placements.clear()
         .distanceBlocks.clear()
+        .raySelection = {}
         .distanceOrder.clear()
         .distanceView = false
         .distanceAll = false
@@ -2198,7 +2200,8 @@ private impl RenderWorld
     }
 
     internal mtd const needsDistanceUpdate(eye: Vector3, all: bool)->bool
-        => not .distanceBlocks.isEmpty() and (all != .distanceAll or (not all and (.distanceEye - eye).lengthSquared() > 0))
+        => (.raySelection.configured or not .distanceBlocks.isEmpty()) and
+           (all != .distanceAll or (not all and (.distanceEye - eye).lengthSquared() > 0))
 
     // Only the blocks crossing the authored radius need per-instance tests.
     // Keep source placement indices stable for picking and baked lighting.
@@ -2279,6 +2282,8 @@ private impl RenderWorld
             .dropFreeTail()
             .notePlacementChange()
         }
+
+        .raySelection.update(me, scene.rayVisibility, eye, all)
     }
 
     // Moves a live slot only when its placement changes, leaving batch revisions to the caller.

@@ -581,6 +581,7 @@ struct RayScene
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
+    preparedSelection:  u64
     preparedOffsets:    bool
     preparedIrradiance: u64     // Baked binding revision of the ordered instance table.
     preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
@@ -1661,14 +1662,16 @@ internal impl RayScene
         }
 
         let revision = world.placementRevision
-        if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets and
+        let selection = ref world.raySelection
+        let sameSelection = selection.revision == .preparedSelection
+        if sameSelection and revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets and
            .preparedIrradiance == world.irradianceBindingRevision
         {
             .relight()
             return
         }
 
-        if .tryPlaceChanges(world, revision)
+        if sameSelection and not selection.active and .tryPlaceChanges(world, revision)
         {
             return
         }
@@ -1711,7 +1714,7 @@ internal impl RayScene
         var reassigned = false
         var coverageSeeds: Array!{u32}
         let hasIrradiance = not world.irradianceSlots.isEmpty()
-        let trackSlots = world.liveCount >= MinRefitPlacements and not .hasBlendedMaterials and not .hasVariant
+        let trackSlots = not selection.active and world.liveCount >= MinRefitPlacements and not .hasBlendedMaterials and not .hasVariant
         .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
         if not hasIrradiance and not .irradianceIndices.isEmpty()
         {
@@ -1719,8 +1722,10 @@ internal impl RayScene
             irradianceChanged = true
         }
 
-        for slot in world.slotCount()
+        let candidates = selection.active ? selection.slots.count : world.slotCount()
+        for index in candidates
         {
+            let slot = selection.active ? cast(u64, selection.slots[index]) : index
             if trackSlots
             {
                 .placementStarts[slot] = cast(u32, count)
@@ -1888,6 +1893,7 @@ internal impl RayScene
         .finishLightChanges(reassigned)
 
         .preparedWorld     = world.lifetime
+        .preparedSelection = selection.revision
         .preparedInstances = world.instancesRevision
         .preparedPlacement = revision
         .preparedOffsets   = .offsets

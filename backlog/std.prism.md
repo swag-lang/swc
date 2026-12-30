@@ -1596,6 +1596,16 @@ window samples the scene texture directly. Headless callers can request CPU read
     generating GPU lists and cluster seeds. A fixed run at 40.6 s had 156 M G-buffer
     inputs, 169 ms frame time, 384 of 684 visible meshes missing. A traced placement
     pass alone reached 620 ms. Different coverage still prevents a controlled speedup claim.
+  - UE 5.9 game mode on the same level still waited for static meshes (62/830) at
+    107.1 s. The watchdog stopped the trial at 308 MiB free, 10,417 MiB private.
+    No playable frame observed. Two handled EDSMixManagerSubsystem PostInitialize
+    assertions preceded this. Asset compilation ran over its estimate of free memory.
+  - Respect explicit per-instance ray tracing mode 3 in Unreal project configuration.
+    This project sets 100 m to the nearest box and 2 degrees apparent radius. The
+    static view selected 10,577 of 1,717,762 slots for secondary rays independently of
+    rasterization. On two fixed-camera runs, 10–41 s, peak observed traced placement
+    job fell from 620 to 55 ms, traced scene from 108 to 2 ms. Frame medians of
+    233 and 252 ms respectively do not show an overall gain. GPU spikes remain.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

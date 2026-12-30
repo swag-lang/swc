@@ -2,6 +2,16 @@
 
 using Core, Viewers.Model.Unreal
 
+#test
+{
+    let text = "[/Script/Engine.RendererSettings]\nr.RayTracing.Culling=3\nr.RayTracing.Culling.Radius=2500\nr.RayTracing.Culling.Angle=1.5\n"
+    let settings = rayVisibilitySettings(text)
+    Swag.require(settings.distance == 25 and settings.minRadiusDegrees == 1.5)
+    Swag.require(rayVisibilitySettings(Format.toString("%[ConsoleVariables]\nr.RayTracing.Culling=2", text).toString()).distance == 0)
+    Swag.require(rayVisibilitySettings(Format.toString("%r.RayTracing.Culling.PerInstance=0", text).toString()).distance == 0)
+    Swag.require(rayVisibilitySettings("[Other]\nr.RayTracing.Culling=3\nr.RayTracing.Culling.Radius=200").distance == 0)
+}
+
 // A disabled partition retains its runtime spatial grid. Do not infer the
 // streaming flag from the presence of the grid or its positive load range.
 #test

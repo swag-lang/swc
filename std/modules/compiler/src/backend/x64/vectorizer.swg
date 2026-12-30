@@ -2480,7 +2480,7 @@ private impl Vectorizer
         return false
     }
 
-    // Two short alternatives, such as the sizes of two string literals, may never reach the vector loop.
+    // The limit may never reach the vector loop, for example after masking a count.
     mtd mostTurns(count: Known)->u64
     {
         if count.kind == .Constant
@@ -2492,10 +2492,35 @@ private impl Vectorizer
         {
             let def = .body().onlyDef(count.value)
             var a, b: u64
-            if def and def.op == .Select and def.form != .Count and
-               .body().constantOf(def.a, ref a) and .body().constantOf(def.b, ref b)
+            if def and
+               def.op == .Select and
+               def.form != .Count and
+               .body().constantOf(def.a, ref a) and
+               .body().constantOf(def.b, ref b)
             {
                 return Math.max(a, b)
+            }
+
+            if def and def.type == .I64 and def.form == .None
+            {
+                if def.op == .Sub and
+                   def.flags == .Zero and
+                   .body().constantOf(def.a, ref a) and
+                   .body().mostUnsigned(def.b, .I64) <= a
+                {
+                    return a
+                }
+
+                if def.op == .Add and def.flags == .ImmB
+                {
+                    let most = .body().mostUnsigned(def.a, .I64)
+                    if most <= Swag.U64.Max - def.imm
+                    {
+                        return most + def.imm
+                    }
+                }
+
+                return .body().mostUnsigned(count.value, .I64)
             }
         }
 
@@ -2587,7 +2612,12 @@ private impl Vectorizer
         let turns   = .mostTurns(count)
         if turns <= least.bits
         {
-            // With at most one jump back, fetching padding on entry costs what alignment might save.
+            // A short scalar dot can fetch more padding on entry than the entire loop body.
+            if turns <= 16 and isDot
+            {
+                .body().blocks[.block].hasFewTerms = true
+            }
+
             if turns > 0 and turns <= 2 and .isRanged
             {
                 .body().blocks[.block].hasFewTurns = true

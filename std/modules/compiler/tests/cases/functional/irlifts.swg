@@ -90,7 +90,7 @@ func buildSearch(b: *IrBuilder, shape: LiftShape)
             }
         }
 
-        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        requireValid(ref b.module)
         var module = b.module
         var places:    Array!{KeptPlace}
         var graph:     FlowGraph
@@ -107,12 +107,12 @@ func buildSearch(b: *IrBuilder, shape: LiftShape)
         let isLifted = lifter.run(function, places.toSlice(), ref graph)
         let isWanted = shape < FirstRefused
         Swag.require(isLifted == isWanted, Format.toString("%", shape).toString())
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         if isLifted
         {
             graph.forgetValues()
             Swag.require(converter.run(function, ref graph, isLate: true), Format.toString("choice %", shape).toString())
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
         }
 
         let plain = compileVariant(ref b.module, 0)

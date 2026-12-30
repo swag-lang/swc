@@ -364,8 +364,7 @@ func addPasses(b: *IrBuilder, use: CounterUse)
         var b: IrBuilder
         addPasses(ref b, use)
         let place = Format.toString("%", use)
-        let check = verifyModule(ref b.module)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref b.module)
         markConstants(ref b.module)
         var module   = b.module
         let function = ref module.functions[0]
@@ -388,20 +387,7 @@ func addPasses(b: *IrBuilder, use: CounterUse)
         var writer: LoopWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
-
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        if not checkModule(source) or not checkModule(ref module, source)
-        {
-            Console.println("seed ", seed)
-            Swag.require(false)
-        }
+        discard optimizedLike(source, seed)
     }
 }
 

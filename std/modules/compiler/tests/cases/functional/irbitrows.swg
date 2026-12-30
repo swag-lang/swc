@@ -56,7 +56,7 @@ func shiftsIn(f: *IrFunction, op: IrVector)->u32
         Swag.require(packer.run(function))
         dead.run(ref b.module, function)
         dead.compact(function)
-        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        requireValid(ref b.module)
 
         // The first shift, two shifts to build a mask and one by four strides.
         Swag.require(shiftsIn(function, .ShiftEachLeft) == 4)

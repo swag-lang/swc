@@ -214,7 +214,7 @@ private func runShape(module: *const IrModule, index: u64)->[Count * 2] u64
     {
         var plain: IrModule
         buildShape(ref plain, shape)
-        Swag.require(verifyModule(ref plain).isValid(), verifyModule(ref plain).message)
+        requireValid(ref plain)
         var module = plain
         optimizeModule(ref module)
         let copies = countOf(ref module, 2, .MemCopy)

@@ -152,7 +152,7 @@ func countChecked(module: *const IrModule)->u32
         var writer = OverflowWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), lost: 0, tests: 0}
         writer.write()
         let source = module
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
         tests   += writer.tests
         checked += countChecked(ref module)

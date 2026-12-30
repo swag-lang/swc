@@ -162,24 +162,10 @@ impl TotalWriter
         var writer: TotalWriter
         writer.write(seed)
         let source = ref writer.b.module
-        let check  = verifyModule(source)
-        if not check.isValid()
-        {
-            Console.println(check.message)
-            Swag.require(false)
-        }
-
-        var module = deref source
-        optimizeModule(ref module, .Full)
+        let module = optimizedLike(source, seed)
         for ref inst in module.functions[0].code where inst.op == .Packed and vectorOpOf(inst.detail) == .Div
         {
             vectors += 1
-        }
-
-        if not checkModule(ref module, source)
-        {
-            Console.println("seed ", seed)
-            Swag.require(false)
         }
     }
 

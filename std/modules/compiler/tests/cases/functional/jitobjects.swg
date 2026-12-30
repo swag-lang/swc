@@ -85,8 +85,7 @@ private func buildMoves(seed: u64, isApart: bool, isWhole = false)->IrModule
         let isApart = seed & 1 != 0
         let source  = buildMoves(seed, isApart)
         let place   = Format.toString("seed %", seed)
-        let check   = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         packed[seed & 1] += hasPack(ref source) ? 1 : 0
         Swag.require(checkModule(ref source), place.toString())
         var module = source

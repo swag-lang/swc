@@ -70,8 +70,7 @@ private func buildMultiples(type: IrType, divisor: u64, isSigned, isShared: bool
         divisor = divisor < 3 ? 3 : divisor
         let source = buildMultiples(type, divisor, isSigned, isShared)
         let place  = Format.toString("% % %", type, divisor, isSigned)
-        let check  = verifyModule(ref source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref source)
         var module  = source
         var tester: MultipleTester
         let isPower = (divisor & (divisor - 1)) == 0

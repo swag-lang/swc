@@ -56,7 +56,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
             let name = Format.toString("% %", shape, step)
             var module: IrModule
             buildNeighbors(ref module, shape, step)
-            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            requireValid(ref module)
             Swag.require((countVectorLoops(ref module) == 1) == (shape != .Value and step == 1), name.toString())
             let program = expect JitProgram.compile(ref module)
             for count in [1_u64, 2, 7, 8, 9, 16, 33, Count - 2]

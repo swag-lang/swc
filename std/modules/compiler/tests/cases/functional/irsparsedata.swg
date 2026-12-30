@@ -106,8 +106,7 @@ func buildCopies(seed: u64)->IrModule
         var module = source
         Swag.require(verifyModule(ref source).isValid())
         splitConstants(ref module)
-        let check = verifyModule(ref module)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(ref module)
         discard placeData(ref module)
         discard placeData(ref plain)
         before += plain.data.count
@@ -230,7 +229,7 @@ func copyOnce(places: [..] const u64)->IrModule
 
     discard placeData(ref module)
     optimizeModule(ref module)
-    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    requireValid(ref module)
     let program = expect JitProgram.compile(ref module)
     for i in 2_u32
     {

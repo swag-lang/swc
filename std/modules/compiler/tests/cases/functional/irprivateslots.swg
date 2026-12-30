@@ -56,10 +56,10 @@ func writeCaller(callee: Callee)->IrModule
     for callee in Callee
     {
         let source = writeCaller(callee)
-        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
 
         const Loads:  [4] u32 = [0, 0, 1, 2]
         const Stores: [4] u32 = [1, 0, 2, 3]
@@ -99,7 +99,7 @@ func writeCaller(callee: Callee)->IrModule
         }
 
         b.ret(sum)
-        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module)
         Swag.require(countOf(ref module, 1, .Load) == (isFar ? 1 : 2))
@@ -143,10 +143,10 @@ func writeCaller(callee: Callee)->IrModule
         b.begin(no)
         b.ret(b.call(.Call, .I64, 0, [own]))
 
-        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        requireValid(ref source)
         var module = source
         optimizeModule(ref module)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        requireValid(ref module)
         Swag.require(countOf(ref module, 1, .MemZero) == (isLoop ? 0 : 1))
         for turns in [0_u64, 1, 2, 5]
         {

@@ -158,10 +158,7 @@ impl ReloadWriter
         var writer: ReloadWriter
         writer.write(seed)
         let source = ref writer.b.module
-        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
-        var module = deref source
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        discard optimizedLike(source, seed)
 
         var body:      X64.Body
         var allocator: X64.Allocator

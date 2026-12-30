@@ -273,8 +273,7 @@ private func packRows(module: *IrModule)->bool
         let mix    = buildMix(seed)
         let source = ref mix.module
         let place  = Format.toString("seed %, trouble %", seed, mix.trouble)
-        let check  = verifyModule(source)
-        Swag.require(check.isValid(), check.message.toString())
+        requireValid(source)
         var module   = deref source
         let isPacked = packRows(ref module)
         if isPacked

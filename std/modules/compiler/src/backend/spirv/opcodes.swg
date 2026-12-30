@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Opcodes of the instructions that the backend writes, from the SPIR-V specification.
 enum SpvOp: u16
 {

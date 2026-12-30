@@ -280,24 +280,14 @@ impl NativeRun
 
     private mtd findForeign(host: *IrHostFunction)->bool
     {
-        var place = 0_u64
-        while place < .libraries.count and .libraries[place].name != host.library
+        let library = loadLibrary(ref .libraries, host.library)
+        if not library
         {
-            place += 1
+            .why = host.isShared ? Format.toString("only the library '%' holds the code of '%', which cannot run while the program is compiled", host.library, host.name) : Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
+            return false
         }
 
-        if place == .libraries.count
-        {
-            var handle = catch NativeLibrary.load(host.library)
-            {
-                .why = host.isShared ? Format.toString("only the library '%' holds the code of '%', which cannot run while the program is compiled", host.library, host.name) : Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
-                return false
-            }
-
-            .libraries.add(LoadedLibrary{host.library, #move handle})
-        }
-
-        host.address = .libraries[place].handle.symbol(host.name)
+        host.address = library.handle.symbol(host.name)
         if host.address == null
         {
             .why = Format.toString("the library '%' has no function '%'", host.library, host.name)

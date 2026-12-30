@@ -1,5 +1,3 @@
-using Core
-
 private func requireConfigError(text: string, line: u32, message: string, loc = #callerlocation)
 {
     var options = Formatting.Options{}

@@ -1,8 +1,6 @@
 #global internal
 #global if #os == Swag.TargetOs.Linux
 
-using Core
-
 // Functions with the C convention, for the programs of the tests to call.
 //
 // The structures fill the registers in every way that the convention of Linux has.

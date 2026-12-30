@@ -64,25 +64,23 @@ private func check(code, call, module: string)->String
 private const Wrong = "l.items.add(1)\nlet one = ref l.items[0]\nl.items.clear()\ng_Sum = deref one\ng_Shared = l.count\ndiscard needs(l.count)"
 private const Right = "discard l.count"
 
-private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
-
 // Asks the three checkers about a body written in one place, wrong and right.
 private func judge(form, call: string, by: Judge)
 {
     let isMade = by == .User or by == .Mixed
     let module = isMade ? "use" : "mm"
     let wrong  = check(Format.toString(form, Wrong), call, module)
-    Swag.require(holds(wrong, "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended"), wrong.toString())
-    Swag.require(holds(wrong, "error[strict_err_unproven_condition]"), wrong.toString())
-    Swag.require(holds(wrong, "error[strict_err_unguarded_storage]") == (by != .Start), wrong.toString())
-    Swag.require(holds(wrong, "error[strict_err_missing_clause]") == (by == .Owner or by == .User), wrong.toString())
+    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended"), wrong.toString())
+    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unproven_condition]"), wrong.toString())
+    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unguarded_storage]") == (by != .Start), wrong.toString())
+    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_missing_clause]") == (by == .Owner or by == .User), wrong.toString())
     let right = check(Format.toString(form, Right), call, module)
-    Swag.require(not holds(right, "error["), right.toString())
+    Swag.require(not Utf8.contains(right.toSlice(), "error["), right.toString())
     if isMade
     {
         // The module that only writes the pattern has no body to judge.
         let alone = check(Format.toString(form, Wrong), call, "mm")
-        Swag.require(not holds(alone, "error["), alone.toString())
+        Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())
     }
 }
 
@@ -185,9 +183,9 @@ private func judge(form, call: string, by: Judge)
         {
             let code   = Format.toString("func leaves(box: *Box)\n{\n    discard box\n}\n%", Format.toString(form, name))
             let result = check(code, "", "mm")
-            let isTold = holds(result, "error[strict_err_missing_clause]: 'clears' has a clause 'ends'")
+            let isTold = Utf8.contains(result.toSlice(), "error[strict_err_missing_clause]: 'clears' has a clause 'ends'")
             Swag.require(isTold == (name == "clears"), result.toString())
-            Swag.require(isTold == holds(result, "error["), result.toString())
+            Swag.require(isTold == Utf8.contains(result.toSlice(), "error["), result.toString())
         }
     }
 }

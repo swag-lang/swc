@@ -1,6 +1,6 @@
 #global public
 
-using Core, Swag
+using Core
 
 // Makes the blocks of a function that end in the same way share their last instructions.
 //
@@ -102,14 +102,9 @@ private impl TailMerger
         for i in reversed(count)
         {
             let last = ref function.code[.parts[i].first + .parts[i].count - 1]
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .wayOf(i, last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .wayOf(i, last.b)
+                deref target = .wayOf(i, deref target)
             }
 
             .mergePart(function, i)

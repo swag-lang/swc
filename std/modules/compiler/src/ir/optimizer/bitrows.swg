@@ -223,8 +223,7 @@ private impl BitRows
         .rows[right].uses += 1
         .cost             += 1
         .work             += 4
-        .rows.add(BitRow{lanes: lanes, op: op, a: left, b: right})
-        return cast(u32, .rows.count - 1)
+        return addIndexed(ref .rows, BitRow{lanes: lanes, op: op, a: left, b: right})
     }
 
     mtd gather(f: *IrFunction, lanes: [4] u32)->u32
@@ -253,8 +252,7 @@ private impl BitRows
             }
 
             .cost += 4
-            .rows.add(BitRow{lanes: lanes, op: .Nop, counts: counts, isSmall: true})
-            return cast(u32, .rows.count - 1)
+            return addIndexed(ref .rows, BitRow{lanes: lanes, op: .Nop, counts: counts, isSmall: true})
         }
 
         .cost += 2
@@ -263,8 +261,7 @@ private impl BitRows
             .cost += 3
         }
 
-        .rows.add(BitRow{lanes: lanes, op: .Nop})
-        return cast(u32, .rows.count - 1)
+        return addIndexed(ref .rows, BitRow{lanes: lanes, op: .Nop})
     }
 
     func operation(op: IrOp)->IrVector
@@ -283,10 +280,7 @@ private impl BitRows
 
     mtd emit(f: *IrFunction, position, detail, a, b: u32)->u32
     {
-        let type   = packedResult(detail)
-        let result = f.addValue(type)
-        .code.add(IrInst{op: .Packed, type: type, dst: result, a: a, b: b, imm: a, detail: detail, position: position})
-        return result
+        return f.compute(ref .code, packedInst(detail, a, b, position))
     }
 
     // Four consecutive applications of mask op (input shifted by k)

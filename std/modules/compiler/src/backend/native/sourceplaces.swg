@@ -40,22 +40,7 @@ impl SourcePlaces
         // Returns the last value that is not above `wanted`.
         func search(values: *const Array!{u32}, wanted: u32)->u32
         {
-            var low  = 0_u64
-            var high = values.count
-            while high - low > 1
-            {
-                let middle = (low + high) / 2
-                if values[middle] <= wanted
-                {
-                    low = middle
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return cast(u32, low)
+            return cast(u32, Swag.max(countFirst(values.toSlice(), deref it <= wanted), 1) - 1)
         }
 
         if position == NoValue or .firsts.isEmpty()
@@ -81,22 +66,7 @@ impl SourcePlaces
 
         func find(rows: *const Array!{Native.LineRow}, at: u32)->u64
         {
-            var low  = 0_u64
-            var high = rows.count
-            while low < high
-            {
-                let middle = (low + high) / 2
-                if rows[middle].at < at
-                {
-                    low = middle + 1
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return low
+            return countFirst(rows.toSlice(), it.at < at)
         }
 
         let first = find(rows, range.start)

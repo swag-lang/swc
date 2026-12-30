@@ -416,7 +416,7 @@ private impl LoopFlattener
             address.index = .nameOf(address.index)
         }
 
-        return isSame(address, old) ? index : .body().addAddress(address)
+        return address.isSame(ref old) ? index : .body().addAddress(address)
     }
 
     // Returns whether the values of an address have had no other content since the iteration started.
@@ -446,15 +446,6 @@ private impl LoopFlattener
     {
         let isWider = inst.op == .ExtendS or inst.op == .ExtendU
         return sizeLog2(isWider ? .body().values[inst.a].type : inst.type)
-    }
-
-    func isSame(a, b: Address)->bool
-    {
-        return a.kind == b.kind and
-               a.base == b.base and
-               a.index == b.index and
-               a.scale == b.scale and
-               a.disp == b.disp
     }
 
     // Copies `inst` with the names that its operands have now.
@@ -1107,7 +1098,7 @@ private impl LoopFlattener
                 isFree = .maskOf(k) == NoValue and
                          (other.op == .Load or other.op == .Store or (other.flags & (.MemA | .MemB))) and
                          .sizeOf(other) >= .sizeOf(inst) and
-                         isSame(.body().addresses[other.c], .body().addresses[inst.c])
+                         .body().addresses[other.c].isSame(ref .body().addresses[inst.c])
             }
 
             if isFree

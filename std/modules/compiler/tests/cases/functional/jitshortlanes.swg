@@ -157,9 +157,7 @@ private func buildLanes(dice: *IrDice)->IrModule
         Swag.require(check.isValid(), check.message.toString())
         var module = source
         optimizeModule(ref module, .Full)
-        var body: X64.Body
-        body.build(ref module, 0)
-        vectors += body.vectorLoops.count != 0 ? 1_u32 : 0
+        vectors += countVectorLoops(ref module) != 0 ? 1_u32 : 0
         Swag.require(checkModule(ref module, ref source), place.toString())
     }
 

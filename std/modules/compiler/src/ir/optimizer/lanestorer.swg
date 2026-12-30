@@ -304,38 +304,30 @@ private impl LaneStorer
         var vector   = end.vector
         if end.isTruncated
         {
-            vector = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: vector, b: vector, imm: vector, detail: packedDetail(.TruncToInt, .I32, false), position: position})
+            vector = function.compute(ref .packed, packedInst(packedDetail(.TruncToInt, .I32, false), vector, vector, position))
         }
 
         let size = sizeOf(end.type)
         if size < 4
         {
-            let order = .emit(function, IrInst{op: .Const, type: .V128, dst: NoValue, imm: size == 2 ? Halves : Bytes, position: position})
-            vector = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: vector, b: order, imm: vector, detail: packedDetail(.Permute, .I8, false), position: position})
+            let order = function.compute(ref .packed, IrInst{op: .Const, type: .V128, dst: NoValue, imm: size == 2 ? Halves : Bytes, position: position})
+            vector = function.compute(ref .packed, packedInst(packedDetail(.Permute, .I8, false), vector, order, position))
         }
 
         var type: IrType = .V128
         if bytes < 16
         {
             type   = bytes == 8 ? .I64 : .I32
-            vector = .emit(function, IrInst{op: .Packed, type: type, dst: NoValue, a: vector, b: vector, imm: vector, detail: packedDetail(.Extract, type, false), position: position})
+            vector = function.compute(ref .packed, packedInst(packedDetail(.Extract, type, false), vector, vector, position))
             if bytes == 2
             {
                 type   = .I16
-                vector = .emit(function, IrInst{op: .Truncate, type: .I16, dst: NoValue, a: vector, position: position})
+                vector = function.compute(ref .packed, IrInst{op: .Truncate, type: .I16, dst: NoValue, a: vector, position: position})
             }
         }
 
         .packed.add(IrInst{op: .Store, type: type, dst: NoValue, a: start.a, b: vector, imm: start.imm, position: position})
         .groups.add(StoreGroup{at: last, first: before, last: .packed.count})
-    }
-
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .packed.add(inst)
-        .packed.backPtr().dst = value
-        return value
     }
 
     mtd rebuild(function: *IrFunction, number: u32)

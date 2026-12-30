@@ -73,9 +73,7 @@ private func buildTotal(dice: *IrDice, isSimple: *bool)->IrModule
         optimizeModule(ref module, .Full)
         if isSimple
         {
-            var body: X64.Body
-            body.build(ref module, 0)
-            Swag.require(body.vectorLoops.count != 0, place.toString())
+            Swag.require(countVectorLoops(ref module) != 0, place.toString())
         }
 
         Swag.require(checkModule(ref module, ref source), place.toString())

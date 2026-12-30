@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Instructions that one evaluation at compile time can run.
 private const StepLimit = 700_000_000_s64
@@ -2088,6 +2088,9 @@ struct StopPlace
     token: TokenId = NoToken
 }
 
+// Returns the eight bytes at `address`.
+func wordAt(address: u64)->u64 => deref cast(*const u64, address)
+
 // Finds the token where an evaluation stopped, unless it is in a library of the compiler.
 func stopPlace(program: *Program, position: u32)->StopPlace
 {
@@ -2283,29 +2286,29 @@ impl ResultReader
             return .readDynamic(source, target)
 
         case .Interface:
-            return .readAddress(.word(source), target) and .readAddress(.word(source + 8), target + 8)
+            return .readAddress(wordAt(source), target) and .readAddress(wordAt(source + 8), target + 8)
 
         case .Closure:
 
             // The captured addresses have no meaning that something states.
             for i in ClosureCaptureSize / 8
             {
-                if .word(source + 8 + i * 8) != 0
+                if wordAt(source + 8 + i * 8) != 0
                 {
                     return false
                 }
             }
 
-            return .readAddress(.word(source), target)
+            return .readAddress(wordAt(source), target)
 
         case .Pointer:
-            return .readAddress(.word(source), target) or .readPointed(record.element, .word(source), target)
+            return .readAddress(wordAt(source), target) or .readPointed(record.element, wordAt(source), target)
 
         case .BlockPointer:
-            return .readAddress(.word(source), target) or .readBlock(record.element, .word(source), target)
+            return .readAddress(wordAt(source), target) or .readBlock(record.element, wordAt(source), target)
 
         case .Function, .CString:
-            return .readAddress(.word(source), target)
+            return .readAddress(wordAt(source), target)
 
         default:
             if not TypeTable.isAggregate(record.kind) and types.sizeOf(type) <= 8
@@ -2351,7 +2354,7 @@ impl ResultReader
                 break
             }
 
-            if not .leadsTo(.word(.start + next), unwrap .program.relocationAt(next))
+            if not .leadsTo(wordAt(.start + next), unwrap .program.relocationAt(next))
             {
                 return true
             }
@@ -2438,13 +2441,11 @@ impl ResultReader
             return true
         }
 
-        mtd const word(address: u64)->u64 => deref cast(*const u64, address)
-
         // Copies a dynamic value with the value it refers to.
         mtd readDynamic(source, target: u64)->bool
         {
-            let address = .word(source)
-            let known   = .program.infos.types.tryFind(.word(source + 8) - #wrap .start)
+            let address = wordAt(source)
+            let known   = .program.infos.types.tryFind(wordAt(source + 8) - #wrap .start)
             if address == 0 or known == null
             {
                 return address == 0
@@ -2578,8 +2579,8 @@ impl ResultReader
         // Copies a string or a slice with its elements.
         mtd readView(element: TypeId, source, target: u64, isText: bool)->bool
         {
-            let address = .word(source)
-            let count   = .word(source + 8)
+            let address = wordAt(source)
+            let count   = wordAt(source + 8)
             if address == 0
             {
                 .program.writeData(target + 8, 8, count)

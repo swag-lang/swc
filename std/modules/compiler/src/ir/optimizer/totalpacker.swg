@@ -75,14 +75,14 @@ impl TotalPacker
         {
             if not isChanged
             {
-                .count(function)
+                countUses(function, ref .reads, ref .writes)
             }
 
             .findRoots(function)
             if .makeGroups(function)
             {
                 .rebuild(function)
-                .count(function)
+                countUses(function, ref .reads, ref .writes)
                 isChanged = true
             }
         }
@@ -125,29 +125,6 @@ private impl TotalPacker
         }
 
         return count >= 2
-    }
-
-    mtd count(function: *IrFunction)
-    {
-        reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-
-            if writesValue(inst)
-            {
-                .writes[inst.dst] += 1
-            }
-        }
     }
 
     // Finds the sums `s = s + x` of the loop whose total nothing else of the loop reads. Their result can be copied to
@@ -375,7 +352,7 @@ private impl TotalPacker
 
         if isShared
         {
-            return .addNode(TotalNode{kind: .Shared, lanes: lanes})
+            return addIndexed(ref .nodes, TotalNode{kind: .Shared, lanes: lanes})
         }
 
         if isOnce and .isSameWork(function, lanes, count)
@@ -390,7 +367,7 @@ private impl TotalPacker
             .nodes.resize(nodes)
         }
 
-        return .addNode(TotalNode{kind: .Apart, lanes: lanes})
+        return addIndexed(ref .nodes, TotalNode{kind: .Apart, lanes: lanes})
     }
 
     mtd addWork(function: *IrFunction, lanes: [MostLanes] u32, count, depth: u32)->u32
@@ -430,7 +407,7 @@ private impl TotalPacker
             }
         }
 
-        return .addNode(node)
+        return addIndexed(ref .nodes, node)
     }
 
     mtd findTotals(total: u32)->u32
@@ -441,12 +418,6 @@ private impl TotalPacker
         }
 
         return NoValue
-    }
-
-    mtd addNode(node: TotalNode)->u32
-    {
-        .nodes.add(node)
-        return cast(u32, .nodes.count - 1)
     }
 }
 
@@ -595,7 +566,7 @@ private impl TotalPacker
                     next.detail = packedDetail(.MulAdd, type, false)
                 }
 
-                node.result = .emit(function, next)
+                node.result = function.compute(ref .code, next)
             }
         }
 
@@ -620,7 +591,7 @@ private impl TotalPacker
         for k in 1_u32 until lanesOf(type)
         {
             let detail = packedDetail(.Insert, type, false, cast(u8, k))
-            result = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: values[k], imm: result, detail: detail, position: position})
+            result = function.compute(ref .code, packedInst(detail, result, values[k], position))
         }
 
         return result
@@ -629,15 +600,6 @@ private impl TotalPacker
     // Returns a vector whose every lane is `value`.
     mtd spread(function: *IrFunction, value: u32, type: IrType, position: u32)->u32
     {
-        return .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: value, b: value, imm: value, detail: packedDetail(.Splat, type, false), position: position})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
+        return function.compute(ref .code, packedInst(packedDetail(.Splat, type, false), value, value, position))
     }
 }

@@ -116,9 +116,7 @@ private func compile(access: Access)->JitProgram
     var module: IrModule
     buildAccess(ref module, access)
     Swag.require(verifyModule(ref module).isValid())
-    var body: X64.Body
-    body.build(ref module, 0)
-    Swag.require(body.vectorLoops.count == 1, Format.toString("access %", access).toString())
+    Swag.require(countVectorLoops(ref module) == 1, Format.toString("access %", access).toString())
     return expect JitProgram.compile(ref module)
 }
 

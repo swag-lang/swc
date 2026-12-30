@@ -82,14 +82,14 @@ impl RowPacker
 
             if not isCounted
             {
-                .countValues(function)
+                countUses(function, ref .reads, ref .writes)
                 isCounted = true
             }
 
             if .packBlock(function, number, isLoop ? entryOf(function, graph, number) : NoValue)
             {
                 isChanged = true
-                .countValues(function)
+                countUses(function, ref .reads, ref .writes)
             }
         }
 
@@ -156,29 +156,6 @@ private func isShift(op: IrOp)->bool => op == .Shl or op == .ShrU or op == .ShrS
 // The search.
 private impl RowPacker
 {
-    mtd countValues(function: *IrFunction)
-    {
-        reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-
-            if writesValue(inst)
-            {
-                .writes[inst.dst] += 1
-            }
-        }
-    }
-
     #[Swag.Inline]
     mtd inst(function: *IrFunction, k: u32)->*IrInst => ref function.code[.first + k]
 
@@ -664,17 +641,6 @@ private struct RowShift
 // The new code.
 private impl RowPacker
 {
-    mtd emit(function: *IrFunction, into: *Array!{IrInst}, inst: IrInst)->u32
-    {
-        var next = inst
-        next.dst = function.addValue(inst.type)
-        into.add(next)
-        return next.dst
-    }
-
-    func packedInst(op: IrVector, lane: IrType, a, b: u32, position: u32, selector: u8 = 0)->IrInst
-        => IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: b, imm: a, detail: packedDetail(op, lane, false, selector), position: position}
-
     // Returns the vector of a row, with lane `turn` first.
     mtd vectorOf(function: *IrFunction, source: RowSource, position: u32)->u32
     {
@@ -689,7 +655,7 @@ private impl RowPacker
             return known.result
         }
 
-        let turned = .emit(function, ref .packed, packedInst(.ByteAlign, .I8, result, result, position, cast(u8, source.turn * 4)))
+        let turned = function.compute(ref .packed, packedInst(packedDetail(.ByteAlign, .I8, false, cast(u8, source.turn * 4)), result, result, position))
         .turned.add(TurnedRow{source.row, source.turn, turned})
         return turned
     }
@@ -703,9 +669,9 @@ private impl RowPacker
             const Orders = [0x0605_0407_0201_0003_u64, 0x0504_0706_0100_0302, 0x0407_0605_0003_0201]
 
             let low    = Orders[bits / 8 - 1]
-            let first  = .emit(function, ref .outside, IrInst{op: .Const, type: .V128, dst: NoValue, imm: low, position: position})
-            let second = .emit(function, ref .outside, IrInst{op: .Const, type: .I64, dst: NoValue, imm: low + 0x0808_0808_0808_0808, position: position})
-            deref mask = .emit(function, ref .outside, packedInst(.Insert, .I64, first, second, position, 1))
+            let first  = function.compute(ref .outside, IrInst{op: .Const, type: .V128, dst: NoValue, imm: low, position: position})
+            let second = function.compute(ref .outside, IrInst{op: .Const, type: .I64, dst: NoValue, imm: low + 0x0808_0808_0808_0808, position: position})
+            deref mask = function.compute(ref .outside, packedInst(packedDetail(.Insert, .I64, false, 1), first, second, position))
         }
 
         return deref mask
@@ -722,7 +688,7 @@ private impl RowPacker
         }
 
         let value = side ? inst.b : inst.a
-        return .emit(function, ref .outside, packedInst(.Splat, .I32, value, value, inst.position))
+        return function.compute(ref .outside, packedInst(packedDetail(.Splat, .I32, false), value, value, inst.position))
     }
 
     mtd writeRow(function: *IrFunction, row: *Row)
@@ -734,21 +700,21 @@ private impl RowPacker
         let position = inst.position
         if inst.op == .Load
         {
-            row.result = .emit(function, ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: inst.a, imm: inst.imm, position: position})
+            row.result = function.compute(ref .packed, IrInst{op: .Load, type: .V128, dst: NoValue, a: inst.a, imm: inst.imm, position: position})
             return
         }
 
         if row.bits != 0 and row.bits % 8 == 0
         {
-            row.result = .emit(function, ref .packed, packedInst(.Permute, .I8, .rows[row.source].result, .maskOfTurn(function, row.bits, position), position))
+            row.result = function.compute(ref .packed, packedInst(packedDetail(.Permute, .I8, false), .rows[row.source].result, .maskOfTurn(function, row.bits, position), position))
             return
         }
 
         if isShift(inst.op)
         {
             let source = .operand(function, row, 0)
-            let amount = .emit(function, ref .outside, IrInst{op: .ExtendU, type: .I64, dst: NoValue, a: inst.b, position: position})
-            row.result = .emit(function, ref .packed, packedInst(inst.op == .Shl ? .Shl : inst.op == .ShrU ? .ShrU : .ShrS, .I32, source, amount, position))
+            let amount = function.compute(ref .outside, IrInst{op: .ExtendU, type: .I64, dst: NoValue, a: inst.b, position: position})
+            row.result = function.compute(ref .packed, packedInst(packedDetail(inst.op == .Shl ? .Shl : inst.op == .ShrU ? .ShrU : .ShrS, .I32, false), source, amount, position))
             return
         }
 
@@ -756,7 +722,7 @@ private impl RowPacker
         {
             let a = .operand(function, row, 0)
             let b = .operand(function, row, 1)
-            row.result = .emit(function, ref .packed, packedInst(Vectors[i], .I32, a, b, position))
+            row.result = function.compute(ref .packed, packedInst(packedDetail(Vectors[i], .I32, false), a, b, position))
         }
     }
 
@@ -812,7 +778,7 @@ private impl RowPacker
             swap(ref .packed, ref .outside)
         }
 
-        .replaceBlock(function, number, before)
+        replaceBlock(function, ref .code, .packed.toSlice(), .outside.toSlice(), number, before, number)
         return true
     }
 
@@ -820,31 +786,5 @@ private impl RowPacker
     mtd isShortTurn(function: *IrFunction, row: *const Row)->bool
     {
         return .constantOf(function, .inst(function, row.lanes[0]).b) % 8 == 0
-    }
-
-    // Gives `packed` to block `number`, and puts `outside` at the end of block `before`, if any.
-    mtd replaceBlock(function: *IrFunction, number, before: u32)
-    {
-        .code.clear()
-        .code.reserve(function.code.count + .packed.count + .outside.count)
-        for ref block, i in function.blocks
-        {
-            let old = function.code.toSlice()[block.first until block.first + block.count]
-            block.first = cast(u32, .code.count)
-            if i == before
-            {
-                .code.add(old[until old.count - 1])
-                .code.add(.outside.toSlice())
-                .code.add(old[old.count - 1])
-            }
-            else
-            {
-                .code.add(i == number ? .packed.toSlice() : old)
-            }
-
-            block.count = cast(u32, .code.count) - block.first
-        }
-
-        swap(ref function.code, ref .code)
     }
 }

@@ -149,22 +149,9 @@ func unitAt(program: *const Program, position, unit: u32)->u32
     }
 
     let units = ref program.placed
-    var low   = 0_u64
-    var high  = units.count
-    while low + 1 < high
-    {
-        let middle = (low + high) / 2
-        if program.units[units[middle]].base <= position
-        {
-            low = middle
-        }
-        else
-        {
-            high = middle
-        }
-    }
+    let low   = Swag.max(countFirst(units.toSlice(), program.units[deref it].base <= position), 1) - 1
 
-    return high != 0 and holds(ref program.units[units[low]], position) ? units[low] : unit
+    return units.count != 0 and holds(ref program.units[units[low]], position) ? units[low] : unit
 }
 
 private func holds(unit: *const SourceUnit, position: u32)->bool => position >= unit.base and position - unit.base <= unit.source.count()
@@ -175,20 +162,7 @@ func locationAt(program: *Program, unit, position: u32)->Operand
     let place = unitAt(program, position, unit)
     let items = ref program.units[place].syntax.tokens.items
     let start = position - program.units[place].base
-    var low   = 0_u64
-    var high  = items.count
-    while low + 1 < high
-    {
-        let middle = (low + high) / 2
-        if items[middle].start <= start
-        {
-            low = middle
-        }
-        else
-        {
-            high = middle
-        }
-    }
+    let low   = Swag.max(countFirst(items.toSlice(), it.start <= start), 1) - 1
 
     return tokenLocation(program, place, cast(u32, low), "")
 }

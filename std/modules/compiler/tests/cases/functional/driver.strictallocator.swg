@@ -91,8 +91,6 @@ private func check(mark, level, command: string)->String
     return work.run(command)
 }
 
-private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
-
 private const Strict = "#global #[Swag.StrictSafety]"
 private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator can run under any lock"
 
@@ -100,15 +98,15 @@ private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator c
 #test
 {
     let library = check(Strict, "", "sema -w w -m mm")
-    Swag.require(not holds(library, "error["), library.toString())
+    Swag.require(not Utf8.contains(library.toSlice(), "error["), library.toString())
     for command in ["sema -w w -m use", "sema -w w"]
     {
         let wrong = check(Strict, "", command)
-        Swag.require(holds(wrong, Refused), wrong.toString())
-        Swag.require(not holds(wrong, "m.swg:"), wrong.toString())
-        Swag.require(not holds(wrong, "'growsUnderALock'"), wrong.toString())
+        Swag.require(Utf8.contains(wrong.toSlice(), Refused), wrong.toString())
+        Swag.require(not Utf8.contains(wrong.toSlice(), "m.swg:"), wrong.toString())
+        Swag.require(not Utf8.contains(wrong.toSlice(), "'growsUnderALock'"), wrong.toString())
         let right = check(Strict, "#[Swag.Level(\"Swag\")]", command)
-        Swag.require(not holds(right, "error["), right.toString())
+        Swag.require(not Utf8.contains(right.toSlice(), "error["), right.toString())
     }
 }
 
@@ -118,6 +116,6 @@ private const Refused = "error[strict_err_lock_order]: 'alloc' of an allocator c
     for command in ["sema -w w -m mm", "sema -w w -m use", "sema -w w"]
     {
         let result = check("", "", command)
-        Swag.require(not holds(result, "error["), result.toString())
+        Swag.require(not Utf8.contains(result.toSlice(), "error["), result.toString())
     }
 }

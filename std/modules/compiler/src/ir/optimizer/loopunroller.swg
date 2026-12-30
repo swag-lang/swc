@@ -225,13 +225,12 @@ private impl LoopUnroller
     {
         const MaxDepth = 4_u32
 
-        let at = .definitions!.at[value]
-        if .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        let inst = .definitions!.instructionOf(function, value)
+        if not inst or depth > MaxDepth
         {
             return false
         }
 
-        let inst = ref function.code[at]
         return inst.op == .GlobalAddress and inst.detail != 0 or inst.op == .Add and (.isInConstant(function, inst.a, depth + 1) or .isInConstant(function, inst.b, depth + 1))
     }
 
@@ -354,7 +353,7 @@ private impl LoopUnroller
             if not writesValue(inst) or
                add.op != .Add or
                add.a != inst.dst or
-               not .isConstant(function, add.b) or
+               not .definitions!.constantOf(function, add.b) or
                sum != at and
                graph.loopOf[.definitions!.block[inst.a]] != loop
             {
@@ -371,12 +370,6 @@ private impl LoopUnroller
         }
 
         return Counter{}
-    }
-
-    mtd isConstant(function: *IrFunction, value: u32)->bool
-    {
-        let at = .definitions!.at[value]
-        return not .definitions.isVariable[value] and at != NoValue and function.code[at].op == .Const
     }
 
     // Finds the only other instruction that writes the counter. It must run each time the loop is reached.
@@ -540,8 +533,8 @@ private impl LoopUnroller
             return true
         }
 
-        let at = .definitions!.at[value]
-        if not .vanishes[value] or .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        let at = .definitions!.homeOf(value)
+        if not .vanishes[value] or at == NoValue or depth > MaxDepth
         {
             return false
         }
@@ -568,8 +561,8 @@ private impl LoopUnroller
             return graph.isInLoop(block, it.loop) ? Folded{true, it.bits} : Folded{}
         }
 
-        let at = .definitions!.at[value]
-        if .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        let at = .definitions!.homeOf(value)
+        if at == NoValue or depth > MaxDepth
         {
             return Folded{}
         }
@@ -782,7 +775,7 @@ private impl LoopUnroller
                 return 0
             }
 
-            let factor = .isConstant(function, inst.b) ? function.code[.definitions.at[inst.b]].imm : UnknownStep
+            let factor = .definitions.numberOf(function, inst.b, UnknownStep)
             if right != 0 or factor == UnknownStep
             {
                 return UnknownStep
@@ -909,14 +902,9 @@ private impl LoopUnroller
             return
         }
 
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            last.a = .targetOf(last.a, loop, turn)
-        }
-
-        if last.op == .Branch
-        {
-            last.b = .targetOf(last.b, loop, turn)
+            deref target = .targetOf(deref target, loop, turn)
         }
     }
 

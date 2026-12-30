@@ -45,18 +45,18 @@ impl ResultComparer
             return not isUnion or layout.fieldCount == 0
 
         case .String, .Slice:
-            let count   = .word(a + 8)
+            let count   = wordAt(a + 8)
             let element = types.kindOf(type) == .Slice ? record.element : Native.U8
-            return count == .word(b + 8) and .leadToSame(element, .word(a), .word(b), count)
+            return count == wordAt(b + 8) and .leadToSame(element, wordAt(a), wordAt(b), count)
 
         case .Pointer, .BlockPointer:
-            return .leadToSame(record.element, .word(a), .word(b), 1)
+            return .leadToSame(record.element, wordAt(a), wordAt(b), 1)
 
         case .Any, .Interface:
-            return .isSamePlace(.word(a), .word(b)) and .isSamePlace(.word(a + 8), .word(b + 8))
+            return .isSamePlace(wordAt(a), wordAt(b)) and .isSamePlace(wordAt(a + 8), wordAt(b + 8))
 
         case .Function, .CString, .Closure:
-            return .isSamePlace(.word(a), .word(b))
+            return .isSamePlace(wordAt(a), wordAt(b))
 
         default:
             return Memory.compare(cast([*] const u8, a), cast([*] const u8, b), types.sizeOf(type)) == 0
@@ -71,7 +71,7 @@ impl ResultComparer
         for place in places
         {
             let twin = .twinOf(place, dataSize)
-            if twin == 0 or .word(place) != .word(twin)
+            if twin == 0 or wordAt(place) != wordAt(twin)
             {
                 return false
             }
@@ -152,8 +152,6 @@ impl ResultComparer
 
         return a == b or a - #wrap cast(u64, .first.dataAddress()) == b - #wrap cast(u64, .second.dataAddress())
     }
-
-    private mtd const word(address: u64)->u64 => deref cast(*const u64, address)
 }
 
 // Returns whether a value of a union holds an address that another field can show as a number.

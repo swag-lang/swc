@@ -1,7 +1,5 @@
 #global internal
 
-using Core
-
 // Follows rays through a scene, each one in a variable of the shader.
 struct SpirvRays
 {

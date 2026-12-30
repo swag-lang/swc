@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Holds the use of the address of a table, written after the function too.
 struct TableUse
 {

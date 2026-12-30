@@ -40,7 +40,7 @@ impl RecursionRemover
         .blocks.clear()
         if .merge != .Nop
         {
-            .total = addValue(function, function.returnType)
+            .total = function.addValue(function.returnType)
             .code.add(IrInst{op: .Const, type: function.returnType, dst: .total, a: NoValue, b: NoValue, imm: identityOf(.merge)})
         }
 
@@ -107,7 +107,7 @@ private impl RecursionRemover
             case .Return:
                 if .merge != .Nop
                 {
-                    let result = addValue(function, inst.type)
+                    let result = function.addValue(inst.type)
                     .code.add(IrInst{.merge, inst.type, result, .total, inst.a, inst.position})
                     inst.a = result
                 }
@@ -144,7 +144,7 @@ private impl RecursionRemover
         for i in function.paramCount
         {
             let type = function.values[i]
-            .code.add(IrInst{.Copy, type, addValue(function, type), function.arguments[call.b + i], NoValue, call.position})
+            .code.add(IrInst{.Copy, type, function.addValue(type), function.arguments[call.b + i], NoValue, call.position})
         }
 
         for i in function.paramCount
@@ -154,12 +154,6 @@ private impl RecursionRemover
 
         .code.add(IrInst{op: .Jump, dst: NoValue, a: 1, b: NoValue, position: call.position})
     }
-}
-
-private func addValue(function: *IrFunction, type: IrType)->u32
-{
-    function.values.add(type)
-    return cast(u32, function.values.count - 1)
 }
 
 // Returns the number of instructions that a jump to the start replaces at the end of `block`.

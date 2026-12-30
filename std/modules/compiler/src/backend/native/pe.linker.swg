@@ -149,11 +149,6 @@ private const LastCalls   = 2_u64
 private const FinalCalls  = 3_u64
 private const ThreadCalls = 4_u64
 
-private func refuse(message: String) fail
-{
-    fail Errors.BadParameterError{Errors.mkString(message.toString())}
-}
-
 // Takes from the archives the objects that the program needs, and resolves their symbols.
 //
 // An import of the program whose library is one of the archives then refers to a slot of the linked data, or to the
@@ -474,7 +469,7 @@ private impl Linker
 
     mtd take(archives: [..] const NativeArchive) fail
     {
-        for ref it in .program.imports where isFrom(archives, it.library) and not isMade(it.symbol)
+        for ref it in .program.imports where isArchive(archives, it.library) and not isMade(it.symbol)
         {
             if not .providers.contains(it.symbol) and not .offered.contains(it.symbol)
             {
@@ -808,7 +803,7 @@ private impl Linker
     // Leaves the functions of the archives out of the imports. The others keep their order.
     mtd keepImports(archives: [..] const NativeArchive)
     {
-        for ref it in .program.imports where not isFrom(archives, it.library)
+        for ref it in .program.imports where not isArchive(archives, it.library)
         {
             let key = keyOf(it.library, it.symbol, NoValue)
             if not .imports.contains(key)
@@ -1018,7 +1013,7 @@ private impl Linker
         if not .stubs.contains(index)
         {
             let stub = .out.room(.Text, 16, 0)
-            .code([0xFF, 0x25], Native.LinkedPlace{.Slot, .Data, index, 0})
+            .out.addCode([0xFF, 0x25], Native.LinkedPlace{.Slot, .Data, index, 0})
             .stubs.add(index, stub)
         }
 
@@ -1222,24 +1217,15 @@ private impl Linker
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Functions
 
-    // Adds instructions, the last one of which ends with the distance of a place.
-    mtd code(bytes: [..] const u8, place: Native.LinkedPlace)
-    {
-        let text = .out.part(.Text)
-        text.add(bytes)
-        text.addLittleEndian(0_u32)
-        .out.add(.Text, .Distance, cast(u32, text.count - 4), place, -4)
-    }
-
     mtd call(place: Native.LinkedPlace)
     {
         if place.target == .Slot
         {
-            .code([0xFF, 0x15], place)     // call [slot]
+            .out.addCode([0xFF, 0x15], place)     // call [slot]
         }
         else
         {
-            .code([0xE8], place)     // call function
+            .out.addCode([0xE8], place)     // call function
         }
     }
 
@@ -1300,7 +1286,7 @@ private impl Linker
         text.add([0xB8_u8, 1, 0, 0, 0])               // mov eax, 1
         text.add([0x48_u8, 0x85, 0xD2, 0x74, 26])     // test rdx, rdx, jz end
         text.add([0x48_u8, 0x89, 0x5A, 0x08])         // mov [rdx + 8], rbx
-        .code([0x48, 0x8D, 0x0D], ends)               // lea rcx, [ends]
+        .out.addCode([0x48, 0x8D, 0x0D], ends)        // lea rcx, [ends]
         text.add([0x48_u8, 0x8B, 0x01])               // mov rax, [rcx]
         text.add([0x48_u8, 0x89, 0x02])               // again: mov [rdx], rax
         text.add([0xF0_u8, 0x48, 0x0F, 0xB1, 0x11, 0x75, 0xF6])     // lock cmpxchg [rcx], rdx, jne again
@@ -1344,10 +1330,10 @@ private impl Linker
 
         // The last function that was added runs first, and can add others.
         .stop = .beginFunction()
-        .code([0x48, 0x8B, 0x1D], ends)                 // next: mov rbx, [ends]
+        .out.addCode([0x48, 0x8B, 0x1D], ends)          // next: mov rbx, [ends]
         text.add([0x48_u8, 0x85, 0xDB, 0x74, 15])       // test rbx, rbx, jz end
         text.add([0x48_u8, 0x8B, 0x03])                 // mov rax, [rbx]
-        .code([0x48, 0x89, 0x05], ends)                 // mov [ends], rax
+        .out.addCode([0x48, 0x89, 0x05], ends)          // mov [ends], rax
         text.add([0xFF_u8, 0x53, 0x08, 0xEB, 0xE5])     // call [rbx + 8], jmp next
         if isLibrary or not .definitions.contains("exit")
         {
@@ -1370,7 +1356,7 @@ private impl Linker
         let isRegistered = not isLibrary and .hasRuntime("_crt_atexit") and .hasRuntime("exit")
         if isRegistered
         {
-            .code([0x48, 0x8D, 0x0D], stop)     // lea rcx, [stop]
+            .out.addCode([0x48, 0x8D, 0x0D], stop)     // lea rcx, [stop]
             .call(try .placeCalled("_crt_atexit"))
         }
 
@@ -1436,11 +1422,11 @@ private impl Linker
         }
 
         let text = .out.part(.Text)
-        .code([0x48, 0x8D, 0x1D], Native.LinkedPlace{.Part, .Constants, 0, range.start})         // lea rbx, [start]
-        .code([0x48, 0x8D, 0x05], Native.LinkedPlace{.Part, .Constants, 0, range.end})           // next: lea rax, [end]
-        text.add([0x48_u8, 0x39, 0xC3, 0x73, cast(u8, finish.target == .Nothing ? 16 : 29)])     // cmp rbx, rax, jae end
-        text.add([0x48_u8, 0x8B, 0x03, 0x48, 0x83, 0xC3, 0x08])                                  // mov rax, [rbx], add rbx, 8
-        text.add([0x48_u8, 0x85, 0xC0, 0x74, 0xE8, 0xFF, 0xD0])                                  // test rax, rax, jz next, call rax
+        .out.addCode([0x48, 0x8D, 0x1D], Native.LinkedPlace{.Part, .Constants, 0, range.start})     // lea rbx, [start]
+        .out.addCode([0x48, 0x8D, 0x05], Native.LinkedPlace{.Part, .Constants, 0, range.end})       // next: lea rax, [end]
+        text.add([0x48_u8, 0x39, 0xC3, 0x73, cast(u8, finish.target == .Nothing ? 16 : 29)])        // cmp rbx, rax, jae end
+        text.add([0x48_u8, 0x8B, 0x03, 0x48, 0x83, 0xC3, 0x08])                                     // mov rax, [rbx], add rbx, 8
+        text.add([0x48_u8, 0x85, 0xC0, 0x74, 0xE8, 0xFF, 0xD0])                                     // test rax, rax, jz next, call rax
         if finish.target != .Nothing
         {
             text.add([0x85_u8, 0xC0, 0x74, 0xE2, 0xB9, 0xFF, 0, 0, 0])     // test eax, eax, jz next, mov ecx, 255
@@ -1465,7 +1451,7 @@ private impl Linker
         {
             moved.add(cast(u32, kept.count))
             slots.add(NoValue)
-            if not isFrom(archives, it.library)
+            if not isArchive(archives, it.library)
             {
                 kept.add(it)
                 continue
@@ -1526,16 +1512,6 @@ private func isDefined(symbol: *const InputSymbol)->bool
 
 // Returns whether the writer of the program makes a function itself.
 private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop or name == Native.LinkedExit
-
-private func isFrom(archives: [..] const NativeArchive, library: string)->bool
-{
-    for ref it in archives where it.name == library
-    {
-        return true
-    }
-
-    return false
-}
 
 private func isImage(bytes: [..] const u8)->bool => bytes.count > 64 and bytes[0] == 'M' and bytes[1] == 'Z'
 

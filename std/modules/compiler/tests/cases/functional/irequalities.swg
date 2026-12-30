@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 #[Swag.CallingConvention(.C)]
 alias Comparer = func(*const void, u64)->u64
 

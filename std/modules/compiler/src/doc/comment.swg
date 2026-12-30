@@ -1,7 +1,7 @@
 #global internal
 #global namespace Doc
 
-using Core, Swag
+using Core
 
 // Appends the lines of the comments written between `start` and `stop`, right before a declaration.
 //

@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // Keep a caller's accumulator in the last allocatable vector register on System V.
 // A short scalar leaf uses only the allocated registers and the two scratch registers.
 // One block rules out vector loops. Stores, divisions and square roots could form packs, which

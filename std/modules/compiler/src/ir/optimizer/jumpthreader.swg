@@ -306,13 +306,8 @@ private impl JumpThreader
             }
         }
 
-        if .definitions!.isVariable[value] or .definitions.at[value] == NoValue
-        {
-            return false
-        }
-
-        let op = function.code[.definitions.at[value]].op
-        return op == .GlobalAddress or op == .SlotAddress or op == .FuncAddress
+        let inst = .definitions!.instructionOf(function, value)
+        return inst != null and (inst.op == .GlobalAddress or inst.op == .SlotAddress or inst.op == .FuncAddress)
     }
 
     // Returns the value, written once, that the last blocks before the join stored where `load` reads, or `NoValue`.

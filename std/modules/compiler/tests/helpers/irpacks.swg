@@ -39,18 +39,7 @@ func buildPackModule(seed: u64)->IrModule
 
 // Returns whether the blocks of `seed` do the same in the interpreter and as machine code, before and
 // after the optimizer.
-func checkPacks(seed: u64)->bool
-{
-    var module = buildPackModule(seed)
-    let source = module
-    if not verifyModule(ref module).isValid() or not checkModule(ref module)
-    {
-        return false
-    }
-
-    optimizeModule(ref module, .Full)
-    return verifyModule(ref module).isValid() and checkModule(ref module, ref source)
-}
+func checkPacks(seed: u64)->bool => keepsMeaning(buildPackModule(seed))
 
 // Returns whether the machine code of the first function of `module` works on vectors outside of its loops.
 func hasPack(module: *const IrModule)->bool
@@ -121,18 +110,11 @@ impl IrPackWriter
         {
             for at in PackBytes / 8
             {
-                .mix(b.op(.Load, .I64, b.op(.SlotAddress, .I64, slot), imm: at * 8))
+                .builder.mix(.hash, b.op(.Load, .I64, b.op(.SlotAddress, .I64, slot), imm: at * 8))
             }
         }
 
         b.ret(.hash)
-    }
-
-    private mtd mix(value: u32)
-    {
-        let b     = ref .builder
-        let mixed = b.op(.Mul, .I64, b.op(.Xor, .I64, .hash, value), b.integer(.I64, 0x100000001B3))
-        b.copy(.hash, b.op(.Xor, .I64, mixed, b.op(.ShrU, .I64, mixed, b.integer(.I64, 29))))
     }
 
     // Returns a small number of the current type, made of the low bits of `source`.

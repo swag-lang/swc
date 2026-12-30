@@ -527,15 +527,6 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
     return rejectOverloads(body, site, name, site.node, candidates.toSlice())
 }
 
-// Calls the function of an operator, or returns `Nothing` when the type has none that accepts it.
-func trySpecial(body: *Body, site: *CallSite, name: string)->Operand
-{
-    let choice = chooseSpecial(body, site, name)
-    return choice.isWrong
-           ? Operand.error()
-           : choice.function == NoValue ? Operand.nothing() : callSpecial(body, site, name, choice)
-}
-
 // ------------------------------------------------------------------------------------------------
 // Operators
 

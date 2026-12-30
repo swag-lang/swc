@@ -30,15 +30,7 @@ func buildCountedModule(seed: u64)->IrModule
 }
 
 // Returns whether the loops of `seed` do the same in the interpreter, optimized or not, and as machine code.
-func checkCounted(seed: u64)->bool
-{
-    var module = buildCountedModule(seed)
-    let source = module
-    optimizeModule(ref module, .Full)
-    return verifyModule(ref source).isValid() and
-           verifyModule(ref module).isValid() and
-           checkModule(ref module, ref source)
-}
+func checkCounted(seed: u64)->bool => keepsMeaning(buildCountedModule(seed))
 
 // Returns whether a jump of the last function of `module` goes back.
 func hasLoop(module: *const IrModule)->bool
@@ -83,7 +75,7 @@ impl IrCountedWriter
     private mtd mix(value: u32)
     {
         let b = ref .builder
-        b.copy(.hash, b.op(.Add, .I64, b.op(.Mul, .I64, .hash, b.integer(.I64, 31)), value))
+        b.copy(.hash, b.addTo(.hash, value))
     }
 
     private mtd wide(value: u32)->u32

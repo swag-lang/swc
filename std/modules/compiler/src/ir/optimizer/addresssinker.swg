@@ -68,16 +68,7 @@ private impl AddressSinker
     // Finds the values that have several definitions, all of the same sum.
     mtd findSums(function: *IrFunction)->bool
     {
-        reset(ref .writes, function.values.count, 0)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
-        for ref inst in function.code where writesValue(inst)
-        {
-            .writes[inst.dst] += 1
-        }
+        countWrites(function, ref .writes)
 
         // Most functions have no such value.
         var found = false

@@ -339,14 +339,9 @@ private func countEntries(body: *Body)
     for ref block in body.blocks
     {
         let last = ref body.insts[block.end - 1]
-        if last.op == .Jump or last.op == .Branch
+        visitTargets(last)
         {
-            body.blocks[last.a].predecessors += 1
-        }
-
-        if last.op == .Branch
-        {
-            body.blocks[last.b].predecessors += 1
+            body.blocks[deref target].predecessors += 1
         }
     }
 

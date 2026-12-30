@@ -1669,8 +1669,7 @@ impl SourceProgram
             choices.keptState = .held.choices()
             if .options.isRebuild
             {
-                discard catch File.delete(codePath.toString())
-                discard catch File.delete(X64.KeptPieces.pathNextTo(codePath.toString()))
+                deleteKeptCode(codePath.toString())
             }
         }
 

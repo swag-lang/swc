@@ -6,9 +6,6 @@ using Core
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
 {
-    private func mmap(address: maybe *void, size: u64, protection, flags, descriptor: s32, offset: s64)->maybe *void
-    private func munmap(address: *void, size: u64)->s32
-    private func mprotect(address: *void, size: u64, protection: s32)->s32
     private func madvise(address: *void, size: u64, advice: s32)->s32
 }
 

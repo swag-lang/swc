@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // What the function had before it made an object is not a part of this object, as long as nothing was put in it: an end that the new object
 // does leaves it.
 //

@@ -253,7 +253,7 @@ private impl EntrySplitter
             for k in next.count
             {
                 let target = k ? next.second : next.first
-                if .isEntry(target)
+                if .entry.contains(target)
                 {
                     continue
                 }
@@ -286,16 +286,6 @@ private impl EntrySplitter
         }
 
         return returns and .exitCount != 0
-    }
-
-    mtd const isEntry(block: u32)->bool
-    {
-        for it in .entry where it == block
-        {
-            return true
-        }
-
-        return false
     }
 
     // Finds the blocks of the rest, and tells whether they call something.
@@ -743,14 +733,9 @@ private impl EntrySplitter
     // Gives a jump the new places of its targets.
     mtd const turn(inst: *IrInst)
     {
-        if inst.op == .Jump or inst.op == .Branch
+        visitTargets(inst)
         {
-            inst.a = .places[inst.a]
-        }
-
-        if inst.op == .Branch
-        {
-            inst.b = .places[inst.b]
+            deref target = .places[deref target]
         }
     }
 

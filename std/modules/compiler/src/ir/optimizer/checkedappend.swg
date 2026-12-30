@@ -85,11 +85,6 @@ impl CheckedAppend
 
 private impl CheckedAppend
 {
-    func number(f: *IrFunction, defs: *const Definitions, value: u32)->u64
-    {
-        return defs.isConstant[value] and not defs.isVariable[value] ? f.code[defs.at[value]].imm : Swag.U64.Max
-    }
-
     // Only the destination position and an optional copy of it may escape.
     mtd tryAppend(f: *IrFunction, defs: *const Definitions, places: [..] const KeptPlace, entry, header, latch: u32)->bool
     {
@@ -125,11 +120,11 @@ private impl CheckedAppend
         let position = into.b
         if advance.op != .Add or
            advance.a != position or
-           number(f, defs, advance.b) != 1 or
+           defs.numberOf(f, advance.b, Swag.U64.Max) != 1 or
            step.op != .Add or
            step.a != index or
            step.dst != index or
-           number(f, defs, step.b) != 1
+           defs.numberOf(f, step.b, Swag.U64.Max) != 1
         {
             return false
         }
@@ -170,8 +165,8 @@ private impl CheckedAppend
             }
         }
 
-        let count = number(f, defs, test.b)
-        let size  = number(f, defs, guard.a)
+        let count = defs.numberOf(f, test.b, Swag.U64.Max)
+        let size  = defs.numberOf(f, guard.a, Swag.U64.Max)
         if count < MinBytes or
            count > MaxBytes or
            size < count or
@@ -185,7 +180,7 @@ private impl CheckedAppend
         for i in start.first until start.first + start.count - 1
         {
             let init = f.code[i]
-            if init.op == .Copy and init.dst == index and number(f, defs, init.a) == 0
+            if init.op == .Copy and init.dst == index and defs.numberOf(f, init.a, Swag.U64.Max) == 0
             {
                 write(f, entry, header, from.a, test.b, count, size)
                 return true

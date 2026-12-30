@@ -27,21 +27,17 @@ struct PlaceWriter
 
 impl PlaceWriter
 {
-    mtd next(count: u32)->u32 => .dice.below(count)
-
-    mtd number(value: u64)->u32 => .b.constant(.I64, value)
-
     mtd dataAt(offset: u64)->u32 => .b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, offset)
 
     // Returns the address of one of a few integers that the code often accesses.
     mtd place()->struct {at: u32, from: u64}
     {
-        switch .next(6)
+        switch .dice.below(6)
         {
         case 0:  return {.fields, 8}
-        case 1:  return {.fields, .next(2) ? 16_u64 : 20}
-        case 2:  return {.slot, .next(2) * 8}
-        case 3:  return {.items, .next(4) * 8}
+        case 1:  return {.fields, .dice.below(2) ? 16_u64 : 20}
+        case 2:  return {.slot, .dice.below(2) * 8}
+        case 3:  return {.items, .dice.below(4) * 8}
         default: return {.counter, 0}
         }
     }
@@ -49,42 +45,42 @@ impl PlaceWriter
     // Returns the address of an integer of the array that depends on `index`.
     mtd itemOf(index: u32)->u32
     {
-        if .next(4) == 0
+        if .dice.below(4) == 0
         {
             // A number of 32 bits, which never leads before the first integer that is added to it.
-            let after  = .next(5) * 8
-            let small  = .b.unary(.ExtendU, .I64, .b.unary(.Truncate, .I32, .b.binary(.And, .I64, index, .number(Items / 2 - 1))))
-            let scaled = .b.binary(.Shl, .I64, small, .number(3))
-            return .next(2) ? .b.binary(.Add, .I64, .items, .b.binary(.Add, .I64, scaled, .number(after))) :
-                   .b.binary(.Add, .I64, .b.binary(.Add, .I64, scaled, .items), .number(after))
+            let after  = .dice.below(5) * 8
+            let small  = .b.unary(.ExtendU, .I64, .b.unary(.Truncate, .I32, .b.binary(.And, .I64, index, .b.constant(.I64, Items / 2 - 1))))
+            let scaled = .b.binary(.Shl, .I64, small, .b.constant(.I64, 3))
+            return .dice.below(2) ? .b.binary(.Add, .I64, .items, .b.binary(.Add, .I64, scaled, .b.constant(.I64, after))) :
+                   .b.binary(.Add, .I64, .b.binary(.Add, .I64, scaled, .items), .b.constant(.I64, after))
         }
 
-        let offset = .b.binary(.Shl, .I64, .b.binary(.And, .I64, index, .number(Items - 1)), .number(3))
-        if .next(3) == 0
+        let offset = .b.binary(.Shl, .I64, .b.binary(.And, .I64, index, .b.constant(.I64, Items - 1)), .b.constant(.I64, 3))
+        if .dice.below(3) == 0
         {
             // An integer before the one of an index that is not zero.
-            let after = .b.binary(.Add, .I64, .items, .b.binary(.Or, .I64, offset, .number(8)))
-            return .b.binary(.Add, .I64, after, .number(0 - #wrap 8_u64))
+            let after = .b.binary(.Add, .I64, .items, .b.binary(.Or, .I64, offset, .b.constant(.I64, 8)))
+            return .b.binary(.Add, .I64, after, .b.constant(.I64, 0 - #wrap 8_u64))
         }
 
-        return .next(2) ? .b.binary(.Add, .I64, .items, offset) : .b.binary(.Add, .I64, offset, .items)
+        return .dice.below(2) ? .b.binary(.Add, .I64, .items, offset) : .b.binary(.Add, .I64, offset, .items)
     }
 
     mtd read()->u32
     {
         const Types: [6] IrType = [.I64, .I64, .I64, .I64, .I32, .I8]
-        let type       = Types[.next(6)]
+        let type       = Types[.dice.below(6)]
         let {at, from} = .place()
-        let value      = .next(4) ? .b.load(type, at, from) : .b.load(type, .itemOf(.b.load(.I64, .counter, 0)), 0)
+        let value      = .dice.below(4) ? .b.load(type, at, from) : .b.load(type, .itemOf(.b.load(.I64, .counter, 0)), 0)
         return type == .I64 ? value : .b.unary(.ExtendU, .I64, value)
     }
 
     // Moves the address or the index by a few integers, back to the start past the middle.
     mtd writeStep()
     {
-        let step = .number((1 + .next(2)) * 8)
-        let mask = .number(Items * 4 - 1)
-        switch .next(6)
+        let step = .b.constant(.I64, (1 + .dice.below(2)) * 8)
+        let mask = .b.constant(.I64, Items * 4 - 1)
+        switch .dice.below(6)
         {
         case 0:
             .b.copy(.walker, .b.binary(.Add, .I64, .items, .index))
@@ -99,9 +95,9 @@ impl PlaceWriter
             return
         }
 
-        if .next(2)
+        if .dice.below(2)
         {
-            let index = .next(3) ? .index : .mark
+            let index = .dice.below(3) ? .index : .mark
             .b.raw(.And, .I64, index, .b.binary(.Add, .I64, index, step), mask, 0)
             return
         }
@@ -113,48 +109,48 @@ impl PlaceWriter
     // Returns the place that the address or the index gives, or one next to it.
     mtd movingPlace()->struct {at: u32, from: u64}
     {
-        let from = .next(3) * 8
-        if .next(3) == 0
+        let from = .dice.below(3) * 8
+        if .dice.below(3) == 0
         {
             // The address is the one of before the step, or what gives it is.
             let old     = .b.unary(.Copy, .I64, .index)
             let address = .b.binary(.Add, .I64, .items, .index)
             .writeStep()
-            if .next(2)
+            if .dice.below(2)
             {
                 .b.copy(.total, .b.binary(.Add, .I64, .total, .b.load(.I64, .b.binary(.Add, .I64, .items, .index), from)))
             }
 
-            return {.next(2) ? address : .b.binary(.Add, .I64, .items, old), from}
+            return {.dice.below(2) ? address : .b.binary(.Add, .I64, .items, old), from}
         }
 
-        return {.next(3) == 0 ? .walker : .b.binary(.Add, .I64, .items, .next(2) ? .index : .mark), from}
+        return {.dice.below(3) == 0 ? .walker : .b.binary(.Add, .I64, .items, .dice.below(2) ? .index : .mark), from}
     }
 
     // Copies some bytes between two variables, or between two parts of the array.
     mtd writeCopy()
     {
-        if .next(2)
+        if .dice.below(2)
         {
-            .b.raw(.MemCopy, .Void, NoValue, .itemOf(.index), .next(2) ? .slot : .counter, 8)
+            .b.raw(.MemCopy, .Void, NoValue, .itemOf(.index), .dice.below(2) ? .slot : .counter, 8)
             return
         }
 
-        let from = .b.binary(.Add, .I64, .items, .number((8 + .next(16)) * 8))
-        let into = .b.binary(.Add, .I64, .next(2) ? .fields : .slot, .number(8))
-        .b.raw(.MemCopy, .Void, NoValue, into, from, .next(2) ? 16 : 24)
+        let from = .b.binary(.Add, .I64, .items, .b.constant(.I64, (8 + .dice.below(16)) * 8))
+        let into = .b.binary(.Add, .I64, .dice.below(2) ? .fields : .slot, .b.constant(.I64, 8))
+        .b.raw(.MemCopy, .Void, NoValue, into, from, .dice.below(2) ? 16 : 24)
     }
 
     mtd writeWork(depth: u32)
     {
-        for _ in 1 + .next(5)
+        for _ in 1 + .dice.below(5)
         {
             let value = .read()
-            .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
-            switch .next(depth < 2 ? 15 : 13)
+            .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .b.constant(.I64, 31)), value))
+            switch .dice.below(depth < 2 ? 15 : 13)
             {
             case 0, 1:
-                .b.store(.I64, .counter, .b.binary(.Add, .I64, .b.load(.I64, .counter, 0), .number(1)), 0)
+                .b.store(.I64, .counter, .b.binary(.Add, .I64, .b.load(.I64, .counter, 0), .b.constant(.I64, 1)), 0)
 
             case 2:
                 let {at, from} = .place()
@@ -165,10 +161,10 @@ impl PlaceWriter
 
             case 4:
                 let {at, from} = .place()
-                .b.store(.I32, at, .b.constant(.I32, .next(1000)), from)
+                .b.store(.I32, at, .b.constant(.I32, .dice.below(1000)), from)
 
             case 5:
-                if .next(4) == 0
+                if .dice.below(4) == 0
                 {
                     .b.store(.I64, .unknown, value, 0)
                 }
@@ -185,7 +181,7 @@ impl PlaceWriter
                 .writeStep()
 
             case 10:
-                if .next(3) == 0
+                if .dice.below(3) == 0
                 {
                     discard .b.call(.Call, .Void, 1, [.counter])
                 }
@@ -194,12 +190,12 @@ impl PlaceWriter
                 .writeCopy()
 
             case 12:
-                .b.raw(.MemZero, .Void, NoValue, .next(2) ? .counter : .itemOf(value), NoValue, 8)
+                .b.raw(.MemZero, .Void, NoValue, .dice.below(2) ? .counter : .itemOf(value), NoValue, 8)
 
             case 13:
                 let yes = .b.newBlock()
                 let end = .b.newBlock()
-                .b.branch(.b.compare(.Ne, .I64, .b.binary(.And, .I64, value, .number(1)), .number(0)), yes, end)
+                .b.branch(.b.compare(.Ne, .I64, .b.binary(.And, .I64, value, .b.constant(.I64, 1)), .b.constant(.I64, 0)), yes, end)
                 .b.enter(yes)
                 .writeWork(depth + 1)
                 .b.jump(end)
@@ -216,20 +212,20 @@ impl PlaceWriter
         let turn = .b.value(.I64)
         let loop = .b.newBlock()
         let done = .b.newBlock()
-        .b.copy(turn, .number(0))
+        .b.copy(turn, .b.constant(.I64, 0))
         .b.jump(loop)
         .b.enter(loop)
         .writeWork(depth)
-        if .next(3) == 0
+        if .dice.below(3) == 0
         {
             // The loop can end in the middle.
             let rest = .b.newBlock()
-            .b.branch(.b.compare(.Eq, .I64, .b.binary(.And, .I64, .total, .number(15)), .number(3)), done, rest)
+            .b.branch(.b.compare(.Eq, .I64, .b.binary(.And, .I64, .total, .b.constant(.I64, 15)), .b.constant(.I64, 3)), done, rest)
             .b.enter(rest)
         }
 
-        .b.copy(turn, .b.binary(.Add, .I64, turn, .number(1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, .number(2 + .next(5))), loop, done)
+        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 2 + .dice.below(5))), loop, done)
         .b.enter(done)
     }
 
@@ -255,27 +251,27 @@ impl PlaceWriter
         let at      = .b.value(.I64)
         let filling = .b.newBlock()
         let filled  = .b.newBlock()
-        .b.copy(at, .number(0))
+        .b.copy(at, .b.constant(.I64, 0))
         .b.jump(filling)
         .b.enter(filling)
-        .b.store(.I64, .b.binary(.Add, .I64, start, at), .b.binary(.Mul, .I64, .b.binary(.Add, .I64, at, 0), .number(0x9E37_79B9)), 0)
-        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
-        .b.branch(.b.compare(.LtU, .I64, at, .number(AllData)), filling, filled)
+        .b.store(.I64, .b.binary(.Add, .I64, start, at), .b.binary(.Mul, .I64, .b.binary(.Add, .I64, at, 0), .b.constant(.I64, 0x9E37_79B9)), 0)
+        .b.copy(at, .b.binary(.Add, .I64, at, .b.constant(.I64, 8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .b.constant(.I64, AllData)), filling, filled)
         .b.enter(filled)
 
         // One of two addresses, and the code does not tell which one.
         let {at: one, from: first}    = .place()
         let {at: other, from: second} = .place()
-        let condition = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .number(1)), .number(0))
-        .unknown = .b.emit(.Select, .I64, .I64, .b.binary(.Add, .I64, one, .number(first)), .b.binary(.Add, .I64, other, .number(second)), condition)
+        let condition = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .b.constant(.I64, 1)), .b.constant(.I64, 0))
+        .unknown = .b.emit(.Select, .I64, .I64, .b.binary(.Add, .I64, one, .b.constant(.I64, first)), .b.binary(.Add, .I64, other, .b.constant(.I64, second)), condition)
         .total   = .b.value(.I64)
         .walker  = .b.value(.I64)
         .index   = .b.value(.I64)
         .mark    = .b.value(.I64)
         .b.copy(.total, 2)
         .b.copy(.walker, .items)
-        .b.copy(.index, .number(8))
-        .b.copy(.mark, .number(16))
+        .b.copy(.index, .b.constant(.I64, 8))
+        .b.copy(.mark, .b.constant(.I64, 16))
         .writeLoop(0)
         .writeLoop(1)
 
@@ -284,20 +280,20 @@ impl PlaceWriter
         let adding = .b.newBlock()
         let end    = .b.newBlock()
         .b.copy(sum, .b.binary(.Add, .I64, .total, .b.binary(.Add, .I64, .b.load(.I64, .slot, 0), .b.load(.I64, .slot, 8))))
-        .b.copy(at, .number(0))
+        .b.copy(at, .b.constant(.I64, 0))
         .b.jump(adding)
         .b.enter(adding)
         let word = .b.load(.I64, .b.binary(.Add, .I64, start, at), 0)
-        .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), word))
-        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
-        .b.branch(.b.compare(.LtU, .I64, at, .number(AllData)), adding, end)
+        .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .b.constant(.I64, 31)), word))
+        .b.copy(at, .b.binary(.Add, .I64, at, .b.constant(.I64, 8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .b.constant(.I64, AllData)), adding, end)
         .b.enter(end)
         .b.ret(.I64, sum)
 
         // Adds one to an integer.
         discard .b.begin("touch", .Void, [.I64])
         .b.current().isKept = true
-        .b.store(.I64, 0, .b.binary(.Add, .I64, .b.load(.I64, 0, 0), .number(1)), 0)
+        .b.store(.I64, 0, .b.binary(.Add, .I64, .b.load(.I64, 0, 0), .b.constant(.I64, 1)), 0)
         .b.retVoid()
     }
 }

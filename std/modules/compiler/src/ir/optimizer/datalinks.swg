@@ -281,41 +281,13 @@ func valueAt(module: *const IrModule, offset: u64)->u32
         return owner == NoValue ? 0 : owner + 1
     }
 
-    var first = 0_u32
-    var end   = cast(u32, module.starts.count)
-    while first < end
-    {
-        let middle = (first + end) / 2
-        if module.starts[middle] <= offset
-        {
-            first = middle + 1
-        }
-        else
-        {
-            end = middle
-        }
-    }
-
-    return first
+    return cast(u32, countFirst(module.starts.toSlice(), deref it <= offset))
 }
 
 // Returns the value that byte `offset` belongs to, or [[Compiler.NoValue]].
 func findVariable(module: *const IrModule, offset: u64)->u32
 {
-    var first = 0_u32
-    var end   = cast(u32, module.variables.count)
-    while first < end
-    {
-        let middle = (first + end) / 2
-        if module.variables[middle].offset <= offset
-        {
-            first = middle + 1
-        }
-        else
-        {
-            end = middle
-        }
-    }
+    let first = cast(u32, countFirst(module.variables.toSlice(), it.offset <= offset))
 
     if first == 0
     {

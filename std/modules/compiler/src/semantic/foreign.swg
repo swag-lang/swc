@@ -685,8 +685,7 @@ private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: Ir
         return cast(u32, i)
     }
 
-    hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
-    return cast(u32, hosts.count - 1)
+    return addIndexed(hosts, IrHostFunction{returnType: type, params: params, isWindows: true})
 }
 
 // Tells whether a foreign function is one of those of the system that load a library.

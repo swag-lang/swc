@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Reports an expression that nests more than [[DepthLimit]] allows.
 func rejectDepth(body: *Body, node: NodeId)->Operand
@@ -512,30 +512,16 @@ func invert(body: *Body, value: Operand)->Operand
 // `keepsFacts` keeps what it proves, for something else that is only looked at.
 func lookQuietly(body: *Body, node: NodeId, keepsFacts = false)->Operand
 {
-    let mark        = body.builder.mark()
-    let ends        = body.defers.count
-    let facts       = saveFacts(body)
-    let wasConstant = body.isConstant
-    let wasLooking  = body.isLooking
-    let tried       = beginAttempt(body.program)
-    body.isConstant = false
-    body.isLooking  = true
-    let value = evaluate(body, node)
-    body.isConstant = wasConstant
-    body.isLooking  = wasLooking
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    let tried = beginAttempt(body.program)
+    let value = evaluateItemQuietly(body, node, keepsFacts: keepsFacts)
     endAttempt(body.program, tried)
-    if not keepsFacts
-    {
-        restoreFacts(body, ref facts)
-    }
-
     return value
 }
 
 // Evaluates an expression without its code, but with its errors.
-func evaluateItemQuietly(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+//
+// `keepsFacts` is as for [[lookQuietly]].
+func evaluateItemQuietly(body: *Body, node: NodeId, expected: TypeId = 0, keepsFacts = false)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
@@ -549,6 +535,10 @@ func evaluateItemQuietly(body: *Body, node: NodeId, expected: TypeId = 0)->Opera
     body.isLooking  = wasLooking
     body.builder.rewind(mark)
     body.defers.resize(ends)
-    restoreFacts(body, ref facts)
+    if not keepsFacts
+    {
+        restoreFacts(body, ref facts)
+    }
+
     return value
 }

@@ -1,8 +1,6 @@
 #global internal
 #global namespace X64
 
-using Core
-
 // The instructions of AVX-512 on the registers of 16 and 32 bytes. Only what a program asks for after it
 // tested the processor uses them.
 impl Assembler
@@ -63,7 +61,7 @@ impl Emitter
         var target  = .floatTarget(inst.dst)
         if op == .RotateRight
         {
-            .rotateLanes(isWide, lane, target, .vectorIn(inst.a, scratch), selector)
+            .rotateLanes(isWide, lane, target, .registerOf(inst.a, scratch), selector)
             .storePlace(inst.dst, target)
             return
         }
@@ -76,7 +74,7 @@ impl Emitter
         }
 
         .load(target, inst.c)
-        .addProducts(isWide, op, target, .vectorIn(inst.a, scratch + 1), .source(inst.b, NoReg))
+        .addProducts(isWide, op, target, .registerOf(inst.a, scratch + 1), .source(inst.b, NoReg))
         if target != result
         {
             .moveVector(inst.type, result, regOperand(target))

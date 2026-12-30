@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Looks for the uses of a local variable around the `#move` that takes its value.
 private struct MoveSearch

@@ -206,8 +206,8 @@ private impl StoreCarrier
             return true
         }
 
-        let first  = indices.definitionOf(function, a)
-        let second = indices.definitionOf(function, b)
+        let first  = indices.definitions!.instructionOf(function, a)
+        let second = indices.definitions.instructionOf(function, b)
         return first != null and
                second != null and
                (first.op == .ExtendU or first.op == .ExtendS) and
@@ -215,7 +215,7 @@ private impl StoreCarrier
                first.type == second.type and
                first.a == second.a and
                function.values[first.a] == .I32 and
-               indices.definitions!.isVariable[first.a] and
+               indices.definitions.isVariable[first.a] and
                indices.mostOfCounter(function, graph, first.a, MaxSteps) <= 0x7FFF_FFFF
     }
 
@@ -320,7 +320,7 @@ private impl StoreCarrier
         if sum.op == .Copy
         {
             let sumAt = definitions.at[sum.a]
-            let def   = indices.definitionOf(function, sum.a)
+            let def   = indices.definitions.instructionOf(function, sum.a)
             if not def or definitions.block[sum.a] != block or sumAt > stepAt
             {
                 return false
@@ -387,14 +387,9 @@ private impl StoreCarrier
             }
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, cast(u32, i), last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, cast(u32, i), last.b)
+                deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
@@ -409,7 +404,7 @@ private impl StoreCarrier
     {
         let first    = cast(u32, .code.count)
         let position = function.code[carrier.load].position
-        var address  = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: carrier.offset})
+        var address  = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: carrier.offset})
         for i in carrier.firstTerm until carrier.endTerm
         {
             let term        = .terms[i]
@@ -420,26 +415,17 @@ private impl StoreCarrier
                isInside(graph, graph.loopOf[definitions.block[value]], carrier.loop)
             {
                 // The counter already has its first value here.
-                value = .emit(function, function.code[definitions.at[value]])
+                value = function.compute(ref .code, function.code[definitions.at[value]])
             }
 
-            let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: term.factor})
-            let part   = .emit(function, IrInst{.Mul, .I64, NoValue, value, factor, position})
-            address = .emit(function, IrInst{.Add, .I64, NoValue, address, part, position})
+            let factor = function.compute(ref .code, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: term.factor})
+            let part   = function.compute(ref .code, IrInst{.Mul, .I64, NoValue, value, factor, position})
+            address = function.compute(ref .code, IrInst{.Add, .I64, NoValue, address, part, position})
         }
 
         .code.add(IrInst{.Load, function.code[carrier.load].type, carrier.value, address, NoValue, position})
         .code.add(IrInst{.Jump, .Void, NoValue, header, NoValue, position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
-    }
-
-    // Adds an instruction that computes a new value.
-    mtd emit(function: *IrFunction, inst: IrInst)->u32
-    {
-        let value = function.addValue(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
-        return value
     }
 
     // Changes the instruction at `at`, just copied, when it is one of the loads, and keeps what the store writes.

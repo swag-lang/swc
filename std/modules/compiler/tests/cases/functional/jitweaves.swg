@@ -178,13 +178,6 @@ private func mix(from: [*] const u8, into: [*] u8, count: u64, size, stride, fir
     }
 }
 
-private func countLoops(module: *IrModule)->u64
-{
-    var body: X64.Body
-    body.build(module, 0)
-    return body.vectorLoops.count
-}
-
 private const Bytes = 1024
 
 // The neighbor elements that a loop writes one by one, in any order, and nothing past the last one.
@@ -206,7 +199,7 @@ private const Bytes = 1024
                     let name   = Format.toString("size % stride % step % first % seed %", size, stride, step, first, seed)
                     var module: IrModule
                     buildWeave(ref module, isLate ? WeaveShape.Late : .Whole, type, stride, step, first, seed)
-                    Swag.require(countLoops(ref module) == 1, name.toString())
+                    Swag.require(countVectorLoops(ref module) == 1, name.toString())
                     let program = expect JitProgram.compile(ref module)
                     for count in [1_u64, 2, 7, 8, 9, 16, 17, 31, 33, 50, 64, 100]
                     {
@@ -251,7 +244,7 @@ private const Bytes = 1024
                 let name = Format.toString("size % stride % first % ahead %", size, stride, first, ahead)
                 var module: IrModule
                 buildMix(ref module, type, stride, first, ahead)
-                Swag.require(countLoops(ref module) == (ahead == 0 ? 1_u64 : 0), name.toString())
+                Swag.require(countVectorLoops(ref module) == (ahead == 0 ? 1_u64 : 0), name.toString())
                 let program = expect JitProgram.compile(ref module)
                 for count in [1_u64, 2, 7, 8, 9, 16, 17, 33, 64, 100]
                 {
@@ -288,13 +281,13 @@ private const Bytes = 1024
         {
             var module: IrModule
             buildWeave(ref module, shape, .I8, stride, 1, 0, 0)
-            Swag.require(countLoops(ref module) == 0)
+            Swag.require(countVectorLoops(ref module) == 0)
         }
     }
 
     var module: IrModule
     buildWeave(ref module, .Reread, .I8, 3, 3, 0, 0)
-    Swag.require(countLoops(ref module) == 0)
+    Swag.require(countVectorLoops(ref module) == 0)
 }
 
 private enum TransferKind
@@ -362,7 +355,7 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
                 var module: IrModule
                 buildTransfer(ref module, type, size, kind, isSwap)
                 Swag.require(verifyModule(ref module).isValid())
-                Swag.require(countLoops(ref module) == 1)
+                Swag.require(countVectorLoops(ref module) == 1)
                 let program = expect JitProgram.compile(ref module)
                 for count in [1_u64, 7, 8, 15, 16, 17, 61]
                 {
@@ -415,7 +408,7 @@ private func buildTransfer(module: *IrModule, type: IrType, size: u32, kind: Tra
             b.begin(done)
             b.ret(NoValue)
             Swag.require(verifyModule(ref module).isValid())
-            Swag.require(countLoops(ref module) == 1)
+            Swag.require(countVectorLoops(ref module) == 1)
             let program = expect JitProgram.compile(ref module)
             for count in 1_u64 to 61
             {

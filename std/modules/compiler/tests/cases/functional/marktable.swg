@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // A strict table forgets its keys at once, and keeps the last number of each one.
 #test
 {

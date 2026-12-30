@@ -167,13 +167,6 @@ private func runHalved(bytes: [*] u8, from, into, start, end: s64, work: HalvedW
     }
 }
 
-private func countLoops(module: *IrModule)->u64
-{
-    var body: X64.Body
-    body.build(module, 0)
-    return body.vectorLoops.count
-}
-
 private func fill(bytes: [*] u8)
 {
     for i in Bytes
@@ -197,7 +190,7 @@ private func fill(bytes: [*] u8)
         // No instruction multiplies bytes.
         let addsWide = work.addsHalf and not (work.index == .I32 and work.into == .I32)
         let isHard   = work.isWideSign or addsWide or (work.into == .I8 and work.weight != 1)
-        Swag.require(countLoops(ref module) == 1 or isHard, name.toString())
+        Swag.require(countVectorLoops(ref module) == 1 or isHard, name.toString())
         let program = expect JitProgram.compile(ref module)
         for turn in 60_u32
         {
@@ -274,7 +267,7 @@ private func buildParts(module: *IrModule, work: PartsWork)
         let name = Format.toString("parts, seed %", seed)
         var module: IrModule
         buildParts(ref module, work)
-        Swag.require(countLoops(ref module) == 1, name.toString())
+        Swag.require(countVectorLoops(ref module) == 1, name.toString())
         let program = expect JitProgram.compile(ref module)
         for turn in 40_u32
         {

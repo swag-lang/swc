@@ -24,6 +24,23 @@ impl IrDice
     mtd pick!{T}(values: [..] const T)->T => values[.below(values.count)]
 }
 
+// Does the same with another generator, whose state is not zero.
+struct IrXorDice
+{
+    state: u64
+}
+
+impl IrXorDice
+{
+    mtd below(count: u32)->u32
+    {
+        .state ^= .state << 13
+        .state ^= .state >> 7
+        .state ^= .state << 17
+        return cast(u32, (.state >> 20) % count)
+    }
+}
+
 // Holds an address and the constant to add to it.
 struct IrPlace
 {

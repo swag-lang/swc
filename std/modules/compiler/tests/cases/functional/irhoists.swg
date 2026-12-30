@@ -182,18 +182,6 @@ impl SideWriter
     Swag.require(changed > seeds / 2, Format.toString("%", changed).toString())
 }
 
-func countLoads(function: *const IrFunction, block: u32)->u32
-{
-    let range = function.blocks[block]
-    var count = 0_u32
-    for ref inst in function.code[range.first until range.first + range.count]
-    {
-        count += inst.op == .Load ? 1 : 0
-    }
-
-    return count
-}
-
 // The three sides of two branches read one place before the first of them, unless one of them writes before.
 #test
 {

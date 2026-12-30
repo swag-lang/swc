@@ -192,15 +192,6 @@ private func buildTurns(seed: u64)->IrModule
     return module
 }
 
-private func packTurns(module: *IrModule)->bool
-{
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
-    var packer: LanePacker
-    return packer.run(ref module.functions[0], [], ref graph)
-}
-
 // Tells whether a vector goes from one turn to the next.
 private func hasVectorTurn(module: *const IrModule)->bool
 {
@@ -223,7 +214,7 @@ private func hasVectorTurn(module: *const IrModule)->bool
         let check  = verifyModule(ref source)
         Swag.require(check.isValid(), check.message.toString())
         var module = source
-        if packTurns(ref module)
+        if packLanes(ref module)
         {
             count += hasVectorTurn(ref module) ? 1 : 0
             let other = verifyModule(ref module)
@@ -307,7 +298,7 @@ private func buildReread(isChanged: bool)->IrModule
         let source = buildReread(isChanged)
         Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
         var module = source
-        Swag.require(packTurns(ref module) != isChanged, Format.toString("%", isChanged).toString())
+        Swag.require(packLanes(ref module) != isChanged, Format.toString("%", isChanged).toString())
         Swag.require(checkModule(ref module, ref source))
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source))

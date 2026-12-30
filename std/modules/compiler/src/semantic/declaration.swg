@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Resolves every collected declaration, so that each one is checked even when nothing uses it.
 func resolveAll(program: *Program)

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // States what happens to a value of a type besides the copy of its bytes.
 #[Swag.EnumFlags]
@@ -355,24 +355,20 @@ func own(body: *Body, place: Operand)->Operand
 // Ends a value without name before its statement does, unless it already belongs to something else.
 func endNow(body: *Body, value: Operand)
 {
-    for i in reversed(body.defers.count)
+    if let item = cancelEnd(body, value)
     {
-        let item = ref body.defers[i]
-        if item.kind == .Temporary and
-           not item.isCancelled and
-           item.place.first == value.first and
-           item.place.bits == value.bits and
-           item.place.type == value.type
-        {
-            item.isCancelled = true
-            endTemporary(body, item)
-            return
-        }
+        endTemporary(body, item)
     }
 }
 
 // Forgets the end of a value without name, whose content now belongs to something else.
 func release(body: *Body, value: Operand)
+{
+    discard cancelEnd(body, value)
+}
+
+// Makes a value without name keep its content at the end of its statement. Returns that end, or null when there is none.
+private func cancelEnd(body: *Body, value: Operand)->maybe *Deferred
 {
     for i in reversed(body.defers.count)
     {
@@ -384,9 +380,11 @@ func release(body: *Body, value: Operand)
            item.place.type == value.type
         {
             item.isCancelled = true
-            return
+            return item
         }
     }
+
+    return null
 }
 
 // Ends the values without name built since there were `count` entries to run.

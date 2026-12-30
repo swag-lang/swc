@@ -44,18 +44,7 @@ func buildTotalModule(seed: u64)->IrModule
 
 // Returns whether the loops of `seed` do the same in the interpreter and as machine code, before
 // and after the optimizer.
-func checkTotals(seed: u64)->bool
-{
-    var module = buildTotalModule(seed)
-    let source = module
-    if not verifyModule(ref module).isValid() or not checkModule(ref module)
-    {
-        return false
-    }
-
-    optimizeModule(ref module, .Full)
-    return verifyModule(ref module).isValid() and checkModule(ref module, ref source)
-}
+func checkTotals(seed: u64)->bool => keepsMeaning(buildTotalModule(seed))
 
 private impl IrTotalWriter
 {
@@ -99,17 +88,6 @@ private impl IrTotalWriter
     {
         let b = ref .builder
         return b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), b.op(.Mul, .I64, .counter, b.integer(.I64, sizeOf(type))))
-    }
-
-    func sizeOf(type: IrType)->u32
-    {
-        switch type
-        {
-        case .I8:        return 1
-        case .I16:       return 2
-        case .I32, .F32: return 4
-        default:         return 8
-        }
     }
 
     // Fills an array with any numbers, or with a few distinct ones and the special floats.

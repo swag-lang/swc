@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Reads values that can be null: `?.`, `orelse` and `unwrap`.
 

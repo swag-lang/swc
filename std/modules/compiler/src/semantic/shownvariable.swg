@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // States which variables of the function being written a debugger shows.
 struct ShownCode

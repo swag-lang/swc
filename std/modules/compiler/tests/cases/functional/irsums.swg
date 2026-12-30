@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 enum SumShape
 {
     Late        // The third term is computed after the first sum

@@ -35,12 +35,6 @@ func buildCopies(seed: u64)->IrModule
     var sum  = b.integer(.I64, 0)
     let slot = b.slot(cast(u32, LargestSize), 16)
 
-    #[Swag.Macro]
-    func mix(b: *IrWriter, sum: *u32, value: u32)
-    {
-        deref sum = b.op(.Add, .I64, b.op(.Mul, .I64, deref sum, b.integer(.I64, 31)), value)
-    }
-
     for _ in 1 + dice.below(4)
     {
         let size    = 1_u64 + dice.below(cast(u32, LargestSize))
@@ -86,13 +80,13 @@ func buildCopies(seed: u64)->IrModule
                     word = b.op(.Sub, .I64, word, b.op(.GlobalAddress, .I64, imm: pointed))
                 }
 
-                mix(ref b, ref sum, word)
+                sum = b.addTo(sum, word)
                 at += 8
             }
 
             if isRead
             {
-                mix(ref b, ref sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, source)))
+                sum = b.addTo(sum, b.op(.ExtendU, .I64, b.op(.Load, .I8, source)))
             }
         }
     }

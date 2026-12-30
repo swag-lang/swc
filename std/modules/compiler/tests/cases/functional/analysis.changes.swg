@@ -53,25 +53,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         struct Pair { first, second: List, other: maybe *List }
         %
         """, body)
-    var file   = SourceFile.fromText("t.swg", source.toString())
-    var unit: SyntaxUnit
-    unit.parse(ref file)
-    let program = lowerSources([LoweringSource{ref file, ref unit}], {safety: {borrows: guardsValues}})
-    var count: u64
-    for ref item in unit.diagnostics.items where item.severity == .Error
-    {
-        let text = file.text()
-        var end  = cast(u64, item.start)
-        while end < text.count and text[end] != '\n'
-        {
-            end += 1
-        }
-
-        Swag.require(count < ids.count and item.id == ids[count] and text[end - 1] == '!', item.message.toString(), caller)
-        count += 1
-    }
-
-    Swag.require(count == ids.count and program.errorCount == ids.count, "a message is missing", caller)
+    expectMarkedErrors(source.toString(), ids, {safety: {borrows: guardsValues}}, caller)
 }
 
 #test

@@ -468,20 +468,8 @@ private func isShown(program: *Program, function: u32, path: *ReleasePath)->bool
 // Returns the type of the value that a register receives from the callers of a function.
 private func typeOfParam(program: *Program, function, wanted: u32)->TypeId
 {
-    let info  = program.function(program.owners[function])
-    var index = program.module.functions[function].hasNewResult ? 1_u32 : 0
-    for i in info.paramCount
-    {
-        let type = program.params[info.firstParam + i].type
-        if index == wanted
-        {
-            return type
-        }
-
-        index += TypeTable.isPair(program.types.storageKind(type)) ? 2_u32 : 1
-    }
-
-    return Native.Invalid
+    let param = paramAt(program, function, wanted)
+    return param ? param.type : Native.Invalid
 }
 
 // Returns whether a function always leaves with an error.
@@ -552,15 +540,6 @@ func reportReleases(program: *Program, findings: *const ReleaseFindings)
         {
             noteAt(program, .SemaNoteBorrowSourceDeclaredHere, name.position, name.text)
         }
-    }
-}
-
-private func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "")
-{
-    let place = stopPlace(program, position)
-    if place.token != NoToken
-    {
-        program.reportToken(place.unit, id, place.token, {"sym", name})
     }
 }
 

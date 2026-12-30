@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Handles the statements among declarations that wait for every name: `using`, conditions, implementation blocks and
 // mixins.

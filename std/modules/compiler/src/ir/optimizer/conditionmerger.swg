@@ -99,7 +99,7 @@ impl ConditionMerger
             return false
         }
 
-        .countReads(function)
+        countReads(function, ref .reads)
         reset(ref .planOf, function.blocks.count, NoValue)
         reset(ref .inside, function.blocks.count, NoValue)
         .plans.clear()
@@ -503,12 +503,12 @@ private impl ConditionMerger
 
     mtd constantOf(function: *IrFunction, value: u32, bits: *u64)->bool
     {
-        if .definitions!.isVariable[value] or .definitions.at[value] == NoValue
+        let inst = .definitions!.instructionOf(function, value)
+        if not inst
         {
             return false
         }
 
-        let inst = ref function.code[.definitions.at[value]]
         deref bits = inst.imm & maskOf(inst.type)
         return inst.op == .Const and isInteger(inst.type)
     }
@@ -578,18 +578,6 @@ private impl ConditionMerger
 
         deref result = holds
         return true
-    }
-
-    mtd countReads(function: *IrFunction)
-    {
-        reset(ref .reads, function.values.count, 0)
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-        }
     }
 }
 

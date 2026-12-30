@@ -157,13 +157,6 @@ impl SpirvWords
         .decorations.add(operands)
     }
 
-    mtd nameId(id: u32, name: string)
-    {
-        let words = textWords(name)
-        .names.add([headOf(.Name, words.count + 2), id])
-        .names.add(words.toSlice())
-    }
-
     mtd nameMember(id, member: u32, name: string)
     {
         let words = textWords(name)

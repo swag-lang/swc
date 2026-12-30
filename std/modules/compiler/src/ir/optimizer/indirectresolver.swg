@@ -21,8 +21,7 @@ struct IndirectResolver
 {
     private
     {
-        writes:    Array!{u32}     // Number of definitions of each value
-        at:        Array!{u32}     // Index of the last one in the code
+        writes:    ValueWrites
         stores:    Array!{SlotStore}
         targets:   Array!{SlotTarget}
         arguments: Array!{SlotArgument}
@@ -130,27 +129,15 @@ private impl IndirectResolver
     {
         var changed = false
         let count   = function.values.count
-        reset(ref .writes, count, 0)
-        reset(ref .at, count, NoValue)
         reset(ref .targetOf, count, NoValue)
         reset(ref .isEscaped, function.slots.count, false)
         .targets.clear()
         .stores.clear()
         .arguments.clear()
-        for i in function.paramCount
+        .writes.find(function, code)
+        for ref inst in code where inst.op == .CallIndirect and .writes.homeOf(inst.a) != NoValue
         {
-            .writes[i] = 1
-        }
-
-        for ref inst, i in code where writesValue(inst)
-        {
-            .writes[inst.dst] += 1
-            .at[inst.dst]     = cast(u32, i)
-        }
-
-        for ref inst in code where inst.op == .CallIndirect and .writes[inst.a] == 1 and .at[inst.a] != NoValue
-        {
-            let load = ref code[.at[inst.a]]
+            let load = ref code[.writes.last[inst.a]]
             if load.op != .Load or load.type != .I64 or .targetOf[inst.a] != NoValue
             {
                 continue
@@ -161,7 +148,7 @@ private impl IndirectResolver
             {
                 place.offset      += #wrap cast #bit(s64, load.imm)
                 .targetOf[inst.a] = cast(u32, .targets.count)
-                .targets.add(SlotTarget{place, .at[inst.a], NoValue})
+                .targets.add(SlotTarget{place, .writes.last[inst.a], NoValue})
             }
             else if place.isData
             {
@@ -187,12 +174,13 @@ private impl IndirectResolver
         var offset = 0_s64
         for _ in MaxAddressDepth
         {
-            if .writes[at] != 1 or .at[at] == NoValue
+            let home = .writes.homeOf(at)
+            if home == NoValue
             {
                 return {}
             }
 
-            let inst = ref code[.at[at]]
+            let inst = ref code[home]
             switch inst.op
             {
             case .SlotAddress:
@@ -205,14 +193,14 @@ private impl IndirectResolver
                 at = inst.a
 
             case .Add:
-                let isLeft = .isConstant(code, inst.a)
+                let isLeft = .writes.isConstant(code, inst.a)
                 let number = isLeft ? inst.a : inst.b
-                if not isLeft and not .isConstant(code, number)
+                if not isLeft and not .writes.isConstant(code, number)
                 {
                     return {}
                 }
 
-                offset += #wrap cast #bit(s64, code[.at[number]].imm)
+                offset += #wrap cast #bit(s64, code[.writes.last[number]].imm)
                 at     = isLeft ? inst.b : inst.a
 
             default:
@@ -221,11 +209,6 @@ private impl IndirectResolver
         }
 
         return {}
-    }
-
-    mtd const isConstant(code: [..] const IrInst, value: u32)->bool
-    {
-        return .writes[value] == 1 and .at[value] != NoValue and code[.at[value]].op == .Const
     }
 
     // Finds all that writes the slots, and what else learns their address.
@@ -313,12 +296,13 @@ private impl IndirectResolver
     // Returns the function that `value` is the address of, or `NoValue`.
     mtd const functionOf(code: [..] const IrInst, value: u32)->u32
     {
-        if .writes[value] != 1 or .at[value] == NoValue
+        let home = .writes.homeOf(value)
+        if home == NoValue
         {
             return NoValue
         }
 
-        let inst = ref code[.at[value]]
+        let inst = ref code[home]
         return inst.op == .FuncAddress ? inst.a : NoValue
     }
 

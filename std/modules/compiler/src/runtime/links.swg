@@ -97,20 +97,7 @@ private impl ProgramLinker
     // Returns the variable that holds a place of the data when another program owns it, or null.
     mtd const foreignAt(offset: u64)->maybe *const LinkedVariable
     {
-        var first = 0_u64
-        var last  = .variables.count
-        while first < last
-        {
-            let middle = (first + last) / 2
-            if .variables[middle].offset <= offset
-            {
-                first = middle + 1
-            }
-            else
-            {
-                last = middle
-            }
-        }
+        let first = countFirst(.variables.toSlice(), it.offset <= offset)
 
         if first == 0
         {

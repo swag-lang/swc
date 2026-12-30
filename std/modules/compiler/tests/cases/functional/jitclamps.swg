@@ -98,9 +98,7 @@ func writeClamp(b: *IrBuilder, seed: u64)
             Swag.require(false)
         }
 
-        var body: X64.Body
-        body.build(source, 0)
-        vectors += body.vectorLoops.count
+        vectors += countVectorLoops(source)
         count   += 1
         if not checkModule(source)
         {

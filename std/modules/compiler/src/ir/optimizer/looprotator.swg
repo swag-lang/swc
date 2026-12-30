@@ -175,14 +175,9 @@ private impl LoopRotator
             deref it = IrBlock{first, cast(u32, .code.count) - first}
 
             let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            visitTargets(last)
             {
-                last.a = .targetOf(graph, old, isGuard, last.a)
-            }
-
-            if last.op == .Branch
-            {
-                last.b = .targetOf(graph, old, isGuard, last.b)
+                deref target = .targetOf(graph, old, isGuard, deref target)
             }
         }
 

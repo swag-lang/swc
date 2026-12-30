@@ -238,7 +238,7 @@ private impl BranchFlattener
     // Returns the only instruction that writes `value`, or `NoValue`, as for those that the new code adds.
     mtd homeOf(value: u32)->u32
     {
-        return value >= .definitions!.isVariable.count or .definitions.isVariable[value] ? NoValue : .definitions.at[value]
+        return value >= .definitions!.isVariable.count ? NoValue : .definitions.homeOf(value)
     }
 
     // Finds the terms of the address of the load or of the store `inst`, and tells whether this could be done.
@@ -557,16 +557,6 @@ private impl BranchFlattener
         }
     }
 
-    mtd const isInTurn(block: u32)->bool
-    {
-        for it in .blocks where it == block
-        {
-            return true
-        }
-
-        return false
-    }
-
     // Puts the turn in the first block of the loop.
     mtd rebuild(function: *IrFunction)
     {
@@ -578,7 +568,7 @@ private impl BranchFlattener
             {
                 .all.add(.code.toSlice())
             }
-            else if .isInTurn(cast(u32, i))
+            else if .blocks.contains(cast(u32, i))
             {
                 // Nothing leads here any more.
                 .all.add(IrInst{op: .Jump, dst: NoValue, a: .blocks[0]})

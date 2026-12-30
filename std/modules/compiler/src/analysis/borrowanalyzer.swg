@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Swag
+using Core
 
 // Holds a view that outlives what it shows.
 struct BorrowFinding
@@ -195,20 +195,7 @@ private const EndedSize = 1_u64 << 40
 // Returns whether an instruction is in a list of indices, which go up.
 private func isMarked(marks: [..] const u32, at: u32)->bool
 {
-    var low, high = 0_u64
-    high = marks.count
-    while low < high
-    {
-        let middle = (low + high) / 2
-        if marks[middle] < at
-        {
-            low = middle + 1
-        }
-        else
-        {
-            high = middle
-        }
-    }
+    let low = countFirst(marks, deref it < at)
 
     return low < marks.count and marks[low] == at
 }

@@ -337,7 +337,7 @@ private impl WorkSinker
             {
                 .seen[before] = .walk
                 .steps        += 1
-                if .steps > MaxSteps or isLoad and .hasEffect[before] or .changes[before] == .search or .isTarget(before)
+                if .steps > MaxSteps or isLoad and .hasEffect[before] or .changes[before] == .search or .targets.contains(before)
                 {
                     return false
                 }
@@ -347,16 +347,6 @@ private impl WorkSinker
         }
 
         return true
-    }
-
-    mtd isTarget(block: u32)->bool
-    {
-        for target in .targets where target == block
-        {
-            return true
-        }
-
-        return false
     }
 
     // Tells whether a path from `block` ends, or comes back to it, without any of the targets.

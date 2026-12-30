@@ -465,7 +465,9 @@ impl MemoryChecker
     }
 
     // Returns whether the code can go from after an instruction to another one, without the one at `stop`.
-    private mtd goesTo(from, goal, stop: u32)->bool
+    //
+    // With `word`, the way ends where this field gets another value. Without a goal, it leads to anything that can read the field.
+    mtd goesTo(from, goal: u32, stop = NoValue, word: maybe *const OwnedWord = null)->bool
     {
         let code = unwrap .code
         var seen: Array!{u32}
@@ -481,12 +483,12 @@ impl MemoryChecker
                 var isStopped: bool
                 for i in start until block.first + block.count where not isStopped
                 {
-                    if i == goal
+                    if i == goal or goal == NoValue and word and .readsWord(i, word)
                     {
                         return true
                     }
 
-                    isStopped = i == stop
+                    isStopped = word ? .replaces(ref code.code[i], word) : i == stop
                 }
 
                 if isStopped

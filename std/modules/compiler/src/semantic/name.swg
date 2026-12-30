@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Finds what a bare name stands for: a variable of the function, a field of its receiver or a declaration.
 

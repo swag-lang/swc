@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Core.Math
+using Core
 
 // Returns whether an intrinsic only works on vectors.
 func isVectorIntrinsic(kind: IntrinsicKind)->bool => kind >= .VecAesDecryptLastRound and kind <= .VecWidenLo

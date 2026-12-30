@@ -20,8 +20,7 @@ struct MultipleTester
     private
     {
         reads:  Array!{u32}     // Number of reads of each value
-        writes: Array!{u32}     // Number of instructions that write it
-        at:     Array!{u32}     // The last of them, or `NoValue`
+        writes: ValueWrites
         code:   Array!{IrInst}
     }
 }
@@ -86,13 +85,7 @@ private impl MultipleTester
     mtd count(function: *IrFunction)
     {
         reset(ref .reads, function.values.count, 0_u32)
-        reset(ref .writes, function.values.count, 0_u32)
-        reset(ref .at, function.values.count, NoValue)
-        for i in function.paramCount
-        {
-            .writes[i] = 1
-        }
-
+        .writes.start(function)
         for ref inst, i in function.code
         {
             visitReads(function, inst)
@@ -102,8 +95,7 @@ private impl MultipleTester
 
             if writesValue(inst)
             {
-                .writes[inst.dst] += 1
-                .at[inst.dst]     = cast(u32, i)
+                .writes.add(inst.dst, cast(u32, i))
             }
         }
     }
@@ -116,7 +108,7 @@ private impl MultipleTester
             return NoValue
         }
 
-        let from = .writes[test.a] == 1 and .reads[test.a] == 1 ? .at[test.a] : NoValue
+        let from = .reads[test.a] == 1 ? .writes.homeOf(test.a) : NoValue
         if from == NoValue or not .isConstant(function, test.b, 0)
         {
             return NoValue
@@ -126,29 +118,27 @@ private impl MultipleTester
         let inst = ref function.code[from]
         if (inst.op != .RemU and inst.op != .RemS) or
            (inst.type != .I32 and inst.type != .I64) or
-           .writes[inst.a] != 1 or
-           .writes[inst.b] != 1 or
-           .at[inst.b] == NoValue or
-           function.code[.at[inst.b]].op != .Const
+           .writes.counts[inst.a] != 1 or
+           not .writes.isConstant(function.code.toSlice(), inst.b)
         {
             return NoValue
         }
 
         // A power of two only needs a mask.
-        let divisor = function.code[.at[inst.b]].imm & maskOf(inst.type)
+        let divisor = function.code[.writes.last[inst.b]].imm & maskOf(inst.type)
         let isBelow = inst.op == .RemU or divisor <= maskOf(inst.type) >> 1
         return isBelow and divisor > 2 and divisor & (divisor - 1) ? from : NoValue
     }
 
     mtd isConstant(function: *IrFunction, value: u32, bits: u64)->bool
     {
-        if .writes[value] != 1 or .at[value] == NoValue
+        if not .writes.isConstant(function.code.toSlice(), value)
         {
             return false
         }
 
-        let inst = ref function.code[.at[value]]
-        return inst.op == .Const and (inst.imm & maskOf(inst.type)) == bits
+        let inst = ref function.code[.writes.last[value]]
+        return (inst.imm & maskOf(inst.type)) == bits
     }
 
     // Writes `test` with a product. The remainder stays, and nothing reads it.
@@ -157,7 +147,7 @@ private impl MultipleTester
         let type    = remainder.type
         let mask    = maskOf(type)
         let width   = cast(u32, sizeOf(type)) * 8
-        let divisor = function.code[.at[remainder.b]].imm & mask
+        let divisor = function.code[.writes.last[remainder.b]].imm & mask
         let shift   = cast(u32, Math.trailingZeros(divisor))
         let odd     = divisor >> shift
         var value   = .compute(function, .Mul, type, remainder.a, inverseOf(odd) & mask, test.position)
@@ -188,11 +178,8 @@ private impl MultipleTester
     // Computes `a op number`.
     mtd compute(function: *IrFunction, op: IrOp, type: IrType, a: u32, number: u64, position: u32)->u32
     {
-        let constant = function.addValue(type)
-        let result   = function.addValue(type)
-        .code.add(IrInst{op: .Const, type: type, dst: constant, imm: number, position: position})
-        .code.add(IrInst{op: op, type: type, dst: result, a: a, b: constant, position: position})
-        return result
+        let constant = function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, imm: number, position: position})
+        return function.compute(ref .code, IrInst{op: op, type: type, dst: NoValue, a: a, b: constant, position: position})
     }
 }
 

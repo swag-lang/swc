@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Holds one source of the program.
 struct SourceUnit
@@ -77,6 +77,23 @@ struct LoadedLibrary
 {
     name:   String
     handle: NativeLibrary
+}
+
+// Returns the library called `name`, loaded once in `libraries`, or null when the system cannot load it.
+func loadLibrary(libraries: *Array!{LoadedLibrary}, name: string)->maybe *LoadedLibrary
+{
+    for ref it in libraries where it.name == name
+    {
+        return it
+    }
+
+    var handle = catch NativeLibrary.load(name)
+    {
+        return null
+    }
+
+    libraries.add(LoadedLibrary{name, #move handle})
+    return libraries.backPtr()
 }
 
 // Lends the names of a scope to another one, for the code of one source.

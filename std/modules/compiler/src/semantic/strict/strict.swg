@@ -411,7 +411,7 @@ private func deal(units: *Array!{StrictUnit}, threads: u32)
 private func checkUnits(program: *const Program, founds: *Array!{StrictFound}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
 {
     let threads = cast(u32, founds.count)
-    Driver.forEachIndex(threads, threads, func|program, founds, units, signatures, effects|(number: u64)
+    forEachIndex(threads, threads, func|program, founds, units, signatures, effects|(number: u64)
     {
         var state: StrictWorker
         for ref unit in units where unit.thread == number
@@ -584,7 +584,7 @@ private func checkClausesAgain(program: *const Program, unit: *StrictUnit, signa
 private func checkAgain(program: *const Program, founds: *Array!{StrictFound}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
 {
     let threads = cast(u32, founds.count)
-    Driver.forEachIndex(threads, threads, func|program, founds, units, signatures|(number: u64)
+    forEachIndex(threads, threads, func|program, founds, units, signatures|(number: u64)
     {
         // The numbers of `held` are those of the thread that judged the source.
         var memory: MemoryChecker
@@ -606,7 +606,7 @@ private func checkAgain(program: *const Program, founds: *Array!{StrictFound}, u
     }
 
     deal(units, threads)
-    Driver.forEachIndex(threads, threads, func|program, units, signatures, effects|(number: u64)
+    forEachIndex(threads, threads, func|program, units, signatures, effects|(number: u64)
     {
         var state: StrictWorker
         state.memory.startAgain(program, signatures)

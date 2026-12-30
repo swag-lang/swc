@@ -1,7 +1,5 @@
 #global private
 
-using Core
-
 // Windows leaves the functions of a program in memory with a table, which counts from the start of the code.
 #test
 {

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core, Swag
+using Core
 
 // Refuses to write from an old value: one read under a lock that was given back since, or the split update of an atomic.
 //
@@ -500,13 +500,23 @@ private impl StaleChecker
         .live[number] = isWhole ? reads : .live[number] | reads
     }
 
+    // Visits the reads that the walk follows, each one with its bit.
+    #[Swag.Macro]
+    mtd const visitFollowed(stmt: #code(read: *const StaleAccess, bit: u64))
+    {
+        for i in .first until Math.min(.first + 64, .reads.count)
+        {
+            #inject(stmt, read = ref .reads[i], bit = 1_u64 << cast(u32, i - .first))
+        }
+    }
+
     // Returns the reads that an instruction makes.
     mtd const readsAt(at: u32)->u64
     {
         var result = 0_u64
-        for i in .first until Math.min(.first + 64, .reads.count) where .reads[i].at == at
+        .visitFollowed()
         {
-            result |= 1_u64 << cast(u32, i - .first)
+            result |= read.at == at ? bit : 0
         }
 
         return result
@@ -584,7 +594,7 @@ private impl StaleChecker
             return
         }
 
-        if callee != NoValue and isStaleCall(program, callee)
+        if callee != NoValue and isRuntimeFunction(program, ref program.functions[callee], "stale")
         {
             // Somebody says that an old value is right there.
             .give(inst.dst, 0)
@@ -713,9 +723,9 @@ private impl StaleChecker
     mtd const readsIn(storage: u32)->u64
     {
         var result = 0_u64
-        for i in .first until Math.min(.first + 64, .reads.count) where .reads[i].storage == storage
+        .visitFollowed()
         {
-            result |= 1_u64 << cast(u32, i - .first)
+            result |= read.storage == storage ? bit : 0
         }
 
         return result
@@ -866,21 +876,9 @@ private func nextOf(code: *const IrFunction, block: u32, next: *[2] u32)->u32
         return 0
     }
 
-    let last = ref code.code[range.first + range.count - 1]
-    switch last.op
-    {
-    case .Jump:
-        (deref next)[0] = last.a
-        return 1
-
-    case .Branch:
-        (deref next)[0] = last.a
-        (deref next)[1] = last.b
-        return 2
-
-    default:
-        return 0
-    }
+    let ways = successorsOf(ref code.code[range.first + range.count - 1])
+    deref next = [ways.first, ways.second]
+    return ways.count
 }
 
 private func isReturn(code: *const IrFunction, block: u32)->bool
@@ -902,14 +900,4 @@ func nameOfAtomicCall(program: *const Program, function: u32)->string
 
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     return program.names.get(holder.name) == "AtomicValue" ? program.names.get(program.symbols[info.symbol].name) : ""
-}
-
-// Returns whether a function is `Swag.stale`.
-private func isStaleCall(program: *const Program, function: u32)->bool
-{
-    let info = ref program.functions[function]
-    return info.symbol != 0 and
-           info.receiver == Native.Invalid and
-           moduleOf(program, info.unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == "stale"
 }

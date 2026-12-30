@@ -1,8 +1,6 @@
 #global internal
 #global namespace Semantic
 
-using Core
-
 // What an allocator knows of its blocks, which every allocation and every end can change.
 //
 // `never writes` leaves this state out, since a value that ends gives its memory back. So nothing is known of it after a call, and

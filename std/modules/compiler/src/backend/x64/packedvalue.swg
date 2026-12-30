@@ -241,22 +241,6 @@ impl Emitter
         .asm.vex(type == .V256, .None, .Op0F, 0x11, src, NoReg, memOperand(mem))
     }
 
-    // Returns the register that holds `value`: its own, or `scratch`.
-    mtd vectorIn(value: u32, scratch: Reg)->Reg
-        where ends .asm.fixups
-        where ends .pool
-        where ends .requests
-    {
-        let reg = .body.values[value].remat ? NoReg : .regOf(value)
-        if reg != NoReg
-        {
-            return reg
-        }
-
-        .load(scratch, value)
-        return scratch
-    }
-
     // Writes an operation on vector values.
     mtd emitPackedValue(inst: *const Inst)
         where ends .asm.fixups
@@ -298,7 +282,7 @@ impl Emitter
 
         case .SignMask:
             let target = .intTarget(inst.dst)
-            let source = .vectorIn(inst.a, scratch)
+            let source = .registerOf(inst.a, scratch)
             .asm.vex(isWide, form.prefix, form.map, form.opcode, target, NoReg, regOperand(source))
             .storePlace(inst.dst, target)
             return
@@ -327,15 +311,15 @@ impl Emitter
         }
         else if op == .Select
         {
-            let mask   = .vectorIn(inst.c, scratch)
-            let first  = .vectorIn(inst.b, scratch + 1)
+            let mask   = .registerOf(inst.c, scratch)
+            let first  = .registerOf(inst.b, scratch + 1)
             let source = .source(inst.a, NoReg)
             .asm.vex(isWide, form.prefix, form.map, form.opcode, target, first, source, 1)
             .asm.byte((mask & 15) << 4)
         }
         else if op >= .Shl and op <= .ShrS
         {
-            let first = .vectorIn(inst.a, scratch)
+            let first = .registerOf(inst.a, scratch)
             if inst.flags & .ImmB
             {
                 let extension: Reg = op == .Shl ? 6 : op == .ShrU ? 2 : 4
@@ -364,7 +348,7 @@ impl Emitter
                 swap(ref first, ref last)
             }
 
-            let left   = first == NoValue ? NoReg : .vectorIn(first, scratch)
+            let left   = first == NoValue ? NoReg : .registerOf(first, scratch)
             let source = isMemory ? memOperand(.addressOf(inst.c)) : .source(last, NoReg)
             .asm.vex(isWide, form.prefix, form.map, form.opcode, target, left, source, trail.has ? 1 : 0, form.w)
             if trail.has
@@ -391,11 +375,11 @@ impl Emitter
             let factor = memOperand(.addressOf(inst.c))
             if inPlace
             {
-                .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, .vectorIn(inst.a, scratch), factor, w: form.w)
+                .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, .registerOf(inst.a, scratch), factor, w: form.w)
             }
             else
             {
-                let sum = .vectorIn(inst.b, scratch + 1)
+                let sum = .registerOf(inst.b, scratch + 1)
                 .load(target, inst.a)
                 .asm.vex(isWide, form.prefix, form.map, opcode - 0x10, target, sum, factor, w: form.w)
             }
@@ -404,7 +388,7 @@ impl Emitter
         {
             // One of the factors can stay in memory.
             let isTurned = .isInRegister(inst.a) and not .isInRegister(inst.c)
-            let first    = .vectorIn(isTurned ? inst.a : inst.c, scratch)
+            let first    = .registerOf(isTurned ? inst.a : inst.c, scratch)
             .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, first, .source(isTurned ? inst.c : inst.a, NoReg), w: form.w)
         }
         else
@@ -416,7 +400,7 @@ impl Emitter
                            .isInRegister(inst.c) and
                            target != .regOf(inst.c) and
                            not .isInRegister(inst.a)
-            let first = .vectorIn(isFirst or isTurned ? inst.c : inst.a, scratch + 1)
+            let first = .registerOf(isFirst or isTurned ? inst.c : inst.a, scratch + 1)
             if not isFirst
             {
                 .load(target, isTurned ? inst.a : inst.c)
@@ -461,7 +445,7 @@ impl Emitter
     // Returns a register whose low half holds the wanted half of `value`.
     private mtd halfIn(value: u32, isHigh: bool, scratch: Reg)->Reg
     {
-        let source = .vectorIn(value, scratch)
+        let source = .registerOf(value, scratch)
         if not isHigh
         {
             return source
@@ -537,7 +521,7 @@ impl Emitter
             return
         }
 
-        let source = .vectorIn(inst.a, scratch)
+        let source = .registerOf(inst.a, scratch)
         let count  = 16_u8 >> sizeLog2(lane)
         let index  = selector % count
         let value  = inst.flags & .MemB ? memOperand(.addressOf(inst.c)) : .source(inst.b, isInXmm(lane) ? NoReg : R11)

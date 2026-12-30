@@ -462,12 +462,7 @@ private impl ValueNumbering
     mtd numberOfConstant(type: IrType, bits: u64)->u32 => .numberOfExpression(.Const, type, type, 0, 0, bits & maskOf(type))
 
     #[Swag.Inline]
-    mtd emit(inst: IrInst)
-    {
-        let added = append(ref .code)
-        deref added    = inst
-        added.position = .position
-    }
+    mtd emit(inst: IrInst) { addAt(ref .code, inst, .position) }
 
     // Returns a value that holds `number`, emitting it when it is a constant that nothing holds.
     mtd materialize(number: u32)->u32

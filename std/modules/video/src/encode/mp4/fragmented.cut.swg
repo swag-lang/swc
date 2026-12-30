@@ -5,6 +5,7 @@
 //
 #global namespace Mp4
 #global export
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -176,7 +177,6 @@ private struct ProgressiveCopyPlan
 // again. Memory holds the requested ranges, one fragment, one encoded payload, and the writer's
 // buffering limits, independent of the source recording's duration.
 func copyVideoRanges(sourceFileName, targetFileName: string, ranges: [..] const VideoPacketRange, options: FragmentedOptions = {}) fail
-    where ends any ConcatBuffer.firstBucket
 {
     var source = try FragmentedPacketCursor.open(sourceFileName)
     let plan   = try planProgressiveVideoRanges(sourceFileName, ranges)
@@ -348,7 +348,6 @@ private func planProgressiveVideoRanges(fileName: string, ranges: [..] const Vid
 // copying scans them again. Memory holds the requested ranges and tracks, one fragment, one
 // encoded payload, and the writer's buffering limits, independent of recording duration.
 func copyRanges(sourceFileName, targetFileName: string, ranges: [..] const VideoPacketRange, options: FragmentedOptions = {}) fail
-    where ends any ConcatBuffer.firstBucket
 {
     var source = try FragmentedPacketCursor.open(sourceFileName)
     let plan   = try planProgressiveVideoRanges(sourceFileName, ranges)

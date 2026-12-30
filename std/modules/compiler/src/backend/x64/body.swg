@@ -992,9 +992,9 @@ private impl Body
 // Folding.
 private impl Body
 {
-    // CVTTSS2SI and CVTTSD2SI return the most negative s32 for a NaN
+    // CVTTSS2SI and CVTTSD2SI return the most negative integer for a NaN
     // or an out-of-range input. That sentinel fails the narrowing test
-    // for every byte and word type. Reuse the low bits on success.
+    // for every narrower target. Reuse the low bits on success.
     mtd checkFloatCast(at, index: u32)
     {
         let low  = ref .insts[at]
@@ -1023,7 +1023,8 @@ private impl Body
            narrow.op != .FloatToIntS and
            narrow.op != .FloatToIntU or
            narrow.type != .I8 and
-           narrow.type != .I16
+           narrow.type != .I16 and
+           narrow.type != .I32
         {
             return
         }
@@ -1057,8 +1058,8 @@ private impl Body
         }
 
         let signed = narrow.op == .FloatToIntS
-        let bits   = narrow.type == .I8 ? 8_u32 : 16
-        let power  = cast(f64, 1_u32 << (signed ? bits - 1 : bits))
+        let bits   = cast(u32, sizeOf(narrow.type)) * 8
+        let power  = cast(f64, 1_u64 << (signed ? bits - 1 : bits))
         let lower  = signed ? -power - 1 : -1_f64
         if least.imm != cast #bit (u64, lower) or most.imm != cast #bit (u64, power)
         {
@@ -1073,19 +1074,21 @@ private impl Body
             }
         }
 
+        let full = bits == 32 ? IrType.I64 : .I32
+
         // The two comparisons become the conversion and its low bits.
         // Extend those bits back and branch if the value changed.
         .values[low.a].uses    -= 1
         .values[high.b].uses   -= 1
         .values[low.b].uses    -= 2
         .values[test.b].uses   -= 1
-        .values[low.dst].type  = .I32
+        .values[low.dst].type  = full
         .values[low.dst].uses  = 2
         .values[high.dst].type = narrow.type
         .values[high.dst].uses = 2
-        .values[both.dst].type = .I32
+        .values[both.dst].type = full
         low.op                 = .FloatToIntS
-        low.type               = .I32
+        low.type               = full
         low.a                  = narrow.a
         low.b                  = NoValue
         high.op                = .Truncate
@@ -1093,11 +1096,11 @@ private impl Body
         high.a                 = low.dst
         high.b                 = NoValue
         both.op                = signed ? .ExtendS : .ExtendU
-        both.type              = .I32
+        both.type              = full
         both.a                 = high.dst
         both.b                 = NoValue
         test.op                = .Ne
-        test.type              = .I32
+        test.type              = full
         test.b                 = low.dst
         narrow.op              = .Copy
         narrow.a               = high.dst

@@ -4603,22 +4603,39 @@ private impl GuardProver
             return Swag.U64.Max
         }
 
-        let index  = .names[step.a]
-        let stride = .constantOf(step.b)
-        let max    = limitOf(step.type, test.op == .LtS, false).low
-        if index.block != header or
-           index.input == NoValue or
-           not stride.isKnown or
-           stride.bits == 0 or
-           stride.bits > max or
-           offset > max - stride.bits or
-           .beforeCopy(.inputs[index.input + back]) != next
+        let index = .names[step.a]
+        if index.block != header or index.input == NoValue or .beforeCopy(.inputs[index.input + back]) != next
+        {
+            return Swag.U64.Max
+        }
+
+        // Every turn must advance. Use the smallest stride to count turns
+        // and the largest to rule out wrapping, even on the last turn.
+        let max      = limitOf(step.type, test.op == .LtS, false).low
+        let stride   = .constantOf(step.b)
+        var least    = stride.bits
+        var greatest = stride.bits
+        if not stride.isKnown
+        {
+            let point = Moment{.names[next].block}
+            let lower = .rangeOf(step.b, false, true, point, MaxRange)
+            let upper = .rangeOf(step.b, false, false, point, MaxRange)
+            if lower.high != 0 or upper.high != 0 or lower.low > upper.low
+            {
+                return Swag.U64.Max
+            }
+
+            least    = lower.low
+            greatest = upper.low
+        }
+
+        if least == 0 or greatest > max or offset > max - greatest
         {
             return Swag.U64.Max
         }
 
         let initial = .constantOf(.beforeCopy(.inputs[index.input + (1 - back)]))
-        if not initial.isKnown or initial.bits > max - stride.bits - offset
+        if not initial.isKnown or initial.bits > max - greatest - offset
         {
             return Swag.U64.Max
         }
@@ -4638,14 +4655,14 @@ private impl GuardProver
 
         // After a successful test, adding the stride to the tested value
         // must still fit. Otherwise wraparound could keep the loop running.
-        if limit.low - 1 > max - stride.bits
+        if limit.low - 1 > max - greatest
         {
             return Swag.U64.Max
         }
 
         // A successful bound check on the counter can also cap completed
         // turns. The current turn can be the first to fail that check.
-        let count = (limit.low - 1 - initial.bits - offset) / stride.bits
+        let count = (limit.low - 1 - initial.bits - offset) / least
         let last  = .rangeOfInput(step.a, false, false, false, edge, MaxRange)
         return last.high == 0 and last.low < count ? last.low + 1 : count
     }

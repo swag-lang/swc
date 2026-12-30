@@ -200,6 +200,17 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(lower, .Overflow, 4, 4)
 }
 
+// The smallest stride bounds the number of additions. A zero stride or a
+// large stride that can wrap the counter does not give that guarantee.
+#test
+{
+    requireStops("func run(a: u32)->s32\n{ var x = 2147483392\n var i = 0_u32\n while i < 85 { x += 3\n i += 1 + (a & 3) }\n return x }", 0)
+    let zero = "func run(a: u32)->s32\n{ var x = 2147483392\n var i = 0_u32\n while i < 85 {\n x += 3\n i += a & 3 }\n return x }\n#main { Swag.print(run(0)) }"
+    expectTrap(zero, .Overflow, 5, 4)
+    let wrapped = "func run(a: u32)->s32\n{ var x = 2147483642\n var i = 250_u8\n while i < 255 {\n x += 1\n i += #wrap cast(u8, 1 + (a & 7)) }\n return x }\n#main { Swag.print(run(7)) }"
+    expectTrap(wrapped, .Overflow, 5, 4)
+}
+
 // A complete group fits even at the last turn. The first element of the next one need not.
 #test
 {

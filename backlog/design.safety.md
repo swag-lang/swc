@@ -948,6 +948,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
   Core named serialization. `undomgr.swg` needs an owning erased command or a transfer contract
   that carries its destructor. Check redo-tail truncation, grouped commands and manager drop.
+  In `commandpresentation.swg`, owned snapshots protect the supplied labels during assignment.
+  The event still holds a borrowed `WndId` whose independence from the rewritten string fields
+  cannot be stated in the current signature. Model that independence at the routing boundary or
+  give the event a stable owner for the ID. Check the Scope command presentation caller.
 - Waiting files of `pixel`: `sccimage.swg` and `metafile/{wmf,plus,decoder}` meet refusals that the owner of the checker has.
   `image/decode/tiff/tiff.swg` waits for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The painter, the
   GPU devices and `device/cpu/rendercpu.swg` are not converted.

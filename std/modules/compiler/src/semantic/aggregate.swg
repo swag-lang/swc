@@ -650,7 +650,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     for i in layout.fieldCount where not isUnion or children.count == 0
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if not isGiven[i] and isRequired(body, field)
         {
             // The name of a field that another module hides would not help.
             if isForeign(body, ref layout, ref field)
@@ -728,7 +728,7 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
+        if not isGiven[i] and isRequired(body, field)
         {
             return false
         }
@@ -770,7 +770,7 @@ func needsValue(body: *Body, type: TypeId)->bool
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = deref ref body.program.types.fields[i]
-            if field.init == 0 and not field.isLate and needsValue(body, field.type)
+            if isRequired(body, field)
             {
                 return true
             }

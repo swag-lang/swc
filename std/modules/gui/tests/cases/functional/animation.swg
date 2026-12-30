@@ -567,3 +567,43 @@ func linearSecond()->AnimationOptions
     Swag.require(rect == {5, 6, 7, 8})
     Swag.require(color == Color.fromArgb(Argb.White))
 }
+
+// The completion of a group that cancels other animations leaves the pass that reached it on solid ground.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(100, 100)
+    let animator = ref host.app.animator
+    let channel  = AnimationChannel.from("test.nested")
+
+    AnimationTestCompleted = 0
+    var targets: Array!{*Wnd}
+    for index in 3
+    {
+        let target = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 10, 10})
+        targets.add(target)
+
+        let second = index == 1
+        var group  = AnimationGroup.concurrent()
+        group.addF32(target, channel, 0, 1, func(_, _) {}, {duration: second ? 10_ms : 1000_ms, motion: .Essential})
+        if second
+        {
+            // It ends in the first pass, and takes the one before it and the one after it along.
+            group.completion = func|animator, ref targets|(_)
+            {
+                animator.cancelTarget(targets[0])
+                animator.cancelTarget(targets[2])
+            }
+        }
+        else
+        {
+            group.completion = ref animationCompleted
+        }
+
+        discard animator.start(#move group)
+    }
+
+    animator.advance(0.02)
+    Swag.require(animator.activeCount() == 0)
+    Swag.require(AnimationTestCompleted == 2 and AnimationTestResult == .Cancelled)
+}

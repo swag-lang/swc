@@ -273,7 +273,7 @@ const Allocation =
     expectMessages("#main { let v = [[10], [20, 30]]\n    var i = 1\n    i += 0\n    Swag.print(v[i][0]) }", "4:18 sema_err_expr_not_const: expression needs a compile-time value")
 }
 
-// What a `#run` with a value writes in the variables is there for the next one, and when the program starts.
+// Each value evaluation can read its own writes, and the next evaluation starts with the original storage.
 #test
 {
     let source =
@@ -282,20 +282,20 @@ const Allocation =
             var text = ""
             func next()->s32 { count += 1
                 return count }
-            func write()->s32 { text = "abc"
-                return count }
+            func write()->string { text = "abc"
+                return text }
             func twice!{T}()->s32 => #run next()
             const A = #run next()
             const B = #run next() + A * 10
             const C = #run write()
             #main
             {
-                Swag.print(A + B + C > 0, " ")
+                Swag.print(A, " ", B, " ", C, " ")
                 let values = [#run next(), 5]
-                Swag.print(twice!{s32}() + twice!{u8}() > 0, values.count, " ", count, text)
+                Swag.print(twice!{s32}() + twice!{u8}(), " ", values[0], " ", count, "[", text, "]")
             }
             """
-    expectOutput(source, "true true2 5abc")
+    expectOutput(source, "1 11 abc 2 1 0[]")
 }
 
 // A constant without a type has 128 bits, and fits its type at the end.

@@ -1371,3 +1371,110 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectTrap(Format.toString("%\n#main { let data = \"9223372036854775808\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), .Overflow, 7, 28)
     expectTrap(Format.toString("%\n#main { let data = \"9999999999999999999\"\nSwag.print(run(cast([*] const u8, data.buffer), data.count)) }", Digits), .Overflow, 7, 23)
 }
+
+// A smaller lane times a nonnegative quotient cannot reach the positive dividend.
+#test
+{
+    const Access = """
+        func run(data: [..] const u8, width, index: u64)->u8
+        {
+            if data.count == 0 or index >= width { return 7 }
+            return data[index * (data.count / width)]
+        }
+        """
+    let bounded = optimized(Access, #curlocation)
+    for ref it in bounded.module.functions[bounded.run].code where it.op == .Trap
+    {
+        Swag.require(it.imm != cast(u64, IrTrap.Bounds), printFunction(ref bounded.module, bounded.run).toString())
+    }
+
+    expectOutput(Format.toString("%\n#main { Swag.print(run([10, 11, 12, 13, 14], 2, 1)) }", Access), "12")
+    expectOutput(Format.toString("%\n#main { Swag.print(run([10, 11, 12], 4, 3)) }", Access), "10")
+
+    const Empty = """
+        func run(data: [..] const u8, width, index: u64)->u8
+        {
+            if index >= width { return 7 }
+            return data[index * (data.count / width)]
+        }
+        """
+    expectTrap(Format.toString("%\n#main { var data: [1] u8\n Swag.print(run(data[0 until 0], 2, 1)) }", Empty), .Bounds, 4, 17)
+
+    const Signed = """
+        func run(data: [5] u8, width, index: s64)->u8
+        {
+            if index >= width { return 7 }
+            return data[index * (5_s64 / width)]
+        }
+        """
+    expectTrap(Format.toString("%\n#main { Swag.print(run([1, 2, 3, 4, 5], 2, -1)) }", Signed), .Bounds, 4, 17)
+}
+
+// Widths that double below a power of two split the array into complete pairs of rows.
+#test
+{
+    const Walk = """
+        func run(data: [64] u8)->u64
+        {
+            var total = 0_u64
+            var width = %_s64
+            while width < %
+            {
+                var pos = %_s64
+                while pos < %
+                {
+                    for k in %
+                    {
+                        let left = data[pos + k]
+                        let right = data[pos + k + width]
+                        total += cast(u64, left) + cast(u64, right)
+                    }
+                    pos += % * width
+                }
+                width *= 2
+            }
+            return total
+        }
+        """
+    const Call = "\n#main { var data: [64] u8\n data[63] = 3\n Swag.print(run(data)) }"
+    for start in [1, 4]
+    {
+        let source  = Format.toString(Walk, start, 64, 0, 64, "width", 2)
+        let bounded = optimized(source, #curlocation)
+        for ref it in bounded.module.functions[bounded.run].code where it.op == .Trap
+        {
+            Swag.require(it.imm != cast(u64, IrTrap.Bounds), printFunction(ref bounded.module, bounded.run).toString())
+        }
+
+        expectOutput(Format.toString("%\n%", source, Call), start == 1 ? "18" : "12")
+    }
+
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 3, 64, 0, 64, "width", 2), Call), .Bounds, 13, 34)
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 1, 64, 1, 64, "width", 2), Call), .Bounds, 13, 34)
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 1, 64, 0, 64, "width", 3), Call), .Bounds, 13, 34)
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 1, 128, 0, 64, "width", 2), Call), .Bounds, 13, 34)
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 1, 64, 0, 128, "width", 2), Call), .Bounds, 12, 33)
+    expectTrap(Format.toString("%\n%", Format.toString(Walk, 1, 64, 0, 64, "width + 1", 2), Call), .Bounds, 13, 34)
+}
+
+// A wrapping shift can bring zero back into the loop below a large unsigned limit.
+#test
+{
+    const Wrap = """
+        func run()->u64
+        {
+            var width = 1_u64 << 62
+            var count = 0_u64
+            while width < 0xFFFF_FFFF_FFFF_FFFF_u64
+            {
+                if width == 0 { return count }
+                if count == 3 { return 7 }
+                count += 1
+                width <<= #wrap 1
+            }
+            return 8
+        }
+        #main { Swag.print(run()) }
+        """
+    expectOutput(Wrap, "2")
+}

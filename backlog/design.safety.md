@@ -824,9 +824,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 19 memory fixtures outside the normal strict suite. Twelve
-  produce an unexpected diagnostic, five miss an expected diagnostic, and two depend on the
-  unfinished arena and pin rules.
+- Evidence: `tests/strict/open` has 18 memory fixtures outside the normal strict suite. Eleven
+  produce an unexpected diagnostic about an end, escape or alias. Five miss an expected
+  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params`, `given_count` and
+  `raw_release`. Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
@@ -862,7 +863,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 113 of 316 | 154 of 202 |
-  | `gui` | 211 of 281 | 334 of 359 |
+  | `gui` | 210 of 281 | 335 of 360 |
   | `compiler` | 539 of 540 | 387 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
@@ -953,6 +954,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The event still holds a borrowed `WndId` whose independence from the rewritten string fields
   cannot be stated in the current signature. Model that independence at the routing boundary or
   give the event a stable owner for the ID. Check the Scope command presentation caller.
+  `shortcuts.swg` needs a contract for the IDs and window targets that `effectiveShortcuts` borrows
+  from the default bindings. Model the views held by the application before mutating its shortcut
+  arrays, so views of its renderer and animator stay valid.
   The PDF destination, outline and page label readers need parser views that distinguish node
   storage growth from stable input. `FocusOrder` also needs a contract for retained descendants
   and recursive appends to its output. `HtmlResourceStore` needs stable owned resource entries
@@ -965,12 +969,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   glyph slot of the face under its mutex, and `Swag.Trusted` does not remove a clause that is missing: the methods cannot stay `const` without a
   rule for what only a lock reaches. `encode/jpg/sequentialsegments.swg`: the writers of the parts view the pixels of `me`, and the append of a
   part ends the stream of `me`, which no clause can set apart from these pixels.
-- Problem: in a method, `where ends .lists` does not cover `.lists[index].clear()` on a fixed array of owners
-  (`tests/strict/open/memory.fixed_array_element_end.swg`). The varying index loses its offset in the
-  checker, so clause comparison asks for `ends me`. Carry the bounds of the indexed field into that
-  comparison while retaining uncertainty about its individual elements. A function taking the array
-  as `*[4] Array!{u32}` is accepted, as in `device/cpu/scancoverage.swg`. The `help` of a missing clause also proposes `where ends rows.overflow` for a slice `rows`, which
-  is refused: the clause that is accepted is `where ends rows`.
+- Problem: the help for a missing clause can propose `where ends rows.overflow` for a slice
+  `rows`. The compiler accepts `where ends rows` for that slice.
 - Waiting in the JPEG 2000 codec: `decode/jp2/{sampled,jp2packets,jp2container,jp2}.swg` and `encode/jp2/jp2writer.swg`; its other files are strict.
   `jp2.swg` has its slices and the rectangles of its block lanes, and waits for two refusals.
 - Problem: `TileData.append` of `jp2.swg` is refused: `.first`, a view of the input, is said to show what `.parameters = #move fresh` and the `add` of
@@ -1259,10 +1259,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
   the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 575 of 575. All three module
-  setup files are strict. Of 764 application test files, 761 remain unmarked. The three strict
-  Vault test files passed their eight tests natively on Linux and passed the Windows target check.
-  Vault still has application-level trust around platform calls. Window creation and stored callbacks
-  depend on the rules used by `gui`.
+  setup files are strict. Of 764 application test files, 743 remain unmarked. Scope has strict DOCX,
+  ODT and PPTX fixtures, but the remaining chart fixtures need the result contract of
+  `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
+  trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation

@@ -453,6 +453,11 @@ impl MemoryChecker
                 place.first  = .shiftOf[args[at]]
                 place.base   = .baseOf[args[at]]
                 place.size   = (isHeld or kind == .Pointer) and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+                if kind == .Pointer and place.first == AnyOffset and place.size != 0 and place.size != WholeSize
+                {
+                    .readIndexedSpan(ref place, args[at])
+                }
+
                 if place.first == 0
                 {
                     .graph.hint(place.region, target)
@@ -462,6 +467,68 @@ impl MemoryChecker
             params.add(place)
             at += TypeTable.isPair(kind) ? 2_u64 : 1
         }
+    }
+
+    // Records the span of a fixed-array argument for checking ends clauses. Its individual element is still unknown.
+    private mtd readIndexedSpan(place: *MemoryPlace, address: IrValue)
+    {
+        let first = .indexFrom[address]
+        if first == AnyOffset
+        {
+            return
+        }
+
+        let room  = .indexedRoom(address, place.size)
+        let width = .types.sizeOf(.graph.regions[.graph.find(place.region)].type)
+        if room == 0 or first >= width or place.size > width - first or room - 1 > width - first - place.size
+        {
+            return
+        }
+
+        place.indexedFirst = first
+        place.indexedSize  = room - 1 + place.size
+    }
+
+    // Finds the mark of a fixed array index, accepting only the displacement of the array field recorded by lowering.
+    private mtd indexedRoom(address: IrValue, size: u64)->u64
+    {
+        const MaxOffsets = 8
+        var value  = address
+        var offset = 0_u64
+        for _ in MaxOffsets
+        {
+            if .writes[value] != 1
+            {
+                return 0
+            }
+
+            let room = .marks!.roomOf(value, deferredOffset: offset, accessSize: size)
+            if room != 0
+            {
+                return room
+            }
+
+            let inst = ref .code!.code[.changedAt[value]]
+            if inst.dst != value or not .isAddress(inst.a) or (inst.op != .Copy and inst.op != .Add)
+            {
+                return 0
+            }
+
+            if inst.op == .Add
+            {
+                let more = .constants[inst.b]
+                if more >= AnyOffset - offset
+                {
+                    return 0
+                }
+
+                offset += more
+            }
+
+            value = inst.a
+        }
+
+        return 0
     }
 
     // Lists the places that the result of a function can show.

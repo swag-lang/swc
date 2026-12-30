@@ -653,6 +653,9 @@ enum DiagnosticId: u16
     StrictErrSharedWrite
     StrictErrStaleValue
     StrictErrOneValue
+    ParserErrEmptyMembership
+    SemaErrMembershipSubject
+    SemaErrMembershipItemNotConst
 }
 
 // Holds the English text of one message.
@@ -729,6 +732,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use 'and', 'or', or 'not' instead"},
     {.ParserErrNotBeforeOperator,                  "parser_err_not_before_operator",                    .Error,   "'not' applies before '{sym}', not to its result; [help] write '({value})' to keep this reading, or 'not (...)' to negate the result of '{sym}'"},
     {.ParserErrOrElseBeforeOperator,               "parser_err_orelse_before_operator",                 .Error,   "'orelse' takes '{value}' as its fallback; [help] write '({value})' to keep this reading, or parenthesize 'orelse' with its left operand"},
+    {.ParserErrEmptyMembership,                    "parser_err_empty_membership",                      .Error,   "membership test needs a value or range inside the parentheses"},
     {.ParserErrChainedComparison,                  "parser_err_chained_comparison",                     .Error,   "'{sym}' compares the result of another comparison; [help] write '({value})' to keep this reading, or join two comparisons with 'and'"},
     {.ParserErrMixedBitArithmetic,                 "parser_err_mixed_bit_arithmetic",                   .Error,   "'{sym}' mixes with arithmetic without parentheses; [help] write '({value})' to keep this reading, or parenthesize the operands of '{sym}'"},
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
@@ -1028,6 +1032,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrTaggedConstantCase,                   "sema_err_tagged_constant_case",                     .Error,   "this constant tagged union holds case '{value}', so payload '{sym}' is not active"},
     {.SemaErrTaggedIsSubject,                      "sema_err_tagged_is_subject",                        .Error,   "'is' followed by a leading-dot case needs a tagged union, found '{type}'"},
     {.SemaErrTaggedCaseScalarPayload,              "sema_err_tagged_case_scalar_payload",               .Error,   "case '{value}' holds a single value in its braces, found {count}"},
+    {.SemaErrMembershipSubject,                    "sema_err_membership_subject",                      .Error,   "cannot test membership of a value of type '{type}'"},
+    {.SemaErrMembershipItemNotConst,               "sema_err_membership_item_not_const",               .Error,   "membership item needs a compile-time constant"},
     {.SemaErrSwitchInvalidType,                    "sema_err_switch_invalid_type",                      .Error,   "cannot switch on values of type '{type}'"},
     {.SemaErrSwitchCaseNotConst,                   "sema_err_switch_case_not_const",                    .Error,   "switch case value is not constant; [help] use a compile-time constant case value"},
     {.SemaErrSwitchDynamicCase,                    "sema_err_switch_dynamic_case",                      .Error,   "dynamic case needs a type, optionally followed by 'as <identifier>'"},

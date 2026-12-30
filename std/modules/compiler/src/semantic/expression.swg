@@ -93,6 +93,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .RelationalExpr:
         return evaluateRelational(body, node)
 
+    case .MembershipExpr:
+        return evaluateMembership(body, node)
+
     case .LogicalExpr:
         return evaluateLogical(body, node)
 

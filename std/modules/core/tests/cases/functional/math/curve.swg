@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -431,7 +432,10 @@ func presetTolerance(preset: Math.CurvePreset)->f32 => preset == .EaseOutElastic
     let schema = expect Guid128.parse("06798653-6498-45b0-a319-2f96d3434fd2")
     let bytes  = expect Serialization.TagBin.encodeNamed(ref curve, Math.Curve, schema)
     var decoded: Math.Curve
-    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, Math.Curve, schema)
+    #[Swag.Trusted("The TagBin decoder writes the Math.Curve described by the supplied type into a live Math.Curve")]
+    {
+        expect Serialization.TagBin.decodeNamed(bytes.toSlice(), ref decoded, Math.Curve, schema)
+    }
 
     Swag.require(decoded.keys.count == curve.keys.count)
     Swag.require(decoded.startX == curve.startX and decoded.endX == curve.endX)

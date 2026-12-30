@@ -852,7 +852,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 32 of 49 | | |
   | `linux` | 0 of 57 | 0 of 3 | |
   | `win32` | 0 of 26 | 0 of 9 | |
-  | `core` | 62 of 396 | 79 of 326 | 1 |
+  | `core` | 62 of 396 | 75 of 326 | 1 |
   | `net` | 3 of 28 | 4 of 20 | |
   | `truetype` | 0 of 39 | 1 of 31 | |
   | `audio` | 8 of 140 | 24 of 96 | |

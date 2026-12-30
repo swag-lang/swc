@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func checkBmp16Masks(masks: Bmp.Masks)
@@ -153,9 +154,9 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     Swag.require(rgb.pixelFormat == .BGR8)
     Swag.require(rgb.pixels.count == 873180)
     Swag.require(rgb.pixels.buffer != null)
-    Swag.require(rgb.pixels.buffer[0] == 201_u8)
-    Swag.require(rgb.pixels.buffer[1] == 205_u8)
-    Swag.require(rgb.pixels.buffer[2] == 194_u8)
+    Swag.require(rgb.pixels[0] == 201_u8)
+    Swag.require(rgb.pixels[1] == 205_u8)
+    Swag.require(rgb.pixels[2] == 194_u8)
 
     let rgba = expect Image.load(getTestFixturePath("rgba.bmp"))
     Swag.require(rgba.isValid())
@@ -164,10 +165,10 @@ private func checkBmp16Masks(masks: Bmp.Masks)
     Swag.require(rgba.pixelFormat == .BGRA8)
     Swag.require(rgba.pixels.count == 1164240)
     Swag.require(rgba.pixels.buffer != null)
-    Swag.require(rgba.pixels.buffer[0] == 201_u8)
-    Swag.require(rgba.pixels.buffer[1] == 205_u8)
-    Swag.require(rgba.pixels.buffer[2] == 194_u8)
-    Swag.require(rgba.pixels.buffer[3] == 255_u8)
+    Swag.require(rgba.pixels[0] == 201_u8)
+    Swag.require(rgba.pixels[1] == 205_u8)
+    Swag.require(rgba.pixels[2] == 194_u8)
+    Swag.require(rgba.pixels[3] == 255_u8)
 }
 
 // Decode tests - various BMP formats.
@@ -196,6 +197,7 @@ struct BmpCH     // BITMAPCOREHEADER legacy 12-byte header
 }
 
 func addBmpPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
+    where ends cb.firstBucket
 {
     cb.addNative(b)
     cb.addNative(g)
@@ -256,10 +258,10 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.bytesPerPixel == 4)
     Swag.require(img.pixels.count == 16)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 255_u8)
 }
 
 // The fourth byte of a 32-bit `BI_RGB` pixel is alpha only when some pixel sets it.
@@ -287,7 +289,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
         Swag.require(image.pixelFormat == .BGRA8)
         for pixel in Width * Height - 1
         {
-            let stored = image.pixels.storage() + cast(u64, pixel) * 4
+            let stored = image.pixels.toSlice()[cast(u64, pixel) * 4 until image.pixels.count]
             Swag.require(stored[0] == pixel and stored[1] == 20 and stored[2] == 30 and stored[3] == hidden)
         }
 
@@ -352,9 +354,9 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.bitsPerPixel == 24)
     Swag.require(img.pixels.count == 75)     // 5x5x3 = 75, no padding in decoded result
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 100_u8)
-    Swag.require(img.pixels.buffer[1] == 150_u8)
-    Swag.require(img.pixels.buffer[2] == 200_u8)
+    Swag.require(img.pixels[0] == 100_u8)
+    Swag.require(img.pixels[1] == 150_u8)
+    Swag.require(img.pixels[2] == 200_u8)
 }
 
 // Decode a 2x2 24-bit BMP written with the legacy 12-byte BITMAPCOREHEADER.
@@ -403,9 +405,9 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.count == 12)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
 }
 
 // Decode a 2x2 24-bit BMP with biCompression=BI_BITFIELDS (value 3).
@@ -454,9 +456,9 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 55_u8)
-    Swag.require(img.pixels.buffer[1] == 66_u8)
-    Swag.require(img.pixels.buffer[2] == 77_u8)
+    Swag.require(img.pixels[0] == 55_u8)
+    Swag.require(img.pixels[1] == 66_u8)
+    Swag.require(img.pixels[2] == 77_u8)
 }
 
 // Decode a top-down 2x2 24-bit BMP. The decoder stores pixels in the
@@ -503,12 +505,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.width == 2)
     Swag.require(img.height == 2)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 7_u8)
-    Swag.require(img.pixels.buffer[1] == 8_u8)
-    Swag.require(img.pixels.buffer[2] == 9_u8)
-    Swag.require(img.pixels.buffer[6] == 1_u8)
-    Swag.require(img.pixels.buffer[7] == 2_u8)
-    Swag.require(img.pixels.buffer[8] == 3_u8)
+    Swag.require(img.pixels[0] == 7_u8)
+    Swag.require(img.pixels[1] == 8_u8)
+    Swag.require(img.pixels[2] == 9_u8)
+    Swag.require(img.pixels[6] == 1_u8)
+    Swag.require(img.pixels[7] == 2_u8)
+    Swag.require(img.pixels[8] == 3_u8)
 
     var reader = expect ImageReader.map(path.toString())
     Swag.require(reader.canReadRegion(0) and not reader.canReadRegion(1))
@@ -571,12 +573,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[3] == 10_u8)
-    Swag.require(img.pixels.buffer[4] == 20_u8)
-    Swag.require(img.pixels.buffer[5] == 30_u8)
-    Swag.require(img.pixels.buffer[9] == 70_u8)
-    Swag.require(img.pixels.buffer[10] == 80_u8)
-    Swag.require(img.pixels.buffer[11] == 90_u8)
+    Swag.require(img.pixels[3] == 10_u8)
+    Swag.require(img.pixels[4] == 20_u8)
+    Swag.require(img.pixels[5] == 30_u8)
+    Swag.require(img.pixels[9] == 70_u8)
+    Swag.require(img.pixels[10] == 80_u8)
+    Swag.require(img.pixels[11] == 90_u8)
 }
 
 // Decode packed 1-bit indexed BMP rows.
@@ -610,11 +612,11 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 9_u8)
-    Swag.require(img.pixels.buffer[1] == 8_u8)
-    Swag.require(img.pixels.buffer[2] == 7_u8)
-    Swag.require(img.pixels.buffer[3] == 0_u8)
-    Swag.require(img.pixels.buffer[6] == 9_u8)
+    Swag.require(img.pixels[0] == 9_u8)
+    Swag.require(img.pixels[1] == 8_u8)
+    Swag.require(img.pixels[2] == 7_u8)
+    Swag.require(img.pixels[3] == 0_u8)
+    Swag.require(img.pixels[6] == 9_u8)
 }
 
 // Decode packed 4-bit indexed BMP rows.
@@ -649,12 +651,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 11_u8)
-    Swag.require(img.pixels.buffer[1] == 12_u8)
-    Swag.require(img.pixels.buffer[2] == 13_u8)
-    Swag.require(img.pixels.buffer[3] == 21_u8)
-    Swag.require(img.pixels.buffer[4] == 22_u8)
-    Swag.require(img.pixels.buffer[5] == 23_u8)
+    Swag.require(img.pixels[0] == 11_u8)
+    Swag.require(img.pixels[1] == 12_u8)
+    Swag.require(img.pixels[2] == 13_u8)
+    Swag.require(img.pixels[3] == 21_u8)
+    Swag.require(img.pixels[4] == 22_u8)
+    Swag.require(img.pixels[5] == 23_u8)
 }
 
 // Decode 16-bit BI_RGB pixels using the default 5-5-5 masks.
@@ -683,12 +685,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 0_u8)
-    Swag.require(img.pixels.buffer[1] == 0_u8)
-    Swag.require(img.pixels.buffer[2] == 255_u8)
-    Swag.require(img.pixels.buffer[3] == 0_u8)
-    Swag.require(img.pixels.buffer[4] == 255_u8)
-    Swag.require(img.pixels.buffer[5] == 0_u8)
+    Swag.require(img.pixels[0] == 0_u8)
+    Swag.require(img.pixels[1] == 0_u8)
+    Swag.require(img.pixels[2] == 255_u8)
+    Swag.require(img.pixels[3] == 0_u8)
+    Swag.require(img.pixels[4] == 255_u8)
+    Swag.require(img.pixels[5] == 0_u8)
 }
 
 // Decode 16-bit BI_BITFIELDS pixels using explicit 5-6-5 masks.
@@ -721,12 +723,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 255_u8)
-    Swag.require(img.pixels.buffer[1] == 0_u8)
-    Swag.require(img.pixels.buffer[2] == 0_u8)
-    Swag.require(img.pixels.buffer[3] == 0_u8)
-    Swag.require(img.pixels.buffer[4] == 255_u8)
-    Swag.require(img.pixels.buffer[5] == 0_u8)
+    Swag.require(img.pixels[0] == 255_u8)
+    Swag.require(img.pixels[1] == 0_u8)
+    Swag.require(img.pixels[2] == 0_u8)
+    Swag.require(img.pixels[3] == 0_u8)
+    Swag.require(img.pixels[4] == 255_u8)
+    Swag.require(img.pixels[5] == 0_u8)
 }
 
 // Decode 32-bit BI_BITFIELDS pixels using explicit masks and opaque alpha when absent.
@@ -764,10 +766,10 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     let img = expect Image.decode("masked32.bmp", nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .BGRA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 0_u8)
-    Swag.require(img.pixels.buffer[1] == 0_u8)
-    Swag.require(img.pixels.buffer[2] == 255_u8)
-    Swag.require(img.pixels.buffer[3] == 255_u8)
+    Swag.require(img.pixels[0] == 0_u8)
+    Swag.require(img.pixels[1] == 0_u8)
+    Swag.require(img.pixels[2] == 255_u8)
+    Swag.require(img.pixels[3] == 255_u8)
 }
 
 #test
@@ -1118,12 +1120,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[12] == 0_u8)
-    Swag.require(img.pixels.buffer[13] == 20_u8)
-    Swag.require(img.pixels.buffer[15] == 0_u8)
-    Swag.require(img.pixels.buffer[16] == 0_u8)
-    Swag.require(img.pixels.buffer[17] == 30_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[12] == 0_u8)
+    Swag.require(img.pixels[13] == 20_u8)
+    Swag.require(img.pixels[15] == 0_u8)
+    Swag.require(img.pixels[16] == 0_u8)
+    Swag.require(img.pixels[17] == 30_u8)
 }
 
 // Short RLE8 runs follow vertical deltas and keep skipped pixels clear.
@@ -1185,12 +1187,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 11_u8)
-    Swag.require(img.pixels.buffer[1] == 12_u8)
-    Swag.require(img.pixels.buffer[2] == 13_u8)
-    Swag.require(img.pixels.buffer[3] == 21_u8)
-    Swag.require(img.pixels.buffer[4] == 22_u8)
-    Swag.require(img.pixels.buffer[5] == 23_u8)
+    Swag.require(img.pixels[0] == 11_u8)
+    Swag.require(img.pixels[1] == 12_u8)
+    Swag.require(img.pixels[2] == 13_u8)
+    Swag.require(img.pixels[3] == 21_u8)
+    Swag.require(img.pixels[4] == 22_u8)
+    Swag.require(img.pixels[5] == 23_u8)
 }
 
 // Decode with decodePixels=false: metadata fields are populated but no pixel buffer is allocated.
@@ -1387,7 +1389,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
         var src = Image.create(Width, Height, pixelFormat)
         for i in src.pixels.count
         {
-            src.pixels.storage()[i] = cast(u8, ((i * 37 + 19) & 0xFF))
+            src.pixels[i] = cast(u8, ((i * 37 + 19) & 0xFF))
         }
 
         var cb       = expect src.encode("memory.bmp")
@@ -1413,12 +1415,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
         for pixel in cast(u64, Width) * Height
         {
             let offset = cast(u64, pixel) * bytesPerPixel
-            Swag.require(img.pixels.storage()[offset] == src.pixels.storage()[offset + 2])
-            Swag.require(img.pixels.storage()[offset + 1] == src.pixels.storage()[offset + 1])
-            Swag.require(img.pixels.storage()[offset + 2] == src.pixels.storage()[offset])
+            Swag.require(img.pixels[offset] == src.pixels[offset + 2])
+            Swag.require(img.pixels[offset + 1] == src.pixels[offset + 1])
+            Swag.require(img.pixels[offset + 2] == src.pixels[offset])
             if bytesPerPixel == 4
             {
-                Swag.require(img.pixels.storage()[offset + 3] == src.pixels.storage()[offset + 3])
+                Swag.require(img.pixels[offset + 3] == src.pixels[offset + 3])
             }
         }
     }
@@ -1468,7 +1470,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     defer discard catch File.delete(path.toString())
     var src = Image.create(4, 4, .BGR8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0]  = 200_u8     // pixel(0,0) B
     srcBuf[1]  = 128_u8     //             G
     srcBuf[2]  = 64_u8      //             R
@@ -1478,10 +1480,10 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 200_u8)
-    Swag.require(img.pixels.buffer[1] == 128_u8)
-    Swag.require(img.pixels.buffer[2] == 64_u8)
-    Swag.require(img.pixels.buffer[45] == 33_u8)
+    Swag.require(img.pixels[0] == 200_u8)
+    Swag.require(img.pixels[1] == 128_u8)
+    Swag.require(img.pixels[2] == 64_u8)
+    Swag.require(img.pixels[45] == 33_u8)
 }
 
 // Encode a BGRA8 2x2 image: raw 32-bit bytes are copied directly by the encoder.
@@ -1510,7 +1512,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     defer discard catch File.delete(path.toString())
     var src = Image.create(2, 2, .BGRA8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 10_u8      // pixel(0,0) B
     srcBuf[1] = 20_u8      //             G
     srcBuf[2] = 30_u8      //             R
@@ -1522,12 +1524,12 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 200_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[7] == 128_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 200_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[7] == 128_u8)
 }
 
 // Encode an RGB8 4x4 image: encoder swaps R/B to write BGR bytes into the BMP file,
@@ -1538,7 +1540,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     defer discard catch File.delete(path.toString())
     var src = Image.create(4, 4, .RGB8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 100_u8     // pixel(0,0) R
     srcBuf[1] = 150_u8     //             G
     srcBuf[2] = 200_u8     //             B
@@ -1551,9 +1553,9 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.pixelFormat == .BGR8)     // RGB8 saved as 24-bit BGR, loads as BGR8
     // Encoder writes [B=200, G=150, R=100]; decoder stores as BGR8 bytes verbatim
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 200_u8)     // B
-    Swag.require(img.pixels.buffer[1] == 150_u8)     // G
-    Swag.require(img.pixels.buffer[2] == 100_u8)     // R
+    Swag.require(img.pixels[0] == 200_u8)     // B
+    Swag.require(img.pixels[1] == 150_u8)     // G
+    Swag.require(img.pixels[2] == 100_u8)     // R
 }
 
 // Encode an RGBA8 2x2 image: encoder swaps R/B to write BGRA bytes,
@@ -1564,7 +1566,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     defer discard catch File.delete(path.toString())
     var src = Image.create(2, 2, .RGBA8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 10_u8      // pixel(0,0) R
     srcBuf[1] = 20_u8      //             G
     srcBuf[2] = 30_u8      //             B
@@ -1578,10 +1580,10 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.pixelFormat == .BGRA8)     // RGBA8 saved as 32-bit BGRA, loads as BGRA8
     // Encoder writes [B=30, G=20, R=10, A=255]; decoder stores as BGRA8 bytes verbatim
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 30_u8)      // B
-    Swag.require(img.pixels.buffer[1] == 20_u8)      // G
-    Swag.require(img.pixels.buffer[2] == 10_u8)      // R
-    Swag.require(img.pixels.buffer[3] == 255_u8)     // A
+    Swag.require(img.pixels[0] == 30_u8)      // B
+    Swag.require(img.pixels[1] == 20_u8)      // G
+    Swag.require(img.pixels[2] == 10_u8)      // R
+    Swag.require(img.pixels[3] == 255_u8)     // A
 }
 
 // Encode BGR8 5x5 with row padding: pixel values survive despite the on-disk stride difference.
@@ -1592,7 +1594,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     defer discard catch File.delete(path.toString())
     var src = Image.create(5, 5, .BGR8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0]  = 77_u8     // pixel(0,0) B
     srcBuf[1]  = 88_u8     //             G
     srcBuf[2]  = 99_u8     //             R
@@ -1605,8 +1607,8 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes != null)
-    let fh = cast(*const BmpFH, bytes.buffer)
-    let bh = cast(*const Bmp.Header, (bytes.buffer + #sizeof(BmpFH)))
+    let fh = Slice.loadAt!{BmpFH}(bytes, 0)
+    let bh = Slice.loadAt!{Bmp.Header}(bytes, #sizeof(BmpFH))
     Swag.require(fh.bfSize == cast(u32, cb.count()))
     Swag.require(fh.bfOffBits == 54_u32)
     Swag.require(bh.biSizeImage == 80_u32)
@@ -1615,10 +1617,10 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixels.count == 75)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 77_u8)
-    Swag.require(img.pixels.buffer[1] == 88_u8)
-    Swag.require(img.pixels.buffer[2] == 99_u8)
-    Swag.require(img.pixels.buffer[72] == 42_u8)
+    Swag.require(img.pixels[0] == 77_u8)
+    Swag.require(img.pixels[1] == 88_u8)
+    Swag.require(img.pixels[2] == 99_u8)
+    Swag.require(img.pixels[72] == 42_u8)
 }
 
 // Packed DIB output shares the file encoder's channel conversion and odd-width row padding.
@@ -1644,7 +1646,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
         let bmp = expect source.encodeToBytes("image.bmp")
         let dib = expect source.encodeToBytes("image.bmp", Bmp.EncodeOptions{fileHeader: false})
         Swag.require(bmp.count == dib.count + #sizeof(Bmp.FileHeader))
-        Swag.require(Memory.compare(bmp.storage() + #sizeof(Bmp.FileHeader), dib.storage(), dib.count) == 0)
+        Swag.require(Slice.equals(bmp.toSlice()[#sizeof(Bmp.FileHeader) until #sizeof(Bmp.FileHeader) + dib.count], dib.toSlice()))
         Swag.require(dib.count == #sizeof(Bmp.Header) + 24)
         Swag.require(Image.canLoad("image.DIB"))
         let decoded = expect Image.decode("image.DIB", dib.toSlice())

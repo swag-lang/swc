@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // The fixtures store these planes, so their pixels are known without a reference file.
@@ -21,8 +22,12 @@ private func wordAt(plane: u32, x, y: s32)->s64 => Math.min(cast(s64, planeAt(pl
 
 private func loadFixture(name: string)->ImageReader => expect ImageReader.load(getTestFixturePath(name))
 
-private func pixelAddress(image: Image, x, y: s32)->[*] const u8 =>
-    image.pixels.storage() + cast(u64, image.height - y - 1) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
+private func pixelAddress(image: *const Image, x, y: s32)->[..] const u8
+    where result from image.pixels
+{
+    let at = cast(u64, image.height - y - 1) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
+    return image.pixels.toSlice()[at until image.pixels.count]
+}
 
 // Layers follow raw, PackBits, ZIP and predicted ZIP order. Each one starts at (5, 3) in the planes.
 private func requireLayer(reader: *ImageReader, index: u32, format: PixelFormat)->Image
@@ -73,7 +78,7 @@ private func requireLayer(reader: *ImageReader, index: u32, format: PixelFormat)
         {
             for x in image.width
             {
-                let pixel = cast([*] const f32, pixelAddress(image, x, y))
+                let pixel = pixelValues!{f32}(pixelAddress(image, x, y))
                 for channel in 4_u32
                 {
                     let expected = cast(f32, planeAt(channel, x + 5, y + 3)) / 200 - 0.1
@@ -92,7 +97,7 @@ private func requireLayer(reader: *ImageReader, index: u32, format: PixelFormat)
         {
             for x in image.width
             {
-                let pixel = cast([*] const u16, pixelAddress(image, x, y))
+                let pixel = pixelValues!{u16}(pixelAddress(image, x, y))
                 Swag.require(pixel[0] == wordAt(0, x + 5, y + 3) and pixel[1] == wordAt(1, x + 5, y + 3))
             }
         }
@@ -110,7 +115,7 @@ private func requireLayer(reader: *ImageReader, index: u32, format: PixelFormat)
     {
         for x in Width
         {
-            let words = cast([*] const u16, pixelAddress(cmyk, x, y))
+            let words = pixelValues!{u16}(pixelAddress(cmyk, x, y))
             for channel in 3_u32
             {
                 Swag.require(words[channel] == (wordAt(channel, x, y) * wordAt(3, x, y) + 32767) / 65535)

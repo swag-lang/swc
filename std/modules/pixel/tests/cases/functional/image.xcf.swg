@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func xcfWord(bytes: [..] u8, at: u64, value: u32)
@@ -172,7 +173,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let image = expect Image.decode("layers.xcf", data.toSlice())
     const Expected: [16] u8 = [100, 0, 128, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255]
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGBA8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
     let probe = expect Image.decode("layers.xcf", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 2 and probe.height == 2 and not probe.isValid())
 
@@ -197,7 +198,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfLayer(ref data, 1, 1, 0, 3, Black, wide: true, mode: 28)
     let image = expect Image.decode("light.xcf", data.toSlice())
     const Expected: [4] u8 = [188, 188, 188, 255]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A zlib tile's output must be exactly the 8-bit samples described by the hierarchy.
@@ -213,7 +214,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), layer, cast(u32, data.count))
     xcfLayer(ref data, 2, 1, 1, 4, tile.toSlice(), wide: true, mode: 28)
     let image = expect Image.decode("deflate.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     requireError(try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]), InvalidFormatError)
 }
@@ -247,7 +248,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 
     let image = expect Image.decode("group.xcf", data.toSlice())
     const Expected: [8] u8 = [0, 0, 255, 255, 127, 0, 128, 255]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 
     requireError(try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}), UnsupportedFormatError)
 }
@@ -272,8 +273,8 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 3, 1, 1, 4, Below, wide: true, mode: 28, extended: true)
         let image  = expect Image.decode("overlay.xcf", data.toSlice())
-        let pixels = compMode ? Union.buffer : Clipped.buffer
-        Swag.require(Memory.compare(image.pixels.storage(), pixels, Union.count) == 0)
+        let pixels: [..] const u8 = compMode ? Union : Clipped
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until Union.count], pixels[0 until Union.count]))
 
         xcfWord(data.toSlice(), top, cast(u32, data.count))
         xcfLayer(ref data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
@@ -317,7 +318,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfLayer(ref data, 2, 1, 1, 8, payload.toSlice(), wide: true, extended: true)
         let image = expect Image.decode("wide.xcf", data.toSlice())
         Swag.require(image.pixelFormat == .RGBA16 and image.byteCount == 16)
-        Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Slice.asBytes(Expected)))
         let probe = expect Image.decode("wide.xcf", data.toSlice(), {decodePixels: false})
         Swag.require(probe.pixelFormat == .RGBA16 and not probe.isValid())
 
@@ -339,7 +340,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfLayer(ref data, 1, 1, 1, 16, Samples, wide: true, extended: true)
     let image = expect Image.decode("float.xcf", data.toSlice())
     Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Slice.asBytes(Expected)))
 
     xcfWord(data.toSlice(), data.count - 16, 0x7F800000)
     requireError(try Image.decode("float.xcf", data.toSlice()), InvalidFormatError)
@@ -355,8 +356,8 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     for precision in [300_u32, 500_u32]
     {
         let half     = precision == 500
-        let samples  = half ? Swag.makeSlice(Half.buffer, Half.count) : Swag.makeSlice(Integer.buffer, Integer.count)
-        let expected = half ? HalfExpected.buffer : IntegerExpected.buffer
+        let samples  = half ? Half[0 until Half.count] : Integer[0 until Integer.count]
+        let expected: [..] const f32 = half ? HalfExpected : IntegerExpected
         var data     = xcfHeader(1, 1, 0, extended: true, precision: precision)
         let layer    = xcfOffset(ref data, true)
         discard xcfOffset(ref data, true)
@@ -366,7 +367,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfLayer(ref data, 1, 1, 1, cast(u32, samples.count), samples, wide: true, extended: true)
         let image = expect Image.decode("high-precision.xcf", data.toSlice())
         Swag.require(image.pixelFormat == .RGBAF32 and image.byteCount == 16)
-        Swag.require(Memory.compare(image.pixels.storage(), expected, image.byteCount) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until image.byteCount], Slice.asBytes(expected)[0 until image.byteCount]))
     }
 }
 
@@ -389,8 +390,8 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 3, 1, 1, 4, Below, wide: true, mode: 28, offsetX: 1)
         let image    = expect Image.decode("source-clip.xcf", data.toSlice())
-        let expected = compMode == 3 ? Clipped.buffer : Intersected.buffer
-        Swag.require(Memory.compare(image.pixels.storage(), expected, Clipped.count) == 0)
+        let expected: [..] const u8 = compMode == 3 ? Clipped : Intersected
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until Clipped.count], expected[0 until Clipped.count]))
     }
 }
 
@@ -407,7 +408,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), layer, cast(u32, data.count))
     xcfLayer(ref data, 3, 1, 0, 3, Pixels, wide: true, mode: 30, mask: Mask, showMask: true)
     let image = expect Image.decode("shown-mask.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A pass-through group paints over the backdrop before applying its own opacity and mask.
@@ -433,8 +434,8 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 2, 1, 0, 3, Black, wide: true, mode: 28)
         let image  = expect Image.decode("pass-through.xcf", data.toSlice())
-        let pixels = compMode ? Clipped.buffer : Expected.buffer
-        Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
+        let pixels: [..] const u8 = compMode ? Clipped : Expected
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until Expected.count], pixels[0 until Expected.count]))
     }
 }
 
@@ -460,8 +461,8 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 2, 1, 0, 3, Below, wide: true, mode: 28)
         let image  = expect Image.decode("group-blend.xcf", data.toSlice())
-        let pixels = compMode ? Intersected.buffer : Expected.buffer
-        Swag.require(Memory.compare(image.pixels.storage(), pixels, Expected.count) == 0)
+        let pixels: [..] const u8 = compMode ? Intersected : Expected
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until Expected.count], pixels[0 until Expected.count]))
     }
 }
 
@@ -482,7 +483,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
     xcfLayer(ref data, 1, 1, 0, 3, Below, wide: true, mode: 28, extended: true)
     let image = expect Image.decode("hard-mix.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // The historical Overlay identifier uses the same formula as legacy Soft Light.
@@ -501,7 +502,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
     xcfLayer(ref data, 1, 1, 0, 3, Below)
     let image = expect Image.decode("legacy-overlay.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // HSV Hue changes the RGB triple while preserving value, saturation, and backdrop alpha.
@@ -520,7 +521,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
     xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
     let image = expect Image.decode("hue.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A neutral LCH Hue layer has no hue to replace in the backdrop.
@@ -538,7 +539,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), bottom, cast(u32, data.count))
     xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
     let image = expect Image.decode("lch-neutral.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, Below.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Below))
 }
 
 // The alpha operators apply distinct removal rules while retaining the same representative color.
@@ -559,7 +560,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 1, 1, 1, 4, Below, wide: true, mode: 28)
         let image = expect Image.decode("alpha-blend.xcf", data.toSlice())
-        Swag.require(Memory.compare(image.pixels.storage(), Below.buffer, 3) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until 3], Below[0 until 3]))
         Swag.require(image.pixels[3] == Alpha[index])
     }
 }
@@ -582,7 +583,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         xcfWord(data.toSlice(), bottom, cast(u32, data.count))
         xcfLayer(ref data, 1, 1, 0, 3, Below)
         let image = expect Image.decode("legacy-component-blend.xcf", data.toSlice())
-        Swag.require(Memory.compare(image.pixels.storage(), Expected[index].buffer, 4) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice()[0 until 4], Expected[index][0 until 4]))
     }
 }
 
@@ -662,7 +663,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), source, cast(u32, data.count))
     xcfLayer(ref data, 2, 1, 1, 4, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: destination)
     let image = expect Image.decode("floating-selection.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A floating grayscale layer edits the drawable mask instead of painting gray into the canvas.
@@ -683,7 +684,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), source, cast(u32, data.count))
     xcfLayer(ref data, 2, 1, 3, 2, Above, wide: true, offsetX: 1, mode: 28, floatingTarget: mask)
     let image = expect Image.decode("floating-mask.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // The active selection gates a saved floating layer in image coordinates.
@@ -715,7 +716,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), pixels, cast(u32, data.count))
     xcfHierarchy(ref data, 3, 1, 1, true, Selection)
     let image = expect Image.decode("floating-selection-edge.xcf", data.toSlice())
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Packed RLE word rows preserve component byte order and clear transparent lanes across the tail.
@@ -744,7 +745,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     xcfWord(data.toSlice(), source, cast(u32, data.count))
     xcfLayer(ref data, Width, 1, 1, 8, tile.toSlice(), wide: true, mode: 28)
     let image  = expect Image.decode("packed-rle-words.xcf", data.toSlice())
-    let pixels = cast([*] const u16, image.pixels.storage())
+    let pixels = pixelValues!{u16}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .RGBA16)
     for x in Width
     {

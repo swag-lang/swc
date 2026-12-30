@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
 
-func putCineonWord(bytes: [*] u8, value: u32, big: bool)
+func putCineonWord(bytes: [..] u8, value: u32, big: bool)
 {
-    cast([*] u32, bytes)[0] = big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)
+    Slice.storeAt(bytes, 0, cast(u32, big ? Math.nativeToBigEndian(value) : Math.nativeToLittleEndian(value)))
 }
 
 func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, packing: u8, big: bool, orientation: u8 = 0, linePad: u32 = 0, endPad: u32 = 0)->Array!{u8}
@@ -12,26 +13,26 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
     const HeaderSize = 1024
     var result: Array!{u8}
     result.resize(HeaderSize)
-    let header = result.storage()
+    let header = result.toSlice()
     putCineonWord(header, 0x802A_5FD7, big)
-    putCineonWord(header + 4, HeaderSize, big)
-    putCineonWord(header + 8, HeaderSize, big)
-    putCineonWord(header + 20, HeaderSize + cast(u32, raster.count), big)
-    Memory.copy(header + 24, "V4.5".buffer, 4)
+    putCineonWord(header[4 until header.count], HeaderSize, big)
+    putCineonWord(header[8 until header.count], HeaderSize, big)
+    putCineonWord(header[20 until header.count], HeaderSize + cast(u32, raster.count), big)
+    Slice.copy(header[24 until 24 + 4], Slice.asBytes("V4.5")[0 until 4])
     header[192] = orientation
     header[193] = channels
     for i in channels
     {
-        let field = header + 196 + i * 28
+        let field = header[196 + i * 28 until header.count]
         field[1] = channels == 1 ? 0 : cast(u8, i + 1)
         field[2] = depth
-        putCineonWord(field + 4, columns, big)
-        putCineonWord(field + 8, rows, big)
+        putCineonWord(field[4 until field.count], columns, big)
+        putCineonWord(field[8 until field.count], rows, big)
     }
 
     header[681] = packing
-    putCineonWord(header + 684, linePad, big)
-    putCineonWord(header + 688, endPad, big)
+    putCineonWord(header[684 until header.count], linePad, big)
+    putCineonWord(header[688 until header.count], endPad, big)
     result.add(raster)
     return #move result
 }
@@ -73,16 +74,16 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
             var raster: [20] u8
             for value, word in Groups[i]
             {
-                putCineonWord(raster.buffer + word * 4, value, big)
+                putCineonWord(raster[word * 4 until raster.count], value, big)
             }
 
             var bytes = makeCineon(raster, 5, 1, 3, 10, packing, big)
 
             // Negative film codes are still delivered in stored order.
-            bytes.storage()[683] = 1
+            bytes[683] = 1
             let image = expect Image.decode("plate.cin", bytes.toSlice())
             Swag.require(image.pixelFormat == .RGB16 and image.width == 5 and image.height == 1)
-            let pixels = cast([*] const u16, image.pixels.storage())
+            let pixels = pixelValues!{u16}(image.pixels.toSlice())
             for sample, index in Samples
             {
                 Swag.require(pixels[index] == cast(u16, (sample * 65535 + 511) / 1023))
@@ -101,12 +102,12 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
         {
             var raster: [8] u8
             let word = (4_u32 << 20) | (43 << 10) | 1023
-            putCineonWord(raster.buffer, word << (packing == 5 ? 2 : 0), big)
-            putCineonWord(raster.buffer + 4, packing == 5 ? (738_u32 << 22) | (29 << 12) : (738_u32 << 10) | 29, big)
+            putCineonWord(raster, word << (packing == 5 ? 2 : 0), big)
+            putCineonWord(raster[4 until raster.count], packing == 5 ? (738_u32 << 22) | (29 << 12) : (738_u32 << 10) | 29, big)
             let bytes = makeCineon(raster, 5, 1, 1, 10, packing, big)
             let image = expect Image.decode("mono.cin", bytes.toSlice())
             Swag.require(image.pixelFormat == .Gray16)
-            let pixels = cast([*] const u16, image.pixels.storage())
+            let pixels = pixelValues!{u16}(image.pixels.toSlice())
             for sample, i in Samples
             {
                 Swag.require(pixels[i] == cast(u16, (sample * 65535 + 511) / 1023))
@@ -123,7 +124,7 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
     let bytes = makeCineon(Raster, 2, 1, 3, 12, 0x85, true)
     let image = expect Image.decode("packed.cin", bytes.toSlice())
     Swag.require(image.pixelFormat == .RGB16)
-    let pixels = cast([*] const u16, image.pixels.storage())
+    let pixels = pixelValues!{u16}(image.pixels.toSlice())
     for sample, i in Samples
     {
         Swag.require(pixels[i] == cast(u16, (sample * 65535 + 2047) / 4095))
@@ -131,9 +132,9 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
 
     const Tight: [12] u8 = [0x01, 0x20, 0x34, 0x50, 0x6A, 0xB0, 0xDE, 0xF0, 0x31, 0x80, 0xC9, 0x50]
     var unmarked = makeCineon(Tight, 2, 1, 3, 12, 5, true)
-    unmarked.storage()[197] = 0
-    unmarked.storage()[225] = 0
-    unmarked.storage()[253] = 0
+    unmarked[197] = 0
+    unmarked[225] = 0
+    unmarked[253] = 0
     let compatible = expect Image.decode("image-magick.cin", unmarked.toSlice())
     Swag.require(Slice.equals(compatible.pixels.toSlice(), image.pixels.toSlice()))
 }
@@ -149,14 +150,14 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
         for pixel in 2
         {
             let at = pixel * 3
-            putCineonWord(raster.buffer + pixel * 8, (cast(u32, Samples[at]) << 16) | Samples[at + 1], big)
-            putCineonWord(raster.buffer + pixel * 8 + 4, Samples[at + 2], big)
+            putCineonWord(raster[pixel * 8 until raster.count], (cast(u32, Samples[at]) << 16) | Samples[at + 1], big)
+            putCineonWord(raster[pixel * 8 + 4 until raster.count], Samples[at + 2], big)
         }
 
         let bytes = makeCineon(raster, 2, 1, 3, 16, 6, big)
         let image = expect Image.decode("words.cin", bytes.toSlice())
         Swag.require(image.pixelFormat == .RGB16)
-        let pixels = cast([*] const u16, image.pixels.storage())
+        let pixels = pixelValues!{u16}(image.pixels.toSlice())
         for sample, i in Samples
         {
             Swag.require(pixels[i] == sample)
@@ -172,7 +173,7 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
     requireError(try Image.decode("limited.cin", valid, {maxDecodedBytes: 1}), UnsupportedFormatError)
     requireError(try Image.decode("short.cin", valid[until valid.count - 1], {decodePixels: false}), InvalidFormatError)
 
-    let header = bytes.storage()
+    let header = bytes.toSlice()
     header[197] = 255
     requireError(try Image.decode("metric.cin", valid), UnsupportedFormatError)
     header[197] = 0
@@ -181,9 +182,9 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
     requireError(try Image.decode("cell.cin", valid), InvalidFormatError)
     header[681] = 0
     header[198] = 8
-    putCineonWord(header + 20, 1024, false)
+    putCineonWord(header[20 until header.count], 1024, false)
     let image = expect Image.decode("stale-size.cin", valid)
     Swag.require(image.width == 2 and image.height == 1)
-    putCineonWord(header + 4, Swag.U32.Max - 3, false)
+    putCineonWord(header[4 until header.count], Swag.U32.Max - 3, false)
     requireError(try Image.decode("offset.cin", valid), InvalidFormatError)
 }

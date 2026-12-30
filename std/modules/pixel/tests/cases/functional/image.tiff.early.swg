@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -13,8 +14,8 @@ func requireClose(actual, expected: *const Image)
     Swag.require(actual.pixelFormat == expected.pixelFormat)
     Swag.require(actual.width == expected.width and actual.height == expected.height)
     let channels  = actual.pixelFormat == .GrayF32 ? 1_u64 : 3_u64
-    let values    = cast([*] const f32, actual.pixels.storage())
-    let reference = cast([*] const f32, expected.pixels.storage())
+    let values    = pixelValues!{f32}(actual.pixels.toSlice())
+    let reference = pixelValues!{f32}(expected.pixels.toSlice())
     for pixel in cast(u64, actual.width) * cast(u64, actual.height)
     {
         var largest: f32
@@ -38,7 +39,7 @@ func requireGray(image: *const Image, rows: [..] const string, step: u32)
     Swag.require(image.width == 9 and cast(u64, image.height) == rows.count)
     for row, y in rows
     {
-        let pixels = image.pixels.storage() + (rows.count - 1 - y) * cast(u64, image.rowStride)
+        let pixels = image.pixels.toSlice()[(rows.count - 1 - y) * cast(u64, image.rowStride) until image.pixels.count]
         for x in 9_u64
         {
             Swag.require(pixels[x * 3] == (row[x] - cast(u8, '0')) * step)
@@ -67,9 +68,10 @@ func requireGray(image: *const Image, rows: [..] const string, step: u32)
     {
         for x in 12
         {
-            let actual   = cast([*] const f32, part.pixels.storage() + cast(u64, (13 - y) * part.rowStride + x * 12))
-            let expected = cast([*] const f32, whole.pixels.storage() + cast(u64, (32 - 9 - y) * whole.rowStride + (x + 25) * 12))
-            Swag.require(actual[0] == expected[0] and actual[1] == expected[1] and actual[2] == expected[2])
+            let actual   = part.pixels.toSlice()[cast(u64, (13 - y) * part.rowStride + x * 12) until part.pixels.count]
+            let expected = whole.pixels.toSlice()[cast(u64, (32 - 9 - y) * whole.rowStride + (x + 25) * 12) until whole.pixels.count]
+            Swag.require(Slice.loadAt!{f32}(actual, 0) == Slice.loadAt!{f32}(expected, 0) and Slice.loadAt!{f32}(actual, 4) == Slice.loadAt!{f32}(expected, 4) and
+                         Slice.loadAt!{f32}(actual, 8) == Slice.loadAt!{f32}(expected, 8))
         }
     }
 }

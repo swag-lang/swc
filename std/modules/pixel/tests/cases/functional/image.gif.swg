@@ -1,22 +1,24 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func assertGifPixelAt(img: Image, x, yFromBottom: s32, r, g, b, a: u8)
 {
     let idx = cast(u64, (yFromBottom * img.width + x)) * img.bytesPerPixel
-    Swag.require(img.pixels.storage()[idx] == r)
-    Swag.require(img.pixels.storage()[idx + 1] == g)
-    Swag.require(img.pixels.storage()[idx + 2] == b)
+    Swag.require(img.pixels[idx] == r)
+    Swag.require(img.pixels[idx + 1] == g)
+    Swag.require(img.pixels[idx + 2] == b)
     if img.bytesPerPixel == 4
     {
-        Swag.require(img.pixels.storage()[idx + 3] == a)
+        Swag.require(img.pixels[idx + 3] == a)
     }
 }
 
 func assertAdaptiveGif(pixelFormat: PixelFormat, withTransparency: bool) fail
+    where waits
 {
     const Width = 523
     var source    = Image.create(Width, 1, pixelFormat)
-    var pix       = source.pixels.storage()
+    var pix = source.pixels.toSlice()
     let blueFirst = pixelFormat == .BGR8 or pixelFormat == .BGRA8
     for i in Width
     {
@@ -32,7 +34,7 @@ func assertAdaptiveGif(pixelFormat: PixelFormat, withTransparency: bool) fail
             pix[3] = a
         }
 
-        pix += source.bytesPerPixel
+        pix = pix[source.bytesPerPixel until pix.count]
     }
 
     var encoded = expect source.encode("memory.gif")
@@ -75,6 +77,7 @@ func assertGifHeader(bytes: [..] const u8, width, height: u16)
 }
 
 func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
+    where waits
 {
     let cb    = expect src.encode("memory.gif")
     let bytes = nnBytes(cb.toSlice())
@@ -164,7 +167,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     requireError(try Image.load(path, {maxFrames: 1}), Errors.UnsupportedFormatError)
 
     let bytes     = expect File.readAllBytes(path)
-    let truncated = Swag.makeSlice(bytes.storage(), bytes.count - 1)
+    let truncated = bytes.toSlice()[0 until bytes.count - 1]
     requireError(try Image.decode("missing-trailer.gif", truncated, {decodePixels: false}), Errors.InvalidFormatError)
 }
 
@@ -237,13 +240,13 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     let bad: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var img: Image
     var err11Outcome: Swag.Error
-    catch { img = try Image.decode("bad.gif", Swag.makeSlice(ref bad[0], bad.count), {}) } into err11Outcome
+    catch { img = try Image.decode("bad.gif", bad[0 until bad.count], {}) } into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
     let bytes = expect File.readAllBytes(getTestFixturePath("test.gif"))
     var err13Outcome: Swag.Error
-    catch { img = try Image.decode("truncated.gif", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
+    catch { img = try Image.decode("truncated.gif", bytes[0 until 32], {}) } into err13Outcome
     let err13 = err13Outcome.value()
     Swag.require(err13 != null)
 }
@@ -407,8 +410,8 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     {
         let length = Math.min(11_u64, remaining.count)
         bytes.add(cast(u8, length))
-        bytes.add(Swag.makeSlice(remaining.buffer, length))
-        remaining = Swag.makeSlice(remaining.buffer + length, remaining.count - length)
+        bytes.add(remaining[0 until length])
+        remaining = remaining[length until remaining.count]
     }
 
     bytes.add([0_u8, 0x3B])
@@ -490,7 +493,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 
     var reader = expect ImageReader.decode("transparent-partial-frame.gif", Bytes)
     let canvas = expect reader.read(0)
-    Swag.require(Memory.compare(image.pixels.storage(), canvas.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), canvas.pixels.toSlice()))
 }
 
 func wideGifPaletteFixture(withTransparency, invalidIndex: bool, width: u8 = 33, height: u8 = 9)->Array!{u8}
@@ -619,11 +622,11 @@ func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_
     }
 
     bytes.add(255_u8)
-    bytes.add(Swag.makeSlice(payload.storage(), 255))
+    bytes.add(payload.toSlice()[0 until 255])
     bytes.add(255_u8)
-    bytes.add(Swag.makeSlice(payload.storage() + 255, 255))
+    bytes.add(payload.toSlice()[255 until 255 + 255])
     bytes.add(cast(u8, payload.count - 510))
-    bytes.add(Swag.makeSlice(payload.storage() + 510, payload.count - 510))
+    bytes.add(payload.toSlice()[510 until 510 + payload.count - 510])
     bytes.add([0_u8, 0x3B])
     return bytes
 }
@@ -799,7 +802,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 #test
 {
     var src    = Image.create(2, 2, .RGB8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0]  = 10_u8
     srcBuf[1]  = 20_u8
     srcBuf[2]  = 30_u8
@@ -816,7 +819,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     let cb  = expect src.encode("memory.gif")
     let img = expect Image.decode("rgb.gif", nnBytes(cb.toSlice()), {})
     Swag.require(img.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
 }
 
 // The first occurrence of each gray still determines palette order across narrow rows.
@@ -824,11 +827,11 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 {
     const Width  = 97
     const Height = 1031
-    let source = Image.create(Width, Height, .Gray8)
-    let pixels = source.pixels.storage()
+    var source = Image.create(Width, Height, .Gray8)
+    let pixels = source.pixels.toSlice()
     for y in Height
     {
-        let row = pixels + cast(u64, y) * Width
+        let row = pixels[cast(u64, y) * Width until pixels.count]
         for x in Width
         {
             row[x] = cast #wrap(u8, ((Height - 1 - y) * Width + x) * 73)
@@ -839,7 +842,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     Swag.require(Hash.Crc32.compute(encoded.toSlice()) == 4260205349_u32)
     let decoded = expect Image.decode("gray-across-rows.gif", encoded.toSlice())
     Swag.require(decoded.width == Width and decoded.height == Height and decoded.pixelFormat == .RGB8)
-    let output = decoded.pixels.storage()
+    let output = decoded.pixels.toSlice()
     for pixel in Width * Height
     {
         let gray = pixels[pixel]
@@ -856,7 +859,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     {
         var source = Image.create(7, 37, .BGRA8)
         source.fill(Color.fromArgb(alpha, 92, 174, 227))
-        let pixels = source.pixels.storage()
+        let pixels = source.pixels.toSlice()
         pixels[3] = alpha == 127 ? 42 : 199
         if alpha == 127
         {
@@ -881,7 +884,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 #test
 {
     var src    = Image.create(256, 1, .RGB8)
-    let pixels = src.pixels.storage()
+    let pixels = src.pixels.toSlice()
     for i in 256
     {
         pixels[i * 3]     = cast(u8, i)
@@ -891,14 +894,14 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 
     let encoded = expect src.encodeToBytes("exact.gif")
     let decoded = expect Image.decode("exact.gif", encoded.toSlice())
-    Swag.require(Memory.compare(src.pixels.storage(), decoded.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), decoded.pixels.toSlice()))
 }
 
 // Encode 8-bit grayscale images as neutral RGB colours and preserve grayscale transparency.
 #test
 {
     var gray    = Image.create(2, 1, .Gray8)
-    let grayBuf = gray.pixels.storage()
+    let grayBuf = gray.pixels.toSlice()
     grayBuf[0] = 37_u8
     grayBuf[1] = 219_u8
     let grayBytes   = expect gray.encodeToBytes("gray.gif")
@@ -907,7 +910,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     assertGifPixelAt(grayDecoded, 1, 0, 219_u8, 219_u8, 219_u8, 255_u8)
 
     var grayAlpha = Image.create(2, 1, .GrayAlpha8)
-    let alphaBuf  = grayAlpha.pixels.storage()
+    let alphaBuf  = grayAlpha.pixels.toSlice()
     alphaBuf[0] = 80_u8
     alphaBuf[1] = 0_u8
     alphaBuf[2] = 180_u8
@@ -921,12 +924,12 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 // A full grayscale ramp in the first row fixes the palette order across dictionary resets.
 #test
 {
-    let source = Image.create(263, 277, .Gray8)
+    var source = Image.create(263, 277, .Gray8)
     for y in source.height
     {
         for x in source.width
         {
-            source.pixels.storage()[y * source.rowStride + x] = cast(u8, (x * 73 + y * 61) & 255)
+            source.pixels[y * source.rowStride + x] = cast(u8, (x * 73 + y * 61) & 255)
         }
     }
 
@@ -937,7 +940,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     for i in source.pixels.count
     {
         let gray  = source.pixels[i]
-        let pixel = decoded.pixels.storage() + 3 * i
+        let pixel = decoded.pixels.toSlice()[3 * i until decoded.pixels.count]
         Swag.require(pixel[0] == gray and pixel[1] == gray and pixel[2] == gray)
     }
 }
@@ -954,7 +957,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 #test
 {
     var src = Image.create(1, 1, .RGB8)
-    src.pixels.count = 0
+    src.pixels.clear()
     requireError(try src.encodeToBytes("truncated.gif"))
 }
 
@@ -962,7 +965,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 #test
 {
     var src    = Image.create(2, 1, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 1_u8
     srcBuf[1] = 2_u8
     srcBuf[2] = 3_u8
@@ -984,7 +987,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 #test
 {
     var bgr    = Image.create(1, 1, .BGR8)
-    let bgrBuf = bgr.pixels.storage()
+    let bgrBuf = bgr.pixels.toSlice()
     bgrBuf[0] = 30_u8
     bgrBuf[1] = 20_u8
     bgrBuf[2] = 10_u8
@@ -994,7 +997,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     assertGifPixelAt(bgrDecoded, 0, 0, 10_u8, 20_u8, 30_u8, 255_u8)
 
     var bgra    = Image.create(1, 1, .BGRA8)
-    let bgraBuf = bgra.pixels.storage()
+    let bgraBuf = bgra.pixels.toSlice()
     bgraBuf[0] = 7_u8
     bgraBuf[1] = 8_u8
     bgraBuf[2] = 9_u8
@@ -1013,7 +1016,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     for withAlpha in [false, true]
     {
         var source = Image.create(Width, Height, withAlpha ? .BGRA8 : .RGB8)
-        var pixel  = source.pixels.storage()
+        var pixel = source.pixels.toSlice()
         for i in Width * Height
         {
             let x    = i % Width
@@ -1028,7 +1031,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
                 pixel[3] = i == 0 ? 127_u8 : i == 1 ? 128_u8 : 255_u8
             }
 
-            pixel += source.bytesPerPixel
+            pixel = pixel[source.bytesPerPixel until pixel.count]
         }
 
         let packet = expect source.encodeToBytes("quantized.gif")
@@ -1061,7 +1064,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     let path = makeTempGifPath()
     defer discard catch File.delete(path.toString())
     var src    = Image.create(1, 1, .RGB8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 12_u8
     srcBuf[1] = 34_u8
     srcBuf[2] = 56_u8
@@ -1077,8 +1080,8 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 {
     for colorCount in [32_u8, 128]
     {
-        let source = Image.create(colorCount == 32 ? 641 : 769, colorCount == 32 ? 321 : 349, .RGB8)
-        var pixels = source.pixels.storage()
+        var source = Image.create(colorCount == 32 ? 641 : 769, colorCount == 32 ? 321 : 349, .RGB8)
+        var pixels = source.pixels.toSlice()
         var state  = 0x8F01943C_u32
         for _ in cast(u64, source.width) * cast(u64, source.height)
         {
@@ -1086,7 +1089,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
             pixels[0] = index * #wrap 23_u8
             pixels[1] = index * #wrap 39_u8
             pixels[2] = index * #wrap 97_u8
-            pixels    += 3
+            pixels = pixels[3 until pixels.count]
         }
 
         let encoded = expect source.encodeToBytes("direct-palette-epochs.gif")
@@ -1094,15 +1097,15 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         Swag.require(Hash.Crc32.compute(encoded.toSlice()) == crc)
         let decoded = expect Image.decode("direct-palette-epochs.gif", encoded.toSlice())
         Swag.require(decoded.pixelFormat == .RGB8 and decoded.pixels.count == source.pixels.count)
-        Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.pixels.count) == 0)
+        Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
     }
 }
 
 // A dense palette crosses enough dictionary clears to reuse its literal-pair epochs.
 #test
 {
-    let source = Image.create(433, 181, .RGB8)
-    var pixels = source.pixels.storage()
+    var source = Image.create(433, 181, .RGB8)
+    var pixels = source.pixels.toSlice()
     var state  = 0x985842A1_u32
     for _ in cast(u64, source.width) * cast(u64, source.height)
     {
@@ -1110,21 +1113,21 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         pixels[0] = color
         pixels[1] = color * #wrap 37_u8
         pixels[2] = color * #wrap 73_u8
-        pixels    += 3
+        pixels = pixels[3 until pixels.count]
     }
 
     let encoded = expect source.encodeToBytes("dense-pairs.gif")
     Swag.require(Hash.Crc32.compute(encoded.toSlice()) == 3227398783_u32)
     let decoded = expect Image.decode("dense-pairs.gif", encoded.toSlice())
     Swag.require(decoded.pixelFormat == .RGB8 and decoded.pixels.count == source.pixels.count)
-    Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.pixels.count) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
 }
 
 // A uniform palette's LZW run codes cross several code widths and clear the dictionary.
 #test
 {
-    let source = Image.create(4097, 2201, .Gray8)
-    Memory.set(source.pixels.storage(), 137, source.pixels.count)
+    var source = Image.create(4097, 2201, .Gray8)
+    Slice.fill(source.pixels.toSlice(), 137)
     let encoded = expect source.encodeToBytes("long-run.gif")
     let decoded = expect Image.decode("long-run.gif", encoded.toSlice())
     Swag.require(decoded.width == source.width and decoded.height == source.height)

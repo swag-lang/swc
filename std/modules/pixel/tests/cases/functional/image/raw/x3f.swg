@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -156,8 +157,8 @@ func insertSigmaTestExif(jpeg, preview: [..] const u8)->Array!{u8}
 {
     let jpeg  = expect File.readAllBytes(getTestFixturePath("h2v2.jpg"))
     let thumb = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
-    let mid   = Image.create(640, 480, .BGR8)
-    Swag.memset(mid.pixels.storage(), 128, mid.pixels.count)
+    var mid   = Image.create(640, 480, .BGR8)
+    Slice.fill(mid.pixels.toSlice(), 128)
     let preview = expect mid.encodeToBytes("preview.jpg")
 
     let exifJpeg  = insertSigmaTestExif(jpeg.toSlice(), preview.toSlice())

@@ -899,7 +899,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
-  | `gpu` | 71 of 162 | 28 of 170 |
+  | `gpu` | 71 of 163 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 552 | 350 of 396 |
@@ -922,11 +922,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and compiler lists remain inputs to the services initialized during `open`. The new
   fixture reads all ten settings after those host views end. The device and Prism
   pipeline-cache cases pass on native Linux and in Windows semantic checks.
+- Evidence: the Vulkan feature, adapter and extension queries are strict. Borrowed features
+  and extension names are tied to the device fields that hold them. The native Prism
+  profile probe also verifies extension names copied across device closure.
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
   contracts of the `open` family. Checking the close body reports the device identity
   view after deletion. Stating ownership of the headless result removes 40 escaping-view
   reports on each target in the close-contract probe. The Linux probe still ends a concrete
   device view across `IDevice.createHeap`, whose signature ends the receiver.
+  Reconstructing the feature name and identity views only on request did not change the
+  close diagnostic. Check the whole-receiver deletion rule for views in the disposed type.
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.

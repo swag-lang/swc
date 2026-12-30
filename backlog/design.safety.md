@@ -902,7 +902,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 163 | 28 of 170 |
-  | `video` | 104 of 316 | 138 of 203 |
+  | `video` | 103 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 557 | 354 of 400 |
 
@@ -1070,6 +1070,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The fixtures compare memory and file output byte for byte and verify that the logical
   position still counts the first two spans if the third fails. The Y4M cases pass natively
   on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
+- Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
+  including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
+  RGB paths are byte-identical to their unmarked baseline. The still encoder and compact
+  color planner have source-level strict checks left.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

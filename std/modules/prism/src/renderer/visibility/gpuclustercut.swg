@@ -1072,6 +1072,12 @@ impl GpuClusterCut
     func gatedPoolLimit(memory: DeviceMemory)->u64
         => memory.heapCount ? Math.max(memory.localSize() / GatedPoolShare / #sizeof(u32), 1024 * 1024) : Swag.U64.Max
 
+    // Returns the most seeds of the gated views: their resolved records take twice the room of a pool
+    // of gated values. An instance that finds no seed draws its classic level, while a record for
+    // every instance of a forest in every view would take gigabytes before a frame measures them.
+    func gatedSeedLimit(memory: DeviceMemory)->u64
+        => memory.heapCount ? gatedPoolLimit(memory) * 2 / ResolvedWords : Swag.U64.Max
+
     // Returns the words of the cut buffer that a view the CPU queues takes: the values of its
     // groups, their places in the queue, its resolved record, and its clusters in a bucket.
     func queuedViewWords(groups, clusters: u64)->u64
@@ -3267,7 +3273,7 @@ impl Renderer
             // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]).
             seeds.seedsFull  = seeds.seeds
             seeds.poolFull   = seeds.poolWords
-            seeds.gatedSeeds = culling.seedRoom.ofShare(seeds.seeds)
+            seeds.gatedSeeds = Math.min(culling.seedRoom.ofShare(seeds.seeds), GpuClusterCut.gatedSeedLimit(.deviceMemory))
             seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords), poolLimit)
             seeds.seeds      = seeds.gatedSeeds + ungatedSeeds
             seeds.poolWords  = seeds.gatedPool + ungatedPool
@@ -3523,20 +3529,22 @@ impl Renderer
         culling.overflowCasters = 0
         culling.classicCameras  = 0
         culling.overflowCameras = 0
-        let unseeded = header[GpuClusterCut.UnseededWord]
+        // Seeds or a pool at their limit give all they can: what does not fit there is no shortage
+        // to repair, and drawing the shadows again would find the same room.
+        let seedLimit = GpuClusterCut.gatedSeedLimit(.deviceMemory)
+        let unseeded  = last.gatedSeeds >= seedLimit ? 0 : header[GpuClusterCut.UnseededWord]
         culling.overflowSeeds = unseeded & ~GpuClusterCut.ShadowFallback
         if last.casters.count * GpuClusterCut.FeedbackWords != words.count
         {
             return
         }
 
-        // A pool at its limit gives all it can: what does not fit there is no shortage to repair.
         let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
         func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
         if last.seedsFull
         {
-            shortSeeds  = culling.seedRoom.observeShare(header[GpuClusterCut.SeedsWord], last.gatedSeeds, last.seedsFull)
+            shortSeeds  = culling.seedRoom.observeShare(asked(header[GpuClusterCut.SeedsWord], last.gatedSeeds, seedLimit), last.gatedSeeds, last.seedsFull)
             shortCamera = culling.cameraPool.observeShare(asked(header[GpuClusterCut.CameraPoolWord], last.gatedPool, poolLimit), last.gatedPool, last.poolFull)
         }
 

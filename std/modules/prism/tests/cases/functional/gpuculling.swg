@@ -771,6 +771,22 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     frame.casterPoolWords = limit / 2
     renderer.readSeedFeedback(ref frame, header, [])
     Swag.require(renderer.viewState.gpuCulling.overflows == 1 and renderer.shadows.virtual.redrawAll)
+
+    // The seeds have a limit of their own. The instances past it draw classic levels, shadows
+    // included, without a repair at each frame; below it, the same report is a shortage.
+    let seeds = GpuClusterCut.gatedSeedLimit(renderer.deviceMemory)
+    Swag.require(seeds * GpuClusterCut.ResolvedWords <= limit * 2 and GpuClusterCut.gatedSeedLimit({}) == Swag.U64.Max)
+    renderer.shadows.virtual.redrawAll = false
+    var seeded = ClusterCutFrame{gatedSeeds: seeds, seedsFull: seeds * 32}
+    var short: [GpuClusterCut.HeaderWords] u32
+    short[GpuClusterCut.SeedsWord]    = cast(u32, seeds * 8)
+    short[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
+    renderer.readSeedFeedback(ref seeded, short, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 1 and not renderer.shadows.virtual.redrawAll)
+
+    seeded.gatedSeeds = seeds / 2
+    renderer.readSeedFeedback(ref seeded, short, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 2 and renderer.shadows.virtual.redrawAll)
 }
 
 // The culling feedback grows rooms for both kinds of view. A camera shortage leaves the

@@ -902,12 +902,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 162 | 28 of 170 |
   | `video` | 105 of 316 | 138 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 512 of 551 | 350 of 396 |
+  | `compiler` | 512 of 552 | 350 of 396 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.
-- Waiting in the compiler formatter: `Model` still retains the formatter option markers.
+- Evidence: the strict formatter piece splitter edits the piece, gap and token-index arrays
+  from bounded source bytes. It reads the format-off and format-on comments through arguments
+  while marking frozen regions.
+- Waiting in the compiler formatter: `Model` still copies the formatter option markers
+  with the layout settings. The checker cannot declare two fields of that receiver apart.
   Separate their lifetime from the reusable text buffer. The configuration cursor is strict
   and keeps only byte and line positions. Each entry borrows bounded names and values
   from the caller's text. The formatter options still need typed reflection for the fields

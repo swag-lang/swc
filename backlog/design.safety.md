@@ -909,7 +909,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
   | `gpu` | 72 of 168 | 28 of 171 |
-  | `video` | 99 of 318 | 138 of 205 |
+  | `video` | 98 of 318 | 138 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 514 of 562 | 358 of 405 |
 
@@ -1024,6 +1024,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The shared write helpers state the sink fields whose views can end. Three MP4-family files
   match their baseline bytes in memory and on disk, including all three chroma modes and a
   non-square sample aspect ratio. Nine HEIF and seven AVIF files also match through shared writes.
+- Evidence: fragmented MP4 packet copying is strict. The fragmented writer's effects are
+  tied to its file sink and private packet tables. An independent caller buffer keeps its view
+  through packet writes, presentation edits and finalization.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

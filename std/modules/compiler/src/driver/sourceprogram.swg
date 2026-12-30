@@ -282,7 +282,8 @@ impl SourceProgram
     private mtd load(paths: [..] const String, isTest, isLexed: bool)
     {
         .isRuntime = isRuntimeSource(paths)
-        .set.load(paths, .options.workers, {os: .options.os, command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
+        let command = .options.readsTests() ? Swag.CompilerCommand.Test : .Build
+        .set.load(paths, .options.workers, {os: .options.os, command: command, allowReserved: .isRuntime}, isLexed)
         .reported.resize(paths.count)
         .expected.resize(paths.count)
         for i in paths.count

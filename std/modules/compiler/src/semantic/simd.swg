@@ -409,7 +409,7 @@ impl VectorCode
     }
 
     // Returns the high half of each product.
-    mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool)->IrValue
+    mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool, isUniform = false)->IrValue
         where ends any Body.builder.guards
         where ends any Body.builder.marks.ranges
         where ends any Body.builder.target.code
@@ -427,9 +427,9 @@ impl VectorCode
         case .I32:
             let op    = isSigned ? IrVector.MulWideS : .MulWideU
             let even  = .run(op, .I64, a, b)
-            let odd   = .run(op, .I64, .shift(.ShrU, .I64, a, 32), .shift(.ShrU, .I64, b, 32))
-            let upper = .both(odd, .fill(.I64, 0xFFFF_FFFF_0000_0000))
-            return .either(.shift(.ShrU, .I64, even, 32), upper)
+            let other = isUniform ? b : .shift(.ShrU, .I64, b, 32)
+            let odd   = .run(op, .I64, .shift(.ShrU, .I64, a, 32), other)
+            return .run(.Blend, .I32, .shift(.ShrU, .I64, even, 32), odd, 0xAA)
 
         default:
             break
@@ -772,6 +772,52 @@ private func divideByPower(body: *Body, isQuotient: bool, shape: VectorShape, le
     return vectorAt(shape.type, divisor.isNegative ? code.run(.Sub, type, zero, divided) : divided)
 }
 
+// A uniform non-power divisor on 16- or 32-bit lanes uses the high half of a product.
+private func divideByProduct(body: *Body, isQuotient: bool, shape: VectorShape, left: Operand, divisor: WideInteger)->Operand
+{
+    var code     = codeOf(body, shape)
+    let type     = shape.machine
+    let bits     = shape.bits
+    let source   = body.addressOf(left)
+    let by       = divisor.toBits()
+    let magic    = shape.isSigned ? signedMagic(by, bits) : unsignedMagic(by, bits)
+    let factor   = code.fill(type, magic.factor)
+    var quotient = code.multiplyHigh(type, source, factor, shape.isSigned, isUniform: true)
+    if shape.isSigned
+    {
+        let isFactorNegative = magic.factor >> (bits - 1) != 0
+        if divisor.isNegative != isFactorNegative
+        {
+            quotient = code.run(isFactorNegative ? .Add : .Sub, type, quotient, source)
+        }
+
+        if magic.shift
+        {
+            quotient = code.shift(.ShrS, type, quotient, magic.shift)
+        }
+
+        // Correct a negative quotient toward zero.
+        quotient = code.run(.Add, type, quotient, code.shift(.ShrU, type, quotient, bits - 1))
+    }
+    else if magic.needsAdd
+    {
+        // The extra bit of the factor contributes half the distance to the dividend.
+        let half = code.shift(.ShrU, type, code.run(.Sub, type, source, quotient), 1)
+        quotient = code.shift(.ShrU, type, code.run(.Add, type, half, quotient), magic.shift - 1)
+    }
+    else if magic.shift
+    {
+        quotient = code.shift(.ShrU, type, quotient, magic.shift)
+    }
+
+    if not isQuotient
+    {
+        quotient = code.run(.Sub, type, source, code.multiply(type, quotient, code.fill(type, by)))
+    }
+
+    return vectorAt(shape.type, quotient)
+}
+
 // The divisors of a vector must be known, and those of 64 bits a power of two.
 private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, left, right: Operand, node, rightNode: NodeId)->Operand
 {
@@ -800,14 +846,15 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
             divisors.add(item)
         }
 
-        if isPower and isUniform and not shape.isSmall
-        {
-            return divideByPower(body, isQuotient, shape, left, body.program.wideOf(divisors[0]))
-        }
-
         if shape.bits == 64 and not isPower
         {
             return rejectOperator(body, shape.type, node)
+        }
+
+        if isUniform and not shape.isSmall
+        {
+            let by = body.program.wideOf(divisors[0])
+            return isPower ? divideByPower(body, isQuotient, shape, left, by) : divideByProduct(body, isQuotient, shape, left, by)
         }
     }
 

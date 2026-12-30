@@ -2,6 +2,9 @@
 
 using Core
 
+// A signed division or remainder with a strictly positive divisor.
+const PositiveDivisor = 0x8000_0000_u32
+
 // Removes the tests that lead to a trap when what comes before shows that they always pass, divides as unsigned numbers the
 // ones that are never negative, computes on 64 bits the indices of 32 bits that never wrap, and takes the only side that a
 // selection in a loop can give.
@@ -850,7 +853,22 @@ private impl GuardProver
             {
                 let inst     = ref .code[at]
                 let constant = .constantOf(inst.b)
-                let isSign   = inst.op == .ShrS and constant.bits == sizeOf(inst.type) * 8 - 1
+                if not constant.isKnown and
+                   inst.op != .ShrS and
+                   not inst.detail and
+                   (inst.type == .I32 or inst.type == .I64)
+                {
+                    .beginProof(MaxSteps)
+                    if .prove({inst.b, NoValue, isSigned: true, isBaseSigned: true, isLeast: true, offset: Wide{1}}, {block}, MaxDepth)
+                    {
+                        // Only the backend reads this fact. The operands and the graph stay the same.
+                        function.code[at].detail = PositiveDivisor
+                    }
+
+                    continue
+                }
+
+                let isSign = inst.op == .ShrS and constant.bits == sizeOf(inst.type) * 8 - 1
                 if not constant.isKnown or
                    (inst.op == .ShrS and not isSign) or
                    constant.bits == 0 or

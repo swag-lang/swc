@@ -731,3 +731,65 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
         }
     }
 }
+
+// A strict lower bound excludes zero and the exceptional -1. A
+// non-strict bound still admits zero and a new definition can be -1.
+#test
+{
+    enum Proof
+    {
+        Positive
+        Nonnegative
+        Changed
+    }
+
+    for kind in Proof
+    {
+        for type in [IrType.I32, .I64]
+        {
+            for op in [IrOp.DivS, .RemS]
+            {
+                var module: IrModule
+                var b     = IrWriter.start(ref module, "signedBound", type, [type, type, type])
+                let stop  = b.addBlock()
+                let next  = b.addBlock()
+                let limit = kind == .Nonnegative ? IrOp.LeS : .LtS
+                b.branch(b.op(limit, type, b.integer(type, 0), 1), next, stop)
+                b.begin(stop)
+                b.trap(.Assert)
+                b.begin(next)
+                if kind == .Changed
+                {
+                    b.copy(1, 2)
+                }
+
+                b.ret(b.op(op, type, 0, 1))
+                let code = ref module.functions[0]
+                var graph:  FlowGraph
+                var prover: GuardProver
+                graph.build(code)
+                discard prover.run(code, ref graph)
+                Swag.require(verifyModule(ref module).isValid())
+                var body: X64.Body
+                body.build(ref module, 0)
+                var found = false
+                for ref inst in body.insts where inst.op == op
+                {
+                    found = true
+                    Swag.require((inst.flags & .NonZero != .Zero) == (kind == .Positive))
+                    Swag.require((inst.form == .BoundedDiv) == (kind == .Positive))
+                }
+
+                Swag.require(found)
+                let variant = compileVariant(ref module, 0)
+                let mask    = maskOf(type)
+                let minimum = (mask >> 1) + 1
+                let result  = variant.call(0, minimum, 1, mask, 0)
+                Swag.require(variant.program.trap().reason == .None)
+                Swag.require((result & mask) == (op == .DivS ? minimum : 0))
+                discard variant.call(0, minimum, kind == .Changed ? 1 : 0, 0, 0)
+                Swag.require(variant.program.trap().code == (kind == .Positive ? IrTrap.Assert : IrTrap.DivideByZero))
+            }
+        }
+    }
+}

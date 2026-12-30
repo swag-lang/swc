@@ -838,6 +838,16 @@ private impl Body
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
 
+        case .DivS, .RemS:
+            if inst.detail == PositiveDivisor
+            {
+                copy.flags |= .NonZero
+                copy.form  = .BoundedDiv
+            }
+
+            .values[copy.a].uses += 1
+            .values[copy.b].uses += 1
+
         case .DivU, .RemU:
             copy.width = cast(u8, inst.detail)
             .values[copy.a].uses += 1
@@ -1431,7 +1441,7 @@ private impl Body
                 .forward(ref inst.b)
             }
 
-            if inst.form != .None
+            if inst.form != .None and inst.c != NoValue
             {
                 .forward(ref inst.c)
             }

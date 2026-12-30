@@ -747,6 +747,21 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(not GpuClusterCut.visibilityFits(visibility - 999, 10, 100, visibility))
     Swag.require(not GpuClusterCut.visibilityFits(visibility + 1, 0, 0, visibility))
 
+    // The views the CPU queues stay within the same limit, whatever the number of casters: a mesh
+    // too large for what is left lets a smaller one in, and the next frame starts over.
+    let culling = ref renderer.gpuCulling
+    var queued  = 0_u64
+    while culling.reserveClusterView(100, 1000, limit)
+    {
+        culling.clusterViews.add({})
+        queued += 1
+    }
+
+    Swag.require(queued == limit / GpuClusterCut.queuedViewWords(100, 1000) and culling.clusterViewWords <= limit)
+    Swag.require(culling.reserveClusterView(1, 1, limit))
+    culling.clusterViews.clear()
+    Swag.require(culling.reserveClusterView(100, 1000, limit))
+
     var frame = ClusterCutFrame{casterPoolWords: limit, casterPoolFull: limit * 32}
     var header: [GpuClusterCut.HeaderWords] u32
     header[GpuClusterCut.CasterPoolWord] = cast(u32, limit * 8)

@@ -1072,6 +1072,11 @@ impl GpuClusterCut
     func gatedPoolLimit(memory: DeviceMemory)->u64
         => memory.heapCount ? Math.max(memory.localSize() / GatedPoolShare / #sizeof(u32), 1024 * 1024) : Swag.U64.Max
 
+    // Returns the words of the cut buffer that a view the CPU queues takes: the values of its
+    // groups, their places in the queue, its resolved record, and its clusters in a bucket.
+    func queuedViewWords(groups, clusters: u64)->u64
+        => groups * (ViewGroupWords + 2) + ResolvedWords + clusters * (ArgumentWords + 2)
+
     // Header words of the cut buffer that count the groups the traversal of every view visited,
     // the clusters in view their normal cones left out, the most workgroups a step dispatched,
     // and the frames whose resident cuts needed a workgroup per view.
@@ -2382,7 +2387,9 @@ impl Renderer
     // [[measureMeshClusters]] draws it, and reports whether the instance draws clusters; false
     // draws its classic level. The undeformed instances of the primitives the instance culling
     // seeds never come here ([[refreshClusterSeeds]]): this is the path of the other instances,
-    // and of every instance when the frame does not cull on the GPU.
+    // and of every instance when the frame does not cull on the GPU. The queued views share the
+    // room of a pool of gated values ([[GpuClusterCut.gatedPoolLimit]]): the next ones draw their
+    // classic level.
     mtd queueClusterCut(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32)->bool
     {
         .gpuCulling.cpuClusterDraws += 1
@@ -2399,7 +2406,8 @@ impl Renderer
         let dag = ref streamed.clusters
         // While a root loads, most draws of a large scene stop here: decide it before any matrix.
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
+           not .clusterTables.isResident(meshIndex, dag.root()) or
+           not .gpuCulling.reserveClusterView(dag.groups.count, dag.clusters.count, GpuClusterCut.gatedPoolLimit(.deviceMemory))
         {
             return false
         }
@@ -2449,6 +2457,8 @@ impl Renderer
     //
     // The casters of the primitives the instance culling seeds never come here in a frame that
     // culls its shadow views on the GPU: the cut decides for them in the frame ([[ClusterSeeding]]).
+    // Every caster comes here in a frame that cannot seed them, as while a shadow pipeline builds:
+    // past the room of the queued views, which [[queueClusterCut]] shares, they draw classic levels.
     mtd queueShadowClusterCut(world: *const RenderWorld, view: *const ShadowView, index: u64, item: DrawItem, pipeline: u32)->bool
     {
         .gpuCulling.cpuClusterDraws += 1
@@ -2482,7 +2492,8 @@ impl Renderer
         let dag = ref streamed.clusters
         // While a root loads, most draws of a large scene stop here: decide it before any matrix.
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
+           not .clusterTables.isResident(meshIndex, dag.root()) or
+           not .gpuCulling.reserveClusterView(dag.groups.count, dag.clusters.count, GpuClusterCut.gatedPoolLimit(.deviceMemory))
         {
             return false
         }

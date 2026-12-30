@@ -85,16 +85,13 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
 - Tags: #design #api #language
-- Evidence: `opSlice` of `Array` and `String` receives an included upper endpoint, so `items[until 0]` and
-  `items[items.count to]` have no valid form. Release returns an empty slice and devmode panics. Seen
-  in the selected text of an edit box, in the worksheet reader of Swag Scope and twice in its sound markers
-  (`paintMarks`, `loopLine`), and in the DTS-HD downmix of Audio.
-- Next: classify collection slices and index loops in the Swag workspaces by whether their upper endpoint
-  is a bound/count or an included index. Prefer `until` for the first and migrate coherent
-  API families and examples. Pass an exclusive end to custom `opSlice` so empty slices can be
-  expressed. Check for overflow before converting an inclusive maximum endpoint.
-- Done when: the convention is documented and applied across collections, with empty, adjacent,
-  inverted and maximum-endpoint cases covered using existing syntax.
+- Evidence: the compiler and Core now use an exclusive end for `opSlice`, including empty slices.
+  Some index loops, including examples in AoC and the MP4 truncation fixtures, still express a
+  count boundary as `to count - 1`.
+- Next: audit the remaining index loops and slices whose upper endpoint is derived from a collection
+  count. Use `until` for count boundaries and keep `to` for included positions.
+- Done when: count-based loops and slices use the documented half-open convention and the migrated
+  consumers cover empty inputs and the final element.
 
 ### language.design.053 — Make units checkable at standard-library boundaries
 

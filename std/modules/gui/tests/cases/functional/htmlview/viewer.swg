@@ -1262,8 +1262,8 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(after.countAlloc < before.countAlloc + 256)
 }
 
-// Painting a search hit survives every split of the match across inline items: an item that
-// begins inside the hit has an empty prefix, which must never reach String.opSlice.
+// Painting a search hit survives every split of the match across inline items, including an
+// item that begins inside the hit and has an empty prefix.
 #test
 {
     var host: Testing.HeadlessHost

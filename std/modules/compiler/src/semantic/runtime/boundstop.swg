@@ -92,6 +92,17 @@ func checkSlice(body: *Body, isWrong, first, last, count: IrValue, shape: SliceS
              node)
 }
 
+// The largest included bound has no exclusive end. Check it before adding one.
+func exclusiveRuntimeSliceEnd(body: *Body, first, includedEnd, count: IrValue, shape: SliceShape, node: NodeId)->IrValue
+{
+    let builder = ref body.builder
+    body.locate(node)
+    let largest = builder.constant(.I64, Swag.U64.Max)
+    let wraps   = builder.compare(.Eq, .I64, includedEnd, largest)
+    checkSlice(body, wraps, first, builder.constant(.I64, 0), count, shape, node)
+    return builder.compute(.Add, .I64, includedEnd, builder.constant(.I64, 1))
+}
+
 // Stops when a loop would run a negative number of times.
 func checkCount(body: *Body, count: Operand, node: NodeId)
 {

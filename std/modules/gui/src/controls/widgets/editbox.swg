@@ -987,12 +987,12 @@ private impl EditBox
         // Returns the first byte of the current selection.
         internal mtd const selectionStartIndex() => .selBeg <= .selEnd ? .selBeg : .selEnd
 
-        // Returns the last byte of the current selection.
+        // Returns the byte offset just past the current selection.
         internal mtd const selectionEndIndex() => .selBeg <= .selEnd ? .selEnd : .selBeg
     }
 
     // Returns the selected text, valid until the content changes.
-    mtd const selectedText()->string => .textStorage.toString()[.selectionStartIndex() until .selectionEndIndex()]
+    mtd const selectedText()->string => .textStorage[.selectionStartIndex() until .selectionEndIndex()]
 
     // Deletes the current selection without emitting change notifications.
     #[Swag.Discardable]
@@ -1012,7 +1012,7 @@ private impl EditBox
             return false
         }
 
-        .countRunes -= cast(s32, Utf8.countRunes(.textStorage[selB to selE - 1]))
+        .countRunes -= cast(s32, Utf8.countRunes(.textStorage[selB until selE]))
         .textStorage.remove(selB, selE - selB)
         discard .checkContent()
 

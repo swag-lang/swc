@@ -4906,7 +4906,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opSet">Array.opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Array_opSlice">Array.opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_Array_opSlice">Array.opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opVisit">Array.opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -8504,7 +8504,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opSet">StaticArray.opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">StaticArray.opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">StaticArray.opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opVisit">StaticArray.opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -8702,7 +8702,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opSet">String.opSet</a></td><td><p>Replaces the contents with a copy of <span class="code-inline">value</span>, which may view this string's own storage.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_String_opSlice">String.opSlice</a></td><td><p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_String_opSlice">String.opSlice</a></td><td><p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opVisit">String.opVisit</a></td><td><p>Visits each byte with its index, in storage order.</p>
 </td></tr>
@@ -14075,7 +14075,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opSet">opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Array_opSlice">opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_Array_opSlice">opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Array_opVisit">opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -15516,7 +15516,7 @@ g_Names.<span class="SFct">add</span>(<span class="SStr">"first"</span>)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opSet">opSet</a></td><td><p>Replaces the content of the array with copies of the elements of <span class="code-inline">arr</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">opSlice</a></td><td><p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_StaticArray_opSlice">opSlice</a></td><td><p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_StaticArray_opVisit">opVisit</a></td><td><p>Visits every element in order, binding <span class="code-inline">item</span> to the element and <span class="code-inline">index</span> to its position.</p>
 </td></tr>
@@ -15638,7 +15638,7 @@ g_Names.<span class="SFct">add</span>(<span class="SStr">"first"</span>)
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opSet">opSet</a></td><td><p>Replaces the contents with a copy of <span class="code-inline">value</span>, which may view this string's own storage.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_String_opSlice">opSlice</a></td><td><p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<tr><td class="code-type"><a href="#Core_String_opSlice">opSlice</a></td><td><p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_String_opVisit">opVisit</a></td><td><p>Visits each byte with its index, in storage order.</p>
 </td></tr>
@@ -25663,13 +25663,13 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Array_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Array.opSlice</span> <a class="api-item-permalink" href="#Core_Array_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/array.swg#L104">src</a></div>
-<p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 <p>The slice borrows the array storage. Reallocation invalidates it.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
-<p>Returns a read-only slice over the same inclusive range.</p>
+<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
+<p>Borrows a read-only slice over the same half-open range.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Array_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Array.opVisit</span> <a class="api-item-permalink" href="#Core_Array_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/array.swg#L182">src</a></div>
@@ -38035,13 +38035,13 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_StaticArray_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StaticArray.opSlice</span> <a class="api-item-permalink" href="#Core_StaticArray_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/staticarray.swg#L52">src</a></div>
-<p>Returns a mutable slice over the elements from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
+<p>Borrows the elements from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
 <p>The slice borrows storage from this array.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
-<p>Returns a read-only slice over the same inclusive range.</p>
+<span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span></span></div>
+<p>Borrows a read-only slice over the same half-open range.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
-<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
+<span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;[..] <span class="SKwd">const</span> <span class="SCst">T</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_StaticArray_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">StaticArray.opVisit</span> <a class="api-item-permalink" href="#Core_StaticArray_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/collections/staticarray.swg#L128">src</a></div>
@@ -38737,9 +38737,9 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opSlice</span> <a class="api-item-permalink" href="#Core_String_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L183">src</a></div>
-<p>Returns a view of the bytes from <span class="code-inline">lower</span> to <span class="code-inline">upper</span>, both included.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(lower, upper: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span></span></div>
+<div class="api-item api-item-func"><span id="Core_String_opSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opSlice</span> <a class="api-item-permalink" href="#Core_String_opSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L184">src</a></div>
+<p>Borrows the bytes from <span class="code-inline">first</span> up to <span class="code-inline">end</span>, excluding <span class="code-inline">end</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opSlice</span>(first, end: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_String_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.opVisit</span> <a class="api-item-permalink" href="#Core_String_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/string.swg#L372">src</a></div>
@@ -43873,7 +43873,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.Array.opIndexSet|Core_Array_opIndexSet|Assigns a copy of value to the element at index.",
 "f|Core.Array.opPostCopy|Core_Array_opPostCopy|Gives a copied array its own buffer holding copies of the elements.",
 "f|Core.Array.opSet|Core_Array_opSet|Replaces the content of the array with copies of the elements of arr.",
-"f|Core.Array.opSlice|Core_Array_opSlice|Returns a mutable slice over the elements from lower to upper, both included.",
+"f|Core.Array.opSlice|Core_Array_opSlice|Borrows the elements from first up to end, excluding end.",
 "f|Core.Array.opVisit|Core_Array_opVisit|Visits every element in order, binding item to the element and index to its position.",
 "f|Core.Array.pairs|Core_Array_pairs|Returns a zero-allocation view over adjacent elements.",
 "f|Core.Array.popBack|Core_Array_popBack|Removes the last element and returns it.",
@@ -44119,7 +44119,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.StaticArray.opIndexPtr|Core_StaticArray_opIndexPtr|Returns the address of the element at index.",
 "f|Core.StaticArray.opIndexSet|Core_StaticArray_opIndexSet|Assigns a copy of value to the element at index.",
 "f|Core.StaticArray.opSet|Core_StaticArray_opSet|Replaces the content of the array with copies of the elements of arr.",
-"f|Core.StaticArray.opSlice|Core_StaticArray_opSlice|Returns a mutable slice over the elements from lower to upper, both included.",
+"f|Core.StaticArray.opSlice|Core_StaticArray_opSlice|Borrows the elements from first up to end, excluding end.",
 "f|Core.StaticArray.opVisit|Core_StaticArray_opVisit|Visits every element in order, binding item to the element and index to its position.",
 "f|Core.StaticArray.pairs|Core_StaticArray_pairs|Returns a zero-allocation view over adjacent elements.",
 "f|Core.StaticArray.popBack|Core_StaticArray_popBack|Removes the last element and returns it.",
@@ -46064,7 +46064,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 "f|Core.String.opPostCopy|Core_String_opPostCopy|Gives a copied string storage of its own.",
 "f|Core.String.opPostMove|Core_String_opPostMove|Points a moved small string back at its own inline storage.",
 "f|Core.String.opSet|Core_String_opSet|Replaces the contents with a copy of value, which may view this string's own storage.",
-"f|Core.String.opSlice|Core_String_opSlice|Returns a view of the bytes from lower to upper, both included.",
+"f|Core.String.opSlice|Core_String_opSlice|Borrows the bytes from first up to end, excluding end.",
 "f|Core.String.opVisit|Core_String_opVisit|Visits each byte with its index, in storage order.",
 "f|Core.String.remove|Core_String_remove|Removes byteCount bytes starting at byteIndex.",
 "f|Core.String.removeBack|Core_String_removeBack|Removes the last byteCount bytes.",

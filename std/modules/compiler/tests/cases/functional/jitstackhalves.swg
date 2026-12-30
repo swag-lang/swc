@@ -33,9 +33,7 @@ func addNarrowUses(module: *IrModule, kept: u32)
         b.copy(sum, b.op(.Xor, .I32, sum, b.op(.Truncate, .I32, value)))
     }
 
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, last), loop, done)
-    b.begin(done)
+    b.nextTurn(i, last, loop, done)
     var total = b.op(.ExtendU, .I64, sum)
     for value in values
     {

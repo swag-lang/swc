@@ -60,7 +60,7 @@ private func openAlac(item: AlacCase)->SoundFile fail
         {
             #[Swag.Trusted("'create' made this object for the ALAC codec, and nothing else releases it")]
             {
-                Memory.delete(cast(*Codec, decoder.buffer))
+                Memory.delete(cast(maybe *Codec, decoder.buffer))
             }
         }
 

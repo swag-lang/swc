@@ -575,7 +575,7 @@ func destroyCodec(codec: ICodec)
 {
     #[Swag.Trusted("The module only keeps the codecs that 'newCodec' made, which start with this header")]
     {
-        cast(*Codec, codec.buffer).destroy()
+        cast(*Codec, unwrap codec.buffer).destroy()
     }
 }
 
@@ -585,7 +585,7 @@ func destroyCodec(codec: IPacketCodec)
 {
     #[Swag.Trusted("The module only keeps the codecs that 'newCodec' made, which start with this header")]
     {
-        cast(*Codec, codec.buffer).destroy()
+        cast(*Codec, unwrap codec.buffer).destroy()
     }
 }
 

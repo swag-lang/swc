@@ -73,7 +73,7 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
 {
     for it in holder.things
     {
-        Memory.delete(cast(*TagBinArrayThing, it.buffer))
+        Memory.delete(cast(maybe *TagBinArrayThing, it.buffer))
     }
 
     holder.things.clear()

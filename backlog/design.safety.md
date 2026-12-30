@@ -866,7 +866,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 29 of 49 | |
+  | `runtime` | 28 of 49 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 396 | 77 of 328 |
@@ -896,10 +896,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   suites and the workspaces, which also judge its macros and generic instances. The remaining
   `sync.swg` instances need contracts for held locks, timed waits and the promise/channel layouts.
 - Runtime test seams need their real `Test` command context on both targets. The allocator failure
-  injector needs thread isolation and explicit protection for process-wide test state. The command-line
-  seam needs bounded Windows argument storage, and error transport needs an ownership mark for
-  its drop counters. The numeric print seams now take fixed-size buffers and return the
-  terminator index, checked by the native numeric text tests.
+  injector needs thread isolation and explicit protection for process-wide test state. The legacy
+  argument test seam also shares a process-wide table. Error transport needs an ownership mark
+  for its drop counters.
+- Evidence: the Windows argument parser borrows bounded table and text slices and checks both
+  capacities before its first write. The numeric print seams take fixed-size buffers and return
+  the terminator index, checked by the native numeric text tests.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants

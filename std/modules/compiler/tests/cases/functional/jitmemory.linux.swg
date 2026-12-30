@@ -105,9 +105,7 @@ private func buildAccess(module: *IrModule, access: Access)
 
     b.jump(latch)
     b.begin(latch)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
-    b.begin(done)
+    b.nextTurn(index, 2, loop, done)
     b.ret(total)
 }
 

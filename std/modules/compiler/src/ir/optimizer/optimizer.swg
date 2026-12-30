@@ -177,6 +177,7 @@ internal struct Optimizer
     edges:     EdgeSplitter
     flattener: BranchFlattener
     lifted:    LoadLifter
+    peeler:    BytePeeler
     columns:   ColumnPacker
     totals:    TotalPacker
     table:     RowPacker
@@ -412,6 +413,15 @@ internal impl Optimizer
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)
+                .graph.build(function)
+                .graph.findLoops()
+            }
+
+            if .peeler.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .renumber(module, function)
                 .graph.build(function)
                 .graph.findLoops()
             }

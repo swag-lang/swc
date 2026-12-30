@@ -28,9 +28,7 @@ private func addLoop(module: *IrModule, name: string, size, padding: u32)
     }
 
     b.copy(state, y)
-    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, i, 0), body, done)
-    b.begin(done)
+    b.nextTurn(i, 0, body, done)
     b.ret(state)
 }
 

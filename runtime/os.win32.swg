@@ -564,14 +564,17 @@ func __hostSetupProcessArguments()->bool
         return false
     }
 
-    let storage = __windowsArgumentStorage(commandLine)
-    let memory  = VirtualAlloc(null, storage, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+    let storage    = __windowsArgumentStorage(commandLine)
+    let tableBytes = storage.argumentCount * #sizeof(string)
+    let memory     = VirtualAlloc(null, tableBytes + storage.textBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
     if not memory
     {
         return false
     }
 
-    Swag.processInfo().arguments = __splitWindowsCommandLine(commandLine, memory)
+    let table = Swag.makeSlice(cast([*] string, memory), storage.argumentCount)
+    let text  = Swag.makeSlice(cast([*] u8, memory) + tableBytes, storage.textBytes)
+    Swag.processInfo().arguments = __splitWindowsCommandLine(commandLine, table, text)
     return true
 }
 

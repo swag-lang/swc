@@ -36,9 +36,7 @@ func addCalls(module: *IrModule, count, extra: u32, isLoop: bool)
     if isLoop
     {
         let end = b.addBlock()
-        b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, turn, 0), loop, end)
-        b.begin(end)
+        b.nextTurn(turn, 0, loop, end)
     }
 
     b.ret(b.op(.Load, .I64, b.op(.GlobalAddress, .I64, NoValue, NoValue, 16)))

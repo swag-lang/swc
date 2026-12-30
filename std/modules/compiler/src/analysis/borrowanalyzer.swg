@@ -39,9 +39,6 @@ private struct FormerStore
     former:   u32     // As in [[Compiler.BorrowEntry]]
 }
 
-// The bytes of a closure: its function, then what it captures.
-private const ClosureSize = 72_u64
-
 // The visits after which the analysis of a function ends, whatever still changes.
 private const MaxVisits = 24
 
@@ -1110,7 +1107,7 @@ private impl BorrowAnalyzer
             let kind = .table.regions[entry.region].kind
             if entry.set > NullPlace and
                entry.isRange and
-               entry.size == ClosureSize and
+               entry.size == Semantic.ClosureSize and
                (kind == .Parameter or kind == .Global) and
                .isOutside(entry.region) and
                (target <= NullPlace or .holdsCode(entry, target))
@@ -1392,7 +1389,7 @@ private impl BorrowAnalyzer
             break
         }
 
-        for ref piece in .pieces where piece.isRange and piece.size == ClosureSize
+        for ref piece in .pieces where piece.isRange and piece.size == Semantic.ClosureSize
         {
             for place in .table.placesOf(piece.set)
             {

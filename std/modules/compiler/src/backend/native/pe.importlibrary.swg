@@ -3,8 +3,6 @@
 
 using Core
 
-private const MachineX64 = 0x8664_u16
-
 private struct ArchiveWriter
 {
     library: string
@@ -147,7 +145,7 @@ private struct PartWriter
     count:    u32     // Number of symbols
 }
 
-private const MaxPartHeaders = 20 + 40 * 2_u64
+private const MaxPartHeaders = FileHeaderSize + SectionEntrySize * 2
 
 private impl PartWriter
 {

@@ -393,7 +393,6 @@ private func isMixin(program: *const Program, symbol: *const Symbol)->bool
 // Tells whether another module can write the code of a function: a macro, a mixin or a generic.
 private func isExpanded(program: *const Program, id: SymbolId)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     let symbol = ref program.symbols[id]
     return program.functions[symbol.index].attributes.flags & Expanded != .Zero or
            program.treeOf(symbol.unit).kindOf(symbol.node) == .FunctionDecl and
@@ -417,7 +416,7 @@ private func isInPattern(program: *const Program, unit: u32, node: NodeId)->bool
     }
 
     for ref info in program.functions where info.unit == unit and
-                                            info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero and
+                                            info.attributes.flags & Expanded != .Zero and
                                             node > info.before and
                                             node <= info.node
     {

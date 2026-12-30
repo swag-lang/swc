@@ -3,8 +3,12 @@
 
 using Core
 
-private const FileHeaderSize   = 20_u64
-private const SectionEntrySize = 40_u64
+// The records and the numbers of the PE format that both its objects and its images have.
+
+const MachineX64          = 0x8664_u16
+const FileHeaderSize      = 20_u64     // Of an object, and of the short one that names an import
+const SectionEntrySize    = 40_u64
+const ThreadDirectorySize = 40_u64
 
 // Tells what a section holds, what the program can do with it, and how it is aligned.
 #[Swag.EnumFlags]
@@ -386,8 +390,7 @@ private impl ObjectWriter
     // Writes the lists of fields and the symbols, then the headers at the start, where their bytes were left.
     mtd finish()
     {
-        const MachineX64 = 0x8664_u16
-        const MaxCount   = 0xFFFF_u64
+        const MaxCount = 0xFFFF_u64
 
         var headers: Array!{u8}
         for ref section in .sections

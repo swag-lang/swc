@@ -1437,7 +1437,7 @@ private func pointwiseHelper(info: *const FunctionInfo)->bool
            not info.isLambda and not info.isClosure and not info.isFallible and not info.isInferred and
            info.generic == 0 and info.bindings == 0 and not info.hasConstraints and
            info.paramCount != 0 and info.paramCount <= 2 and
-           info.attributes.flags & (.Macro | .Mixin | .Compiler | .NoReturn) == .Zero
+           info.attributes.flags & (Expanded | .Compiler | .NoReturn) == .Zero
 }
 
 // Bind only calls resolved by normal overload selection in the partition or a scalar helper.

@@ -8,6 +8,7 @@ enum Form
     Empty
     Short
     Tail
+    Small
     Smaller
     Divide
     Partial
@@ -17,6 +18,8 @@ enum Form
     Writes
     Hidden
     Early
+    Guarded
+    Trapped
     Strict
 }
 
@@ -31,7 +34,7 @@ func makeBatch(module: *IrModule, form: Form)
     let one         = b.integer(.I64, 1)
     let start       = b.integer(.I32, 0)
     let step        = b.integer(.I32, 1)
-    let mod         = b.integer(.I32, form == .Divide ? 0 : 7)
+    let mod         = b.integer(.I32, form == .Divide ? 0 : (form == .Small ? 5 : 7))
     let limit       = b.integer(.I32, form == .Tail ? 257 : 256)
     let term        = b.integer(.I8, 0)
     let extra       = form == .Empty ? zero : one
@@ -90,7 +93,14 @@ func makeBatch(module: *IrModule, form: Form)
         b.emit({op: .MemZero, dst: NoValue, a: base, imm: 2})
     }
 
-    if form == .Early
+    let guard = form == .Guarded or form == .Trapped
+    let bad   = guard ? b.addBlock() : NoValue
+    if guard
+    {
+        let maximum = b.integer(.I32, form == .Trapped ? 6 : 4096)
+        b.branch(b.op(.LeU, .I32, maximum, current), bad, use)
+    }
+    else if form == .Early
     {
         b.branch(b.op(.Eq, .I32, current, step), done, use)
     }
@@ -108,11 +118,16 @@ func makeBatch(module: *IrModule, form: Form)
     b.branch(b.op(.LtS, .I32, round, limit), head, done)
     b.begin(done)
     b.ret(b.addTo(sum, b.op(.ExtendU, .I64, state)))
+    if guard
+    {
+        b.begin(bad)
+        b.trap(.Bounds)
+    }
 }
 
 #test
 {
-    for form in [Form.Basic, .Empty, .Short, .Tail, .Smaller, .Divide, .Partial, .Observed, .Dependency, .Reverse, .Writes, .Hidden, .Early, .Strict]
+    for form in [Form.Basic, .Empty, .Short, .Tail, .Small, .Smaller, .Divide, .Partial, .Observed, .Dependency, .Reverse, .Writes, .Hidden, .Early, .Guarded, .Trapped, .Strict]
     {
         var module: IrModule
         makeBatch(ref module, form)
@@ -123,7 +138,7 @@ func makeBatch(module: *IrModule, form: Form)
         var graph    = loopsOf(ref module.functions[0])
         var batch: OutputBatch
         let moved    = batch.run(ref module.functions[0], ref graph, places)
-        Swag.require(moved == (form == .Basic or form == .Empty))
+        Swag.require(moved == (form == .Basic or form == .Empty or form == .Guarded or form == .Trapped))
         Swag.require(verifyModule(ref module).isValid())
         if form == .Short
         {
@@ -132,6 +147,16 @@ func makeBatch(module: *IrModule, form: Form)
 
         let before = runOnce(ref old, 0, [0])
         let after  = runOnce(ref module, 0, [0])
+        if form == .Trapped
+        {
+            Swag.require(before.status == .Trapped and before.trap == after.trap and after.status == .Trapped)
+            var observer: Interpreter
+            requireLoaded(ref observer, ref module)
+            let result = observer.call(0, [0])
+            Swag.require(result.status == .Trapped and deref cast(*u32, observer.dataAddress(16)) == 13)
+            continue
+        }
+
         if form == .Divide
         {
             Swag.require(before.status == .Trapped and before.trap == after.trap and after.status == .Trapped)

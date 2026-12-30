@@ -83,12 +83,33 @@ private impl OutputBatch
             return false
         }
 
-        // No other edge can enter a turn or leave it before the tail.
-        for i in h until t + 1
+        // A consumer may end in a trap. Replay restores its state before
+        // evaluating any guard, even when a later turn is already saved.
+        graph.findLoops()
+        let owner = graph.loopOf[h]
+        if owner == NoValue or
+           graph.loops[owner].header != h or
+           not graph.isInLoop(t, owner) or
+           graph.isInLoop(f.terminatorOf(t).b, owner)
         {
+            return false
+        }
+
+        for i in h until h + 4 where not graph.isInLoop(i, owner)
+        {
+            return false
+        }
+
+        for i in graph.order where graph.isInLoop(i, owner)
+        {
+            if i < h
+            {
+                return false
+            }
+
             for p in graph.predecessorsOf(i)
             {
-                if i == h ? p != h - 1 and p != t : p < h or p > t or (i <= h + 3 and p >= h + 3)
+                if i == h ? p != h - 1 and p != t : not graph.isInLoop(p, owner) or (i <= h + 3 and p >= h + 3)
                 {
                     return false
                 }
@@ -104,7 +125,8 @@ private impl OutputBatch
 
                 visitTargets(last)
                 {
-                    if deref target < h + 3 or deref target > t
+                    if not graph.isInLoop(deref target, owner) and
+                       (f.blocks[deref target].count != 1 or f.terminatorOf(deref target).op != .Trap)
                     {
                         return false
                     }
@@ -196,7 +218,7 @@ private impl OutputBatch
         .first = NoValue
         var resetIndex = false
         reset(ref .writes, f.values.count, 0_u8)
-        for i in h until t + 1
+        for i in graph.order where graph.isInLoop(i, owner)
         {
             let block = f.blocks[i]
             for k in block.first until block.first + block.count
@@ -247,8 +269,8 @@ private impl OutputBatch
 
                 switch inst.op
                 {
-                case .Const, .Copy, .Add, .Sub, .Mul, .ShrU, .Shl, .And, .Or,
-                     .Xor, .LtS, .LtU, .Eq, .Ne, .ExtendU, .ExtendS, .Truncate:
+                case .Const, .Copy, .Add, .Sub, .Mul, .ShrU, .Shl, .And, .Or, .Xor,
+                     .LtS, .LtU, .LeU, .Eq, .Ne, .ExtendU, .ExtendS, .Truncate:
                     break
 
                 case .DivU, .RemU:
@@ -270,7 +292,7 @@ private impl OutputBatch
 
         // Only the two memory writes pass data to the consumer. Neither
         // side sees temporary values computed by the other.
-        for i in h until t + 1
+        for i in graph.order where graph.isInLoop(i, owner)
         {
             let block = f.blocks[i]
             for k in block.first until block.first + block.count
@@ -311,7 +333,13 @@ private impl OutputBatch
 
         let limit = defs.numberOf(f, rem.b, 0)
         let extra = defs.numberOf(f, sum.b, 17)
-        return limit != 0 and limit <= .bytes and extra <= .bytes - limit
+        if limit == 0 or limit > .bytes or extra > .bytes - limit
+        {
+            return false
+        }
+
+        // Very short walks are cheaper than saving and restoring a buffer.
+        return limit + extra - 1 >= 6
     }
 
     mtd privateBuffer(f: *IrFunction, defs: *const Definitions, base: *const IrInst)->bool

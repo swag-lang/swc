@@ -893,7 +893,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 60 of 398 | 74 of 328 |
+  | `core` | 60 of 399 | 74 of 329 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -1414,9 +1414,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
 - Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
-  `ends any TaskGraphNode`. The finding survives a no-op `Work` body that captures the
-  node. Distinguish submitting the node's work from an effect that ends the node or an
-  object shown by the user's job. Reset already describes expiration of its node storage.
+  `ends any TaskGraphNode`. A read-only capture still appears to end its owner through
+  `Work.submit` and `dispatchWork`, even when `Work` is a separate argument. Follow the
+  submitted callback through dispatch while preserving its effects when it runs inline.
+  Reset already describes expiration of its node storage.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

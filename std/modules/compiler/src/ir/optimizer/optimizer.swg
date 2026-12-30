@@ -428,7 +428,7 @@ internal impl Optimizer
                 .graph.findLoops()
             }
 
-            if .peeler.run(function, ref .graph)
+            if .peeler.run(function, ref .graph, .plan.places.toSlice())
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)

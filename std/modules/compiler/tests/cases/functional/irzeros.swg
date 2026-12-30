@@ -121,18 +121,8 @@ func clearedBytes(module: *const IrModule)->u64
             given[i] = (i + 1) * 0x0101_0203_0507_0B0D
         }
 
-        func runOn(module: *const IrModule, place: *[Inputs] u64)->u64
-        {
-            var interpreter: Interpreter
-            requireLoaded(ref interpreter, module)
-            interpreter.allowMemory(cast([*] const void, place), #sizeof(#type [Inputs] u64))
-            let result = interpreter.call(1, [cast(u64, place)])
-            Swag.require(result.isFinished())
-            return result.value
-        }
-
-        let wanted = runOn(ref source, ref given)
-        Swag.require(runOn(ref module, ref given) == wanted, Format.toString("seed %", seed).toString())
+        let wanted = runOver(ref source, 1, given, [cast(u64, ref given)])
+        Swag.require(runOver(ref module, 1, given, [cast(u64, ref given)]) == wanted, Format.toString("seed %", seed).toString())
         let program = expect JitProgram.compile(ref module)
         let call    = cast(Reader, program.address(1))
         Swag.require(call(ref given) == wanted, Format.toString("seed %", seed).toString())

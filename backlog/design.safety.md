@@ -905,7 +905,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 487 | 113 of 485 |
-  | `gpu` | 72 of 168 | 29 of 171 |
+  | `gpu` | 72 of 168 | 28 of 171 |
   | `video` | 99 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 364 |
   | `compiler` | 516 of 562 | 358 of 405 |
@@ -968,6 +968,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
   and mocked queue cases exercise these boundaries in native Release and Release Safe.
+- Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
+  diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
+  helper in native Linux Release and Release Safe and check on the Windows target.
 - Waiting in GPU tests: the queue-family mocks need typed fake handles and bounded callback
   arrays. Their driver callback writes shared wait state, and the submitted waiter still needs
   a contract for its captured storage.

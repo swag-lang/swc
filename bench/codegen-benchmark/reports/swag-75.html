@@ -40,7 +40,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <div class="line score"><div class="ok">Release gagne 52 fois</div><div class="bad">Le concurrent gagne 23 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,4 %</b> de temps en moins</span></div>
+<div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,5 %</b> de temps en moins</span></div>
 <div class="bar"><i style="width:78.66667%"></i></div>
 <div class="line score"><div class="ok">Release gagne 59 fois</div><div class="bad">Release-safe gagne 16 fois</div></div>
 </article>
@@ -64,7 +64,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>bytes</td><td><b class="ok">19,847</b></td><td>19,946</td><td>Clang O2</td><td>20,207</td></tr>
 <tr><td>chacha</td><td>151,417</td><td>158,386</td><td>Clang O3 v3</td><td><b class="ok">146,599</b></td></tr>
 <tr><td>cloth</td><td>388,544</td><td><b class="ok">385,659</b></td><td>GCC O3 v3</td><td>397,430</td></tr>
-<tr><td>cmul</td><td><b class="ok">56,377</b></td><td>56,643</td><td>Clang O3 v3</td><td>67,663</td></tr>
+<tr><td>cmul</td><td><b class="ok">0,286</b></td><td>1,103</td><td>Clang O3 v3</td><td>63,987</td></tr>
 <tr><td>coder</td><td><b class="ok">152,640</b></td><td>160,473</td><td>Clang O3 v3</td><td>159,902</td></tr>
 <tr><td>collatz</td><td>814,520</td><td>828,747</td><td>Rust</td><td><b class="ok">791,809</b></td></tr>
 <tr><td>crc</td><td>180,871</td><td><b class="ok">167,659</b></td><td>Clang O3 v3</td><td>228,087</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 92b36cce58, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour Sieve (095507eccc) et DCT (e2ab890a97). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 92b36cce58, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour Sieve (095507eccc), DCT (e2ab890a97) et cmul (d3a5f67167). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

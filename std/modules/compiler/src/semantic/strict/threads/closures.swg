@@ -14,9 +14,6 @@ using Core
 // closure: each use of an address of the object is followed, in each function that receives one, and every use that is not
 // known to leave the closure and the address where they are refuses.
 
-private const ClosureSize  = 72_u64
-private const CaptureStart = #sizeof(u64)
-
 // Functions and objects that the search of one closure follows at most. A function that gives a part of what it receives to
 // itself would give a new step each time.
 private const MaxSteps = 256_u64
@@ -272,7 +269,7 @@ private impl ClosureUses
     // Returns whether a place is what a closure captured, which its call receives beside its code.
     mtd const isContent(place: ThreadPlace)->bool
     {
-        for item in .aliases where place.isSame(item.at(CaptureStart))
+        for item in .aliases where place.isSame(item.at(ClosureCaptureStart))
         {
             return true
         }
@@ -426,7 +423,7 @@ private impl ClosureUses
     mtd isCaptured(program: *const Program, target: ThreadPlace)->bool
     {
         let body = .places.functionIn({.Slot, target.index, 0})
-        if body == NoValue or target.offset < CaptureStart
+        if body == NoValue or target.offset < ClosureCaptureStart
         {
             return false
         }
@@ -438,7 +435,7 @@ private impl ClosureUses
             let capture = ref program.closureCaptures[info.firstCapture + i]
             // A reference of the variable, or an address of it that the closure keeps as it is.
             if (capture.isAddress or capture.isFixed and TypeTable.isAddress(program.types.kindOf(capture.type))) and
-               capture.offset == target.offset - CaptureStart
+               capture.offset == target.offset - ClosureCaptureStart
             {
                 .addAlias({.Slot, target.index, 0})
                 .add({function: index, place: {.Capture, cast(u32, capture.offset), 0}, from: .from})
@@ -597,7 +594,7 @@ private impl ClosureUses
             {
                 if inst.detail != ClosureCall or
                    i + 1 != cast(u32, inst.imm) or
-                   not .places.placeOf(code.arguments[inst.b + i]).isSame(called.at(CaptureStart)) or
+                   not .places.placeOf(code.arguments[inst.b + i]).isSame(called.at(ClosureCaptureStart)) or
                    not called.isSame(step.place) and isOverlapping(step, called.offset, ClosureSize)
                 {
                     return false
@@ -667,7 +664,7 @@ private impl ClosureUses
         let place = .places.placeOf(value)
 
         // The closure itself, whose body is known.
-        if info.isLambda and place.isSame(step.place.at(CaptureStart))
+        if info.isLambda and place.isSame(step.place.at(ClosureCaptureStart))
         {
             return true
         }

@@ -6,10 +6,9 @@ using Core
 private const PageSize  = 4096_u64
 private const BlockSize = 512_u64     // Unit of the places in the file
 
-private const HeaderOffset     = 64_u64      // Place of the signature, after the header that DOS reads
-private const FixedHeaderSize  = 264_u64     // Size of what goes from there to the table of the sections
-private const SectionEntrySize = 40_u64
-private const DirectoryCount   = 16_u64
+private const HeaderOffset    = 64_u64      // Place of the signature, after the header that DOS reads
+private const FixedHeaderSize = 264_u64     // Size of what goes from there to the table of the sections
+private const DirectoryCount  = 16_u64
 
 // Addresses that the system tries first.
 private const ExecutableBase = 0x1_4000_0000_u64
@@ -471,9 +470,7 @@ private impl ImageWriter
         .endSection()
         if part == .Constants and linked.threads != NoValue
         {
-            const DirectorySize = 40_u64
-
-            .setDirectory(.Threads, .linked[index] + linked.threads, DirectorySize)
+            .setDirectory(.Threads, .linked[index] + linked.threads, ThreadDirectorySize)
         }
     }
 
@@ -677,7 +674,6 @@ private impl ImageWriter
     // Writes the headers at the start of the file, where their bytes were left.
     mtd writeHeaders()
     {
-        const MachineX64       = 0x8664_u16
         const OptionalSize     = 240_u16
         const HasNoRelocation  = 0x0001_u16
         const IsExecutable     = 0x0002_u16

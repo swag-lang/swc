@@ -38,7 +38,6 @@ func isTrustedWhole(info: *const FunctionInfo)->bool => info.attributes.flags & 
 // Tells whether a function runs its own code, that a call from another module can reach.
 func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     if info.kind != .Normal or
        info.isLambda or
        info.symbol == 0 or

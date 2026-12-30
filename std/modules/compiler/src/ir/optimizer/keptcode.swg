@@ -147,8 +147,6 @@ impl KeptCode
 {
     mtd opDrop() { .writing.wait() }
 
-    mtd const isOpen()->bool => .path.count != 0
-
     // Takes the text of the next source of the module.
     mtd addSource(path: string, text: [..] const u8)
         where .texts keeps text

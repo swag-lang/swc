@@ -360,9 +360,6 @@ impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // Tells whether an instruction can read `value` in its own register.
-    private mtd isInRegister(value: u32)->bool => .regOf(value) != NoReg and not .body.values[value].remat
-
     // `dst = c * a + b`, in the form that writes the operand `dst` already holds.
     private mtd emitVectorMulAdd(inst: *const Inst, form: PackedForm, isWide: bool)
     {

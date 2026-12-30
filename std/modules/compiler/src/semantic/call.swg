@@ -427,7 +427,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     markDanger(body, index, site.node)
-    if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    if info.attributes.flags & Expanded != .Zero
     {
         return expandCall(body, index, site, ref order)
     }

@@ -192,7 +192,7 @@ private func hasStandaloneMethod(body: *Body, subject: TypeId, name: NameId)->bo
     let method = program.function(symbol.index)
     if method.kind != .Normal or method.node == 0 or not method.isMethod or method.receiver != pointer.element or
        method.generic != 0 or method.hasConstraints or
-       method.attributes.flags & (AttributeFlags.Macro | .Mixin | .Compiler)
+       method.attributes.flags & (Expanded | .Compiler)
     {
         return false
     }

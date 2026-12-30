@@ -2586,6 +2586,12 @@ private impl Emitter
         let shift  = cast(u8, inst.imm >> 16)
         let target = .intTarget(inst.dst)
         var source = .source(inst.a, R11)
+        if not size and shift == 8 and .asm.extendHighByte(target, source.reg)
+        {
+            .storePlace(inst.dst, target)
+            return
+        }
+
         if source.reg == NoReg
         {
             source.mem.disp += cast(s32, shift) / 8

@@ -19,7 +19,7 @@ const ReverseU16  = cast(Simd.U8x16, [14_u8, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 
 private func rgbShuffle(sampleBytes, channel, block: u64)->Simd.U8x16
 {
     var table: [16] u8
-    for index in table.count
+    for index in cast(u32, table.count)
     {
         let component = (block * 16 + index) / sampleBytes
         let pixel     = component / 3

@@ -14,7 +14,7 @@ var g_To:   [1280 * 960 * 4] u8
         g_From[i] = cast #wrap(u8, cast(u32, i >> 4) + (seed >> 28))
     }
 
-    for turn in 16
+    for turn in 16_u32
     {
         // Each pixel mixes the four around its place, with weights on 8 bits.
         let w = 800 + turn * 32
@@ -32,7 +32,7 @@ var g_To:   [1280 * 960 * 4] u8
             {
                 let x0 = cast(u64, fx >> 16) * 4
                 let wx = (fx >> 8) & 255
-                for c in 4
+                for c in 4_u32
                 {
                     let top = g_From[a + x0 + c] * (256 - wx) + g_From[a + x0 + 4 + c] * wx
                     let low = g_From[b + x0 + c] * (256 - wx) + g_From[b + x0 + 4 + c] * wx

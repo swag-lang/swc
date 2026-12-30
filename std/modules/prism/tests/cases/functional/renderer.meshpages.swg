@@ -70,7 +70,7 @@ func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32
 
     for triangle in geometry.indices.count / 3
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let a   = remap[geometry.indices[triangle * 3 + corner]]
             let b   = remap[geometry.indices[triangle * 3 + (corner + 1) % 3]]
@@ -199,7 +199,7 @@ func checkWatertight(cooked: *const CookedClusterDag, cut: [..] const u32, verti
         shape.positions.add(Vector3{x, 0, 0})
         shape.positions.add(Vector3{x + 1, 0, 0})
         shape.positions.add(Vector3{x, 1, 0})
-        for corner in 3
+        for corner in 3_u32
         {
             let index = triangle * 3 + corner
             shape.indices.add(cast(u32, index))
@@ -266,7 +266,7 @@ func checkEdgeOwners(shape: *Primitive)
     let leaves    = (triangles + MeshPageCook.ClusterTriangles - 1) / MeshPageCook.ClusterTriangles
     let limit     = leaves * MeshPageCook.ClusterTriangles * 2
     Swag.require(shape.positions.count < limit)
-    for extra in 2
+    for extra in 2_u32
     {
         while shape.positions.count < limit + extra
         {

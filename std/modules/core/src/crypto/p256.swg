@@ -996,7 +996,7 @@ private func p256MultiplyGenerator(scalar: *const P256Field)->P256Point
             using Math.Simd
 
             var xLow, xHigh, yLow, yHigh: U64x2
-            for index in P256GeneratorComb[stripe].count
+            for index in cast(u32, P256GeneratorComb[stripe].count)
             {
                 let point = ref P256GeneratorComb[stripe][index]
                 let mask  = splat(0_u64 - cast(u64, index == entry))

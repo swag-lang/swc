@@ -460,7 +460,7 @@ impl ColorPickerCtrl
         // Setup palette
         with let palette = PalettePicker.create(parent, Math.Rectangle{16, 16, picker.position.width - 16, 48})
         {
-            for i in 9
+            for i in 9_u32
             {
                 if i < pal.count
                 {

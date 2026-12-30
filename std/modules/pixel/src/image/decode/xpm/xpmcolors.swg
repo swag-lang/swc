@@ -647,7 +647,7 @@ private func sharpColor(bytes: [..] const u8)->u32 fail
     }
 
     var channels: [3] u32
-    for i in 3
+    for i in 3_u32
     {
         let value = try readHex(bytes[i * digits until (i + 1) * digits])
 

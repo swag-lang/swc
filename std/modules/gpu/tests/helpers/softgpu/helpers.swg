@@ -72,7 +72,7 @@ impl IAttachment for MemoryAttachment
     mtd impl storeUint(x, y, sample: u32, value: [4] u32)
     {
         let base = .slot(x, y, sample) * 4
-        for i in 4
+        for i in 4_u32
         {
             .uints[base + i] = value[i]
         }

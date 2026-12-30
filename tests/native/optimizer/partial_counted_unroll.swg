@@ -90,7 +90,7 @@ func stridedReference(seed: u32)->u32
     for seed in [0_u64, 1, 0x123456789ABCDEF0, 0xFFFFFFFFFFFFFFFF]
     {
         var actual: [65] u64
-        for i in 65
+        for i in 65_u32
         {
             actual[i] = i * 0x1234567 + seed
         }

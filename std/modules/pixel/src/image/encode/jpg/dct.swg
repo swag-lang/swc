@@ -56,7 +56,7 @@ impl Writer
         let greenLanesHigh = .greenLanesHigh
         var pos            = 0
 
-        for line in 8
+        for line in 8_u32
         {
             var row: [..] const u8 = []
             #static if Complete
@@ -108,7 +108,7 @@ impl Writer
     {
         using Math.Simd
 
-        for y in 8
+        for y in 8_u32
         {
             var word: u64
             #static if Complete
@@ -119,7 +119,7 @@ impl Writer
             {
                 let start = at - Math.min(y, rows - 1) * .stride
                 var bytes: [8] u8
-                for x in 8
+                for x in 8_u32
                 {
                     bytes[x] = .pixels[start + Math.min(x, columns - 1)]
                 }
@@ -431,7 +431,7 @@ impl Writer
         {
             let rgbMask  = Math.Simd.splat(0xFF_FFFF_u32)
             let repeated = Math.Simd.splat(color)
-            for y in 8
+            for y in 8_u32
             {
                 let start = at - y * .stride
                 let row   = .pixels[start until start + 32]
@@ -449,7 +449,7 @@ impl Writer
             let seed = Slice.loadAt!{Math.Simd.U8x16}(.pixels, at)
             let head = Math.Simd.shuffle(seed, Head)
             let tail = Math.Simd.shuffle(seed, Tail)
-            for y in 8
+            for y in 8_u32
             {
                 let start = at - y * .stride
                 let row   = .pixels[start until start + 24]

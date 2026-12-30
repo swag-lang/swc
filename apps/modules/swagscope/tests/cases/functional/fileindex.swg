@@ -375,7 +375,7 @@ func completeLensSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let search = ref window.fileLensSearch
     let first  = String.from(window.lens.chosenEntry()!.title)
     var seen: HashSet!{String}
-    for page in 3
+    for page in 3_u32
     {
         let offset = page * LensFilesAlone
         for _ in LensFilesAlone

@@ -116,7 +116,7 @@ impl AnalysisBank
             // The newest sample is at `end - 1`, and the window runs back in time from it.
             let end = AnalysisTail + AnalysisBands * (slot + 1)
             var folded: [64] f32
-            for index in folded.count
+            for index in cast(u32, folded.count)
             {
                 var total = 0_f32
                 for tap in WindowTaps

@@ -268,7 +268,7 @@ impl PointInfluences
             for point in pointOf
             {
                 var weight: [4] f32
-                for slot in 4
+                for slot in 4_u32
                 {
                     let index = .starts[point] + set * 4 + slot
                     let isSet = index < .starts[point + 1]

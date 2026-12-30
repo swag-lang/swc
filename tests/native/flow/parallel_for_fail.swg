@@ -53,7 +53,7 @@ func failAt(index: u64) fail
 {
     var error: LoopFailure
     error.index = index
-    for slot in 32
+    for slot in 32_u32
     {
         error.data[slot] = index * 100 + slot
     }
@@ -79,7 +79,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     var values:  [257] u64
     var unwound: Swag.AtomicValue!{u32}
     expect fillFallible(values, Swag.U64.Max, ref unwound)
-    for index in 257
+    for index in 257_u32
     {
         Swag.require(values[index] == index + 1)
     }
@@ -91,7 +91,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     Swag.require(error != null and (error is LoopFailure))
     let detail = assume cast(*const LoopFailure, error)
     Swag.require(detail.index == 128)
-    for slot in 32
+    for slot in 32_u32
     {
         Swag.require(detail.data[slot] == 12800 + slot)
     }
@@ -126,7 +126,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     Swag.require(active.load() == 0 and finished.load() > 0)
     let detail = assume cast(*const LoopFailure, error)
     Swag.require(detail.index < 1024)
-    for slot in 32
+    for slot in 32_u32
     {
         Swag.require(detail.data[slot] == detail.index * 100 + slot)
     }
@@ -150,7 +150,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     {
         values[index] = index + 1
     }
-    for index in 17
+    for index in 17_u32
     {
         Swag.require(values[index] == index + 1)
     }
@@ -187,7 +187,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
     scope
     {
         var group: Swag.TaskGroup
-        for row in 8
+        for row in 8_u32
         {
             group.spawn(func|ref results, row|()
             {
@@ -207,7 +207,7 @@ func fillFallible(values: [..] u64, fault: u64, unwound: *Swag.AtomicValue!{u32}
             })
         }
     }
-    for row in 8
+    for row in 8_u32
     {
         Swag.require(results[row] == row * 1000 + 128)
     }

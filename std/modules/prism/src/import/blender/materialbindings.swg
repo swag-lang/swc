@@ -83,7 +83,7 @@ func partitionMaterials(source: *const Primitive, slots: [..] const u32, slotCou
             target.influences.resize(source.influences.count)
         }
 
-        for corner in 3
+        for corner in 3_u32
         {
             let original = source.indices[triangle * 3 + corner]
             if let last = remap.tryFind(original)

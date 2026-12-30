@@ -115,7 +115,7 @@ func liveMulHighS64(x, y: #simd [2] s64)->#simd [2] s64 => Swag.vecMulHigh(x, y)
 {
     var left:  [4] u32
     var right: [4] u32
-    for i in 4
+    for i in 4_u32
     {
         left[i]  = cast(u32, (i * 1_073_741_827 + 11))
         right[i] = cast(u32, (4_294_967_295 - i * 999_999_937))

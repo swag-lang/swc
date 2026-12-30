@@ -62,7 +62,7 @@ func poseScene(scene: *Scene, time: f32)
             let sampler = ref clip.samplers[channel.sampler]
             let last    = (sampler.times.count - 1) * 3
             var value: [3] f32
-            for i in 3
+            for i in 3_u32
             {
                 value[i] = Math.lerp(sampler.values[i], sampler.values[last + i], time)
             }

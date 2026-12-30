@@ -23,14 +23,14 @@ using Swag, Core, Pixel
     var image = fixture.gui.render(fixture.main)
     Swag.require(image.isValid())
 
-    for index in 128
+    for index in 128_u32
     {
         capture.undo()
         Swag.require(capture.forms.count == 127 - index)
     }
 
     Swag.require(not capture.canUndo() and capture.canRedo())
-    for index in 128
+    for index in 128_u32
     {
         capture.redo()
         Swag.require(capture.forms.count == index + 1)

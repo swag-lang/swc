@@ -269,7 +269,7 @@ func filterAverageRow(source, previous: [..] const u8, destination: [..] u8, byt
 
     while count - offset >= BatchBytes
     {
-        for batch in 2
+        for batch in 2_u32
         {
             let index   = offset + batch * WideBytes
             let average = averagePredictor(Slice.loadAt!{Math.Simd.U8x32}(source, index - bytesPerPixel), Slice.loadAt!{Math.Simd.U8x32}(previous, index))

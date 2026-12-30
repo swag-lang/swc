@@ -84,7 +84,7 @@ using Swag, Core, Core.Errors
 
         let rowBytes = cast(u64, (width + 7) / 8)
         Swag.require(bytes.count == headerSize + 2 * rowBytes)
-        for y in 2
+        for y in 2_u32
         {
             let row = bytes.toSlice()[headerSize + y * rowBytes until bytes.count]
             for x in rowBytes

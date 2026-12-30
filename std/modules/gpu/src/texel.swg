@@ -66,7 +66,7 @@ public func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[
     switch format
     {
     case .Rgba8, .Rgba8Srgb:
-        for channel in 4
+        for channel in 4_u32
         {
             result[channel] = cast(f32, bytes[texel * 4 + channel]) / 255
         }
@@ -78,14 +78,14 @@ public func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[
 
     case .Rgba16Float:
         let halves = cast([*] const u16, bytes)
-        for channel in 4
+        for channel in 4_u32
         {
             result[channel] = halfToFloat(halves[texel * 4 + channel])
         }
 
     case .Rgba32Float:
         let floats = cast([*] const f32, bytes)
-        for channel in 4
+        for channel in 4_u32
         {
             result[channel] = floats[texel * 4 + channel]
         }

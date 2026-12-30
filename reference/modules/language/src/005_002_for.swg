@@ -67,12 +67,16 @@ nearest one.
 /**
 # The Index Type
 
-A counted loop uses the count expression's integer type. An unsized integer constant is
-concretized with an unsigned preference, so 'for index in 3' gives '_u32'. A runtime 's32'
-count keeps 's32'. A range loop uses the common integer type of its bounds, so
-'for index in 0 to 2' gives 's32'. An explicit suffix or annotation controls those types.
+A counted loop keeps the count expression's integer type. An untyped integer count uses
+'s32' if it fits, then 's64', then 'u64'. A literal count, its untyped constant declaration
+and a variable initialized with that literal give the same index type. An explicit suffix
+or type annotation chooses the type.
+A fixed array supplies an untyped `.count`, while a slice supplies a `u64` count.
 
-An element loop's separate index binding normally has type '_u64'. An enum-indexed array
+A range loop uses the common integer type of its bounds. For example,
+'for index in 0 to 2' gives 's32'.
+
+An element loop's separate index binding normally has type 'u64'. An enum-indexed array
 instead supplies its enum index type, and an 'opVisit' implementation defines the bindings
 of its custom iterator.
 */
@@ -80,7 +84,13 @@ of its custom iterator.
 {
     for index in 3
     {
-        #assert(#typeof(index) == u32)
+        #assert(#typeof(index) == s32)
+    }
+
+    const Count = 3
+    for index in Count
+    {
+        #assert(#typeof(index) == s32)
     }
 
     var count: s32 = 3

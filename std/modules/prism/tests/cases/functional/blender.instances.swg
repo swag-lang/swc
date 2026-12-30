@@ -30,7 +30,7 @@ private func requireInstances(scene: *const Scene, name: string, expected: [..] 
         instance.players.add({clip: cast(u32, player), looping: false})
     }
 
-    for frame in 3
+    for frame in 3_u32
     {
         for ref player in instance.players
         {

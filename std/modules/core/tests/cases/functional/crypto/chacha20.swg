@@ -76,7 +76,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
 
     // Each block of the result is the matching key-stream block folded into the input, so the
     // counter advances by exactly one block and never repeats one.
-    for index in 3
+    for index in 3_u32
     {
         let block = expect Crypto.chacha20Block(key, cast(u32, (1 + index)), nonce)
         let start = index * Crypto.ChaCha20BlockSize

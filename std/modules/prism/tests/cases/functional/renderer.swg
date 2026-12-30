@@ -1314,7 +1314,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
                     executor: ref executor)
 
     let submitted = device.submissions.count
-    for frame in 3
+    for frame in 3_u32
     {
         let index   = cast(u32, frame)
         let slot    = index % 2

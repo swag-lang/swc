@@ -22,7 +22,7 @@ using Swag, Core
     var info:    CaptureAacPacket
     var synthetic = 0_u64
     var resumed   = false
-    for packet in 40
+    for packet in 40_u32
     {
         if packet == 20
         {
@@ -81,7 +81,7 @@ using Swag, Core
         return true
     })
     Swag.require(decoded.count == packets.count * 1_024 * 2)
-    for channel in 2
+    for channel in 2_u32
     {
         for start in [2_400_u64, 14_400]
         {

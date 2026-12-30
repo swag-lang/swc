@@ -565,7 +565,7 @@ impl MeshSource
             for corner in .cornerCount
             {
                 let offset = .customNormals.values.at(corner)
-                for axis in 2
+                for axis in 2_u32
                 {
                     let stored = cast(u16, document.reader.number(offset + axis * 2, 2))
                     topology.offsets[corner * 2 + axis] = cast #bit(s16, stored)

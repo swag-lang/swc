@@ -697,7 +697,7 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
            bytes[index + 4] == 't' and
            bytes[index + 5] == 'x'
         {
-            for k in 9
+            for k in 9_u32
             {
                 bytes[index + k] = ' '
             }

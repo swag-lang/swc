@@ -235,7 +235,7 @@ func isNear(a, b: f32, tolerance: f32 = 1e-3)->bool => Math.abs(a - b) <= tolera
         for expected, vertex in [Vector3{3, 0, 0}, Vector3{1, 0, 0}, Vector3{10, 1, 0}]
         {
             var moved: Vector3
-            for slot in 4
+            for slot in 4_u32
             {
                 let shares = part.influences[0].weights[vertex]
                 let weights: [4] f32 = [shares.x, shares.y, shares.z, shares.w]

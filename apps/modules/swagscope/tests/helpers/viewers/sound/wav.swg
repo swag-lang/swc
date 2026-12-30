@@ -10,7 +10,7 @@ func testWavU16(bytes: *Array!{u8}, offset: u64, value: u16)
 
 func testWavU32(bytes: *Array!{u8}, offset: u64, value: u32)
 {
-    for index in 4
+    for index in 4_u32
     {
         bytes[offset + index] = cast(u8, (value >> (index * 8)) & 0xFF)
     }

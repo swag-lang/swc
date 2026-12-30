@@ -366,7 +366,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     {
         let field = terrain ? (cast #bit (u32, terrainErrors[i])) : cast(u32, parent.placements[0].mesh - scene.meshes.count)
         var node  = HlodNode{origin: parent.origin, level: parent.level, mesh: field}
-        for index in 4
+        for index in 4_u32
         {
             node.children[index] = index < parent.children.count ? parent.children[index] : Swag.U64.Max
         }

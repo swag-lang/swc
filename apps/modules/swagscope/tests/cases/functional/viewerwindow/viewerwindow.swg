@@ -2354,7 +2354,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
 
     // Three continuations from the first picture reach the three others, whatever their order.
     var seen: Array!{String}
-    for step in 3
+    for step in 3_u32
     {
         Swag.require(seen.count == step)
         Swag.require(window.continueFile(.Shuffle))

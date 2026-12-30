@@ -85,7 +85,7 @@ func checkSigned(values: [8] s32)
 
 #test
 {
-    for offset in 3
+    for offset in 3_u32
     {
         var unsigned: [8] u32
         var signed:   [8] s32

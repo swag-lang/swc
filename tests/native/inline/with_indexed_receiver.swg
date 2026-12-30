@@ -33,7 +33,7 @@ func setup(owner: *Owner)
     var pointers = [ref cells[0], ref cells[1], ref cells[2]]
     var owner    = Owner{cells: {buffer: pointers.buffer}}
     setup(ref owner)
-    for slot in 3
+    for slot in 3_u32
     {
         Swag.require(cells[slot].value == slot and
                      cells[slot].child.value == slot + 5 and

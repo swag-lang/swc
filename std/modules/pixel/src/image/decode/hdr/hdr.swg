@@ -404,7 +404,7 @@ private impl ScanlineLayout
             fail InvalidFormatError{"Radiance scanline width differs from its resolution"}
         }
 
-        for channel in 4
+        for channel in 4_u32
         {
             try decodePlane(input, planes[channel * .width until (channel + 1) * .width])
         }

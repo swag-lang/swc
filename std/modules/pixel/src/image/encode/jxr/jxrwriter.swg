@@ -599,16 +599,16 @@ private func transformMacroblock!{Channel, Color: bool, High: bool}(image: *cons
     let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
     let pixelSize = cast(u64, image.bytesPerPixel)
     let grayAt    = opacity ? pixelSize - #sizeof(Channel) : 0
-    for row in 4
+    for row in 4_u32
     {
-        for column in 4
+        for column in 4_u32
         {
             var samples: [3][16]s64
-            for y in 4
+            for y in 4_u32
             {
                 let sourceY = Math.min(top + row * 4 + y, height - 1)
                 let source  = data[(height - 1 - sourceY) * stride until (height - sourceY) * stride]
-                for x in 4
+                for x in 4_u32
                 {
                     let sourceX = Math.min(left + column * 4 + x, width - 1)
                     let sample  = y * 4 + x
@@ -664,7 +664,7 @@ private func reduceChroma(a, b, c, d, e: s64)->s64 => (a + 4 * (b + d) + 6 * c +
 private func byteChannelShuffle(channel, block: u64)->Math.Simd.U8x16
 {
     var indices: [16]u8
-    for pixel in 16
+    for pixel in 16_u32
     {
         let at = pixel * 3 + channel
         indices[pixel] = at / 16 == block ? cast(u8, at & 15) : 0x80
@@ -776,7 +776,7 @@ private func sampleChromaMacroblock!{Channel, Model: ColorModel}(image: *const I
     let step          = cast(u64, image.bytesPerPixel)
     let contiguousRgb = step == 3 * #sizeof(Channel) and left + 16 <= width
     var columns: [19]u64
-    for index in columns.count
+    for index in cast(u32, columns.count)
     {
         columns[index] = extendChroma(cast(s64, left + index) - 2, width) * step
     }
@@ -819,7 +819,7 @@ private func sampleChromaMacroblock!{Channel, Model: ColorModel}(image: *const I
         for component in 2
         {
             let input = horizontal[component][0 to]
-            for y in 8
+            for y in 8_u32
             {
                 let output = (component ? second : first)[y * chromaStride until y * chromaStride + 8]
                 let at     = y * 2
@@ -877,7 +877,7 @@ private func transformChromaMacroblock!{Channel, Model: ColorModel, High: bool}(
 private func loadBlock(plane: [..] const s64, at, stride: u64)->[16]s64
 {
     var result: #returntype
-    for row in 4
+    for row in 4_u32
     {
         Slice.storeAt(result, row * 4, Slice.loadAt!{[4] s64}(plane, at + row * stride))
     }
@@ -888,7 +888,7 @@ private func loadBlock(plane: [..] const s64, at, stride: u64)->[16]s64
 #[Swag.Inline]
 private func storeBlock(plane: [..] s64, at, stride: u64, block: *const ([16]s64))
 {
-    for row in 4
+    for row in 4_u32
     {
         Slice.storeAt(plane, at + row * stride, Slice.loadAt!{[4] s64}(deref block, row * 4))
     }

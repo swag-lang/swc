@@ -677,7 +677,7 @@ private struct Vp8EncodeQuantizer
 private func vp8PredictionError(source: [..] const u8, stride: u64, y, x: s32, decoder: *const Vp8State)->u64
 {
     var error: u64
-    for row in 4
+    for row in 4_u32
     {
         let original = source[row * stride until row * stride + 4]
         for column in 4

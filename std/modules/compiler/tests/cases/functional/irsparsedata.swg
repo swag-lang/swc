@@ -62,7 +62,7 @@ func buildCopies(seed: u64)->IrModule
         {
             let place = dice.below(cast(u32, size / 8)) * 8_u64
             links.add(place)
-            for i in 8
+            for i in 8_u32
             {
                 module.data[offset + place + i] = 0
             }

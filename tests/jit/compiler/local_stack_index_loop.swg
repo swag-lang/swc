@@ -84,7 +84,7 @@ func parseForDigit32(bytes: [..] const u8, index: *u32)->u32
 {
     let bytes = cast([..] const u8, "01234")
     var seen: u8
-    for i in bytes.count
+    for i in cast(u32, bytes.count)
     {
         if i == 1_u32
         {
@@ -100,7 +100,7 @@ func parseForDigit32(bytes: [..] const u8, index: *u32)->u32
 #test
 {
     let bytes = cast([..] const u8, "2a4b")
-    for i in bytes.count
+    for i in cast(u32, bytes.count)
     {
         let a = parseForDigit32(bytes, ref i)
         let b = parseForDigit32(bytes, ref i)

@@ -30,7 +30,7 @@ impl Document
     {
         let start = try .fieldOffset(object, try .field(object, "parentinv"), 64)
         var inverse: Matrix4x4
-        for index in 16
+        for index in 16_u32
         {
             inverse.m[index / 4, index % 4] = .reader.floatAt(start + index * 4)
         }

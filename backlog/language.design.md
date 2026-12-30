@@ -49,27 +49,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the default no longer depends on the literal's exact representability, its cost and
   migration are recorded, and contextual/suffixed/defaulted literals have executable rules.
 
-### language.design.027 — Loop index types follow different count, range, and collection rules
-
-- Tags: #design #language
-- Evidence: a literal count is unsigned, while a count held by a variable and a range keep the type of
-  their expression: `for i in 3` gives `u32`, `for i in 0 to 2` gives `s32`, and `for i in n` with
-  an `s64` gives `s64`. The index of a collection is ordinarily `u64`, but an enum-indexed array supplies
-  its enum index type. Custom `opVisit` code defines its own bindings. The source is
-  [loop.swg](../std/modules/compiler/src/semantic/loop.swg).
-- Evidence: these are examples rather than fixed per-form types. Existing
-  [for.swg](../tests/sema/flow/for.swg) checks a runtime `s32` count, and
-  [for_elements.swg](../tests/sema/flow/for_elements.swg) checks enum-indexed arrays.
-  The reference explains the count/range distinction and includes executable assertions for it.
-- Elsewhere: Go array/slice indices are `int`, while integer-range values take the integer
-  expression's type when it has one ([Go range clauses](https://go.dev/ref/spec#For_range)).
-  Thus Go also distinguishes collection and integer iteration; the old uniformity claim was false.
-- Next: measure whether the existing count/range rules cause real migration or arithmetic
-  problems before proposing a common type. Include typed counts, large constants, enum-indexed
-  arrays, and custom iterators rather than extrapolating from three small literals.
-- Done when: a measured policy decision retains or changes these rules and compiler and
-  reference tests cover each selected boundary.
-
 ### language.design.029 — Make payload buffer nullability match the runtime contract
 
 - Tags: #design #safety #language #compiler

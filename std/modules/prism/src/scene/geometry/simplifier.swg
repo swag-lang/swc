@@ -693,9 +693,9 @@ private impl MeshSimplifier
         for triangle in .around(.canonical[vertex])
         {
             let start = cast(u64, triangle) * 3
-            for corner in 3 where .indices[start + corner] == vertex
+            for corner in 3_u32 where .indices[start + corner] == vertex
             {
-                for step in 2
+                for step in 2_u32
                 {
                     let other = .indices[start + (corner + step + 1) % 3]
                     if other < vertex and .movableSeamVertex(other)
@@ -970,7 +970,7 @@ private impl MeshSimplifier
             let start = .candidates.count
             for triangle in triangles
             {
-                for corner in 3
+                for corner in 3_u32
                 {
                     let onto = .indices[cast(u64, triangle) * 3 + corner]
                     if .representative!{Shared}(onto) == from or .collapse[onto] == from
@@ -1043,7 +1043,7 @@ private impl MeshSimplifier
                 {
                     for triangle in triangles
                     {
-                        for corner in 3
+                        for corner in 3_u32
                         {
                             let onto = mesh.indices[cast(u64, triangle) * 3 + corner]
                             if mesh.canonical[onto] != from and mesh.canMove(cast(u32, from), onto)
@@ -1400,7 +1400,7 @@ private func parallelMeshSort(keys, scratch: [..] u64)
         }
 
         var start = 0_u64
-        for bucket in 256
+        for bucket in 256_u32
         {
             for run in runs
             {

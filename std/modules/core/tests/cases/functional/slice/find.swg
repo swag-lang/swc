@@ -117,7 +117,7 @@ using Swag
 #test
 {
     var values: [96] u8
-    for position in 96
+    for position in 96_u32
     {
         for ref value in values
         {
@@ -143,7 +143,7 @@ using Swag
     }
 
     let needle: [5] u8 = [1, 2, 3, 4, 5]
-    for position in 80
+    for position in 80_u32
     {
         for ref value in values
         {

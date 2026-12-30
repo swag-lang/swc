@@ -288,7 +288,7 @@ func decode(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
     var result = readTexel(format, bytes, texel)
     if format == .Rgba8Srgb
     {
-        for channel in 3
+        for channel in 3_u32
         {
             result[channel] = SrgbToLinear[bytes[texel * 4 + channel]]
         }

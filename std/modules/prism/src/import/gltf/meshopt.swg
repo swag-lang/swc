@@ -340,7 +340,7 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
 
         // Decode the four byte planes of this channel, each one element per byte.
         let controlByte = version == 0 ? 0_u8 : control[channelStart / 4]
-        for plane in 4
+        for plane in 4_u32
         {
             let mode  = (controlByte >> (plane * 2)) & 3
             let bytes = scratch + plane * count
@@ -370,7 +370,7 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
         switch channelMode & 3
         {
         case 0:
-            for plane in 4
+            for plane in 4_u32
             {
                 let bytes = scratch + plane * count
                 var value = last[plane]
@@ -387,7 +387,7 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
             }
 
         case 1:
-            for half in 2
+            for half in 2_u32
             {
                 let low   = scratch + half * 2 * count
                 let high  = low + count

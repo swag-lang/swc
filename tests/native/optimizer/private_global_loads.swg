@@ -25,7 +25,7 @@ func bumpCalledCount() { g_CalledCount += 1 }
 func fillPrivateTable()->u64
 {
     var sum = 0_u64
-    for i in 64
+    for i in 64_u32
     {
         g_PrivateTable![i] = cast(u64, i) * 3
         if i < g_PrivateCount

@@ -58,7 +58,7 @@ func checkNativeReopen(channels: u16, sourceRate: u32, reopenedRate: u32)
         outputMix[index * 2 + 1] = -0.25
     }
 
-    for packet in 2
+    for packet in 2_u32
     {
         let tick       = 500_000_u64 + packet * 100_000
         let firstFrame = packet * resumedFrames

@@ -645,7 +645,7 @@ private func appendTaggedOggPage(file: *Array!{u8}, serial, sequence: u32, flags
     file.add(segments)
     file.add(body)
     let checksum = Ogg.pageChecksum(file.toSlice()[at to])
-    for index in 4
+    for index in 4_u32
     {
         file[at + 22 + index] = cast(u8, (checksum >> cast(u32, index * 8)) & 0xFF)
     }

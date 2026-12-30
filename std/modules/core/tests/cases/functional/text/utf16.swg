@@ -136,13 +136,13 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         values[i] = cast(u16, (i + 1))
     }
 
-    for count in values.count + 1
+    for count in cast(u32, values.count + 1)
     {
         let bounded = values[until count]
         Swag.require(Utf16.lengthUntilZero(bounded) == count)
     }
 
-    for terminator in values.count
+    for terminator in cast(u32, values.count)
     {
         values[terminator] = 0
         Swag.require(Utf16.lengthUntilZero(values) == terminator)

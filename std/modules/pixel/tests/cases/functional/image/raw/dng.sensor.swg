@@ -450,7 +450,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
             writeSensorField(bytes, 9, [323, 4, 1, 3], littleEndian)
             writeSensorField(bytes, 10, [324, 4, 4, TileOffsets], littleEndian)
             writeSensorField(bytes, 16, [325, 4, 4, TileLengths], littleEndian)
-            for index in 4
+            for index in 4_u32
             {
                 putTiffNumber(bytes, TileOffsets + 4 * index, 4, SensorData + (3 - index) * tileBytes, littleEndian)
                 putTiffNumber(bytes, TileLengths + 4 * index, 4, tileBytes, littleEndian)

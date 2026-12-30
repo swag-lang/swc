@@ -10,7 +10,7 @@ func narrowChoice(a, b, c: u32)->u32 => a < b ? c + c : c + 1
 func chain(a, b, c: u64)->u64
 {
     var total = a + b
-    for i in 7
+    for i in 7_u32
     {
         total = (total + c) ^ i
     }
@@ -49,7 +49,7 @@ func chain(a, b, c: u64)->u64
                     Swag.require(result32 == c32 + 1)
                 }
                 var expected = a + b
-                for i in 7
+                for i in 7_u32
                 {
                     expected = (expected + c) ^ i
                 }

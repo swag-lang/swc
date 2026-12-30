@@ -36,7 +36,7 @@ func fillBalanced(values: [..] u64, visits: [..] Swag.AtomicValue!{u32}, begin, 
         let heavyEnd   = heavyBegin + 257
         let begin      = pass == 2 ? Swag.U64.Max - values.count : 19_u64
         fillBalanced(values, visits, begin, heavyBegin, heavyEnd)
-        for index in values.count
+        for index in cast(u32, values.count)
         {
             let rounds = index >= heavyBegin and index < heavyEnd ? 4096_u64 : 128_u64
             Swag.require(visits[index].load() == 1)

@@ -166,7 +166,7 @@ private func measureLightmapChart(mesh: LightmapChartInput)->LightmapChart
     {
         var uv:       [3] Vector2
         var position: [3] Vector3
-        for corner in 3
+        for corner in 3_u32
         {
             let index = mesh.triangles[triangle * 3 + corner]
             if index >= mesh.vertices.count or mesh.vertices[index] >= mesh.positions.count
@@ -376,7 +376,7 @@ private func chartCoverage(mesh: LightmapChartInput, chart: LightmapChart, scale
     for triangle in mesh.triangles.count / 3
     {
         var uv: [3] Vector2
-        for corner in 3
+        for corner in 3_u32
         {
             uv[corner] = mesh.coordinates[mesh.triangles[triangle * 3 + corner]] * scale + bias - Vector2{0.5, 0.5}
             if not Math.isFinite(uv[corner].x) or

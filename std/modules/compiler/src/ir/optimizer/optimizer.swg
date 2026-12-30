@@ -172,6 +172,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    rows:      RowPairs
     tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
@@ -963,6 +964,13 @@ internal impl Optimizer
         }
 
         .moveGuards(module, function)
+        if .rows.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .jamLoops(module, function)
         .reusePlaces(module, function)
         .graph.build(function)

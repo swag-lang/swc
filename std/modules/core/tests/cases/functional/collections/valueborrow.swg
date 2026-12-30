@@ -17,6 +17,7 @@ impl BorrowedCopyProbe
 #test
 {
     var values: Array!{BorrowedCopyProbe}
+    values.reserve(1)
     values.add({7, 11})
     Swag.require(values.count == values.capacity)
     borrowedCopies = 0

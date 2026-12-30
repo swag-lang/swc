@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Values that `#move` and `#relocate` take away from their variable, and what is used after that.
 
 #test

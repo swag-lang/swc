@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Views that leave a function through a call that is not known, a cast to a type known at run time, or a failed check,

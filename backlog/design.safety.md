@@ -864,7 +864,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 73 of 160 | 29 of 167 |
   | `video` | 113 of 316 | 154 of 202 |
   | `gui` | 210 of 281 | 335 of 360 |
-  | `compiler` | 539 of 540 | 387 of 389 |
+  | `compiler` | 539 of 540 | 365 of 389 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets

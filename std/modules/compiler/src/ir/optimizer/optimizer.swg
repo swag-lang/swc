@@ -1080,6 +1080,12 @@ internal impl Optimizer
             .renumber(module, function)
         }
 
+        if not .mover.isForDevice and .forwarder.packMaskSlot(module, function, ref .graph)
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()

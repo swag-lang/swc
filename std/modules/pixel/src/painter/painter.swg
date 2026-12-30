@@ -1266,6 +1266,7 @@ impl Painter
     }
 
     // Returns the temporary resources of an ended recording without executing its commands.
+    #[Swag.Trusted("'releaseRenderTarget' ended the views of its caller when it took each target that a release command names")]
     internal mtd discardPendingSubmission()
     {
         Swag.assert(not .drawingBegin)
@@ -1889,6 +1890,7 @@ impl Painter
     // the draws recorded while the target was bound.
     mtd bindRenderTarget(tgt: *RenderTarget, paintAlpha = false)
         where .curRT keeps tgt
+        where .stackRT keeps tgt
         where ends me
     {
         // The backend recomputes its model matrix when the target changes.

@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -23,6 +24,8 @@ struct SegmentSorter
 impl SegmentSorter
 {
     mtd clear()
+        where ends .keys
+        where ends .ranges
     {
         .ranges.clear()
         .keys.clear()

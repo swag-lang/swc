@@ -1,71 +1,65 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // The runtime writes numbers without the standard library: 'Swag.print' and every panic message
-// depend on these conversions, whose returned address is the end of the text.
+// depend on these conversions, whose return value locates the terminator.
 
-func integerText(value: s64)->string
+func integerTextMatches(value: s64, expected: string)->bool
 {
     var buffer: [32] u8
-    let text:   [*] u8 = ref buffer[0]
-    return keepText(text, Swag.testSignedText(text, value))
+    let count = Swag.testSignedText(ref buffer, value)
+    return textMatches(buffer, count, expected)
 }
 
-func unsignedText(value: u64)->string
+func unsignedTextMatches(value: u64, expected: string)->bool
 {
     var buffer: [32] u8
-    let text:   [*] u8 = ref buffer[0]
-    return keepText(text, Swag.testUnsignedText(text, value))
+    let count = Swag.testUnsignedText(ref buffer, value)
+    return textMatches(buffer, count, expected)
 }
 
-func floatText(value: f64)->string
+func floatTextMatches(value: f64, expected: string)->bool
 {
     var buffer: [64] u8
-    let text:   [*] u8 = ref buffer[0]
-    return keepText(text, Swag.testFloatText(text, value))
+    let count = Swag.testFloatText(ref buffer, value)
+    return textMatches(buffer, count, expected)
 }
 
-// Checks the terminator, then copies the text out of the caller's frame.
-func keepText(text, end: [*] u8)->string
+func textMatches(buffer: [..] const u8, count: u64, expected: string)->bool
 {
-    Swag.require(deref end == 0)
-    let count = cast(u64, end - text)
-    Swag.require(count <= g_Text.count)
-    Swag.memcpy(ref g_Text[0], text, count)
-    return Swag.makeString(ref g_Text[0], count)
-}
-
-var g_Text: [64] u8
-
-#test
-{
-    Swag.require(integerText(0) == "0")
-    Swag.require(integerText(7) == "7")
-    Swag.require(integerText(-10) == "-10")
-    Swag.require(integerText(Swag.S64.Max) == "9223372036854775807")
-    Swag.require(integerText(Swag.S64.Min) == "-9223372036854775808")
-
-    Swag.require(unsignedText(0) == "0")
-    Swag.require(unsignedText(1200) == "1200")
-    Swag.require(unsignedText(Swag.U64.Max) == "18446744073709551615")
+    return count < buffer.count and buffer[count] == 0 and cast(string, buffer[until count]) == expected
 }
 
 #test
 {
-    Swag.require(floatText(0) == "0.0")
-    Swag.require(floatText(1.5) == "1.50000000")
-    Swag.require(floatText(-0.25) == "-0.25000000")
-    Swag.require(floatText(-12.0625) == "-12.06250000")
-    Swag.require(floatText(3.00000005) == "3.00000005")
+    Swag.require(integerTextMatches(0, "0"))
+    Swag.require(integerTextMatches(7, "7"))
+    Swag.require(integerTextMatches(-10, "-10"))
+    Swag.require(integerTextMatches(Swag.S64.Max, "9223372036854775807"))
+    Swag.require(integerTextMatches(Swag.S64.Min, "-9223372036854775808"))
+
+    Swag.require(unsignedTextMatches(0, "0"))
+    Swag.require(unsignedTextMatches(1200, "1200"))
+    Swag.require(unsignedTextMatches(Swag.U64.Max, "18446744073709551615"))
+}
+
+#test
+{
+    Swag.require(floatTextMatches(0, "0.0"))
+    Swag.require(floatTextMatches(1.5, "1.50000000"))
+    Swag.require(floatTextMatches(-0.25, "-0.25000000"))
+    Swag.require(floatTextMatches(-12.0625, "-12.06250000"))
+    Swag.require(floatTextMatches(3.00000005, "3.00000005"))
 
     // Rounding the last digit can carry into the integer part, on either side of zero.
-    Swag.require(floatText(0.999999999) == "1.0")
-    Swag.require(floatText(-0.999999999) == "-1.0")
+    Swag.require(floatTextMatches(0.999999999, "1.0"))
+    Swag.require(floatTextMatches(-0.999999999, "-1.0"))
 
     // An integer part beyond 's64' switches to scientific notation.
-    Swag.require(floatText(1.0e19) == "1.0000000000000000e+19")
-    Swag.require(floatText(-2.0e20) == "-2.0000000000000000e+20")
+    Swag.require(floatTextMatches(1.0e19, "1.0000000000000000e+19"))
+    Swag.require(floatTextMatches(-2.0e20, "-2.0000000000000000e+20"))
 
-    Swag.require(floatText(Swag.F64.Inf) == "inf")
-    Swag.require(floatText(Swag.F64.NegInf) == "-inf")
-    Swag.require(floatText(Swag.F64.NaN) == "nan")
+    Swag.require(floatTextMatches(Swag.F64.Inf, "inf"))
+    Swag.require(floatTextMatches(Swag.F64.NegInf, "-inf"))
+    Swag.require(floatTextMatches(Swag.F64.NaN, "nan"))
 }

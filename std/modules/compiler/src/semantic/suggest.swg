@@ -93,22 +93,9 @@ func nearestMember(body: *Body, space: SymbolId, type: TypeId, name: NameId)->st
         return ""
     }
 
-    let kind = program.types.kindOf(type)
-    if kind == .Struct or kind == .Record
+    visitMembers(program, type)
     {
-        let layout = deref program.types.structOf(type)
-        for i in layout.fieldCount
-        {
-            search.add(program.names.get(program.types.fields[layout.firstField + i].name))
-        }
-    }
-    else if kind == .Enum
-    {
-        let layout = deref program.types.enumOf(type)
-        for i in layout.memberCount
-        {
-            search.add(program.names.get(program.types.members[layout.firstMember + i].name))
-        }
+        search.add(name)
     }
 
     if space != 0
@@ -117,6 +104,29 @@ func nearestMember(body: *Body, space: SymbolId, type: TypeId, name: NameId)->st
     }
 
     return search.result()
+}
+
+// Visits the names of the fields of a struct, or of the values of an enum.
+#[Swag.Macro]
+private func visitMembers(program: *const Program, type: TypeId, stmt: #code(name: string))
+{
+    let kind = program.types.kindOf(type)
+    if kind == .Struct or kind == .Record
+    {
+        let layout = deref program.types.structOf(type)
+        for i in layout.fieldCount
+        {
+            #inject(stmt, name = program.names.get(program.types.fields[layout.firstField + i].name))
+        }
+    }
+    else if kind == .Enum
+    {
+        let layout = deref program.types.enumOf(type)
+        for i in layout.memberCount
+        {
+            #inject(stmt, name = program.names.get(program.types.members[layout.firstMember + i].name))
+        }
+    }
 }
 
 // Adds what a scope declares and that a source sees.
@@ -162,21 +172,9 @@ func explainMembers(program: *Program, type: TypeId)
 {
     var names: NameList
     let kind = program.types.kindOf(type)
-    if kind == .Enum
+    visitMembers(program, type)
     {
-        let layout = deref program.types.enumOf(type)
-        for i in layout.memberCount
-        {
-            names.add(program.names.get(program.types.members[layout.firstMember + i].name))
-        }
-    }
-    else if kind == .Struct or kind == .Record
-    {
-        let layout = deref program.types.structOf(type)
-        for i in layout.fieldCount
-        {
-            names.add(program.names.get(program.types.fields[layout.firstField + i].name))
-        }
+        names.add(name)
     }
 
     if names.count != 0

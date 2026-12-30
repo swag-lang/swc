@@ -175,6 +175,7 @@ internal struct Optimizer
     sweeps:    SweepMover
     dot:       RowDot
     readHint:  ReadHint
+    heapRead:  HeapRead
     search:    RowSearch
     scanFold:  ScanFold
     split:     PolynomialSplit
@@ -1030,6 +1031,12 @@ internal impl Optimizer
         }
 
         if not .mover.isForDevice and .readHint.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .heapRead.run(function, ref .graph, .plan.places.toSlice())
         {
             .graph.forgetValues()
             .renumber(module, function)

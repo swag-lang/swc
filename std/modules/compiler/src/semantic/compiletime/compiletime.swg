@@ -683,9 +683,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         // A variable can be larger than what most evaluations need.
         options.stackSize = LongStack
         discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false}, list, known)
-        memory.release()
-        interpreter.forbidMemory()
-        bindHosts(program, ref image, ref interpreter, ref memory)
+        startAgain(program, ref image, ref interpreter, ref memory)
         interpreter.budget = Math.min(limit, ShortSteps)
         result = interpreter.call(0, [])
         used   += Math.min(limit, ShortSteps) - interpreter.budget
@@ -707,9 +705,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         image.module.functions.clear()
         optimizeImage(program, ref image, isWanted.toSlice(), ref options)
         discard interpreter.loadWith(ref image.module, image.size, fill, options)
-        memory.release()
-        interpreter.forbidMemory()
-        bindHosts(program, ref image, ref interpreter, ref memory)
+        startAgain(program, ref image, ref interpreter, ref memory)
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
@@ -718,9 +714,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
             // The short evaluation did not get as far as the variable that is large.
             options.stackSize = LongStack
             discard interpreter.loadWith(ref image.module, image.size, fill, options)
-            memory.release()
-            interpreter.forbidMemory()
-            bindHosts(program, ref image, ref interpreter, ref memory)
+            startAgain(program, ref image, ref interpreter, ref memory)
             interpreter.budget = limit
             result = interpreter.call(0, [])
         }
@@ -1364,6 +1358,14 @@ private func findOptimized(program: *const Program, known: *const OptimizedFunct
             }
         }
     }
+}
+
+// Forgets what an evaluation left, so that the image just loaded starts as the first time.
+private func startAgain(program: *Program, image: *const Image, interpreter: *Interpreter, memory: *CompilerMemory)
+{
+    memory.release()
+    interpreter.forbidMemory()
+    bindHosts(program, image, interpreter, memory)
 }
 
 // Gives the interpreter the functions of the host that compute at compile time.

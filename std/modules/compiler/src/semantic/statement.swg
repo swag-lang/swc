@@ -821,13 +821,7 @@ func lowerBinding(body: *Body, decl, constraint, inner, other: NodeId, isLoop = 
     }
 
     // What the branches prove ends with the name.
-    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
-    {
-        if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
-        {
-            body.checked.remove(path)
-        }
-    }
+    forgetProofs(body, ref before)
 
     beginAfter(builder, after)
     closeScope(body, mark)

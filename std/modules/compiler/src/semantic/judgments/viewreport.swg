@@ -174,11 +174,17 @@ private func findDroppers(program: *Program, summaries: *BorrowSummaries)
     }
 }
 
+// Returns the declaration of `Swag.AllocatorRequest`, or zero.
+func allocatorRequest(program: *Program)->SymbolId
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    return space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
+}
+
 // States what the functions that take a request for memory do: a block that is given back is no view.
 private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
 {
-    let space   = program.find(RootSymbol, program.names.intern("Swag"))
-    let request = space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
+    let request = allocatorRequest(program)
     if request == 0 or program.symbols[request].type == Native.Invalid
     {
         return

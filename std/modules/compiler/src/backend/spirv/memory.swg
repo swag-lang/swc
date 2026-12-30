@@ -274,12 +274,9 @@ impl SpirvMemory
         let view   = ref .views[.viewOf(place.index, element)]
         let list   = .layouts[view.list]
         var start  = place
-        var step: AccessStep
         var offset = place.offset
-        var terms  = place.terms
-        var left   = cast(u32, place.termCount)
-        .divide(ref step, ref offset, ref terms, ref left, list.stride)
-        if left != 0
+        var step: AccessStep
+        if not .isMultiple(place, list.stride, ref step, ref offset)
         {
             return
         }
@@ -1055,6 +1052,15 @@ private impl SpirvMemory
         return path
     }
 
+    // Tells whether a place moves by whole elements of `stride` bytes. `step` is then the index, and `offset` what is left.
+    mtd isMultiple(place: SpirvPlace, stride: s64, step: *AccessStep, offset: *s64)->bool
+    {
+        var terms = place.terms
+        var left  = cast(u32, place.termCount)
+        .divide(step, offset, ref terms, ref left, stride)
+        return left == 0
+    }
+
     // Takes from an offset the index of an element of `stride` bytes.
     mtd divide(step: *AccessStep, offset: *s64, terms: *[MaxPlaceTerms] PlaceTerm, count: *u32, stride: s64)
     {
@@ -1206,12 +1212,9 @@ private impl SpirvMemory
     // Returns the index of the word at a place.
     mtd wordOf(place: SpirvPlace)->u32
     {
-        var step: AccessStep
         var offset = place.offset
-        var terms  = place.terms
-        var left   = cast(u32, place.termCount)
-        .divide(ref step, ref offset, ref terms, ref left, 4)
-        if left == 0
+        var step: AccessStep
+        if .isMultiple(place, 4, ref step, ref offset)
         {
             return .indexOf(step)
         }

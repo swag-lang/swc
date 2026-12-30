@@ -314,6 +314,10 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
         requireError(try loadCaf(ref changed), Errors.InvalidFormatError)
     }
 
+    // A packet of a day of sound.
+    let endless = cafPackets(ref source, {format: "ec-3", framesPerPacket: 0xFFFF0000}, [], 0, 0)
+    requireError(try loadCaf(ref endless), Errors.InvalidFormatError, "sound packet states more sample frames than its codec can decode")
+
     var named = cafPrologue({format: "ilbc", bytesPerPacket: 50, framesPerPacket: 240})
     addChunk(ref named, "data", [0_u8, 0, 0, 0])
     requireError(try loadCaf(ref named), Errors.UnsupportedFormatError, "unsupported Core Audio codec 'ilbc'")

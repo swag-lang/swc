@@ -226,3 +226,25 @@ enum Ins: u32
     Meet        // `[op]`: stands for another instruction while some lanes wait there for others.
     InOrder     // `[op]`: what follows runs for one lane at a time.
 }
+
+// A decoded typed instruction with a view of its operands in the module's code.
+struct TypedInstruction
+{
+    family:   TypedFamily
+    operands: [..] const u32
+}
+
+impl Module
+{
+    // Reads a typed instruction at `at`, with the operands bounded by its decoded length.
+    #[Swag.Inline]
+    mtd const typedInstruction(at: u32)->TypedInstruction
+        where result from .code.buffer
+        where never writes
+    {
+        let code  = .code.toSlice()
+        let start = cast(u64, at)
+        let words = code[start + 1]
+        return {cast(TypedFamily, code[start + 2]), code[start + TypedArgs until start + words]}
+    }
+}

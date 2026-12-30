@@ -520,12 +520,13 @@ impl Machine
         return true
     }
 
-    // Checks the decoded instruction `rec`, and writes the masks of its results.
+    // Checks the decoded instruction at `at`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
-    mtd checkInstruction(mod: *const Module, lane: *Lane, site: u32, rec: [*] u32)
+    mtd checkInstruction(mod: *const Module, lane: *Lane, site, at: u32)
         where ends .faults
         where ends lane.queries
     {
+        let rec   = mod.code.storage() + at
         let mem   = lane.mem.storage()
         let memf  = asF32(mem)
         let unset = lane.unset.storage()
@@ -806,7 +807,7 @@ impl Machine
             .checkExtInst(mod, lane, rec)
 
         case Ins.Typed:
-            .checkTyped(mod, lane, rec)
+            .checkTyped(mod, lane, mod.typedInstruction(at))
 
         case Ins.BrCond:
             if unset[d] != 0

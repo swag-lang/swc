@@ -288,7 +288,7 @@ func dotDouble(mem: [*] u32, a, b, n: u32)->f64
 
 // Executes a `TypedFamily.Double` from its operands.
 #[Swag.Safety(.All, false)]
-func execDouble(mem, args: [*] u32)
+func execDouble(mem: [*] u32, args: [*] const u32)
 {
     let d = args[1]
     if args[0] == DoubleMulAdd
@@ -393,7 +393,7 @@ func execDouble(mem, args: [*] u32)
 
 // Executes a `TypedFamily.DoubleFunction` from its operands.
 #[Swag.Safety(.All, false)]
-func execDoubleFunction(mem, args: [*] u32)
+func execDoubleFunction(mem: [*] u32, args: [*] const u32)
 {
     let op    = cast(GlslOp, args[0])
     let d     = args[1]
@@ -590,7 +590,7 @@ impl Machine
 {
     // Checks a `TypedFamily.Double`, and writes the masks of its result.
     #[Swag.Safety(.All, false)]
-    mtd checkDouble(lane: *Lane, args: [*] u32)
+    mtd checkDouble(lane: *Lane, args: [*] const u32)
     {
         let unset = lane.unset.storage()
         let op    = cast(SpvOp, args[0])
@@ -616,7 +616,7 @@ impl Machine
 
     // Checks a `TypedFamily.DoubleFunction`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
-    mtd checkDoubleFunction(mod: *const Module, lane: *Lane, args: [*] u32)
+    mtd checkDoubleFunction(mod: *const Module, lane: *Lane, args: [*] const u32)
         where ends .faults
     {
         let unset = lane.unset.storage()

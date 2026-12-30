@@ -1,4 +1,5 @@
 #global namespace SoftGpu.Spirv
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Gpu.SoftGpu.Image
 
@@ -53,6 +54,22 @@ impl Decoder
         .emitNarrowOp(sub, scalarBits(kind), .operand(at, 2), .slotOf(first), .slotOf(second), .componentsOf(first), scalarWords(.valueKind(second)))
     }
 
+    // Emits a scalar integer operation in the instruction family for its kind.
+    mtd emitIntegerOp(sub: Wide, kind: ScalarKind, d, a, b, lanes: u32)
+        where ends any Module.code
+        where ends any Module.sites
+    {
+        let bits = scalarBits(kind)
+        if bits == 64
+        {
+            .emitWide(sub, d, a, b, lanes, 2)
+        }
+        else
+        {
+            .emitNarrowOp(sub, bits, d, a, b, lanes, 1)
+        }
+    }
+
     // Emits a function of GLSL.std.450 on 8, 16 or 64-bit integers.
     mtd emitIntegerFunction(at: u32, kind: ScalarKind) fail
         where ends any Module.code
@@ -63,43 +80,31 @@ impl Decoder
         let a     = .operand(at, 5)
         let lanes = .componentsOf(.word(at, 5))
 
-        let emitOne = func|me, kind, lanes|(sub: Wide, d, a, b: u32)
-        {
-            if scalarBits(kind) == 64
-            {
-                me.emitWide(sub, d, a, b, lanes, 2)
-            }
-            else
-            {
-                me.emitNarrowOp(sub, scalarBits(kind), d, a, b, lanes, 1)
-            }
-        }
-
         switch cast(GlslOp, .word(at, 4))
         {
         case GlslOp.UMin:
-            emitOne(.UMin, d, a, .operand(at, 6))
+            .emitIntegerOp(.UMin, kind, d, a, .operand(at, 6), lanes)
 
         case GlslOp.UMax:
-            emitOne(.UMax, d, a, .operand(at, 6))
+            .emitIntegerOp(.UMax, kind, d, a, .operand(at, 6), lanes)
 
         case GlslOp.SMin:
-            emitOne(.SMin, d, a, .operand(at, 6))
+            .emitIntegerOp(.SMin, kind, d, a, .operand(at, 6), lanes)
 
         case GlslOp.SMax:
-            emitOne(.SMax, d, a, .operand(at, 6))
+            .emitIntegerOp(.SMax, kind, d, a, .operand(at, 6), lanes)
 
         case GlslOp.SAbs:
-            emitOne(.SAbs, d, a, a)
+            .emitIntegerOp(.SAbs, kind, d, a, a, lanes)
 
         case GlslOp.SSign:
-            emitOne(.SSign, d, a, a)
+            .emitIntegerOp(.SSign, kind, d, a, a, lanes)
 
         case GlslOp.UClamp, GlslOp.SClamp:
             let signed = .word(at, 4) == cast(u32, GlslOp.SClamp)
             let low    = .alloc(.operandWords(at, 5))
-            emitOne(signed ? .SMax : .UMax, low, a, .operand(at, 6))
-            emitOne(signed ? .SMin : .UMin, d, low, .operand(at, 7))
+            .emitIntegerOp(signed ? .SMax : .UMax, kind, low, a, .operand(at, 6), lanes)
+            .emitIntegerOp(signed ? .SMin : .UMin, kind, d, low, .operand(at, 7), lanes)
 
         default:
             fail rejection(Format.toString("unsupported GLSL.std.450 instruction % on %-bit integers", glslOpName(.word(at, 4)), scalarBits(kind)))
@@ -107,9 +112,10 @@ impl Decoder
     }
 }
 
-// Executes an instruction on narrow integers from its operands.
-#[Swag.Safety(.All, false)]
-func execNarrow(mem: [*] u32, args: [*] u32)
+// Executes an instruction on narrow integers from its operands. The result keeps the low bits,
+// so its word arithmetic can wrap.
+#[Swag.Safety(.Overflow, false)]
+func execNarrow(mem: [..] u32, args: [..] const u32)
 {
     let op    = cast(Wide, args[0])
     let bits  = args[1]
@@ -238,12 +244,11 @@ func execNarrow(mem: [*] u32, args: [*] u32)
 impl Machine
 {
     // Checks an instruction on narrow integers from its operands, and writes the masks of its result.
-    #[Swag.Safety(.All, false)]
-    mtd checkNarrow(mod: *const Module, lane: *Lane, args: [*] u32)
+    mtd checkNarrow(mod: *const Module, lane: *Lane, args: [..] const u32)
         where ends .faults
     {
-        let mem   = lane.mem.storage()
-        let unset = lane.unset.storage()
+        let mem   = lane.mem.toSlice()
+        let unset = lane.unset.toSlice()
         let op    = cast(Wide, args[0])
         let bits  = args[1]
         let width = widthMask(bits)
@@ -283,7 +288,7 @@ impl Machine
                 }
 
                 let amount = mem[tb] & (bits - 1)
-                .checkShift(mod, lane, bStep == 2 ? get64(mem, tb) : mem[tb], bits)
+                .checkShift(mod, lane, bStep == 2 ? readScalar(mem, tb, .U64, 0) : mem[tb], bits)
                 switch op
                 {
                 case Wide.Shl:  unset[d] = (ua << amount) & width

@@ -1,5 +1,5 @@
 #global namespace SoftGpu.Spirv
-#global #[Swag.StrictFloat]
+#global #[Swag.StrictFloat, Swag.StrictSafety]
 
 using Swag, Core
 
@@ -143,8 +143,9 @@ impl Decoder
 //
 // The product is exact in 64 bits. The sum rounds there only when the product lies below the last bit
 // of a sum that needs 11 of the 53 bits, too far from a tie of 16 bits to move the result.
-#[Swag.Safety(.All, false)]
-func execHalfFma(mem: [..] u32, args: [*] u32)
+// The result of a NaN operation rounds to `QuietNaN16`.
+#[Swag.Safety(.NaN, false)]
+func execHalfFma(mem: [..] u32, args: [..] const u32)
 {
     for i in args[4]
     {
@@ -152,5 +153,14 @@ func execHalfFma(mem: [..] u32, args: [*] u32)
         let b = readFloat(mem, args[2], .F16, i)
         let c = readFloat(mem, args[3], .F16, i)
         mem[args[0] + i] = doubleToHalf(Math.mulAdd(a, b, c))
+    }
+}
+
+// Writes the unset bits of a fused multiply-add of 16-bit floats.
+func checkHalfFma(unset: [..] u32, args: [..] const u32)
+{
+    for i in args[4]
+    {
+        unset[args[0] + i] = spread(unset[args[1] + i] | unset[args[2] + i] | unset[args[3] + i])
     }
 }

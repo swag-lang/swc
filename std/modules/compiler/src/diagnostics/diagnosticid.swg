@@ -540,7 +540,6 @@ enum DiagnosticId: u16
     SemaNoteBindingMatchContinues
     SemaNoteSwitchCaseContinues
     SemaNoteLoopFinishesContinues
-    SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
     SemaErrCallerLocationDefaultOnly
@@ -1325,7 +1324,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteBindingMatchContinues,               "sema_note_binding_match_continues",                 .Note,    "when this binding succeeds, the function can reach its end"},
     {.SemaNoteBindingMissContinues,                "sema_note_binding_miss_continues",                  .Note,    "when this binding or its guard does not match, the function can reach its end"},
     {.SemaNoteConditionTrueContinues,              "sema_note_condition_true_continues",                .Note,    "when this condition is true, the function can reach its end"},
-    {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
     {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},

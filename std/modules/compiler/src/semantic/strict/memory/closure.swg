@@ -20,7 +20,7 @@ impl MemoryChecker
     {
         let program = unwrap .program
         let info    = ref program.functions[function]
-        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        for ref capture in program.capturesOf(info)
         {
             let width = capture.isAddress ? 8_u64 : program.types.sizeOf(capture.type)
             if offset >= capture.offset and offset < capture.offset + width
@@ -359,7 +359,7 @@ impl MemoryChecker
             return false
         }
 
-        return .leaveCaptureToCreator(event, rangeOf(ref .code.arguments, inst.b, inst.imm), .captureShowing(region))
+        return .leaveCaptureToCreator(event, .code.argumentsOf(inst), .captureShowing(region))
     }
 
     // Returns where the only variable captured by value that shows a region is among the captures, or `AnyOffset`. Nothing else leads to it.
@@ -958,7 +958,7 @@ impl MemoryChecker
                 continue
             }
 
-            for ref place in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref place in .program.placesOf(clause)
             {
                 if place.root == .Param and place.index == param
                 {
@@ -989,7 +989,7 @@ impl MemoryChecker
         }
 
         var last: u32
-        for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+        for name in program.fieldsOf(place)
         {
             item = types.plainOf(item)
             while TypeTable.isAddress(types.kindOf(item))
@@ -1052,7 +1052,7 @@ impl MemoryChecker
         let program = unwrap .program
         let info    = ref program.functions[function]
         var words: Array!{AddressWord}
-        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        for ref capture in program.capturesOf(info)
         {
             if capture.isAddress
             {
@@ -1199,9 +1199,9 @@ impl MemoryChecker
         if region == .captures
         {
             let info = unwrap .info
-            for ref capture in rangeOf(ref .program.closureCaptures, info.firstCapture, info.captureCount) where not capture.isAddress and
-                                                                                                                 offset >= capture.offset and
-                                                                                                                 offset < capture.offset + types.sizeOf(capture.type)
+            for ref capture in .program.capturesOf(info) where not capture.isAddress and
+                                                               offset >= capture.offset and
+                                                               offset < capture.offset + types.sizeOf(capture.type)
             {
                 type = capture.type
                 rest = offset - capture.offset

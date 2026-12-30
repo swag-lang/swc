@@ -243,7 +243,7 @@ impl MemoryChecker
             ways.add(.graph.find(known.region))
         }
 
-        for value in rangeOf(ref .code.arguments, inst.b, inst.imm) where .isAddress(value) and .foundBy.add(.graph.find(.regionOf[value]))
+        for value in .code.argumentsOf(inst) where .isAddress(value) and .foundBy.add(.graph.find(.regionOf[value]))
         {
             ways.add(.graph.find(.regionOf[value]))
         }

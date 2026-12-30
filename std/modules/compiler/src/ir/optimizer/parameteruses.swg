@@ -246,7 +246,7 @@ private impl ParameterFinder
             .use.read |= a | b
 
         case .Call:
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm) where .origins[value]
+            for value, i in function.argumentsOf(inst) where .origins[value]
             {
                 if i >= MaxDescribed
                 {
@@ -268,7 +268,7 @@ private impl ParameterFinder
                 all |= traits & .ReadsImm ? originOf(ref .origins, cast(u32, inst.imm)) : 0
                 if traits & .ReadsList
                 {
-                    for value in rangeOf(ref function.arguments, inst.b, inst.imm)
+                    for value in function.argumentsOf(inst)
                     {
                         all |= .origins[value]
                     }

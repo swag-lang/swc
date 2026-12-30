@@ -1670,14 +1670,12 @@ func lookAt(body: *Body, node: NodeId)->Operand
     let kind   = body.tree().kindOf(node)
     let isName = kind == .AutoMemberAccessExpr
     let tried  = isName ? beginAttempt(body.program) : 0_u32
-    let mark   = body.builder.mark()
-    let ends   = body.defers.count
+    let mark   = body.mark()
     let facts  = saveFacts(body)
     body.untyped = insideParens(body.tree(), node)
     let result = evaluate(body, node)
     body.untyped = 0
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     restoreFacts(body, ref facts)
     if not isName
     {

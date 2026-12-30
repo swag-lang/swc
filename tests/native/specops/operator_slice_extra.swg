@@ -8,8 +8,8 @@ struct RuntimeSliceEdgeBox
 {
     values:     [5] s32
     sliceCalls: s32
-    lastLow:    u64
-    lastUp:     u64
+    lastFirst:    u64
+    lastEnd:     u64
 }
 
 impl RuntimeSliceEdgeBox
@@ -21,12 +21,12 @@ impl RuntimeSliceEdgeBox
     }
 
     #[Swag.NoInline]
-    mtd opSlice(low, up: u64)->[..] s32
+    mtd opSlice(first, end: u64)->[..] s32
     {
         .sliceCalls += 1
-        .lastLow    = low
-        .lastUp     = up
-        return Swag.makeSlice(ref .values[low], (up + 1) - low)
+        .lastFirst    = first
+        .lastEnd     = end
+        return .values[first until end]
     }
 }
 
@@ -39,8 +39,8 @@ impl RuntimeSliceEdgeBox
     Swag.require(slice.count == 1)
     Swag.require(slice[0] == 30)
     Swag.require(box.sliceCalls == 1)
-    Swag.require(box.lastLow == 2)
-    Swag.require(box.lastUp == 2)
+    Swag.require(box.lastFirst == 2)
+    Swag.require(box.lastEnd == 3)
 }
 
 // Test: first element only [0 to 0]
@@ -133,9 +133,9 @@ impl RuntimeConstSliceBox
 
     // A read-only receiver gives a read-only view.
     #[Swag.NoInline]
-    mtd const opSlice(low, up: u64)->[..] const s32
+    mtd const opSlice(first, end: u64)->[..] const s32
     {
-        return Swag.makeSlice(ref .values[low], (up + 1) - low)
+        return .values[first until end]
     }
 }
 
@@ -159,4 +159,45 @@ impl RuntimeConstSliceBox
     Swag.require(slice.count == 4)
     Swag.require(slice[0] == 5)
     Swag.require(slice[3] == 8)
+}
+
+#test
+{
+    var box = RuntimeSliceEdgeBox{values: [10, 20, 30, 40, 50]}
+    let emptyPrefix = box[until 0]
+    Swag.require(emptyPrefix.count == 0)
+    Swag.require(box.lastFirst == 0 and box.lastEnd == 0)
+
+    let emptyMiddle = box[2 until 2]
+    Swag.require(emptyMiddle.count == 0)
+    Swag.require(box.lastFirst == 2 and box.lastEnd == 2)
+
+    let emptySuffix = box[box.count to]
+    Swag.require(emptySuffix.count == 0)
+    Swag.require(box.lastFirst == 5 and box.lastEnd == 5)
+    Swag.require(box.sliceCalls == 3)
+}
+
+struct BoundaryObserver
+{
+    lastEnd: u64
+}
+
+impl BoundaryObserver
+{
+    mtd opSlice(first, end: u64)->string
+    {
+        discard first
+        .lastEnd = end
+        return ""
+    }
+}
+
+#test
+{
+    var observer: BoundaryObserver
+    discard observer[to Swag.U64.Max - 1]
+    Swag.require(observer.lastEnd == Swag.U64.Max)
+    discard observer[until Swag.U64.Max]
+    Swag.require(observer.lastEnd == Swag.U64.Max)
 }

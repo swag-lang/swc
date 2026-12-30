@@ -1149,7 +1149,7 @@ internal impl Optimizer
         for ref inst in function.code where traitsOf(inst.op) & .ReadsList
         {
             let first = cast(u32, .arguments.count)
-            .arguments.add(rangeOf(ref function.arguments, inst.b, inst.imm))
+            .arguments.add(function.argumentsOf(inst))
             inst.b = first
         }
 

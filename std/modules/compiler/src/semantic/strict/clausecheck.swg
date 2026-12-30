@@ -521,7 +521,7 @@ private impl ClauseCheck
                 continue
             }
 
-            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program.placesOf(clause)
             {
                 let known = placeOf(.program, info, written)
                 if isAroundPlace(ref known, ref fact.source)
@@ -544,7 +544,7 @@ private impl ClauseCheck
 
         for ref clause in signature.clauses where clause.kind == fact.kind
         {
-            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program.placesOf(clause)
             {
                 let place = placeOf(.program, info, written)
                 let known = clause.kind == .Keeps ? StrictFact{kind: .Keeps, place: placeOf(.program, info, ref clause.subject), source: place} :
@@ -575,7 +575,7 @@ private impl ClauseCheck
 
     mtd const keepsSame(clause: *const Clause, index: u32)->bool
     {
-        for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+        for ref written in .program.placesOf(clause)
         {
             if written.root == .Param and written.index == index
             {
@@ -617,7 +617,7 @@ private impl ClauseCheck
 
         for ref clause in signature.clauses where clause.kind == .Result
         {
-            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in .program.placesOf(clause)
             {
                 let known = placeOf(.program, ref .program.functions[function], written)
                 if known.root == place.root and

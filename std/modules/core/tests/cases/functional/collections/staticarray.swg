@@ -340,3 +340,13 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     s.insertBorrowedAt(1, ref s[3])
     Swag.require(s.count == 5 and s[1] == "three" and s[2] == "one" and s[4] == "three")
 }
+
+#test
+{
+    var values: StaticArray!{s32, 4}
+    Swag.require(values[until 0].count == 0)
+    Swag.require(values[to].count == 0)
+    values.add([10, 20, 30, 40])
+    Swag.require(values[values.count to].count == 0)
+    Swag.require(values[2 until 2].count == 0)
+}

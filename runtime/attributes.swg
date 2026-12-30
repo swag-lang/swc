@@ -2,6 +2,9 @@
 
 namespace Swag
 {
+    // Lets Core follow the compiler's slice protocol during the first bootstrap build.
+    internal const SliceEndIsExclusive = true
+
     // Declarations an attribute can be applied to, as given to [[AttrUsage]].
     enum AttributeUsage: u32
     {

@@ -176,7 +176,7 @@ struct Program
     guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                      // Function that tells it
     sourceRoot:      string = ""                        // Base directory for shader source names
-    parts:           maybe *const ProgramParts          // Needed unless the program is for a device
+    parts:           maybe *const ProgramParts          // Set before the sources are added
     isShaderText:    bool                               // The sources are the text of shaders alone
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all

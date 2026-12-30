@@ -3,11 +3,53 @@
 
 using Core
 
-// The sources of the runtime that a program reads together, the first time that it needs one of them.
+// The files of the runtime that a program reads together, the first time that it needs one of them.
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
-// limits are in the text of the compiler.
-private const RuntimeSources: [21] [..] const u8 = [
+// limits are in the text of the compiler. The files of Linux, those of Windows and those of the test command come last.
+private const RuntimeNames: [35] string = [
+    "atomic.swg",
+    "bootstrapallocator.swg",
+    "commandline.swg",
+    "computeplacement.swg",
+    "core.swg",
+    "error.swg",
+    "executor.swg",
+    "memory.swg",
+    "movedfunc.swg",
+    "parallel.swg",
+    "print.swg",
+    "scratchallocator.swg",
+    "symbols.swg",
+    "sync.swg",
+    "task.swg",
+    "tests.swg",
+    "thread.swg",
+    "tls.swg",
+    "valueborrow.swg",
+    "work.swg",
+    "workpressure.swg",
+    "os.linux.exception.swg",
+    "os.linux.pressure.swg",
+    "os.linux.process.swg",
+    "os.linux.swg",
+    "os.linux.symbols.swg",
+    "os.linux.memory.swg",
+    "os.win32.swg",
+    "allocator.pages.swg",
+    "allocator.swg",
+    "scheduler.swg",
+    "allocator.testing.swg",
+    "core.testing.swg",
+    "error.testing.swg",
+    "print.testing.swg"]
+
+private const FirstLinux  = 21_u64
+private const Windows     = 27_u64
+private const FirstCommon = 28_u64     // Those of the allocator, whose code follows the one of the system
+private const FirstTest   = 31_u64
+
+private const RuntimeSources: [RuntimeNames.count] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/atomic.swg")),
     #run codeOf(#include("../../../../../../runtime/bootstrapallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/commandline.swg")),
@@ -28,35 +70,76 @@ private const RuntimeSources: [21] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/tls.swg")),
     #run codeOf(#include("../../../../../../runtime/valueborrow.swg")),
     #run codeOf(#include("../../../../../../runtime/work.swg")),
-    #run codeOf(#include("../../../../../../runtime/workpressure.swg"))]
-
-// Those of Linux only.
-private const LinuxSources: [5] [..] const u8 = [
+    #run codeOf(#include("../../../../../../runtime/workpressure.swg")),
     #run codeOf(#include("../../../../../../runtime/os.linux.exception.swg")),
     #run codeOf(#include("../../../../../../runtime/os.linux.pressure.swg")),
     #run codeOf(#include("../../../../../../runtime/os.linux.process.swg")),
     #run codeOf(#include("../../../../../../runtime/os.linux.swg")),
-    #run codeOf(#include("../../../../../../runtime/os.linux.symbols.swg"))]
+    #run codeOf(#include("../../../../../../runtime/os.linux.symbols.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.linux.memory.swg")),
+    #run codeOf(#include("../../../../../../runtime/os.win32.swg")),
+    #run codeOf(#include("../../../../../../runtime/allocator.pages.swg")),
+    #run codeOf(#include("../../../../../../runtime/allocator.swg")),
+    #run codeOf(#include("../../../../../../runtime/scheduler.swg")),
+    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/error.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
 
-// Their names, for the errors.
-private const RuntimeNames: [21] string = [
-    "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "computeplacement.swg",
-    "core.swg",
-    "error.swg", "executor.swg", "memory.swg", "movedfunc.swg",
-    "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
-    "sync.swg", "task.swg", "tests.swg", "thread.swg",
-    "tls.swg", "valueborrow.swg", "work.swg", "workpressure.swg"]
+// Returns the source of each name.
+func plainRuntime()->[..] const string => cast([..] const string, RuntimeSources)
 
-private const LinuxNames: [5] string = [
-    "os.linux.exception.swg", "os.linux.pressure.swg", "os.linux.process.swg", "os.linux.swg",
-    "os.linux.symbols.swg"]
+// The same sources in one stream, one after the other, for the programs that compile the text of shaders: it uses none of
+// them unless it is wrong.
+private struct PackedRuntime
+{
+    bytes: [..] const u8
+    ends:  [RuntimeNames.count] u64     // Where each source ends in the text
+}
 
-// The source of each system that has the pages of the allocator. The one of Windows has everything else too.
-private const LinuxSource:   [..] const u8 = #run codeOf(#include("../../../../../../runtime/os.linux.memory.swg"))
-private const WindowsSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/os.win32.swg"))
-private const PagesSource                  = #run codeOf(#include("../../../../../../runtime/allocator.pages.swg"))
-private const AllocatorSource              = #run codeOf(#include("../../../../../../runtime/allocator.swg"))
-private const SchedulerSource              = #run codeOf(#include("../../../../../../runtime/scheduler.swg"))
+private const PackedSources = #run packRuntime()
+
+private func packRuntime()->PackedRuntime
+{
+    var ends: [RuntimeNames.count] u64
+    var text: String
+    for source, i in RuntimeSources
+    {
+        text.append(cast(string, source))
+        ends[i] = text.count
+    }
+
+    let packed = expect Compress.Lz4.compress(text.toSlice())
+    let bytes  = cast([*] u8, Memory.alloc(packed.count))
+    Memory.copy(bytes, unwrap packed.buffer, packed.count)
+    return {Swag.makeSlice(bytes, packed.count), ends}
+}
+
+private struct OpenedRuntime
+{
+    bytes: Array!{u8}
+    texts: Array!{string}
+}
+
+private var g_OpenedRuntime: Swag.Once!{OpenedRuntime}
+
+func packedRuntime()->[..] const string => g_OpenedRuntime.get(func()->OpenedRuntime => openRuntime()).texts.toSlice()
+
+private func openRuntime()->OpenedRuntime
+{
+    Memory.useProcessAllocator()
+    var result: #returntype
+    result.bytes = expect Compress.Lz4.decompress(PackedSources.bytes, PackedSources.ends[RuntimeNames.count - 1])
+    let text  = cast(string, result.bytes.toSlice())
+    var start = 0_u64
+    for end in PackedSources.ends
+    {
+        result.texts.add(text[start until end])
+        start = end
+    }
+
+    return result
+}
 
 // What ends the allocator in a process that goes on. Each part follows its source, which alone reaches what it
 // frees.
@@ -174,13 +257,6 @@ private const SchedulerText = """
 
     """
 
-// Those that only the test command has.
-private const RuntimeTestSources: [4] [..] const u8 = [
-    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")), #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
-    #run codeOf(#include("../../../../../../runtime/error.testing.swg")), #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
-
-private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
-
 // Holds these sources for a program.
 #[Swag.NoCopy]
 struct RuntimeFiles
@@ -222,7 +298,8 @@ impl RuntimeFiles
         let files: func||() = func|me, options|() { me.parse(options) }
         .reading.spawn(files)
         let hasTests        = program.hasTests
-        let names: func||() = func|me, system, hasTests|() { me.note(system, hasTests) }
+        let texts           = runtimeTexts(program)
+        let names: func||() = func|me, texts, system, hasTests|() { me.note(texts, system, hasTests) }
         .naming.spawn(names)
     }
 
@@ -239,7 +316,7 @@ impl RuntimeFiles
         .parse(libraryOptions(program))
     }
 
-    private mtd note(system: Swag.TargetOs, hasTests: bool) { noteRuntimeNames(ref .names, system, hasTests) }
+    private mtd note(texts: [..] const string, system: Swag.TargetOs, hasTests: bool) { noteRuntimeNames(ref .names, texts, system, hasTests) }
 
     private mtd parse(options: LexOptions)
     {
@@ -251,39 +328,36 @@ impl RuntimeFiles
 
     private mtd list(program: *const Program)
     {
-        for source, i in RuntimeSources
+        let texts = runtimeTexts(program)
+        for i in FirstLinux
         {
-            .add(RuntimeNames[i], source, RuntimeNames[i] == "valueborrow.swg" ? BorrowStorageText : "")
+            .add(RuntimeNames[i], texts[i], RuntimeNames[i] == "valueborrow.swg" ? BorrowStorageText : "")
         }
 
         let isWindows = program.system == .Windows
-        for source, i in LinuxSources where not isWindows
+        for i in FirstLinux until Windows where not isWindows
         {
-            .add(LinuxNames[i], source)
+            .add(RuntimeNames[i], texts[i], i + 1 == Windows ? RegistryText : "")
         }
 
         if isWindows
         {
-            .add("os.win32.swg", WindowsSource, WindowsText)
-        }
-        else
-        {
-            .add("os.linux.memory.swg", LinuxSource, RegistryText)
+            .add(RuntimeNames[Windows], texts[Windows], WindowsText)
         }
 
-        .add("allocator.pages.swg", PagesSource, PagesText)
-        .add("allocator.swg", AllocatorSource, AllocatorText)
-        .add("scheduler.swg", SchedulerSource, String.join(SchedulerText, "\nconst __isHosted = ", program.isFile ? "false\n" : "true\n").toString())
-        for source, i in RuntimeTestSources where program.hasTests
+        .add(RuntimeNames[FirstCommon], texts[FirstCommon], PagesText)
+        .add(RuntimeNames[FirstCommon + 1], texts[FirstCommon + 1], AllocatorText)
+        .add(RuntimeNames[FirstCommon + 2], texts[FirstCommon + 2], String.join(SchedulerText, "\nconst __isHosted = ", program.isFile ? "false\n" : "true\n").toString())
+        for i in FirstTest until RuntimeNames.count where program.hasTests
         {
-            .add(RuntimeTestNames[i], source)
+            .add(RuntimeNames[i], texts[i])
         }
     }
 
     // Adds a source, with more functions at its end.
-    private mtd add(name: string, source: [..] const u8, last = "")
+    private mtd add(name, source: string, last = "")
     {
-        var text = String.from(cast(string, source))
+        var text = String.from(source)
         if last.count
         {
             // The program can have a registry and a scheduler of its own.
@@ -342,44 +416,38 @@ func isRuntimeName(program: *Program, name: string)->bool
     }
     else if runtime.names.count == 0
     {
-        noteRuntimeNames(ref runtime.names, program.system, program.hasTests)
+        noteRuntimeNames(ref runtime.names, runtimeTexts(program), program.system, program.hasTests)
     }
 
     return runtime.names.contains(name)
 }
 
-private func noteRuntimeNames(names: *HashSet!{string}, system: Swag.TargetOs, hasTests: bool)
+private func noteRuntimeNames(names: *HashSet!{string}, texts: [..] const string, system: Swag.TargetOs, hasTests: bool)
 {
-    noteNames(names, ContextSource)
-    noteNames(names, BuildSource)
-    noteNames(names, system == .Windows ? WindowsSource : LinuxSource)
-    noteNames(names, PagesSource)
-    noteNames(names, AllocatorSource)
-    noteNames(names, SchedulerSource)
-    for source in RuntimeSources
+    noteNames(names, cast(string, ContextSource))
+    noteNames(names, cast(string, BuildSource))
+    for text, i in texts
     {
-        noteNames(names, source)
-    }
-
-    for source in LinuxSources where system != .Windows
-    {
-        noteNames(names, source)
-    }
-
-    for source in RuntimeTestSources where hasTests
-    {
-        noteNames(names, source)
+        let isLinux = i >= FirstLinux and i < Windows
+        if (not isLinux or system != .Windows) and
+           (i != Windows or system == .Windows) and
+           (i < FirstTest or hasTests)
+        {
+            noteNames(names, text)
+        }
     }
 }
+
+// Returns the sources of the runtime, in the order of their names.
+private func runtimeTexts(program: *const Program)->[..] const string => program.parts!.runtime()
 
 // Adds the names that a source declares.
 //
 // Declarations start a line. Those of a namespace that the source opens are one step to the right, as are a
 // few that programs cannot use, which does not matter.
-private func noteNames(names: *HashSet!{string}, source: [..] const u8)
+private func noteNames(names: *HashSet!{string}, source: string)
 {
-    let text = cast(string, source)
-    var i    = 0_u64
+    var i = 0_u64
     while i < source.count
     {
         var at = i
@@ -396,7 +464,7 @@ private func noteNames(names: *HashSet!{string}, source: [..] const u8)
 
         if at == i or at - i == 4
         {
-            noteName(names, text[at until end])
+            noteName(names, source[at until end])
         }
 
         i = end + 1

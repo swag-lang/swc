@@ -257,6 +257,7 @@ struct MemoryChecker
     baseOf:       Array!{u32}        // By value: the one that it was made from
     pairOf:       Array!{u32}        // By value: the address that it is the count of, or `NoValue`
     writes:       Array!{u32}        // By value: number of instructions that write it
+    returnOnly:   Array!{bool}       // By value: only a return reads it, once this has been asked
     constants:    Array!{u64}        // By value: its bits, or `AnyOffset`
     indexFrom:    Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
     scales:       Array!{u64}        // By value: a number that it is a multiple of, or one
@@ -728,6 +729,7 @@ impl MemoryChecker
         .hidden.clear()
         .brought.clear()
         .codeSearch.start()
+        .returnOnly.clear()
         .keptOnce.clear()
         .captured.clear()
         .captures = NoValue
@@ -1127,6 +1129,7 @@ impl MemoryChecker
     // Tells what a value leads to, beside what is known already.
     mtd bind(value: IrValue, region: u32, shift: u64)
         where ends .graph
+        where ends .returnOnly
     {
         if region == NoValue
         {
@@ -1142,7 +1145,7 @@ impl MemoryChecker
             return
         }
 
-        if not .chooses(value, region)
+        if not .chooses(value, region, shift)
         {
             .graph.unite(.regionOf[value], region)
         }
@@ -1154,10 +1157,11 @@ impl MemoryChecker
         }
     }
 
-    // Gives a value that shows one of two places a region of its own, inside both: `blob = flip ? source : buffer` does not make one place of
-    // them. Returns false when these places have addresses, which the value can then read or write in each one.
-    private mtd chooses(value: IrValue, region: u32)->bool
+    // Gives a value that shows one of two places a region of its own, inside both. It keeps both places apart when the value can only
+    // be returned, or when there are no addresses that the value could read or write in each place.
+    private mtd chooses(value: IrValue, region: u32, shift: u64)->bool
         where ends .graph
+        where ends .returnOnly
     {
         let known  = .graph.find(.regionOf[value])
         let next   = .graph.find(region)
@@ -1168,14 +1172,14 @@ impl MemoryChecker
             return true
         }
 
-        let isPlain = first.type != Native.Invalid and
+        let isPlace = first.type != Native.Invalid and
                       first.type == second.type and
                       not first.isEmpty and
                       not second.isEmpty and
                       not .graph.isFixed(known) and
-                      not .graph.isFixed(next) and
-                      .types.isWordless(first.type)
-        if not isPlain
+                      not .graph.isFixed(next)
+        if not isPlace or not .types.isWordless(first.type) and
+                          not (shift == 0 and .shiftOf[value] == 0 and first.type == .types.targetOf(.info!.returnType) and .isOnlyReturned(value))
         {
             return false
         }
@@ -1211,6 +1215,52 @@ impl MemoryChecker
 
         .addChoice(choice, next)
         return true
+    }
+
+    // Tells whether returning a value is the only way the function reads it.
+    private mtd isOnlyReturned(value: IrValue)->bool
+        where ends .returnOnly
+    {
+        if .returnOnly.isEmpty()
+        {
+            let code = unwrap .code
+            reset(ref .returnOnly, code.values.count, false)
+            for ref inst in code.code where inst.op == .Return and inst.type == .I64 and inst.a != NoValue
+            {
+                .returnOnly[inst.a] = true
+            }
+
+            for ref inst in code.code where inst.op != .Return
+            {
+                let traits = traitsOf(inst)
+                if traits & .ReadsA
+                {
+                    .returnOnly[inst.a] = false
+                }
+
+                if traits & .ReadsB
+                {
+                    .returnOnly[inst.b] = false
+                }
+
+                if traits & .ReadsDst
+                {
+                    .returnOnly[inst.dst] = false
+                }
+
+                if traits & .ReadsImm
+                {
+                    .returnOnly[inst.imm] = false
+                }
+            }
+
+            for arg in code.arguments where arg != NoValue
+            {
+                .returnOnly[arg] = false
+            }
+        }
+
+        return .returnOnly[value]
     }
 
     private mtd const isChoice(region: u32)->bool => .graph.regions[region].isChoice and .graph.regions[region].flags == .Zero

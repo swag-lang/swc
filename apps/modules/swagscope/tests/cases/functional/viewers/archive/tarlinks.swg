@@ -361,7 +361,13 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let epoch   = Time.DateTime{1970, 1, 1}.toLocal()
     Swag.require((unwrap listing.archive.tryFindEntry("epoch.txt")).modified == epoch)
     Swag.require((unwrap listing.archive.tryFindEntry("after-pax.txt")).modified == earlier)
-    for path in ["blank.txt", "invalid.txt", "base-256.txt", "pax.txt", "global.txt"]
+    for path in ["pax.txt", "global.txt"]
+    {
+        let member = unwrap listing.archive.tryFindEntry(path)
+        Swag.require(member.modified == Time.DateTime{2024, 1, 1, 0, 0, 1, 500}.toLocal())
+    }
+
+    for path in ["blank.txt", "invalid.txt", "base-256.txt"]
     {
         let member = unwrap listing.archive.tryFindEntry(path)
         Swag.require(not member.modified.year)

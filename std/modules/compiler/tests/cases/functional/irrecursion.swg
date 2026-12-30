@@ -669,3 +669,63 @@ private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
         Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
     }
 }
+
+// An inner loop shares the first level of a recursion. Its calls still go to the function.
+#test
+{
+    for nested in [false, true]
+    {
+        var module: IrModule
+        var f    = IrWriter.start(ref module, "fold", .I64, [.I64, .I64])
+        let leaf = f.addBlock()
+        let next = f.addBlock()
+        f.branch(f.op(.Eq, .I64, 0, f.integer(.I64, 0)), leaf, next)
+        f.begin(leaf)
+        f.ret(1)
+        f.begin(next)
+        let rest = f.call(.Call, .I64, f.index, [f.op(.Sub, .I64, 0, f.integer(.I64, 1)), 1])
+        f.ret(f.op(.Xor, .I64, 1, f.op(.Add, .I64, rest, 0)))
+
+        var b     = IrWriter.start(ref module, "scan", .I64, [.I64, .I64])
+        let outer = b.addBlock()
+        let inner = b.addBlock()
+        let step  = b.addBlock()
+        let done  = b.addBlock()
+        let i     = b.value(.I64)
+        let j     = b.value(.I64)
+        let sum   = b.value(.I64)
+        b.copy(i, b.integer(.I64, 0))
+        b.copy(sum, b.integer(.I64, 0))
+        b.jump(outer)
+        b.begin(outer)
+        b.copy(j, b.integer(.I64, 0))
+        b.jump(inner)
+        b.begin(inner)
+        let item = b.call(.Call, .I64, f.index, [j, i])
+        b.copy(sum, b.op(.Add, .I64, sum, item))
+        b.nextTurn(j, 0, inner, step)
+        if nested
+        {
+            b.nextTurn(i, 1, outer, done)
+        }
+        else
+        {
+            b.jump(done)
+            b.begin(done)
+        }
+
+        b.ret(sum)
+        let original = module
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require((countOf(ref module, 1, .Xor) != 0) == nested)
+        Swag.require(countOf(ref module, 1, .Call) != 0)
+        for n in 10_u64
+        {
+            let args   = [n, 4]
+            let before = runOnce(ref original, 1, args)
+            let after  = runOnce(ref module, 1, args)
+            Swag.require(before.isFinished() and after.isFinished() and before.value == after.value)
+        }
+    }
+}

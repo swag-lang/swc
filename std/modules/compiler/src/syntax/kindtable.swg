@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // A table with one value for each value of the enum `Kind`, numbered from zero.

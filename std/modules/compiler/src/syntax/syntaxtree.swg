@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -148,14 +149,8 @@ impl SyntaxTree
     mtd add(kind: AstKind, token: TokenId, a = 0_u32, b = 0_u32, flags = 0_u8, modifiers = 0_u16)->NodeId
         where ends .nodes
     {
-        let id   = cast(u32, .nodes.count)
-        let node = ref .nodes.emplaceAddress()[0]
-        node.kind      = kind
-        node.flags     = flags
-        node.modifiers = modifiers
-        node.token     = token
-        node.a         = a
-        node.b         = b
+        let id = cast(u32, .nodes.count)
+        .nodes.add(SyntaxNode{kind, flags, modifiers, token, a, b})
         return id
     }
 
@@ -237,14 +232,21 @@ impl SyntaxTree
     //
     // The view is valid until the tree changes.
     mtd const list(slot: u32)->[..] const u32
+        where result from .pool
         where never writes
     {
-        let storage = .pool.storage()
-        return Swag.makeSlice(cast([*] const u32, storage + slot + 1), slot == 0 ? 0_u64 : cast(u64, storage[slot]))
+        if slot == 0
+        {
+            return []
+        }
+
+        let first = cast(u64, slot) + 1
+        return .pool.toSlice()[first until first + .pool[slot]]
     }
 
     // Returns the items of the list held by the slot at `index` of a node.
     mtd const listOf(id: NodeId, index: u32)->[..] const u32
+        where result from .pool
         where never writes => .list(.slot(id, index))
 
     // Appends the children of a node to `result`, in source order, without the absent ones.

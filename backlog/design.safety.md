@@ -73,8 +73,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
 - Decided: an end in an object that the function made, where nothing was put since, leaves what is older than this object (`memory.new_end.swg`).
-- Open: `Memory.delete(.next)`, then `.next = copy`, is refused in a function that also gives `.next orelse me`: the checker takes both for one object
-  and asks for `ends me` (`tests/strict/open/memory.end_before_new.swg`). Expected: `ends .next` is enough.
+- Decided: when an unshifted pointer is read only by a return, the checker keeps the regions of its
+  alternatives distinct. A method can replace `.next` and return `.next orelse me` with `ends .next`
+  (`memory.end_before_new.swg`). The return still accounts for every possible source and rejects
+  ended or escaping views (`memory.returned_choice.swg`).
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
@@ -830,7 +832,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 16 memory fixtures outside the normal strict suite. Ten
+- Evidence: `tests/strict/open` has 15 memory fixtures outside the normal strict suite. Nine
   produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
   diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
   Two depend on the unfinished arena and pin rules.
@@ -878,9 +880,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 112 of 316 | 152 of 202 |
+  | `video` | 111 of 316 | 151 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 523 of 545 | 369 of 393 |
+  | `compiler` | 513 of 545 | 371 of 395 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets

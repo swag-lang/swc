@@ -869,6 +869,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
+- Evidence: Release Safe borrow-guard cleanup can leave a no-op between an aggregate result call
+  and its jump. The duplicate-escape check follows the jump across those no-ops to the verified
+  copy of the same result bytes. The ternary fixture reports the escaping view once, and its
+  companion still reports both independent local views. Release and Release Safe preserve those
+  verdicts on Linux and in Windows target checks.
 - Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
   focused cases. Move each fixture into the normal suite once its documented verdict holds, including
   view fields written as slices and strings. Rerun the extended watcher on stored closures with real `core`

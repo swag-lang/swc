@@ -36,8 +36,8 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>9,9 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:81.33333%"></i></div>
-<div class="line score"><div class="ok">Release gagne 61 fois</div><div class="bad">Le concurrent gagne 14 fois</div></div>
+<div class="bar"><i style="width:82.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 62 fois</div><div class="bad">Le concurrent gagne 13 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>5,8 %</b> de temps en moins</span></div>
@@ -119,7 +119,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>spectral</td><td><b class="ok">268,620</b></td><td>320,166</td><td>Clang O3 v3</td><td>468,594</td></tr>
 <tr><td>stencil</td><td><b class="ok">138,273</b></td><td>145,100</td><td>GCC O3 v3</td><td>158,153</td></tr>
 <tr><td>sudoku</td><td><b class="ok">146,727</b></td><td>154,991</td><td>GCC O3 v3</td><td>175,714</td></tr>
-<tr><td>suffix</td><td>146,118</td><td>176,985</td><td>Clang O2</td><td><b class="ok">131,135</b></td></tr>
+<tr><td>suffix</td><td><b class="ok">123,953</b></td><td>143,264</td><td>Clang O3 v3</td><td>130,436</td></tr>
 <tr><td>treap</td><td><b class="ok">307,498</b></td><td>441,239</td><td>GCC O2</td><td>386,981</td></tr>
 <tr><td>trialdiv</td><td><b class="ok">206,743</b></td><td>211,913</td><td>Clang O3 v3</td><td>208,439</td></tr>
 <tr><td>trie</td><td><b class="ok">190,791</b></td><td>262,089</td><td>Clang O2</td><td>196,338</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · Banc complet sur master 596175d37e, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour kmeans (4d71601523) et csv (00aad9fe34). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · Banc complet sur master 596175d37e, 7 mesures après échauffement. Derniers contrôles sur master, 9 mesures pour kmeans (4d71601523), csv (00aad9fe34) et suffix (ef62bfd542). Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

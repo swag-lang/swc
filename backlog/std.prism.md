@@ -1698,6 +1698,13 @@ window samples the scene texture directly. Headless callers can request CPU read
     openings with different residency. The decoder still holds positions,
     corner indices and triangle arrays. Stream these in windows before expecting
     the largest sources to fit. Check the remaining white and black surfaces.
+  - In a longer fixed opening, 48 samples at 75–105 s gave a median 80.9 ms
+    per frame, 45.1 ms CPU and 25.7 ms GPU. Three visible meshes were still
+    missing at the end. Bypassing cluster seeds when the distant mesh passed
+    the coarsening threshold increased the median cluster pass from 9.2 to
+    11.3 ms and total GPU time to 26.1 ms. Discarded that experiment. Measure
+    spatial rejection before expanding instances instead. The lights timer
+    includes waits for draw preparation and must not be added to it.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

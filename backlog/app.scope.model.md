@@ -682,6 +682,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
+- Reproduce shutdown separately. With the full Electric Dreams map open over
+  native Release MCP, close stdin after 75–105 s of fixed-camera statistics.
+  Repeated runs ended with `error: value is null` and exit code 0xffffffff,
+  even when the main surface was destroyed and pumped before returning from
+  the server. That experiment was removed. Two devmode runs exited cleanly
+  at 52 and 107 s, the latter still missing 793 visible meshes. Locate the failing drop with source positions enabled
+  under equivalent residency and cover closing both during and after cooking.
 - Next: measure with more cold openings whether the meshes of the partial scene, which cook during
   the import, delay the complete scene. Use the Electric Dreams route in [std.prism.210](std.prism.md#stdprism210--keep-electric-dreams-navigable-from-the-first-preview-through-streaming)
   and the memory limits in [std.prism.211](std.prism.md#stdprism211--admit-large-worlds-against-host-and-device-memory-together).

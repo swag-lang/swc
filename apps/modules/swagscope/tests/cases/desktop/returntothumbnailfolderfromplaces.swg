@@ -24,10 +24,12 @@ using Core, Gui
 
     for destination in [second, folder]
     {
+        // The house button opens the menu that holds the ancestors of the path, and Places.
         let crumb = explorer.address.breadcrumb
-        let rect  = crumb.surfaceRect()
-        var point = Math.Point{rect.x + crumb.themeMetrics().control_DialogHeight * 0.5, rect.vertCenter()}
-        input.moveTo(crumb, point)
+        let home  = explorer.paneForm.home
+        let rect  = home.surfaceRect()
+        var point = Math.Point{rect.horzCenter(), rect.vertCenter()}
+        input.moveTo(home, point)
         journey.surface.surfaceToScreen(ref point)
         var accepted: bool
 

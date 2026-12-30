@@ -215,7 +215,7 @@ func acceptsAnyBytes(types: *const TypeTable, type: TypeId)->bool
         return acceptsAnyBytes(types, types.get(plain).element)
     }
 
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return TypeTable.isInteger(kind) or TypeTable.isFloat(kind)
     }
@@ -278,7 +278,7 @@ func nameResult(body: *Body, place: Operand)
     }
 
     let kind     = body.kindOf(place.type)
-    let isStruct = kind == .Struct or kind == .Record
+    let isStruct = TypeTable.hasFields(kind)
     body.builder.markPlace(isStruct ? .Temporary : .Frame, place.first, place.type, body.builder.position)
 }
 

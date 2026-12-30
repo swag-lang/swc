@@ -336,7 +336,7 @@ private impl WayChecker
             return not isConstView(program, info.returnType)
         }
 
-        if kind != .Struct and kind != .Record and kind != .Array
+        if not TypeTable.hasFields(kind) and kind != .Array
         {
             return false
         }
@@ -695,7 +695,7 @@ impl StructFacts
         let types = ref program.types
         let plain = types.plainOf(mark.owner)
         let kind  = types.kindOf(plain)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return .Unknown
         }

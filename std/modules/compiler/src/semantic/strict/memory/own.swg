@@ -79,7 +79,7 @@ impl MemoryChecker
         {
             let place = .paramPlace[i]
             let kind  = types.kindOf(place.type)
-            if place.isHeld or kind != .Struct and kind != .Record
+            if place.isHeld or not TypeTable.hasFields(kind)
             {
                 continue
             }
@@ -191,7 +191,7 @@ impl MemoryChecker
         let param = root.index
         let place = .paramPlace[param]
         let kind  = .program!.types.kindOf(place.type)
-        if place.isHeld or kind != .Struct and kind != .Record
+        if place.isHeld or not TypeTable.hasFields(kind)
         {
             return
         }
@@ -339,7 +339,10 @@ impl MemoryChecker
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
-        if first == AnyOffset or size == WholeSize or record.kind != .Struct and record.kind != .Record or not .types.hasUnion(item)
+        if first == AnyOffset or
+           size == WholeSize or
+           not TypeTable.hasFields(record.kind) or
+           not .types.hasUnion(item)
         {
             return true
         }

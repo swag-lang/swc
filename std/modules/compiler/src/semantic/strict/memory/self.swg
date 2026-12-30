@@ -121,7 +121,7 @@ func enterField(types: *const TypeTable, place: *SelfPlace)->bool
     }
 
     let kind = types.kindOf(item)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -730,7 +730,7 @@ impl MemoryChecker
             {
                 let type = .program!.types.plainOf(.heldTypes[k])
                 let kind = .program.types.kindOf(type)
-                if kind == .Struct or kind == .Record
+                if TypeTable.hasFields(kind)
                 {
                     .readSelfStore(ref store, holder, source, type)
                 }
@@ -1068,7 +1068,7 @@ impl MemoryChecker
                 let field = ref types.fields[index]
                 let isIn  = field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
                 let item  = types.plainOf(field.type)
-                if not isIn or types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+                if not isIn or not TypeTable.hasFields(types.kindOf(item))
                 {
                     break
                 }

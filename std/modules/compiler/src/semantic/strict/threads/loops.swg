@@ -1479,7 +1479,7 @@ private func onlyReadsAt(program: *const Program, signatures: *const StrictSigna
     var place = offset
     for _ in MaxDepth
     {
-        if types.kindOf(inner) != .Struct and types.kindOf(inner) != .Record
+        if not TypeTable.hasFields(types.kindOf(inner))
         {
             return isConstView(program, inner) and not leadsToWrites(program, signatures, inner)
         }

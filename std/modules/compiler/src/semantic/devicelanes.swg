@@ -208,7 +208,7 @@ func copyFields(body: *Body, target, source: Operand)
             copyFields(body, partOf(body, target, record.element, i * size), partOf(body, source, record.element, i * size))
         }
     }
-    else if (kind == .Struct or kind == .Record) and not hasSharedPlaces(body, target.type)
+    else if TypeTable.hasFields(kind) and not hasSharedPlaces(body, target.type)
     {
         let layout = deref types.structOf(target.type)
         for i in layout.fieldCount

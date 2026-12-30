@@ -1187,7 +1187,7 @@ impl MemoryChecker
                 item = types.plainOf(types.get(item).element)
             }
 
-            if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+            if not TypeTable.hasFields(types.kindOf(item))
             {
                 return false
             }

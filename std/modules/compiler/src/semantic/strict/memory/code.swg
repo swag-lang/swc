@@ -960,7 +960,7 @@ impl MemoryChecker
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record
+            if not TypeTable.hasFields(record.kind)
             {
                 return 0
             }

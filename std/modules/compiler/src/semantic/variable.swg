@@ -284,7 +284,7 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, typeNode:
 {
     let name       = body.program.nameOf(body.unit, token)
     let hasDefault = flags & NodeFlag.VarConst == 0 and body.kindOf(type) == .Struct
-    if flags & NodeFlag.VarConst != 0 and (body.kindOf(type) == .Struct or body.kindOf(type) == .Record)
+    if flags & NodeFlag.VarConst != 0 and TypeTable.hasFields(body.kindOf(type))
     {
         declareConstant(body, token, wholeConstant(body, defaultOf(body, type, token), typeNode))
         return
@@ -492,7 +492,7 @@ func declareNamed(body: *Body, unit: u32, name: NameId, token: TokenId, value: O
 private func holdsArray(program: *const Program, type: TypeId)->bool
 {
     let kind = program.types.kindOf(type)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return kind == .Array
     }
@@ -549,7 +549,7 @@ private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8, sou
     let isNamed  = tree.node(pattern).flags & NodeFlag.PatternNamed != 0
     let kind     = value.isError() ? TypeKind.Invalid : body.kindOf(value.type)
     var problem  = value.isError()
-    if not problem and kind != .Struct and kind != .Record
+    if not problem and not TypeTable.hasFields(kind)
     {
         let literal = plainLiteral(tree, source)
         body.report(.SemaErrDecompositionNotStruct, pattern, {"type", literal.count != 0 ? String.from(literal) : program.typeName(value.type)})
@@ -1227,7 +1227,7 @@ private func lentStruct(body: *Body, node: NodeId)->u32
                   body.locals[local - 1].isExpanded and
                   tree.kindOf(node) == .IndexExpr and
                   tree.slot(node, 0) == root
-    return kind == .Struct or kind == .Record or isArray ? local : 0_u32
+    return TypeTable.hasFields(kind) or isArray ? local : 0_u32
 }
 
 // Checks that a value can be written, and tells why it cannot.

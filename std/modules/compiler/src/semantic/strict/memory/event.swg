@@ -4303,7 +4303,7 @@ impl MemoryChecker
         while first != AnyOffset and size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or not text.isEmpty() and (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
+            if not TypeTable.hasFields(kind) or not text.isEmpty() and (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
             {
                 if step
                 {

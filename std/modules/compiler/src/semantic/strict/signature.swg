@@ -693,7 +693,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
             }
         }
 
-        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        if not TypeTable.hasFields(types.kindOf(item))
         {
             return result
         }

@@ -747,7 +747,7 @@ impl MemoryChecker
             return width != 0 and .isInside(element, goal, offset % width)
         }
 
-        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        if not TypeTable.hasFields(types.kindOf(item))
         {
             return false
         }
@@ -824,7 +824,7 @@ impl MemoryChecker
                 // What a view shows ends, and not the view.
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: not TypeTable.hasFields(kind), callee: callee, effect: .effect,
                                         param: param, wayFirst: way.first, waySize: way.size, wayBase: holder.base, wayRegion: holder.region, wayAt: wayAt})
                 return
             }
@@ -835,7 +835,7 @@ impl MemoryChecker
         let isWhole = place.root == .Param and
                       place.count == 0 and
                       not program.params[info.firstParam + place.index].isMe
-        let isOwner = kind == .Struct or kind == .Record
+        let isOwner = TypeTable.hasFields(kind)
         let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
                       ? .captureRange(callee, place.steps[0].first)
                       : CaptureRange{AnyOffset, 0}
@@ -1055,7 +1055,7 @@ impl MemoryChecker
                 let field = ref types.fields[i]
                 let use   = signatures.structs.useOf(i)
                 let kind  = types.kindOf(types.plainOf(field.type))
-                let isIn  = kind == .Struct or kind == .Record or kind == .Array
+                let isIn  = TypeTable.hasFields(kind) or kind == .Array
                 if isIn or use == .Owned
                 {
                     .addEndEffects(at, {region: place.region, first: shifted(place.first, field.offset), size: types.sizeOf(field.type), type: types.plainOf(field.type)}, depth + (isIn ? 0_u32 : 1))
@@ -1074,7 +1074,7 @@ impl MemoryChecker
         let item  = types.plainOf(type)
         let held  = TypeTable.isAddress(types.kindOf(item)) ? types.plainOf(.types.targetOf(item)) : item
         let kind  = types.kindOf(held)
-        return (kind == .Struct or kind == .Record) and .isShown(place, held)
+        return TypeTable.hasFields(kind) and .isShown(place, held)
     }
 
     // Returns whether a place of a parameter is an owned storage whose values show nothing, as the one of `Array!{u8}`: whatever the
@@ -1778,7 +1778,7 @@ impl MemoryChecker
     private mtd isObject(type: TypeId)->bool
     {
         let kind = type != Native.Invalid ? .program!.types.storageKind(type) : TypeKind.Void
-        return kind == .Struct or kind == .Record
+        return TypeTable.hasFields(kind)
     }
 
     // Tells what the addresses of a new value show.

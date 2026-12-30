@@ -44,7 +44,7 @@ private const Rewritten = NoValue - 1     // Definition of a value that has seve
 
 impl ParameterPropagator
 {
-    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder, addresses: maybe *ConstantAddresses = null)
+    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder, addresses: maybe *ConstantAddresses = null, places: [..] const KeptPlace = [])
     {
         .first.clear()
         .known.clear()
@@ -52,7 +52,9 @@ impl ParameterPropagator
         for ref function, i in module.functions
         {
             let cycle   = calls.cycleOf[i]
-            let isKnown = function.isLocal and not calls.isLate[i] and calls.cycles[cycle + 1] == calls.cycles[cycle] + 1
+            let isKnown = function.isLocal and
+                          not calls.isLate[i] and
+                          calls.cycles[cycle + 1] == calls.cycles[cycle] + 1
             .first.add(cast(u32, .known.count))
             for _ in function.paramCount
             {
@@ -84,7 +86,7 @@ impl ParameterPropagator
 
         if addresses and addresses.hasFunctions
         {
-            .resolveTargets(names, addresses)
+            .resolveTargets(places, names, addresses)
         }
 
         forEachGroup(module.functions.count, names.workers, func|me, module|(start, end: u64)
@@ -193,7 +195,7 @@ private impl ParameterPropagator
 
     // Record what each caller can read from its constants, including those given as parameters,
     // before inserting definitions invalidates the instruction pointers in the names.
-    mtd resolveTargets(names: *const ModuleNames, addresses: *ConstantAddresses)
+    mtd resolveTargets(places: [..] const KeptPlace, names: *const ModuleNames, addresses: *ConstantAddresses)
     {
         addresses.first.reserve(names.lists.count + 1)
         for list, index in names.lists
@@ -202,7 +204,7 @@ private impl ParameterPropagator
             addresses.first.add(cast(u32, first))
             for ref name in list.names where name.op == .GlobalAddress and name.inst.detail == 2
             {
-                addresses.addTarget(name.inst.imm)
+                addresses.addTargets(places, name.inst.imm)
             }
 
             for place in .first[index] until .first[index + 1]
@@ -210,7 +212,7 @@ private impl ParameterPropagator
                 let argument = .known[place]
                 if argument.state == .Same and argument.op == .GlobalAddress
                 {
-                    addresses.addTarget(argument.imm)
+                    addresses.addTargets(places, argument.imm)
                 }
             }
 

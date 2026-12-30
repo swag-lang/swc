@@ -182,12 +182,12 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         target.ret(target.op(.Mul, .I64, 0, target.integer(.I64, i + 2)))
     }
 
-    var apply = IrWriter.start(ref module, "apply", .I64, [.I64, .I64])
+    var apply   = IrWriter.start(ref module, "apply", .I64, [.I64, .I64])
     let capture = apply.op(.Add, .I64, 0, apply.integer(.I64, 8))
     let address = apply.op(.Load, .I64, capture, imm: Swag.U64.Max - 7)
     apply.ret(apply.call(.CallIndirect, .I64, address, [1, capture]))
     apply.function().isInlined = true
-    var main = IrWriter.start(ref module, "main", .I64, [.I64])
+    var main  = IrWriter.start(ref module, "main", .I64, [.I64])
     let left  = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64), 0])
     let right = main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64, imm: 16), 0])
     main.ret(main.op(.Sub, .I64, right, left))
@@ -198,6 +198,45 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
     Swag.require(countOf(ref module, apply.index, .CallIndirect) == 1)
     Swag.require(countOf(ref module, main.index, .CallIndirect) == 0)
     Swag.require(runOnce(ref module, main.index, [7]).value == 7)
+}
+
+#test
+{
+    // An interface table starts with a type descriptor. Only the complete second method
+    // of an immutable table can replace the call, even when both targets are known.
+    enum Case { Fixed, Mutable, Partial }
+    for kind in Case
+    {
+        var module: IrModule
+        module.data.resize(32)
+        module.variables.add({offset: 0, size: 24, align: 8, isConstant: kind != .Mutable})
+        module.variables.add({offset: 24, size: 8, align: 8})
+        module.relocations.add({offset: 0, target: 24})
+        module.relocations.add({offset: 8, isFunction: true, target: 0})
+        module.relocations.add({offset: 16, isFunction: true, target: 1, parts: kind == .Partial ? 0x0F_u8 : 0xFF_u8})
+        for i in 2_u64
+        {
+            var target = IrWriter.start(ref module, "method", .I64, [.I64])
+            target.ret(target.op(.Add, .I64, 0, target.integer(.I64, i + 1)))
+        }
+
+        var apply  = IrWriter.start(ref module, "apply", .I64, [.I64, .I64])
+        let method = apply.op(.Load, .I64, 0, imm: 16)
+        apply.ret(apply.call(.CallIndirect, .I64, method, [1]))
+        apply.function().isInlined = true
+        var main = IrWriter.start(ref module, "main", .I64, [.I64])
+        main.ret(main.call(.Call, .I64, apply.index, [main.op(.GlobalAddress, .I64), 0]))
+        discard removeUnusedFunctions(ref module, [main.index])
+        markConstants(ref module)
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, main.index, .CallIndirect) == (kind == .Fixed ? 0 : 1))
+        Swag.require(countOf(ref module, main.index, .Call) == 0)
+        if kind != .Partial
+        {
+            Swag.require(runOnce(ref module, main.index, [5]).value == 7)
+        }
+    }
 }
 
 #test

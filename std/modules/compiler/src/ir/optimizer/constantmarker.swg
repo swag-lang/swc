@@ -131,13 +131,27 @@ internal impl ConstantAddresses
         .items.sort(func(a, b) => a.offset <=> b.offset)
     }
 
-    // A closure starts with the address of its function. Only a whole, immutable word names one.
-    mtd addTarget(offset: u64)
+    // A closure starts with its function. The methods of an interface follow the type
+    // descriptor in the same table. Only complete words with a single relocation count.
+    mtd addTargets(places: [..] const KeptPlace, offset: u64)
     {
-        let links = .within(offset, 8)
-        if links.count == 1 and links[0].isFunction and links[0].offset == offset and links[0].parts == 0xFF
+        let owner = KeptCode.findPlace(places, offset)
+        if owner == NoValue
         {
-            .targets.add({offset, cast(u32, links[0].target)})
+            return
+        }
+
+        let data  = ref places[owner]
+        let end   = data.offset + data.size
+        let links = .within(offset, end - offset)
+        for ref link, i in links where link.isFunction and link.parts == 0xFF
+        {
+            if link.offset < offset or link.offset + 8 > end or i != 0 and links[i - 1].offset + 8 > link.offset or i + 1 < links.count and links[i + 1].offset < link.offset + 8
+            {
+                continue
+            }
+
+            .targets.add({link.offset, cast(u32, link.target)})
         }
     }
 

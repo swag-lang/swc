@@ -100,6 +100,11 @@ internal impl OptimizationPlan
 {
     mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, code: maybe *KeptCode = null)
     {
+        for ref it in module.variables
+        {
+            .places.add(KeptPlace{it.offset, it.size})
+        }
+
         Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
         {
             if i == 0
@@ -115,7 +120,7 @@ internal impl OptimizationPlan
         if level == .Full and not targetFor(module.arch).isDevice
         {
             var parameters: ParameterPropagator
-            parameters.run(module, names, ref .calls, ref .addresses)
+            parameters.run(module, names, ref .calls, ref .addresses, .places.toSlice())
         }
 
         .links.build(module, names, hasAddresses: true, addresses: ref .addresses)
@@ -124,10 +129,6 @@ internal impl OptimizationPlan
         .signatures.start(module)
         .parameters.start(module)
         .code = code
-        for ref it in module.variables
-        {
-            .places.add(KeptPlace{it.offset, it.size})
-        }
 
         if code
         {

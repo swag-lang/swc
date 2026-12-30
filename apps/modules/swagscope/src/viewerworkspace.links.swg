@@ -716,7 +716,7 @@ impl ViewerWorkspace
             for view in scene.views
             {
                 view.document?.explorer?.refreshFolderTreeSelection()
-                view.document?.refreshFileSteps()
+                view.document?.noteFileSource()
             }
         }
     }
@@ -1026,7 +1026,6 @@ impl ViewerWorkspace
         }
 
         document.linkedFileSource = source
-        document.refreshFileSteps()
         .refreshLinkedMarks()
         return true
     }

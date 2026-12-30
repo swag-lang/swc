@@ -295,7 +295,11 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     let link  = (explorerOf(listing)).linkButton
     Swag.require(followedPane(scene, listing) == tree and link.isLocallyVisible())
     Swag.require(listing.paneSource() and not tree.paneSource())
-    Swag.require(Utf8.contains(link.toolTip, (unwrap listing.paneSource()).paneName().toString()))
+    Swag.require(Utf8.contains(link.toolTip, appStrings().scene_SourceLeft))
+
+    // The tooltip names the pane, whatever folder it shows.
+    Swag.require(not Utf8.contains(link.toolTip, unwrap Path.fileName(root)))
+    Swag.require(tree.sourceName(1) == appStrings().scene_SourceRight)
 
     host.clickWnd(link)
     host.pump()

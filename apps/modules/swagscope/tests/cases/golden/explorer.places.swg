@@ -56,7 +56,7 @@ using Core, Gui, Pixel
     explorer.setMode(.Names)
     Swag.require(window.runCommand(SceneCommands.ExplorerPane))
     let content = unwrap workspace.scene()!.views[1].document
-    Swag.require(content.home.isVacant() and content.home.openButton.isVisible())
+    Swag.require(content.home.isVacant() and content.home.empty!.openButton.isVisible())
     settleExplorer(ref host, explorer.window, explorer)
 
     let image = host.renderSettled(ref host.surfaceWnd)

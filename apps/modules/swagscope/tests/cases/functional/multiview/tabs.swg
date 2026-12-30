@@ -153,8 +153,8 @@ using Core, Gui, Pixel
         let reader = unwrap scene.views[scene.viewInCell(1)].document
         Swag.require(scene.links.explorer and workspace.explorerPaneOpen(document) and reader.home.isVacant())
         discard host.renderSettled(ref host.surfaceWnd)
-        Swag.require(reader.home.closePane.isVisible())
-        host.clickWnd(reader.home.closePane)
+        Swag.require(reader.home.empty!.closePane.isVisible())
+        host.clickWnd(reader.home.empty.closePane)
         Swag.require(scene.views.count == 1 and scene.cellCount() == 1 and scene.views[0].document == document)
     }
 }
@@ -304,7 +304,7 @@ using Core, Gui, Pixel
 
     host.keyPress(.Right, .CtrlAlt)
     Swag.require(scene.viewInCell(1) == 0)
-    var left = workspace.localToSurface(workspace.gridCellRect(scene, 0).center())
+    var left = workspace.localToSurface(emptyCellPoint(workspace, 0))
     host.surface.surfaceToScreen(ref left)
     host.click(left)
     Swag.require(workspace.vacancy and workspace.vacantCell == 0)

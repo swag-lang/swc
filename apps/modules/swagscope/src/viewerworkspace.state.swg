@@ -38,6 +38,7 @@ struct SavedScene
     linked:       bool
     links:        SceneLinks
     savedEndMode: bool
+    savedLinks:   bool     // Whether the links of the panes were written, even when there are none.
     comparison:   SceneComparisonState
 }
 
@@ -135,11 +136,18 @@ impl ViewerWorkspace
             record.linked       = scene.linked
             record.links        = scene.links
             record.savedEndMode = true
+            record.savedLinks   = true
             record.links.leader = Swag.U64.Max
             record.links.solo   = Swag.U64.Max
             record.comparison   = scene.comparisonState
+            var savedFrom: Array!{u64}     // The view each saved one came from.
             for ref view, viewIndex in scene.views
             {
+                defer if savedFrom.count < record.views.count
+                {
+                    savedFrom.add(viewIndex)
+                }
+
                 let owner  = view.document orelse .primary
                 let places = view.sessionShowsPlaces()
                 if not places and
@@ -222,12 +230,12 @@ impl ViewerWorkspace
             }
 
             // Links are written as indices of the saved views; one to a view left out is dropped.
-            if record.views.count == scene.views.count
+            for ref view, index in record.views
             {
-                for ref view, index in record.views
+                let source = scene.sourceOf(savedFrom[index])
+                for from, saved in savedFrom where from == source
                 {
-                    let source = scene.sourceOf(index)
-                    view.follows = source == Swag.U64.Max ? 0 : source + 1
+                    view.follows = saved + 1
                 }
             }
 
@@ -328,11 +336,19 @@ impl ViewerWorkspace
                 continue
             }
 
+            var restoredFrom: Array!{u64}     // The saved view each restored one came from.
+            var savedFollows: Array!{u64}
             for ref view, index in record.views
             {
+                savedFollows.add(view.follows)
                 if scene.views.count >= MaxViews
                 {
                     break
+                }
+
+                defer if restoredFrom.count < scene.views.count
+                {
+                    restoredFrom.add(index)
                 }
 
                 if view.places
@@ -397,17 +413,17 @@ impl ViewerWorkspace
                 {
                     scene.views.add({path: #move view.path, reading: #move view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: view.cellPlusOne})
                 }
-                else if .indexRestartSession.active
+                else if .indexRestartSession.active or (view.path.isEmpty() and view.follows)
                 {
                     scene.views.add({cellPlusOne: view.cellPlusOne})
                 }
             }
 
-            if scene.views.count == record.views.count
+            for saved, index in restoredFrom where savedFollows[saved]
             {
-                for ref view, index in record.views where view.follows and view.follows <= scene.views.count
+                for from, source in restoredFrom where from + 1 == savedFollows[saved]
                 {
-                    discard scene.follow(index, view.follows - 1)
+                    discard scene.follow(index, source)
                 }
             }
 
@@ -445,7 +461,7 @@ impl ViewerWorkspace
             scene.links    = record.links
 
             // Sessions written before panes named their source linked neighbouring cells.
-            if scene.linked and scene.links.explorer and not scene.hasLinks()
+            if scene.linked and scene.links.explorer and not record.savedLinks and not scene.hasLinks()
             {
                 scene.deriveFollows()
             }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -72,7 +74,7 @@ func heFlatFixture()->Array!{u8}
     writer.writeBigEndian(0_u64)
     writer.writeBytes(body.toSlice())
     writer.writeBigEndian(0xFF11_u16)
-    cast([*] u32, result.storage() + lengthField)[0] = Math.nativeToBigEndian(cast(u32, result.count))
+    Math.writeBigEndian(result.toSlice(), lengthField, cast(u32, result.count))
     return #move result
 }
 

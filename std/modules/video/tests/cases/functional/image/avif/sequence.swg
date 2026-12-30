@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel
@@ -134,10 +136,11 @@ func checkFrame(image: *const Image, reference: *const Image, index: s32)
     let row = cast(u64, image.height - 5) * cast(u64, image.rowStride)
     for bar, index in Bars
     {
-        let light = cast([*] const f32, image.pixels.storage() + row) + (index * 8 + 4) * 3
+        let start = row + (index * 8 + 4) * 3 * #sizeof(f32)
         for channel in 3
         {
-            Swag.require(Math.abs(light[channel] - bar[channel]) < 0.01)
+            let light = Slice.loadAt!{f32}(image.pixels.toSlice(), start + channel * #sizeof(f32))
+            Swag.require(Math.abs(light - bar[channel]) < 0.01)
         }
     }
 }

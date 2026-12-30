@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 To completely determine whether you have enough adapters, you'll need to figure out how many different ways they can be arranged. Every arrangement needs to connect the charging outlet to your device. The previous rules about when adapters can successfully connect still apply.
@@ -61,7 +63,8 @@ func day10B()
 
     vals.sort()
 
-    func count(i: u64, input: Array!{s64}, storage: *HashTable!{u64, u64})->u64
+    func count(i: u64, input: [..] const s64, storage: *HashTable!{u64, u64})->u64
+        where ends storage.table
     {
         if i == input.count - 1
         {
@@ -91,5 +94,5 @@ func day10B()
     vals.add(vals.back() + 3)
 
     var dp: HashTable!{u64, u64}
-    Swag.assert(count(0, vals, ref dp) == 1727094849536)
+    Swag.assert(count(0, vals.toSlice(), ref dp) == 1727094849536)
 }

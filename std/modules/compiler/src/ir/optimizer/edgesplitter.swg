@@ -69,6 +69,7 @@ private struct EdgeNumber
 private const MaxEdge     = 8_s64     // Turns outside the loop in the middle, at each end
 private const MinMiddle   = 16_s64
 private const MaxBody     = 256_u32
+private const MaxSwapBody = 24_u32
 private const MaxGrowth   = 1024_u64        // Instructions added to a function
 private const MaxDistance = 1_s64 << 20     // Between the counter and what is compared
 private const MaxTurn     = 1_s64 << 30
@@ -107,13 +108,25 @@ impl EdgeSplitter
                 isShared = true
             }
 
+            if isShared or hasCall(function, loop.header)
+            {
+                continue
+            }
+
             var it = EdgeLoop{header: loop.header, exit: last.b}
-            if not isShared and
-               not hasCall(function, loop.header) and
-               .readLoop(function, graph, ref it) and
-               .findTests(function, ref it)
+            if .readLoop(function, graph, ref it) and .findTests(function, ref it)
             {
                 changed = .rewrite(function, graph, ref it) or changed
+            }
+            else if .swapsEnds(function, loop.header)
+            {
+                let body  = function.blocks[loop.header]
+                let first = cast(u32, function.blocks.count + .blocks.count)
+                .position = last.position
+                .code.add(function.code[body.first until body.first + body.count - 1])
+                .endBlock(function, deref last)
+                redirectEntries(function, graph, loop.header, first)
+                changed = true
             }
         }
 
@@ -160,6 +173,90 @@ private impl EdgeSplitter
     {
         let range = function.blocks[block]
         return at >= range.first and at < range.first + range.count
+    }
+
+    // A short reversal often starts at a known element whose value is
+    // already in a register. Give the first exchange its own block so
+    // value numbering can reuse that read. A fixed bound can instead
+    // be a swap of two whole rows, which should stay a vector loop.
+    mtd swapsEnds(function: *IrFunction, header: u32)->bool
+    {
+        let block = function.blocks[header]
+        if header == 0 or block.count > MaxSwapBody or .code.count + block.count > MaxGrowth
+        {
+            return false
+        }
+
+        let test = .homeOf(function.terminatorOf(header).dst)
+        if test == NoValue or not .isInside(function, header, test)
+        {
+            return false
+        }
+
+        let cmp = ref function.code[test]
+        if cmp.op != .LtS and cmp.op != .LtU
+        {
+            return false
+        }
+
+        var moves  = false
+        var first  = NoValue
+        var second = NoValue
+        for at in block.first until test
+        {
+            let inst = ref function.code[at]
+            if writesValue(inst) and inst.dst == cmp.b
+            {
+                moves = true
+            }
+
+            if inst.op == .Store
+            {
+                if second != NoValue
+                {
+                    return false
+                }
+
+                second = first
+                first  = at
+            }
+        }
+
+        return moves and
+               second != NoValue and
+               .readsFrom(function, header, first, second) and
+               .readsFrom(function, header, second, first)
+    }
+
+    mtd readsFrom(function: *IrFunction, header, one, other: u32)->bool
+    {
+        let at = .homeOf(function.code[one].b)
+        if at == NoValue or not .isInside(function, header, at)
+        {
+            return false
+        }
+
+        let load  = ref function.code[at]
+        let store = ref function.code[other]
+        return load.op == .Load and load.a == store.a and load.imm == store.imm and load.type == store.type
+    }
+
+    // Only the incoming edges change. The back edge still enters the original loop.
+    func redirectEntries(function: *IrFunction, graph: *const FlowGraph, header, first: u32)
+    {
+        for before in graph.predecessorsOf(header) where before != header
+        {
+            let last = function.terminatorOf(before)
+            if last.a == header
+            {
+                last.a = first
+            }
+
+            if last.op == .Branch and last.b == header
+            {
+                last.b = first
+            }
+        }
     }
 
     // Finds the counter of the loop of one block `it.header`.
@@ -473,20 +570,7 @@ private impl EdgeSplitter
             .endBlock(function, IrInst{op: .Jump, dst: NoValue, a: it.header})
         }
 
-        for before in graph.predecessorsOf(it.header) where before != it.header
-        {
-            let last = function.terminatorOf(before)
-            if last.a == it.header
-            {
-                last.a = base
-            }
-
-            if last.op == .Branch and last.b == it.header
-            {
-                last.b = base
-            }
-        }
-
+        redirectEntries(function, graph, it.header, base)
         return true
     }
 

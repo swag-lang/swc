@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core, Core.Errors
 
 private func addRw2TestThumbnail(jpeg, thumbnail: [..] const u8)->Array!{u8}
@@ -20,14 +22,14 @@ private func addRw2TestThumbnail(jpeg, thumbnail: [..] const u8)->Array!{u8}
     writer.writeBytes(thumbnail)
 
     var result: #returntype
-    writer = ByteStream.openWrite(ref result)
+    var output = ByteStream.openWrite(ref result)
     const Marker:    [4] u8 = [0xFF, 0xD8, 0xFF, 0xE1]
     const Signature: [6] u8 = ['E'_u8, 'x', 'i', 'f', 0, 0]
-    writer.writeBytes(Marker)
-    writer.writeBigEndian(cast(u16, 2 + Signature.count + tiff.count))
-    writer.writeBytes(Signature)
-    writer.writeBytes(tiff.toSlice())
-    writer.writeBytes(jpeg[2 until jpeg.count])
+    output.writeBytes(Marker)
+    output.writeBigEndian(cast(u16, 2 + Signature.count + tiff.count))
+    output.writeBytes(Signature)
+    output.writeBytes(tiff.toSlice())
+    output.writeBytes(jpeg[2 until jpeg.count])
     return #move result
 }
 
@@ -75,13 +77,13 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
     Swag.require(full.image.width == 1024 and
                  full.image.height == 768 and
                  full.image.pixels.count == source.pixels.count)
-    Swag.require(Memory.compare(full.image.pixels.storage(), source.pixels.storage(), source.pixels.count) == 0)
+    Swag.require(Slice.equals(full.image.pixels.toSlice(), source.pixels.toSlice()))
     let selected = expect Raw.loadPreview(name, preferredSide: 600)
     Swag.require(selected.orientation == 6 and selected.image.width == 660 and selected.image.height == 441)
     let leica = expect Image.decode("camera.RWL", file.toSlice())
     Swag.require(Raw.matchesFileName("camera.RWL") and Image.canLoad("camera.RWL"))
     Swag.require(leica.width == full.image.width and leica.height == full.image.height)
-    Swag.require(Memory.compare(leica.pixels.storage(), full.image.pixels.storage(), leica.pixels.count) == 0)
+    Swag.require(Slice.equals(leica.pixels.toSlice(), full.image.pixels.toSlice()))
 
     let thumbnail = expect Raw.loadPreview(name, preferredSide: 1)
     Swag.require(thumbnail.orientation == 6 and thumbnail.image.width == 1 and thumbnail.image.height == 1)

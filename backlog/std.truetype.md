@@ -287,14 +287,13 @@ here. Compiler issues belong in [std.compiler.md](std.compiler.md). Language cha
   reference glyph IDs, origins and advances, including a face that lacks explicit vertical metrics.
 - Related: std.truetype.003, std.truetype.015, std.truetype.025, std.truetype.027
 
-### std.truetype.029 — Make the last four test files strict
+### std.truetype.029 — Check the remaining concurrent font fixtures in strict mode
 
-- Tags: #test #safety #font
-- Evidence: every source is strict. `cmap.swg`, `parse.swg`, `metrics/vertical.swg` and `containers/collection.swg`
-  of the functional tests are not. Once the first refusals are fixed (allocator views, casts, clauses), locals
-  such as `face` are reported ended by `parseCMap` or `getVerticalMetrics`, and `FontSource` by the tasks that
-  share it.
-- Next: find which of these a clause of the source settles and which are limits of the checker, with a reduced
-  case in `tests/strict` for each limit.
-- Done when: the four files have `#[Swag.StrictSafety]` and keep their assertions.
-- Related: design.safety.001
+- Tags: #test #safety #concurrency #font
+- Evidence: `tests/cases/functional/containers/concurrent.swg` holds the three remaining cases. The worker
+  callbacks load faces through a shared source and can wait for WOFF preparation. The CFF name-cache test
+  passes a typed fixture through the native thread's context and waits at a semaphore.
+- Next: express the wait and capture contracts for the worker and native thread callbacks while preserving
+  the two-worker barriers and the assertions about shared cache identity and allocator lifetime.
+- Done when: the file has `#[Swag.StrictSafety]` and all three original concurrent scenarios pass natively.
+- Related: design.safety.005, design.safety.008

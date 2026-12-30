@@ -1,21 +1,28 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
 
 struct CaptureConcurrentSource
 {
+    #[Swag.View]
     late queue: *CaptureQueue
     done:       s32
 }
 
 func produceCaptureBlocks(thread: *const Threading.Thread)
 {
-    let source = cast(*CaptureConcurrentSource, unwrap thread.userParam)
+    var source: maybe *CaptureConcurrentSource
+    #[Swag.Trusted("The producer is started with this fixture, and the test joins it before either the fixture or its queue goes away")]
+    {
+        source = cast(*CaptureConcurrentSource, unwrap thread.userParam)
+    }
+
     var block: [16] s16
     for index in 10_000
     {
         block[0] = cast(s16, index)
-        discard expect source.queue.push(Swag.makeSlice(ref block[0], block.count), index * 16)
+        discard expect source.queue.push(block, index * 16)
     }
 
     discard Swag.atomicExchange(ref source.done, 1)
@@ -28,8 +35,8 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     Swag.require(queue.sampleRateHz() == 1_000 and queue.clockFrequencyHz() == 1_000)
     const First:  [3] s16 = [10, 20, 30]
     const Second: [2] s16 = [40, 50]
-    let first  = expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
-    let second = expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 3)
+    let first  = expect queue.push(First, 0)
+    let second = expect queue.push(Second, 3)
     Swag.require(first.startSample == 0 and first.acceptedFrames == 3)
     Swag.require(second.startSample == 3 and second.acceptedFrames == 2)
     Swag.require(queue.pendingBlocks() == 2 and queue.sampleEnd() == 5)
@@ -60,9 +67,9 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     const First:  [4] s16 = [1, 2, 3, 4]
     const Second: [3] s16 = [5, 6, 7]
     const Third:  [4] s16 = [8, 9, 10, 11]
-    discard expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
-    let gap     = expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 7)
-    let overlap = expect queue.push(Swag.makeSlice(ref Third[0], Third.count), 9)
+    discard expect queue.push(First, 0)
+    let gap     = expect queue.push(Second, 7)
+    let overlap = expect queue.push(Third, 9)
     Swag.require(gap.silenceFrames == 3 and gap.acceptedFrames == 3)
     Swag.require(overlap.discardedFrames == 1 and overlap.acceptedFrames == 3)
 
@@ -120,9 +127,9 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     const First:  [2] s16 = [1, 2]
     const Second: [2] s16 = [3, 4]
     const Third:  [2] s16 = [5, 6]
-    discard expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
-    discard expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 2)
-    discard expect queue.push(Swag.makeSlice(ref Third[0], Third.count), 4)
+    discard expect queue.push(First, 0)
+    discard expect queue.push(Second, 2)
+    discard expect queue.push(Third, 4)
     Swag.require(queue.pendingBlocks() == 2)
     Swag.require(queue.droppedBlockCount() == 1 and queue.droppedFrameCount() == 2)
 
@@ -141,14 +148,14 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     const First:  [2] s16 = [10, 20]
     const Second: [2] s16 = [30, 40]
     const Last:   [1] s16 = [50]
-    discard expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
+    discard expect queue.push(First, 0)
     expect queue.markLost(2)
     expect queue.markLost(5)
     Swag.require(queue.sourceIsLost() and queue.sampleEnd() == 5)
-    requireError(try queue.push(Swag.makeSlice(ref Second[0], Second.count), 5), BadParameterError)
+    requireError(try queue.push(Second, 5), BadParameterError)
     expect queue.markRestored(10)
     Swag.require(not queue.sourceIsLost())
-    discard expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 10)
+    discard expect queue.push(Second, 10)
 
     var samples: Array!{s16}
     var info:    CaptureBlock
@@ -159,7 +166,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 
     expect queue.markLost(12)
     expect queue.markRestored(16)
-    discard expect queue.push(Swag.makeSlice(ref Last[0], Last.count), 16)
+    discard expect queue.push(Last, 16)
     Swag.require(queue.pop(ref samples, ref info) and info.startSample == 16)
     Swag.require(info.gapFrames == 4 and info.sourceInterrupted and queue.sampleEnd() == 17)
 }
@@ -175,9 +182,9 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 
     var queue = expect CaptureQueue.create(1_000, 2, 100, 1_000, blockFrames: 2, tolerance: 0)
     const Stereo: [4] s16 = [1, 10, 2, 20]
-    discard expect queue.push(Swag.makeSlice(ref Stereo[0], Stereo.count), 100)
-    requireError(try queue.push(Swag.makeSlice(ref Stereo[0], 3), 102), BadParameterError)
-    requireError(try queue.push(Swag.makeSlice(ref Stereo[0], Stereo.count), 99), BadParameterError)
+    discard expect queue.push(Stereo, 100)
+    requireError(try queue.push(Stereo[until 3], 102), BadParameterError)
+    requireError(try queue.push(Stereo, 99), BadParameterError)
     Swag.require(queue.pendingBlocks() == 1 and queue.sampleEnd() == 2)
     var samples: Array!{s16}
     var info:    CaptureBlock
@@ -193,7 +200,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     for index in 10_000
     {
         block[0] = cast(s16, index)
-        discard expect queue.push(Swag.makeSlice(ref block[0], block.count), index * 16)
+        discard expect queue.push(block, index * 16)
     }
 
     Swag.require(queue.pendingBlocks() == 4 and queue.sampleEnd() == 160_000)
@@ -241,11 +248,11 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 {
     var queue = expect CaptureQueue.create(48_000, 1, 0, 1_000_000_000, blockFrames: 1, slots: 2, tolerance: 0)
     const Sample: [1] s16 = [123]
-    discard expect queue.push(Swag.makeSlice(ref Sample[0], 1), 0)
+    discard expect queue.push(Sample, 0)
     expect queue.markLost(20_834)
     let resumedTick = 4_u64 * 60 * 60 * 1_000_000_000
     expect queue.markRestored(resumedTick)
-    discard expect queue.push(Swag.makeSlice(ref Sample[0], 1), resumedTick)
+    discard expect queue.push(Sample, resumedTick)
     var samples: Array!{s16}
     var info:    CaptureBlock
     Swag.require(queue.pop(ref samples, ref info) and info.gapFrames == 0)
@@ -263,8 +270,8 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     var queue = expect CaptureQueue.create(1_000, 1, 0, 1_000, blockFrames: 2, tolerance: 0)
     const First:  [2] s16 = [10, 20]
     const Second: [2] s16 = [30, 40]
-    discard expect queue.push(Swag.makeSlice(ref First[0], First.count), 0)
-    discard expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 4)
+    discard expect queue.push(First, 0)
+    discard expect queue.push(Second, 4)
     var writer = expect Wav.Writer.create(path.toString(), 1, 1_000)
     var samples: Array!{s16}
     var info:    CaptureBlock
@@ -300,8 +307,8 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
                                                             1_000.0 * frame / 48_000.0)))
     }
 
-    discard expect queue.push(Swag.makeSlice(ref signal[0], signal.count), 0)
-    discard expect queue.push(Swag.makeSlice(ref signal[0], signal.count), 2_048)
+    discard expect queue.push(signal, 0)
+    discard expect queue.push(signal, 2_048)
 
     var encoder = expect Aac.StreamEncoder.create(48_000, 1)
     var file:     Array!{u8}
@@ -314,7 +321,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
         if info.gapFrames
         {
             Swag.require(info.gapFrames == 1_024)
-            Swag.require(expect encoder.push(Swag.makeSlice(ref silence[0], silence.count), ref packet) == 1_024)
+            Swag.require(expect encoder.push(silence, ref packet) == 1_024)
             packets.add({file.count, cast(u32, packet.count), 1_024})
             file.add(packet.toSlice())
         }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 10: Cathode-Ray Tube ---
 You avoid the ropes, plunge into the river, and swim to shore.

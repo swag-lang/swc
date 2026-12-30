@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Watching over your shoulder as you work, one of The Historians asks if you took the effects of resonant harmonics into your calculations.

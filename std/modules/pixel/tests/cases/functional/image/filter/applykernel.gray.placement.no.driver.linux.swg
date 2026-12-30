@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -23,10 +25,10 @@ const NoGrayKernelDriver = "--pixel-gray-kernel-without-driver"
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"))
         var forced = input
-        let storage = forced.pixels.buffer
+        let storage = cast(u64, forced.pixels.buffer)
         var failure: Swag.Error
         discard catch forced.applyKernel(kernel, .Gpu) into failure
-        Swag.require(failure.value() is Gpu.VulkanStartupError and forced.pixels.buffer == storage)
+        Swag.require(failure.value() is Gpu.VulkanStartupError and cast(u64, forced.pixels.buffer) == storage)
         assertExpandedStorage(ref forced, ref input)
         Env.exit(0)
     }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 While The Historians begin working around the guard's patrol route, you borrow their fancy device and step outside the lab. From the safety of a supply closet, you time travel through the last few months and record the nightly status of the lab's guard post on the walls of the closet.
@@ -90,16 +92,14 @@ You need to get the guard stuck in a loop by adding a single new obstruction. Ho
 
 using Core
 
-internal var w, h: s32
-
 func day6B()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day06.txt"))
 
     var arr0:   Array!{u8}
     var sx, sy: s32
-    w = cast(s32, lines[0].length)
-    h = cast(s32, lines.count)
+    let w = cast(s32, lines[0].length)
+    let h = cast(s32, lines.count)
 
     for l in lines
     {
@@ -119,7 +119,7 @@ func day6B()
         arr0.add(l.toSlice())
     }
 
-    func test(arr: *Array!{u8}, sx0, sy0: s32, first: bool)->bool
+    func test(arr: *Array!{u8}, w, h, sx0, sy0: s32, first: bool)->bool
     {
         var sx   = sx0
         var sy   = sy0
@@ -186,7 +186,7 @@ func day6B()
 
     // Time.Stopwatch.scopeMeasure()
 
-    discard test(ref arr0, sx, sy, true)
+    discard test(ref arr0, w, h, sx, sy, true)
 
     var total = 0
     for v, index in arr0
@@ -199,7 +199,7 @@ func day6B()
         var arr1 = arr0
         arr1[index] = '#'
 
-        if test(ref arr1, sx, sy, false)
+        if test(ref arr1, w, h, sx, sy, false)
         {
             total += 1
         }

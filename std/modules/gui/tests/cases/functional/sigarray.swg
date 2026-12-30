@@ -1,9 +1,18 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
 
-var SigArrayTestTotal: s32
-var SigArrayTestTrace: String
+tls var SigArrayTestTotal:      s32
+tls var SigArrayTestTrace:      [3] u8
+tls var SigArrayTestTraceCount: u32
+
+func recordSigArrayTestCallback(value: u8)
+{
+    Swag.require(SigArrayTestTraceCount < SigArrayTestTrace.count)
+    SigArrayTestTrace[SigArrayTestTraceCount] = value
+    SigArrayTestTraceCount += 1
+}
 
 // A callback without arguments has no reflected parameter slice.
 #test
@@ -33,8 +42,8 @@ func sigArrayTestAddDelta(_: *s32, delta: s32)
 
 func sigArrayTestAppendA(value: *s32)
 {
-    deref value       += 1
-    SigArrayTestTrace += "A"
+    deref value += 1
+    recordSigArrayTestCallback('A')
 }
 
 // A signal calls every registered callback, and disabling nests: each `disable` needs its own `enable`.
@@ -114,20 +123,20 @@ func sigArrayTestAppendA(value: *s32)
     signal += ref sigArrayTestAppendA
     signal += func(value: *s32)
     {
-        deref value       *= 3
-        SigArrayTestTrace += "B"
+        deref value *= 3
+        recordSigArrayTestCallback('B')
     }
 
     signal += func(value: *s32)
     {
-        deref value       -= 2
-        SigArrayTestTrace += "C"
+        deref value -= 2
+        recordSigArrayTestCallback('C')
     }
 
     var value = 4
-    SigArrayTestTrace.clear()
+    SigArrayTestTraceCount = 0
     signal.call(ref value)
 
     Swag.require(value == 13)
-    Swag.require(SigArrayTestTrace == "ABC")
+    Swag.require(cast(string, SigArrayTestTrace[until SigArrayTestTraceCount]) == "ABC")
 }

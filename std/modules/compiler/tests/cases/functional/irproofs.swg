@@ -1275,3 +1275,63 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
         requireSame(241, ref source, ref module)
     }
 }
+
+// Clearing one bit each turn bounds how many times a count can increase.
+#test
+{
+    const Walk = """
+        func run(input: %)->s32
+        {
+        var n = input
+        var count = Swag.S32.Max - %
+        while n != 0
+        {
+            n &= n - 1
+            count += 1
+        }
+        return count
+        }
+        """
+    for width in [32, 64]
+    {
+        let type = width == 32 ? "u32" : "u64"
+        let bits = width == 32 ? "Swag.U32.Max" : "Swag.U64.Max"
+        let safe = Format.toString(Walk, type, width)
+        requireStops(safe, 0)
+        expectOutput(Format.toString("%\n#main { Swag.print(run(%)) }", safe, bits), "2147483647")
+
+        let overflow = Format.toString(Walk, type, width - 1)
+        requireStops(overflow, 1)
+        expectTrap(Format.toString("%\n#main { Swag.print(run(%)) }", overflow, bits), .Overflow, 8, 11)
+    }
+}
+
+// A truncation can take a narrow sum, while an additional wide read keeps the original width.
+#test
+{
+    for extension in [IrOp.ExtendU, IrOp.ExtendS]
+    {
+        for shared in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "low", .I64, [.I64, .I64, .I64, .I64])
+            let x     = b.op(extension, .I64, b.op(.Truncate, .I16, 0))
+            let y     = b.op(extension, .I64, b.op(.Truncate, .I8, 1))
+            let z     = b.op(extension, .I64, b.op(.Truncate, .I16, 2))
+            let first = b.op(.Add, .I64, x, y)
+            let sum   = b.op(.Add, .I64, first, z)
+            let low   = b.op(.Truncate, .I32, sum)
+            let value = b.op(.ExtendU, .I64, low)
+            b.ret(shared ? b.op(.Xor, .I64, value, first) : value)
+            var module   = source
+            let function = ref module.functions[0]
+            var graph: FlowGraph
+            graph.build(function)
+            var products: ProductNarrower
+            Swag.require(products.run(function, ref graph) != shared)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(function.values[sum] == (shared ? IrType.I64 : .I32))
+            requireSame(241, ref source, ref module)
+        }
+    }
+}

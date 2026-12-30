@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 func isReportSafe(levels: [..] const s32, skipIndex: u64 = Swag.U64.Max)->bool

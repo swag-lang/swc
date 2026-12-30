@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 private func checkTypeFaceCreation(name: string, bytes: [..] const u8) fail { discard try TypeFace.create(name, bytes) }
@@ -27,7 +29,7 @@ private func hasSamePixels(first, second: *const Image)->bool =>
     first.width == second.width and
     first.height == second.height and
     first.pixelFormat == second.pixelFormat and
-    Memory.compare(first.pixels.storage(), second.pixels.storage(), first.byteCount) == 0
+    Slice.equals(first.pixels.toSlice(), second.pixels.toSlice())
 
 // The image of a glyph belongs to its caller: the next glyph of the same face leaves it as it is.
 #test
@@ -72,15 +74,15 @@ private func hasSamePixels(first, second: *const Image)->bool =>
         references[i] = expect face.renderGlyph(cast(rune, Letters[i]), 24)
     }
 
-    var wrong: u32
-    parallel for |face, ref references, ref wrong| i in 400
+    var matches: [400] bool
+    parallel for |face, ref references, ref matches| i in matches.count
     {
         let image = expect face.renderGlyph(cast(rune, Letters[i % 8]), 24)
-        if not hasSamePixels(ref image, ref references[i % 8])
-        {
-            discard Swag.atomicAdd(ref wrong, 1)
-        }
+        matches[i] = hasSamePixels(ref image, ref references[i % 8])
     }
 
-    Swag.require(wrong == 0)
+    for match in matches
+    {
+        Swag.require(match)
+    }
 }

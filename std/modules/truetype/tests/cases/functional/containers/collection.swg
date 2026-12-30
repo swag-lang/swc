@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // A bare font file is a collection holding one face.
@@ -65,7 +67,12 @@ using Swag, Core
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
-    let allocationView: IAllocator = ref allocator
+    var allocationView: IAllocator
+    #[Swag.Trusted("The allocator is a local that outlives the source and retained faces: the test releases them before the allocator")]
+    {
+        allocationView = ref allocator
+    }
+
     let baseline = allocator.stats().countAlloc
 
     var source   = FontSource.copy(bytes.toSlice(), allocationView)
@@ -75,11 +82,9 @@ using Swag, Core
     bytes.fill(0)
 
     requireError(try retained.loadFace(2))
-    let bold          = expect retained.loadFace(1)
-    let firstBacking  = cast(*Face, cast(*void, regular))
-    let secondBacking = cast(*Face, cast(*void, bold))
-    Swag.require(firstBacking.fontBytes().buffer == retained.bytes().buffer)
-    Swag.require(secondBacking.fontBytes().buffer == retained.bytes().buffer)
+    let bold = expect retained.loadFace(1)
+    Swag.require(regular.fontBytes().buffer == retained.bytes().buffer)
+    Swag.require(bold.fontBytes().buffer == retained.bytes().buffer)
     retained = {}
     Swag.require(allocator.stats().countAlloc > baseline)
 
@@ -100,54 +105,6 @@ using Swag, Core
     var noSource: Swag.Error
     discard catch empty.loadFace() into noSource
     Swag.require(empty.bytes().count == 0 and noSource.value() != null)
-}
-
-// Separate workers can retain a common source and render independently.
-#test
-{
-    // JIT executors run submitted work inline, so a two-worker barrier cannot complete there.
-    if Swag.jit()
-    {
-        return
-    }
-
-    let bytes  = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
-    let source = FontSource.copy(bytes.toSlice())
-    var ready:   u32
-    var tasks:   [2] Swag.Task!{bool}
-    var workers: [2] Swag.Executor
-    for ref task, index in tasks
-    {
-        workers[index].start()
-        task.submit(func|source = ref source, ready = ref ready, index|()->bool
-        {
-            discard Atomic.add(ready, 1)
-            while Atomic.get(ready) != 2
-            {
-                Threading.Thread.yield()
-            }
-
-            for _ in 4
-            {
-                let face = expect source.loadFace(cast(u32, index))
-                defer face.destroy()
-                expect face.setPixelSize(0, 20)
-                expect face.loadChar('A', .Render)
-                if face.isBold() != (index == 1) or not face.glyph.bitmap.rows
-                {
-                    return false
-                }
-            }
-
-            return true
-        },
-                    executor: ref workers[index])
-    }
-
-    for ref task in tasks
-    {
-        Swag.require(expect task.take())
-    }
 }
 
 // A large collection member survives changes to either the file or the caller's buffer.

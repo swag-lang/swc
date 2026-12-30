@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 9: Sensor Boost ---
 You've just said goodbye to the rebooted rover and left Mars when you receive a faint distress signal coming from the asteroid belt. It must be the Ceres monitoring station!
@@ -46,12 +48,10 @@ private func run(op: *Array!{s64}, input: s64)->s64
     {
         if offset >= op.count
         {
-            op.grow(offset + 1)
-            Memory.clear(op.storage() + op.count, (op.capacity - op.count) * #sizeof(s64))
-            op.count = offset + 1
+            op.resize(offset + 1)
         }
 
-        return op.storage() + offset
+        return ref op[offset]
     }
 
     #[Swag.Mixin]

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Ding! The "fasten seat belt" signs have turned on. Time to find your seat.

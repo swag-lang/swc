@@ -170,3 +170,72 @@ impl EdgeWriter
 
     Swag.require(changed > seeds / 4, Format.toString("only % loops", changed).toString())
 }
+
+// A reversal can reuse the first element. A fixed bound and a copy
+// in just one direction must leave the loop alone.
+#test
+{
+    enum Shape
+    {
+        Swap
+        Fixed
+        Copy
+    }
+
+    for shape in Shape
+    {
+        var module: IrModule
+        var b   = IrWriter.start(ref module, "reverse", .I64, [.I64])
+        let row = b.op(.SlotAddress, .I64, b.slot(64))
+        for i in 8_u64
+        {
+            b.store(.I64, row, b.integer(.I64, i + 1), i * 8)
+        }
+
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let shift = b.integer(.I64, 3)
+        let left  = b.value(.I64)
+        let right = b.value(.I64)
+        let loop  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(left, zero)
+        b.copy(right, b.op(.And, .I64, 0, b.integer(.I64, 7)))
+        b.branch(b.op(.LtU, .I64, left, right), loop, done)
+        b.begin(loop)
+        let a     = b.op(.Add, .I64, row, b.op(.Shl, .I64, left, shift))
+        let z     = b.op(.Add, .I64, row, b.op(.Shl, .I64, right, shift))
+        let value = b.op(.Load, .I64, a)
+        b.store(.I64, a, b.op(.Load, .I64, z))
+        if shape != .Copy
+        {
+            b.store(.I64, z, value)
+        }
+
+        b.copy(left, b.op(.Add, .I64, left, one))
+        if shape != .Fixed
+        {
+            b.copy(right, b.op(.Sub, .I64, right, one))
+        }
+
+        b.branch(b.op(.LtU, .I64, left, right), loop, done)
+        b.begin(done)
+        var total = zero
+        for i in 8_u64
+        {
+            total = b.op(.Add, .I64, b.op(.Shl, .I64, total, shift), b.op(.Load, .I64, row, imm: i * 8))
+        }
+
+        b.ret(total)
+        let source   = module
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var splitter: EdgeSplitter
+        let changed = splitter.run(function, ref graph)
+        Swag.require(changed == (shape == .Swap), Format.toString("%", shape).toString())
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(checkModule(ref module, ref source))
+    }
+}

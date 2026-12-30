@@ -3270,13 +3270,15 @@ impl Renderer
             // The seeds and the camera's values of the gated views, where an instance short of
             // them draws a classic level, are bounded by the share of them earlier frames asked
             // for. Those of a primitive that is not gated follow, with room for every instance:
-            // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]).
+            // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]). The same limits hold
+            // for them: while the classic pipelines of a forest build, most of its instances wait
+            // for a frame that gates them, rather than ask for gigabytes.
             seeds.seedsFull  = seeds.seeds
             seeds.poolFull   = seeds.poolWords
             seeds.gatedSeeds = Math.min(culling.seedRoom.ofShare(seeds.seeds), GpuClusterCut.gatedSeedLimit(.deviceMemory))
             seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords), poolLimit)
-            seeds.seeds      = seeds.gatedSeeds + ungatedSeeds
-            seeds.poolWords  = seeds.gatedPool + ungatedPool
+            seeds.seeds      = seeds.gatedSeeds + Math.min(ungatedSeeds, GpuClusterCut.gatedSeedLimit(.deviceMemory))
+            seeds.poolWords  = seeds.gatedPool + Math.min(ungatedPool, poolLimit)
 
             let viewBuckets = shadowCasters.count * cast(u64, chunks) + classicLevels
             for index, ordinal in shadowViews where shadowCasters.count

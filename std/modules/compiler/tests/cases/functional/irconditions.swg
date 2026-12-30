@@ -346,8 +346,47 @@ func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
     Swag.require(countTests(.I8, [32, 9, 10, 13]) == 2)
     Swag.require(countTests(.I64, [1000, 1010, 1063]) == 2)
 
+    // A distant first key cannot join the range at the end. A range at
+    // the front can also leave a second one for the following branch.
+    Swag.require(countTests(.I32, [5, 1000, 1001, 1002]) == 4)
+    Swag.require(countTests(.I64, [5, 6, 1000, 1001, 1002]) == 4)
+
     // Too far from each other, too few, or, for the first one, with something to do after it.
     Swag.require(countTests(.I64, [1000, 1010, 1064]) == 6)
     Swag.require(countTests(.I32, [1, 40]) == 4)
     Swag.require(countTests(.I32, [5, 6, 7], hasEffect: true) == 4)
+}
+
+// Three instructions on each side can produce the two choices in parallel.
+// A longer return keeps its branch, even for the same total instruction count.
+#test
+{
+    for balanced in [false, true]
+    {
+        var b: IrBuilder
+        discard b.begin("classify", .I64, [.I64, .I64, .I64, .I64])
+        let yes = b.newBlock()
+        let no  = b.newBlock()
+        b.branch(b.compare(.LtU, .I64, 0, 1), yes, no)
+        b.enter(yes)
+        let a = b.binary(.Xor, .I64, 0, 2)
+        let x = b.binary(.Mul, .I64, a, 3)
+        b.ret(.I64, balanced ? b.binary(.Add, .I64, x, 1) : x)
+        b.enter(no)
+        let c = b.binary(.And, .I64, 1, 3)
+        let y = b.binary(.Mul, .I64, c, 2)
+        let z = b.binary(.Add, .I64, y, 0)
+        b.ret(.I64, balanced ? z : b.binary(.Xor, .I64, z, 1))
+
+        var graph:     FlowGraph
+        var converter: IfConverter
+        let function = ref b.module.functions[0]
+        graph.build(function)
+        graph.findLoops()
+        Swag.require(converter.run(function, ref graph) == balanced)
+        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+        let variant = compileVariant(ref b.module, 0)
+        Swag.require(variant.call(0, 2, 5, 6, 3) == (balanced ? 17 : 12))
+        Swag.require(variant.call(0, 7, 5, 6, 3) == (balanced ? 13 : 8))
+    }
 }

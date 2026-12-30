@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Math
 
 // Direct stress tests for the poly2tri sweep-line triangulation, independent of
@@ -192,6 +193,12 @@ func makeNgon(cx, cy, radius: f32, count: s32)->Array!{Math.Vector2}
 // Triangulates one closed ring twice: once through 'reused', which has already run, and once
 // through a tessellator that never has.
 func assertRecycledMatchesFresh(reused: *Pixel.Poly2Tri.Tessellate, pts: [..] Vector2)
+    where ends reused.edges
+    where ends reused.nodes
+    where ends reused.order
+    where ends reused.points
+    where ends reused.triIndices
+    where ends reused.triangles
 {
     var poly: Pixel.Polygon
     for pt in pts

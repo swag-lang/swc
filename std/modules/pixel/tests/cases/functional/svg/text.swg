@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 private func countTextPixels(image: *const Image, left, right: s32)->u32
@@ -202,7 +203,7 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
     let image    = drawing.rasterize(320, 36, 1)
     let baseline = expected.rasterize(320, 36, 1)
     Swag.require(countTextPixels(ref image, 0, 155) > 50 and countTextPixels(ref image, 160, 320) > 50)
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }
 
 // Unsupported references keep their text, including where decoding an ampersand would expose one.
@@ -219,5 +220,5 @@ private func textInkWidth(source: string, options: Svg.ParseOptions)->s32
     let expected = expect Svg.Drawing.parse(plain, options)
     let image    = drawing.rasterize(1280, 32, 1)
     let baseline = expected.rasterize(1280, 32, 1)
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }

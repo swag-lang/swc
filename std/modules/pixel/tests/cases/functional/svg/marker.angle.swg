@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Fixed marker angles expressed in degrees, gradians, radians or turns have the same placement.
@@ -16,5 +17,5 @@ using Swag, Core
     }
 
     Swag.require(image.pixelColor(42, 107) == Color.fromRgb(255, 0, 0))
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }

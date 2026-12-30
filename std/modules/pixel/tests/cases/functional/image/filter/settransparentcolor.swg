@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Only fully transparent pixels take the new color, and none of them changes alpha.
@@ -48,5 +49,5 @@ using Swag, Core
     Swag.require(img.alphaMode == .Straight)
     assertPixel(img, 0, 0, visible)
     assertPixel(img, 1, 0, Color.fromArgb(0_u8, 10, 20, 30))
-    Swag.require(img.pixels.storage()[7] == 0)
+    Swag.require(img.pixels[7] == 0)
 }

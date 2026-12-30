@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -42,7 +43,7 @@ using Swag, Core, Core.Errors
     const Input:     [18] u8 = [0, 0, 0, 255, 255, 255, 194, 143, 133, 36, 82, 211, 0, 255, 0, 128, 128, 128]
     const Reference: [18] u8 = [0, 0, 0, 255, 255, 255, 211, 144, 134, 0, 81, 216, 0, 255, 0, 129, 129, 129]
     var image = Image.create(6, 1, .RGB8)
-    Memory.copy(image.pixels.storage(), Input.buffer, Input.count)
+    Slice.copy(image.pixels.toSlice()[0 until Input.count], Input)
     Raw.convertTiffPreviewToSrgb(ref image, ref source)
     for index in Input.count
     {

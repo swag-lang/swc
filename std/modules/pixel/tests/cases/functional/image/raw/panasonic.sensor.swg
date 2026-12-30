@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -10,7 +11,7 @@ using Swag, Core, Core.Errors
     const Expected: [18] u16 = [0, 1, 16383, 8192, 15872, 256, 511, 4095, 5461, 41, 5, 117, 171, 238, 53, 1600, 13248, 16382]
     var samples: [18] u16
     expect Raw.decodePanasonicC7(samples, Packed, 9, 2)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 
     // Pairs include the ninth sample and the first sample in the next packed block.
     for index in Expected.count - 1

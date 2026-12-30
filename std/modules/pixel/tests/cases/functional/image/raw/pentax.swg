@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -36,7 +37,7 @@ using Swag, Core, Core.Errors
     Swag.require(header.cfa[0] == 0 and header.cfa[1] == 1 and header.cfa[2] == 1 and header.cfa[3] == 2)
     Swag.require(header.samples.isEmpty())
     let decoded = expect Raw.decodePentaxSensor(fixture, {})
-    Swag.require(Memory.compare(decoded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(decoded.samples.toSlice()), Slice.asBytes(Samples)))
 
     requireError(try Raw.decodePentaxSensor(fixture, {maxDecodedBytes: 31}), UnsupportedFormatError)
     requireError(try Raw.decodePentaxSensor(fixture[0 until fixture.count - 1], {}), InvalidFormatError)

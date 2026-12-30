@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // An empty span has no characters whose placement or paint it can change.
@@ -12,5 +13,5 @@ using Swag, Core
     let image    = drawing.rasterize(160, 70, 1)
     let baseline = expected.rasterize(160, 70, 1)
 
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }

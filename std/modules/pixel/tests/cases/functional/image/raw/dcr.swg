@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -28,7 +29,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
     putTiffDirectory(bytes, KodakThumbnail, Rgb, 0, littleEndian)
 
     const Make: [6] u8 = ['K', 'o', 'd', 'a', 'k', 0]
-    Memory.copy(result.storage() + KodakMake, Make.buffer, Make.count)
+    Slice.copy(result.toSlice()[KodakMake until KodakMake + Make.count], Make)
     for sample in 3
     {
         putTiffNumber(bytes, KodakChromaBits + sample * 2, 2, 12, littleEndian)
@@ -136,5 +137,5 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
     let serial  = expect Raw.decodeKodakPreview(bytes, ref preview, ref calibration, {})
     preview.blockEnds = {Index, 4, Blocks}
     let indexed = expect Raw.decodeKodakPreview(bytes, ref preview, ref calibration, {})
-    Swag.require(Memory.compare(serial.pixels.storage(), indexed.pixels.storage(), serial.byteCount) == 0)
+    Swag.require(Slice.equals(serial.pixels.toSlice(), indexed.pixels.toSlice()))
 }

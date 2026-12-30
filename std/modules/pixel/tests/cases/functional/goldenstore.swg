@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -66,7 +67,7 @@ func checkDifference(expected, actual: *const Image)
     {
         for x in source.width
         {
-            let pixel = source.pixels.storage() + cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * 4
+            let pixel = source.pixels.toSlice()[cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * 4 until source.pixels.count]
             pixel[0] = cast(u8, x)
             pixel[1] = cast(u8, 255 - x)
             pixel[2] = cast(u8, (x * 71) % 256)
@@ -91,7 +92,7 @@ func checkDifference(expected, actual: *const Image)
 
             checkDifference(ref expected, ref expected)
             checkDifference(ref source, ref expected)
-            var changed = Image.create(expected.width, expected.height, format, Swag.makeSlice(expected.pixels.storage(), expected.pixels.count), association)
+            var changed = Image.create(expected.width, expected.height, format, expected.pixels.toSlice(), association)
             changed.pixels[17] = 35
             changed.pixels[changed.rowStride + 7] = 71
             checkDifference(ref expected, ref changed)
@@ -122,7 +123,7 @@ func checkDifference(expected, actual: *const Image)
 
 func setGray(image: *Image, x, y: s32, level: u8)
 {
-    let pixel = image.pixels.storage() + cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * 4
+    let pixel = image.pixels.toSlice()[cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * 4 until image.pixels.count]
     pixel[0] = level
     pixel[1] = level
     pixel[2] = level
@@ -131,7 +132,7 @@ func setGray(image: *Image, x, y: s32, level: u8)
 
 func grayAt(image: *const Image, x, y: s32)->u8
 {
-    return image.pixels.storage()[cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * 4]
+    return image.pixels[cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * 4]
 }
 
 // A dark ground carrying a bright box and a two-pixel rule, moved right by `shift` pixels.

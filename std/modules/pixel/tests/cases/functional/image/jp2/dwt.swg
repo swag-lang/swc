@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -11,8 +12,8 @@ using Swag, Core, Core.Errors
     var even: [15] s32 = [-5, 21, -3, -2, -7, -8, 10, -27, 7, -13, 10, -10, -13, 6, 12]
     expect Jp2.inverse53(odd, 5, 3, 3, 1, 2)
     expect Jp2.inverse53(even, 5, 3, 8, 1, 2)
-    Swag.require(Memory.compare(odd.buffer, Expected.buffer, #sizeof(Expected)) == 0)
-    Swag.require(Memory.compare(even.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(odd), Slice.asBytes(Expected)))
+    Swag.require(Slice.equals(Slice.asBytes(even), Slice.asBytes(Expected)))
 }
 
 #test

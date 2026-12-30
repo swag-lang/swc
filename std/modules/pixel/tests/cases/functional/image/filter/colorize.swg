@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func checkFullStrengthColorize(pixelFormat: PixelFormat, hue, saturation: f32)
@@ -19,7 +20,7 @@ func checkFullStrengthColorize(pixelFormat: PixelFormat, hue, saturation: f32)
             let green = cast(u8, (x * 19 + y * 83) & 255)
             let blue  = cast(u8, (x * 97 + y * 13) & 255)
             let alpha = cast(u8, (x * 23 + y * 31 + 47) & 255)
-            let pixel = source.storage() + cast(u64, ((y * Width + x) * bytesPerPixel))
+            let pixel = source.toSlice()[cast(u64, ((y * Width + x) * bytesPerPixel)) until source.count]
             pixel[0] = blueFirst ? blue : red
             pixel[1] = green
             pixel[2] = blueFirst ? red : blue
@@ -30,7 +31,7 @@ func checkFullStrengthColorize(pixelFormat: PixelFormat, hue, saturation: f32)
         }
     }
 
-    var image = Image.create(Width, Height, pixelFormat, Swag.makeSlice(source.storage(), source.count))
+    var image = Image.create(Width, Height, pixelFormat, source.toSlice())
     image.colorize(hue, saturation)
 
     for y in Height
@@ -45,7 +46,7 @@ func checkFullStrengthColorize(pixelFormat: PixelFormat, hue, saturation: f32)
             let highest   = Math.max(red, green, blue)
             let lightness = cast(f32, ((cast(s32, lowest) + cast(s32, highest)) / 2)) / 255.0
             let expected  = Color.fromHsl(hue, saturation, lightness)
-            let actual    = image.pixels.storage() + offset
+            let actual    = image.pixels.toSlice()[offset until image.pixels.count]
             Swag.require((blueFirst ? actual[2] : actual[0]) == expected.r)
             Swag.require(actual[1] == expected.g)
             Swag.require((blueFirst ? actual[0] : actual[2]) == expected.b)

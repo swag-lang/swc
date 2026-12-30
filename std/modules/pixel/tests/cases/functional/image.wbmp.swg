@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -85,7 +86,7 @@ using Swag, Core, Core.Errors
         Swag.require(bytes.count == headerSize + 2 * rowBytes)
         for y in 2
         {
-            let row = bytes.storage() + headerSize + y * rowBytes
+            let row = bytes.toSlice()[headerSize + y * rowBytes until bytes.count]
             for x in rowBytes
             {
                 let expected = x + 1 == rowBytes and width % 8 != 0 ?

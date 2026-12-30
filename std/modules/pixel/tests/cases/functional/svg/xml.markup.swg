@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // The processing instruction ends at '?>', including when its data looks like SVG markup.
@@ -25,5 +26,5 @@ using Swag, Core
     let image    = drawing.rasterize(200, 36, 1)
     let baseline = expected.rasterize(200, 36, 1)
 
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }

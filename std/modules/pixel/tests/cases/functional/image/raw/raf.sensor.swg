@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -16,7 +17,7 @@ using Swag, Core, Core.Errors
         Swag.require(Raw.readRafPacked!{14}(packed.toSlice(), index * 14) == value)
     }
 
-    let words = Swag.makeSlice(cast([*] const u8, samples.buffer), #sizeof(samples))
+    let words = Slice.asBytes(samples)
     const Matrix = Math.Matrix3x3{m: [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]}
     for crop in [0_u32, 1, 8]
     {
@@ -38,7 +39,7 @@ using Swag, Core, Core.Errors
             layout.data      = {0, words.count}
             let reference = expect Raw.decodeDngSensorPreview(words, ref layout, {}, rasterSide: side)
             Swag.require(actual.byteCount == reference.byteCount)
-            Swag.require(Memory.compare(actual.pixels.storage(), reference.pixels.storage(), actual.byteCount) == 0)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
         }
     }
 }

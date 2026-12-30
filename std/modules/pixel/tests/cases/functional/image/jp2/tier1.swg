@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors, Jp2Tier1
 
 private const Expected: [16] s32 = [-105, -107, -105, 25, -107, -103, 23, -99, -97, 77, -45, -27, -5, 69, -101, -115]
@@ -9,12 +10,12 @@ private const Expected: [16] s32 = [-105, -107, -105, 25, -107, -103, 23, -99, -
     var result:  [16] s32
     var segment: [1] Segment = [{bytes: Bytes, passes: 16}]
     expect decodeBlock(result, 4, 4, .LL, 6, 0x20, segment)
-    Swag.require(Memory.compare(result.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(result), Slice.asBytes(Expected)))
 
     segment[0].passes = 1
     expect decodeBlock(result, 4, 4, .LL, 6, 0x20, segment)
     const Coarse: [16] s32 = [-96, -96, -96, 0, -96, -96, 0, -96, -96, 96, 0, 0, 0, 96, -96, -96]
-    Swag.require(Memory.compare(result.buffer, Coarse.buffer, #sizeof(Coarse)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(result), Slice.asBytes(Coarse)))
 }
 
 // TERMALL, reset, vertical causality, predictable termination, raw bypass, and SEGSYM.
@@ -32,7 +33,7 @@ private const Expected: [16] s32 = [-105, -107, -105, 25, -107, -103, 23, -99, -
 
     var result: [16] s32
     expect decodeBlock(result, 4, 4, .LL, 6, 0x3F, segments.toSlice())
-    Swag.require(Memory.compare(result.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(result), Slice.asBytes(Expected)))
 }
 
 // An untouched block is all zero. Geometry, pass count and SegSym are checked.

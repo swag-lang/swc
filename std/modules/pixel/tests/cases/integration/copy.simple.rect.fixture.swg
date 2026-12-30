@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
 
@@ -8,6 +9,8 @@ internal const CopyRectWidth  = 256
 internal const CopyRectHeight = 256
 
 internal func paintCopyRectScene(painter: *Painter)
+    where ends painter
+    where ends painter.commandBuffer
 {
     painter.begin()
     painter.setColorMaskFull()

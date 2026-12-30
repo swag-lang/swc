@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->Array!{u8}
@@ -28,19 +29,19 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     let pbm      = expect Image.decode("plain.pbm", pbmBytes.toSlice())
     const Bitmap: [6] u8 = [0, 255, 0, 255, 0, 255]
     Swag.require(pbm.width == 3 and pbm.height == 2 and pbm.pixelFormat == .Gray8)
-    Swag.require(pbm.byteCount == Bitmap.count and Memory.compare(pbm.pixels.storage(), Bitmap.buffer, Bitmap.count) == 0)
+    Swag.require(pbm.byteCount == Bitmap.count and Slice.equals(pbm.pixels.toSlice(), Bitmap))
 
     let pgmBytes = netpbmFixture("P2\n3 2\n15\n0 4 15\n2 5 9")
     let pgm      = expect Image.decode("plain.pgm", pgmBytes.toSlice())
     const Gray: [6] u8 = [34, 85, 153, 0, 68, 255]
     Swag.require(pgm.pixelFormat == .Gray8 and pgm.byteCount == Gray.count)
-    Swag.require(Memory.compare(pgm.pixels.storage(), Gray.buffer, Gray.count) == 0)
+    Swag.require(Slice.equals(pgm.pixels.toSlice(), Gray))
 
     let ppmBytes = netpbmFixture("P3\n2 2\n100\n100 50 0   5 10 20\n0 1 2   # last pixel\n50 75 100")
     let ppm      = expect Image.decode("plain.ppm", ppmBytes.toSlice())
     const Color: [12] u8 = [0, 3, 5, 128, 191, 255, 255, 128, 0, 13, 26, 51]
     Swag.require(ppm.width == 2 and ppm.height == 2 and ppm.pixelFormat == .RGB8)
-    Swag.require(ppm.byteCount == Color.count and Memory.compare(ppm.pixels.storage(), Color.buffer, Color.count) == 0)
+    Swag.require(ppm.byteCount == Color.count and Slice.equals(ppm.pixels.toSlice(), Color))
 }
 
 // Raw PBM restarts on a byte boundary for each row and ignores unused padding bits.
@@ -51,7 +52,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     const Expected: [18] u8 = [255, 0, 255, 0, 255, 0, 255, 0, 255,
                                0, 255, 0, 255, 0, 255, 0, 255, 0]
     Swag.require(image.width == 9 and image.height == 2 and image.pixelFormat == .Gray8)
-    Swag.require(image.byteCount == Expected.count and Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(image.byteCount == Expected.count and Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // An initial binary newline, space, or comment marker belongs to the raster.
@@ -63,7 +64,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
         let bytes = netpbmFixture(header, Samples)
         let image = expect Image.decode("raw.pgm", bytes.toSlice())
         Swag.require(image.pixelFormat == .Gray8 and image.byteCount == Samples.count)
-        Swag.require(Memory.compare(image.pixels.storage(), Samples.buffer, Samples.count) == 0)
+        Swag.require(Slice.equals(image.pixels.toSlice(), Samples))
     }
 }
 
@@ -74,7 +75,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     let image = expect Image.decode("raw.ppm", bytes.toSlice())
     const Expected: [6] u16 = [0x1200, 0x0123, 0xFEDC, 0xFFFF, 0x1234, 0x0000]
     Swag.require(image.width == 1 and image.height == 2 and image.pixelFormat == .RGB16)
-    Swag.require(image.byteCount == #sizeof(Expected) and Memory.compare(image.pixels.storage(), Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(image.byteCount == #sizeof(Expected) and Slice.equals(Slice.asBytes(image.pixels.toSlice()), Slice.asBytes(Expected)))
 
     // Five samples exercise one scaled vector and one tail in both byte orders.
     let little = netpbmFixture("Pf\n5 1\n-2.0\n", [
@@ -86,7 +87,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     {
         let gray = expect Image.decode("float.pfm", bytes)
         Swag.require(gray.pixelFormat == .GrayF32)
-        Swag.require(Memory.compare(gray.pixels.storage(), Gray.buffer, #sizeof(Gray)) == 0)
+        Swag.require(Slice.equals(Slice.asBytes(gray.pixels.toSlice()), Slice.asBytes(Gray)))
     }
 }
 
@@ -120,12 +121,12 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     let image  = expect Image.decode("alpha.pam", bytes.toSlice())
     const Expected: [8] u8 = [255, 0, 51, 85, 0, 102, 204, 255]
     Swag.require(image.width == 2 and image.height == 1 and image.pixelFormat == .RGBA8)
-    Swag.require(image.alphaMode == .Straight and Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(image.alphaMode == .Straight and Slice.equals(image.pixels.toSlice(), Expected))
 
     let grayBytes = netpbmFixture("P7\r\nWIDTH 1\r\nHEIGHT 1\r\nDEPTH 2\r\nMAXVAL 65535\r\nENDHDR\r\n", [0x12_u8, 0x34, 0xFE, 0xDC])
     let gray      = expect Image.decode("alpha.pam", grayBytes.toSlice())
     const Gray: [2] u16 = [0x1234, 0xFEDC]
-    Swag.require(gray.pixelFormat == .GrayAlpha16 and Memory.compare(gray.pixels.storage(), Gray.buffer, #sizeof(Gray)) == 0)
+    Swag.require(gray.pixelFormat == .GrayAlpha16 and Slice.equals(Slice.asBytes(gray.pixels.toSlice()), Slice.asBytes(Gray)))
 
     let bitmapBytes = netpbmFixture("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 1\nMAXVAL 1\nTUPLTYPE BLACKANDWHITE\nENDHDR\n", [0_u8, 1])
     let bitmap      = expect Image.decode("bits.pam", bitmapBytes.toSlice())
@@ -156,10 +157,10 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     let rgb = expect Image.decode("float.pfm", rgbBytes.toSlice())
     const Rgb: [6] f32 = [2, -1, 0.5, 1, 4, 0]
     Swag.require(rgb.width == 1 and rgb.height == 2 and rgb.pixelFormat == .RGBF32)
-    Swag.require(Memory.compare(rgb.pixels.storage(), Rgb.buffer, #sizeof(Rgb)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(rgb.pixels.toSlice()), Slice.asBytes(Rgb)))
 
     let grayBytes = netpbmFixture("Pf\n2 1\n-2.0\n", [0_u8, 0, 0x80, 0x40, 0, 0, 0x80, 0xBF])
     let gray      = expect Image.decode("float.pfm", grayBytes.toSlice())
     const Gray: [2] f32 = [2, -0.5]
-    Swag.require(gray.pixelFormat == .GrayF32 and Memory.compare(gray.pixels.storage(), Gray.buffer, #sizeof(Gray)) == 0)
+    Swag.require(gray.pixelFormat == .GrayF32 and Slice.equals(Slice.asBytes(gray.pixels.toSlice()), Slice.asBytes(Gray)))
 }

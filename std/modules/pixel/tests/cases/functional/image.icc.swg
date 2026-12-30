@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -46,7 +47,7 @@ func rgbMatrixProfile()->[280] u8
     const Expected: [18] u8 = [0, 0, 0, 255, 255, 255, 211, 144, 134, 0, 81, 216, 0, 255, 0, 129, 129, 129]
     let profile = rgbMatrixProfile()
     var image   = Image.create(6, 1, .RGB8)
-    Memory.copy(image.pixels.storage(), Input.buffer, Input.count)
+    Slice.copy(image.pixels.toSlice()[0 until Input.count], Input)
     var icc: ImageMetadata
     icc.tag = "ICC"
     icc.value.add(profile)

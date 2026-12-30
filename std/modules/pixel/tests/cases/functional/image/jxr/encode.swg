@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -17,7 +18,7 @@ using Swag, Core
                      decoded.height == image.height and
                      decoded.pixelFormat == image.pixelFormat)
         Swag.require(decoded.byteCount == image.byteCount)
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
     }
 }
 
@@ -26,9 +27,9 @@ using Swag, Core
     var image = Image.create(2, 1, .BGR8)
     const Input:  [6]u8 = [5, 95, 250, 54, 236, 191]
     const Output: [6]u8 = [250, 95, 5, 191, 236, 54]
-    Memory.copy(image.pixels.storage(), Input.buffer, Input.count)
+    Slice.copy(image.pixels.toSlice()[0 until Input.count], Input)
     let encoded = expect image.encodeToBytes("bgr.hdp")
     let decoded = expect Image.decode("bgr.hdp", encoded.toSlice())
     Swag.require(decoded.pixelFormat == .RGB8 and decoded.byteCount == Output.count)
-    Swag.require(Memory.compare(decoded.pixels.storage(), Output.buffer, Output.count) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), Output))
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // CDATA contributes literal characters to a continuous text run in either element.
@@ -12,7 +13,7 @@ using Swag, Core
     let image    = drawing.rasterize(400, 44, 1)
     let baseline = expected.rasterize(400, 44, 1)
 
-    Swag.require(Memory.compare(image.pixels.storage(), baseline.pixels.storage(), image.byteCount) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), baseline.pixels.toSlice()))
 }
 
 // An incomplete CDATA section is a format error in ordinary text and spans.

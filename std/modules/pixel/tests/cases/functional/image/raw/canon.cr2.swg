@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -44,7 +45,7 @@ using Swag, Core, Core.Errors
     Swag.require(header.cfa[0] == 1 and header.cfa[1] == 2 and header.cfa[2] == 0 and header.cfa[3] == 1)
     Swag.require(header.samples.isEmpty())
     let decoded = expect Raw.decodeCanonSensor(fixture, {})
-    Swag.require(Memory.compare(decoded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(decoded.samples.toSlice()), Slice.asBytes(Samples)))
 
     requireError(try Raw.decodeCanonSensor(fixture, {maxDecodedBytes: 127}), UnsupportedFormatError)
     fixture[fixture.count - 1] = 0
@@ -82,5 +83,5 @@ using Swag, Core, Core.Errors
     let layout = Raw.CanonSliceLayout{8, 2, 1, 4, 4}
     var samples: [16] u16
     Swag.require(expect Raw.decodeCanonLossless(Frame, ref layout, samples) == 14)
-    Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(samples), Slice.asBytes(Expected)))
 }

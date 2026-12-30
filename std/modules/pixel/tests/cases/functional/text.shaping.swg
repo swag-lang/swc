@@ -1,6 +1,8 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func makeShapingTestFont(cache: *FontCache)->*Font
+    where waits
 {
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return cache.createFont(face, 32, .Bitmap)

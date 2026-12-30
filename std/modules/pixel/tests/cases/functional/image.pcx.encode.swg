@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -8,7 +9,7 @@ using Swag, Core, Core.Errors
     const Width  = 65
     const Height = 4
     var rgb    = Image.create(Width, Height, .RGB8)
-    let pixels = rgb.pixels.storage()
+    let pixels = rgb.pixels.toSlice()
     for y in Height
     {
         for x in Width

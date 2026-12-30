@@ -914,11 +914,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 487 | 108 of 485 |
+  | `pixel` | 43 of 487 | 107 of 485 |
   | `gpu` | 65 of 168 | 28 of 172 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 497 of 566 | 354 of 410 |
+  | `compiler` | 496 of 566 | 354 of 410 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.

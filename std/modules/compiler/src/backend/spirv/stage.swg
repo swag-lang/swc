@@ -123,6 +123,7 @@ impl SpirvStage
     // Reads what a function of the device tells of the invocation. `types` has the types of the IR.
     mtd read(call: IrDeviceCall, types: *SpirvMemory)->u32
         where ends .words.code
+        where ends types.failure
     {
         let words = unwrap .words
         for item in BuiltIns where item.call == call

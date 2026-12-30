@@ -121,8 +121,9 @@ through `VulkanDevice.enabledDeviceExtensions()`.
 
 ## Resources
 
-- Memory: 64 MiB blocks per memory type, buffers and images in separate blocks, first-fit free
-  ranges with coalescing, dedicated allocations from 32 MiB. Host-visible blocks stay mapped.
+- Memory: 64 MiB blocks per memory type, buffers and images in separate blocks, coalesced free
+  ranges taken from the fullest block with room so that the others can drain and be released,
+  dedicated allocations from 16 MiB. Host-visible blocks stay mapped.
   `Device` prefers `DEVICE_LOCAL`, `Upload` requires `HOST_VISIBLE`, and `Readback` prefers
   `HOST_CACHED`. A driver device-memory refusal of a pool block permits a dedicated commitment
   of the resource's aligned size. If that still cannot fit, the allocator checks other heaps

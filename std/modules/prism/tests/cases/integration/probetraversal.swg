@@ -123,7 +123,7 @@ using Core, Core.Math
 
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.rayStructures.placements.count == 65 and renderer.rayStructures.capacity == Limit)
+    Swag.require(renderer.rayStructures.placed == 65 and renderer.rayStructures.capacity == Limit)
     Swag.require(renderer.rayScene.frame.hasTop() and renderer.globalIllumination.traceRayQuery)
     Swag.require(renderer.tracedReflections.traceKind == .MaterialFactors)
     let variants = ref renderer.tracedReflections.specializedTraces[cast(u32, ReflectionTraceKind.MaterialFactors) - 1]
@@ -136,7 +136,7 @@ using Core, Core.Math
     }
 
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.rayStructures.placements.count == Limit and renderer.rayScene.frame.hasTop())
+    Swag.require(renderer.rayStructures.placed == Limit and renderer.rayScene.frame.hasTop())
     let extra = world.add(0, Matrix4x4.createTranslation({340, 0, 0}))
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayScene.ordered.count == Limit + 1)
@@ -144,11 +144,11 @@ using Core, Core.Math
     Swag.require(renderer.tracedReflections.traceKind == .MaterialFactors)
     let software = variants.find(renderer.rayScene.traceMaterials, false)
     Swag.require(software.isValid() and renderer.tracedReflections.trace.pipeline == software)
-    Swag.require(renderer.rayStructures.placements.isEmpty() and renderer.rayStructures.capacity == Limit)
+    Swag.require(renderer.rayStructures.placed == 0 and renderer.rayStructures.capacity == Limit)
 
     world.remove(extra)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.rayStructures.placements.count == Limit and renderer.rayScene.frame.hasTop())
+    Swag.require(renderer.rayStructures.placed == Limit and renderer.rayScene.frame.hasTop())
     Swag.require(renderer.globalIllumination.traceRayQuery)
     Swag.require(renderer.tracedReflections.trace.pipeline == hardware)
 }

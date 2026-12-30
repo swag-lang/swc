@@ -441,6 +441,7 @@ impl VirtualShadowMaps
     const EarlierWord      = cast(u32, #offsetof(Shading.VirtualLightFrame.earlier) / 4)
     const InverseWord      = cast(u32, #offsetof(Shading.VirtualLightFrame.toWorld) / 4)
     const MaxInvalidations = 4096_u64
+    const HeldStreamedParts = 65536_u64     // Streamed parts whose storage an update keeps for the next one.
     const HeldInvalidations = 65536_u64     // Rectangles held before they merge into at most `MaxInvalidations`.
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
@@ -1017,6 +1018,12 @@ impl VirtualShadowMaps
             for part in .streamedParts
             {
                 .invalidatePieces(part, false)
+            }
+
+            // Many meshes can stream in at once in a large world. Later updates have far fewer parts.
+            if .streamedParts.count > HeldStreamedParts
+            {
+                .streamedParts = {}
             }
 
             .streamedParts.clear()

@@ -66,6 +66,26 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(not renderer.shadows.virtual.streamedParts.count)
 }
 
+// A stream of many parts must not hold its storage once an update consumed it. A small one keeps it.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("cube.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var virtual: VirtualShadowMaps
+    let part = VirtualPlacement{{}, Matrix4x4.createIdentity(), 0}
+    virtual.streamedParts.add(part)
+    virtual.update(ref world, {pixelScale: 1}, [], {})
+    Swag.require(not virtual.streamedParts.count and virtual.streamedParts.capacity != 0)
+    virtual.streamedParts.resize(VirtualShadowMaps.HeldStreamedParts + 1)
+    virtual.update(ref world, {pixelScale: 1}, [], {})
+    Swag.require(not virtual.streamedParts.count and not virtual.streamedParts.capacity)
+
+    // A small table doubles. A large one reserves only an eighth more than it needs.
+    Swag.require(reservedTableRecords(4096, 5000, 4096) == 8192 and reservedTableRecords(0, 65, 64) == 128)
+    Swag.require(reservedTableRecords(0, 800_000, 64) == 900_000)
+}
+
 // Logical views have separate atlases. A still caster can reuse both tiles,
 // but moving it or changing one view's depth bias invalidates its old depth.
 #test

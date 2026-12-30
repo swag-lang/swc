@@ -617,7 +617,7 @@ impl Header
         where ends .items
         where drops HeaderItem
     {
-        if .moving
+        if .moving or .clicked
         {
             .moving = false
             .releaseMouse()

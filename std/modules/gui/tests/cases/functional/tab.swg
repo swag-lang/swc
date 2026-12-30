@@ -304,3 +304,61 @@ var TabHeadlessSelChangedCount: u32
                  "keyboard navigation must skip hidden items")
     Swag.require(tab.items[0]!.name.text == "First" and not tab.items[0]!.visible)
 }
+
+// Eight tabs in a bar that shows two of them beside the button that lists the others.
+func overflowingTab(host: *Testing.HeadlessHost)->*Tab
+{
+    host.setup(320, 120)
+    let tab = Tab.create(ref host.root, {0, 0, 300, 100})
+    tab.setLayout(.Fixed, fixedItemWidth: 100)
+    for i in 8
+    {
+        tab.addItem(Format.toString("Tab %", i))
+    }
+
+    return tab
+}
+
+// The selected tab of an overflowing bar is always on screen, the last ones included.
+#test
+{
+    var host: Testing.HeadlessHost
+    let tab = overflowingTab(ref host)
+    for i in [1_u32, 3, 7, 6, 5, 0, 7]
+    {
+        tab.setSelectedIndex(i)
+        let item = unwrap tab.items[i]
+        Swag.require(tab.buttonPopup != null)
+        Swag.require(item.pos >= 0 and item.pos + item.width < tab.buttonPopup.position.x)
+    }
+
+    // Once every tab fits, the bar starts with the first one again.
+    while tab.items.count > 2
+    {
+        tab.removeItemAt(0)
+    }
+
+    Swag.require(tab.buttonPopup == null and tab.firstVisibleIndex == 0 and tab.items[0]!.pos == 0)
+}
+
+// A selection made in the list of the hidden tabs can remove tabs.
+#test
+{
+    var host: Testing.HeadlessHost
+    let tab = overflowingTab(ref host)
+    tab.sigSelectionChanged += func|tab|(_)
+    {
+        if tab.items.count == 8
+        {
+            tab.removeItemAt(7)
+        }
+    }
+
+    host.pump()
+    host.clickWnd(unwrap tab.buttonPopup)
+    let popup = unwrap tab.popup
+    popup.highlightLast()
+    popup.moveHighlight(-1)
+    popup.commitHighlighted()
+    Swag.require(tab.items.count == 7 and tab.selectedIndex == 6 and tab.popup == null)
+}

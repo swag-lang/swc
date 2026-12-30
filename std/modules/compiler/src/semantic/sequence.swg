@@ -325,7 +325,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return body.reject(.SemaErrTypeNotIndexable, place, {"type", program.typeName(value.type)})
     }
 
-    let isLost = record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    let isLost = mayBeNull(record, value)
     if isLost and not isPresent(body, body.tree().slot(node, 0))
     {
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
@@ -550,7 +550,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
         return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
     }
 
-    if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    if mayBeNull(record, value)
     {
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
     }

@@ -178,7 +178,7 @@ impl Server
     //
     // A call to `accept` already blocked on another thread is not guaranteed to wake. Coordinate
     // shutdown with accept callers before closing the server.
-    mtd close() => .listener.close()
+    mtd close()->void => .listener.close()
 
     // Blocks until a peer connects and returns an independently owned connection.
     mtd accept()->ServerConnection fail
@@ -196,7 +196,7 @@ impl Server
 impl ServerConnection
 {
     // Closes the connection; repeated calls do nothing.
-    mtd close() => .stream.close()
+    mtd close()->void => .stream.close()
 
     // Closes the connection when this owner is dropped.
     mtd opDrop() { .close() }

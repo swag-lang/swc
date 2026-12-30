@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Loops that read one element in two, or both, which come from lanes twice as large.
 
 #test

@@ -334,7 +334,7 @@ impl LinePathList
 
     // Returns the number of owned paths.
     #[Swag.Inline]
-    mtd const count() => .paths.count
+    mtd const count()->u64 => .paths.count
 
     // Returns the path at `index`, which lasts until the list is cleared, offset, cleaned or destroyed.
     #[Swag.Inline]

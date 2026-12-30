@@ -15,7 +15,7 @@ struct CycleSize
     h: s32
 }
 
-impl CyclePicture
+internal impl CyclePicture
 {
     mtd crop(width, height: s32)
     {

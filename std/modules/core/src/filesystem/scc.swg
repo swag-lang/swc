@@ -958,7 +958,7 @@ impl Writer
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec)
+    mtd registerCodec(codec: ICodec)->void
         where .codecs keeps codec
         where ends .codecs
         where .codecs apart from codec => addCodec(ref .codecs, codec)
@@ -1697,7 +1697,7 @@ impl Reader
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec)
+    mtd registerCodec(codec: ICodec)->void
         where .codecs keeps codec
         where ends .codecs
         where .codecs apart from codec => addCodec(ref .codecs, codec)

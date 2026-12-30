@@ -51,6 +51,6 @@ impl CaptureOutputLoopback
         where ends .stream => try .stream.pump(timeoutMs)
 
     // Stops loopback and releases the endpoint, event, and COM apartment resources.
-    mtd close()
+    mtd close()->void
         where ends .stream => .stream.close()
 }

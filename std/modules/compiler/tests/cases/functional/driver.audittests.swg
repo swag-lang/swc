@@ -3,13 +3,14 @@
 
 using Core
 
-// Including tests selects the test source mode, with the same records as a production audit.
+// Module audits count active setup, production and test files separately.
 #test
 {
     var work: DriverWorkspace
-    work.add("w/modules/m/module.swg", "func setupSource() {}\n")
+    work.add("w/modules/m/module.swg", "#global #[Swag.StrictSafety]\nfunc setupSource() {}\n")
     work.add("w/modules/m/src/build.swg", """
         #global if #command == Swag.CompilerCommand.Build
+        #global #[Swag.StrictSafety]
         #[Swag.Trusted("Build source")]
         func buildSource() {}
 
@@ -38,8 +39,9 @@ using Core
 
     const BuildRecords = """
         syntax ok: 3 files
-        trusted block: w/modules/m/src/build.swg:2:3: "Build source"
-        audit ok: 3 files, 0 strict, 1 trusted block, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+        trusted block: w/modules/m/src/build.swg:3:3: "Build source"
+        audit files ok: setup 1/1 strict, production 1/2 strict, tests 0/0 strict
+        audit ok: 3 files, 2 strict, 1 trusted block, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
         command ok: audit m
         exit 0
 
@@ -51,7 +53,8 @@ using Core
                      syntax ok: 6 files
                      trusted block: w/modules/m/tests/common.swg:3:3: "Test source"
                      trusted block: w/modules/m/tests/linux.swg:2:3: "Linux test source"
-                     audit ok: 4 files, 1 strict, 2 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+                     audit files ok: setup 1/1 strict, production 0/1 strict, tests 1/2 strict
+                     audit ok: 4 files, 2 strict, 2 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
                      command ok: audit m
                      exit 0
 
@@ -61,7 +64,8 @@ using Core
                      syntax ok: 6 files
                      trusted block: w/modules/m/tests/common.swg:3:3: "Test source"
                      trusted block: w/modules/m/tests/windows.swg:2:3: "Windows test source"
-                     audit ok: 4 files, 1 strict, 2 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
+                     audit files ok: setup 1/1 strict, production 0/1 strict, tests 1/2 strict
+                     audit ok: 4 files, 2 strict, 2 trusted blocks, 0 clauses, 0 marked fields, 0 unmarked pointer fields, 0 functions to call only in trusted code, 0 calls by name in strict sources
                      module ok: m, 6 files
                      workspace ok: w [m], 1 module
                      command ok: audit w [m]
@@ -114,4 +118,17 @@ using Core
     Swag.require(not Utf8.contains(cast([..] const u8, plan), "auditcase.swg"), plan.toString())
     let planWithTests = work.run("audit --module m --dry-run --include-tests")
     Swag.require(Utf8.contains(cast([..] const u8, planWithTests), "auditcase.swg"), planWithTests.toString())
+}
+
+// An explicitly selected setup contributes to the setup count under its actual name.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/config.swg", "#global #[Swag.StrictSafety]\n")
+    work.add("m/src/main.swg", "func mainSource() {}\n")
+
+    let audit = work.run("audit --module m --module-file m/config.swg --file src/main.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, audit),
+                               "audit files ok: setup 1/1 strict, production 0/1 strict, tests 0/0 strict\n"),
+                 audit.toString())
 }

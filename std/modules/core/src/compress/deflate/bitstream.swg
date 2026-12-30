@@ -35,7 +35,7 @@ impl BitStream
 
     // Returns the source size in bytes.
     #[Swag.Inline]
-    mtd size() => (.stream).count
+    mtd size()->u64 => (.stream).count
 
     // Returns the index of the next source byte not yet loaded into the bit buffer.
     #[Swag.Inline]

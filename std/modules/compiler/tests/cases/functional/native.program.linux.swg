@@ -69,8 +69,7 @@ func repeated(text: string, count: u32)->String
 {
     let parsed    = ParsedSources.from(["#main { var x = -9223372036854775808.0\n    Swag.print(x, x * 2) }"])
     let program   = expect compileProgram(parsed.sources.toSlice())
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let process   = runCompiled(ref program)
     Swag.require(process.standardOutput() == "-9223372036854775808.0-1.8446744073709552e+19", process.standardOutput())
 }
 
@@ -79,8 +78,7 @@ func repeated(text: string, count: u32)->String
 {
     let parsed    = ParsedSources.from(["#main\n{\n    Swag.print(\"start\")\n    check(3)\n}\n", "func check(x: s32)\n{\n    for i in x + 1\n    {\n        Swag.assert(i != x)\n    }\n}\n"])
     let program   = expect compileProgram(parsed.sources.toSlice(), {level: .Fast})
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let process   = runCompiled(ref program)
     Swag.require(process.exitCode() == 102)
     Swag.require(process.standardOutput() == "start")
     Swag.require(process.standardError() == "b.swg:5:14: error: assertion does not hold\n", process.standardError())
@@ -111,8 +109,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
 {
     let parsed    = ParsedSources.from(texts)
     let program   = expect compileProgram(parsed.sources.toSlice(), {level: level})
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let process   = runCompiled(ref program)
     let wanted    = Format.toString("%: error: assertion does not hold\n", place)
     Swag.require(process.exitCode() == 102)
     Swag.require(process.standardError() == wanted.toString(), process.standardError())
@@ -126,8 +123,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
         let text      = Format.toString("var a: [100] u8\nvar b: [70] s32\n#init { b[69] = 7 }\n#main\n{\n    Swag.print(\"%\", cast(u64, ref a[0]) & 63, cast(u64, ref b[0]) & 63, a[1], b[69])\n}\n", repeated("x", size))
         let parsed    = ParsedSources.from([text.toString()])
         let program   = expect compileProgram(parsed.sources.toSlice())
-        let directory = ElfDirectory.create()
-        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        let process   = runCompiled(ref program)
         let wanted    = String.join(repeated("x", size).toString(), "0007")
         Swag.require(process.standardOutput() == wanted.toString(), process.standardOutput())
     }
@@ -184,8 +180,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
         """], 1)
     let hosts     = [Libc[0], HostOrigin{"Libc.mine", {systemCall: 39}}]
     let program   = expect compileProgram(parsed.sources.toSlice(), {isTest: true, hosts: hosts})
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let process   = runCompiled(ref program)
     Swag.require(process.standardOutput() == "[swag.test] event=start executed=0 failed=0 name=b.swg:3\ntest true[swag.test] event=pass executed=1 failed=0 name=b.swg:3\n[swag.test] executed=1 failed=0\n drop", process.standardOutput())
     requireRefused(parsed.sources.toSlice(), {isTest: true, hosts: Libc}, "the host function `Libc.mine` has no library")
 }

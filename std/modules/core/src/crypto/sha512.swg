@@ -631,7 +631,7 @@ public impl Sha512
     alias Digest = [8] u64
 
     // Resets the sequence to the standard SHA-512 initial state.
-    mtd reset() => .core.reset(Sha512InitialState)
+    mtd reset()->void => .core.reset(Sha512InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
@@ -645,7 +645,7 @@ public impl Sha512
     }
 
     // Clears the current sequence state.
-    mtd clear() => .core.clear()
+    mtd clear()->void => .core.clear()
 
     // Finalizes the current sequence and returns its 512-bit digest.
     mtd finalize()->Digest
@@ -696,7 +696,7 @@ public impl Sha384
     alias Digest = [6] u64
 
     // Resets the sequence to the standard SHA-384 initial state.
-    mtd reset() => .core.reset(Sha384InitialState)
+    mtd reset()->void => .core.reset(Sha384InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
@@ -710,7 +710,7 @@ public impl Sha384
     }
 
     // Clears the current sequence state.
-    mtd clear() => .core.clear()
+    mtd clear()->void => .core.clear()
 
     // Finalizes the current sequence and returns its 384-bit digest.
     mtd finalize()->Digest
@@ -746,7 +746,7 @@ public impl Sha512_224
     alias Digest = [7] u32
 
     // Resets the sequence to the SHA-512/224 initial state.
-    mtd reset() => .core.reset(Sha512_224InitialState)
+    mtd reset()->void => .core.reset(Sha512_224InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
@@ -760,7 +760,7 @@ public impl Sha512_224
     }
 
     // Clears the current sequence state.
-    mtd clear() => .core.clear()
+    mtd clear()->void => .core.clear()
 
     // Finalizes the current sequence and returns its 224-bit digest.
     mtd finalize()->Digest
@@ -796,7 +796,7 @@ public impl Sha512_256
     alias Digest = [4] u64
 
     // Resets the sequence to the SHA-512/256 initial state.
-    mtd reset() => .core.reset(Sha512_256InitialState)
+    mtd reset()->void => .core.reset(Sha512_256InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
@@ -810,7 +810,7 @@ public impl Sha512_256
     }
 
     // Clears the current sequence state.
-    mtd clear() => .core.clear()
+    mtd clear()->void => .core.clear()
 
     // Finalizes the current sequence and returns its 256-bit digest.
     mtd finalize()->Digest

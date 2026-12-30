@@ -563,26 +563,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.096 — Keep one spelling per declaration and per loop
-
-- Tags: #refactor #design #language
-- Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
-  `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
-  form of `for`, `for {}` and `while true`.
-- Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
-  function states its return type instead of inferring it from `=>`.
-- Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
-  reports adjacent lists with a source edit that the formatter applies. Module interface exports
-  add their foreign binding to the same list.
-- Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
-  as an edit and the formatter applies it. Brace initializers use `{ ... }`.
-- Implemented: write `for { ... }` for unconditional iteration. The parser reports `while true` and
-  parenthesized spellings of that literal condition, with a source edit for the formatter.
-- Implemented: write `for binding in expression` for iteration and use `_` to discard the binding.
-  The formatter adds `_ in` to old headers. The C-style form can specify its own step and condition.
-- Next: require an explicit return type on public expression-bodied functions.
-- Done when: the listed pairs have one accepted form.
-
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
 - Tags: #design #api #language

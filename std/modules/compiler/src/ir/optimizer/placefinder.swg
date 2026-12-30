@@ -25,6 +25,12 @@ struct MemoryPlace
     offset:  u64
 }
 
+impl MemoryPlace
+{
+    // Tells whether two places that are fixed start at the same byte.
+    mtd const isAt(other: *const MemoryPlace)->bool => .object == other.object and .number == other.number and .offset == other.offset
+}
+
 // `value * scale`, a part of an address.
 private struct AddressTerm
 {

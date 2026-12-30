@@ -74,7 +74,7 @@ impl WorldPackCellReader
     }
 
     // Appends newly finished requests in priority order, including failed reads.
-    mtd pump(finished: *Array!{Streaming.Request}) => .loader.pump(finished)
+    mtd pump(finished: *Array!{Streaming.Request})->void => .loader.pump(finished)
 
     // Consumes a request returned by [[Prism.WorldPackCellReader.pump]], returning owned
     // placements. Always releases the request. Fails when the payload could not be read or
@@ -101,5 +101,5 @@ impl WorldPackCellReader
     }
 
     // Releases a queued or completed request and discards any result.
-    mtd cancel(request: Streaming.Request) => .loader.release(request)
+    mtd cancel(request: Streaming.Request)->void => .loader.release(request)
 }

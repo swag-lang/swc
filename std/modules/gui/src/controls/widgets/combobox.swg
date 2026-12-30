@@ -814,7 +814,7 @@ impl ComboBox
     }
 
     // Closes the drop-down list, emitting `sigPopupChanged` before its borrowed popup is destroyed.
-    mtd closePopup() => .hidePopup()
+    mtd closePopup()->void => .hidePopup()
 
     // Aligns the selected text within the space between the icon column and the drop-down arrow.
     //

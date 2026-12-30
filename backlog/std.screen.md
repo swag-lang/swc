@@ -79,10 +79,10 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 - Evidence: `source.win32.swg` had 65 errors under `sema --os windows`. View marks on its COM pointers, slices and
   `Swag.lanesOf` for the row copy, trusted blocks around the COM calls and clauses left 5: a view field of `me`
   may show the storage that `changedBounds`, `beginGrab` and `finishGrab` end in the arrays of `me`, and `reopen`
-  still needs clauses. `Swag.Owns` did not help. The work was not committed. `integration/source.win32.swg` and
-  `integration/source.linux.swg` are not strict: unmarked pointer fields, foreign calls, byte operations and
-  views that a grab ends. Nothing here was run on Windows.
-- Next: settle how a view field of an object survives a call that ends one of its arrays, then make the source
-  strict and check the capture on Windows.
-- Done when: the three files have `#[Swag.StrictSafety]` and the Windows capture tests pass.
+  still needs clauses. The two integration files also need contracts for the mutable polling callback
+  and for the native views. Marking the Linux and Windows integration files produced 56 and 45 diagnostics
+  on their respective targets. They include XCB and DXGI calls, cursor bytes and mapped backing storage.
+- Next: state what the polling callback can end and model which native buffers stay valid across a grab.
+  Separate those views from the arrays that `changedBounds`, `beginGrab` and `finishGrab` can replace.
+- Done when: the three files have `#[Swag.StrictSafety]` and the capture tests pass natively on Linux and Windows.
 - Related: design.safety.001

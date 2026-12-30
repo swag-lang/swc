@@ -60,38 +60,38 @@ private const Rev8Arr: [256] u8 = [
     // Returns `x` rotated left by `y` bit positions.
     //
     // The bits leaving the most significant end come back in at the least significant end.
-    func rol(x: u8, y: u8)  => Swag.rol(x, y)
-    func rol(x: u16, y: u8) => Swag.rol(x, y)
-    func rol(x: u32, y: u8) => Swag.rol(x, y)
-    func rol(x: u64, y: u8) => Swag.rol(x, y)
+    func rol(x: u8, y: u8)->u8  => Swag.rol(x, y)
+    func rol(x: u16, y: u8)->u16 => Swag.rol(x, y)
+    func rol(x: u32, y: u8)->u32 => Swag.rol(x, y)
+    func rol(x: u64, y: u8)->u64 => Swag.rol(x, y)
 
     // Returns `x` rotated right by `y` bit positions.
     //
     // The bits leaving the least significant end come back in at the most significant end.
-    func ror(x: u8, y: u8)  => Swag.ror(x, y)
-    func ror(x: u16, y: u8) => Swag.ror(x, y)
-    func ror(x: u32, y: u8) => Swag.ror(x, y)
-    func ror(x: u64, y: u8) => Swag.ror(x, y)
+    func ror(x: u8, y: u8)->u8  => Swag.ror(x, y)
+    func ror(x: u16, y: u8)->u16 => Swag.ror(x, y)
+    func ror(x: u32, y: u8)->u32 => Swag.ror(x, y)
+    func ror(x: u64, y: u8)->u64 => Swag.ror(x, y)
 
     // Returns `x` with its byte order reversed.
     //
     // This converts between little-endian and big-endian representations. A signed value keeps
     // its exact bit pattern, and a single byte has no byte order to reverse.
-    func byteSwap(x: u8)
+    func byteSwap(x: u8)->u8
         where never writes => x
-    func byteSwap(x: u16)
+    func byteSwap(x: u16)->u16
         where never writes => Swag.byteSwap(x)
-    func byteSwap(x: u32)
+    func byteSwap(x: u32)->u32
         where never writes => Swag.byteSwap(x)
-    func byteSwap(x: u64)
+    func byteSwap(x: u64)->u64
         where never writes => Swag.byteSwap(x)
-    func byteSwap(x: s8)
+    func byteSwap(x: s8)->s8
         where never writes => x
-    func byteSwap(x: s16)
+    func byteSwap(x: s16)->s16
         where never writes => cast #bit (s16, Swag.byteSwap(cast #bit (u16, x)))
-    func byteSwap(x: s32)
+    func byteSwap(x: s32)->s32
         where never writes => cast #bit (s32, Swag.byteSwap(cast #bit (u32, x)))
-    func byteSwap(x: s64)
+    func byteSwap(x: s64)->s64
         where never writes => cast #bit (s64, Swag.byteSwap(cast #bit (u64, x)))
 }
 

@@ -159,7 +159,7 @@ public struct Event
 public impl Event
 {
     // Releases the event when its owner leaves scope; no thread may still use it.
-    mtd opDrop()
+    mtd opDrop()->void
         where ends .state => .release()
 
     // Reports whether the event owns initialized synchronization state.

@@ -209,9 +209,9 @@ func verifyExportAndStaticModules()
     Swag.assert(namespaced.value == 12)
     Swag.assert(DepTools.hash32ThroughInterface(namespaced) == 0x10C_u32)
 
-    var staticInferredDepOwner: StaticInferredDepOwner
-    staticInferredDepOwner.namespaced.value = 15
-    Swag.assert(staticInferredDepOwner.getNamespaced().value == 15)
+    var staticQualifiedDepOwner: StaticQualifiedDepOwner
+    staticQualifiedDepOwner.namespaced.value = 15
+    Swag.assert(staticQualifiedDepOwner.getNamespaced().value == 15)
 
     gStaticInlineStorage[0]    = 7
     gStaticInlineBuffer.buffer = ref gStaticInlineStorage[0]

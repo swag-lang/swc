@@ -84,8 +84,7 @@ func showLocal(body: *Body, local: *Local)
         return
     }
 
-    let source   = ref body.program.units[local.source]
-    let position = source.base + source.syntax.tokens.items[local.token].start
+    let position = positionOfToken(body.program, local.source, local.token)
     if position < shown.first or position > shown.last
     {
         return

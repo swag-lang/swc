@@ -668,7 +668,7 @@ public impl Voice
     // Sets this voice's gain in decibels.
     //
     // `batchId` is forwarded to backends that support deferred operation sets.
-    mtd setVolumeDb(decibels: f32, batchId: u32 = 0) fail => try .setVolume(decibelsToLinearGain(decibels), batchId)
+    mtd setVolumeDb(decibels: f32, batchId: u32 = 0)->void fail => try .setVolume(decibelsToLinearGain(decibels), batchId)
 
     // Returns this voice's current gain in decibels.
     mtd volumeDb()->f32 fail => linearGainToDecibels(try .volume())

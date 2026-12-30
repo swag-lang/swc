@@ -7785,9 +7785,18 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">seasonAt</span>(<span class="SNum">1</span>) == <span class="SCst">Season</span>.<span class="SCst">Winter</span>)
 }</span></div>
-<h3 id="_007_001_declaration_swg_Inferring_Return_Types">Inferring Return Types</h3>
-<p>Use <span class="code-inline">=&gt;</span> for simple expressions when the return type can be inferred automatically.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>) =&gt; x + y</span></div>
+<h3 id="_007_001_declaration_swg_Expression_Bodies">Expression Bodies</h3>
+<p>Use <span class="code-inline">=&gt;</span> to write a function body as one expression. The value of the expression is the result of the function.</p>
+<p>A public function or method with an expression body declares its return type after <span class="code-inline">-&gt;</span>, even when public access comes from an enclosing block or '#global public'. Write <span class="code-inline">-&gt;void</span> when the body produces no value. Internal, private, and local functions can omit <span class="code-inline">-&gt;</span> and infer the return type from the expression.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">public</span> <span class="SKwd">func</span> <span class="SFct">sum</span>(x, y: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span> =&gt; x + y
+
+<span class="SKwd">private</span> <span class="SKwd">func</span> <span class="SFct">difference</span>(x, y: <span class="STpe">s32</span>) =&gt; x - y
+
+<span class="SFct">#test</span>
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sum</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">7</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">difference</span>(<span class="SNum">4</span>, <span class="SNum">3</span>) == <span class="SNum">1</span>)
+}</span></div>
 <h3 id="_007_001_declaration_swg_Defining_Parameters_in_Functions">Defining Parameters in Functions</h3>
 <p>Parameters are declared within parentheses after the function name. Required parameters with the same type can share a type annotation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sum1</span>(x, y: <span class="STpe">s32</span>, scale: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span>
@@ -13376,7 +13385,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Function Declarations|_007_001_declaration_swg_Function_Declarations|",
 "h|Returning Values from Functions|_007_001_declaration_swg_Returning_Values_from_Functions|",
 "h|Every Path Must Produce the Value|_007_001_declaration_swg_Every_Path_Must_Produce_the_Value|",
-"h|Inferring Return Types|_007_001_declaration_swg_Inferring_Return_Types|",
+"h|Expression Bodies|_007_001_declaration_swg_Expression_Bodies|",
 "h|Defining Parameters in Functions|_007_001_declaration_swg_Defining_Parameters_in_Functions|",
 "h|Using Default Parameter Values|_007_001_declaration_swg_Using_Default_Parameter_Values|",
 "h|Inferred Parameter Types|_007_001_declaration_swg_Inferred_Parameter_Types|",

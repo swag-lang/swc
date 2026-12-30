@@ -69,14 +69,14 @@
     // Atomically stores `value` at `addr` without returning its previous value.
     //
     // A thread that reads the value with [[Swag.atomicLoad]] observes memory writes completed before this store.
-    func set(addr: *s8, value: s8)   => Swag.atomicStore(addr, value)
-    func set(addr: *s16, value: s16) => Swag.atomicStore(addr, value)
-    func set(addr: *s32, value: s32) => Swag.atomicStore(addr, value)
-    func set(addr: *s64, value: s64) => Swag.atomicStore(addr, value)
-    func set(addr: *u8, value: u8)   => Swag.atomicStore(addr, value)
-    func set(addr: *u16, value: u16) => Swag.atomicStore(addr, value)
-    func set(addr: *u32, value: u32) => Swag.atomicStore(addr, value)
-    func set(addr: *u64, value: u64) => Swag.atomicStore(addr, value)
+    func set(addr: *s8, value: s8)->void   => Swag.atomicStore(addr, value)
+    func set(addr: *s16, value: s16)->void => Swag.atomicStore(addr, value)
+    func set(addr: *s32, value: s32)->void => Swag.atomicStore(addr, value)
+    func set(addr: *s64, value: s64)->void => Swag.atomicStore(addr, value)
+    func set(addr: *u8, value: u8)->void   => Swag.atomicStore(addr, value)
+    func set(addr: *u16, value: u16)->void => Swag.atomicStore(addr, value)
+    func set(addr: *u32, value: u32)->void => Swag.atomicStore(addr, value)
+    func set(addr: *u64, value: u64)->void => Swag.atomicStore(addr, value)
 
     // Reads the integer at `addr` as one atomic access.
     func get(addr: *const s8)->s8   => loadConst(addr)

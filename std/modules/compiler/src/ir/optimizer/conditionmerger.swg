@@ -618,13 +618,22 @@ private impl ConditionMerger
             return false
         }
 
-        var plan: BranchPlan
-        var found = false
+        var plan:    BranchPlan
+        var entered: [MaxRegion] u32
+        var count = 0_u32
+        var kept  = 0_u32
         var tests = set.tests
         for _ in MaxRegion
         {
             let next = .findInner(function, graph, block, set.value)
-            if next == NoValue or not .enterRegion(function, block, next, ref tests)
+            if next == NoValue
+            {
+                break
+            }
+
+            entered[count] = .exits[next].block
+            count += 1
+            if not .enterRegion(function, block, next, ref tests)
             {
                 break
             }
@@ -634,19 +643,26 @@ private impl ConditionMerger
                 .exits[0].set.tests = tests
                 if .exits[0].set.chooseTest().form != .None
                 {
-                    found = true
-                    plan  = BranchPlan{.exits[0].set, .exits[0].block, .exits[1].block}
+                    kept = count
+                    plan = BranchPlan{.exits[0].set, .exits[0].block, .exits[1].block}
                 }
             }
         }
 
-        if found
+        // The first test may have a separate exit. Later tests can still
+        // form a range of their own unless the chosen plan already uses them.
+        for i in kept until count
+        {
+            .inside[entered[i]] = NoValue
+        }
+
+        if kept
         {
             .planOf[block] = cast(u32, .plans.count)
             .plans.add(plan)
         }
 
-        return found
+        return kept != 0
     }
 
     // Returns an exit of the region of `start` that only tests `value` again, or `NoValue`.

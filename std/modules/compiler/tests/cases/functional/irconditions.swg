@@ -346,6 +346,11 @@ func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
     Swag.require(countTests(.I8, [32, 9, 10, 13]) == 2)
     Swag.require(countTests(.I64, [1000, 1010, 1063]) == 2)
 
+    // A distant first key cannot join the range at the end. A range at
+    // the front can also leave a second one for the following branch.
+    Swag.require(countTests(.I32, [5, 1000, 1001, 1002]) == 4)
+    Swag.require(countTests(.I64, [5, 6, 1000, 1001, 1002]) == 4)
+
     // Too far from each other, too few, or, for the first one, with something to do after it.
     Swag.require(countTests(.I64, [1000, 1010, 1064]) == 6)
     Swag.require(countTests(.I32, [1, 40]) == 4)

@@ -3,8 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const InlineTextureBytes = 128 * 1024 * 1024_u64
-
 // Approximate the unavailable Interchange function with an energy-conserving metal/roughness
 // conversion. Estimate metalness from the diffuse and specular intensity at normal incidence.
 private const InterchangePhongShader = """
@@ -48,7 +46,7 @@ struct MaterialLibrary
     collectionUses:   Array!{MaterialCollectionUse}
     report:       ImportReport
     textureBytes: u64
-    files:        SceneFiles
+    programs:     HashTable!{u32, TextureProgram}
     landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
     layerNames:   HashTable!{String, String}
     landscapeFailures: HashTable!{String, String}
@@ -58,13 +56,6 @@ private struct MaterialTextureLoad
 {
     index:  u32 = Prism.NoTexture
     reason: String
-}
-
-private enum ImageUsage
-{
-    Color
-    Data
-    Normal
 }
 
 impl MaterialLibrary
@@ -484,21 +475,21 @@ impl MaterialLibrary
                 let package = try loadMountedAsset(mounts, value.texture)
                 for object in package.exports where package.className(object) == "Texture2D"
                 {
-                    var texture = try readTexture(ref package, object)
-                    try prepareTexture(ref texture, usage, value)
-                    index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
+                    let stored = try locateTexture(ref package, object)
+                    let source = TextureProgram.fromSource(ref stored)
+                    index = try .recordProgram(scene, TextureProgram.prepared(ref source, usage, value), package.name(object.nameIndex), ref package)
                     break
                 }
             }
             else
             {
-                var texture = SourceTexture{image: try blendColorImages(scene, first, second, value), srgb: true}
+                var program = TextureProgram.blend(.program(first), .program(second), value)
                 if not value.operations.isEmpty() or value.singleChannel
                 {
-                    try prepareTexture(ref texture, usage, value)
+                    program = TextureProgram.prepared(ref program, usage, value)
                 }
 
-                index = try .recordTexture(scene, #move texture.image, value.texture)
+                index = try .recordProgram(scene, #move program, value.texture)
             }
         } as error
         {
@@ -539,25 +530,7 @@ impl MaterialLibrary
             return {texture: known.value.index, texCoord: input.coordinate, transform: input.transform}
         }
 
-        var storage: Pixel.Image
-        let source = try materialPixels(scene, original, ref storage)
-        var result = Pixel.Image.create(source.width, source.height, .RGBA8)
-        for index in cast(u64, source.width) * cast(u64, source.height)
-        {
-            if index % 65536 == 0
-            {
-                try checkCancellation()
-            }
-
-            let sample = source.pixels[index * 4 + input.channel]
-            let pixel  = index * 4
-            result.pixels[pixel]     = sample
-            result.pixels[pixel + 1] = sample
-            result.pixels[pixel + 2] = sample
-            result.pixels[pixel + 3] = 255
-        }
-
-        let index = try .recordTexture(scene, #move result, key)
+        let index = try .recordProgram(scene, TextureProgram.channel(unwrap .program(original), input.channel), key)
         .textures[key] = {index: index}
         return {texture: index, texCoord: input.coordinate, transform: input.transform}
     }
@@ -588,68 +561,82 @@ impl MaterialLibrary
             return {{texture: found.value.index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
         }
 
-        var roughStorage, metalStorage: Pixel.Image
-        let roughImage = rough.isPresent() ? try materialPixels(scene, rough, ref roughStorage) : null
-        let metalImage = metal.isPresent() ? try materialPixels(scene, metal, ref metalStorage) : null
-        let width      = Math.max(roughImage ? roughImage.width : 1, metalImage ? metalImage.width : 1)
-        let height     = Math.max(roughImage ? roughImage.height : 1, metalImage ? metalImage.height : 1)
-        var combined   = Pixel.Image.create(width, height, .RGBA8)
-        for y in cast(u64, height)
-        {
-            try checkCancellation()
-            for x in cast(u64, width)
-            {
-                let at = (y * cast(u64, width) + x) * 4
-                combined.pixels[at + 1] = roughImage ? sampleChannel(roughImage, x, y, width, height, roughness.channel) : 255
-                combined.pixels[at + 2] = metalImage ? sampleChannel(metalImage, x, y, width, height, metallic.channel) : 255
-                combined.pixels[at + 3] = 255
-            }
-        }
-
-        let index = try .recordTexture(scene, #move combined, key)
+        let index = try .recordProgram(scene, TextureProgram.roughMetal(.program(rough), .program(metal), roughness.channel, metallic.channel), key)
         .textures[key] = {index: index}
         return {{texture: index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
     }
 
-    mtd recordTexture(scene: *Prism.Scene, image: #move Pixel.Image, name: string)->u32 fail
+    mtd const program(texture: Prism.TextureRef)->maybe *const TextureProgram
     {
+        return texture.isPresent() ? ref (unwrap .programs.tryFind(texture.texture)).value : null
+    }
+
+    // Adds the image a program builds, left in its package for Prism to read when it needs it.
+    // A small image, or one of a package without a file, is built at once.
+    mtd recordProgram(scene: *Prism.Scene, program: #move TextureProgram, name: string, package: maybe *const Package = null)->u32 fail
+    {
+        const InlinePixels = 256 * 256_u64
         let index = cast(u32, scene.images.count)
-        if image.width > 2048 or image.height > 2048 or image.pixels.count > InlineTextureBytes - .textureBytes
+        let primary = ref program.sources[0]
+        let small = cast(u64, program.width) * program.height <= InlinePixels
+        if small or primary.path.isEmpty()
         {
-            let file = try .files.storeImage(ref image, name)
+            var region: File.MappedRegion
+            var stored: [..] const u8 = []
+            if package and package.path == primary.path
+            {
+                var archive = Archive{bytes: package.bytes(), offset: primary.offset}
+                stored = try archive.read(primary.size)
+            }
+            else
+            {
+                var file = try File.MappedFile.open(primary.path, share: .Read | .Delete)
+                region = try file.map(primary.offset, primary.size)
+                stored = region.bytes()
+            }
+
+            var image = try program.run(stored)
+            .textureBytes += image.pixels.count
+            scene.images.add(#move image)
+        }
+        else
+        {
+            let file = try program.toImageFile(name)
             // Lightmaps may have been appended outside the material library.
             scene.imageFiles.resize(index)
             scene.imageFiles.add(file)
             scene.images.add({})
         }
-        else
-        {
-            .textureBytes += image.pixels.count
-            scene.images.add(#move image)
-        }
 
         let texture = cast(u32, scene.textures.count)
         scene.textures.add({name: String.from(name), image: index})
+        .programs[texture] = #move program
         return texture
     }
 }
 
-// Derived maps need the original samples even when their inputs stream.
-// Retain decoded input only for the duration of this operation.
-func materialPixels(scene: *const Prism.Scene, texture: Prism.TextureRef, storage: *Pixel.Image)->*const Pixel.Image fail
+// Packs one channel of each image as roughness in green and metalness in blue.
+func packRoughMetal(rough, metal: maybe *const Pixel.Image, roughChannel, metalChannel: u32)->Pixel.Image fail
 {
-    let index = scene.imageOf(texture)
-    if index < scene.imageFiles.count and not scene.imageFiles[index].path.isEmpty()
+    let width  = Math.max(rough ? rough.width : 1, metal ? metal.width : 1)
+    let height = Math.max(rough ? rough.height : 1, metal ? metal.height : 1)
+    var result = Pixel.Image.create(width, height, .RGBA8)
+    for y in cast(u64, height)
     {
         try checkCancellation()
-        deref storage = try Pixel.Image.load(scene.imageFiles[index].path, {maxPixels: 8192 * 8192_u64})
-        return storage
+        for x in cast(u64, width)
+        {
+            let at = (y * cast(u64, width) + x) * 4
+            result.pixels[at + 1] = rough ? sampleChannel(rough, x, y, width, height, roughChannel) : 255
+            result.pixels[at + 2] = metal ? sampleChannel(metal, x, y, width, height, metalChannel) : 255
+            result.pixels[at + 3] = 255
+        }
     }
 
-    return ref scene.images[index]
+    return #move result
 }
 
-private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const SurfaceValue) fail
+func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const SurfaceValue) fail
 {
     if texture.image.pixelFormat != .RGBA8
     {
@@ -795,11 +782,8 @@ private func textureFactorsKey(factors: Vector4)->String
     return Format.toString("%,%,%,%", cast #bit (u32, factors.x), cast #bit (u32, factors.y), cast #bit (u32, factors.z), cast #bit (u32, factors.w))
 }
 
-func blendColorImages(scene: *const Prism.Scene, first, second: Prism.TextureRef, value: *const SurfaceValue)->Pixel.Image fail
+func blendColorImages(firstImage, secondImage: maybe *const Pixel.Image, value: *const SurfaceValue)->Pixel.Image fail
 {
-    var firstStorage, secondStorage: Pixel.Image
-    let firstImage  = first.isPresent() ? try materialPixels(scene, first, ref firstStorage) : null
-    let secondImage = second.isPresent() ? try materialPixels(scene, second, ref secondStorage) : null
     let width       = Math.max(firstImage ? firstImage.width : 1, secondImage ? secondImage.width : 1)
     let height      = Math.max(firstImage ? firstImage.height : 1, secondImage ? secondImage.height : 1)
     let firstTint   = value.blend[0].factor

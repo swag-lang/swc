@@ -5,12 +5,33 @@ using Core, Core.Math, Core.Errors
 
 private const TrailerHeader         = 0xD1C43B2E80A5F697_u64
 private const TrailerFooter         = 0x29BFCA045138DE76_u64
-private const CompressedBufferMagic = 0xB7756362_u32
+const CompressedBufferMagic = 0xB7756362_u32
 private const EditorBulkInTrailer   = 1 << 9
-private const MaximumPayloadBytes   = 128 * 1024 * 1024_u64
+
+// How the bytes of a bulk payload are stored.
+enum PayloadStorage: u8
+{
+    Plain
+    Blocks     // An Unreal compressed buffer.
+    ZLib       // The chunk table of older packages.
+}
+
+// Where a bulk payload lies, so that it can be read when it is needed.
+struct PayloadLocation
+{
+    path:    String     // Empty when the package was opened from memory.
+    offset:  u64
+    size:    u64
+    rawSize: u64
+    storage: PayloadStorage
+}
 
 // Reads one editor bulk payload by the ID stored in its owning export.
-func readEditorPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes, allowEmpty = false)->Array!{u8} fail
+func readEditorPayload(package: *const Package, reader: *Archive, allowEmpty = false)->Array!{u8} fail
+    => try readPayload(package, try locateEditorPayload(package, reader, allowEmpty))
+
+// Finds an editor bulk payload without decoding it. An allowed empty payload has no raw bytes.
+func locateEditorPayload(package: *const Package, reader: *Archive, allowEmpty = false)->PayloadLocation fail
 {
     let flags = try reader.number!{u32}()
     try reader.skip(16)     // Bulk data ID.
@@ -26,27 +47,77 @@ func readEditorPayload(package: *const Package, reader: *Archive, maximumSize = 
         fail UnsupportedFormatError{"This Unreal bulk export has no payload bytes."}
     }
 
-    if rawSize > maximumSize
-    {
-        let detail = Format.toString("The Unreal bulk payload has % bytes, above the % byte import limit.", rawSize, maximumSize)
-        fail UnsupportedFormatError{Errors.mkString(detail)}
-    }
-
+    let bytes  = package.bytes()
+    var stored: [..] const u8 = []
     if flags & EditorBulkInTrailer
     {
-        let payload = try findTrailerPayload(package.bytes(), identifier)
-        return try decompressPayload(payload, rawSize)
+        stored = try findTrailerPayload(bytes, identifier)
     }
-
-    // Earlier UE5 packages store the payload offset directly in the export.
-    let offset = try reader.number!{u64}()
-    let bytes  = package.bytes()
-    if offset >= bytes.count
+    else
     {
-        fail UnsupportedFormatError{"The Unreal bulk payload is stored outside this package."}
+        // Earlier UE5 packages store the payload offset directly in the export.
+        let offset = try reader.number!{u64}()
+        if offset >= bytes.count
+        {
+            fail UnsupportedFormatError{"The Unreal bulk payload is stored outside this package."}
+        }
+
+        stored = bytes[offset to]
     }
 
-    return try decompressPayload(bytes[offset to], rawSize)
+    // The compressed buffer records its own size.
+    var header = Archive{bytes: stored}
+    let size = Math.readBigEndian!{u64}(try header.read(64), 24)
+    if size < 64 or size > stored.count
+    {
+        fail InvalidFormatError{"Invalid Unreal compressed buffer size."}
+    }
+
+    return {path: package.path, offset: package.offsetOf(stored), size: size, rawSize: rawSize, storage: .Blocks}
+}
+
+// Reads the payload at `location`, which `package` or a file beside it holds.
+func readPayload(package: *const Package, location: PayloadLocation)->Array!{u8} fail
+{
+    if not location.rawSize
+    {
+        return {}
+    }
+
+    var sidecar: File.MappedRegion
+    var stored:  [..] const u8 = []
+    if location.path == package.path
+    {
+        var archive = Archive{bytes: package.bytes(), offset: location.offset}
+        stored = try archive.read(location.size)
+    }
+    else
+    {
+        var file = try File.MappedFile.open(location.path, share: .Read | .Delete)
+        sidecar = try file.map(location.offset, location.size)
+        stored  = sidecar.bytes()
+    }
+
+    return try decodePayload(stored, location.storage, location.rawSize)
+}
+
+// Decodes the stored bytes of a payload.
+func decodePayload(stored: [..] const u8, storage: PayloadStorage, rawSize: u64)->Array!{u8} fail
+{
+    switch #complete storage
+    {
+    case .Blocks: return try decompressPayload(stored, rawSize)
+    case .ZLib:   return try inflateLegacyPayload(stored, rawSize)
+    case .Plain:
+        if stored.count != rawSize
+        {
+            fail InvalidFormatError{"Invalid legacy Unreal bulk size."}
+        }
+
+        var result: Array!{u8}
+        result.add(stored)
+        return #move result
+    }
 }
 
 private func findTrailerPayload(bytes, identifier: [..] const u8)->[..] const u8 fail
@@ -88,7 +159,7 @@ private func findTrailerPayload(bytes, identifier: [..] const u8)->[..] const u8
 
     let tableEnd = start + headerSize
     header.bytes = bytes[until tableEnd]
-    let entries = try header.count(262144)
+    let entries = try header.elements()
     for _ in entries
     {
         let hash   = try header.read(20)
@@ -125,109 +196,11 @@ private func findTrailerPayload(bytes, identifier: [..] const u8)->[..] const u8
 
 private func decompressPayload(bytes: [..] const u8, expectedSize: u64)->Array!{u8} fail
 {
-    var reader = Archive{bytes: bytes}
-    let header = try reader.read(64)
-    if Math.readBigEndian!{u32}(header, 0) != CompressedBufferMagic
-    {
-        fail InvalidFormatError{"Invalid Unreal compressed buffer signature."}
-    }
-
-    let method = header[8]
-    let stored = Math.readBigEndian!{u64}(header, 24)
-    if Math.readBigEndian!{u64}(header, 16) != expectedSize or stored < 64 or stored > bytes.count
-    {
-        fail InvalidFormatError{"Invalid Unreal compressed buffer size."}
-    }
-
-    reader.bytes = bytes[until stored]
-    var result: Array!{u8}
-    if method == 0
-    {
-        if stored - 64 != expectedSize
-        {
-            fail InvalidFormatError{"Invalid size for an uncompressed Unreal payload."}
-        }
-
-        result.add(try reader.read(expectedSize))
-        return #move result
-    }
-
-    if (method != 3 and method != 4) or header[11] > 28
-    {
-        fail UnsupportedFormatError{"Unsupported Unreal bulk compression method."}
-    }
-
-    let blockSize = 1_u64 << header[11]
-    let count     = cast(u64, Math.readBigEndian!{u32}(header, 12))
-    if count != (expectedSize + blockSize - 1) / blockSize or count > 32768
-    {
-        fail InvalidFormatError{"Invalid Unreal compression block count."}
-    }
-
-    let sizes = try reader.read(count * 4)
-    result.resize(expectedSize)
-    var library: NativeLibrary
-    for index in count
-    {
-        if Swag.isCancelled()
-        {
-            fail Prism.ImportCancelledError{"Unreal import cancelled."}
-        }
-
-        let size    = cast(u64, Math.readBigEndian!{u32}(sizes, index * 4))
-        let input   = try reader.read(size)
-        let at      = index * blockSize
-        let outSize = Math.min(blockSize, expectedSize - at)
-        let output  = result.toSlice()[at until at + outSize]
-        if size == outSize
-        {
-            Memory.copy(output.buffer, input.buffer, outSize)
-        }
-        else if size == 0 or size > outSize
-        {
-            fail InvalidFormatError{"Invalid Unreal compression block."}
-        }
-        else if method == 4
-        {
-            try Compress.Lz4.decompressInto(output, input)
-        }
-        else
-        {
-            // Editor packages normally contain independent Kraken blocks.
-            // Keep the native decoder for other codecs and coding modes.
-            if input.count >= 2 and input[1] == 6 and outSize <= 262144
-            {
-                catch
-                {
-                    try Compress.Kraken.decompressInto(output, input)
-                    continue
-                } as error
-                {
-                    if not (error is UnsupportedFormatError)
-                    {
-                        fail error
-                    }
-                }
-            }
-
-            if not library.isOpen()
-            {
-                library = #move try loadOodleLibrary()
-            }
-
-            try decompressOodle(ref library, input, output)
-        }
-    }
-
-    if reader.offset != stored
-    {
-        fail InvalidFormatError{"Unexpected trailing bytes in an Unreal compressed buffer."}
-    }
-
-    return #move result
+    var reader = try PayloadReader.open(bytes, expectedSize)
+    return try reader.readAll()
 }
 
-private func loadOodleLibrary()->NativeLibrary fail
+func loadOodleLibrary()->NativeLibrary fail
 {
     let configured = Env.variable("SWAGSCOPE_OODLE_LIBRARY")
     let directory  = Path.directoryName(Env.executablePath()) orelse "."
@@ -243,7 +216,7 @@ private func loadOodleLibrary()->NativeLibrary fail
 private alias OodleDecompress = func([*] const u8, s64, [*] u8, s64, s32, s32, s32,
                                      maybe *void, s64, maybe *void, maybe *void, maybe *void, s64, s32)->s64
 
-private func decompressOodle(library: *const NativeLibrary, input: [..] const u8, output: [..] u8) fail
+func decompressOodle(library: *const NativeLibrary, input: [..] const u8, output: [..] u8) fail
 {
     let decompress = library.load!{OodleDecompress}("OodleLZ_Decompress")
     if not decompress
@@ -272,14 +245,18 @@ private func decompressOodle(library: *const NativeLibrary, input: [..] const u8
     }
 }
 
-func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes, elementSize = 1_u64)->Array!{u8} fail
+func readLegacyPayload(package: *const Package, reader: *Archive, elementSize = 1_u64)->Array!{u8} fail
+    => try readPayload(package, try locateLegacyPayload(package, reader, elementSize))
+
+// Finds the bulk payload of a package from before the editor payload trailer.
+func locateLegacyPayload(package: *const Package, reader: *Archive, elementSize = 1_u64)->PayloadLocation fail
 {
     let flags = try reader.number!{u32}()
     let wide  = (flags & (1 << 13)) != 0
     let count = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     let disk  = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     var start = try reader.number!{u64}()
-    if not count or not elementSize or count > maximumSize / elementSize
+    if not count or not elementSize or count > Swag.U64.Max / elementSize
     {
         fail UnsupportedFormatError{"Unsupported legacy Unreal bulk payload."}
     }
@@ -290,8 +267,7 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
         try reader.skip(2)
     }
 
-    var payload: [..] const u8 = []
-    var sidecar: File.MappedRegion
+    var result = PayloadLocation{path: package.path, size: disk, rawSize: size, storage: flags & 2 ? .ZLib : .Plain}
     if flags & (1 << 8)
     {
         // Only a direct offset into an adjacent, ordinary .ubulk is unambiguous.
@@ -303,10 +279,8 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
 
         let folder = Path.directoryName(package.path) orelse "."
         let stem = Path.fileNameWithoutExtension(package.path) orelse ""
-        let path = Path.combine(folder, Format.toString("%.ubulk", stem))
-        var file = try File.MappedFile.open(path, share: .Read | .Delete)
-        sidecar = try file.map(start, disk)
-        payload = sidecar.bytes()
+        result.path   = Path.combine(folder, Format.toString("%.ubulk", stem))
+        result.offset = start
     }
     else if flags & 1
     {
@@ -322,25 +296,19 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
         }
 
         var storage = Archive{bytes: bytes, offset: start}
-        payload = try storage.read(disk)
+        result.offset = package.offsetOf(try storage.read(disk))
     }
     else
     {
-        payload = try reader.read(disk)
+        result.offset = package.offsetOf(try reader.read(disk))
     }
 
+    return #move result
+}
+
+private func inflateLegacyPayload(payload: [..] const u8, size: u64)->Array!{u8} fail
+{
     var result: Array!{u8}
-    if not (flags & 2)
-    {
-        if size != disk
-        {
-            fail InvalidFormatError{"Invalid legacy Unreal bulk size."}
-        }
-
-        result.add(payload)
-        return #move result
-    }
-
     var stream = Archive{bytes: payload}
     if (try stream.number!{u64}()) != PackageSignature
     {
@@ -350,13 +318,14 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
     let chunk = try stream.number!{u64}()
     discard try stream.number!{u64}()     // Total bytes on disk.
     let outputSize = try stream.number!{u64}()
-    if not chunk or chunk > MaximumPayloadBytes or outputSize != size
+    if not chunk or outputSize != size
     {
         fail InvalidFormatError{"Invalid legacy Unreal compression size."}
     }
 
-    let chunks = (size + chunk - 1) / chunk
-    if chunks > 32768
+    // Every chunk has an entry in the table, so the stored bytes bound their number.
+    let chunks = (size - 1) / chunk + 1
+    if chunks > payload.count / 16
     {
         fail InvalidFormatError{"Too many legacy Unreal compression chunks."}
     }

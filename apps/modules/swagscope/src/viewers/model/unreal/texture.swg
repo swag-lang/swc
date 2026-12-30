@@ -3,8 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumTexturePixels = 8192 * 8192_u64
-private const MaximumTextureBytes  = MaximumTexturePixels * 8
 private const PngHeader = [0x89_u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
 struct SourceTexture
@@ -14,7 +12,7 @@ struct SourceTexture
     flipGreen: bool
 }
 
-private struct TextureSource
+struct TextureSource
 {
     width, height: u32
     format:        String
@@ -24,10 +22,32 @@ private struct TextureSource
     hasBlocks:     bool
 }
 
-func readTexture(package: *const Package, object: ObjectExport, maximumPixels = MaximumTexturePixels)->SourceTexture fail
+// The description of a source texture, and where its pixels are stored.
+struct StoredTexture
 {
-    var result: SourceTexture
-    var source: TextureSource
+    source:    TextureSource
+    payload:   PayloadLocation
+    srgb:      bool = true
+    flipGreen: bool
+}
+
+func readTexture(package: *const Package, object: ObjectExport, maximumPixels = Swag.U64.Max)->SourceTexture fail
+{
+    let stored = try locateTexture(package, object)
+    if cast(u64, stored.source.width) * stored.source.height > maximumPixels
+    {
+        fail UnsupportedFormatError{"The Unreal texture exceeds the pixels its reader accepts."}
+    }
+
+    let bytes = try readPayload(package, stored.payload)
+    return {image: try decodeTextureSource(ref stored.source, bytes.toSlice()), srgb: stored.srgb, flipGreen: stored.flipGreen}
+}
+
+// Reads what describes a texture and leaves its pixels in the package.
+func locateTexture(package: *const Package, object: ObjectExport)->StoredTexture fail
+{
+    var result: StoredTexture
+    let source = ref result.source
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
     var property = Property{}
@@ -35,7 +55,7 @@ func readTexture(package: *const Package, object: ObjectExport, maximumPixels = 
     {
         switch package.name(property.nameIndex)
         {
-        case "Source":            source = try readTextureSource(package, property.data)
+        case "Source":            result.source = try readTextureSource(package, property.data)
         case "SRGB", "sRGB":      result.srgb = property.truth
         case "bFlipGreenChannel": result.flipGreen = property.truth
         default:                  break
@@ -44,7 +64,8 @@ func readTexture(package: *const Package, object: ObjectExport, maximumPixels = 
 
     if not source.width or
        not source.height or
-       cast(u64, source.width) * source.height > maximumPixels or
+       source.width > cast(u32, Swag.S32.Max) or
+       source.height > cast(u32, Swag.S32.Max) or
        source.layers > 1 or
        source.slices > 1 or
        source.hasBlocks
@@ -63,10 +84,8 @@ func readTexture(package: *const Package, object: ObjectExport, maximumPixels = 
         fail UnsupportedFormatError{"The Unreal texture has no editor source pixels."}
     }
 
-    let limit   = Math.min(MaximumTextureBytes, maximumPixels * 8)
-    let payload = package.version ? try readEditorPayload(package, ref reader, limit) :
-                  try readLegacyPayload(package, ref reader, limit)
-    result.image = try decodeTextureSource(ref source, payload.toSlice())
+    result.payload = package.version ? try locateEditorPayload(package, ref reader) :
+                     try locateLegacyPayload(package, ref reader)
     return #move result
 }
 
@@ -94,7 +113,7 @@ private func readTextureSource(package: *const Package, bytes: [..] const u8)->T
     return #move result
 }
 
-private func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8)->Pixel.Image fail
+func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8)->Pixel.Image fail
 {
     let png  = bytes.count >= PngHeader.count and Slice.equals(bytes[until PngHeader.count], PngHeader)
     let jpeg = bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
@@ -163,7 +182,7 @@ private func decodeTextureSource(source: *const TextureSource, bytes: [..] const
 func decodeBgreTexture(width, height: u32, bytes: [..] const u8)->Pixel.Image fail
 {
     let count = cast(u64, width) * height
-    if not count or count > MaximumTexturePixels or count > bytes.count / 4
+    if not count or count > bytes.count / 4
     {
         fail InvalidFormatError{"Invalid Unreal BGRE texture dimensions or payload."}
     }

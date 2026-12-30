@@ -12,7 +12,7 @@ private const PreviewFaces = 128 * 1024_u64
 func meshPreviewBytes(file: *const PrimitiveFile)->u64
 {
     let source = ref file.recipe.primitive
-    if file.hlod or file.bounds.isEmpty() or file.recipe.dracoDecoder.type or
+    if file.flagsStreams() or file.bounds.isEmpty() or file.recipe.dracoDecoder.type or
        source.mode != Gltf.TrianglesMode or source.targets.count or source.attributes.joints0 != Gltf.Missing
     {
         return 0

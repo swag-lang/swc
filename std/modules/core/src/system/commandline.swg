@@ -446,6 +446,52 @@ internal func isScalarType(type: maybe typeinfo)->bool
            Reflection.isEnum(type)
 }
 
+// Lists the options that `type` offers, in declaration order, the fields of a nested struct in
+// the place of that struct.
+//
+// A field is listed under its name, or its [[Core.CommandLine.ArgParams]] alias, and left out when
+// that attribute hides it or when [[Core.CommandLine.parse]] cannot store its type.
+func options(type: typeinfo)->Array!{Option}
+{
+    var result: #returntype
+    return appendOptions(#move result, type, "")
+}
+
+private func appendOptions(previous: #move Array!{Option}, type: typeinfo, prefix: string)->Array!{Option}
+    where result from previous
+{
+    var result = #move previous
+    if not Reflection.isStruct(type)
+    {
+        return result
+    }
+
+    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
+    for ref field in typeStruct.fields
+    {
+        if Reflection.attributeValue(field, ArgParams, "hidden", false)
+        {
+            continue
+        }
+
+        let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(maybe string, null))
+        var name      = String.from(prefix)
+        name.append(aliasName orelse field.name() orelse "")
+        let valueType = field.pointedType() orelse #typeof(u8)
+        if isOptionType(valueType)
+        {
+            result.add({name: #move name, type: valueType, help: Reflection.attributeValue(field, ArgParams, "help", "")})
+        }
+        else if Reflection.isStruct(valueType)
+        {
+            name.append('.'_u8)
+            result = appendOptions(#move result, valueType, name)
+        }
+    }
+
+    return result
+}
+
 // Writes what an option of type `type` takes.
 //
 // An enum takes its values separated by '|', a bool `true|false`, a text `text`; any other type

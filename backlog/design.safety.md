@@ -912,6 +912,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
   contracts of the `open` family. Checking the close body reports the device identity
   view after deletion, and strict callers cannot prove that the open result is owned.
+- Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
+  traversal moves one result array through nested structs in declaration order. The
+  parser still needs checked writes to the fields selected by reflection.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

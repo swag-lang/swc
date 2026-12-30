@@ -3,51 +3,7 @@
 
 using Core.Errors
 
-// Lists the options of a struct, and writes the values of a command line into its fields, where a type and an offset say.
-// The rest of [[Core.CommandLine]] is strict code.
-
-// Lists the options that `type` offers, in declaration order, the fields of a nested struct in
-// the place of that struct.
-//
-// A field is listed under its name, or its [[Core.CommandLine.ArgParams]] alias, and left out when
-// that attribute hides it or when [[Core.CommandLine.parse]] cannot store its type.
-func options(type: typeinfo)->Array!{Option}
-{
-    var result: #returntype
-    appendOptions(ref result, type, "")
-    return result
-}
-
-private func appendOptions(result: *Array!{Option}, type: typeinfo, prefix: string)
-{
-    if not Reflection.isStruct(type)
-    {
-        return
-    }
-
-    let typeStruct = assume cast(*const Swag.TypeInfoStruct, type)
-    for ref field in typeStruct.fields
-    {
-        if Reflection.attributeValue(field, ArgParams, "hidden", false)
-        {
-            continue
-        }
-
-        let aliasName = Reflection.attributeValue(field, ArgParams, "nameAlias", cast(maybe string, null))
-        var name      = String.from(prefix)
-        name.append(aliasName orelse field.name() orelse "")
-        let valueType = field.pointedType() orelse #typeof(u8)
-        if isOptionType(valueType)
-        {
-            result.add({name: #move name, type: valueType, help: Reflection.attributeValue(field, ArgParams, "help", "")})
-        }
-        else if Reflection.isStruct(valueType)
-        {
-            name.append('.'_u8)
-            appendOptions(result, valueType, name)
-        }
-    }
-}
+// Writes the values of a command line into fields selected by their reflected types and offsets.
 
 // Stores `value` in a field of a scalar type and returns whether the whole text was valid.
 private func storeScalar(destination: *void, type: typeinfo, value: string)->bool

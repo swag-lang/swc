@@ -76,9 +76,13 @@ internal impl IPropertyEditor for FontStyleEditor
             prop.commitItemChange(item)
         }
 
-        item.sigRefresh += func|style, combon|(_)
+        item.sigRefresh += func|list, style, combon|(item)
         {
-            if style
+            if list.fieldIsMixed(item)
+            {
+                combon.clearSelection(notify: false)
+            }
+            else if style
             {
                 combon.setSelectedIndex(cast(u32, deref style), notify: false)
             }

@@ -563,13 +563,18 @@ private impl Inliner
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
 
                     // Constants that remove a third of a function called in two places are worth two versions of it.
-                    chosen = rest <= Math.min(.folded, MaxLoopSize) or
+                    let fitsLoop = rest <= .folded and
+                                   (rest <= MaxLoopSize or
+                                    (depth > 1 and
+                                     rest < size and
+                                     fitsGuardedLoop(callee, rest)))
+                    chosen = fitsLoop or
                              (isPair and
                               rest <= .asked and
                               (rest * 3 <= size * 2 or (depth > 0 and hasByteSum(callee))))
                     if chosen
                     {
-                        let left = rest <= Math.min(.folded, MaxLoopSize) ? ref .folded : ref .asked
+                        let left = fitsLoop ? ref .folded : ref .asked
                         deref left -= rest
                     }
                 }
@@ -878,6 +883,27 @@ private impl Inliner
             added.position = call.position
         }
     }
+}
+
+// A leaf called in nested loops can expose several checks on the caller's
+// local variables. Discount each cold stop and its branch for the size
+// limit, but charge the full copy against the caller's growth budget.
+private func fitsGuardedLoop(callee: *const IrFunction, size: u64)->bool
+{
+    if size > MaxPairSize or makesCalls(callee)
+    {
+        return false
+    }
+
+    var hasBounds = false
+    var stops     = 0_u64
+    for ref inst in callee.code where inst.op == .Trap
+    {
+        hasBounds = hasBounds or inst.imm == cast(u8, IrTrap.Bounds)
+        stops     += 1
+    }
+
+    return hasBounds and size <= MaxLoopSize + 2 * stops
 }
 
 // Tells whether `callee` is always copied in place of a call, since the call costs as much.

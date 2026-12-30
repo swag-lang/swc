@@ -911,3 +911,44 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     expectOutput(Format.toString("%\n#main { Swag.print(run(Swag.S32.Min)) }", Square), "0")
     expectTrap(Format.toString("%\n#main { Swag.print(run(46341)) }", Square), .Overflow, 4, 10)
 }
+
+// A checked comparison in a nested search can read both local records
+// directly. Keep the failing read at its original source position.
+#test
+{
+    const Search = """
+        struct Span { at, size: u32 }
+        var text: [32] u8
+        func lower(c: u8)->u8 => c >= 'A' and c <= 'Z' ? c + 32 : c
+        func compare(a, b: Span)->s32
+        {
+            for i in Swag.min(a.size, b.size)
+            {
+                let x = lower(text[a.at + i])
+                let y = lower(text[b.at + i])
+                let d = cast(s32, x) - cast(s32, y)
+                if d != 0 { return d }
+            }
+            return cast(s32, a.size) - cast(s32, b.size)
+        }
+        var spans: [8] Span
+        func run(n, pos: u32)->s32
+        {
+            var total = 0_s32
+            for i in n
+            {
+                let pivot = spans[i]
+                for j in n
+                {
+                    total += compare(spans[j], pivot)
+                    total += compare(spans[j + pos], pivot)
+                }
+            }
+            return total
+        }
+        """
+    let program = optimized(Search, #curlocation)
+    Swag.require(countOf(ref program.module, program.run, .Call) == 0, printFunction(ref program.module, program.run).toString())
+    expectOutput(Format.toString("%\n#main { spans[0] = Span{31, 1}\nSwag.print(run(1, 0)) }", Search), "0")
+    expectTrap(Format.toString("%\n#main { spans[0] = Span{32, 1}\nSwag.print(run(1, 0)) }", Search), .Bounds, 8, 28)
+}

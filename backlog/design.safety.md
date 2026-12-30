@@ -854,10 +854,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `win32` | 0 of 26 | 0 of 9 | |
   | `core` | 62 of 396 | 79 of 326 | 1 |
   | `net` | 3 of 28 | 5 of 18 | |
-  | `truetype` | 0 of 39 | 4 of 30 | |
+  | `truetype` | 0 of 39 | 1 of 31 | |
   | `audio` | 8 of 140 | 24 of 96 | |
   | `screen` | 1 of 4 | 2 of 8 | |
-  | `pixel` | 43 of 486 | 138 of 481 | 1 |
+  | `pixel` | 43 of 486 | 113 of 481 | 1 |
   | `gpu` | 77 of 160 | 37 of 167 | |
   | `video` | 120 of 315 | 202 of 202 | 1 |
   | `gui` | 215 of 281 | 358 of 358 | 1 |
@@ -1207,11 +1207,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.034 — Make the strict trust inventory complete and reviewable
 
 - Tags: #feature #test #safety #compiler #tooling
-- Evidence: `swc audit` runs syntax only on the host's target. On Linux it reports 23 of the 27 annotated
-  `win32` inputs as strict, because four files have a Windows-only global condition. A workspace audit
-  omits test sources. The call count for `NeedsTrust` matches names within the audited source set, which
-  leaves resolved calls across module boundaries and the application's full import graph unaccounted for.
-- Next: inventory both targets and distinguish module setup, production sources and tests. Follow each
+- Evidence: `swc audit --os` inventories active sources for the selected target. A workspace audit omits
+  test sources. The call count for `NeedsTrust` matches names within the audited source set, which leaves
+  resolved calls across module boundaries and the application's full import graph unaccounted for.
+- Next: distinguish module setup, production sources and tests in the inventories for both targets. Follow each
   application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.
@@ -1246,7 +1245,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 239 of the 315 tracked example sources or scripts still lack the file attribute. The existing
+- Evidence: 218 of the 315 tracked example sources or scripts still lack the file attribute. The existing
   reference describes safety guards and borrow checks separately. The strict guarantee and its tested
   conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Core.Errors
@@ -100,7 +102,7 @@ using Core, Core.Errors
             color.writeRow(rows.fromEnd(y), ref layout, red[0 to], green[0 to], blue[0 to])
         }
 
-        Swag.require(Memory.compare(written.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+        Swag.require(Slice.equals(written.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }
 
@@ -120,30 +122,70 @@ using Core, Core.Errors
         primaries: expect ColorPrimaries.fromCicp(9)}
     Swag.require(view.isValidLayout() and view.chromaWidth() == 2 and view.chromaHeight() == 2)
 
-    func requireInvalid(source: HdrPlanarView, change: func(*HdrPlanarView))
+    #[Swag.Macro]
+    func requireInvalid(source: HdrPlanarView, change: #code(layout: *HdrPlanarView))
     {
         var other = source
-        change(ref other)
+        #inject(change, layout = ref other)
         Swag.require(not other.isValidLayout())
     }
 
-    requireInvalid(view, func(v) { v.lumaStride = 2 })
-    requireInvalid(view, func(v) { v.chromaStride = 1 })
-    requireInvalid(view, func(v) { v.bitDepth = 7 })
-    requireInvalid(view, func(v) { v.chromaBitDepth = 17 })
-    requireInvalid(view, func(v) { v.chromaShift = 2 })
-    requireInvalid(view, func(v) { v.matrix = .Identity })
-    requireInvalid(view, func(v) { v.width = 0 })
-    requireInvalid(view, func(v) { v.luma = v.luma[until 8] })
-    requireInvalid(view, func(v) { v.chromaB = v.chromaB[until 3] })
-    requireInvalid(view, func(v) { v.chromaR = v.chromaR[until 3] })
-    requireInvalid(view, func(v) { v.alpha = v.luma[until 8]
-        v.alphaStride = 3 })
-    requireInvalid(view, func(v) { v.alpha = v.luma
-        v.alphaStride = 2 })
-    requireInvalid(view, func(v) { v.alpha = v.luma
-        v.alphaStride = 3
-        v.alphaBitDepth = 4 })
+    requireInvalid(view)
+    {
+        layout.lumaStride = 2
+    }
+    requireInvalid(view)
+    {
+        layout.chromaStride = 1
+    }
+    requireInvalid(view)
+    {
+        layout.bitDepth = 7
+    }
+    requireInvalid(view)
+    {
+        layout.chromaBitDepth = 17
+    }
+    requireInvalid(view)
+    {
+        layout.chromaShift = 2
+    }
+    requireInvalid(view)
+    {
+        layout.matrix = .Identity
+    }
+    requireInvalid(view)
+    {
+        layout.width = 0
+    }
+    requireInvalid(view)
+    {
+        layout.luma = layout.luma[until 8]
+    }
+    requireInvalid(view)
+    {
+        layout.chromaB = layout.chromaB[until 3]
+    }
+    requireInvalid(view)
+    {
+        layout.chromaR = layout.chromaR[until 3]
+    }
+    requireInvalid(view)
+    {
+        layout.alpha = layout.luma[until 8]
+        layout.alphaStride = 3
+    }
+    requireInvalid(view)
+    {
+        layout.alpha = layout.luma
+        layout.alphaStride = 2
+    }
+    requireInvalid(view)
+    {
+        layout.alpha = layout.luma
+        layout.alphaStride = 3
+        layout.alphaBitDepth = 4
+    }
 
     var flat = view
     flat.primaries = {[0.1, 0.2, 0.3, 0.3127], [0.1, 0.2, 0.3, 0.3290]}

@@ -1,6 +1,10 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
+
+tls var g_NikonPreviewPublished: bool
 
 func smallRawFixture()->Array!{u8}
 {
@@ -63,7 +67,7 @@ func smallRawFixture()->Array!{u8}
 func checkSmallRawPixels(image: *const Image, expected: [..] const u8)
 {
     Swag.require(image.pixels.count == expected.count)
-    Swag.require(Memory.compare(image.pixels.storage(), expected.buffer, expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), expected))
 }
 
 #test
@@ -82,15 +86,16 @@ func checkSmallRawPixels(image: *const Image, expected: [..] const u8)
     let reduced = expect Raw.loadPreview(path, {maxPixels: 2}, rasterSide: 2)
     checkSmallRawPixels(ref reduced.image, Reduced)
 
-    var published: bool
-    let flag        = ref published
-    let progressive = expect Raw.loadPreviewWithProgress(path, {side: 2, onReady: func|flag|(image: *Image, orientation: u32)
+    // Reading the same thread-local flag also checks that the callback runs on the calling thread.
+    g_NikonPreviewPublished = false
+    defer g_NikonPreviewPublished = false
+    let progressive = expect Raw.loadPreviewWithProgress(path, {side: 2, onReady: func||(image: *Image, orientation: u32)
         {
-            Swag.require(not deref flag and orientation == 6 and image.width == 2 and image.height == 1)
+            Swag.require(not g_NikonPreviewPublished and orientation == 6 and image.width == 2 and image.height == 1)
             checkSmallRawPixels(image, Reduced)
-            deref flag = true
+            g_NikonPreviewPublished = true
         }})
-    Swag.require(published)
+    Swag.require(g_NikonPreviewPublished)
     checkSmallRawPixels(ref progressive.image, Expected)
 
     expect File.writeAllBytes(path, nef.toSlice()[until nef.count - 1])

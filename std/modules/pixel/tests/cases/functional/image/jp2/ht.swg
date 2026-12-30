@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -43,10 +45,9 @@ func checkBlock!{T}(block: *const Jp2Tier1.HtBlock, expected: [..] const u8)
     var output: [64] T
     expect Jp2Tier1.decodeHtBlock!{T}(output[until samples], block)
     Swag.require(expected.count == samples * 4)
-    let values = cast([*] const s32, expected.buffer)
     for index in samples
     {
-        Swag.require(output[index] == values[index])
+        Swag.require(output[index] == Math.readLittleEndian!{s32}(expected, index * #sizeof(s32)))
     }
 }
 

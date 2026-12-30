@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Core.Errors
@@ -37,7 +39,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
                  image.height == 1 and
                  image.pixelFormat == .RGBF32 and
                  image.metadata.isEmpty())
-    let rgb = cast([*] const f32, image.pixels.storage())
+    let rgb = pixelValues!{f32}(image.pixels.toSlice())
     const Red: [8] f32 = [64.5, 128.5, 192.5, 255.5, 32.5, 32.5, 32.5, 32.5]
     for i in Red.count
     {
@@ -83,7 +85,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 
         let image = expect Image.decode("orientation.hdr", bytes.toSlice())
         Swag.require(image.width == 2 and image.height == 3 and image.pixelFormat == .RGBF32)
-        let rgb = cast([*] const f32, image.pixels.storage())
+        let rgb = pixelValues!{f32}(image.pixels.toSlice())
         for pixel in 6
         {
             Swag.require(rgb[pixel * 3] == cast(f32, pixel) + 1.5_f32)
@@ -98,7 +100,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 {
     let bytes = imageBytes(Header, [16_u8, 8, 4, 136, 1, 1, 1, 0, 1, 1, 1, 1, 200, 200, 200, 0], "-Y 1 +X 258\n")
     let image = expect Image.decode("legacy.hdr", bytes.toSlice())
-    let rgb   = cast([*] const f32, image.pixels.storage())
+    let rgb   = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(image.width == 258 and image.height == 1)
     for pixel in 257
     {
@@ -148,7 +150,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 #test
 {
     var source = Image.create(2, 2, .RGBF32)
-    let pixels = cast([*] f32, source.pixels.storage())
+    let pixels = pixelValues!{f32}(source.pixels.toSlice())
     const Values: [12] f32 = [0, 0, 0, 0.5, 0.25, 0.125,
                               1, 0.5, 0.25, 2, 1, 0.5]
     for i in Values.count
@@ -167,7 +169,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 
     let decoded = expect Image.decode("out.hdr", encoded.toSlice())
     Swag.require(decoded.width == 2 and decoded.height == 2 and decoded.pixelFormat == .RGBF32)
-    let roundtrip = cast([*] const f32, decoded.pixels.storage())
+    let roundtrip = pixelValues!{f32}(decoded.pixels.toSlice())
     for i in Values.count
     {
         Swag.require(Math.abs(roundtrip[i] - Values[i]) <= 0.01_f32)
@@ -177,8 +179,8 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 // Wider scanlines use planar RLE; GrayF32 is replicated into RGB.
 #test
 {
-    let source = Image.create(8, 1, .GrayF32)
-    let gray   = cast([*] f32, source.pixels.storage())
+    var source = Image.create(8, 1, .GrayF32)
+    let gray   = pixelValues!{f32}(source.pixels.toSlice())
     for i in 8
     {
         gray[i] = 1
@@ -191,7 +193,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     Swag.require(Slice.equals(encoded[ExpectedHeader.count until encoded.count], ExpectedPixels))
     let decoded = expect Image.decode("gray.rgbe", encoded.toSlice())
     Swag.require(decoded.pixelFormat == .RGBF32 and decoded.width == 8 and decoded.height == 1)
-    let rgb = cast([*] const f32, decoded.pixels.storage())
+    let rgb = pixelValues!{f32}(decoded.pixels.toSlice())
     for i in 8
     {
         Swag.require(Math.abs(rgb[i * 3] - 1) <= 0.01_f32)
@@ -208,8 +210,8 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     const Expected: [28] u8 = [128, 0, 0, 1, 255, 0, 0, 2, 128, 0, 0, 3,
                                255, 0, 0, 128, 128, 0, 0, 129, 128, 0, 0, 129, 255, 0, 0, 255]
     const Header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 7\n"
-    let source = Image.create(Samples.count, 1, .RGBF32)
-    let pixels = cast([*] f32, source.pixels.storage())
+    var source = Image.create(Samples.count, 1, .RGBF32)
+    let pixels = pixelValues!{f32}(source.pixels.toSlice())
     for bits, i in Samples
     {
         pixels[3 * i]     = cast #bit(f32, bits)
@@ -228,7 +230,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     func rejected(value: f32)
     {
         var image  = Image.create(1, 1, .RGBF32)
-        let pixels = cast([*] f32, image.pixels.storage())
+        let pixels = pixelValues!{f32}(image.pixels.toSlice())
         pixels[0] = value
         pixels[1] = 0
         pixels[2] = 0
@@ -257,7 +259,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
         for width in [7, 129, 1021]
         {
             var image    = Image.create(width, width == 7 ? 40_000 : 701, format)
-            let samples  = cast([*] f32, image.pixels.storage())
+            let samples  = pixelValues!{f32}(image.pixels.toSlice())
             let count    = image.pixels.count / 4
             let channels = format == .GrayF32 ? 1_u64 : 3_u64
             var held: f32
@@ -280,7 +282,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
             Swag.require(Slice.equals(serial.toSlice(), joined.toSlice()))
 
             let decoded = expect Image.decode("bands.hdr", joined.toSlice())
-            let values  = cast([*] const f32, decoded.pixels.storage())
+            let values  = pixelValues!{f32}(decoded.pixels.toSlice())
             for i in count / channels
             {
                 var largest: f32
@@ -319,7 +321,9 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     const Width  = 517_u64
     const Height = 301_u64
     const Resolutions: [3] string = ["-Y 301 +X 517\n", "+Y 301 -X 517\n", "+X 301 -Y 517\n"]
-    var flat, planar, mixed: Array!{u8}
+    var flat:   Array!{u8}
+    var planar: Array!{u8}
+    var mixed:  Array!{u8}
     var damagedAt: u64
     for y in Height
     {
@@ -376,9 +380,10 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     for resolution in Resolutions
     {
         let expected = expect Image.decode("flat.hdr", imageBytes(Header, flat.toSlice(), resolution).toSlice())
-        for data in [ref planar, ref mixed]
+        for useMixed in [false, true]
         {
-            let actual = expect Image.decode("planar.hdr", imageBytes(Header, data.toSlice(), resolution).toSlice())
+            let data = useMixed ? mixed.toSlice() : planar.toSlice()
+            let actual = expect Image.decode("planar.hdr", imageBytes(Header, data, resolution).toSlice())
             Swag.require(actual.width == expected.width and actual.height == expected.height)
             Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
         }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -48,14 +50,14 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
     }
 
     var result: #returntype
-    writer = ByteStream.openWrite(ref result)
-    writer.writeBigEndian(0x004D524D_u32)
-    writer.writeBigEndian(16 + cast(u32, tiff.count))
-    writer.writeBigEndian(0x00505244_u32)
-    writer.writeBigEndian(0_u32)
-    writer.writeBigEndian(0x00545457_u32)
-    writer.writeBigEndian(cast(u32, tiff.count))
-    writer.writeBytes(tiff.toSlice())
+    var output = ByteStream.openWrite(ref result)
+    output.writeBigEndian(0x004D524D_u32)
+    output.writeBigEndian(16 + cast(u32, tiff.count))
+    output.writeBigEndian(0x00505244_u32)
+    output.writeBigEndian(0_u32)
+    output.writeBigEndian(0x00545457_u32)
+    output.writeBigEndian(cast(u32, tiff.count))
+    output.writeBytes(tiff.toSlice())
     return #move result
 }
 
@@ -82,7 +84,7 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
         Swag.require(preview.orientation == 6 and preview.encodedBytes == large.count)
         Swag.require(preview.image.width == reference.width and preview.image.height == reference.height)
         Swag.require(preview.image.pixelFormat == reference.pixelFormat)
-        Swag.require(Memory.compare(preview.image.pixels.storage(), reference.pixels.storage(), reference.pixels.count) == 0)
+        Swag.require(Slice.equals(preview.image.pixels.toSlice(), reference.pixels.toSlice()))
 
         let thumbnail = expect Raw.loadPreview(path, preferredSide: 1)
         Swag.require(thumbnail.orientation == 6 and thumbnail.encodedBytes == small.count)

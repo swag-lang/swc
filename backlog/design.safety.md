@@ -1128,6 +1128,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
+- `thread/event.threaded.swg` passes an event through the erased `Thread.userParam`, and the
+  callback type does not declare `waits`. `thread/event.status-error.swg` needs the local
+  allocator's context lifetime under design.safety.032 and guarded recording of the panic hook.
+- `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
+  shared area table. Check the same non-atomic calculation at each of its lane counts.
 - `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends
   `.stringRanges`, but the callback type of `Json.visitArray` has no such effect. Retain the
   completed, stopped early, and duplicate-property cases while proving the callback's effects.

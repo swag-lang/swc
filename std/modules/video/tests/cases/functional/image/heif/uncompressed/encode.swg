@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel
@@ -46,10 +48,10 @@ using Swag, Core, Core.Errors, Pixel
     for format in [PixelFormat.RGB16, .RGBA16]
     {
         var image = Image.create(9, 7, format)
-        let words = cast([*] u16, image.pixels.storage())
+        let pixels = image.pixels.toSlice()
         for index in image.byteCount / 2
         {
-            words[index] = cast(u16, (index * 19013 + 351) & 65535)
+            Slice.storeAt(pixels, index * #sizeof(u16), cast(u16, (index * 19013 + 351) & 65535))
         }
 
         let bytes   = expect image.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{})
@@ -64,9 +66,10 @@ using Swag, Core, Core.Errors, Pixel
         var storage: Array!{u8}
         let payload   = expect container.itemBytes(item, ref storage)
         Swag.require(payload.count == image.byteCount)
-        let lastRow = cast(u64, image.height - 1) * cast(u64, image.rowStride) / 2
-        Swag.require(payload[0] == cast(u8, words[lastRow] >> 8))
-        Swag.require(payload[1] == cast(u8, words[lastRow] & 255))
+        let lastRow = cast(u64, image.height - 1) * cast(u64, image.rowStride)
+        let first = Slice.loadAt!{u16}(pixels, lastRow)
+        Swag.require(payload[0] == cast(u8, first >> 8))
+        Swag.require(payload[1] == cast(u8, first & 255))
     }
 }
 

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors, Pixel, Core.Math
@@ -6,18 +8,17 @@ const Main12Still = "edited-hevc-main12-still.heic"
 const Main12Grid  = "edited-hevc-main12-grid.heic"
 const Main12Alpha = "edited-hevc-main12-alpha.heic"
 
-func reducedMain12(reference: [*] const u8, sample: u64)->u8
+func reducedMain12(reference: [..] const u8, sample: u64)->u8
 {
-    let low  = cast(u32, reference[2 * sample])
-    let high = cast(u32, reference[2 * sample + 1])
-    return cast(u8, Math.min(255_u32, ((low | (high << 8)) + 8) >> 4))
+    let value = cast(u32, Math.readLittleEndian!{u16}(reference, sample * #sizeof(u16)))
+    return cast(u8, Math.min(255_u32, (value + 8) >> 4))
 }
 
 func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_s32, sampling = 1_u32, referenceName = "ffmpeg-hevc-main12.yuv", matrix = YuvMatrix.Bt709)->Image
 {
     // The first source picture's 12-bit samples were reconstructed by FFmpeg.
     let bytes  = expect File.readAllBytes(videoFixturePath(referenceName))
-    let source = bytes.storage()
+    let source = bytes.toSlice()
     var frame: PlanarFrame
     frame.resize(width, height, chromaShift: sampling == 3 ? 0 : 1, fullHeightChroma: sampling == 2)
     frame.studioRange = false
@@ -37,8 +38,10 @@ func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_
     let sourceChromaHeight = (cast(u64, sourceHeight) + subHeight - 1) / subHeight
     let chromaWidth        = (cast(u64, width) + subWidth - 1) / subWidth
     let chromaHeight       = (cast(u64, height) + subHeight - 1) / subHeight
-    let chromaB            = source + cast(u64, sourceWidth * sourceHeight * 2)
-    let chromaR            = chromaB + sourceChromaWidth * sourceChromaHeight * 2
+    let blueOffset         = cast(u64, sourceWidth * sourceHeight) * #sizeof(u16)
+    let redOffset          = blueOffset + sourceChromaWidth * sourceChromaHeight * #sizeof(u16)
+    let chromaB            = source[blueOffset until redOffset]
+    let chromaR            = source[redOffset to]
     for y in chromaHeight
     {
         for x in chromaWidth
@@ -72,10 +75,11 @@ func requireLight(image: *const Image, x, y: s32, expected: Math.Vector3)
 {
     var line = image.cropped(x, y, 1, 1)
     line.convertTo(.RGBAF32)
-    let light = cast([*] const f32, line.pixels.storage())
+    let pixels = line.pixels.toSlice()
     for value, channel in [expected.x, expected.y, expected.z]
     {
-        Swag.require(Math.abs(light[channel] - value) <= 0.0002 + 0.002 * Math.abs(value))
+        let light = Slice.loadAt!{f32}(pixels, channel * #sizeof(f32))
+        Swag.require(Math.abs(light - value) <= 0.0002 + 0.002 * Math.abs(value))
     }
 }
 

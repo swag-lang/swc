@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Now, you just need to figure out how many orbital transfers you (YOU) need to take to get to Santa (SAN).

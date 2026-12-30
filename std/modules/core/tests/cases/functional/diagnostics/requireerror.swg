@@ -1,5 +1,7 @@
+#global #[Swag.StrictSafety]
 private struct RequireErrorOwner
 {
+    #[Swag.View]
     drops: maybe *s32
 }
 
@@ -15,6 +17,7 @@ private impl RequireErrorOwner
 }
 
 private func ownerUnlessRefused(refused: bool, drops: *s32)->RequireErrorOwner fail
+    where result from drops
 {
     if refused
     {

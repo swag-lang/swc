@@ -32,15 +32,8 @@ private const SwagDirectSurface        = #run surfaceFiles(drawPages: false)
 private const SwagVirtualSurface       = #run surfaceFiles(virtualBaseColor: true)
 private const SwagDirectVirtualSurface = #run surfaceFiles(drawPages: false, virtualBaseColor: true)
 
-private func surfaceFiles(drawPages = true, virtualBaseColor = false)->string
+private func surfaceFiles(drawPages = true, virtualBaseColor = false)->ShaderFiles
 {
-    var result: String
-    result += SwagCommon
-    result += SwagBrdf
-    result += SwagIbl
-    result += SwagAuthoredLighting
-    result += SwagMaterialData
-    result += SwagFrame
     let options = Format.toString("""
         #global internal
         #global namespace Shading
@@ -48,19 +41,21 @@ private func surfaceFiles(drawPages = true, virtualBaseColor = false)->string
         const HasVirtualBaseColor = %
         const HasMaterialShader   = false
         """, drawPages, virtualBaseColor)
-    result += swagGeneratedFile("surface-options.swg", options.toString())
-    result += swagFile("surface.swg", #include("../shaders/surface.swg"))
-    result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))
-    if virtualBaseColor
-    {
-        result += Streaming.SwagVirtualTextureSampling
-    }
 
-    result += swagFile("material.swg", #include("../shaders/material.swg"))
-    result += swagFile("volume.swg", #include("../shaders/volume.swg"))
-    result += swagFile("forward.swg", #include("../shaders/forward.swg"))
-    result += swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))
-    return kept(result)
+    return joined([SwagCommon,
+                   SwagBrdf,
+                   SwagIbl,
+                   SwagAuthoredLighting,
+                   SwagMaterialData,
+                   SwagFrame,
+                   swagGeneratedFile("surface-options.swg", options.toString()),
+                   swagFile("surface.swg", #include("../shaders/surface.swg")),
+                   swagFile("windvertex.swg", #include("../shaders/windvertex.swg")),
+                   virtualBaseColor ? Streaming.SwagVirtualTextureSampling : [],
+                   swagFile("material.swg", #include("../shaders/material.swg")),
+                   swagFile("volume.swg", #include("../shaders/volume.swg")),
+                   swagFile("forward.swg", #include("../shaders/forward.swg")),
+                   swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))])
 }
 
 // The files of the vertices that a shader decodes from the packed pages of clusters, and of the ones that joints and morph targets move,
@@ -71,14 +66,12 @@ private const SwagDeformedVertex = #run swagFile("deformedvertex.swg", #include(
 // The files of the task and mesh stages, after those of [[SwagSurface]].
 private const SwagMeshlets = #run meshletFiles()
 
-private func meshletFiles()->string
+private func meshletFiles()->ShaderFiles
 {
-    var result: String
-    result += ClusterPagePool.SwagFile
-    result += SwagPagedVertex
-    result += Renderer.SwagCutRecords
-    result += swagFile("meshlets.swg", #include("../shaders/meshlets.swg"))
-    return kept(result)
+    return joined([ClusterPagePool.SwagFile,
+                   SwagPagedVertex,
+                   Renderer.SwagCutRecords,
+                   swagFile("meshlets.swg", #include("../shaders/meshlets.swg"))])
 }
 
 // The resolve of the visibility buffer, which decodes the same pages, after the files that shade the surfaces.
@@ -87,24 +80,22 @@ private const SwagResolve = #run swagFile("visibilityresolve.swg", #include("../
 // The files that shade the surfaces, after those of [[SwagSurface]].
 const SwagSurfaceLight = #run lightFiles()
 
-private func lightFiles()->string
+private func lightFiles()->ShaderFiles
 {
-    var result: String
-    result += SwagReflectance
-    result += SwagScreenSpace
-    result += SwagProbes
-    result += SwagLightShadows
-    result += swagFile("lighting.swg", #include("../shaders/lighting.swg"))
-    result += swagFile("opaque.swg", #include("../shaders/opaque.swg"))
-    result += swagFile("shading.swg", #include("../shaders/shading.swg"))
-    result += swagFile("layers.swg", #include("../shaders/layers.swg"))
-    result += swagFile("refraction.swg", #include("../shaders/refraction.swg"))
-    result += SwagFog
-    result += SwagFogTail
-    result += SwagTransparentEmission
-    result += SwagAlphaLayers
-    result += swagFile("blended.swg", #include("../shaders/blended.swg"))
-    return kept(result)
+    return joined([SwagReflectance,
+                   SwagScreenSpace,
+                   SwagProbes,
+                   SwagLightShadows,
+                   swagFile("lighting.swg", #include("../shaders/lighting.swg")),
+                   swagFile("opaque.swg", #include("../shaders/opaque.swg")),
+                   swagFile("shading.swg", #include("../shaders/shading.swg")),
+                   swagFile("layers.swg", #include("../shaders/layers.swg")),
+                   swagFile("refraction.swg", #include("../shaders/refraction.swg")),
+                   SwagFog,
+                   SwagFogTail,
+                   SwagTransparentEmission,
+                   SwagAlphaLayers,
+                   swagFile("blended.swg", #include("../shaders/blended.swg"))])
 }
 
 // Returns the ordinary source of a stock geometry stage that embeds virtual base-color files.
@@ -123,33 +114,34 @@ func sharedVirtualGeometry(text: string, stage: ShaderTextStage)->String
     }
 
     let entryEnd = Math.min(lineEnd, Utf8.indexOf(text[until lineEnd], " ", Gpu.SwagEntryMark.count))
-    let entry = text[Gpu.SwagEntryMark.count until entryEnd]
-    const PagedFiles = #run kept(String.join(ClusterPagePool.SwagFile, SwagPagedVertex))
-    var suffix: string
+    let entry    = text[Gpu.SwagEntryMark.count until entryEnd]
+    const PagedFiles = #run joined([ClusterPagePool.SwagFile, SwagPagedVertex])
+    var last: ShaderFiles
     switch entry
     {
-    case "placeSurface":          suffix = ""
-    case "placePagedSurface":     suffix = PagedFiles
-    case "placeDeformedSurface":  suffix = SwagDeformedVertex
-    case "launchMeshlets", "identifyMeshlet", "buildMeshlet": suffix = SwagMeshlets
+    case "placeSurface":         last = []
+    case "placePagedSurface":    last = PagedFiles
+    case "placeDeformedSurface": last = SwagDeformedVertex
+    case "launchMeshlets", "identifyMeshlet", "buildMeshlet": last = SwagMeshlets
     default: return ""
     }
 
-    let files = text[lineEnd + 1 until]
-    if files.count < suffix.count or files[files.count - suffix.count until] != suffix
+    let suffix = textOf(last)
+    let files  = text[lineEnd + 1 until]
+    if files.count < suffix.count or files[files.count - suffix.count until ] != suffix
     {
         return ""
     }
 
     let body = files[until files.count - suffix.count]
-    if body == SwagVirtualSurface
+    if isTextOf(body, SwagVirtualSurface)
     {
-        return String.join(text[until lineEnd + 1], SwagSurface, suffix)
+        return String.join(text[until lineEnd + 1], textOf(SwagSurface), suffix)
     }
 
-    if body == SwagDirectVirtualSurface
+    if isTextOf(body, SwagDirectVirtualSurface)
     {
-        return String.join(text[until lineEnd + 1], SwagDirectSurface, suffix)
+        return String.join(text[until lineEnd + 1], textOf(SwagDirectSurface), suffix)
     }
 
     return ""

@@ -893,3 +893,50 @@
             """
     expectOutput(source, "300020 300015\n")
 }
+
+// The elements that nothing can write are constants, whose equal ones become one in a program, and its bytes are once from the start.
+#test
+{
+    let parsed  = ParsedSources.from(["""
+            struct Pack
+            {
+                bytes: [..] const u8
+                words: [..] const u16
+                own: [..] u16
+            }
+            func fill!{T}()->[..] T
+            {
+                var request: Swag.AllocatorRequest = {size: 40 * #sizeof(T)}
+                let allocator = unwrap Swag.getContext().allocator
+                allocator.alloc(ref request)
+                let all = cast([*] T, unwrap request.address)
+                for i in 40 { all[i] = cast(T, i + 77) }
+                return Swag.makeSlice(all, 40)
+            }
+            func make()->Pack => {fill!{u8}(), fill!{u16}(), fill!{u16}()}
+            const A = #run make()
+            const B = #run make()
+            #main { Swag.print(A.bytes[3], B.words[3], A.own[1], B.own[2]) }
+            """])
+    let lowered = lowerSources(parsed.sources.toSlice())
+    Swag.require(not lowered.errorCount)
+    var bytes = 0_u32
+    var fixed = 0_u32
+    var free  = 0_u32
+    for ref it in lowered.module.variables where it.size == 41 or it.size == 42 or it.size == 81
+    {
+        let data = lowered.module.data.toSlice()[it.offset until it.offset + it.size]
+        if data[0] == 77 and data[1] == 78
+        {
+            bytes += 1
+            Swag.require(it.isConstant)
+        }
+        else if data[0] == 77 and data[1] == 0 and data[2] == 78
+        {
+            fixed += cast(u32, it.isConstant)
+            free  += cast(u32, not it.isConstant)
+        }
+    }
+
+    Swag.require(bytes == 1 and fixed == 2 and free == 2)
+}

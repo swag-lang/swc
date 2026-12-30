@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 private struct OggTestPage
@@ -345,11 +346,11 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 // Ogg FLAC keeps its lossless PCM, including audio placed on the last setup page.
 #test
 {
-    let path     = audioGetTestFixturePath("flac-stereo-44100.oga")
+    let path       = audioGetTestFixturePath("flac-stereo-44100.oga")
     let nativePath = audioGetTestFixturePath("flac-stereo-44100.flac")
-    let native   = expect SoundFile.load(nativePath)
-    let expected = expect audioDecodeSoundPcm16(ref native)
-    let ogg      = expect SoundFile.load(path)
+    let native     = expect SoundFile.load(nativePath)
+    let expected   = expect audioDecodeSoundPcm16(ref native)
+    let ogg        = expect SoundFile.load(path)
     Swag.require(ogg.sampleEncoding() == .Flac and ogg.numChannels() == 2 and ogg.sampleRateHz() == 44_100)
     Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref ogg)).toSlice(), expected.toSlice()))
 
@@ -437,9 +438,9 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     let path = audioTempPath("ogg-flac-split", "oga")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, mixed.toSlice())
-    let decoded = expect SoundFile.load(path)
+    let decoded    = expect SoundFile.load(path)
     let nativePath = audioGetTestFixturePath("flac-stereo-44100.flac")
-    let native  = expect SoundFile.load(nativePath)
+    let native     = expect SoundFile.load(nativePath)
     Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref decoded)).toSlice(), (expect audioDecodeSoundPcm16(ref native)).toSlice()))
 }
 
@@ -472,6 +473,45 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     Swag.require(vorbisDecoded.count == 44_160 * 2)
     let vorbisExpected = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.pcm").toString())
     oggAssertMatchesPcm(vorbisDecoded.toSlice(), vorbisExpected.toSlice())
+}
+
+// A stream cut out of a longer one keeps the granule positions it had there. The sound is the one
+// of its packets, with no silence for what came before the file.
+#test
+{
+    const Offset = 5_000_000_u64
+    for name in ["vorbis-stereo-44100.ogg", "vorbis-6.1-continued-48000.ogg", "flac-stereo-44100.oga"]
+    {
+        let fixture   = audioGetTestFixturePath(name)
+        let reference = expect SoundFile.load(fixture)
+        let expected  = expect audioDecodeSoundPcm16(ref reference)
+        let source    = expect File.readAllBytes(fixture)
+        var moved:  Array!{u8}
+        var offset: u64
+        while offset < source.count
+        {
+            let header = expect Ogg.readPageHeader(source.toSlice(), offset)
+            var page: Array!{u8}
+            page.add(source.toSlice()[offset until offset + header.totalBytes()])
+            if header.granule and header.granule != Ogg.NoGranule
+            {
+                Math.writeLittleEndian(page.toSlice(), 6, header.granule + Offset)
+                oggRefreshTestChecksum(ref page)
+            }
+
+            moved.add(page.toSlice())
+            offset += header.totalBytes()
+        }
+
+        let path = audioTempPath("ogg-moved", "ogg")
+        defer discard catch File.delete(path)
+        expect File.writeAllBytes(path, moved.toSlice())
+        let sound   = expect SoundFile.load(path)
+        let decoded = expect audioDecodeSoundPcm16(ref sound)
+        Swag.require(sound.sampleFrameCount() * sound.numChannels() == decoded.count, name)
+        Swag.require(decoded.count == expected.count, name)
+        Swag.require(Slice.equals(decoded.toSlice(), expected.toSlice()), name)
+    }
 }
 
 // An inconsistent continuation flag is invalid even when the page checksum is correct.

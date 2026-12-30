@@ -124,6 +124,21 @@ private func addElement(target: *Array!{u8}, id: [..] const u8, content: [..] co
     target.add(content)
 }
 
+// Returns a Matroska file of one track entry and one cluster, with times in milliseconds.
+private func matroskaOf(track, cluster: [..] const u8)->Array!{u8}
+{
+    var info, tracks, segment, header, result: Array!{u8}
+    addElement(ref info, [0x2A, 0xD7, 0xB1], [0x0F, 0x42, 0x40])
+    addElement(ref segment, [0x15, 0x49, 0xA9, 0x66], info.toSlice())
+    addElement(ref tracks, [0xAE], track)
+    addElement(ref segment, [0x16, 0x54, 0xAE, 0x6B], tracks.toSlice())
+    addElement(ref segment, [0x1F, 0x43, 0xB6, 0x75], cluster)
+    addElement(ref header, [0x42, 0x82], cast([..] const u8, "matroska"))
+    addElement(ref result, [0x1A, 0x45, 0xDF, 0xA3], header.toSlice())
+    addElement(ref result, [0x18, 0x53, 0x80, 0x67], segment.toSlice())
+    return result
+}
+
 // Returns the AC-3 fixture as a Matroska file, with half a second of silence after its third packet.
 private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
 {
@@ -132,10 +147,7 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
     let bytes  = try File.readAllBytes(path)
     let native = try SoundFile.load(path)
 
-    var info, setup, audio, track, tracks, segment, header, result: Array!{u8}
-    addElement(ref info, [0x2A, 0xD7, 0xB1], [0x0F, 0x42, 0x40])
-    addElement(ref segment, [0x15, 0x49, 0xA9, 0x66], info.toSlice())
-
+    var setup, audio, track: Array!{u8}
     addElement(ref track, [0xD7], [1])
     addElement(ref track, [0x73, 0xC5], [1])
     addElement(ref track, [0x83], [2])
@@ -156,9 +168,6 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
         addElement(ref encoding, [0x62, 0x40], compression.toSlice())
         addElement(ref track, [0x6D, 0x80], encoding.toSlice())
     }
-
-    addElement(ref tracks, [0xAE], track.toSlice())
-    addElement(ref segment, [0x16, 0x54, 0xAE, 0x6B], tracks.toSlice())
 
     var cluster: Array!{u8}
     addElement(ref cluster, [0xE7], [0])
@@ -185,11 +194,7 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
         addElement(ref cluster, [0xA3], block.toSlice())
     }
 
-    addElement(ref segment, [0x1F, 0x43, 0xB6, 0x75], cluster.toSlice())
-    addElement(ref header, [0x42, 0x82], cast([..] const u8, "matroska"))
-    addElement(ref result, [0x1A, 0x45, 0xDF, 0xA3], header.toSlice())
-    addElement(ref result, [0x18, 0x53, 0x80, 0x67], segment.toSlice())
-    return result
+    return matroskaOf(track.toSlice(), cluster.toSlice())
 }
 
 // Packets without the bytes they all start with, and packets compressed with zlib, play the samples
@@ -234,4 +239,78 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
     var bytes = expect dolbyInMatroska(.Deflated)
     bytes[bytes.count - 1] ^= 0xFF
     requireError(try openCopy(bytes.toSlice()), Errors.InvalidFormatError)
+}
+
+// The first Vorbis packet decodes to nothing. Whether or not the track calls it a codec delay, the
+// sound starts with the packet after it, and none of its samples is left out.
+#test
+{
+    const PrimingMilliseconds = 23_u64
+    defer removeCopy()
+    let path     = audioGetTestFixturePath("vorbis-stereo-44100.m4a")
+    let bytes    = expect File.readAllBytes(path)
+    let native   = expect SoundFile.load(path)
+    let expected = expect audioDecodeSoundPcm16(ref native)
+    for statesDelay in [false, true]
+    {
+        var audio, track, cluster: Array!{u8}
+        addElement(ref track, [0xD7], [1])
+        addElement(ref track, [0x73, 0xC5], [1])
+        addElement(ref track, [0x83], [2])
+        addElement(ref track, [0x86], cast([..] const u8, "A_VORBIS"))
+        addElement(ref track, [0x63, 0xA2], native.decoderConfig.toSlice())
+        if statesDelay
+        {
+            // 1,024 sample frames, in nanoseconds.
+            addElement(ref track, [0x56, 0xAA], [0x01, 0x62, 0x4E, 0xF7])
+        }
+
+        addElement(ref audio, [0xB5], [0x47, 0x2C, 0x44, 0x00])
+        addElement(ref audio, [0x9F], [2])
+        addElement(ref track, [0xE1], audio.toSlice())
+
+        addElement(ref cluster, [0xE7], [0])
+        var frames: u64
+        for index in native.packetCount()
+        {
+            let packet = expect native.packet(index)
+            let time   = index ? cast(u16, PrimingMilliseconds + frames * 1000 / native.sampleRateHz()) : 0
+            var block: Array!{u8}
+            block.add([0x81_u8, cast(u8, time >> 8), cast(u8, time & 0xFF), 0x80])
+            block.add(bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
+            addElement(ref cluster, [0xA3], block.toSlice())
+            frames += packet.sampleFrameCount
+        }
+
+        let sound = expect openCopy(matroskaOf(track.toSlice(), cluster.toSlice()).toSlice())
+        let pcm   = expect audioDecodeSoundPcm16(ref sound)
+        Swag.require(pcm.count == sound.sampleFrameCount() * 2 and pcm.count >= expected.count)
+        Swag.require(Slice.equals(pcm[until expected.count], expected.toSlice()))
+    }
+}
+
+// A track that starts over from another place gives its first Vorbis packet no duration, because the
+// decoder that starts there has nothing to overlap it with.
+#test
+{
+    let path   = audioGetTestFixturePath("vorbis-stereo-44100.m4a")
+    let bytes  = expect File.readAllBytes(path)
+    let native = expect SoundFile.load(path)
+    var track: Matroska.Track
+    track.codecId      = "A_VORBIS"
+    track.codecPrivate = native.decoderConfig
+    track.sampleRate   = 44_100
+    track.channels     = 2
+    for start in [0_u64, 5]
+    {
+        track.clearSound()
+        for index in start until start + 3
+        {
+            let packet = expect native.packet(index)
+            expect track.addSoundBlock(bytes.toSlice(), packet.sourceOffset, [cast(u64, packet.byteSize)], cast(s64, index) * 23_219_955, 0)
+        }
+
+        Swag.require(track.audioPackets[0].sampleFrameCount == 0 and track.audioPackets[1].sampleFrameCount == 1024)
+        Swag.require(track.audioStart == cast(s64, start + 1) * 23_219_955)
+    }
 }

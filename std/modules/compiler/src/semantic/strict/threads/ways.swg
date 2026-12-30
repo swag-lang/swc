@@ -723,8 +723,7 @@ private func receivesConstView(program: *const Program, info: *const FunctionInf
 // Returns whether an attribute says who can use a field at a time: a lock or an executor.
 func isOfLock(program: *const Program, uses: u32)->bool
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0
@@ -735,8 +734,6 @@ func isOfLock(program: *const Program, uses: u32)->bool
                 return true
             }
         }
-
-        item = use.previous
     }
 
     return false

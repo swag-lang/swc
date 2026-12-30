@@ -912,9 +912,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the strict formatter piece splitter edits the piece, gap and token-index arrays
   from bounded source bytes. It reads the format-off and format-on comments through arguments
   while marking frozen regions.
-- Waiting in the compiler formatter: `Model` still copies the formatter option markers
-  with the layout settings. The checker cannot declare two fields of that receiver apart.
-  Separate their lifetime from the reusable text buffer. The configuration cursor is strict
+- Evidence: the formatter passes format-off and format-on strings to the operations that read
+  them. Its reusable model keeps only scalar layout settings. The comment reflow fixture
+  checks that the original custom markers remain intact.
+- Waiting in the compiler formatter: the layout type still has two string fields, which are
+  empty in the model. The checker assumes they can show the reusable text buffer. Give the
+  model a scalar style representation, or prove this invariant across calls.
+  The configuration cursor is strict
   and keeps only byte and line positions. Each entry borrows bounded names and values
   from the caller's text. The formatter options still need typed reflection for the fields
   read and written by address.

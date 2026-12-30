@@ -237,7 +237,7 @@ struct Model
 
 impl Model
 {
-    // Splits a parsed source into pieces. The texts of `options` must outlive the use of the model.
+    // Splits a parsed source into pieces and retains its scalar layout settings.
     mtd build(source: *const SourceFile, tokens: *const TokenList, options: *const Options)
         where ends .gaps
         where ends .pieces
@@ -245,11 +245,15 @@ impl Model
         where ends .text
         where ends .tokenToPiece
     {
-        .options = deref options
-        if options.indentStyle == .Tabs
+        var layout = deref options
+        layout.formatOffComment = ""
+        layout.formatOnComment  = ""
+        if layout.indentStyle == .Tabs
         {
-            .options.tabWidth = options.indentWidth     // A tab is one level, or each measure of a line would indent it more
+            layout.tabWidth = layout.indentWidth     // A tab is one level, or each measure of a line would indent it more
         }
+
+        .options = layout
 
         .pieces.clear()
         .gaps.clear()

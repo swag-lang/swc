@@ -346,7 +346,8 @@ impl Track
 
     private mtd const leadingTrimFrames()->u64 fail
     {
-        if not .codecDelay
+        // The first packet of a Vorbis track, which decodes to nothing, is its whole delay.
+        if not .codecDelay or .soundEncoding() == .Vorbis
         {
             return 0
         }
@@ -368,9 +369,21 @@ impl Track
         where ends .inflatedSizes
     {
         // The timestamp is the one of the first sample of the block, before any is left out.
-        let timestamp = declared - Math.min(discardPadding, 0)
+        var timestamp = declared - Math.min(discardPadding, 0)
         .hasOmittedSound = .hasOmittedSound or discardPadding < 0
-        if not .hasAudioStart
+        let isVorbis = .soundEncoding() == .Vorbis
+        if isVorbis
+        {
+            // Nothing in a Vorbis track is left out for its delay: the time of its blocks counts it.
+            timestamp -= cast(s64, Math.min(.codecDelay, cast(u64, Swag.S32.Max)))
+            if timestamp < 0 and timestamp > -TrimmedGapNanoseconds
+            {
+                timestamp = 0
+            }
+        }
+
+        // The first Vorbis packet decodes to nothing, and the sound starts with the one after it.
+        if not .hasAudioStart or (isVorbis and not .audioFrameCount)
         {
             .audioStart    = timestamp
             .hasAudioStart = true
@@ -457,6 +470,9 @@ impl Track
         .audioFrameCount = 0
         .audioStart      = 0
         .hasAudioStart   = false
+
+        // The duration of a Vorbis packet depends on the one before it, which the new place does not have.
+        .durationProbe.vorbis.previous = 0
     }
 
     // Adds the silence between the end of the sound indexed so far and a block starting at

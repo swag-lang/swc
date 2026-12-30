@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -73,7 +74,11 @@ func makeInterval(module: *IrModule, type: IrType, form: Form)
             let program = expect JitProgram.compile(ref module)
             #[Swag.CallingConvention(.C)]
             alias SearchCall = func(u64)->u64
-            let call = cast(SearchCall, program.address(0))
+            var call: maybe SearchCall
+            #[Swag.Trusted("The fixture emits this C signature as function zero, and the program lives through the call")]
+            {
+                call = cast(SearchCall, program.address(0))
+            }
             for n in [0_u64, 1, 2, 3, 5, 10, limit - 1, limit, limit + 1, limit + 3, limit * 2 - 1, limit * 2, Swag.U64.Max]
             {
                 let before = runOnce(ref old, 0, [n])
@@ -160,7 +165,11 @@ func makeCheckedInterval(module: *IrModule, form: GuardForm)
         let program = expect JitProgram.compile(ref module)
         #[Swag.CallingConvention(.C)]
         alias CheckedCall = func(u64, u64)->u64
-        let call = cast(CheckedCall, program.address(0))
+        var call: maybe CheckedCall
+        #[Swag.Trusted("The fixture emits this C signature as function zero, and the program lives through the call")]
+        {
+            call = cast(CheckedCall, program.address(0))
+        }
         for low in [0_u64, 1, 15, 29, 30, 31, 32, 0x50000000, 0xFFFFFFF5]
         {
             for high in [0_u64, 1, 10, 30, 31, 32, 62, 0x70000000]

@@ -162,6 +162,24 @@ impl IImageSetDecoder for ImageReaderRgba8OverDecoder
     Swag.require(still.pixelColor(0, 0).r == 255 and animated.pixelColor(0, 0).a == 0)
 }
 
+// A smaller disposal rectangle can reuse the storage from a full-canvas snapshot.
+#test
+{
+    const Original: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    var pixels = Original
+    var saved: Array!{u8}
+    ImageReader.savePreviousPixels(ref saved, pixels, 4, 4, 2)
+    Slice.fill(pixels, 0_u8)
+    ImageReader.copySnapshotRows(pixels, saved.toSlice(), 4, 4, 4, 2)
+    Swag.require(Slice.equals(pixels, Original))
+
+    ImageReader.savePreviousPixels(ref saved, pixels[1 to], 4, 2, 2)
+    Slice.fill(pixels, 0_u8)
+    ImageReader.copySnapshotRows(pixels[1 to], saved.toSlice()[until 4], 4, 2, 2, 2)
+    const Expected: [8] u8 = [0, 2, 3, 0, 0, 6, 7, 0]
+    Swag.require(Slice.equals(pixels, Expected))
+}
+
 // Metadata remains optional for both still PNG and WebP animation readers.
 #test
 {

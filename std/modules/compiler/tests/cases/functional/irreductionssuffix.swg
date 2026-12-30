@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -13,15 +14,17 @@ enum Form
 
 func makeReduction(module: *IrModule, form: Form)
 {
-    module.data.resize(8192)
+    var initial: Array!{u8}
+    initial.resize(8192)
+    let data = initial.toSlice()
     for i in 512_u32
     {
         let v = (0x8dab48f1_u32 * #wrap i) ^ 0x83862fc1_u32
         let u = (0x37a5eef5_u32 * #wrap i) ^ 0x28128d3d_u32
         for byte in 4_u32
         {
-            module.data[16 + i * 4 + byte] = cast(u8, (v >> (byte * 8)) & 255)
-            module.data[4096 + i * 4 + byte] = cast(u8, (u >> (byte * 8)) & 255)
+            data[16 + i * 4 + byte] = cast(u8, (v >> (byte * 8)) & 255)
+            data[4096 + i * 4 + byte] = cast(u8, (u >> (byte * 8)) & 255)
         }
     }
 
@@ -84,6 +87,7 @@ func makeReduction(module: *IrModule, form: Form)
 
     b.begin(done)
     b.ret(result)
+    module.data = #move initial
 }
 
 #test
@@ -109,7 +113,11 @@ func makeReduction(module: *IrModule, form: Form)
             let program = expect JitProgram.compile(ref module)
             #[Swag.CallingConvention(.C)]
             alias RunReduction = func()->u64
-            let call = cast(RunReduction, program.address(0))
+            var call: maybe RunReduction
+            #[Swag.Trusted("The fixture emits this C signature as function zero, and the program lives through the call")]
+            {
+                call = cast(RunReduction, program.address(0))
+            }
             Swag.require(call() == before.value)
         }
     }

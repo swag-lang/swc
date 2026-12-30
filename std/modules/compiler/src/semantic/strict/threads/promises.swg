@@ -264,7 +264,7 @@ private impl PromiseChecker
         let body     = function.effects.closureAt(program, ref .places, closure)
         if body == NoValue
         {
-            for i in cast(u32, .owed.count) where .owed[i].place.root == closure.root and .owed[i].place.index == closure.index
+            for i in cast(u32, .owed.count) where .owed[i].place.sharesRoot(closure)
             {
                 discard .requireLevel(i, NoLevel)
             }
@@ -779,7 +779,7 @@ private impl PromiseChecker
     // Returns whether a place in some bytes has something owed.
     mtd const isOwedIn(place: ThreadPlace, size: u64)->bool
     {
-        for ref item in .owed where item.place.root == place.root and item.place.index == place.index
+        for ref item in .owed where item.place.sharesRoot(place)
         {
             if item.place.offset - #wrap place.offset < size
             {
@@ -820,7 +820,7 @@ private impl PromiseChecker
 
         var isExact = true
         let place   = .places.originOf(address, ref isExact)
-        for ref item in .owed where item.place.root == place.root and item.place.index == place.index
+        for ref item in .owed where item.place.sharesRoot(place)
         {
             if not isExact or item.place.offset - #wrap place.offset < size
             {
@@ -837,7 +837,7 @@ private impl PromiseChecker
         let program = .function!.program
         let size    = program.types.sizeOf(type)
         .findEnds(type, 0)
-        for ref item in .owed where item.place.root == place.root and item.place.index == place.index
+        for ref item in .owed where item.place.sharesRoot(place)
         {
             let offset = item.place.offset - #wrap place.offset
             var isTold = false
@@ -863,7 +863,7 @@ private impl PromiseChecker
         var name    = 0_u32
         var isExact = true
         let origin  = .places.originOf(from, ref isExact)
-        for ref item in .owed where item.place.root == origin.root and item.place.index == origin.index
+        for ref item in .owed where item.place.sharesRoot(origin)
         {
             if not isExact
             {

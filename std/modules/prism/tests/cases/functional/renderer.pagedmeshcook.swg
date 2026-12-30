@@ -282,7 +282,9 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     Swag.require(streaming.loader.state(mesh.request) == .Ready)
     cache.waitPublications()
     Swag.require(streaming.loader.publication(mesh.request).state() == .Committed)
-    Swag.require(not cache.reserveCookMemory(1).hasValue())
+
+    // The finished cook gave its workspace back, and keeps the charge of what waits for delivery.
+    Swag.require(cache.reserveCookMemory(1).hasValue() and not cache.reserveCookMemory(bytes).hasValue())
     streaming.stop(0)
     Swag.require(cache.reserveCookMemory(bytes).hasValue())
 }

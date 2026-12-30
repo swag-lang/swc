@@ -1,7 +1,7 @@
 //! Format: MPEG-4 elementary stream descriptors, ISO/IEC 14496-1 clause 7.2.6.
-//! Supported: The object type of a sound and the configuration record that its decoder needs.
+//! Supported: The object type of a sound or of pictures, and the configuration record of their decoder.
 //! Not supported: Any other field, which is skipped.
-//! Role: This file reads the descriptor that MP4, QuickTime, and Core Audio files keep beside AAC packets.
+//! Role: This file reads the descriptor that MP4, QuickTime, and Core Audio files keep beside coded packets.
 //
 #global #[Swag.StrictSafety]
 #global public
@@ -23,7 +23,7 @@ const DtsAudioObjectType  = 0xA9_u32
 // Object type of Vorbis sound, whose configuration record holds the three header packets.
 const VorbisAudioObjectType = 0xDD_u32
 
-// What an elementary stream descriptor states about a sound.
+// What an elementary stream descriptor states about a coded stream.
 struct ElementaryStreamDescriptor
 {
     public
@@ -105,19 +105,24 @@ func readElementaryStreamDescriptor(bytes: [..] const u8)->ElementaryStreamDescr
     }
 
     var decoder = try stream.open(DecoderTag)
-    let fields  = try decoder.take(13)
+    var result: #returntype
+    result.objectType = (try decoder.take(1))[0]
 
-    var result: ElementaryStreamDescriptor
-    result.objectType = fields[0]
-    if result.objectType == Mpeg4AudioObjectType or result.objectType == VorbisAudioObjectType
+    // The type of the stream, the size of its buffer and its bit rates come before the record.
+    const RateFieldsSize = 12_u64
+    if decoder.bytes.count > RateFieldsSize
     {
-        let specific = try decoder.open(SpecificTag)
-        if not specific.bytes.count
+        discard try decoder.take(RateFieldsSize)
+        if decoder.bytes[0] == SpecificTag
         {
-            fail InvalidFormatError{"MPEG-4 sound has no decoder configuration"}
+            result.decoderConfig.add((try decoder.open(SpecificTag)).bytes)
         }
+    }
 
-        result.decoderConfig.add(specific.bytes)
+    let needsConfig = result.objectType == Mpeg4AudioObjectType or result.objectType == VorbisAudioObjectType
+    if needsConfig and result.decoderConfig.isEmpty()
+    {
+        fail InvalidFormatError{"MPEG-4 sound has no decoder configuration"}
     }
 
     return result

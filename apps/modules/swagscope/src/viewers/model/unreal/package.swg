@@ -72,6 +72,20 @@ impl Package
         return try parse(#move result)
     }
 
+    // Reads a small package entirely, for a caller that needs most of it: a mapping costs the
+    // process more than the read, and its pages would come from the disk one fault at a time.
+    func loadWhole(path: string)->Package fail
+    {
+        const MappedAbove = 1024 * 1024_u64
+        if (try File.info(path)).size > MappedAbove
+        {
+            return try load(path)
+        }
+
+        var result = Package{path: String.from(path), data: try File.readAllBytes(path)}
+        return try parse(#move result)
+    }
+
     mtd const bytes()->[..] const u8
     {
         if .mapped.isOpen()

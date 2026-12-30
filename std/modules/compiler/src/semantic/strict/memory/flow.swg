@@ -1513,6 +1513,6 @@ impl MemoryChecker
     private mtd placeOfRead(at, position: u32)->u32
     {
         let unit = ref .program!.units[.info!.unit]
-        return position >= unit.base and position - unit.base < unit.source.count() and position != 0 ? position : .positionAt(at)
+        return unit.contains(position) and position != 0 ? position : .positionAt(at)
     }
 }

@@ -1389,6 +1389,9 @@ internal impl RayScene
         return {affineRows(transform), toObject, skin | morph}
     }
 
+    // Reports whether rays can hit `primitive`: a streamed one has no hierarchy until its proxy arrives.
+    private mtd const hasGeometry(primitive: u32)->bool => .primitives[primitive].triangleCount != 0
+
     private mtd const instanceOfPlacement(primitive, slot: u32, transform: Matrix4x4, placement: *const TracedPlacementTransform)->TracedInstance
     {
         var instance = TracedInstance{toWorld: placement.toWorld, toObject: placement.toObject, primitive: primitive}
@@ -1498,8 +1501,18 @@ internal impl RayScene
                 continue
             }
 
-            let first = world.meshFirst[mesh]
-            if span != world.meshFirst[mesh + 1] - first or (span != 0 and .instances[start].primitive != first)
+            var placed = 0_u32
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where .hasGeometry(cast(u32, primitive))
+            {
+                if placed == span or .instances[start + placed].primitive != primitive
+                {
+                    return false
+                }
+
+                placed += 1
+            }
+
+            if placed != span
             {
                 return false
             }
@@ -1683,10 +1696,23 @@ internal impl RayScene
                 continue
             }
 
+            // A primitive whose geometry has not arrived traces nothing. Its publication places it.
+            var first = world.meshFirst[mesh]
+            let end   = world.meshFirst[mesh + 1]
+            while first < end and not .hasGeometry(first)
+            {
+                first += 1
+            }
+
+            if first == end
+            {
+                continue
+            }
+
             let transform = world.transforms[slot]
             let placement = transformOfPlacement(world, slot)
             let irradiance = hasIrradiance ? world.bakedIrradianceOf(cast(u32, slot)) : 0
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
+            for primitive in first until end where .hasGeometry(cast(u32, primitive))
             {
                 var instance = .instanceOfPlacement(cast(u32, primitive), cast(u32, slot), transform, ref placement)
                 if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag

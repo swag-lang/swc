@@ -136,7 +136,7 @@ func bitmapCompression(header: [..] const u8)->u32
 // can read anything, so they are taken from where the stream itself carries them.
 func inlineSetupHeaders(sample: [..] const u8)->[..] const u8
 {
-    var at = Mpeg4.nextStartCode(sample, 0)
+    var at = nextStartCode(sample, 0)
     while at < sample.count
     {
         let code = cast(u32, sample[at + 3])
@@ -145,7 +145,7 @@ func inlineSetupHeaders(sample: [..] const u8)->[..] const u8
             return sample[until at]
         }
 
-        at = Mpeg4.nextStartCode(sample, at + 1)
+        at = nextStartCode(sample, at + 1)
     }
 
     return sample

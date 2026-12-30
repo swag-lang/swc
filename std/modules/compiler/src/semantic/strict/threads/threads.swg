@@ -1439,7 +1439,7 @@ private impl ThreadChecker
 
         var isExact = true
         let place   = .places.originOf(address, ref isExact).at(offset)
-        for ref item in .shared where .isShared(item) and item.place.root == place.root and item.place.index == place.index
+        for ref item in .shared where .isShared(item) and item.place.sharesRoot(place)
         {
             if not isExact or place.offset >= item.place.offset and place.offset - item.place.offset < item.size
             {
@@ -1459,7 +1459,7 @@ private impl ThreadChecker
         .origins.find(function.program, function.signatures, address, ref .found)
         for ref origin in .found where not origin.isExact and origin.root != .Unknown
         {
-            for ref item in .shared where .isShared(item) and item.place.root == origin.root and item.place.index == origin.index
+            for ref item in .shared where .isShared(item) and item.place.sharesRoot(origin.place)
             {
                 if origin.offset >= item.place.offset and origin.offset - item.place.offset < item.size
                 {

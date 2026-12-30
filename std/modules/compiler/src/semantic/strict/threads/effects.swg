@@ -2251,7 +2251,7 @@ func placeInClosure(program: *const Program, info: *const FunctionInfo, places: 
         let isAddress = capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))
         let captured  = isAddress ? places.valueIn(closure.at(ClosureCaptureStart + capture.offset)) : NoValue
         let start     = captured == NoValue ? ThreadPlace{} : places.placeOf(captured)
-        if start.root == lock.root and start.index == lock.index
+        if start.sharesRoot(lock)
         {
             return {.Capture, cast(u32, capture.offset), lock.offset - #wrap start.offset}
         }

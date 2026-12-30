@@ -45,6 +45,9 @@ private struct SceneReader
     instances:       u32
     galleryX:        f32
     lastAssetError:  String
+    prepared:        Array!{PreparedMesh}         // The meshes read ahead for the current window of actors.
+    preparedIndex:   HashTable!{String, u32}      // Position in `prepared` by asset name.
+    progress:        maybe *ImportProgress        // Where the import reports how far it has come.
 }
 
 #[Swag.EnumFlags]
@@ -105,12 +108,14 @@ private struct BlueprintMesh
 }
 
 // Opens the editor scene or mesh without starting any process.
-func load(fileName: string)->OpenedScene fail
+//
+// `progress` receives the advance of the import.
+func load(fileName: string, progress: maybe *ImportProgress = null)->OpenedScene fail
 {
     let path      = try Path.absolute(fileName)
     let folder    = Path.directoryName(path) orelse "."
     let extension = Path.lowercaseExtension(path)
-    var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject")}
+    var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject"), progress: progress}
     if extension == ".umap"
     {
         try reader.addMap(path)
@@ -125,6 +130,7 @@ func load(fileName: string)->OpenedScene fail
     }
 
     try checkCancellation()
+    reader.report(.Finishing)
     reader.surfaces.finish(ref reader.result.scene)
     if reader.result.scene.meshes.isEmpty() and reader.result.scene.waterSurfaces.isEmpty()
     {
@@ -415,45 +421,103 @@ private impl SceneReader
             let actors   = Path.combine(Path.combine(content, "__ExternalActors__"), stem)
             if Directory.exists(actors)
             {
-                var pending: Array!{String}
-                pending.add(actors)
-                while not pending.isEmpty()
+                let files = try listActorFiles(actors)
+                if let progress = .progress
                 {
-                    try checkCancellation()
-                    let folder = pending.popBack()
-                    // Admission into the inline budgets depends on first use.
-                    // Keep that order stable across filesystems and checkouts.
-                    var files = try Directory.enumerate(folder, {skipAttributes: .Hidden | .ReparsePoint})
-                    files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
-                    for file in files
-                    {
-                        if file.isDirectory()
-                        {
-                            pending.add(file.fullName)
-                            continue
-                        }
+                    progress.total.store(progress.total.load() + cast(u32, files.count))
+                }
 
-                        if not Path.hasExtension(file.fullName, ".uasset")
-                        {
-                            continue
-                        }
-
-                        .result.report.externalActors += 1
-                        try checkCancellation()
-                        catch
-                        {
-                            let actor = try Package.load(file.fullName)
-                            try .addComponents(ref actor, rootNode, levels)
-                        } as error
-                        {
-                            try checkCancellation()
-                            .lastAssetError = String.from(Errors.message(error))
-                            .unresolved.add(file.fullName)
-                            .result.report.add(file.fullName, .ExternalActor, .Unavailable, .lastAssetError)
-                        }
-                    }
+                var first = 0_u64
+                while first < files.count
+                {
+                    let last = Math.min(first + ActorWindow, files.count)
+                    try .addActorFiles(files.toSlice()[first until last], rootNode, levels)
+                    first = last
                 }
             }
+        }
+    }
+
+    // Reads the packages of `files` and the new meshes they place on the workers, then places the
+    // actors in the order of the files.
+    mtd addActorFiles(files: [..] const String, rootNode: s32, levels: *Array!{MapLevel}) fail
+    {
+        try checkCancellation()
+        .report(.Actors)
+        var actors: Array!{ActorPackage}
+        actors.resize(files.count)
+        for file, index in files
+        {
+            actors[index].path = file
+        }
+
+        openActors(actors.toSlice())
+        try checkCancellation()
+        .prepareMeshes(actors.toSlice())
+        defer .releasePrepared()
+        .report(.Actors)
+        for ref actor in actors
+        {
+            .result.report.externalActors += 1
+            try checkCancellation()
+            catch
+            {
+                if not actor.problem.isEmpty()
+                {
+                    fail InvalidFormatError{Errors.mkString(actor.problem)}
+                }
+
+                try .addComponents(ref actor.package, rootNode, levels)
+            } as error
+            {
+                try checkCancellation()
+                .lastAssetError = String.from(Errors.message(error))
+                .unresolved.add(actor.path)
+                .result.report.add(actor.path, .ExternalActor, .Unavailable, .lastAssetError)
+            }
+
+            if let progress = .progress
+            {
+                discard progress.actors.add(1)
+            }
+        }
+    }
+
+    // Reads the meshes that `actors` place and that the scene does not hold yet.
+    mtd prepareMeshes(actors: [..] const ActorPackage)
+    {
+        for ref actor in actors
+        {
+            for ref mesh in actor.meshes where not .loaded.contains(mesh.asset) and not .preparedIndex.contains(mesh.asset)
+            {
+                // The scene resolves the others itself, and reports them.
+                let path = catch projectAsset(ref .mounts, mesh.asset) orelse ""
+                if not path.isEmpty() and File.exists(path)
+                {
+                    .preparedIndex[mesh.asset] = cast(u32, .prepared.count)
+                    .prepared.add({asset: mesh.asset, path: path, skeletal: mesh.skeletal})
+                }
+            }
+        }
+
+        if not .prepared.isEmpty()
+        {
+            .report(.Meshes)
+            readMeshes(.prepared.toSlice(), .progress)
+        }
+    }
+
+    mtd releasePrepared()
+    {
+        .prepared.clear()
+        .preparedIndex.clear()
+    }
+
+    mtd const report(stage: ImportStage)
+    {
+        if let progress = .progress
+        {
+            progress.stage.store(cast(u32, stage))
         }
     }
 
@@ -949,6 +1013,19 @@ private impl SceneReader
         {
             catch
             {
+                if let found = .preparedIndex.tryFind(key)
+                {
+                    let prepared = ref .prepared[found.value]
+                    if prepared.ready and prepared.skeletal == skeletal
+                    {
+                        prepared.ready = false
+                        meshIndex = cast(s32, try .placeMesh(ref prepared.package, #move prepared.mesh, key))
+                        .loaded[Format.toString("%#%", prepared.package.path, prepared.index)] = meshIndex
+                        .loaded[String.from(key)] = meshIndex
+                        return cast(u32, meshIndex)
+                    }
+                }
+
                 let asset = try loadAssetFile(ref .mounts, path)
                 let expected = skeletal ? "SkeletalMesh" : "StaticMesh"
                 for object, index in asset.exports where asset.className(object) == expected
@@ -1050,7 +1127,12 @@ private impl SceneReader
 
     mtd addMesh(package: *const Package, index: u64, asset = "")->u32 fail
     {
-        var imported = try readMesh(package, index)
+        return try .placeMesh(package, try readMesh(package, index), asset)
+    }
+
+    // Adds a mesh read from `package`, with its materials, and reports how it was obtained.
+    mtd placeMesh(package: *const Package, imported: #move ImportedMesh, asset = "")->u32 fail
+    {
         for ref primitive, part in imported.mesh.primitives
         {
             let slot = imported.slots[part]
@@ -1187,4 +1269,35 @@ func checkCancellation() fail
     {
         fail Prism.ImportCancelledError{"Unreal import cancelled."}
     }
+}
+
+// Lists the actor packages under `folder` in a stable order.
+//
+// Admission into the inline budgets depends on first use, so the order must not depend on the
+// filesystem or on the checkout.
+private func listActorFiles(folder: string)->Array!{String} fail
+{
+    var result:  Array!{String}
+    var pending: Array!{String}
+    pending.add(String.from(folder))
+    while not pending.isEmpty()
+    {
+        try checkCancellation()
+        let current = pending.popBack()
+        var files   = try Directory.enumerate(current, {skipAttributes: .Hidden | .ReparsePoint})
+        files.sort(func(a, b)->s32 => Latin1.compare(a.fullName, b.fullName))
+        for file in files
+        {
+            if file.isDirectory()
+            {
+                pending.add(file.fullName)
+            }
+            else if Path.hasExtension(file.fullName, ".uasset")
+            {
+                result.add(file.fullName)
+            }
+        }
+    }
+
+    return #move result
 }

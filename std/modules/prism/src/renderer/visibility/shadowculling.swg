@@ -59,6 +59,9 @@ struct ShadowCasterSlots
 // that place each bucket's mesh, mirrored or not, so the culled buffer holds that many words for
 // every view.
 //
+// A streamed primitive uploaded with its whole geometry is drawn from a bucket too until its first
+// level arrives: a large scene places millions of them before its meshes are cooked.
+//
 // The streamed primitives whose camera views the instance culling seeds ([[ClusterSeeding]]) are
 // culled here too, and seed the cut of their casters in each view the pass culls (std.prism.098):
 // the cut builds the view of each caster it is seeded with, decides between its clusters and its
@@ -71,6 +74,7 @@ struct ShadowCulling
     active:     bool             // Whether the shadow views of the current frame cull on the GPU.
     primitives: Array!{bool}     // Whether the GPU draws each primitive in the shadow views, or seeds the cut of its casters.
     meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
+    whole:      Array!{bool}     // Whether each primitive casts its whole geometry while its first level streams ([[Renderer.castsWhole]]).
     seeds:      Array!{ShadowSeedPipelines}
     source:     u64              // Revision of the camera's culling lists, zero for none.
     revision:   u64              // Changes when the lists do.
@@ -153,7 +157,8 @@ impl ShadowCulling
             let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             // Fixed streamed prototypes still contribute classic caster demand on the CPU.
-            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or seeded) and lit)
+            let whole = primitive < .whole.count and .whole[primitive]
+            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or whole or seeded) and lit)
         }
 
         for mesh in renderer.meshFirst.count - 1
@@ -181,6 +186,7 @@ impl ShadowCulling
         .buffers.clear()
         .buckets.clear()
         .ordinals.clear()
+        .whole.clear()
         .seeds.clear()
         .source   = 0
         .cpuSlots = {}
@@ -267,6 +273,16 @@ impl Renderer
             culling.seeds[primitive] = next
         }
 
+        // A level that arrives takes the primitive out of the buckets of whole geometry.
+        changed = changed or culling.whole.count != .primitives.count
+        culling.whole.resize(.primitives.count)
+        for primitive in .primitives.count
+        {
+            let whole = .castsWhole(primitive)
+            changed = changed or whole != culling.whole[primitive]
+            culling.whole[primitive] = whole
+        }
+
         if changed or culling.source != .cullRevision
         {
             culling.refreshEligibility(me)
@@ -274,6 +290,25 @@ impl Renderer
         // The CPU caster filter runs after this step. Keep all casters there if the
         // replicated lists cannot be bound, even if the camera's lists still fit.
         culling.active = .fitsShadowCulling(table, views)
+    }
+
+    // Reports whether streamed primitive `primitive` draws the whole geometry it was uploaded with,
+    // until its first level arrives. Without a level to choose or to ask for, the GPU culls its
+    // casters as those of a primitive that does not stream.
+    private mtd const castsWhole(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if let streaming = .meshStreaming
+        {
+            return primitive < streaming.byPrimitive.count and
+                   streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed and
+                   not gpu.levelCount and
+                   gpu.indexCount != 0 and
+                   gpu.indices.isValid() and
+                   not .materials[gpu.material].transparent
+        }
+
+        return false
     }
 
     private func shadowRedraws(shadows: *const ShadowMaps)->u64
@@ -303,7 +338,7 @@ impl Renderer
 
             // Count every eligible regular bucket. A pending pipeline can only
             // reduce the actual allocation once the draw lists are prepared.
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and (.cullPrimitives[primitive] or culling.whole[primitive])
             {
                 buckets += 1
                 entries += capacity
@@ -429,7 +464,7 @@ impl Renderer
                 continue
             }
 
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and (.cullPrimitives[primitive] or culling.whole[primitive])
             {
                 let pipeline = try .pipelineFor(ref .primitives[primitive], .Shadow, false, false)
                 if try .materialPipelineReady(pipeline, cache)

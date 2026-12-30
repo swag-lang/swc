@@ -150,7 +150,7 @@ impl ElementaryTrack
         var position = 0_u64
 
         // The simple and main profiles have no start codes.
-        let isMarked = .setup.isEmpty() or Mpeg2.nextStartCode(.setup.toSlice(), 0) != .setup.count
+        let isMarked = .setup.isEmpty() or nextStartCode(.setup.toSlice(), 0) != .setup.count
         for entry, slot in frames where entry.size
         {
             let size = cast(u64, entry.size)

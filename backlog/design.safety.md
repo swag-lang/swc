@@ -892,7 +892,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 54 | |
+  | `runtime` | 26 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 401 | 75 of 332 |
@@ -902,7 +902,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 163 | 28 of 170 |
-  | `video` | 104 of 316 | 138 of 203 |
+  | `video` | 103 of 318 | 138 of 205 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 557 | 354 of 400 |
 
@@ -985,10 +985,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   need a typed context whose lifetime is tied to joining the native thread. Marking
   `core.testing.swg` alone reports an untyped address at the host thread creation call on both
   targets when compiling the TLS test in its real `Test` command context.
-- Evidence: the Linux `/proc/stat` and `/proc/meminfo` parsers use bounded slices in a strict
-  source with no trusted operations. The native sampler still owns the file reads and clock
-  calls. The parser and background scheduler fixtures pass natively on Linux, and the same
-  fixtures pass semantic checks for both targets with the rebuilt compiler.
+- Evidence: the Linux `/proc/stat` and `/proc/meminfo` parsers and their host sampler are
+  strict. Each native call has its own trust boundary. The sampler reads into the remaining
+  slice and checks the length returned before parsing. The parser, background scheduler and
+  native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
+  portable fixtures also pass Windows semantic checks.
 - Evidence: the Windows argument parser borrows bounded table and text slices and checks both
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
@@ -1069,6 +1070,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The fixtures compare memory and file output byte for byte and verify that the logical
   position still counts the first two spans if the third fails. The Y4M cases pass natively
   on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
+- Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
+  including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
+  RGB paths are byte-identical to their unmarked baseline. The still encoder and compact
+  color planner have source-level strict checks left.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

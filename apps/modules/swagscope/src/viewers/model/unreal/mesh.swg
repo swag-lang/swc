@@ -86,6 +86,31 @@ struct ImportedMesh
     geometryReason: String
 }
 
+// Returns about how many bytes [[readMesh]] needs to read a mesh: its decoded size when it is
+// decoded whole, and little when its geometry is only scanned.
+func meshWorkspace(package: *const Package, objectIndex: u64)->u64
+{
+    const ScanBytes = 4 * 1024 * 1024_u64
+    let object = package.exports[objectIndex]
+    if package.className(object) == "SkeletalMesh"
+    {
+        return package.bytes().count
+    }
+
+    if package.version
+    {
+        return ScanBytes
+    }
+
+    catch
+    {
+        return (try locateLegacyMesh(package, object)).payload.rawSize * 2
+    }
+    {
+        return package.bytes().count
+    }
+}
+
 func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
 {
     let object = package.exports[objectIndex]

@@ -74,13 +74,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #ui #rendering #3d
 - Evidence: shading alone hides broken normals, UV seams, and stray geometry.
 - Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
-  vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
-  are drawn through `Prism.DebugDraw` (std.prism.027) as retained batches written when the scene
-  shows (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
+  vertex out of every so many past 65536) are drawn through `Prism.DebugDraw` (std.prism.027) as
+  retained batches, each written by a worker the first time it is asked for
+  (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
   changes, as a material inspector of a 3D viewer does: Light (normal or neutral, then
   the sky, solar time, rotation and exposure that apply), Inspect
   (shaded, shading normals, roughness or ambient occlusion, then the bounds and normals), the
-  Grid and Wireframe toggles on the first page, Camera, Materials and Animation when the scene has
+  Grid toggle on the first page, Camera, Materials and Animation when the scene has
   some, Quality and Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens
   command (G, B and N for the grid, bounds and normals); no master switch gates them. The renderer's
   own buffers (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the
@@ -92,11 +92,15 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Options. Settings the viewer drives from its light and inspection controls are hidden there,
   and a setting read on upload waits for the next model instead of reloading the scene. The
   Vulkan tests of the viewer run on Linux under lavapipe.
-  The render modes show the wireframe over the surfaces (`wireframe`) or alone on a plain dark
-  ground (`wireframe-only`), through `Prism.RenderMode.Overlays` and `RenderSettings.hideSurfaces`.
+  The wireframe was removed: the viewer built an edge table of every inline primitive on the CPU
+  before the first frame, shown or not. On the Electric Dreams map that is 33 million triangles, and
+  the first 4 million were not done after a minute. The `study` layout and the `wireframe` flag of
+  `Prism.ViewPane` existed only for it and went with it.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
-  the normals and wireframe follow a playing animation, build the batches on the import worker
-  for very large scenes, and add unlit base color, normals as colors and a UV checker.
+  the normals follow a playing animation, and add unlit base color, normals as colors and a UV checker.
+  Redesign the wireframe in Prism, drawn from the geometry already streamed to the GPU, for example
+  from the barycentrics the visibility resolve computes (`visibilityresolve.swg`): no edge table, no
+  copy of the geometry, and no cost while it is hidden.
 - Done when: each mode is a lens command, modes combine where it makes sense, and goldens cover
   them with one theme per scenario.
 - Related: app.scope.model.001, std.prism.008
@@ -622,8 +626,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   dependency in about 13 s from a warm disk cache. A cold import took 104 s before compressed
   blocks were decoded in parallel, and has not been timed since. Three of its meshes,
   near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
-  budget. Landscape, skeletal, recovered FBX, collision and USD stage meshes are still decoded at
-  import, and the whole map is read before first display. The UE5.4
+  budget. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
+  import, and the whole map is read before first display. Workers read the actor packages and the
+  meshes they place ahead of the scene, in windows of 512 (`unreal/prefetch.swg`): warm, on a
+  20-thread laptop, the import went from 15.5 s to between 6 and 12.6 s, the spread coming from the
+  processor slowing down as it heats. In the displayed scene the process holds about 10 GB, and
+  half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
+  frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The UE5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
   with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
   and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.

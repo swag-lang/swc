@@ -82,32 +82,21 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
     Swag.require(view.settings.environmentBackground and view.badges.isEmpty())
 
     // The exposure does not change a neutral picture.
-    view.setSwitch(.Wireframe, true)
+    view.setSwitch(.Bounds, true)
     view.stepExposure(2)
     view.setRenderView(.None, neutral: true)
     view.collectBadges()
     Swag.require(view.badges.count == 2)
-    Swag.require(view.badges[0].key == RestoreLighting and view.badges[1].key == "wireframe")
-    Swag.require(g_ModelMemory.settings.wireframeVisible and g_ModelMemory.settings.neutralLighting)
+    Swag.require(view.badges[0].key == RestoreLighting and view.badges[1].key == "bounds")
+    Swag.require(g_ModelMemory.settings.boundsVisible and g_ModelMemory.settings.neutralLighting)
 
     view.restore(RestoreLighting)
     view.collectBadges()
     Swag.require(view.badges.count == 2 and
                  view.badges[1].key == RestoreExposure and
                  view.badges[1].tone == .Setting)
-    view.restore("wireframe")
-    Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
-
-    // Alone, the wireframe has its own badge and check in the menu; a view of the surfaces brings them back.
-    expect view.setRenderModeCommand(["mode: wireframe-only"])
-    view.collectBadges()
-    Swag.require(view.showMode() == .WireframeOnly and view.renderModeLabel() == texts().ui_WireframeOnly)
-    Swag.require(view.badges[0].key == "wireframe" and view.badges[0].label == HudTexts.ui_WireframeOnly)
-    view.setRenderView(.None)
-    Swag.require(view.showMode() == .Wireframe)
-    expect view.setRenderModeCommand(["mode: wireframe-only"])
-    view.restore("wireframe")
-    Swag.require(view.showMode() == .Lit and not view.settings.wireframeOnly)
+    view.restore("bounds")
+    Swag.require(not view.settings.boundsVisible and view.settings.exposureStops != 0)
 
     view.setSwitch(.Normals, true)
     view.restore(RestoreAll)
@@ -125,14 +114,14 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
     defer host.shutdown()
     let view = assume cast(*ModelView, window.currentView)
     waitForFrames(ref host, window, view, 1)
-    view.setSwitch(.Wireframe, true)
+    view.setSwitch(.Bounds, true)
     view.stepExposure(2)
-    let mark = waitForHudBadge(ref host, window, view, "wireframe")
+    let mark = waitForHudBadge(ref host, window, view, "bounds")
     view.pointHud(mark)
     Swag.require(view.hudHover.kind == .Badge)
     Swag.require(view.clickHud(mark))
     host.runFrames(1)
-    Swag.require(not view.settings.wireframeVisible and view.settings.exposureStops != 0)
+    Swag.require(not view.settings.boundsVisible and view.settings.exposureStops != 0)
 
     view.setSwitch(.Normals, true)
     Swag.require(view.clickHud(waitForHudBadge(ref host, window, view, "normals")))

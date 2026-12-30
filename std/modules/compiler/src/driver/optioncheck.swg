@@ -44,6 +44,13 @@ func checkOptions(options: *const Options, writer: *RecordWriter)->bool
         }
     }
 
+    if options.command == .Test and options.os != #os and options.stage == .All
+    {
+        writer.error("cmd_err_test_target", "'test' can only run tests for the host operating system",
+                     "", "use '--check-only' to check tests for another operating system")
+        return false
+    }
+
     if options.command == .Info and
        options.workspaceModule.length and
        not isPlainName(options.workspaceModule)

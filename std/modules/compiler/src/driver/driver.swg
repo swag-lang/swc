@@ -370,7 +370,7 @@ private impl Session
             let title   = scopeName(.options)
             let modules = countText(set.order.count, "module")
             let shown   = done == set.order.count ? modules : Format.toString("%/%", done, modules)
-            let tests   = passed ? Format.toString("% passed", passed) : String{}
+            let tests   = passed ? Format.toString(.options.stage == .Check ? "% checked" : "% passed", passed) : String{}
             .writer.stage("workspace", .writer.errorCount ? .Error : .writer.warningCount ? .Warning : .Ok, [title.toString(), shown.toString(), tests.toString()], watch.elapsedMicroseconds())
         }
 
@@ -393,7 +393,7 @@ private struct ModuleQueue
     inputs:   BuildInputs
     threads:  u64     // Number of modules prepared at once
     finished: u64     // Number of modules that are finished
-    passed:   u32     // Number of tests that passed
+    passed:   u32     // Tests that passed, or test bodies checked
     done:     u64     // Number of modules without an error
 }
 
@@ -594,7 +594,7 @@ private impl ModuleRun
         if .options.workspace.length
         {
             let files = .isKept ? String.from("up to date") : countText(.fileCount + .program.importedCount(), "file")
-            let tests = .program.passed ? Format.toString("% passed", .program.passed) : String{}
+            let tests = .program.passed ? Format.toString(.options.stage == .Check ? "% checked" : "% passed", .program.passed) : String{}
             .writer.stage("module", .writer.errorCount != .errors ? .Error : .writer.warningCount != .warnings ? .Warning : .Ok, [.setup.name.toString(), files.toString(), tests.toString()], .watch.elapsedMicroseconds())
         }
 

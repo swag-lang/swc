@@ -860,8 +860,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
   | `gpu` | 77 of 160 | 29 of 167 | |
   | `video` | 120 of 315 | 156 of 202 | 1 |
-  | `gui` | 215 of 281 | 358 of 358 | 1 |
-  | `compiler` | 533 of 534 | 372 of 386 | 1 |
+  | `gui` | 215 of 281 | 333 of 358 | 1 |
+  | `compiler` | 533 of 534 | 372 of 387 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1197,13 +1197,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.033 — Check strict test bodies on each target
 
 - Tags: #test #safety #build #compiler #tooling
-- Evidence: `swc build --module <module> --directory tests --artifact-kind test --os <target>` checks
-  the test bodies included by the build and can emit a Windows executable from Linux. It uses
-  `#command == Swag.CompilerCommand.Build`, so a file gated on the test command is still skipped.
-  `swc sema` omits test bodies, and `swc test --sema-only` skips the value and strict safety checks.
-- Next: support a full check under the actual test command on either target without executing the
-  tests. Use the existing cross-build for ordinary test bodies and run native Linux and Windows
-  tests separately for behavior, including platform integration.
+- Evidence: `swc test --check-only --os <target>` applies the normal test selection and all
+  semantic and strict safety checks, including sources gated on `Swag.CompilerCommand.Test`.
+  Building a test artifact uses the build command in those conditions.
+- Next: include the check-only command for both targets in each migration lot that touches portable
+  or platform-specific tests. Run native Linux and Windows tests separately for behavior, including
+  platform integration.
 - Done when: both target checks cover the original test sources and the campaign reports which native tests
   ran on each platform.
 - Related: design.safety.007, design.safety.008, design.safety.035, std.screen.006
@@ -1249,7 +1248,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 197 of the 315 tracked example sources or scripts still lack the file attribute. The existing
+- Evidence: 176 of the 315 tracked example sources or scripts still lack the file attribute. The existing
   reference describes safety guards and borrow checks separately. The strict guarantee and its tested
   conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the

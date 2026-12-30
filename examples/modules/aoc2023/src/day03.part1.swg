@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Day 3: Gear Ratios ---
 You and the Elf eventually reach a gondola lift station; he says the gondola lift will take you up to the water source, but this is as far as he can bring you. You go inside.
@@ -32,14 +34,12 @@ Of course, the actual engine schematic is much larger. What is the sum of all of
 // Restored after the anonymous-struct equality promotion fix.
 using Core
 
-private var symbols: Array!{struct { x, y: s32 }}
-private var nums:    Array!{struct { num, x, lx, y: s32 }}
-
-private func hasSymbol(x, y: s32)->bool => symbols.contains({x, y})
-
 func day3A()
 {
     let lines = readPuzzleLines("day03.txt")
+
+    var symbols: Array!{struct { x, y: s32 }}
+    var nums:    Array!{struct { num, x, lx, y: s32 }}
 
     for l, y in lines
     {
@@ -74,6 +74,7 @@ func day3A()
         }
     }
 
+    let hasSymbol = func|ref symbols|(x, y: s32)->bool => symbols.contains({x, y})
     var total = 0_u64
     for n in nums
     {

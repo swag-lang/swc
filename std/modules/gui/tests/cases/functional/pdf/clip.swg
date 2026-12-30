@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Core.Math, Pixel, Pdf
 
 // A 2 by 2 opaque red image.

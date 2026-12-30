@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 Of course, it would be nice to have even more history included in your report. Surely it's safe to just extrapolate backwards as well, right?

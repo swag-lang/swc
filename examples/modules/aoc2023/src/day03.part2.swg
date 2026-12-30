@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 /*
 --- Part Two ---
 The engineer finds the missing part and installs it in the engine! As the engine springs to life, you jump in the closest gondola, finally ready to ascend to the water source.
@@ -29,26 +31,13 @@ What is the sum of all of the gear ratios in your engine schematic?
 
 using Core
 
-private var symbols: Array!{struct { s, x, y: s32 }}
-private var nums:    Array!{struct { num, x, lx, y: s32 }}
-private var parts:   Array!{struct { num, x, lx, y: s32 }}
-
-private func hasSymbol(x, y: s32)->bool
-{
-    for s in symbols
-    {
-        if s.x == x and s.y == y
-        {
-            return true
-        }
-    }
-
-    return false
-}
-
 func day3B()
 {
     let lines = readPuzzleLines("day03.txt")
+
+    var symbols: Array!{struct { s, x, y: s32 }}
+    var nums:    Array!{struct { num, x, lx, y: s32 }}
+    var parts:   Array!{struct { num, x, lx, y: s32 }}
 
     for l, y in lines
     {
@@ -81,6 +70,19 @@ func day3B()
                 symbols.add({s: c, x, y: cast(s32, y)})
             }
         }
+    }
+
+    let hasSymbol = func|ref symbols|(x, y: s32)->bool
+    {
+        for s in symbols
+        {
+            if s.x == x and s.y == y
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     var total = 0_u64

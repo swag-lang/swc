@@ -2285,8 +2285,14 @@ private impl Emitter
 
         // A difference cannot reverse its operands. When the result would overwrite
         // the right operand, subtract in the dying left register and copy only once.
-        if what == .Sub and dst != NoReg and right.reg == dst and left != NoReg and
-           not same and not .body.values[inst.a].remat and not .isCopying and .allocator.endsAtRead(inst.a, .current)
+        if what == .Sub and
+           dst != NoReg and
+           right.reg == dst and
+           left != NoReg and
+           not same and
+           not .body.values[inst.a].remat and
+           not .isCopying and
+           .allocator.endsAtRead(inst.a, .current)
         {
             .asm.alu(.Sub, wide, left, right)
             .asm.mov(wide, dst, left)
@@ -2404,7 +2410,10 @@ private impl Emitter
                     .asm.shiftImm(Shift.Shl, wide, regOperand(target), cast(u8, shift))
                 }
             }
-            else if inst.form != .Checked and left.reg != NoReg and (left.reg != R10 or target != R10) and isNearPower(inst.imm)
+            else if inst.form != .Checked and
+                    left.reg != NoReg and
+                    (left.reg != R10 or target != R10) and
+                    isNearPower(inst.imm)
             {
                 // The factor is a power of two, plus or minus one.
                 let isAbove = Math.isPowerOf2(inst.imm - 1)
@@ -2628,10 +2637,10 @@ private impl Emitter
     mtd emitDivide(inst: *const Inst)
     {
         let asm        = ref .asm
-        let isSigned   = inst.op == .DivS or inst.op == .RemS
+        let isSigned   = inst.form != .ShortDiv and (inst.op == .DivS or inst.op == .RemS)
         let isQuotient = inst.op == .DivS or inst.op == .DivU
         let isNarrow   = inst.type == .I8 or inst.type == .I16
-        let wide       = inst.type == .I64
+        let wide       = inst.type == .I64 and inst.form != .ShortDiv
 
         // The divisor lives through the instruction, so it is not in rax or rdx.
         var divisor = regOperand(R11)

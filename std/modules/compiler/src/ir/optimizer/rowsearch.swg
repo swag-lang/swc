@@ -15,6 +15,7 @@ struct RowSearch
         rows:    RowCounter
         choices: RowCounter
         dims:    u32
+        initial: bool
         best:    u32
         score:   u32
         first:   u32
@@ -216,11 +217,85 @@ private impl RowSearch
             let inst = function.code[at]
             if inst.op == .Copy and inst.dst == .best and defs.numberOf(function, inst.a, 1) == 0
             {
+                .initial = .includesFirst(function, defs, h)
                 return true
             }
         }
 
         return false
+    }
+
+    // The peeled first row can use an otherwise empty lane, provided its
+    // scalar chain uses the same inputs and the same rounding as all others.
+    mtd includesFirst(function: *IrFunction, defs: *const Definitions, h: u32)->bool
+    {
+        if .choices.limit % Lanes == 1 or defs.writes[.score] != 2
+        {
+            return false
+        }
+
+        let init  = function.blocks[h - 1]
+        var prior = NoValue
+        for at in init.first until init.first + init.count
+        {
+            let inst = function.code[at]
+            if inst.op == .Copy and inst.dst == .score
+            {
+                prior = inst.a
+            }
+        }
+
+        if prior == NoValue
+        {
+            return false
+        }
+
+        var first = NoValue
+        for j in .dims
+        {
+            let d       = .dims - 1 - j
+            let model   = function.code[.first + 4 + d * 3]
+            let product = defs.instructionOf(function, prior)
+            if product == null or
+               product.op != model.op or
+               product.a != product.b or
+               product.detail != model.detail or
+               (d == 0 and product.imm != model.imm)
+            {
+                return false
+            }
+
+            let sub      = defs.instructionOf(function, product.a)
+            let expected = function.code[.first + 3 + d * 3]
+            if sub == null or sub.op != .SubF or sub.a != expected.a or sub.imm != expected.imm
+            {
+                return false
+            }
+
+            let load = defs.instructionOf(function, sub.b)
+            if load == null or
+               load.op != .Load or
+               load.a != .table or
+               load.imm != d * 8 or
+               defs.block[sub.b] != h - 2
+            {
+                return false
+            }
+
+            first = Swag.min(first, defs.at[sub.b])
+            prior = cast(u32, product.imm)
+        }
+
+        let entry = function.blocks[h - 2]
+        for at in first until entry.first + entry.count - 1
+        {
+            if traitsOf(function.code[at].op) & .Effect
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Preserve the minimum and its index. No other intermediate, including
@@ -391,7 +466,8 @@ private impl RowSearch
         .code.clear()
         var columns: [MaxDims][MaxGroups] u32
         let n      = cast(u32, .choices.limit - 1)
-        let groups = (n + Lanes - 1) / Lanes
+        let skip   = .initial ? 0_u32 : 1_u32
+        let groups = (n + Lanes - skip) / Lanes
         rewriteBlocks(function, ref .code)
         {
             let pos = function.code[block.first].position
@@ -411,7 +487,7 @@ private impl RowSearch
                         var vec = NoValue
                         for j in Lanes
                         {
-                            let row    = Swag.min(n, 1 + g * Lanes + j)
+                            let row    = Swag.min(n, skip + g * Lanes + j)
                             let v      = function.compute(ref .code, IrInst{op: .Load, type: .F64, a: .table, imm: (row * .dims + d) * 8, position: pos})
                             let detail = packedDetail(j == 0 ? .Splat : .Insert, .F64, true, cast(u8, j))
                             vec = function.compute(ref .code, packedInst(detail, j == 0 ? v : vec, v, pos))
@@ -441,18 +517,24 @@ private impl RowSearch
 
                 // Neither the product order nor the leftmost minimum may
                 // change. An unordered comparison must keep the previous row.
-                for k in n
+                for k in 0 until n + 1 - skip
                 {
                     let vec   = sums[k / Lanes]
                     let value = function.compute(ref .code, packedInst(packedDetail(.Extract, .F64, true, cast(u8, k % Lanes)), vec, vec, pos))
-                    var test  = function.code[.choices.step - 4]
+                    if .initial and k == 0
+                    {
+                        .code.add(IrInst{op: .Copy, type: .F64, dst: .score, a: value, position: pos})
+                        continue
+                    }
+
+                    var test = function.code[.choices.step - 4]
                     test.a = value
                     .code.add(test)
                     var low = function.code[.choices.step - 3]
                     low.a = value
                     .code.add(low)
                     var found = function.code[.choices.step - 1]
-                    found.a = function.constant(ref .code, .I32, k + 1, pos)
+                    found.a = function.constant(ref .code, .I32, k + skip, pos)
                     .code.add(found)
                 }
 

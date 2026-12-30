@@ -9,6 +9,10 @@ enum Form
     Last
     Ties
     Unordered
+    Peeled
+    ChangedFirst
+    OtherPoint
+    UnorderedFirst
     Product
     Rows
     Many
@@ -46,6 +50,16 @@ func makeSearch(module: *IrModule, form: Form)
     for k in choices
     {
         var x = cast(f64, choices - k)
+        if (form == .Peeled or form == .OtherPoint) and k == 0
+        {
+            x = 1
+        }
+
+        if form == .UnorderedFirst and k == 0
+        {
+            x = cast #bit(f64, 0x7FF8_0000_0000_0001_u64)
+        }
+
         if form == .Tail and k == choices - 1
         {
             x = 12
@@ -67,6 +81,22 @@ func makeSearch(module: *IrModule, form: Form)
         }
     }
 
+    var seed = far
+    if form >= .Peeled and form <= .UnorderedFirst
+    {
+        let point = form == .OtherPoint ? far : target
+        for d in dims
+        {
+            let diff = b.op(.SubF, .F64, point, b.op(.Load, .F64, table, imm: cast(u64, d * 8)))
+            seed = d == 0 ? b.op(.MulF, .F64, diff, diff, imm: RoundedFloat) : b.op(.MulAddF, .F64, diff, diff, imm: seed)
+        }
+
+        if form == .ChangedFirst
+        {
+            b.store(.F64, table, target)
+        }
+    }
+
     let i      = b.value(.I64)
     let k      = b.value(.I64)
     let best   = b.value(.I32)
@@ -81,7 +111,7 @@ func makeSearch(module: *IrModule, form: Form)
     b.jump(rows)
     b.begin(rows)
     b.copy(best, start)
-    b.copy(low, far)
+    b.copy(low, seed)
     b.copy(k, one)
     b.jump(scan)
 
@@ -164,11 +194,22 @@ func makeSearch(module: *IrModule, form: Form)
             }
 
             Swag.require(before.isFinished() and after.isFinished() and before.value == after.value)
+            if form >= .Peeled and form <= .UnorderedFirst
+            {
+                var extracts = 0
+                for inst in module.functions[0].code where inst.op == .Packed and vectorOpOf(inst.detail) == .Extract
+                {
+                    extracts += 1
+                }
+
+                Swag.require(extracts == ((form == .Peeled or form == .UnorderedFirst) ? 6 : 5))
+            }
+
             let program = expect JitProgram.compile(ref module)
             #[Swag.CallingConvention(.C)]
             alias Search = func()->u64
             let call     = cast(Search, program.address(0))
-            let expected = form == .Many ? 16_u64 : form == .Ties ? 1_u64 : (form == .Four or form == .Unordered or form == .Tail) ? 4_u64 : 5_u64
+            let expected = (form == .Peeled or form == .UnorderedFirst) ? 0_u64 : form == .Many ? 16_u64 : form == .Ties ? 1_u64 : (form == .Four or form == .Unordered or form == .Tail) ? 4_u64 : 5_u64
             Swag.require(call() == expected and after.value == expected)
         }
     }

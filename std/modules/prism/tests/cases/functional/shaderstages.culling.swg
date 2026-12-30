@@ -169,6 +169,7 @@ private struct CullCase
     hasHistory: bool
     seeds:      u32     // Room of the gated seeds.
     hasSeeds:   bool
+    centers:    bool
 }
 
 private func wordsOf(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice(cast([*] const u32, bytes.toSlice().buffer), bytes.count / 4)
@@ -185,7 +186,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     let isShadow = run.phase == .ShadowViews
     var push     = Shading.InstanceCullPush{
         slotCount: CullScene.Slots, bucketCount: CullScene.Buckets, phase: run.phase,
-        history: run.hasHistory ? 1 : 0, viewCount: isShadow ? Views : 0,
+        history: (run.hasHistory ? 1 : 0) | (run.centers ? Shading.CullSampleCenters : 0), viewCount: isShadow ? Views : 0,
         levels: 6, viewSize: [ScreenScene.Width, ScreenScene.Height], pyramidSize: [ScreenScene.PyramidWidth, ScreenScene.PyramidHeight]}
     let blocks  = push.blocks()
     let demand  = blocks * 5
@@ -430,6 +431,37 @@ private func sortRecords(words: [*] u32, count, stride: u32)
         {
             words[i * stride + word] = all[index * stride + word]
         }
+    }
+}
+
+// Subpixel boxes on the boundary of four pixels have no sample. The same
+// boxes shifted by half a pixel must all survive, also through the tree.
+#test
+{
+    let screen = ScreenScene.create()
+    var scene = CullScene.create(ref screen)
+    for i in 16
+    {
+        scene.clip[i] = i % 5 == 0 ? 1 : 0
+    }
+
+    for slot in CullScene.Slots
+    {
+        scene.slots[2 * slot] = [0, 0, 0, 0]
+        scene.slots[2 * slot + 1] = [0.0001, 0.0001, 0.0001, 0]
+    }
+
+    for tree in [false, true]
+    {
+        let run = CullCase{phase: .FrustumOnly, hasTree: tree, centers: true}
+        scene.clip[12] = 0
+        scene.clip[13] = 0
+        let empty = cullScene(ref scene, ref screen, run, [0])
+        Swag.require(not empty.kept)
+        scene.clip[12] = 1_f32 / ScreenScene.Width
+        scene.clip[13] = 1_f32 / ScreenScene.Height
+        let full = cullScene(ref scene, ref screen, run, [0])
+        Swag.require(full.kept == CullScene.Slots)
     }
 }
 

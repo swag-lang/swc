@@ -91,6 +91,7 @@ const NoCullTree    = 0xFFFFFFFF_u32
 const NoCullCounter = 0xFFFFFFFF_u32
 const CullHistoryValid = 1_u32
 const CullMeasureHidden = 2_u32
+const CullSampleCenters = 4_u32
 
 // What the input has in place of the bucket of a primitive, besides `CutNone`.
 const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
@@ -240,7 +241,39 @@ private impl InstanceCullPush
             }
         }
 
+        if .history & CullSampleCenters != 0 and .missesSamples(center, extent)
+        {
+            return .Outside
+        }
+
         return isPartial ? .Partial : .Inside
+    }
+
+    // Test a spatial node before emitting its children, seeds or indirect
+    // draws. Project the box as an interval about its center. Bound the
+    // change of x/w and y/w with the smallest possible positive w.
+    #[Swag.StrictFloat]
+    mtd const missesSamples(center, extent: F32x3)->bool
+    {
+        let x = .frustumVector(ClipWord)
+        let y = .frustumVector(ClipWord + 4)
+        let z = .frustumVector(ClipWord + 8)
+        let t = .frustumVector(ClipWord + 12)
+        let clip = center.x * x + center.y * y + center.z * z + t
+        let guard = extent + Swag.abs(center) * 0.000002
+        let radius = guard.x * Swag.abs(x) + guard.y * Swag.abs(y) + guard.z * Swag.abs(z) + Swag.abs(t) * 0.000002
+        if clip.w <= radius.w
+        {
+            return false
+        }
+
+        let scale = cast(F32x2, .viewSize) * 0.5
+        let ndc = clip.xy / clip.w
+        let span = (radius.xy + Swag.abs(ndc) * radius.w) * scale / (clip.w - radius.w)
+        let pixel = (ndc + 1) * scale
+        // Keep any possible hit after rasterizer subpixel rounding.
+        let distance = Swag.abs(pixel - Swag.floor(pixel) - 0.5)
+        return distance.x > span.x + 0.0625 or distance.y > span.y + 0.0625
     }
 
     // Tells whether a box is wholly behind the depth of the first phase.

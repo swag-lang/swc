@@ -511,49 +511,20 @@ internal impl ConfigReader
         {
             .line += 1
             let end   = Math.min(Utf8.indexOf(.rest, '\n'_u8), .rest.count)
-            let entry = try .withoutComment(.rest[0 until end])
+            let entry = try configLineText(.rest[until end], .line)
             .rest = end < .rest.count ? .rest[end + 1 until .rest.count] : ""
             if entry.count == 0
             {
                 continue
             }
 
-            let assign = findUnquoted(entry, '=')
-            if assign == Swag.U64.Max
-            {
-                fail .errorOf("expected 'name = value'")
-            }
-
-            .name  = Latin1.trim(entry[0 until assign])
-            .value = Latin1.trim(entry[assign + 1 until entry.count])
-            if .name.count == 0
-            {
-                fail .errorOf("missing option name")
-            }
-
-            let quote = .value.count >= 2 ? .value[0] : 0_u8
-            if (quote == '\'' or quote == '"') and .value[.value.count - 1] == quote
-            {
-                .value = .value[1 until .value.count - 1]
-            }
-
+            let setting = try splitConfigLine(entry, .line)
+            .name  = setting.name
+            .value = setting.value
             return true
         }
 
         return false
-    }
-
-    mtd const withoutComment(text: string)->string fail
-        where result from text
-    {
-        // An odd number of quotes leaves the end of the line inside one.
-        let comment = findUnquoted(text, '#')
-        if comment == InsideQuotes
-        {
-            fail .errorOf("unterminated quoted value")
-        }
-
-        return Latin1.trim(comment == Swag.U64.Max ? text : text[0 until comment])
     }
 
     // Stores the value in the field that the entry names.
@@ -631,32 +602,6 @@ internal impl ConfigReader
     mtd const errorOf(message: string)->ConfigError
         where result from message =>
     {base: {message}, line: .line}
-}
-
-private const InsideQuotes = Swag.U64.Max - 1     // The text ends inside quotes
-
-// Returns the position of `what` outside quotes, `Swag.U64.Max` when there is none.
-private func findUnquoted(text: string, what: u8)->u64
-{
-    var quote = 0_u8
-    for i in text.count
-    {
-        let c = text[i]
-        if quote != 0
-        {
-            quote = c == quote ? 0_u8 : quote
-        }
-        else if c == what
-        {
-            return i
-        }
-        else if c == '\'' or c == '"'
-        {
-            quote = c
-        }
-    }
-
-    return quote != 0 ? InsideQuotes : Swag.U64.Max
 }
 
 // Appends the identifier `name` in lowercase words joined by dashes.

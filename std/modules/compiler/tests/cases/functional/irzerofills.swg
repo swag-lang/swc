@@ -265,3 +265,112 @@ private func trimZeros(module: *IrModule)->bool
         Swag.require(checkModule(ref module, ref source))
     }
 }
+
+// Two nested counters fill a matrix. Keep bytes not reached by a full row
+// or read before their store, including reads between rows.
+#test
+{
+    enum Matrix
+    {
+        Full
+        Reverse
+        SkipRow
+        ShortRow
+        ReadTop
+        ReadInner
+        ReadTail
+        AdvanceTop
+        AdvanceInner
+        AdvanceTail
+    }
+
+    for kind in Matrix
+    {
+        var source: IrModule
+        var b    = IrWriter.start(ref source, "matrix", .I64, [.I64, .I64, .I64, .I64])
+        let base = b.op(.SlotAddress, .I64, b.slot(256, 8))
+        for i in 32_u64
+        {
+            b.store(.I64, base, 0, i * 8)
+        }
+
+        let zero  = b.integer(.I64, 0)
+        let one   = b.integer(.I64, 1)
+        let end   = b.integer(.I64, 4)
+        let row   = b.value(.I64)
+        let col   = b.value(.I64)
+        let sum   = b.value(.I64)
+        let top   = b.addBlock()
+        let inner = b.addBlock()
+        let tail  = b.addBlock()
+        let done  = b.addBlock()
+        let step  = IrInst{op: .Add, type: .I64, dst: row, a: row, b: one}
+        b.copy(sum, 3)
+        b.emit({op: .MemZero, dst: NoValue, a: base, b: NoValue, imm: 128})
+        b.copy(row, kind == .SkipRow ? one : zero)
+        b.jump(top)
+        b.begin(top)
+        b.copy(col, zero)
+        if kind == .ReadTop
+        {
+            b.copy(sum, b.op(.Add, .I64, sum, b.op(.Load, .I64, base, imm: 120)))
+        }
+
+        if kind == .AdvanceTop
+        {
+            b.emit(step)
+        }
+
+        let offset = b.op(.Shl, .I64, row, b.integer(.I64, 5))
+        let line   = kind == .Reverse ? b.op(.Add, .I64, offset, base) : b.op(.Add, .I64, base, offset)
+        b.jump(inner)
+        b.begin(inner)
+        let address = b.op(.Add, .I64, line, b.op(.Shl, .I64, col, b.integer(.I64, 3)))
+        if kind == .ReadInner
+        {
+            b.copy(sum, b.op(.Add, .I64, sum, b.op(.Load, .I64, address)))
+        }
+
+        b.store(.I64, address, 1)
+        if kind == .AdvanceInner
+        {
+            b.emit(step)
+        }
+
+        b.emit({op: .Add, type: .I64, dst: col, a: col, b: one})
+        b.branch(b.op(.LtU, .I64, col, kind == .ShortRow ? b.integer(.I64, 3) : end), inner, tail)
+        b.begin(tail)
+        if kind == .ReadTail
+        {
+            b.copy(sum, b.op(.Add, .I64, sum, b.op(.Load, .I64, base, imm: 120)))
+        }
+
+        if kind == .AdvanceTail
+        {
+            b.emit(step)
+        }
+
+        b.emit(step)
+        b.branch(b.op(.LtU, .I64, row, end), top, done)
+        b.begin(done)
+        var hash = sum
+        for i in 32_u64
+        {
+            hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, base, imm: i * 8))
+        }
+
+        b.ret(hash)
+        Swag.require(verifyModule(ref source).isValid())
+        var module = source
+        discard trimZeros(ref module)
+        var left = 0_u64
+        for ref inst in module.functions[0].code where inst.op == .MemZero
+        {
+            left += inst.imm
+        }
+
+        Swag.require(left == (kind <= .Reverse ? 0_u64 : kind == .SkipRow ? 32 : 128))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(checkModule(ref module, ref source))
+    }
+}

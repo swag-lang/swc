@@ -41,6 +41,13 @@ private struct LoopFill
     covered:    u64     // Whole units of earlier, disjoint rows
 }
 
+private struct FillCounter
+{
+    index:        u32 = NoValue
+    next:         u32
+    first, limit: u64
+}
+
 private const UnitBytes = 8_u64
 private const MaxUnits  = 64_u64
 private const MaxSteps  = 64_u32     // Instructions visited after each clearing
@@ -284,19 +291,16 @@ private impl ZeroTrimmer
         return unitsBetween(start, start + #wrap cast(s64, size), units)
     }
 
-    // Returns the bytes that the loop at `header` writes after `before`, which goes there. All its turns write the next
-    // element, and none reads the variable at `place`.
-    mtd fillOf(function: *IrFunction, header: u32, before: *const IrBlock, place: SlotPlace, units: u64)->LoopFill
+    mtd counterOf(function: *IrFunction, header: u32, before, block: *const IrBlock)->FillCounter
     {
         const MaxTurns = 1_u64 << 20
 
         // The loop counts by one up to a constant.
-        let block = function.blocks[header]
-        let end   = block.first + block.count
-        let last  = function.code[end - 1]
+        let end  = block.first + block.count
+        let last = function.code[end - 1]
         if last.op != .Branch or last.a != header or last.b == header
         {
-            return LoopFill{}
+            return FillCounter{}
         }
 
         let test = .instOf(function, last.dst, block.first, end)
@@ -304,7 +308,7 @@ private impl ZeroTrimmer
            not (test.op == .LtU or test.op == .LtS or test.op == .Ne) or
            sizeOf(test.type) < 4
         {
-            return LoopFill{}
+            return FillCounter{}
         }
 
         // The loop can update the index in place and compare that same value.
@@ -312,14 +316,14 @@ private impl ZeroTrimmer
         let update = direct ? .lastWrite(function, test.a, block.first, end) : NoValue
         if direct and (update == NoValue or function.code[update].a != test.a or update >= .definitions.at[last.dst])
         {
-            return LoopFill{}
+            return FillCounter{}
         }
 
         let sum   = direct ? ref function.code[update] : .instOf(function, test.a, block.first, end)
         let limit = .constantOf(function, test.b)
         if sum == null or sum.op != .Add or .constantOf(function, sum.b) != 1 or limit > MaxTurns
         {
-            return LoopFill{}
+            return FillCounter{}
         }
 
         let index = sum.a
@@ -330,13 +334,94 @@ private impl ZeroTrimmer
            not direct and
            (function.code[next].op != .Copy or function.code[next].a != test.a)
         {
-            return LoopFill{}
+            return FillCounter{}
         }
 
         let first = function.code[from].op == .Copy ? .constantOf(function, function.code[from].a) : Swag.U64.Max
         if first >= limit
         {
+            return FillCounter{}
+        }
+
+        return FillCounter{index, next, first, limit}
+    }
+
+    // A row address is the slot base plus a multiple of the outer index.
+    // Successive rows must touch or overlap for the full range to be written.
+    mtd extendRows(function: *IrFunction, value: u32, place: SlotPlace, top: *const IrBlock, outer: FillCounter, part: *LoopFill)->bool
+    {
+        let end = top.first + top.count
+        let row = .instOf(function, value, top.first, end)
+        if row == null or row.op != .Add or part.end <= part.first
+        {
+            return false
+        }
+
+        for swapped in [false, true]
+        {
+            let base = .places[swapped ? row.b : row.a]
+            if base.slot != place.slot or not base.isKnown
+            {
+                continue
+            }
+
+            let step = .stepOf(function, swapped ? row.a : row.b, outer.index, top.first, end)
+            if step == 0 or step > part.end - part.first
+            {
+                return false
+            }
+
+            part.first += #wrap cast(s64, outer.first) * step
+            part.end   += #wrap cast(s64, outer.limit - 1) * step
+            return true
+        }
+
+        return false
+    }
+
+    // The clearing can go straight to a loop or to a row setup, inner loop and outer latch.
+    // Neither loop can read the cleared slot or change the outer counter before the latch.
+    mtd fillOf(function: *IrFunction, header: u32, before: *const IrBlock, place: SlotPlace, units: u64)->LoopFill
+    {
+        let top    = ref function.blocks[header]
+        let last   = function.code[top.first + top.count - 1]
+        let nested = last.op == .Jump
+        let body   = nested ? last.a : header
+        let block  = ref function.blocks[body]
+        let end    = block.first + block.count
+        let inner  = .counterOf(function, body, nested ? top : before, block)
+        if inner.index == NoValue
+        {
             return LoopFill{}
+        }
+
+        let index = inner.index
+        let next  = inner.next
+        var outer: FillCounter
+        if nested
+        {
+            let tail = ref function.blocks[function.code[end - 1].b]
+            outer = .counterOf(function, header, before, tail)
+            if outer.index == NoValue or outer.index == index
+            {
+                return LoopFill{}
+            }
+
+            var unused: u64
+            for section in [top, tail]
+            {
+                for at in section.first until section.first + section.count - 1
+                {
+                    let inst = ref function.code[at]
+                    if not .follow(inst, place, 0, ref unused) or
+                       writesValue(inst) and
+                       inst.dst == outer.index and
+                       at != outer.next
+                    {
+                        return LoopFill{}
+                    }
+                }
+            }
         }
 
         // A single instruction writes the counter, and the addresses read it before that.
@@ -347,7 +432,7 @@ private impl ZeroTrimmer
             let inst = ref function.code[at]
             if not .follow(inst, place, 0, ref ignored) or
                writesValue(inst) and
-               inst.dst == index and
+               (inst.dst == index or inst.dst == outer.index) and
                at != next
             {
                 return LoopFill{}
@@ -366,16 +451,25 @@ private impl ZeroTrimmer
 
             for isSwapped in [false, true]
             {
-                let base = .places[isSwapped ? address.b : address.a]
-                let size = cast(s64, sizeOf(inst.type))
-                let step = .stepOf(function, isSwapped ? address.a : address.b, index, block.first, next)
-                if base.slot != place.slot or not base.isKnown or step == 0 or step > size
+                let value = isSwapped ? address.b : address.a
+                let base  = .places[value]
+                let size  = cast(s64, sizeOf(inst.type))
+                let step  = .stepOf(function, isSwapped ? address.a : address.b, index, block.first, next)
+                if base.slot != place.slot or step == 0 or step > size
                 {
                     continue
                 }
 
                 let start = base.offset + #wrap cast #bit (s64, inst.imm) - #wrap place.offset
-                let part  = LoopFill{start + #wrap cast(s64, first) * step, start + #wrap cast(s64, limit - 1) * step + #wrap size}
+                var part  = LoopFill{start + #wrap cast(s64, inner.first) * step, start + #wrap cast(s64, inner.limit - 1) * step + #wrap size}
+                if not base.isKnown
+                {
+                    if outer.index == NoValue or not .extendRows(function, value, place, top, outer, ref part)
+                    {
+                        continue
+                    }
+                }
+
                 if part.end <= part.first
                 {
                     continue

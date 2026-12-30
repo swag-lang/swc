@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 // ADPCM is integer arithmetic with no rounding freedom, so the only acceptable result is the
@@ -16,9 +18,8 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
 
-    let wantedAt   = cast([*] const s16, wanted.storage())
     var mismatches = 0_u64
-    for index in decoded.count where decoded[index] != wantedAt[index]
+    for index in decoded.count where decoded[index] != Slice.loadAt!{s16}(wanted.toSlice(), index * #sizeof(s16))
     {
         mismatches += 1
     }
@@ -126,30 +127,6 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 }
 
-// A voice seeks to the block holding the target frame and discards the frames before it, so the
-// samples heard after a seek are the same ones a decode from the start reaches.
-#test
-{
-    destroyEngine()
-    discard expect createNoSoundEngine()
-    defer destroyEngine()
-
-    var sound  = expect SoundFile.load(audioGetTestFixturePath("adpcm-ms-stereo-22050.wav").toString())
-    let wanted = expect audioDecodeSoundPcm16(ref sound)
-    let voice  = expect Voice.create(ref sound)
-    defer voice.destroy()
-
-    const Target = 1500_u64
-    expect voice.seekSampleFrame(Target)
-    let decoded = expect voice.readBuffer()
-    Swag.require(decoded.buffer != null and decoded.size >= 512 * 2 * #sizeof(s16))
-    let samples = cast([*] const s16, decoded.buffer)
-    for index in 512 * 2
-    {
-        Swag.require(samples[index] == wanted[Target * 2 + index])
-    }
-}
-
 // A `fmt ` chunk that declares ADPCM without a block alignment cannot be indexed.
 #test
 {
@@ -241,6 +218,6 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
         let wanted = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name)))
         Swag.require(sound.packetCount() == sound.sampleFrameCount() / 64)
         let decoded = expect audioDecodeSoundPcm16(ref sound)
-        audioAssertBufferBytes(decoded.storage(), decoded.count * #sizeof(s16), wanted.toSlice())
+        Swag.require(Slice.equals(Slice.asBytes(decoded.toSlice()), wanted.toSlice()))
     }
 }

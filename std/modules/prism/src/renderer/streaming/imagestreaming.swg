@@ -281,7 +281,7 @@ internal struct ImageStreaming
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
     decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
-    vulkanBc7:    maybe *VulkanBc7Encoder
+    vulkanBc7:    maybe *TextureCookDevice
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -375,7 +375,7 @@ internal impl ImageStreaming
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         if gpuCook
         {
-            result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+            result.vulkanBc7 = Memory.new!{TextureCookDevice}()
         }
 
         for format in TextureFormat where features.samplesFormat(format)

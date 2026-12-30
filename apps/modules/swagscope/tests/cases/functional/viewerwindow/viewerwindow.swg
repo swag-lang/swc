@@ -1550,6 +1550,15 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.setFullScreen(false)
     Swag.require(not window.fullScreen and not window.sendComputeCommandStateEvent(ViewerCommands.FullScreen).checked)
     Swag.require(host.surface.flags == flags and host.surface.position == position)
+    Swag.require(not window.readingLine.isLocallyVisible())
+
+    // A document with readings gets its line back.
+    window.openFile(scopeTestFixturePath("md/comprehensive.md"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.readingLine.isLocallyVisible())
+    window.setFullScreen(true)
+    Swag.require(not window.readingLine.isLocallyVisible())
+    window.setFullScreen(false)
     Swag.require(window.readingLine.isLocallyVisible())
 }
 

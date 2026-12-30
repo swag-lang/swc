@@ -766,6 +766,7 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     host.click(overview.frameButton!.surfaceRect().center())
     let pane = unwrap view.frameAnalysis
     Swag.require(pane.isLocallyVisible() and pane.list.lineCount() == 6)
+    Swag.require(overview.frameButton.isChecked)
     let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getFrameAnalysis"}""")
     let report   = expect Mcp.decode!{FrameAnalysisReport}(response, ["median", "p95", "worst", "frames"])
     defer Memory.delete(report)

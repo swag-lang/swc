@@ -12,15 +12,20 @@ internal func __writeUnsignedText(buffer: *[IntegerTextCapacity] u8, value: u64)
 // Writes the decimal text with a minus sign when needed and returns the terminator index.
 internal func __writeSignedText(buffer: *[IntegerTextCapacity] u8, value: s64)->u64
 {
-    let bytes = (deref buffer)[0 to]
+    return writeSignedDecimalDigits((deref buffer)[0 to], 0, value)
+}
+
+// Appends a signed integer at `start` and returns the index of its terminator.
+internal func writeSignedDecimalDigits(bytes: [..] u8, start: u64, value: s64)->u64
+{
     if value >= 0
     {
-        return writeDecimalDigits(bytes, 0, cast(u64, value))
+        return writeDecimalDigits(bytes, start, cast(u64, value))
     }
 
     // Negating the bits keeps the magnitude of the smallest s64 representable.
-    bytes[0] = '-'
-    return writeDecimalDigits(bytes, 1, 0_u64 - #wrap cast #bit (u64, value))
+    bytes[start] = '-'
+    return writeDecimalDigits(bytes, start + 1, 0_u64 - #wrap cast #bit (u64, value))
 }
 
 private func writeDecimalDigits(bytes: [..] u8, start, value: u64)->u64

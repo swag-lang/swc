@@ -306,7 +306,9 @@ impl Explorer
         .placeChip(.kindChip, listing and .hasKindFilter(), ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
-        let crumbRight = right < before ? right + ChipGap : right
+        let chips      = right < before
+        let crumbRight = chips ? right + ChipGap : right
+        .address.breadcrumb.ancestorReserve = chips or open ? PathFieldGap : PathGap
         .address.setPosition({leftEdge, top, Math.max(crumbRight - leftEdge, 0), ControlSize})
         .address.refreshPath()
         .address.show()

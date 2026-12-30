@@ -1716,7 +1716,7 @@ private impl Panel
         let metrics  = result.themeMetrics()
         let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + themeActionButtonSize(metrics) + metrics.action_Gap)
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
-        with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Toggle)
+        with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Checkable)
         {
             .dockStyle  = .Left
             .toolTip    = texts().ui_ReadAloudTip

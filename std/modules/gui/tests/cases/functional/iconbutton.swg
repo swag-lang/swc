@@ -247,6 +247,22 @@ func iconButtonHeadlessReset()
     Swag.require(IconButtonHeadlessCheckCount == 2)
 }
 
+// A Checkable button shows what its owner sets: a click runs the action and never changes it again.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(120, 120)
+    iconButtonHeadlessReset()
+
+    let btn = IconButton.create(ref host.root, {}, {20, 20, 40, 40}, flags: .Checkable)
+    btn.sigCheckedChanged += ref iconButtonHeadlessChecked
+    btn.sigPressed        += func|btn|(_) { btn.setChecked(not btn.isChecked) }
+    host.click({40, 40})
+    Swag.require(btn.isChecked)
+    host.click({40, 40})
+    Swag.require(not btn.isChecked and IconButtonHeadlessCheckCount == 0)
+}
+
 // Command names remain available on icon bars without changing their layout.
 #test
 {

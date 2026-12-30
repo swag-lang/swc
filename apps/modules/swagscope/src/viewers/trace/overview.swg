@@ -42,7 +42,7 @@ impl Overview
 
         if timeline.document.frameStats.samples.count
         {
-            with let button = Viewer.createReadingButton(result, .Histogram, .Toggle)
+            with let button = Viewer.createReadingButton(result, .Histogram, .Checkable)
             {
                 .dockStyle  = .None
                 .toolTip    = texts().cmd_ToggleFrameAnalysis

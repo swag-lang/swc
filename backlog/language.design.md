@@ -590,21 +590,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
   is wrong with it.
 
-### language.design.079 — Give captures a delimiter that is not an operator
-
-- Tags: #design #language #compiler
-- Evidence: in `func|a, c = x | y|(z: s32)`, `|` opens the list, computes a value and closes the list.
-  The parser decides that a `|` closes it by skipping the parentheses that follow and looking for
-  `->`, `fail`, `=>` or `{` (`isCaptureEnd`). Captures with an initial value are common:
-  about 1600 of the 4700 capture lists have one. `#code(a, b) { ... }` needs a similar scan to
-  tell its names from an expression between parentheses.
-- Proposed contract: `func[a, c = x | y](z: s32)`. Nothing else starts with `func[`, and `]` can only
-  close it, so no scan is needed. Look for a form of `#code` with names that one token can tell too.
-- Alternatives: keep `|` and ask for parentheses around a `|` operator inside the list. It costs almost
-  nothing to migrate and is enough to remove the scan.
-- Next: count the initial values that use `|`, then decide between the two forms.
-- Done when: the parser never looks past the token that follows a capture list or a `#code`.
-
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
@@ -672,7 +657,7 @@ propose language declarations where they can express facts that the compiler can
   destructuring into existing places.
 - Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
 - Done when: these two scans are gone.
-- Related: language.design.078, language.design.079.
+- Related: language.design.078.
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 

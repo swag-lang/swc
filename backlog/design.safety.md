@@ -1194,6 +1194,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
   on Linux and check on Windows in Release and Release Safe.
+- Evidence: when a streaming voice adopts an overlapping packet index, strict code checks
+  compatibility, finds the shared packet, and sets the decoder cursor and signed frame shift.
+  The source replacement and stream close keep their order. The 23 continuation and playback
+  cases pass natively in both Release configurations and check for Windows.
 - Evidence: 23 MP3 tests check the decoder, seek index, range reads and read-ahead in strict
   code. The malformed-padding fixture checks the tag before editing its bounded delay field.
   The two playback cases keep their original code. All 25 cases run natively in both Release

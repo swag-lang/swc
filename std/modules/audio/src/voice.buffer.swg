@@ -61,6 +61,64 @@ impl Voice
         return Math.min(targetBytes, .decodedBufferCapacity())
     }
 
+    // Returns the packet of the source that the next buffer starts in.
+    mtd const nextPacket()->u64
+    {
+        let file = unwrap .file
+        if file.usesPacketCodec()
+        {
+            return .streamPacketIdx
+        }
+
+        let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
+        return .streamCurSeek < file.dataSize ? file.packetAtDecodedFrame(.streamCurSeek / bytesPerFrame) : file.packets.count
+    }
+
+    // Checks the new index, moves the decode cursor and returns the shift between the two frame origins.
+    mtd continuePacketIndex(next: *const SoundFile, heard: u64)->s64 fail
+    {
+        let file = unwrap .file
+        if not file.hasSameStream(next) or .requestedEncoding != next.voiceEncoding()
+        {
+            fail BadParameterError{"the sound is not another part of the one that the voice plays"}
+        }
+
+        // A source read to its end continues behind its last packet.
+        let wanted = .nextPacket()
+        let isRead = wanted == file.packets.count
+        let shared = isRead ? wanted - 1 : wanted
+        if isRead and file.trailingTrim
+        {
+            fail BadParameterError{"the voice has played its sound to the end"}
+        }
+
+        let found = file.findPacket(shared, next)
+        if found == next.packets.count
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays next"}
+        }
+
+        let advance = cast(s64, next.packetStarts[found]) - cast(s64, file.packetStarts[shared])
+        let shift   = advance - cast(s64, next.leadingTrim) + cast(s64, file.leadingTrim)
+        if cast(s64, heard) + shift < 0
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays now"}
+        }
+
+        if file.usesPacketCodec()
+        {
+            .streamPacketIdx = found + cast(u64, isRead)
+            .packetCodecEnd  = next.packets.count
+        }
+        else
+        {
+            let bytesPerFrame = cast(s64, file.channelCount) * cast(s64, (file.bitsPerSample / 8))
+            .streamCurSeek = cast(u64, (cast(s64, .streamCurSeek) + advance * bytesPerFrame))
+        }
+
+        return shift
+    }
+
     // Asks the source of a computed sound for the whole frames that fit in `destBuffer`.
     mtd readSampleSource(destBuffer: [..] u8)->u64
     {

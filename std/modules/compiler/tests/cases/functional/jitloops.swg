@@ -20,7 +20,7 @@ private alias Loop = func(*void, *void, *void, u64)
 // Writes a loop over the arrays that the first three parameters point to, as many times as the last says.
 //
 // `body` receives the bytes from their start to the elements of the iteration, `stride` bytes long.
-private func buildLoop(module: *IrModule, stride: s64, body: func(b: *IrWriter, offset: u32))
+private func buildLoop(module: *IrModule, stride: s64, body: func||(b: *IrWriter, offset: u32))
 {
     var b       = IrWriter.start(module, "loop", .Void, [.I64, .I64, .I64, .I64])
     let counter = b.value(.I64)
@@ -100,6 +100,44 @@ private func isVectorized(module: *const IrModule)->bool
             b.ret(sum)
             Swag.require(verifyModule(ref module).isValid())
             Swag.require(isVectorized(ref module) == (limit == .Long or limit == .Wraps), Format.toString("%", limit).toString())
+        }
+    }
+}
+
+// A signed shift of a qword fills every vacated bit with the original sign.
+#test
+{
+    var dice = IrDice{53}
+    for shift in [1_s64, 3, 12, 31, 32, 33, 62, 63]
+    {
+        var module: IrModule
+        buildLoop(ref module, 8, func|shift|(b, offset)
+        {
+            let input = b.op(.Load, .I64, b.op(.Add, .I64, 1, offset))
+            let value = b.op(.ShrS, .I64, input, b.integer(.I64, shift))
+            b.store(.I64, b.op(.Add, .I64, 0, offset), value)
+        })
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        var input: [68] s64
+        for ref x in input
+        {
+            deref x = cast #bit(s64, dice.next())
+        }
+
+        input[0] = Swag.S64.Min
+        input[1] = Swag.S64.Max
+        input[2] = -1
+        input[3] = 0
+        for count in 1_u64 until 68
+        {
+            var out: [68] s64
+            cast(Loop, program.address(0))(ref out, ref input, ref input, count)
+            for i in 68
+            {
+                Swag.require(out[i] == (i < count ? input[i] >> cast(u32, shift) : 0))
+            }
         }
     }
 }

@@ -1633,7 +1633,7 @@ private impl Vectorizer
 
         case .Shl, .ShrS, .ShrU:
             let size = cast(u16, sizeLog2(inst.type))
-            if not (inst.flags & .ImmB) or not size or (size == 3 and inst.op == .ShrS)
+            if not (inst.flags & .ImmB) or not size
             {
                 return false
             }
@@ -1926,9 +1926,28 @@ private impl Vectorizer
     // Shifts each lane of `a` by `amount` bits.
     mtd shiftOp(op: IrOp, type: IrType, a: u32, amount: u64)->u32
     {
+        if amount == 0
+        {
+            return a
+        }
+
+        // AVX2 can shift qwords logically. Flip the surviving sign bit and subtract its
+        // weight to extend it again. A shift to the sign alone takes one comparison.
+        if op == .ShrS and type == .I64
+        {
+            if amount >= 63
+            {
+                return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(.LtS, type), a: .constantOp(type, 0), b: a})
+            }
+
+            let low  = .shiftOp(.ShrU, type, a, amount)
+            let sign = .constantOp(type, 1_u64 << (63 - amount))
+            return .binaryOp(.Sub, type, .binaryOp(.Xor, type, low, sign), sign)
+        }
+
         let field = op == .Shl ? 6_u32 : op == .ShrS ? 4 : 2
         let code  = VectorCode{.P66, .Op0F, 0x70 + cast(u16, sizeLog2(type))}
-        return amount == 0 ? a : .addOp(VectorOp{shape: .Shift, type: type, code: code, a: a, b: field, imm: amount})
+        return .addOp(VectorOp{shape: .Shift, type: type, code: code, a: a, b: field, imm: amount})
     }
 
     mtd classifyMulAdd(inst: *const Inst, at: u32)->bool

@@ -366,31 +366,21 @@ private impl ByteFuser
         return {shift != 0 and sum != null and sum.size == shift ? sum : null, true}
     }
 
-    mtd fuseLoad(inst: *ByteInst, plain, scaled: ByteOp, shift: u32)
-    {
-        let found = .findSum(inst.a, inst.b, shift)
-        if let sum = found.sum
-        {
-            .replaceRead(inst.a, sum.a)
-            .uses[sum.b].reads += 1
-            inst.op            = found.scales ? scaled : plain
-            inst.extra         = cast(u16, inst.b)
-            inst.a             = sum.a
-            inst.b             = sum.b
-        }
-    }
+    mtd fuseLoad(inst: *ByteInst, plain, scaled: ByteOp, shift: u32) { .fuseAccess(inst, ref inst.b, plain, scaled, shift) }
+    mtd fuseStore(inst: *ByteInst, plain, scaled: ByteOp, shift: u32) { .fuseAccess(inst, ref inst.d, plain, scaled, shift) }
 
-    mtd fuseStore(inst: *ByteInst, plain, scaled: ByteOp, shift: u32)
+    // Reads or writes at a sum at once. `place` holds the distance from the address, then the second part of the sum.
+    mtd fuseAccess(inst: *ByteInst, place: *u32, plain, scaled: ByteOp, shift: u32)
     {
-        let found = .findSum(inst.a, inst.d, shift)
+        let found = .findSum(inst.a, deref place, shift)
         if let sum = found.sum
         {
             .replaceRead(inst.a, sum.a)
             .uses[sum.b].reads += 1
             inst.op            = found.scales ? scaled : plain
-            inst.extra         = cast(u16, inst.d)
+            inst.extra         = cast(u16, deref place)
             inst.a             = sum.a
-            inst.d             = sum.b
+            deref place        = sum.b
         }
     }
 

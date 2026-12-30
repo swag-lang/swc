@@ -541,29 +541,12 @@ private impl TotalPacker
                 let a    = .nodes[node.operands[0]].result
                 let b    = node.operands[1] != NoValue ? .nodes[node.operands[1]].result : a
                 var next = IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: b, imm: a, position: inst.position}
-                switch inst.op
+                next.detail = floatDetail(inst.op, type)
+                if inst.op == .MulAddF
                 {
-                case .AddF:
-                    next.detail = packedDetail(.Add, type, false)
-
-                case .SubF:
-                    next.detail = packedDetail(.Sub, type, false)
-
-                case .MulF:
-                    next.detail = packedDetail(.Mul, type, false)
-
-                case .DivF:
-                    next.detail = packedDetail(.Div, type, false)
-
-                case .SqrtF:
-                    next.detail = packedDetail(.Sqrt, type, false)
-
-                default:
-
                     // The operation changes its first factor into the sum.
-                    next.a      = b
-                    next.b      = .nodes[node.operands[2]].result
-                    next.detail = packedDetail(.MulAdd, type, false)
+                    next.a = b
+                    next.b = .nodes[node.operands[2]].result
                 }
 
                 node.result = function.compute(ref .code, next)

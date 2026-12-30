@@ -118,6 +118,20 @@ func packedDetail(op: IrVector, lane: IrType, isWide: bool, selector: u8 = 0)->u
     return vectorDetail(op, isWide, selector) | cast(u32, cast(u8, lane)) << 20
 }
 
+// Returns the `detail` of a `Packed` that does in each lane one of the operations on floats that have a vector form.
+func floatDetail(op: IrOp, lane: IrType)->u32
+{
+    switch op
+    {
+    case .AddF:  return packedDetail(.Add, lane, false)
+    case .SubF:  return packedDetail(.Sub, lane, false)
+    case .MulF:  return packedDetail(.Mul, lane, false)
+    case .DivF:  return packedDetail(.Div, lane, false)
+    case .SqrtF: return packedDetail(.Sqrt, lane, false)
+    default:     return packedDetail(.MulAdd, lane, false)
+    }
+}
+
 // Returns the type of the lanes that `detail` tells for a `Packed`.
 #[Swag.Inline]
 func packedLane(detail: u32)->IrType

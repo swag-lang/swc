@@ -31,7 +31,11 @@ impl GroupWalk
 {
     // Starts the walk of `count` items, none being met.
     mtd start(count: u64)
-        where ends .number, .lowest, .isOpen, .waiting, .path
+        where ends .number
+        where ends .lowest
+        where ends .isOpen
+        where ends .waiting
+        where ends .path
     {
         reset(ref .number, count, 0_u32)
         reset(ref .lowest, count, 0_u32)
@@ -48,7 +52,8 @@ impl GroupWalk
 
     // Enters an item that is not met yet, which becomes the current one.
     mtd enter(item: u32, step: Step)
-        where ends .waiting, .path
+        where ends .waiting
+        where ends .path
         where .path keeps step
     {
         .last         += 1

@@ -7,7 +7,7 @@ struct JitNonNullItem
 
 // Materialize the array type before its element declaration is semantically complete.
 const JIT_NONULL_FORWARD_ARRAY_REQUIRES_INIT =
-    (#typeof([2] JitNonNullForwardHolder).flags & Swag.TypeInfoFlags.RequiresExplicitInit) != 0
+    (#typeof(#type [2] JitNonNullForwardHolder).flags & Swag.TypeInfoFlags.RequiresExplicitInit) != 0
 
 struct JitNonNullForwardHolder
 {
@@ -147,8 +147,8 @@ func jitNonNullConstruction()->bool
     #assert(#typeof(aliasReadOnly) == *const JitNonNullItem)
     #assert(#typeof(aliasRequired) == *const JitNonNullItem)
     #assert(#typeof(direct) == *JitNonNullItem)
-    #assert(#typeof(block) == [*] JitNonNullItem)
-    #assert(#typeof(slice) == [..] JitNonNullItem)
+    #assert(#typeof(block) == #type [*] JitNonNullItem)
+    #assert(#typeof(slice) == #type [..] JitNonNullItem)
     #assert(#typeof(text) == string)
     #assert(#typeof(ctext) == cstring)
     #assert(#typeof(boxed) == any)
@@ -174,8 +174,8 @@ func jitNonNullConstruction()->bool
 
     let holderType           = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullHolder))
     let nestedType           = #typeof(JitNonNullNested)
-    let holderArrayType      = #typeof([2] JitNonNullHolder)
-    let pointerArrayType     = #typeof([2] *JitNonNullItem)
+    let holderArrayType      = #typeof(#type [2] JitNonNullHolder)
+    let pointerArrayType     = #typeof(#type [2] *JitNonNullItem)
     let defaultContainerType = #typeof(JitNonNullDefaultContainer)
     let genericRequiredType  = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{*JitNonNullItem}))
     let genericDefaultType   = cast(*const Swag.TypeInfoStruct, #typeof(JitNonNullGenericBox!{JitNonNullStringDefault}))
@@ -234,8 +234,8 @@ func jitNonNullConstruction()->bool
         }
 
     #assert(#typeof(families.valuePointer) == *JitNonNullItem)
-    #assert(#typeof(families.blockPointer) == [*] JitNonNullItem)
-    #assert(#typeof(families.slice) == [..] JitNonNullItem)
+    #assert(#typeof(families.blockPointer) == #type [*] JitNonNullItem)
+    #assert(#typeof(families.slice) == #type [..] JitNonNullItem)
     #assert(#typeof(families.text) == string)
     #assert(#typeof(families.ctext) == cstring)
     #assert(#typeof(families.boxed) == any)
@@ -243,7 +243,7 @@ func jitNonNullConstruction()->bool
     #assert(#typeof(pointerArray[0]) == *JitNonNullItem)
     #assert(#typeof(aliasedHolder) == JitNonNullHolder)
     #assert(#typeof(aliasedHolder.required) == *JitNonNullItem)
-    #assert(#typeof(pointerDefault.required) == [*] const u8)
+    #assert(#typeof(pointerDefault.required) == #type [*] const u8)
     #assert(#typeof(moveDefaultSource.required) == string)
     #assert(#typeof(moveDefaultTarget.required) == string)
 

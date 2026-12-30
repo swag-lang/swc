@@ -284,8 +284,8 @@ namespace GenericReallocDefaultArgsCodegen
                runNamed!{bool, 3}([true, false, true]) and
                runPositional!{Pair, 3}([{left: 1, right: 2}, {left: 3, right: 4}, {left: 5, right: 6}]) and
                runNamed!{Pair, 4}([{left: 1, right: 2}, {left: 3, right: 4}, {left: 5, right: 6}, {left: 7, right: 8}]) and
-               runPositional!{[2]u8, 3}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8]]) and
-               runNamed!{[2]u8, 4}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8], [7_u8, 8_u8]]) and
+               runPositional!{#type [2]u8, 3}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8]]) and
+               runNamed!{#type [2]u8, 4}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8], [7_u8, 8_u8]]) and
                runNested!{s32}(1, 2, 3) and
                runNested!{Pair}({left: 10, right: 11}, {left: 12, right: 13}, {left: 14, right: 15})
     }
@@ -297,8 +297,8 @@ const ReallocPositionalBoolOk  = #run GenericReallocDefaultArgsCodegen.runPositi
 const ReallocNamedBoolOk       = #run GenericReallocDefaultArgsCodegen.runNamed!{bool, 3}([true, false, true])
 const ReallocPositionalPairOk  = #run GenericReallocDefaultArgsCodegen.runPositional!{GenericReallocDefaultArgsCodegen.Pair, 3}([{left: 1, right: 2}, {left: 3, right: 4}, {left: 5, right: 6}])
 const ReallocNamedPairOk       = #run GenericReallocDefaultArgsCodegen.runNamed!{GenericReallocDefaultArgsCodegen.Pair, 4}([{left: 1, right: 2}, {left: 3, right: 4}, {left: 5, right: 6}, {left: 7, right: 8}])
-const ReallocPositionalArrayOk = #run GenericReallocDefaultArgsCodegen.runPositional!{[2]u8, 3}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8]])
-const ReallocNamedArrayOk      = #run GenericReallocDefaultArgsCodegen.runNamed!{[2]u8, 4}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8], [7_u8, 8_u8]])
+const ReallocPositionalArrayOk = #run GenericReallocDefaultArgsCodegen.runPositional!{#type [2]u8, 3}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8]])
+const ReallocNamedArrayOk      = #run GenericReallocDefaultArgsCodegen.runNamed!{#type [2]u8, 4}([[1_u8, 2_u8], [3_u8, 4_u8], [5_u8, 6_u8], [7_u8, 8_u8]])
 const ReallocNestedS32Ok       = #run GenericReallocDefaultArgsCodegen.runNested!{s32}(1, 2, 3)
 const ReallocNestedPairOk      = #run GenericReallocDefaultArgsCodegen.runNested!{GenericReallocDefaultArgsCodegen.Pair}({left: 10, right: 11}, {left: 12, right: 13}, {left: 14, right: 15})
 const ReallocRunSuiteOk        = #run GenericReallocDefaultArgsCodegen.runSuite()

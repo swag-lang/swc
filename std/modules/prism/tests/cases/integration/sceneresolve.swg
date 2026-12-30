@@ -40,7 +40,7 @@ impl EdgeScene
 
     // Clears a target of four samples resolved by `resolve` to `background`, draws the triangle in
     // `color` over it in a second pass, and returns its resolved texels, bottom row first.
-    mtd draw(resolve: PipelineHandle, background, color: Vector4)->Array!{[4] f32}
+    mtd draw(resolve: PipelineHandle, background, color: Vector4)->Array!{#type [4] f32}
     {
         let target = expect .gpu.createTarget({width: EdgeSize, height: EdgeSize, samples: 4, format: .Rgba16Float, sampled: true, resolve: resolve})
         defer .gpu.destroyTarget(target)

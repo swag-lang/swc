@@ -369,7 +369,7 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             trial.links.add({0, cast(u32, ProbeScene.Atlases + index), table})
         }
 
-        trial.run!{[3] u32}({compute: Stage, name: "test.probeHandoff"}, [0, 0, 0], func(push, tables)
+        trial.run!{#type [3] u32}({compute: Stage, name: "test.probeHandoff"}, [0, 0, 0], func(push, tables)
         {
             deref push = [tables[0], tables[1], tables[2]]
         })

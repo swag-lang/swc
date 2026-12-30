@@ -131,7 +131,7 @@ internal struct Parameters
 {
     coding:           Coding             // Common coding, with the settings that components share.
     codings:          Array!{Coding}     // The common coding with the overrides of each component.
-    quantization:     Array!{[..] const u8}
+    quantization:     Array!{#type [..] const u8}
     roiShifts:        Array!{u32}
     waveletOverrides: u32     // Components whose wavelet differs from the common one.
 }
@@ -183,15 +183,15 @@ internal struct ParameterMarkers
 {
     coding:              Coding     // Has no layers before its marker.
     quantization:        [..] const u8 = ""
-    componentCodings:    Array!{[..] const u8}
-    componentQuantities: Array!{[..] const u8}
+    componentCodings:    Array!{#type [..] const u8}
+    componentQuantities: Array!{#type [..] const u8}
     roiShifts:           Array!{u32}
 }
 
 private impl ParameterMarkers
 {
     // Selects the entry of the component that starts a segment, which must be the first one.
-    func claim(entries: *Array!{[..] const u8}, segment: [..] const u8) fail
+    func claim(entries: *Array!{#type [..] const u8}, segment: [..] const u8) fail
     {
         var input = Cursor{segment}
         let which = try readComponentIndex(ref input, cast(u32, entries.count))

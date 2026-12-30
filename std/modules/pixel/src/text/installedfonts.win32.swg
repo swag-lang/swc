@@ -156,7 +156,7 @@ internal func installedFontSubstitute(family: string)->String
     }
     let name        = Utf16.toZeroTerminated(family)
     var text: [256] u16
-    var size: DWORD = #sizeof([255] u16)
+    var size: DWORD = #sizeof(#type [255] u16)
     var kind: DWORD
     var status: LSTATUS
     #[Swag.Trusted("The system writes at most 'size' bytes, which 'text' has, and keeps no address")]

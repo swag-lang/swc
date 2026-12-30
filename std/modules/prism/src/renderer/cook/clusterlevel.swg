@@ -185,7 +185,7 @@ impl ClusterLevel
         }
 
         var drawn: Array!{u32}
-        var parts: Array!{[..] const u8}
+        var parts: Array!{#type [..] const u8}
         let groups   = dag.groups.toSlice()
         let clusters = dag.clusters.toSlice()
         let levels   = levelsOf(groups, clusters)

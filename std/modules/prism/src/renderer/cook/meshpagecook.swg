@@ -122,7 +122,7 @@ namespace MeshPageCook
         let descriptor = descriptorOf(dag)
         writer.add(cast(u32, CookedSection.MeshClusters), Resource, [], descriptor.toSlice())
 
-        var parts: Array!{[..] const u8}
+        var parts: Array!{#type [..] const u8}
         parts.reserve(dag.parts.count)
         for part in dag.parts
         {

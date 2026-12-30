@@ -55,7 +55,7 @@ func constArrayToConstSliceView()->bool
 {
     const data: [3] u8 = [7, 8, 9]
     let bytes = cast([..] const u8, data)
-    #assert(#typeof(bytes) == [..] const u8)
+    #assert(#typeof(bytes) == #type [..] const u8)
     return bytes.count == 3 and bytes[0] == 7_u8 and bytes[2] == 9_u8
 }
 
@@ -64,7 +64,7 @@ func cstringToConstByteView()->bool
     var data: [5] u8  = ['v'_u8, 'i'_u8, 'e'_u8, 'w'_u8, 0]
     var text: cstring = cast(cstring, ref data[0])
     let bytes         = cast([..] const u8, text)
-    #assert(#typeof(bytes) == [..] const u8)
+    #assert(#typeof(bytes) == #type [..] const u8)
     return bytes.count == 4 and bytes[0] == 'v'_u8 and bytes[3] == 'w'_u8
 }
 
@@ -72,7 +72,7 @@ func constCStringToByteView()->bool
 {
     var text: const cstring = cast(const cstring, ("view").buffer)
     let bytes = cast([..] const u8, text)
-    #assert(#typeof(bytes) == [..] const u8)
+    #assert(#typeof(bytes) == #type [..] const u8)
     return bytes.count == 4 and bytes[0] == 'v'_u8 and bytes[3] == 'w'_u8
 }
 
@@ -103,7 +103,7 @@ func constPointerToConstCStringView()->bool
 func constCStringExprToByteView()->bool
 {
     let bytes = cast([..] const u8, cast(const cstring, ("expr").buffer))
-    #assert(#typeof(bytes) == [..] const u8)
+    #assert(#typeof(bytes) == #type [..] const u8)
     return bytes.count == 4 and bytes[0] == 'e'_u8 and bytes[3] == 'r'_u8
 }
 

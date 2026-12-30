@@ -379,8 +379,8 @@ func eqPaddedArray(a, b: [3] Padded)->bool => a == b
 
     var c: [3] Padded
     var d: [3] Padded
-    Swag.memset(ref c, 0xAA, #sizeof([3] Padded))
-    Swag.memset(ref d, 0x55, #sizeof([3] Padded))
+    Swag.memset(ref c, 0xAA, #sizeof(#type [3] Padded))
+    Swag.memset(ref d, 0x55, #sizeof(#type [3] Padded))
     for i in 3
     {
         c[i].small = 1

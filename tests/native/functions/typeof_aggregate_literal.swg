@@ -2,7 +2,7 @@
 
 func typeofStructLiteralField(valueIndex: u64)->s32
 {
-    #assert(#typeof({values: [9, 4, 1], bias: 1}.values) == [3] const s32)
+    #assert(#typeof({values: [9, 4, 1], bias: 1}.values) == #type [3] const s32)
     let payload = {values: [9, 4, 1], bias: 1}
     return payload.values[valueIndex] + payload.bias
 }

@@ -377,7 +377,7 @@ using Core
         """
             struct E {}
             struct F { a: E, b: s32 }
-            #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }
+            #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof(#type [3] E), "\\n") }
             """
     expectOutput(source, "1 8 4 3\n")
 }

@@ -401,7 +401,7 @@ impl KeptPieces
     private mtd write()
     {
         var entries: Array!{KeptPiece}
-        var lists:   Array!{[..] const u8}
+        var lists:   Array!{#type [..] const u8}
         var size = 0_u64
 
         // The entries come first, once all of them are known.

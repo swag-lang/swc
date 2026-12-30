@@ -965,7 +965,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             }
         """)
     let shader = ref report.shaders[0]
-    Swag.require(shader.constantSize == #sizeof([4] #simd [4] f32) + 4 * #sizeof(u32))
+    Swag.require(shader.constantSize == #sizeof(#type [4] #simd [4] f32) + 4 * #sizeof(u32))
     Swag.require(shader.specializationSize >= 8 * #sizeof(u32))
 
     // Only what the shader reads is there.

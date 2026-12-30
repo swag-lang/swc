@@ -47,10 +47,10 @@ struct MixRows
 {
     // Rows of each channel: the existing samples, which receive the result, and the new ones.
     #[Swag.View]
-    behind: Array!{[..] f32}
+    behind: Array!{#type [..] f32}
 
     #[Swag.View]
-    front: Array!{[..] const f32}
+    front: Array!{#type [..] const f32}
 }
 
 func mixAlpha(behind, front: f32)->f32 => 1 - (1 - front) * (1 - behind)

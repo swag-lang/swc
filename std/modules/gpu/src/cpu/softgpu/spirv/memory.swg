@@ -77,7 +77,7 @@ impl Decoder
 
     // Returns the offset of `stride` times the index `indexId`, or keeps the product in `dynamic` and returns zero
     // when the index is not a constant.
-    mtd addStep(dynamic: *Array!{[2] u32}, indexId, stride: u32)->u32
+    mtd addStep(dynamic: *Array!{#type [2] u32}, indexId, stride: u32)->u32
         where ends dynamic
     {
         let index = ref .ids[indexId]
@@ -115,7 +115,7 @@ impl Decoder
         var isStatic = base.ptrStatic and not moves
         var w1       = base.ptrW1
         var constOff = 0_u32
-        var dynamic: Array!{[2] u32}
+        var dynamic: Array!{#type [2] u32}
 
         var pos = 4_u32
         if moves

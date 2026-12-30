@@ -16,7 +16,7 @@ private const MaxSegmentSteps = 4096_f32
 struct ClipTracks
 {
     clip:      maybe *const Animation
-    tracks:    Array!{[5] u32}     // Sampler driving the translation, rotation, scale, weights and visibility of each node, or `NoTrack`.
+    tracks:    Array!{#type [5] u32}     // Sampler driving the translation, rotation, scale, weights and visibility of each node, or `NoTrack`.
     codesRate: f64     // Time codes per second.
 }
 

@@ -23,7 +23,7 @@ struct SampleDescription
 }
 
 // Lists the parameter sets of an `avcC` or `hvcC` record in the order they are stored.
-private func listParameterSets(kind: PictureKind, config: [..] const u8)->Array!{[..] const u8} fail
+private func listParameterSets(kind: PictureKind, config: [..] const u8)->Array!{#type [..] const u8} fail
 {
     var result: #returntype
     let isAvc  = kind == .Avc

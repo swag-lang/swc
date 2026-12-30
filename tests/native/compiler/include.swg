@@ -4,7 +4,7 @@ const SelfBytes = #include(#file)
 // #include reads own file as byte array
 #test
 {
-    #assert(#typeof(SelfBytes) == [SelfBytes.count] u8)
+    #assert(#typeof(SelfBytes) == #type [SelfBytes.count] u8)
 
     Swag.require(SelfBytes.count > 16)
     Swag.require(SelfBytes[0] == '#'_u8)

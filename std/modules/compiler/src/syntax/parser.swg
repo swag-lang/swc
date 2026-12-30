@@ -1685,14 +1685,6 @@ private impl SyntaxParser
             return .parseErrorExpression()
 
         case .SymLeftBracket:
-
-            // The one form that types and values share.
-            let next = .next()
-            if next == .SymDotDot or next == .SymQuestion or next == .SymAsterisk or .isArrayType()
-            {
-                return .parseType()
-            }
-
             let token = .index
             return .add(.ArrayLiteral, token, .parseList(.Arguments, .SymLeftBracket))
 
@@ -3113,31 +3105,6 @@ private impl SyntaxParser
         .error(.ParserErrConstBeforeConstructor, token)
         .note(.ParserNoteConstMovesHere, .operandFirst)
         .note(.ParserNoteConstOperandEndsHere, .operandLast)
-    }
-
-    // Returns whether a `[` opens an array type: only a type can follow its `]` on the same line.
-    mtd const isArrayType()->bool
-    {
-        let close = .findClosing(.index, .SymLeftBracket, .SymRightBracket)
-        if close >= .last or (.items[close + 1].flags & .EolBefore) != .Zero
-        {
-            return false
-        }
-
-        let after = .kindAt(close + 1)
-        if after.isType()
-        {
-            return true
-        }
-
-        switch after
-        {
-        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe, .KwdStruct,
-             .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .CompilerDeclType:
-            return true
-
-        default: return false
-        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////

@@ -462,6 +462,29 @@ impl Doc.ISemantics for KnownNames
     Swag.require(found)
 }
 
+// Type-valued generic arguments keep their marker and the resolved name of the element.
+#test
+{
+    var sample: DocSample
+    sample.add("brackets.swg", """
+        #global public
+        #global namespace Brackets
+        struct Item { public value: s32 }
+        struct Box!{T} { public value: T }
+        struct Shelf { public items: Box!{#type [3] Item} }
+        """)
+    let model = Doc.makeModel(ref sample.input)
+    var found = false
+    for ref item in model.items where item.name == "Brackets.Shelf"
+    {
+        let typeName = item.members[0].typeName.toString()
+        Swag.require(typeName == "Brackets.Box!{#type [3] Brackets.Item}", typeName)
+        found = true
+    }
+
+    Swag.require(found)
+}
+
 // A damaged source gives a page of what can still be read, wherever it is cut or changed.
 #test
 {

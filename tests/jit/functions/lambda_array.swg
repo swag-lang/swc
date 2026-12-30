@@ -11,7 +11,7 @@ func runExplicitLambdaArray()->bool
     let explicit = func(pair: LambdaPair, values: [4] s32)->[4] s32
     {
         #assert(#typeof(pair) == LambdaPair)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         return [values[0] + pair.a, values[1] + pair.b, values[2] - pair.a, values[3] - pair.b]
     }
 

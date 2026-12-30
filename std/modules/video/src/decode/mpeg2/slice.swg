@@ -132,7 +132,7 @@ impl SliceDecoder
         }
     }
 
-    private mtd resetVectors() { Memory.clear(ref .predictors, #sizeof([2, 2] Vector)) }
+    private mtd resetVectors() { Memory.clear(ref .predictors, #sizeof(#type [2, 2] Vector)) }
 
     private mtd readQuantiser() fail
     {

@@ -51,7 +51,7 @@ func hasCoreAliasLifecycleFlags(type: typeinfo)->bool
 func testCoreAliasLifecycleRuntimeFlags()->bool
 {
     let aliasType = #typeof(CoreAliasLifecycleStrict)
-    let arrayType = #typeof([2] CoreAliasLifecycleStrict)
+    let arrayType = #typeof(#type [2] CoreAliasLifecycleStrict)
     if aliasType.kind != TypeInfoKind.Alias or arrayType.kind != TypeInfoKind.Array
     {
         return false
@@ -83,8 +83,8 @@ func testCoreAliasLifecycleRuntimeFlags()->bool
         return false
     }
 
-    let arrayRaw = Memory.alloc(#sizeof([2] CoreAliasLifecycleProbe))
-    defer Memory.free(arrayRaw, #sizeof([2] CoreAliasLifecycleProbe))
+    let arrayRaw = Memory.alloc(#sizeof(#type [2] CoreAliasLifecycleProbe))
+    defer Memory.free(arrayRaw, #sizeof(#type [2] CoreAliasLifecycleProbe))
     let values = cast([*] CoreAliasLifecycleProbe, arrayRaw)
     values[0].value = 11
     values[1].value = 22
@@ -100,14 +100,14 @@ func testCoreAliasLifecycleRuntimeFlags()->bool
         return false
     }
 
-    let nestedArrayType = #typeof([3][2] CoreAliasLifecycleStrict)
+    let nestedArrayType = #typeof(#type [3][2] CoreAliasLifecycleStrict)
     if nestedArrayType.kind != TypeInfoKind.Array or not hasCoreAliasLifecycleFlags(nestedArrayType)
     {
         return false
     }
 
-    let nestedArrayRaw = Memory.alloc(#sizeof([3][2] CoreAliasLifecycleProbe))
-    defer Memory.free(nestedArrayRaw, #sizeof([3][2] CoreAliasLifecycleProbe))
+    let nestedArrayRaw = Memory.alloc(#sizeof(#type [3][2] CoreAliasLifecycleProbe))
+    defer Memory.free(nestedArrayRaw, #sizeof(#type [3][2] CoreAliasLifecycleProbe))
 
     resetCoreAliasLifecycleCounters()
     Memory.postCopyType(nestedArrayRaw, nestedArrayType)

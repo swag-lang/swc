@@ -160,13 +160,13 @@ enum ArrayBacked: [2] const s32
     A = [1, 2],
     B = [10, 20]
 }
-#assert(#typeof(ArrayBacked).rawType == [2] const s32)
+#assert(#typeof(ArrayBacked).rawType == #type [2] const s32)
 
 enum StrictArrayAliasBacked: EnumStrictArrayAlias
 {
     A = cast(EnumStrictArrayAlias, [3, 4])
 }
-#assert(#typeof(StrictArrayAliasBacked).rawType == [2] const s32)
+#assert(#typeof(StrictArrayAliasBacked).rawType == #type [2] const s32)
 
 enum SliceBacked: [..] const s32
 {

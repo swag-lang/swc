@@ -61,7 +61,7 @@ private struct SlotSharer
     slots:       Array!{SharedSlot}
     accesses:    Array!{SlotAccess}
     firstAccess: Array!{u32}         // Accesses of each block
-    next:        Array!{[2] u32}     // The blocks after each one, or `NoValue`
+    next:        Array!{#type [2] u32}     // The blocks after each one, or `NoValue`
     needed:      Array!{u64}         // Parts of each slot that are read after the start of each block, before they are written
     wanted:      Array!{u64}         // Bits of the slots whose parts are in `needed`, for each block. Nothing is written for the others
     state:       Array!{u64}         // The parts at one place

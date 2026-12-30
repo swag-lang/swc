@@ -497,7 +497,7 @@ impl TextureCook
 
     func packWriter(cooked: CookedLevels, key: Cook.Key, mip0 = false)->Streaming.Pack.Writer
     {
-        var parts: Array!{[..] const u8}
+        var parts: Array!{#type [..] const u8}
         let levelCount = levelCountOf(cooked.width, cooked.height)
         let first = levelCount > 1 ? 1_u32 : 0_u32
         if mip0

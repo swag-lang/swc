@@ -63,7 +63,7 @@ func semaTest007()
     var view:    [..] s32 = arr
     let viewRef: *const ([..] s32) = ref view
     let sub = (deref viewRef)[1 until 3]
-    #assert(#typeof(sub) == [..] s32)
+    #assert(#typeof(sub) == #type [..] s32)
 
     let text      = "string"
     let textRef: *const string = ref text

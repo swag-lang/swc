@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Adds the edges of `geometry` to `edges`, its vertices named by position in `vertices`, so that
 // an edge two clusters share counts twice.
-func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
+func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{#type [3] u32, u32}, edges: *HashTable!{u64, u32})
 {
     var remap: Array!{u32}
     for vertex in geometry.vertices
@@ -59,7 +59,7 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}
     Swag.require(levels.back().indexCount == rootIndices)
 
     // The edges the original surface leaves open are the border every level keeps.
-    var vertices: HashTable!{[3] u32, u32}
+    var vertices: HashTable!{#type [3] u32, u32}
     var border:   HashTable!{u64, u32}
     var drawn:    Array!{u32}
     let cooked = expect ClusterLevel.cook(dag)

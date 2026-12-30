@@ -21,7 +21,7 @@ struct IrPackWriter
     lanes:   u32
     places:  Array!{u32}         // Values that hold an address
     scalars: Array!{u32}         // Values of type `type` that every lane can read
-    rows:    Array!{[4] u32}     // What the lanes of the operations before computed
+    rows:    Array!{#type [4] u32}     // What the lanes of the operations before computed
     noise:   u32                 // Chances in a hundred for a lane to be different
 }
 

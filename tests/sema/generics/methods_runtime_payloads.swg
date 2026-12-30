@@ -32,7 +32,7 @@ func semaTest001()
     let ptr = box.firstPtr()
     let sl  = box.toLocalSlice()
 
-    #assert(#typeof(ptr) == [*] s32)
-    #assert(#typeof(sl) == [..] s32)
+    #assert(#typeof(ptr) == #type [*] s32)
+    #assert(#typeof(sl) == #type [..] s32)
     #assert(#typeof(sl[0]) == s32)
 }

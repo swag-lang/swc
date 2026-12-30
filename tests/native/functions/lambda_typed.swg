@@ -115,7 +115,7 @@ func squareValue(value: s32)->s32 => value * value
     let cb: LambdaAggregate = func(payload, values, boxed)
     {
         #assert(#typeof(payload) == LambdaPayload)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         #assert(#typeof(boxed) == any)
 
         return {
@@ -158,7 +158,7 @@ func squareValue(value: s32)->s32 => value * value
     let explicit = func(pair: LambdaPair, values: [4] s32)->[4] s32
     {
         #assert(#typeof(pair) == LambdaPair)
-        #assert(#typeof(values) == [4] s32)
+        #assert(#typeof(values) == #type [4] s32)
         return [values[0] + pair.a, values[1] + pair.b, values[2] - pair.a, values[3] - pair.b]
     }
 
@@ -174,7 +174,7 @@ func squareValue(value: s32)->s32 => value * value
     let cb: LambdaTypedVariadic = func(pair, marks, payloads)->u64
     {
         #assert(#typeof(pair) == LambdaPair)
-        #assert(#typeof(marks) == [2] u16)
+        #assert(#typeof(marks) == #type [2] u16)
         #assert(#typeof(payloads[0]) == LambdaPayload)
 
         var acc: u64 = cast(u64, pair.a) + cast(u64, pair.b) + cast(u64, marks[0]) + cast(u64, marks[1])

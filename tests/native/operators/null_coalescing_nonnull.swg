@@ -68,6 +68,6 @@ func selectedValue(value: maybe IValue)->u32 => (value orelse fallbackValue())!.
     let slice:   [..] const u32       = values
     let noSlice: maybe [..] const u32 = null
     let resolvedSlice                 = slice orelse noSlice
-    #assert(#typeof(resolvedSlice) == [..] const u32)
+    #assert(#typeof(resolvedSlice) == #type [..] const u32)
     Swag.require(resolvedSlice[1] == 42)
 }

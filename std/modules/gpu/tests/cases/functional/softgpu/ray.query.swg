@@ -105,7 +105,7 @@ using Swag, Core
     var random: Random.Generator
     random.seedU64(4)
 
-    func fill(level: *Gpu.SoftGpu.Ray.BottomLevel, corners: *const Array!{[3] f32})
+    func fill(level: *Gpu.SoftGpu.Ray.BottomLevel, corners: *const Array!{#type [3] f32})
     {
         level.clear()
         level.addGeometry(true)
@@ -124,7 +124,7 @@ using Swag, Core
         return [(random.nextF32() - 0.5) * scale, (random.nextF32() - 0.5) * scale, (random.nextF32() - 0.5) * scale]
     }
 
-    var first, last: Array!{[3] f32}
+    var first, last: Array!{#type [3] f32}
     for _ in Triangles
     {
         let start = point(ref random, 10)

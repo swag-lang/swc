@@ -148,7 +148,7 @@ func fillsEachPart(tail: *Tail, values: [..] u32)
 func copiesWhatIsThere(from: *const u64)->u64
 {
     var into: [2] u64
-    Swag.memset(ref into, 0, #sizeof([2] u64))
+    Swag.memset(ref into, 0, #sizeof(#type [2] u64))
     Swag.memcpy(ref into, from, #sizeof(u64))
     return into[0]
 }

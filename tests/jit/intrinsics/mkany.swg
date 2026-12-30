@@ -77,7 +77,7 @@ enum MkanyKind: u16
     {
         var arr: [6] s32 = [1, 2, 3, 4, 5, 6]
         let ptr          = cast(*[6] s32, ref arr)
-        let a:   any     = Swag.makeAny(ptr, [6] s32)
+        let a:   any     = Swag.makeAny(ptr, #type [6] s32)
         let p            = cast(*[6] s32, a.buffer)
         let value        = deref p
         var acc: s32     = 0

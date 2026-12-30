@@ -921,7 +921,7 @@ wait, and nothing changes it after, so that each thread reads it without a lock.
 */
 #test
 {
-    var squares: Swag.Once!{[16] u64}
+    var squares: Swag.Once!{#type [16] u64}
     var sum:     u64
     parallel for |ref squares, reduce sum with +| index in 16_u64
     {

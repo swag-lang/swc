@@ -134,14 +134,14 @@ func semaTest003()
 {
     var a: [4] s32
     var s = cast([..] s32, a)
-    #assert(#typeof(s) == [..] s32)
+    #assert(#typeof(s) == #type [..] s32)
 }
 
 func semaTest004()
 {
     var a: [4] u8
     var s = cast([..] u16, a)
-    #assert(#typeof(s) == [..] u16)
+    #assert(#typeof(s) == #type [..] u16)
 }
 
 func takeStringValue(value: string)->u64

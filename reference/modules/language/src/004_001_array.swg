@@ -13,7 +13,10 @@ deterministic.
 # Declaring a Static Array
 
 A static array is declared using the syntax '[N] type', where 'N' is the number
-of elements.
+of elements. This form is used where the grammar asks for a type, such as a
+variable declaration or a cast destination. Write `#type [N] T` when an
+expression needs the type itself, such as `#sizeof(#type [4] s32)` or
+`Array!{#type [4] s32}`. The same rule applies to `[..] T`, `[*] T` and `[?] T`.
 */
 #test
 {
@@ -58,12 +61,15 @@ The '.buffer' intrinsic retrieves the address of the first element in an array.
 # Array Literals
 
 An array literal is a list of elements enclosed in brackets '[A, B, ...]'.
+An opening bracket in an expression starts this list. Index it directly as `[10, 20][1]`.
 */
 #test
 {
     var arr = [1, 2, 3, 4]
     #assert(arr.count == 4)
     #assert(#typeof(arr) == #type [4] s32)
+    let picked = [10, 20][1]
+    Swag.require(picked == 20)
 }
 
 /**

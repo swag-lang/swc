@@ -106,7 +106,7 @@ func semaTest004()
 func semaTestIndexedEnumValues()
 {
     const reordered: [ReorderedIndexedSlot] s32 = [10, 20, 30]
-    #assert(#typeof(reordered) == [ReorderedIndexedSlot] s32)
+    #assert(#typeof(reordered) == #type [ReorderedIndexedSlot] s32)
     let first  = reordered[ReorderedIndexedSlot.First]
     let second = reordered[ReorderedIndexedSlot.Second]
     let third  = reordered[ReorderedIndexedSlot.Third]
@@ -115,7 +115,7 @@ func semaTestIndexedEnumValues()
     #assert(#typeof(third) == s32)
 
     const singleton: [SingletonIndexedSlot] s32 = [42]
-    #assert(#typeof(singleton) == [SingletonIndexedSlot] s32)
+    #assert(#typeof(singleton) == #type [SingletonIndexedSlot] s32)
     let only = singleton[SingletonIndexedSlot.Only]
     #assert(#typeof(only) == s32)
 }
@@ -127,6 +127,6 @@ func semaTest005()
     var values: [IndexedByte] u8
     values[IndexedByte.Two] = 7
 
-    #assert(#typeof(values) == [IndexedByte] u8)
+    #assert(#typeof(values) == #type [IndexedByte] u8)
     #assert(#typeof(values[IndexedByte.Two]) == u8)
 }

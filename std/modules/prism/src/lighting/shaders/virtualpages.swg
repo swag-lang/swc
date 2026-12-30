@@ -1251,7 +1251,7 @@ private impl VirtualCullPush
         while i < job.slotCount
         {
             // The dispatch of the mesh tasks, then the number of draws.
-            deref recordTo!{[4] u32}(draws, Bins[i]) = [(Kept[i] + 31) / 32, 1, 1, Kept[i]]
+            deref recordTo!{#type [4] u32}(draws, Bins[i]) = [(Kept[i] + 31) / 32, 1, 1, Kept[i]]
             .countCasters(Kept[i])
             i += CullGroup
         }

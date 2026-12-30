@@ -60,12 +60,7 @@ private func buildWalk(seed: u64, isDown: *bool)->IrModule
     let b = ref w.b
     deref isDown = w.isDown
     w.memory     = b.op(.SlotAddress, .I64, b.slot(Bytes))
-    let fill = b.value(.I64)
-    b.copy(fill, b.integer(.I64, 0))
-    let filling = b.addBlock()
-    let ready   = b.addBlock()
-    b.jump(filling)
-    b.begin(filling)
+    let {index: fill, loop: filling, done: ready} = b.beginTurns()
     let mix = b.op(.Mul, .I64, b.op(.Add, .I64, fill, 0), b.integer(.I64, 0x1E37_79B9_7F4A_7C15))
     b.store(.I64, b.op(.Add, .I64, w.memory, fill), mix)
     b.copy(fill, b.op(.Add, .I64, fill, b.integer(.I64, 8)))

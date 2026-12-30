@@ -379,12 +379,7 @@ private enum Dot
 
     var module: IrModule
     var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
     let value  = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
     b.store(.F32, b.op(.Add, .I64, 1, offset), b.op(.IntToFloatU, .F32, value))
@@ -418,12 +413,7 @@ private enum Dot
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let next   = b.op(.Add, .I64, index, b.integer(.I64, 1))
         let first  = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, index)))
         let second = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, next)))
@@ -479,12 +469,7 @@ private enum Dot
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let place = b.op(.Mul, .I64, index, b.integer(.I64, cast(s64, stride)))
         let field = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, place)))
         let value = b.op(.ShrU, .I32, b.op(.Mul, .I32, field, b.integer(.I32, 77)), b.integer(.I32, 3))

@@ -168,12 +168,7 @@ impl UpdateWriter
     {
         var module: IrModule
         var b      = IrWriter.start(ref module, "fields", .I64, [.I64, .I64, .I64, .I64])
-        let offset = b.value(.I64)
-        b.copy(offset, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index: offset, loop, done} = b.beginTurns()
         let at = b.op(.Add, .I64, 0, offset)
         for k in 4_u64
         {

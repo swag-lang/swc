@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -11,7 +12,11 @@ alias UnaryDouble = func(f64)->f64
     Swag.require(library.isOpen())
     let address = library.symbol("cos_suffix"[until 3])
     Swag.require(address != null)
-    let cosine = cast(UnaryDouble, address)
+    var cosine: UnaryDouble
+    #[Swag.Trusted("The address is the one of cos in libm, which has this signature")]
+    {
+        cosine = cast(UnaryDouble, address)
+    }
     let result = cosine(0)
     Swag.require(result == 1)
     Swag.require((unwrap library.load!{UnaryDouble}("cos"))(0) == 1)

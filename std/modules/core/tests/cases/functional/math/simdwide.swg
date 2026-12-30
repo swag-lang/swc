@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Math
@@ -20,11 +21,18 @@ using Swag, Math
         source[i] = cast(u8, i)
     }
 
-    let v = Simd.loadWide(source.buffer + 1)
+    var v: Simd.U8x32
+    #[Swag.Trusted("The array has thirty three bytes, so thirty two follow the second one")]
+    {
+        v = Simd.loadWide(source.buffer + 1)
+    }
     Swag.require(v[0] == 1 and v[31] == 32)
 
     var copy: [32] u8
-    Simd.store(copy.buffer, v)
+    #[Swag.Trusted("The array has the thirty two bytes that the store writes")]
+    {
+        Simd.store(copy.buffer, v)
+    }
     Swag.require(copy[0] == 1 and copy[31] == 32)
 
     let low  = Simd.lowHalf(v)
@@ -114,7 +122,11 @@ using Swag, Math
     }
 
     let indices: Simd.U32x8 = [19, 0, 4, 4, 9, 1, 2, 3]
-    let gathered = Simd.gather(table.buffer, indices)
+    var gathered: Simd.S32x8
+    #[Swag.Trusted("The table has twenty numbers, and no index is above nineteen")]
+    {
+        gathered = Simd.gather(table.buffer, indices)
+    }
     Swag.require(gathered[0] == 361 and gathered[4] == 81 and gathered[7] == 9)
 
     let ones  = Simd.splatWide(1_u8)

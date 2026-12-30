@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -42,7 +43,7 @@ using Swag
     let fileName = CoreTests.makeFilesystemTestPath("core_textreader_terminated.tmp")
     defer discard catch File.delete(fileName)
     var payload: [PayloadSize] u8
-    Memory.set(payload.buffer, 'x'_u8, payload.count)
+    Slice.fill(payload[0 to], 'x'_u8)
     discard expect File.writeAllBytes(fileName, payload)
 
     var reader: File.TextReader
@@ -51,11 +52,18 @@ using Swag
     var scratch: ScratchAllocator
     scratch.setCapacity(ScratchSize, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: IAllocator = ref scratch
+    var allocator: IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        allocator = ref scratch
+    }
     scope
     {
         let storage = Memory.alloc(ScratchSize, allocator)
-        Memory.set(storage, 0xA5, ScratchSize)
+        #[Swag.Trusted("The allocation above has this count of bytes")]
+        {
+            Memory.set(storage, 0xA5, ScratchSize)
+        }
     }
 
     scratch.releaseAll()
@@ -64,7 +72,10 @@ using Swag
         let content = expect reader.readToEnd()
         Swag.require(Slice.equals(content.toSlice(), payload))
         Swag.require(content.capacity > content.length)
-        Swag.require(content.storage()[content.length] == 0)
+        #[Swag.Trusted("A String keeps a zero byte after its text, so the byte that follows the text is allocated")]
+        {
+            Swag.require(content.storage()[content.length] == 0)
+        }
     }
 }
 
@@ -150,9 +161,11 @@ using Swag
     longLine[ByteSink.WindowSize]     = '\n'
     longLine[ByteSink.WindowSize + 1] = 0
 
-    let longText = Swag.makeString(longLine.storage(), longLine.count)
+    let longText = cast(string, longLine.toSlice())
     var lines: Array!{string}
-    lines.add(["", "first\r\n\x00go", "", longText, "", "last\x00\r", ""])
+    lines.add(["", "first\r\n\x00go", ""])
+    lines.add(longText)
+    lines.add(["", "last\x00\r", ""])
     let written = expect File.writeAllLines(fileName, lines)
     let actual  = expect File.readAllBytes(fileName)
 
@@ -178,7 +191,7 @@ using Swag
     const Tail     = "\r\nfirst\ra\x00😀\n\nlast"
     const Expected = "\nfirst\na\x00😀\n\nlast\n"
     var prefix: [Boundary - Bom.count - 1] u8
-    Memory.set(prefix.buffer, 'a'_u8, prefix.count)
+    Slice.fill(prefix[0 to], 'a'_u8)
     var source: String = Bom
     source.append(cast(string, prefix))
     source.append(Tail)
@@ -189,7 +202,10 @@ using Swag
     Swag.require(bytes.count == prefix.count + Expected.count)
     Swag.require(Slice.equals(bytes[until prefix.count], prefix))
     Swag.require(Slice.equals(bytes[prefix.count to], Expected))
-    Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+    #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+    {
+        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+    }
 
     // A final line ending needs no additional LF, and a bare BOM supplies no line.
     for ended in ["one\n", "one\r", "one\r\n"]
@@ -344,18 +360,18 @@ using Swag
     var payload: [RuneStart + Ending.count] u8
     #assert(payload.count - TailStart > Window)
 
-    Memory.copy(payload.buffer, Bom.buffer, Bom.count)
-    Memory.set(payload.buffer + Bom.count, 'a'_u8, Window - Bom.count - 1)
+    Slice.copy(payload[0 until Bom.count], Bom)
+    Slice.fill(payload[Bom.count until Bom.count + Window - Bom.count - 1], 'a'_u8)
     payload[Window - 1] = '\r'
     payload[Window]     = '\n'
-    Memory.copy(payload.buffer + TailStart, TailPrefix.buffer, TailPrefix.count)
+    Slice.copy(payload[TailStart until TailStart + TailPrefix.count], TailPrefix)
     let pattern = cast([..] const u8, "x9Z\r\nq")
     for index in RuneStart - TailStart - TailPrefix.count
     {
         payload[TailStart + TailPrefix.count + index] = pattern[index % pattern.count]
     }
 
-    Memory.copy(payload.buffer + RuneStart, Ending.buffer, Ending.count)
+    Slice.copy(payload[RuneStart until RuneStart + Ending.count], Ending)
     let fileName = CoreTests.makeFilesystemTestPath("core_textreader_large_tail.tmp")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, payload)
@@ -368,7 +384,10 @@ using Swag
     Swag.require(Slice.equals(line.toSlice(), payload[Bom.count until Window - 1]))
     let tail = expect reader.readToEnd()
     Swag.require(Slice.equals(tail.toSlice(), payload[TailStart to]))
-    Swag.require(tail.capacity > tail.length and tail.storage()[tail.length] == 0)
+    #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+    {
+        Swag.require(tail.capacity > tail.length and tail.storage()[tail.length] == 0)
+    }
 
     for _ in 2
     {
@@ -401,7 +420,7 @@ using Swag
 
     payload[64 * 1024 - 1] = '\r'_u8
     payload[64 * 1024]     = '\n'_u8
-    Memory.copy(payload.buffer + 64 * 1024 + 1, "tail".buffer, 4)
+    Slice.copy(payload[64 * 1024 + 1 until 64 * 1024 + 1 + 4], "tail"[0 until 4])
     discard expect File.writeAllBytes(fileName, payload)
 
     var reader: File.TextReader

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Math
@@ -30,21 +31,38 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     }
 
     // An offset of one makes the load deliberately unaligned.
-    let v = Simd.load(source.buffer + 1)
+    var v: Simd.U8x16
+    #[Swag.Trusted("The array has seventeen bytes, so sixteen follow the second one")]
+    {
+        v = Simd.load(source.buffer + 1)
+    }
     Swag.require(v[0] == 2 and v[15] == 17)
 
     var full: [16] u8
-    Simd.store(full.buffer, v)
+    #[Swag.Trusted("The array has the sixteen bytes that the store writes")]
+    {
+        Simd.store(full.buffer, v)
+    }
     Swag.require(full[0] == 2 and full[15] == 17)
 
     var narrow: [16] u8
-    Simd.storeLow8(narrow.buffer, v)
+    #[Swag.Trusted("The array has sixteen bytes, and the store writes the first eight")]
+    {
+        Simd.storeLow8(narrow.buffer, v)
+    }
     Swag.require(narrow[7] == 9 and narrow[8] == 0)
-    Simd.storeLow4(narrow.buffer + 8, v)
+    #[Swag.Trusted("The array has sixteen bytes, and the store writes four after the eighth")]
+    {
+        Simd.storeLow4(narrow.buffer + 8, v)
+    }
     Swag.require(narrow[8] == 2 and narrow[11] == 5 and narrow[12] == 0)
 
     var quads: [4] s32 = [1, 2, 3, 4]
-    let w = Simd.load(quads.buffer)
+    var w: Simd.S32x4
+    #[Swag.Trusted("The array has the four numbers of one vector")]
+    {
+        w = Simd.load(quads.buffer)
+    }
     Swag.require(w[3] == 4)
 }
 
@@ -78,7 +96,11 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
         table[i] = cast(s32, i) * cast(s32, i) - 31
     }
 
-    let gathered = Simd.gather(table.buffer, cast(Simd.U32x4, [16_u32, 3, 3, 9]))
+    var gathered: Simd.S32x4
+    #[Swag.Trusted("The table has seventeen numbers, and no index is above sixteen")]
+    {
+        gathered = Simd.gather(table.buffer, cast(Simd.U32x4, [16_u32, 3, 3, 9]))
+    }
     Swag.require(gathered[0] == 225 and gathered[1] == -22 and gathered[2] == -22 and gathered[3] == 50)
 }
 
@@ -130,7 +152,11 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
         lanes[i] = cast(u8, (i * 3))
     }
 
-    let value    = Simd.load(lanes.buffer)
+    var value: Simd.U8x16
+    #[Swag.Trusted("The array has the sixteen bytes of one vector")]
+    {
+        value = Simd.load(lanes.buffer)
+    }
     let reversed = Simd.shuffle(value, cast(Simd.U8x16, [15_u8, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]))
     Swag.require(reversed[0] == 45 and reversed[15] == 0)
     let cleared = Simd.shuffle(value, cast(Simd.U8x16, [128_u8, 1, 128, 3, 128, 5, 128, 7, 128, 9, 128, 11, 128, 13, 128, 15]))

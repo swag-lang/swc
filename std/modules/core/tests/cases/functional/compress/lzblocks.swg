@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core.Compress
@@ -125,7 +126,7 @@ func checkRoundTrip(input: [..] const u8)
     for index in ChunkCount
     {
         let start = ((index * 197) & 2047) * ChunkSize
-        Memory.copy(data.storage() + HistorySize + index * ChunkSize, data.storage() + start, ChunkSize)
+        Slice.copy(data[HistorySize + index * ChunkSize until HistorySize + index * ChunkSize + ChunkSize], data[start until start + ChunkSize])
     }
 
     let fast    = expect Lz4.compress(data.toSlice())
@@ -309,7 +310,7 @@ func checkRoundTrip(input: [..] const u8)
 
     for index in 1 to 3
     {
-        Memory.copy(data.storage() + index * Period, data.storage(), Period)
+        Slice.copy(data[index * Period until index * Period + Period], data[0 until Period])
     }
 
     let fast   = expect Snappy.compress(data.toSlice())

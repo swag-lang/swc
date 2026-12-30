@@ -1,8 +1,9 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
 
-var StaticArrayDropCount: s32 = 0
+tls var StaticArrayDropCount: s32 = 0
 
 struct StaticArrayVisitProbe
 {
@@ -177,9 +178,18 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
 {
     var values: StaticArray!{s32, 5_u64}
     let initialized = values.emplaceInitAddress(2)
-    Swag.require(initialized[0] == 0 and initialized[1] == 0)
-    initialized[0] = 1
-    initialized[1] = 2
+    #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
+    {
+        Swag.require(initialized[0] == 0 and initialized[1] == 0)
+    }
+    #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
+    {
+        initialized[0] = 1
+    }
+    #[Swag.Trusted("emplaceInitAddress made room for two values, and set them")]
+    {
+        initialized[1] = 2
+    }
     values.add(3)
     values.add(4)
     values.add(5)
@@ -272,10 +282,13 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     {
         var values: StaticArray!{StaticArrayDropTracked, 4_u64}
         let seed = values.emplaceAddress(4)
-        seed[0].value = 1
-        seed[1].value = 2
-        seed[2].value = 3
-        seed[3].value = 4
+        #[Swag.Trusted("emplaceAddress made room for four values, which are written here")]
+        {
+            seed[0].value = 1
+            seed[1].value = 2
+            seed[2].value = 3
+            seed[3].value = 4
+        }
 
         values.removeAtOrdered(2, 2)
 
@@ -292,14 +305,20 @@ func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
     resetStaticArrayDropTrace()
     var values: StaticArray!{StaticArrayDropTracked, 3_u64}
     let initial = values.emplaceAddress(2)
-    initial[0].value = 1
-    initial[1].value = 2
+    #[Swag.Trusted("emplaceAddress made room for two values, which are written here")]
+    {
+        initial[0].value = 1
+        initial[1].value = 2
+    }
 
     values.clear()
     Swag.require(values.isEmpty() and StaticArrayDropCount == 2)
 
     let appended = values.emplaceInitAddress()
-    appended[0].value = 3
+    #[Swag.Trusted("emplaceInitAddress made room for one value")]
+    {
+        appended[0].value = 3
+    }
     values.free()
     Swag.require(values.isEmpty() and StaticArrayDropCount == 3)
 }

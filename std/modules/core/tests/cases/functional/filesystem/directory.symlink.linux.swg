@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -21,7 +22,10 @@ using Swag
     expect File.writeAllText(marker, "keep")
     for suffix in ["", "/", "/./"]
     {
-        Swag.require(Linux.symlinkat(target.storage(), Linux.AT_FDCWD, link.storage()) == 0)
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            Swag.require(Linux.symlinkat(target.storage(), Linux.AT_FDCWD, link.storage()) == 0)
+        }
         var requested = String.from(link)
         requested.append(suffix)
 
@@ -47,9 +51,18 @@ using Swag
     defer discard catch Directory.delete(root, recurse: true)
     expect Directory.create(directory)
     expect File.writeAllText(regular, "entry")
-    Swag.require(Linux.symlinkat(regular.storage(), Linux.AT_FDCWD, fileLink.storage()) == 0)
-    Swag.require(Linux.symlinkat(directory.storage(), Linux.AT_FDCWD, folderLink.storage()) == 0)
-    Swag.require(Linux.symlinkat(missing.storage(), Linux.AT_FDCWD, missingLink.storage()) == 0)
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.symlinkat(regular.storage(), Linux.AT_FDCWD, fileLink.storage()) == 0)
+    }
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.symlinkat(directory.storage(), Linux.AT_FDCWD, folderLink.storage()) == 0)
+    }
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        Swag.require(Linux.symlinkat(missing.storage(), Linux.AT_FDCWD, missingLink.storage()) == 0)
+    }
 
     let paths = expect Directory.enumerateFilePaths(root)
     let files = expect Directory.enumerateFiles(root)

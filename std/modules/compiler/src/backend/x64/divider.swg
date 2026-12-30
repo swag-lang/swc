@@ -258,7 +258,11 @@ impl Emitter
             let isWideSigned = plan.form == .WideSigned or plan.form == .WideSignedAdd
             dividend = .dividendOf(inst, false)
             quotient = Rdx
-            if dividend == Rax or dividend == Rdx
+            let direct = plan.form == .Wide and
+                         isQuotient and
+                         dst != NoReg and
+                         (dst != Rdx or dividend == Rax or dividend == Rdx)
+            if not direct and (dividend == Rax or dividend == Rdx)
             {
                 asm.mov(true, R10, dividend)
                 dividend = R10
@@ -272,8 +276,20 @@ impl Emitter
                 asm.shiftImm(.Shr, true, regOperand(R11), plan.preShift)
             }
 
-            asm.movImm(Rax, plan.factor)
-            asm.unary(isWideSigned ? 5 : 4, true, regOperand(factor))
+            if direct
+            {
+                // MULX writes the high half straight to the result. Either
+                // the dividend or the inverse can be the implicit factor.
+                asm.movImm(factor == Rdx ? Rax : Rdx, plan.factor)
+                asm.vex(false, .PF2, .Op0F38, 0xF6, dst, R11, regOperand(factor == Rdx ? Rax : factor), w: true)
+                quotient = dst
+            }
+            else
+            {
+                asm.movImm(Rax, plan.factor)
+                asm.unary(isWideSigned ? 5 : 4, true, regOperand(factor))
+            }
+
             var shift = plan.shift
             switch plan.form
             {
@@ -295,7 +311,7 @@ impl Emitter
 
             if shift
             {
-                asm.shiftImm(isWideSigned ? .Sar : .Shr, true, regOperand(Rdx), shift)
+                asm.shiftImm(isWideSigned ? .Sar : .Shr, true, regOperand(quotient), shift)
             }
 
             if isWideSigned

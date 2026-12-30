@@ -643,3 +643,73 @@ private func buildBoxes()->IrModule
         Swag.require(checkModule(ref module, ref source))
     }
 }
+
+// A guard may precede the second read only if its last byte
+// belongs to the array, even when the first guard fails.
+private func packChannels(size: u64, start: s64)->bool
+{
+    var module: IrModule
+    var b       = IrWriter.start(ref module, "channels", .I64, [.I64, .I64, .I64, .I64])
+    let data    = b.op(.GlobalAddress, .I64, imm: 64)
+    let counter = b.value(.I64)
+    let one     = b.integer(.I64, 1)
+    let limit   = b.integer(.I64, 32)
+    let scale   = b.integer(.I64, 8)
+    let gain    = b.float32(0.5)
+    let zero    = b.float32(0)
+    var states: [2] u32
+    for i in 2
+    {
+        states[i] = b.value(.F32)
+        b.copy(states[i], zero)
+    }
+
+    b.copy(counter, b.integer(.I64, start))
+    let loop  = b.addBlock()
+    let right = b.addBlock()
+    let next  = b.addBlock()
+    let done  = b.addBlock()
+    let stop  = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let address = b.op(.Add, .I64, data, b.op(.Mul, .I64, counter, scale))
+    for i in 2
+    {
+        if i
+        {
+            b.begin(right)
+        }
+
+        let sample = b.op(.Load, .F32, address, imm: i * 4)
+        var x      = states[i]
+        for _ in 12
+        {
+            x = b.op(.MulAddF, .F32, x, gain, sample)
+        }
+
+        b.copy(states[i], x)
+        b.branch(b.op(.LtF, .F32, x, zero), stop, i ? next : right)
+    }
+
+    b.begin(next)
+    let increment = b.op(.Add, .I64, counter, one)
+    b.copy(counter, increment)
+    b.branch(b.op(.LtS, .I64, increment, limit), loop, done)
+    b.begin(done)
+    b.ret(counter)
+    b.begin(stop)
+    b.trap(.Overflow)
+    var graph: FlowGraph
+    graph.build(ref module.functions[0])
+    graph.findLoops()
+    var packer: LanePacker
+    let places = [KeptPlace{64, size}]
+    return packer.run(ref module.functions[0], places, ref graph)
+}
+
+#test
+{
+    Swag.require(packChannels(256, 0))
+    Swag.require(not packChannels(255, 0))
+    Swag.require(not packChannels(256, -1))
+}

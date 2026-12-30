@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -44,7 +45,7 @@ using Swag
 func verifySha2HmacLifecycle!{Hmac}()
 {
     var longKey: [131] u8
-    Memory.set(longKey.buffer, 0xAA_u8, longKey.count)
+    Slice.fill(longKey[0 to], 0xAA_u8)
     let message  = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     let shortKey = cast([..] const u8, "Jefe")
 
@@ -56,7 +57,11 @@ func verifySha2HmacLifecycle!{Hmac}()
     hmac.update(message[7 until message.count])
     Swag.require(Crypto.constantTimeEqual(hmac.finalize(), Hmac.compute(shortKey, message)))
 
-    let storage = Swag.makeSlice(cast([*] const u8, ref hmac), #sizeof(Hmac))
+    var storage: [..] const u8
+    #[Swag.Trusted("The slice shows the sizeof bytes of the local object, which stays for as long as it is read")]
+    {
+        storage = Swag.makeSlice(cast([*] const u8, ref hmac), #sizeof(Hmac))
+    }
     for byte in storage
     {
         Swag.require(byte == 0)

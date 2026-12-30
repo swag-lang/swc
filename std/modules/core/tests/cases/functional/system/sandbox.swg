@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core.Errors
@@ -8,7 +9,10 @@ func createSandboxTestDirectoryLink(link, target: string)->bool
     {
         let nativeLink   = String.from(link)
         let nativeTarget = String.from(target)
-        return Linux.symlinkat(nativeTarget.storage(), Linux.AT_FDCWD, nativeLink.storage()) == 0
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            return Linux.symlinkat(nativeTarget.storage(), Linux.AT_FDCWD, nativeLink.storage()) == 0
+        }
     }
     else
     {

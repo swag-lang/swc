@@ -165,6 +165,54 @@ impl PlaceFinder
         return true
     }
 
+    // A read moved before a check must fit even when that check fails.
+    // Express its address in bytes as global + offset + stride * counter.
+    mtd staysInside(function: *IrFunction, places: [..] const KeptPlace, load: *const IrInst, first, counter: u32, count: u64)->bool
+    {
+        var sum: AddressSum
+        if not .addTerms(function, ref sum, load.a, 1, first, 0)
+        {
+            return false
+        }
+
+        var stride = 0_u64
+        var size   = 0_u64
+        for term in sum.terms[until sum.count]
+        {
+            if term.value == counter
+            {
+                stride = term.scale
+                continue
+            }
+
+            let at = .homes[term.value]
+            if size or term.scale != 1 or at == NoValue
+            {
+                return false
+            }
+
+            let base = function.code[at]
+            if base.op != .GlobalAddress or base.a == WholeData or base.detail != 0
+            {
+                return false
+            }
+
+            let index = KeptCode.findPlace(places, base.imm)
+            if index == NoValue or places[index].offset != base.imm or not places[index].size
+            {
+                return false
+            }
+
+            size = places[index].size
+        }
+
+        let start = sum.offset + #wrap load.imm
+        let width = sizeOf(load.type)
+        return start < size and
+               width <= size - start and
+               (stride == 0 or count - 1 <= (size - start - width) / stride)
+    }
+
     // Adds `value * scale` to `sum`, and tells whether there is a place for its terms.
     mtd addTerms(function: *IrFunction, sum: *AddressSum, value: u32, scale: u64, first, depth: u32)->bool
     {

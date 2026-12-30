@@ -1,10 +1,15 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
 #[Swag.TestTag("integration.filesystem")]
 #test
 {
-    let descriptor = Linux.memfd_create("swag-core-stream".buffer, Linux.MFD_CLOEXEC)
+    var descriptor: s32
+    #[Swag.Trusted("A literal ends with a zero byte and lasts as long as the program")]
+    {
+        descriptor = Linux.memfd_create("swag-core-stream".buffer, Linux.MFD_CLOEXEC)
+    }
     Swag.require(descriptor >= 0)
     var stream: File.FileStream
     stream.open("swag-core-stream", File.nativeFileHandle(descriptor), true, true, true)
@@ -49,7 +54,11 @@
     stream.close()
     Swag.require(not stream.isOpen())
     var info: Linux.stat
-    let closed     = Linux.fstat(descriptor, ref info)
+    var closed: s32
+    #[Swag.Trusted("The call fills a local of the type that it expects")]
+    {
+        closed = Linux.fstat(descriptor, ref info)
+    }
     let closeError = Linux.errno()
     Swag.require(closed == -1 and closeError == Linux.EBADF)
     stream.close()
@@ -78,10 +87,16 @@
     var stream     = expect File.open(path, .CreateNew, .ReadWrite, .Read)
     let descriptor = expect stream.nativeFileDescriptor()
     var info: Linux.stat
-    Swag.require(Linux.fstat(descriptor, ref info) == 0)
+    #[Swag.Trusted("The call fills a local of the type that it expects")]
+    {
+        Swag.require(Linux.fstat(descriptor, ref info) == 0)
+    }
     expect stream.writeAll("owned by stream")
     stream.close()
-    Swag.require(Linux.fstat(descriptor, ref info) == -1 and Linux.errno() == Linux.EBADF)
+    #[Swag.Trusted("The call fills a local of the type that it expects")]
+    {
+        Swag.require(Linux.fstat(descriptor, ref info) == -1 and Linux.errno() == Linux.EBADF)
+    }
     var live = expect File.openReadLive(path)
     requireError(try live.nativeFileDescriptor(), Errors.BadParameterError)
 }

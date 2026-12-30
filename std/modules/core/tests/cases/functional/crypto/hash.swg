@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag
 
 namespace HashTestTypes
@@ -9,7 +10,8 @@ namespace HashTestTypes
 
     impl Hash.IHash32 for OnlyHash32
     {
-        mtd const impl compute()->u32 => 0x1234_5678_u32 + .value
+        mtd const impl compute()->u32
+            where never locks => 0x1234_5678_u32 + .value
     }
 
     struct OnlyHash64
@@ -19,7 +21,8 @@ namespace HashTestTypes
 
     impl Hash.IHash64 for OnlyHash64
     {
-        mtd const impl compute()->u64 => 0x0123_4567_89AB_CDEF_u64 + .value
+        mtd const impl compute()->u64
+            where never locks => 0x0123_4567_89AB_CDEF_u64 + .value
     }
 
     struct BothHash
@@ -29,12 +32,14 @@ namespace HashTestTypes
 
     impl Hash.IHash32 for BothHash
     {
-        mtd const impl compute()->u32 => 0x0BAD_F00D_u32 + .value
+        mtd const impl compute()->u32
+            where never locks => 0x0BAD_F00D_u32 + .value
     }
 
     impl Hash.IHash64 for BothHash
     {
-        mtd const impl compute()->u64 => 0x0123_4567_DEAD_BEEF_u64 + .value
+        mtd const impl compute()->u64
+            where never locks => 0x0123_4567_DEAD_BEEF_u64 + .value
     }
 
     struct StringHolder
@@ -102,8 +107,8 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     // Struct equality compares string content, so hashing must not include the buffer address.
     var left:  [4] u8 = ['s', 'a', 'm', 'e']
     var right: [4] u8 = ['s', 'a', 'm', 'e']
-    let leftText      = cast(string, Swag.makeSlice(cast([*] const u8, left.buffer), 4))
-    let rightText     = cast(string, Swag.makeSlice(cast([*] const u8, right.buffer), 4))
+    let leftText      = cast(string, left[0 to])
+    let rightText     = cast(string, right[0 to])
     Swag.require(leftText.buffer != rightText.buffer)
     let leftValue  = HashTestTypes.StringHolder{text: leftText, tag: 7}
     let rightValue = HashTestTypes.StringHolder{text: rightText, tag: 7}
@@ -169,7 +174,7 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     Swag.require((cast(u64, cast([*] const u8, view.buffer)) & 7) == 1)
 
     var copied: [64] u8
-    Memory.copy(cast([*] void, ref copied[0]), cast([*] const void, view.buffer), view.count)
+    Slice.copy(copied[0 to], view[until copied.count])
     for length in 4 to 64
     {
         Swag.require(Hash.hashBytes32(view[until length]) == Hash.hashBytes32(copied[until length]))
@@ -200,8 +205,8 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
         // Bytes beyond 'length' must not take part: same prefix in a differently
         // filled buffer has to produce the same value
         var padded: [80] u8
-        Memory.set(ref padded[0], 0xAA_u8, 80)
-        Memory.copy(ref padded[0], ref source[0], length)
+        Slice.fill(padded[0 until 80], 0xAA_u8)
+        Slice.copy(padded[0 until length], source[0 until length])
         Swag.require(Hash.hashBytes32(padded[until length]) == hashed)
 
         // Flipping the last byte has to change the hash

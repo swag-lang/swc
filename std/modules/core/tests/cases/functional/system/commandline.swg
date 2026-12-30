@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -232,7 +233,11 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
 #test
 {
     var value = 0_f32
-    let rest  = expect StrConv.parseValue(ref value, f32, "-0.5")
+    var rest: string
+    #[Swag.Trusted("Each address shows a value of the type that the description with it states")]
+    {
+        rest = expect StrConv.parseValue(ref value, f32, "-0.5")
+    }
     Swag.require(rest.count == 0)
     Swag.require(value == -0.5)
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Compress
@@ -84,7 +85,7 @@ func fillLetters(output: [..] u8)
     var data: Array!{u8}
     data.resize(262145)
     fillLetters(data.toSlice()[until 131072])
-    Memory.set(data.storage() + 131072, 0xC7, data.count - 131072)
+    Slice.fill(data[131072 to], 0xC7)
     for count in [0_u64, 1, 255, 256, 65791, 65792, 131072, 131073, data.count]
     {
         let input = data.toSlice()[until count]
@@ -148,7 +149,7 @@ func fillLetters(output: [..] u8)
     for record in input.count / RecordBytes
     {
         let start = record * RecordBytes
-        Memory.copy(input.storage() + start, Prefix.buffer, Prefix.count)
+        Slice.copy(input[start until start + Prefix.count], Prefix)
         random ^= random << 13
         random ^= random >> 17
         random ^= random << 5
@@ -179,7 +180,7 @@ func fillLetters(output: [..] u8)
         input[index] = Math.byteAt(random, 0)
     }
 
-    Memory.copy(input.storage() + BlockBytes, input.storage(), BlockBytes)
+    Slice.copy(input[BlockBytes until 2 * BlockBytes], input[0 until BlockBytes])
 
     // The second block is a match beyond the short match window.
     let packed = Zstd.compress(input.toSlice(), .Compact)
@@ -218,8 +219,8 @@ func fillLetters(output: [..] u8)
     const Word          = "ABCDEFGH"
     var input: Array!{u8}
     input.resize(BlockStart + Word.count)
-    Memory.copy(input.storage(), Word.buffer, Word.count)
-    Memory.copy(input.storage() + BlockStart, Word.buffer, Word.count)
+    Slice.copy(input[0 until Word.count], Word)
+    Slice.copy(input[BlockStart until BlockStart + Word.count], Word)
 
     var finder: Zstd.FrameMatchFinder
     finder.init(input.count)
@@ -237,8 +238,8 @@ func fillLetters(output: [..] u8)
     var input: Array!{u8}
     input.resize(2 * ChunkBytes + 137)
     var bytes = input.toSlice()
-    Memory.set(bytes.buffer, 0x37, ChunkBytes)
-    Memory.set(bytes.buffer + ChunkBytes, 0x73, ChunkBytes)
+    Slice.fill(bytes[0 until ChunkBytes], 0x37)
+    Slice.fill(bytes[ChunkBytes until 2 * ChunkBytes], 0x73)
     fillLetters(bytes[2 * ChunkBytes to])
 
     var expected: Array!{u8}
@@ -252,7 +253,11 @@ func fillLetters(output: [..] u8)
     var parallelAllocator: Swag.Allocator
     parallelAllocator.setup()
     defer parallelAllocator.releaseAll()
-    let parallelBacking: Swag.IAllocator = ref parallelAllocator
+    var parallelBacking: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        parallelBacking = ref parallelAllocator
+    }
     Memory.withAllocator(parallelBacking)
     {
         let packedFrames = Zstd.compressParallel(bytes, .Balanced)
@@ -301,7 +306,11 @@ func fillLetters(output: [..] u8)
     var scratch: Swag.ScratchAllocator
     scratch.setCapacity(4096, unwrap Swag.getContext().allocator)
     defer scratch.release()
-    let allocator: Swag.IAllocator = ref scratch
+    var allocator: Swag.IAllocator
+    #[Swag.Trusted("The allocator is a local of this test: its release runs after what it gave is dropped")]
+    {
+        allocator = ref scratch
+    }
     Memory.withAllocator(allocator)
     {
         let fallback = Zstd.compressParallel(bytes, .Balanced)
@@ -318,8 +327,8 @@ func fillLetters(output: [..] u8)
     var next      = 1_u32
     for symbol in 18
     {
-        let bytes = input.emplaceAddress(frequency)
-        Memory.set(bytes, cast(u8, symbol), frequency)
+        input.resize(input.count + frequency)
+        Slice.fill(input[input.count - frequency to], cast(u8, symbol))
         let following = frequency + next
         frequency = next
         next      = following
@@ -379,7 +388,7 @@ func fillLetters(output: [..] u8)
 
     streams.add([255_u8, 255, 255, 127])
     var output: [129] u8
-    Memory.set(ref output[0], 255, output.count)
+    Slice.fill(output[0 to], 255)
     expect table.decodeFour(output, streams.toSlice())
     for symbol in output
     {
@@ -407,7 +416,7 @@ func fillLetters(output: [..] u8)
     }
 
     // The short distance-four match is considered and the first block is stored.
-    Memory.copy(data.storage() + 4, data.storage(), 4)
+    Slice.copy(data[4 until 8], data[0 until 4])
     const Pattern: [4] u8 = ['W', 'X', 'Y', 'Z']
     for index in BlockBytes until data.count
     {
@@ -467,7 +476,7 @@ func fillLetters(output: [..] u8)
     Swag.require(Slice.equals(owned.toSlice(), expected.toSlice()))
 
     var output = Array!{u8}.createBuffer(expected.count + TailBytes)
-    Memory.set(output.storage(), 0xA7, output.count)
+    Slice.fill(output.toSlice(), 0xA7)
     let written = expect Zstd.decompressInto(output.toSlice(), frames.toSlice())
     Swag.require(written == expected.count)
     Swag.require(Slice.equals(output.toSlice()[until written], expected.toSlice()))
@@ -497,7 +506,7 @@ func fillLetters(output: [..] u8)
     {
         let start = index * BlockBytes
         let value = cast(u8, 17 + index)
-        Memory.set(plain.storage() + start, value, BlockBytes)
+        Slice.fill(plain[start until start + BlockBytes], value)
 
         frames.add(Header)
         let rle   = (index & 1) != 0
@@ -518,7 +527,7 @@ func fillLetters(output: [..] u8)
     }
 
     var output = Array!{u8}.createBuffer(PlainSize + 17)
-    Memory.set(output.storage() + PlainSize, 0x73, 17)
+    Slice.fill(output[PlainSize until PlainSize + 17], 0x73)
     let written = expect Zstd.decompressInto(output.toSlice(), frames.toSlice())
     Swag.require(written == PlainSize)
     Swag.require(Slice.equals(output.toSlice()[until PlainSize], plain.toSlice()))
@@ -535,9 +544,9 @@ func fillLetters(output: [..] u8)
     const Word          = "ABCD"
     const Alias         = "XBCD"
     var input = Array!{u8}.createBuffer(BlockStart + Word.count)
-    Memory.copy(input.storage(), Word.buffer, Word.count)
-    Memory.copy(input.storage() + PositionCycle, Alias.buffer, Alias.count)
-    Memory.copy(input.storage() + BlockStart, Word.buffer, Word.count)
+    Slice.copy(input[0 until Word.count], Word)
+    Slice.copy(input[PositionCycle until PositionCycle + Alias.count], Alias)
+    Slice.copy(input[BlockStart until BlockStart + Word.count], Word)
 
     var finder: Zstd.FrameMatchFinder
     finder.init(input.count)
@@ -622,8 +631,8 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
         data[index] = Math.byteAt(random, 0)
     }
 
-    Memory.copy(data.storage() + Period, data.storage(), Period)
-    Memory.copy(data.storage() + 2 * Period, data.storage(), 37)
+    Slice.copy(data[Period until 2 * Period], data[0 until Period])
+    Slice.copy(data[2 * Period until 2 * Period + 37], data[0 until 37])
     for level in [Zstd.CompressionLevel.Compact, .BestCompression]
     {
         let packed = Zstd.compress(data.toSlice(), level)

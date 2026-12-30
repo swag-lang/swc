@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -26,7 +27,7 @@ using Swag
 #test
 {
     var key: [131] u8
-    Memory.set(key.buffer, 0xAA_u8, key.count)
+    Slice.fill(key[0 to], 0xAA_u8)
     let data = cast([..] const u8, "Test Using Larger Than Block-Size Key - Hash Key First")
     const expected: [32] u8 = [
         0x60, 0xE4, 0x31, 0x59, 0x1E, 0xE0, 0xB6, 0x7F,
@@ -56,7 +57,7 @@ using Swag
     Swag.require(Slice.equals(actual, expected))
 
     var overlapping: [64] u8
-    Memory.copy(overlapping.buffer, password.buffer, password.count)
+    Slice.copy(overlapping[0 until password.count], password)
     let overlappingPassword = cast([..] const u8, overlapping[until 8])
     expect Crypto.pbkdf2HmacSha256(overlappingPassword, salt, 2, overlapping)
     Swag.require(Slice.equals(overlapping, expected))
@@ -142,7 +143,7 @@ using Swag
     Swag.require(Crypto.constantTimeEqual(output512, expected512.toSlice()))
 
     var overlapping: [64] u8
-    Swag.memcpy(ref overlapping[0], password.buffer, password.count)
+    Slice.copy(overlapping[0 until password.count], password)
     expect Crypto.pbkdf2HmacSha224(cast([..] const u8, overlapping[until 8]), salt, 2, overlapping)
     Swag.require(Crypto.constantTimeEqual(overlapping, expected224.toSlice()))
 
@@ -244,7 +245,7 @@ using Swag
     }
 
     var array: [32] u8
-    Memory.set(array.buffer, 0xA5_u8, 32)
+    Slice.fill(array[0 until 32], 0xA5_u8)
     Crypto.secureClear(array[8 until 16])
     Swag.require(isClear(array[8 until 16]) and array[7] == 0xA5 and array[16] == 0xA5)
     Crypto.secureClear(array)
@@ -254,7 +255,7 @@ using Swag
     Crypto.secureClear(words)
     Swag.require(words[0] == 0 and words[3] == 0)
 
-    Memory.set(array.buffer, 0xA5_u8, 32)
+    Slice.fill(array[0 until 32], 0xA5_u8)
     Crypto.secureClear(ref array)
     Swag.require(isClear(array))
 

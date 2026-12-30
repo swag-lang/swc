@@ -111,15 +111,22 @@ impl LanePacker
     {
         var isCounted = false
         var isChanged = false
-        for ref loop in graph.loops where hasTurns(function, loop.header)
+        for ref loop in graph.loops
         {
+            let header = loop.header
+            let latch  = hasTurns(function, header) ? header : .checkedLatch(function, graph, header)
+            if latch == NoValue
+            {
+                continue
+            }
+
             if not isCounted
             {
                 .countValues(function)
                 isCounted = true
             }
 
-            isChanged = .packTurns(function, places, graph, loop.header) or isChanged
+            isChanged = .packTurns(function, places, graph, header, latch) or isChanged
         }
 
         for number in cast(u32, function.blocks.count) where hasWork(function, number)
@@ -428,7 +435,7 @@ private impl LanePacker
         for k in .count
         {
             let dst = function.code[.first + k].dst
-            if dst != NoValue
+            if dst != NoValue and function.code[.first + k].op != .Branch
             {
                 .homes[dst] = k
             }
@@ -1024,6 +1031,7 @@ private impl LanePacker
     mtd findLate(function: *IrFunction, places: [..] const KeptPlace, from, last: u32)->bool
     {
         reset(ref .isLate, .count, false)
+        var guarded = false
         for k in from until last where not .isGone[k]
         {
             let inst   = ref function.code[.first + k]
@@ -1034,7 +1042,19 @@ private impl LanePacker
                 isLate = isLate or (home != NoValue and home < k and (.isLate[home] or .isGone[home]))
             }
 
-            if not isLate
+            if inst.op == .Branch
+            {
+                if .isWritten(function, inst.dst, k, last)
+                {
+                    return false
+                }
+
+                guarded    = true
+                .isLate[k] = true
+                continue
+            }
+
+            if not isLate and not (guarded and inst.op == .Store)
             {
                 continue
             }
@@ -1174,7 +1194,7 @@ private impl LanePacker
                 if node.kind == .Row
                 {
                     // A store in between can change what the load reads.
-                    for k in home until last where traitsOf(function.code[.first + k].op) & .Effect
+                    for k in home until last where function.code[.first + k].op != .Branch and traitsOf(function.code[.first + k].op) & .Effect
                     {
                         return false
                     }
@@ -1233,6 +1253,11 @@ private impl LanePacker
         {
             // The loads wait for the last one.
             let inst = ref function.code[.first + k]
+            if inst.op == .Branch
+            {
+                continue
+            }
+
             if inst.op != .Store
             {
                 return false
@@ -1325,14 +1350,15 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, NoValue)
+        .replaceBlock(function, number, NoValue, number)
     }
 
     // Gives `packed` to block `number`, and puts `outside` at the end of block `before`. The other ones keep their code.
-    mtd replaceBlock(function: *IrFunction, number, before: u32)
+    mtd replaceBlock(function: *IrFunction, number, before, latch: u32)
     {
         .code.clear()
         .code.reserve(function.code.count + .packed.count + .outside.count)
+        var cursor = 0_u32
         for ref block, i in function.blocks
         {
             let old = function.code.toSlice()[block.first until block.first + block.count]
@@ -1345,7 +1371,21 @@ private impl LanePacker
             }
             else
             {
-                .code.add(i == number ? .packed.toSlice() : old)
+                if number != latch and i >= number and i <= latch
+                {
+                    let start = cursor
+                    while .packed[cursor].op != .Branch
+                    {
+                        cursor += 1
+                    }
+
+                    cursor += 1
+                    .code.add(.packed.toSlice()[start until cursor])
+                }
+                else
+                {
+                    .code.add(i == number ? .packed.toSlice() : old)
+                }
             }
 
             block.count = cast(u32, .code.count) - block.first
@@ -1629,13 +1669,137 @@ private func hasTurns(function: *IrFunction, number: u32)->bool
 // The loops.
 private impl LanePacker
 {
-    // Makes vectors of the variables of a loop of one block.
-    mtd packTurns(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph, number: u32)->bool
+    // Follow consecutive blocks that can only leave the loop through a trap.
+    // The branches and stores keep their order. A later input may be read
+    // earlier only when every iteration has room for it.
+    mtd checkedLatch(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
+    {
+        let branch = function.terminatorOf(header)
+        if branch.op != .Branch or branch.b != header + 1 or not isStop(function, branch.a)
+        {
+            return NoValue
+        }
+
+        let start  = function.blocks[header].first
+        var n      = header
+        var copies = 0
+        for
+        {
+            let block = function.blocks[n]
+            let last  = function.terminatorOf(n)
+            if block.first + block.count - start > MaxBlock or last.op != .Branch
+            {
+                return NoValue
+            }
+
+            for at in block.first until block.first + block.count - 1
+            {
+                let inst = function.code[at]
+                if inst.op == .Copy and inst.type == .F32
+                {
+                    copies += 1
+                }
+                else if inst.op != .Load and
+                        inst.op != .Store and
+                        traitsOf(inst.op) & (.LoadsMemory | .Effect | .Divides)
+                {
+                    return NoValue
+                }
+            }
+
+            if last.a == header
+            {
+                return n > header and copies >= 2 and block.count >= 4 ? n : NoValue
+            }
+
+            if last.b != n + 1 or
+               function.blocks[last.a].count != 1 or
+               not isStop(function, last.a) or
+               graph.predecessorsOf(last.b).count != 1 or
+               function.blocks[last.b].first != block.first + block.count
+            {
+                return NoValue
+            }
+
+            n += 1
+        }
+    }
+
+    mtd isLiteral(function: *IrFunction, value: u32, bits: u64)->bool
+    {
+        let at = .finder.homes[value]
+        return at != NoValue and function.code[at].op == .Const and function.code[at].imm == bits
+    }
+
+    mtd canReadAhead(function: *IrFunction, places: [..] const KeptPlace, before, header, latch: u32)->bool
+    {
+        if not .isFound
+        {
+            .finder.prepare(function)
+            .isFound = true
+        }
+
+        let entry = function.blocks[before]
+        let end   = function.blocks[latch]
+        let at    = end.first + end.count - 1
+        let step  = function.code[at - 3]
+        let copy  = function.code[at - 2]
+        let test  = function.code[at - 1]
+        if step.op != .Add or
+           step.type != .I64 or
+           not .isLiteral(function, step.b, 1) or
+           copy.op != .Copy or
+           copy.a != step.dst or
+           step.a != copy.dst or
+           .writes[copy.dst] != 2 or
+           (test.op != .LtS and test.op != .LtU) or
+           test.type != .I64 or
+           test.a != step.dst or
+           function.code[at].dst != test.dst
+        {
+            return false
+        }
+
+        let limit = .finder.homes[test.b]
+        if limit == NoValue or function.code[limit].op != .Const
+        {
+            return false
+        }
+
+        let count = function.code[limit].imm
+        if not count or count > Swag.U32.Max
+        {
+            return false
+        }
+
+        for i in entry.first until entry.first + entry.count
+        {
+            let init = function.code[i]
+            if init.op == .Copy and init.dst == copy.dst and .isLiteral(function, init.a, 0)
+            {
+                for k in function.blocks[header + 1].first until at - 3
+                {
+                    let load = ref function.code[k]
+                    if load.op == .Load and not .finder.staysInside(function, places, load, function.blocks[header].first, copy.dst, count)
+                    {
+                        return false
+                    }
+                }
+
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Makes vectors of the variables of a loop.
+    mtd packTurns(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph, number, latch: u32)->bool
     {
         const MaxPacks = 4
 
-        let before = entryOf(function, graph, number)
-        if before == NoValue
+        let before = entryOf(function, graph, number, latch)
+        if before == NoValue or latch != number and not .canReadAhead(function, places, before, number, latch)
         {
             return false
         }
@@ -1644,10 +1808,16 @@ private impl LanePacker
         for _ in MaxPacks
         {
             .first = function.blocks[number].first
-            .count = function.blocks[number].count
+            .count = function.blocks[latch].first + function.blocks[latch].count - .first
             .readBlock(function)
             .findTurns(function)
-            let isPacked = .hasRecurrence(function) and .packBest(function, places, number, before)
+            let isPacked = .hasRecurrence(function) and .packBest(function, places, number, before, latch)
+            if latch != number
+            {
+                reset(ref .homes, function.values.count, NoValue)
+                return isPacked
+            }
+
             if not isPacked
             {
                 .leaveBlock(function, number)
@@ -1735,7 +1905,7 @@ private impl LanePacker
     }
 
     // Finds the variables that save the most work together, and puts them in vectors.
-    mtd packBest(function: *IrFunction, places: [..] const KeptPlace, number, before: u32)->bool
+    mtd packBest(function: *IrFunction, places: [..] const KeptPlace, number, before, latch: u32)->bool
     {
         const MaxTries = 24
         let count = cast(u32, .turns.count)
@@ -1774,7 +1944,7 @@ private impl LanePacker
                 {
                     discard .tryTurns(function, places, first, step)
                     .forgetTaken()
-                    .rebuildTurns(function, number, before)
+                    .rebuildTurns(function, number, before, latch)
                     return true
                 }
             }
@@ -2033,7 +2203,7 @@ private impl LanePacker
         return result
     }
 
-    mtd rebuildTurns(function: *IrFunction, number, before: u32)
+    mtd rebuildTurns(function: *IrFunction, number, before, latch: u32)
     {
         let last     = .placeOfVectors()
         let position = function.code[.first + last].position
@@ -2075,7 +2245,7 @@ private impl LanePacker
             }
         }
 
-        .replaceBlock(function, number, before)
+        .replaceBlock(function, number, before, latch)
     }
 
     // Takes out of the vectors what the rest of the code reads.
@@ -2093,10 +2263,10 @@ private impl LanePacker
 }
 
 // Returns the only block outside of a loop that goes to its header, when it goes nowhere else, or `NoValue`.
-func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
+func entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32, back = NoValue)->u32
 {
     var result = NoValue
-    for from in graph.predecessorsOf(header) where from != header
+    for from in graph.predecessorsOf(header) where from != header and from != back
     {
         if result != NoValue
         {

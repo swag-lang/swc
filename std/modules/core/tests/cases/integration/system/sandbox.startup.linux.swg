@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -43,14 +44,40 @@ const SandboxStartupOutsideArg = "--swag-sandbox-outside="
         temporary[index] = byte
     }
 
-    let created = Linux.mkdtemp(temporary.buffer)
+    var created: maybe [*] u8
+    #[Swag.Trusted("The template ends with a zero byte and has the room that mkdtemp writes")]
+    {
+        created = Linux.mkdtemp(temporary.buffer)
+    }
     Swag.require(created == temporary.buffer)
-    let outside = cast(string, cast(cstring, temporary.buffer))
+    var outside: string
+    #[Swag.Trusted("The text that mkdtemp left in the buffer ends with a zero byte, and the buffer outlives the string")]
+    {
+        outside = cast(string, cast(cstring, temporary.buffer))
+    }
     let root    = Path.combine(outside, "root")
     let marker  = Path.combine(outside, "marker")
-    defer discard Linux.unlinkat(Linux.AT_FDCWD, temporary.buffer, Linux.AT_REMOVEDIR)
-    defer discard Linux.unlinkat(Linux.AT_FDCWD, marker.storage(), 0)
-    defer discard Linux.unlinkat(Linux.AT_FDCWD, root.storage(), Linux.AT_REMOVEDIR)
+    defer
+    {
+        #[Swag.Trusted("The template ends with a zero byte and has the room that mkdtemp writes")]
+        {
+            discard Linux.unlinkat(Linux.AT_FDCWD, temporary.buffer, Linux.AT_REMOVEDIR)
+        }
+    }
+    defer
+    {
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            discard Linux.unlinkat(Linux.AT_FDCWD, marker.storage(), 0)
+        }
+    }
+    defer
+    {
+        #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+        {
+            discard Linux.unlinkat(Linux.AT_FDCWD, root.storage(), Linux.AT_REMOVEDIR)
+        }
+    }
 
     let sandboxArg = Format.toString("swag.sandbox=%", root)
     let outsideArg = Format.toString("--swag-sandbox-outside=%", outside)
@@ -58,10 +85,17 @@ const SandboxStartupOutsideArg = "--swag-sandbox-outside="
     let process    = expect Env.runProcess(Env.StartInfo{fileName: Env.executablePath(), arguments: arguments,
                                                          standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(process.exitCode() == 37, String.from(process.standardError()).toString())
-    let escaped = Linux.openat(Linux.AT_FDCWD, marker.storage(), Linux.O_RDONLY, 0)
+    var escaped: s32
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call")]
+    {
+        escaped = Linux.openat(Linux.AT_FDCWD, marker.storage(), Linux.O_RDONLY, 0)
+    }
     if escaped >= 0
     {
-        discard Linux.close(escaped)
+        #[Swag.Trusted("The call takes only numbers")]
+        {
+            discard Linux.close(escaped)
+        }
     }
 
     Swag.require(escaped < 0 and Linux.errno() == Linux.ENOENT)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
 
@@ -7,7 +8,10 @@ private func modeOf(path: string)->u32
 {
     let name = String.from(path)
     var status: Linux.stat
-    Swag.require(Linux.fstatat(Linux.AT_FDCWD, name.storage(), ref status, 0) == 0)
+    #[Swag.Trusted("The path is a String, which ends with a zero byte and lives through the call, and status is a stat of the size that the kernel writes")]
+    {
+        Swag.require(Linux.fstatat(Linux.AT_FDCWD, name.storage(), ref status, 0) == 0)
+    }
     return status.st_mode & 0xFFF
 }
 

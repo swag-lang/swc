@@ -24,6 +24,8 @@ struct CheckedRows
     }
 }
 
+private const MaxPairValues = 32
+
 impl CheckedRows
 {
     mtd run(function: *IrFunction, graph: *FlowGraph, places: [..] const KeptPlace)->bool
@@ -60,7 +62,15 @@ impl CheckedRows
             .defs = graph.describeValues(function)
             if .matches(function, entry, header, latch) and .build(function, graph, places, header, latch)
             {
-                .write(function, entry, header)
+                var exit = NoValue
+                // On longer streams a scalar tail costs less than keeping
+                // addresses live across the branch out of the vector loop.
+                if .isShort() and .count % .rowSize == 0 and .canFinish(function, graph, header)
+                {
+                    exit = function.terminatorOf(latch).b
+                }
+
+                .write(function, entry, header, exit)
                 return true
             }
         }
@@ -92,7 +102,7 @@ private impl CheckedRows
         let test = function.code[at - 1]
         let back = function.code[at]
         if dest.op != .Store or
-           (dest.type != .I32 and dest.type != .I64) or
+           (dest.type < .I8 or dest.type > .I64) or
            dest.imm != 0 or
            step.op != .Add or
            step.type != .I64 or
@@ -134,6 +144,8 @@ private impl CheckedRows
         return false
     }
 
+    mtd isShort()->bool => .count * sizeOf(.lane) <= 8192
+
     mtd emit(inst: IrInst)->u32
     {
         var item = inst
@@ -146,7 +158,8 @@ private impl CheckedRows
 
     mtd packed(op: IrVector, a, b: u32)->u32
     {
-        let detail = packedDetail(op, .lane, true)
+        let lane   = op == .SignMask and .lane == .I16 ? IrType.I8 : .lane
+        let detail = packedDetail(op, lane, true)
         return .emit(IrInst{op: .Packed, type: packedResult(detail), a: a, b: b, imm: a, detail: detail})
     }
 
@@ -246,11 +259,11 @@ private impl CheckedRows
         .valid = NoValue
         .signs = NoValue
         var block        = header
-        var offset       = NoValue
-        var displacement = NoValue
+        var offset       = .lane == .I8 ? .counter : NoValue
+        var displacement = offset
         var known: [8] u32
         var used         = 0_u32
-        var checkSigns   = .count <= 2048
+        var checkSigns   = .isShort()
         var bias         = NoValue
         for _ in 8
         {
@@ -272,7 +285,8 @@ private impl CheckedRows
 
                 if inst.type == .I64 and inst.op == .Shl and inst.a == .counter
                 {
-                    if .constant(function, inst.b) != (.lane == .I64 ? 3 : 2)
+                    let shift = .constant(function, inst.b)
+                    if shift > 3 or 1_u32 << shift != sizeOf(.lane)
                     {
                         return false
                     }
@@ -394,7 +408,7 @@ private impl CheckedRows
                 continue
             }
 
-            if .staysAbove(function, test.a, test.b, known[until used])
+            if .lane == .I32 and .staysAbove(function, test.a, test.b, known[until used])
             {
                 block = branch.b
                 continue
@@ -407,7 +421,7 @@ private impl CheckedRows
             // One sign mask tests the whole row, including several conversions.
             // When only conversions need checking, keep the full comparisons
             // beyond 8 KiB per array. The sign mask alone slows streaming loads.
-            let isCast = .constant(function, test.a) == 0x7FFF_FFFF
+            let isCast = .constant(function, test.a) == (maskOf(.lane) >> 1)
             if isCast and checkSigns
             {
                 .signs = .signs == NoValue ? b : .packed(.Or, .signs, b)
@@ -509,7 +523,67 @@ private impl CheckedRows
         return init
     }
 
-    mtd write(function: *IrFunction, entry, header: u32)
+    // A row advances the counter to the same final value as the scalar
+    // loop. Other loop results are available only on the scalar path.
+    mtd canFinish(function: *IrFunction, graph: *FlowGraph, header: u32)->bool
+    {
+        let loop = graph.loopOf[header]
+        let defs = unwrap .defs
+        for index in graph.order where graph.loopOf[index] != loop
+        {
+            let block = function.blocks[index]
+            for at in block.first until block.first + block.count
+            {
+                visitReads(function, ref function.code[at])
+                {
+                    let value = deref operand
+                    if value != .counter and defs.at[value] != NoValue and graph.loopOf[defs.block[value]] == loop
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Pair adjacent rows under one branch. No store can run until both
+    // masks pass, so a failure restarts at the first row in scalar order.
+    mtd nextRow(mask: *u32, result: u32)->u32
+    {
+        var next: [MaxPairValues] u32
+        for i in cast(u32, .types.count)
+        {
+            next[i] = .first + i
+        }
+
+        for i in .code.count
+        {
+            var inst = .code[i]
+            if inst.op == .Load
+            {
+                inst.imm = 32
+            }
+            else if inst.op == .Packed
+            {
+                inst.a   = next[inst.a - .first]
+                inst.b   = next[inst.b - .first]
+                inst.imm = inst.a
+            }
+            else
+            {
+                continue
+            }
+
+            next[inst.dst - .first] = .emit(inst)
+        }
+
+        deref mask = .packed(.valid == NoValue ? .Or : .And, deref mask, next[deref mask - .first])
+        return next[result - .first]
+    }
+
+    mtd write(function: *IrFunction, entry, header, exit: u32)
     {
         let row    = function.addBlock()
         let commit = function.addBlock()
@@ -521,22 +595,44 @@ private impl CheckedRows
             mask = .valid == NoValue ? .signs : .packed(.AndNot, .signs, .valid)
         }
 
+        // Reserve one scalar turn when needed, then pair only an even
+        // number of complete rows so the scalar tail never grows.
+        let rows   = (exit == NoValue ? .count - 1 : .count) / .rowSize
+        let store  = function.code[.store]
+        var second = NoValue
+        if .isShort() and rows & 1 == 0 and .types.count <= MaxPairValues
+        {
+            second = .nextRow(ref mask, .lanes[store.b])
+        }
+
+        // SignMask extracts bytes for 16-bit lanes. Replicate each sign
+        // into both bytes unless comparisons already filled the word.
+        if .lane == .I16 and .signs != NoValue
+        {
+            mask = .packed(.ShrS, mask, .literal(.I64, 15))
+        }
+
         let bits     = .packed(.SignMask, mask, mask)
-        let expected = .literal(.I32, .valid == NoValue ? 0 : (1 << .rowSize) - 1)
+        let all      = .rowSize >= 16 ? Swag.U32.Max : (1_u32 << .rowSize) - 1
+        let expected = .literal(.I32, .valid == NoValue ? 0 : all)
         let holds    = .emit(IrInst{op: .Eq, type: .I32, a: bits, b: expected})
         .code.add(IrInst{op: .Branch, dst: holds, a: commit, b: header, position: .position})
         let size = cast(u32, .code.count)
         function.blocks[row] = {cast(u32, function.code.count), size}
 
-        let store = function.code[.store]
         .code.add(IrInst{op: .Store, type: .V256, dst: NoValue, a: .lanes[store.a], b: .lanes[store.b], position: store.position})
-        let step = .literal(.I64, .rowSize)
+        if second != NoValue
+        {
+            .code.add(IrInst{op: .Store, type: .V256, dst: NoValue, a: .lanes[store.a], b: second, imm: 32, position: store.position})
+        }
+
+        let width = second == NoValue ? .rowSize : .rowSize * 2
+        let step  = .literal(.I64, width)
         .code.add(IrInst{op: .Add, type: .I64, dst: .counter, a: .counter, b: step, position: .position})
 
-        // Leave at least one scalar turn to define every value live after the loop.
-        let end  = .literal(.I64, .count - .rowSize)
+        let end  = .literal(.I64, exit == NoValue ? .count - width : .count)
         let more = .emit(IrInst{op: .LtU, type: .I64, a: .counter, b: end})
-        .code.add(IrInst{op: .Branch, dst: more, a: row, b: header, position: .position})
+        .code.add(IrInst{op: .Branch, dst: more, a: row, b: exit == NoValue ? header : exit, position: .position})
         function.blocks[commit] = {cast(u32, function.code.count) + size, cast(u32, .code.count) - size}
         function.values.add(.types.toSlice())
         function.code.add(.code.toSlice())

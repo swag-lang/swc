@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag
@@ -20,19 +21,13 @@ func firstNonAsciiRune(text: string)->rune
 func scalarUtf8FromUtf16(dest: [..] u8, src: [..] const u16)->u64
 {
     var count      = 0_u64
-    var srcPtr     = src.buffer
-    var destPtr    = dest.buffer
-    var srcLength  = src.count
-    var destLength = dest.count
-    while srcLength
+    var at = 0_u64
+    while at < src.count
     {
-        let {c, eat} = Utf16.decodeRune(Swag.makeSlice(srcPtr, srcLength))
-        let eatDest  = Utf8.encodeRune(Swag.makeSlice(destPtr, destLength), c)
-        srcPtr     += eat
-        srcLength  -= eat
-        destPtr    += eatDest
-        destLength -= eatDest
-        count      += eatDest
+        let {c, eat} = Utf16.decodeRune(src[at to])
+        let eatDest  = Utf8.encodeRune(dest[count until], c)
+        at    += eat
+        count += eatDest
     }
 
     return count
@@ -108,12 +103,12 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     var dest: [16] u8
     var count = Utf8.fromUnicode(dest, runes)
     Swag.require(count == expected.count)
-    Swag.require(Memory.compare(dest.buffer, expected.buffer, count) == 0)
+    Swag.require(Slice.equals(dest[0 until count], expected[0 until count]))
     Swag.require(isExactString(Utf8.fromUnicode(runes), expected))
 
     count = Utf8.fromUtf16(dest, utf16)
     Swag.require(count == expected.count)
-    Swag.require(Memory.compare(dest.buffer, expected.buffer, count) == 0)
+    Swag.require(Slice.equals(dest[0 until count], expected[0 until count]))
     Swag.require(isExactString(Utf8.fromUtf16(utf16), expected))
 
     let invalidUtf16: [1] u16 = [0xD800]
@@ -151,7 +146,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         var actualCount   = Utf8.fromUnicode(actual, runeSlice)
         var expectedCount = scalarUtf8FromUnicode(expected, runeSlice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
 
         for index in actual.count
         {
@@ -163,7 +158,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         actualCount   = Utf8.fromUtf16(actual, utf16Slice)
         expectedCount = scalarUtf8FromUtf16(expected, utf16Slice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }
 
@@ -192,7 +187,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         var actualCount   = Utf8.fromUnicode(actual, runeSlice)
         var expectedCount = scalarUtf8FromUnicode(expected, runeSlice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
 
         for index in actual.count
         {
@@ -204,7 +199,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         actualCount   = Utf8.fromUtf16(actual, utf16Slice)
         expectedCount = scalarUtf8FromUtf16(expected, utf16Slice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }
 
@@ -237,7 +232,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         var actualCount   = Utf8.fromUnicode(actual, runeSlice)
         var expectedCount = scalarUtf8FromUnicode(expected, runeSlice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
 
         for index in actual.count
         {
@@ -249,7 +244,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         actualCount   = Utf8.fromUtf16(actual, utf16Slice)
         expectedCount = scalarUtf8FromUtf16(expected, utf16Slice)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }
 
@@ -278,7 +273,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         let actualCount   = Utf8.fromUtf16(actual, source)
         let expectedCount = scalarUtf8FromUtf16(expected, source)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
         source[interruption] = interruption % 2 ? 0xDE42 : 0xD83D
     }
 }
@@ -307,7 +302,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         let actualCount   = Utf8.fromUtf16(actual, src)
         let expectedCount = scalarUtf8FromUtf16(expected, src)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 
     for index in 48
@@ -328,7 +323,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         let actualCount   = Utf8.fromUtf16(actual, src)
         let expectedCount = scalarUtf8FromUtf16(expected, src)
         Swag.require(actualCount == expectedCount)
-        Swag.require(Memory.compare(actual.buffer, expected.buffer, #sizeof(actual)) == 0)
+        Swag.require(Slice.equals(actual[0 to], expected[0 to]))
     }
 }
 
@@ -472,7 +467,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
 
         for value in Invalid
         {
-            let text = String.join(prefix, Swag.makeString(value.buffer, value.count), Dense)
+            let text = String.join(prefix, cast(string, value[0 to]), Dense)
             check(text.toSlice()[1 until text.count], offset)
         }
     }
@@ -548,9 +543,9 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
             {
                 let offset = edge - width + lane * width
                 var input  = source
-                Memory.copy(input.storage() + offset, sample.valid.buffer, width)
+                Slice.copy(input[offset until offset + width], sample.valid[0 until width])
                 Swag.require(Utf8.isValid(input.toSlice()))
-                Memory.copy(input.storage() + offset, sample.invalid.buffer, width)
+                Slice.copy(input[offset until offset + width], sample.invalid[0 until width])
                 Swag.require(Utf8.validPrefixLength(input.toSlice()) == offset)
                 Swag.require(not Utf8.isValid(input.toSlice()))
             }
@@ -789,7 +784,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         }
 
         values[position] = 'z'
-        let text = Swag.makeString(values.buffer, values.count)
+        let text = cast(string, values[0 to])
         Swag.require(Utf8.indexOfAny(values, ByteNeedles) == position)
         Swag.require(Utf8.indexOfAny(values, RuneNeedles) == position)
         Swag.require(Utf8.lastIndexOfAny(values, ByteNeedles) == position)
@@ -809,7 +804,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         values[position + 0] = 'x'
         values[position + 1] = 'y'
         values[position + 2] = 'z'
-        let text = Swag.makeString(values.buffer, values.count)
+        let text = cast(string, values[0 to])
         Swag.require(Utf8.indexOf(text, "xyz") == position)
         Swag.require(Utf8.lastIndexOf(text, "xyz") == position)
         Swag.require(Utf8.indexOf(text, "XyZ", comparisonType: Utf8.ComparisonType.Latin1NoCase) == position)
@@ -821,7 +816,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
         deref value = 'a'
     }
 
-    let repeated = Swag.makeString(values.buffer, values.count)
+    let repeated = cast(string, values[0 to])
     Swag.require(Utf8.indexOf(repeated, "azzz") == Swag.U64.Max)
     Swag.require(Utf8.lastIndexOf(repeated, "azzz") == Swag.U64.Max)
     Swag.require(Utf8.indexOf(repeated, "AzZZ", comparisonType: Utf8.ComparisonType.Latin1NoCase) == Swag.U64.Max)

@@ -1,6 +1,7 @@
 #global private
 #global #[Swag.Safety(.Overflow, true)]
 
+// Four pairs of eight 32-bit lanes followed by three scalar turns.
 const Count = 67
 var left:   [Count] u32
 var right:  [Count] u32
@@ -384,6 +385,129 @@ func narrowWords()
             for i in Count
             {
                 Swag.require(wideLeft[i] == (i < stop ? Swag.S64.Max : 0))
+            }
+        }
+    }
+}
+
+var aligned: [64] s32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func incrementAligned()
+{
+    for i in aligned.count
+    {
+        aligned[i] = aligned[i] + 1
+    }
+}
+
+// A complete last row needs no scalar tail. If that row fails, restart
+// it at its first lane so that earlier updates happen exactly once.
+#test
+{
+    for i in aligned.count
+    {
+        aligned[i] = 4
+    }
+
+    incrementAligned()
+    for value in aligned
+    {
+        Swag.require(value == 5)
+    }
+
+    aligned[62] = Swag.S32.Max
+    let caught = Swag.catchPanic(func() { incrementAligned() })
+    Swag.require(caught.raised)
+    for value, i in aligned
+    {
+        Swag.require(value == (i < 62 ? 6 : i == 62 ? Swag.S32.Max : 5))
+    }
+}
+
+var factors: [64] u32
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func scaleFactors()
+{
+    for i in factors.count
+    {
+        factors[i] = factors[i] * 3
+    }
+}
+
+// Unsigned multiplication uses a mask of successful comparisons. Both
+// halves must pass even when only the last lane of a pair overflows.
+#test
+{
+    for stop in factors.count
+    {
+        for i in factors.count
+        {
+            factors[i] = 4
+        }
+
+        factors[stop] = Swag.U32.Max
+        let caught = Swag.catchPanic(func() { scaleFactors() })
+        Swag.require(caught.raised)
+        for value, i in factors
+        {
+            Swag.require(value == (i < stop ? 12 : i == stop ? Swag.U32.Max : 4))
+        }
+    }
+}
+
+const SmallCount = 131
+var bytesA, bytesB: [SmallCount] u8
+var bytesOut:       [SmallCount] s8
+var wordsA, wordsB: [SmallCount] u16
+var wordsOut:       [SmallCount] s16
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func adjustBytes()
+{
+    for i in SmallCount
+    {
+        bytesOut[i] = cast(s8, bytesA[i] + bytesB[i]) + cast(s8, bytesB[i])
+    }
+}
+
+#[Swag.NoInline, Swag.Optimize(true)]
+func adjustHalves()
+{
+    for i in SmallCount
+    {
+        wordsOut[i] = cast(s16, wordsA[i] + wordsB[i]) + cast(s16, wordsB[i])
+    }
+}
+
+// Fail the unsigned sum, the conversion and the signed sum in turn.
+// Bit 7 is set in the ordinary 16-bit inputs and must not signal failure.
+#test
+{
+    for kind in 3
+    {
+        for stop in SmallCount
+        {
+            for i in SmallCount
+            {
+                bytesA[i]   = 17
+                bytesB[i]   = 1
+                bytesOut[i] = 0
+                wordsA[i]   = 128
+                wordsB[i]   = 1
+                wordsOut[i] = 0
+            }
+
+            bytesA[stop] = kind == 0 ? 255 : kind == 1 ? 127 : 126
+            wordsA[stop] = kind == 0 ? 65535 : kind == 1 ? 32767 : 32766
+            let byteTrap = Swag.catchPanic(func() { adjustBytes() })
+            let wordTrap = Swag.catchPanic(func() { adjustHalves() })
+            Swag.require(byteTrap.raised and wordTrap.raised)
+            for i in SmallCount
+            {
+                Swag.require(bytesOut[i] == (i < stop ? 19 : 0))
+                Swag.require(wordsOut[i] == (i < stop ? 130 : 0))
             }
         }
     }

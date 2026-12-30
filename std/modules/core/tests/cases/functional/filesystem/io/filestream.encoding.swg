@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A pair straddling the requested segment stays together in either UTF-16 byte order.
@@ -104,7 +105,10 @@
             let expected = String.join(content, tail ? "\uFFFD" : "")
             let text     = expect File.readAllText(fileName, encoding: encoding)
             Swag.require(text == expected)
-            Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+            #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+            {
+                Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+            }
         }
     }
 }
@@ -117,7 +121,10 @@
         discard expect File.writeAllBytes(fileName, bytes)
         let text = expect File.readAllText(fileName, encoding: encoding)
         Swag.require(text == expected)
-        Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+        #[Swag.Trusted("The capacity is above the length in this expression, so the byte that follows the text is allocated")]
+        {
+            Swag.require(text.capacity > text.length and text.storage()[text.length] == 0)
+        }
     }
 
     const Window               = 256_u64 * 1024
@@ -130,11 +137,11 @@
 
     var padding: Array!{u8}
     padding.resize(Window)
-    Memory.set(padding.storage(), 'x'_u8, padding.count)
+    Slice.fill(padding.toSlice(), 'x'_u8)
     for encoding, index in Encodings
     {
         let unit   = Text.unitSize(encoding)
-        let prefix = Swag.makeString(padding.storage(), Window / unit - 2)
+        let prefix = cast(string, padding.toSlice()[until Window / unit - 2])
         var bytes  = expect Text.encode(prefix, encoding, includeBom: true)
         Swag.require(bytes.count == Window - unit)
 
@@ -160,7 +167,7 @@
     }
 
     let codes    = Utf8.fromUnicode(runes)
-    let expected = String.join(Swag.makeString(padding.storage(), padding.count), codes)
+    let expected = String.join(cast(string, padding.toSlice()), codes)
     check(fileName, .Windows1252, bytes.toSlice(), expected)
 }
 

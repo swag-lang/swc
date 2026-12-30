@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Formatting
 
@@ -39,6 +40,7 @@ private struct Anchor
 
 private struct Aligner
 {
+    #[Swag.View]
     model:    *Model
     lines:    Array!{AlignedLine}
     allRoles: Roles           // Of all the lines

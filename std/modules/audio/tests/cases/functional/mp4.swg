@@ -125,6 +125,40 @@ private func unsupportedMessage(bytes: [..] const u8)->String
     requireError(try openCopy(bytes[until 40]), Errors.InvalidFormatError)
 }
 
+// The time that fragments leave out is silence, in packets that each fit a small buffer.
+#test
+{
+    const GapSeconds = 100_u32
+    defer removeCopy()
+    let path  = audioGetTestFixturePath("eac3-7.1-fragments-48000.m4a")
+    var bytes = expect File.readAllBytes(path)
+    let whole = expect SoundFile.load(path)
+    var last  = 0_u64
+    for at in bytes.count - 4 where cast(string, bytes[at until at + 4]) == "tfdt"
+    {
+        last = at
+    }
+
+    // The decode time ends the box, in the 48,000 ticks of the track.
+    let end  = last - 4 + Math.readBigEndian!{u32}(bytes.toSlice(), last - 4)
+    let time = Math.readBigEndian!{u32}(bytes.toSlice(), end - 4) + GapSeconds * 48_000
+    for index in 4_u32
+    {
+        bytes[end - 4 + index] = Math.byteAt(time, 3 - index)
+    }
+
+    let sound = expect openCopy(bytes.toSlice())
+    Swag.require(sound.sampleFrameCount() == whole.sampleFrameCount() + GapSeconds * 48_000)
+    var silence = 0_u64
+    for packet in sound.packets
+    {
+        Swag.require(packet.sampleFrameCount <= 4096)
+        silence += packet.byteSize ? 0 : packet.sampleFrameCount
+    }
+
+    Swag.require(silence == GapSeconds * 48_000)
+}
+
 // Damage anywhere in the boxes is an error or another sound, and never reads outside of the file.
 #test
 {

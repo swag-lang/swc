@@ -415,3 +415,17 @@ func build64(name, content: string)->Array!{u8}
     var reader = expect Zip.Reader.openMemory(archive.toSlice())
     requireFault(ref reader, 0, .DescriptorMismatch)
 }
+
+// A date that the calendar does not have reads as none, and a time past the end of its range stops
+// at the last one.
+#test
+{
+    func packed(year, month, day: u16)->u16 => (year - 1980) << 9 | month << 5 | day
+
+    for date in [packed(2023, 2, 29), packed(2024, 4, 31), packed(2024, 0, 1), packed(2024, 13, 1), packed(2024, 1, 0)]
+    {
+        Swag.require(Zip.dosDateTime(0, date) == Time.DateTime{})
+    }
+
+    Swag.require(Zip.dosDateTime(0xFFFF, packed(2024, 2, 29)) == Time.DateTime{2024, 2, 29, 23, 59, 59})
+}

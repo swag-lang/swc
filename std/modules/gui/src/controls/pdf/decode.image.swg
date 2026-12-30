@@ -927,7 +927,7 @@ func spaceColor(space: *const ImageSpace, values: [..] const f32, parser: maybe 
         return Color.fromArgb(Argb.Black)
     }
 
-    let index = cast(u64, Math.clamp(cast(s32, Math.round(operands[0])), 0, cast(s32, space.hival)))
+    let index = cast(u64, Math.clamp(Math.round(operands[0]), 0, space.hival))
     let entry = index * cast(u64, space.baseComponents)
     var base: [8] f32
     for i in Math.min(space.baseComponents, 8_u32)
@@ -2026,7 +2026,7 @@ private func expandIndexedPlane(plane: *SamplePlane, space: *const ImageSpace, b
         for raw in colors.count
         {
             let value = low + cast(f32, raw) * span / maxValue
-            let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            let color = palette[cast(s32, Math.clamp(Math.round(value), 0, limit))]
             colors[raw] = cast(s32, color.r) | (cast(s32, color.g) << 8) | (cast(s32, color.b) << 16)
         }
 
@@ -2043,7 +2043,7 @@ private func expandIndexedPlane(plane: *SamplePlane, space: *const ImageSpace, b
             for raw in colors.count
             {
                 let value = low + cast(f32, raw) * span / maxValue
-                let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+                let color = palette[cast(s32, Math.clamp(Math.round(value), 0, limit))]
                 colors[raw] = cast(u64, color.r) | (cast(u64, color.g) << 8) | (cast(u64, color.b) << 16)
             }
 
@@ -2058,7 +2058,7 @@ private func expandIndexedPlane(plane: *SamplePlane, space: *const ImageSpace, b
         for raw in 1_u32 << depth
         {
             let value = low + cast(f32, raw) * span / maxValue
-            colors[raw] = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            colors[raw] = palette[cast(s32, Math.clamp(Math.round(value), 0, limit))]
         }
 
         for y in cast(u64, plane.height)
@@ -2082,7 +2082,7 @@ private func expandIndexedPlane(plane: *SamplePlane, space: *const ImageSpace, b
         {
             let raw   = sampleAt(bytes, y * rowBytes, x, depth)
             let value = low + cast(f32, raw) * span / maxValue
-            let color = palette[Math.clamp(cast(s32, Math.round(value)), 0, limit)]
+            let color = palette[cast(s32, Math.clamp(Math.round(value), 0, limit))]
             dst[0] = color.r
             dst[1] = color.g
             dst[2] = color.b
@@ -3195,29 +3195,36 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     return result
 }
 
-private func buildMatteDivisionTable()->[65536] u8
+// The colors that each alpha gives, made for the first image with a matte: the program does not hold these 64 KB.
+private struct MatteDivision
+{
+    levels: [65536] u8
+}
+
+private var g_MatteDivision: Swag.Once!{MatteDivision}
+
+private func buildMatteDivision()->MatteDivision
 {
     var result: #returntype
     for level in 256
     {
-        result[level] = cast(u8, level)
+        result.levels[level] = cast(u8, level)
     }
 
     for alpha in 1 until 256
     {
         for level in 256
         {
-            result[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
+            result.levels[(alpha << 8) | level] = cast(u8, Math.min(255, level * 255 / alpha))
         }
     }
 
     return result
 }
 
-private const MatteDivision = #run buildMatteDivisionTable()
-
 private func removeMattePixels!{Black: bool, WhiteTransparent: bool}(image: *Image, colors: [3] u8)
 {
+    let table = g_MatteDivision.get(func()->MatteDivision => buildMatteDivision())
     var pixel = image.pixels.storage()
     for _ in cast(u64, image.width) * cast(u64, image.height)
     {
@@ -3235,7 +3242,7 @@ private func removeMattePixels!{Black: bool, WhiteTransparent: bool}(image: *Ima
 
         // The zero-coverage row leaves hidden RGB unchanged. Once the quotient
         // reaches 255 the final color saturates, even after adding the matte.
-        let values = MatteDivision.buffer + (cast(u32, pixel[3]) << 8)
+        let values = table.levels.buffer + (cast(u32, pixel[3]) << 8)
         #static if Black
         {
             pixel[0] = values[pixel[0]]

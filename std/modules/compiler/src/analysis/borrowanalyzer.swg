@@ -1575,7 +1575,11 @@ private impl BorrowAnalyzer
     // What a variable owns is not judged yet: it can go to another place, or be shown by an element that is read.
     internal mtd const sourceOf(region: u32)->u32 => .holderOf(region)
 
-    mtd const isTemporary(mark: u32)->bool => (unwrap .marks).places[mark].kind == .Temporary
+    mtd const isTemporary(mark: u32)->bool
+    {
+        let kind = (unwrap .marks).places[mark].kind
+        return kind == .Temporary or kind == .VariadicPack
+    }
 
     // Judges addresses that leave the function.
     mtd judgeLeaving(set: PlaceSet, position: u32, what: string, isError = false)

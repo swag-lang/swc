@@ -89,6 +89,21 @@ func variadicText()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
+// A new argument pack does not renew the view saved from a previous turn.
+func countArguments(values: ...)->u64 => values.count
+
+func readsEndedText(owner: *String, turns: u64)
+    where ends owner.buffer
+{
+    var view = ""
+    for _ in turns
+    {
+        discard countArguments(view, 1, 2, 3, 4)     // swc-expected-error {{strict_err_ended_view}}
+        view = owner.toString()
+        owner.clear()
+    }
+}
+
 // Right: it is read before.
 func readBefore()
 {

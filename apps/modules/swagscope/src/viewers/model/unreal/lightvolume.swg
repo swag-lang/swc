@@ -11,12 +11,12 @@ private struct LightVolumeLayer
 
 private func readLightVolumeLayer(reader: *Archive)->LightVolumeLayer fail
 {
-    let bytes = try reader.read(try reader.count(cast(u32, MaximumLightingArrayBytes)))
+    let bytes = try reader.read(try reader.elements())
     return {bytes, format: try reader.text()}
 }
 
 // Reads the persistent UE4.26 lightmap volume; streamed sublevels have no full grid.
-func readBuiltLightVolume(reader: *Archive, budget: u64)->Prism.BakedLightVolume fail
+func readBuiltLightVolume(reader: *Archive)->Prism.BakedLightVolume fail
 {
     let minimum = Vector3{try reader.float32(), try reader.float32(), try reader.float32()}
     let maximum = Vector3{try reader.float32(), try reader.float32(), try reader.float32()}
@@ -37,11 +37,9 @@ func readBuiltLightVolume(reader: *Archive, budget: u64)->Prism.BakedLightVolume
 
     let ambient = try readLightVolumeLayer(reader)
     var layers  = [LightVolumeLayer{}, {}, {}, {}, {}, {}]
-    var total   = grid.bytes.count + ambient.bytes.count
     for ref layer in layers
     {
         deref layer = try readLightVolumeLayer(reader)
-        total       += layer.bytes.count
     }
 
     for _ in 4
@@ -49,14 +47,13 @@ func readBuiltLightVolume(reader: *Archive, budget: u64)->Prism.BakedLightVolume
         discard try readLightVolumeLayer(reader)     // Sky, directional visibility and two mobile layers.
     }
 
-    let positions = try reader.count(cast(u32, MaximumLightingArrayBytes / 12))
+    let positions = try reader.elements(12)
     try reader.skip(cast(u64, positions) * 12)
-    let originals = try reader.count(cast(u32, MaximumLightingArrayBytes / 4))
+    let originals = try reader.elements(4)
     try reader.skip(cast(u64, originals) * 4)
     if not valid or
        positions or
        originals or
-       total > budget or
        grid.format != "PF_R8G8B8A8_UINT" or
        ambient.format != "PF_FloatR11G11B10"
     {

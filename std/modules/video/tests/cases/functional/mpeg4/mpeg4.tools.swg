@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Pixel
 
@@ -32,7 +33,8 @@ const Mpeg4Cases = [
 {
     for entry in Mpeg4Cases
     {
-        var reader = expect Reader.open(videoFixturePath(entry.name))
+        let path   = videoFixturePath(entry.name)
+        var reader = expect Reader.open(path)
         Swag.require(reader.width() == entry.width and reader.height() == entry.height, entry.name)
         Swag.require(reader.frameCount() == entry.count, entry.name)
         Swag.require(videoPlanesDigest(ref reader) == entry.digest, entry.name)
@@ -42,7 +44,8 @@ const Mpeg4Cases = [
 // A bare stream is timed by its own clock, across the seconds its groups open, and seeks like any other.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-stream.m4v"))
+    let path   = videoFixturePath("ffmpeg-mpeg4-stream.m4v")
+    var reader = expect Reader.open(path)
     Swag.require(reader.info.codecName == "MPEG-4 Part 2")
     Swag.require(reader.info.frameRate.numerator() == 25 and reader.info.frameRate.denominator() == 1)
     for index in reader.frameCount()
@@ -81,14 +84,16 @@ const Mpeg4Cases = [
 // The layer states the shape of its samples, which these containers do not repeat.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-interlaced.avi"))
+    let path   = videoFixturePath("ffmpeg-mpeg4-interlaced.avi")
+    var reader = expect Reader.open(path)
     Swag.require(reader.info.sampleAspectWidth == 2 and reader.info.sampleAspectHeight == 1)
     Swag.require(reader.info.displayWidth == 256 and reader.info.displayHeight == 128)
 
-    reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-quarter-sample.avi"))
-    Swag.require(reader.info.sampleAspectWidth == 1 and
-                 reader.info.sampleAspectHeight == 1 and
-                 not reader.info.displayWidth)
+    let squarePath = videoFixturePath("ffmpeg-mpeg4-quarter-sample.avi")
+    let square     = expect Reader.open(squarePath)
+    Swag.require(square.info.sampleAspectWidth == 1 and
+                 square.info.sampleAspectHeight == 1 and
+                 not square.info.displayWidth)
 }
 
 // Samples that are not square give the picture another shape, a square one included.
@@ -126,10 +131,11 @@ const Mpeg4Cases = [
         var found = 0
         for at in bytes.count - signature.from.count
         {
-            if Memory.compare(bytes.storage() + at, signature.from.buffer, signature.from.count) == 0
+            let span = bytes.toSlice()[at until at + signature.from.count]
+            if Slice.equals(span, signature.from)
             {
-                Memory.clear(bytes.storage() + at, signature.from.count)
-                Memory.copy(bytes.storage() + at, signature.text.buffer, signature.text.count)
+                Slice.fill(span, 0_u8)
+                Slice.copy(span[until signature.text.count], signature.text)
                 found += 1
             }
         }
@@ -162,7 +168,7 @@ const Mpeg4Cases = [
     func average(first, second: s32, rounding: u32)->s32 => (first + second + 1 - cast(s32, rounding)) >> 1
 
     // One resolved line of `size` samples taken from `line`, which holds one more.
-    func resolve(line: [..] const s32, size, quarter: s32, rounding: u32, result: [*] s32)
+    func resolve(line: [..] const s32, size, quarter: s32, rounding: u32, result: [..] s32)
     {
         const Taps = [-1_s32, 3, -6, 20, 20, -6, 3, -1]
         for index in cast(u64, size)
@@ -188,7 +194,7 @@ const Mpeg4Cases = [
         }
     }
 
-    func check!{Size: u64, Rows: u64}(samples: [*] const u8)
+    func check!{Size: u64, Rows: u64}(samples: [..] const u8)
     {
         let reference = Mpeg4.Reference{samples: samples, origin: 32 * Stride + 32, stride: Stride, width: Side, height: Side}
         for position in 32_u32
@@ -197,12 +203,12 @@ const Mpeg4Cases = [
             let vector   = Mpeg4.Vector{cast(s32, position & 3) - 8, cast(s32, (position >> 2) & 3) + 4}
             var actual:  [16 * 16] u8
             var blended: [16 * 16] u8
-            Memory.set(blended.buffer, 90, blended.count)
-            Mpeg4.compensateQuarter!{Size, Rows, false}(actual.buffer, 16, ref reference, 5, 3, vector, rounding)
-            Mpeg4.compensateQuarter!{Size, Rows, true}(blended.buffer, 16, ref reference, 5, 3, vector, rounding)
+            Slice.fill(blended, 90_u8)
+            Mpeg4.compensateQuarter!{Size, Rows, false}(actual, 16, ref reference, 5, 3, vector, rounding)
+            Mpeg4.compensateQuarter!{Size, Rows, true}(blended, 16, ref reference, 5, 3, vector, rounding)
 
             // The rows first, one more than the block has, then the columns of what they give.
-            var across: [17, 16] s32
+            var across: [17] [16] s32
             for row in Rows + 1
             {
                 var line: [17] s32
@@ -211,7 +217,7 @@ const Mpeg4Cases = [
                     line[column] = cast(s32, samples[(32 + 3 + 1 + row) * Stride + 32 + 5 - 2 + column])
                 }
 
-                resolve(line, cast(s32, Size), vector.x & 3, rounding, ref across[row, 0])
+                resolve(line, cast(s32, Size), vector.x & 3, rounding, across[row])
             }
 
             for column in Size
@@ -220,10 +226,10 @@ const Mpeg4Cases = [
                 var expected: [16] s32
                 for row in Rows + 1
                 {
-                    line[row] = across[row, column]
+                    line[row] = across[row][column]
                 }
 
-                resolve(line, cast(s32, Rows), vector.y & 3, rounding, expected.buffer)
+                resolve(line, cast(s32, Rows), vector.y & 3, rounding, expected)
                 for row in Rows
                 {
                     Swag.require(cast(s32, actual[row * 16 + column]) == expected[row])
@@ -233,9 +239,9 @@ const Mpeg4Cases = [
         }
     }
 
-    check!{16, 16}(samples.buffer)
-    check!{16, 8}(samples.buffer)
-    check!{8, 8}(samples.buffer)
+    check!{16, 16}(samples)
+    check!{16, 8}(samples)
+    check!{8, 8}(samples)
 }
 
 // Every reversible code must reach its own event, and the escape the entry behind them all.

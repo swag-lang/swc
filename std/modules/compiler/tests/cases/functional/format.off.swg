@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Line comment disables number formatting.
 #test
 {

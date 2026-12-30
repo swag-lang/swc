@@ -81,7 +81,6 @@ ui_SearchResultContextRadius % caractères de chaque côté
 ui_SearchResultOverview Cliquez sur une barre pour afficher sa première occurrence.
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
-ui_FileOrdinal  Fichier % sur %
 ui_LoadingFile  Ouverture de %
 ui_Loading      Chargement
 ui_ComputingSha256 Calcul en cours…
@@ -543,7 +542,12 @@ scene_PaneForm  Forme du volet
 scene_FormTree  Arbre
 scene_FormFolder  Dossier
 scene_FormFile  Fichier
-scene_Following  Suit %
+scene_Following  Suivre %
+scene_SourceLeft  le volet de gauche
+scene_SourceRight  le volet de droite
+scene_SourceAbove  le volet du dessus
+scene_SourceBelow  le volet du dessous
+scene_SourceNumber  le volet %
 scene_AddLeft  À gauche
 scene_AddRight  À droite
 scene_ViewRecommended  Recommandé pour ce fichier

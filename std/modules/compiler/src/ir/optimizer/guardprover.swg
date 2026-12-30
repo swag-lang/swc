@@ -64,7 +64,8 @@ struct GuardProver
     }
 
     needs:      Array!{Need}     // What the last answers need, when they are about a loop
-    hasDivided: bool             // The last run changed divisions or indices, which can be simpler now
+    hasDivided:         bool     // The last run changed divisions or indices, which can be simpler now
+    removedPrefixGuard: bool
 }
 
 // Holds what must be true before a loop for a test in it to always pass, between numbers that the loop does not change.
@@ -332,7 +333,8 @@ impl GuardProver
     {
         // What enters the function and a loop at the same place has no merge.
         let isTested = hasStop(function)
-        .hasDivided = false
+        .removedPrefixGuard = false
+        .hasDivided         = false
         if (not isTested and not readsSigns(function) and not hasSelection(function)) or graph.predecessorsOf(0).count != 0
         {
             return false
@@ -374,6 +376,12 @@ impl GuardProver
             let stopsYes = isStop(function, last.a)
             if stopsYes == isStop(function, last.b)
             {
+                if not stopsYes and .removesPrefixGuard(function, last, cmp, block)
+                {
+                    .passes.add(Pass{block, last.b})
+                    .removedPrefixGuard = true
+                }
+
                 continue
             }
 
@@ -415,6 +423,41 @@ impl GuardProver
         return changed or .passes.count != 0 or .hasDivided
     }
 
+    // A previous pass folded checked subtractions into a sign test and two
+    // overflow sites. A newly proven prefix difference can make both unreachable.
+    mtd removesPrefixGuard(function: *IrFunction, branch: *const IrInst, cmp: maybe *const IrInst, block: u32)->bool
+    {
+        if not cmp or cmp.op != .LtS or cmp.type != .I32
+        {
+            return false
+        }
+
+        let split = function.terminatorOf(branch.a)
+        if split.op != .Branch
+        {
+            return false
+        }
+
+        for target in [split.a, split.b]
+        {
+            let trap = function.terminatorOf(target)
+            if trap.op != .Trap or trap.imm != cast(u8, IrTrap.Overflow)
+            {
+                return false
+            }
+        }
+
+        let value = .definitionOf(.beforeCopy(cmp.a))
+        let zero  = .constantOf(cmp.b)
+        if not value or value.op != .Sub or not zero.isKnown or zero.bits != 0
+        {
+            return false
+        }
+
+        .beginProof(MaxSteps)
+        return .prefixDifference(value, {block}) < Swag.S32.Max
+    }
+
     // Combine a pair of checks when one test suffices on the common path.
     mtd combineChecks(function: *IrFunction, graph: *FlowGraph, block: u32, onlyDigits: bool)->bool
     {
@@ -430,6 +473,13 @@ impl GuardProver
         let compare = function.code[end - 1]
         if compare.op == .LtS and (compare.type == .I32 or compare.type == .I64) and compare.dst == first.dst
         {
+            if compare.type == .I32 and range.count >= 3 and
+               function.code[end - 2].op == .Add and function.blocks[first.b].count == 4 and
+               .combineSignedIndex(function, graph, end, first)
+            {
+                return true
+            }
+
             if compare.type == .I32 and range.count >= 3 and function.code[end - 2].op == .Add and
                function.blocks[first.b].count == 6 and .combineDifferences(function, graph, block, end, first)
             {
@@ -597,6 +647,60 @@ impl GuardProver
         }
 
         return not .definitions!.isVariable[calc.dst] and not .definitions.isVariable[test.dst]
+    }
+
+    // Testing a small unsigned bound rejects both a negative index and a
+    // wrapped signed decrement. Recover the right trap only on failure.
+    mtd combineSignedIndex(f: *IrFunction, graph: *FlowGraph, end: u32, first: IrInst)->bool
+    {
+        let at       = f.blocks[first.b].first
+        let dec      = f.code[end - 2]
+        let test     = f.code[end - 1]
+        let extend   = f.code[at]
+        let bound    = f.code[at + 2]
+        let next     = f.code[at + 3]
+        let original = .code[at]
+        if dec.type != .I32 or test.a != dec.a or test.b != dec.dst or
+           original.op != .ExtendS or original.a != .code[end - 2].dst or
+           (extend.op != .ExtendS and extend.op != .Copy) or extend.type != .I64 or
+           f.code[at + 1].op != .Const or f.code[at + 1].type != .I64 or
+           bound.op != .LeU or bound.type != .I64 or bound.b != extend.dst or
+           bound.a != f.code[at + 1].dst or
+           next.op != .Branch or next.dst != bound.dst or
+           graph.predecessorsOf(first.b).count != 1 or
+           f.blocks[first.a].count != 1 or not isStop(f, first.a) or
+           not isIndexStop(f, next.a)
+        {
+            return false
+        }
+
+        const Sign = 0x8000_0000_u64
+        let amount = .constantOf(.code[end - 2].b)
+        let count  = f.code[at + 1].imm
+        if not amount.isKnown or amount.bits < Sign or count > amount.bits - Sign
+        {
+            return false
+        }
+
+        .countReads(f)
+        for value in [test.dst, bound.dst, bound.a] where
+            .definitions!.isVariable[value] or .indexReads[value] != 1
+        {
+            return false
+        }
+
+        let cold = f.addBlock()
+        let size = f.addValue(.I32)
+        f.code[end - 1] = {op: .Nop, dst: NoValue}
+        f.code[end]     = {op: .Jump, dst: NoValue, a: first.b, position: first.position}
+        f.code[at]      = {op: .ExtendU, dst: extend.dst, a: dec.dst, type: .I64, position: extend.position}
+        f.code[at + 1]  = {op: .Const, dst: size, type: .I32, imm: count, position: bound.position}
+        f.code[at + 2]  = {op: .LeU, dst: bound.dst, a: size, b: dec.dst, type: .I32, position: bound.position}
+        f.code[at + 3].a = cold
+        f.blocks[cold]  = {cast(u32, f.code.count), 2}
+        f.code.add(test)
+        f.code.add(IrInst{op: .Branch, dst: test.dst, a: first.a, b: next.a, position: first.position})
+        return true
     }
 
     // For w - (x - k), use (w + k) - x when w is nonnegative and w + k fits.

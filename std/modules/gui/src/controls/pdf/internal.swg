@@ -129,7 +129,17 @@ struct PdfParser
     // `objects` is where the parsed node is remembered.
     xref:        HashTable!{u32, XrefEntry}
     objectDepth: u32
-    hasScanned:  bool
+
+    // Set by the repair scan. `objectOffsets` tells where it found each object, `isRepairing` makes a
+    // damaged value cost itself and not its container, and `isUnlocked` says that streams can be decrypted.
+    hasScanned:           bool
+    isRepairing:          bool
+    isUnlocked:           bool
+    hasExpandedStreams:   bool
+    hasUnclosedString:    bool
+    valueDepth:           u32
+    searchedLengthBytes:  u64
+    objectOffsets:        HashTable!{u32, u64}
 
     objectStreams:     ArrayPtr!{ObjectStream}
     objectStreamIndex: HashTable!{u32, u32}

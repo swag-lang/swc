@@ -994,7 +994,7 @@ impl ViewerWindow
         }
 
         .currentView.show()
-        if moveFocus and (not .focusedWindow() or .focusOnFileStep())
+        if moveFocus and not .focusedWindow()
         {
             .viewerFocusTarget()?.setFocus()
         }
@@ -1011,12 +1011,6 @@ impl ViewerWindow
         .workspace?.refreshComparison()
         .workspace?.registerReadingLinks(me)
         .workspace?.finishSceneCaption()
-    }
-
-    private mtd focusOnFileStep()->bool
-    {
-        let focused = .focusedWindow()
-        return focused == .readingLine.fileSteps.previous or focused == .readingLine.fileSteps.next
     }
 
     // Replaces a viewer that stopped after creation with the application's standard error surface.

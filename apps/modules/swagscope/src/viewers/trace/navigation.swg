@@ -39,7 +39,7 @@ impl Navigation
             .refreshFonts()
         }
 
-        result.occurrences            = Viewer.createReadingButton(result, .Rows, .Toggle)
+        result.occurrences            = Viewer.createReadingButton(result, .Rows, .Checkable)
         result.occurrences.dockStyle  = .None
         result.occurrences.sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.ToggleOccurrences) }
         result.ready                  = true

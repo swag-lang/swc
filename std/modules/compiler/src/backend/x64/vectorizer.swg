@@ -2936,7 +2936,7 @@ private impl Vectorizer
             return false
         }
 
-        if not .require(.LtU, .I64, least, count)
+        if not .copySmall(count, least) and not .require(.LtU, .I64, least, count)
         {
             return false
         }
@@ -3041,6 +3041,109 @@ private impl Vectorizer
         }
 
         return true
+    }
+
+    // Cover a short copy by its first and last words, or by three bytes when a word would not fit.
+    // Test the full vector length first so that long copies still enter with a single comparison.
+    mtd copySmall(count, least: Known)->bool
+    {
+        if least.bits < 8 or
+           count.kind != .Value or
+           not .isRanged or
+           .fields != 1 or
+           .way != 1 or
+           .type != .I64 or
+           .isDown or
+           .shift or
+           .isInclusive or
+           .needsScalar or
+           .isFlat or
+           .mostCount < 8 or
+           not .guards.isEmpty() or
+           not .halves.isEmpty() or
+           .accesses.count != 2 or
+           not .totals.isEmpty() or
+           not .searches.isEmpty() or
+           .body().vectorOps.count != .firstOp + 2
+        {
+            return false
+        }
+
+        let load  = .accesses[0]
+        let store = .accesses[1]
+        let read  = .body().vectorOps[load.op]
+        let write = .body().vectorOps[store.op]
+        if read.shape != .Load or
+           write.shape != .Store or
+           write.a != load.op or
+           write.b != NoValue or
+           read.c != NoValue or
+           write.c != NoValue or
+           read.from != .I8 or
+           write.from != .I8 or
+           write.imm or
+           load.disp or
+           store.disp or
+           .groups[load.group].step != 1 or
+           .groups[store.group].step != 1
+        {
+            return false
+        }
+
+        // The five blocks below check the size and distance, select the width and copy at either width.
+        var ignored: bool
+        discard .compare(.LtU, .I64, least, count, ref ignored)
+        let next = cast(u32, .blocks.count) | IsNew
+        .branch(next + 5, next)
+        .beginBlock(.depth - 1)
+        let delta = .binary(.Sub, .I64, count, constant(.I64, 1))
+        discard .require(.LeU, .I64, delta, constant(.I64, 7))
+
+        // A destination below the source is safe. For a destination at or above the source,
+        // require at least eight bytes of distance or keep the forward scalar loop.
+        let src      = .pointerTo(.startAddress(.groups[load.group].address))
+        let dst      = .pointerTo(.startAddress(.groups[store.group].address))
+        let distance = .compute(.Sub, .I64, dst, src)
+        discard .require(.LeU, .I64, constant(.I64, 8), distance)
+        discard .compare(.LtU, .I64, count, constant(.I64, 4), ref ignored)
+        .branch(next + 3, next + 4)
+
+        .beginBlock(.depth - 1)
+        let middle = .compute(.ShrU, .I64, count.value, NoValue, 1)
+        .copyParts(count, src, dst, .I8, [NoValue, middle.value, delta.value])
+
+        .beginBlock(.depth - 1)
+        let tail = .binary(.Sub, .I64, count, constant(.I64, 4))
+        .copyParts(count, src, dst, .I32, [NoValue, tail.value])
+        .beginBlock(.depth - 1)
+        return true
+    }
+
+    // Read every part before the first write. When the destination precedes
+    // the source, the first write could otherwise overwrite part of the last word.
+    mtd copyParts(count: Known, src, dst: u32, type: IrType, offsets: [..] const u32)
+    {
+        var items: [3] u32
+        for offset, i in offsets
+        {
+            items[i] = .body().addTemporary(type)
+            let place = .body().addAddress(Address{base: src, index: offset})
+            .emit(Inst{op: .Load, type: type, dst: items[i], a: NoValue, b: NoValue, c: place})
+        }
+
+        for offset, i in offsets
+        {
+            let place = .body().addAddress(Address{base: dst, index: offset})
+            .emit(Inst{op: .Store, type: type, dst: NoValue, a: NoValue, b: items[i], c: place})
+        }
+
+        for value in .growing
+        {
+            .finishGrowing(value, count)
+        }
+
+        let last = ref .body().insts[.end - 1]
+        .emit(Inst{op: .Jump, dst: NoValue, a: last.a == .block ? last.b : last.a})
     }
 
     // Goes on only when `a` and `b` do not touch at all.
@@ -3368,12 +3471,13 @@ private impl Vectorizer
 
         for overlap in .overlaps
         {
-            let load  = .accesses[overlap.load]
+            var load = .accesses[overlap.load]
+            load.disp = overlap.start
             let bytes = cast(u64, rest * .groups[load.group].step)
             let next  = cast(u32, .blocks.count + 1) | IsNew
             .beginBlock(.depth - 1)
             let shifted = .distanceTo(.accesses[overlap.store], load, bytes - 1)
-            discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes)), ref isTrue)
+            discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes + overlap.extra)), ref isTrue)
             .branch(end + 1, next)
         }
 

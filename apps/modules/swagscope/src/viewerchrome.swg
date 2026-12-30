@@ -229,7 +229,6 @@ struct ViewerReadingLine
     summary:        String     // Complete reading, before fitting whole fields to the available space.
     late details:   *Label
     probe:          maybe *Label
-    late fileSteps: *ViewerFileSteps
     link:           maybe *IconButton     // The link of the pane, which starts the line.
     lock:           maybe *IconButton     // Says the file is read in private; beside the link.
     store:          maybe *IconButton     // Says the file is read from a File Store; beside the link.
@@ -252,7 +251,7 @@ impl IWnd for ViewerReadingLine
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
-        if .details != null and .fileSteps != null
+        if .details != null
         {
             .computeLayout()
         }
@@ -309,7 +308,6 @@ impl ViewerReadingLine
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
-        result.fileSteps = ViewerFileSteps.create(result)
         return result
     }
 
@@ -319,7 +317,6 @@ impl ViewerReadingLine
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
                                      child != cast(maybe *Wnd, .probe) and
-                                     child != cast(*Wnd, .fileSteps) and
                                      child != cast(maybe *Wnd, .link) and
                                      child != cast(maybe *Wnd, .lock) and
                                      child != cast(maybe *Wnd, .store) and
@@ -420,10 +417,7 @@ impl ViewerReadingLine
             reserved += button.position.width + actionGap
         }
 
-        let stepping  = .fileSteps.isLocallyVisible()
-        let stepWidth = stepping ? .fileSteps.widthFor(right - reserved) : 0.0
-        right -= stepWidth
-        var neighbor: maybe *Wnd = stepping ? cast(*Wnd, .fileSteps.previous) : null
+        var neighbor: maybe *Wnd
         for i in reversed(viewers.count)
         {
             // The room a viewer reserved is its preferred size, never the width the last pass gave
@@ -465,12 +459,7 @@ impl ViewerReadingLine
 
         if neighbor
         {
-            right = Math.max(client.x, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
-        }
-
-        if stepping
-        {
-            .fileSteps.place(client.right() - stepWidth, client.vertCenter(), stepWidth)
+            right = Math.max(client.x, right - spacing)
         }
 
         // Refit from the original on every resize, so a field returns as soon as it fits.

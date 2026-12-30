@@ -21845,7 +21845,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_WaveArea" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.WaveArea</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L64">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_WaveArea" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.WaveArea</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L63">src</a></div>
 <p>The rows of a buffer that one cell can change.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">WaveArea</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -21879,7 +21879,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_WaveCell" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.WaveCell</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L39">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_WaveCell" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.WaveCell</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L40">src</a></div>
 <p>The cell that a lane runs. Only <a href="#Core_Threading_Wavefront_run">Core.Threading.Wavefront.run</a> makes one, and it lives as long as the work of the cell.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">WaveCell</span></span></div>
@@ -21895,7 +21895,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_Threading_Wavefront" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.Wavefront</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L27">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_Threading_Wavefront" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Threading.Wavefront</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L28">src</a></div>
 <p>Runs the cells of a grid on several lanes, each cell after those that it depends on.</p>
 <p>A cell follows the one on its left, and the one above its right neighbor. So a cell can change what is just above it and on its left, as a filter over the edges of blocks does, while other lanes work further. The buffers that the cells change are split by <a href="#Core_Threading_Wavefront_areasOf">Core.Threading.Wavefront.areasOf</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> values: [<span class="SNum">64</span>] <span class="STpe">u32</span>
@@ -34018,13 +34018,13 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">seedU32</span>(value1, value2: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameFilter_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.create</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L168">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameFilter_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.create</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L121">src</a></div>
 <p>Prepares <span class="code-inline">query</span>; fails when a regular expression is invalid.</p>
 <p><span class="code-inline">options</span> apply to each term. A regular expression is one term, without filter syntax. Enable <span class="code-inline">wildcards</span> for file names, where <span class="code-inline">*</span> and <span class="code-inline">?</span> cannot be meant literally.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(query: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Core_Text_NameMatchOptions">NameMatchOptions</a></span> = {}, wildcards = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Core_Text_NameFilter">NameFilter</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameFilter_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L291">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameFilter_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L245">src</a></div>
 <p>Returns the ordered, non-overlapping ranges of <span class="code-inline">candidate</span> matched by terms that are not excluded.</p>
 <p>The ranges describe each term independently of whether the whole filter accepts <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">findAll</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>}
@@ -34033,12 +34033,12 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameFilter_isEmpty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.isEmpty</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_isEmpty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L252">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameFilter_isEmpty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.isEmpty</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_isEmpty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L205">src</a></div>
 <p>Returns whether the filter has no term and therefore accepts every candidate.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isEmpty</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameFilter_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L255">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameFilter_isMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameFilter.isMatch</span> <a class="api-item-permalink" href="#Core_Text_NameFilter_isMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L208">src</a></div>
 <p>Returns whether <span class="code-inline">candidate</span> satisfies every group.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isMatch</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> .terms keeps candidate
@@ -39231,7 +39231,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">looksLikeText</span>(probe: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_mergeSpans" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.mergeSpans</span> <a class="api-item-permalink" href="#Core_Text_mergeSpans" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L307">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_mergeSpans" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.mergeSpans</span> <a class="api-item-permalink" href="#Core_Text_mergeSpans" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/text/namefilter.swg#L261">src</a></div>
 <p>Returns <span class="code-inline">spans</span> in order, joining those that overlap or touch. The input is sorted in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">mergeSpans</span>(spans: *<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>})-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>}</span></div>
 </section>
@@ -41212,59 +41212,60 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .native</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_columnsBefore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.columnsBefore</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_columnsBefore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L241">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_columnsBefore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.columnsBefore</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_columnsBefore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L250">src</a></div>
 <p>Returns the number of columns on the left of the cell: none in the first column.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">columnsBefore</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.count</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L223">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.count</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L231">src</a></div>
 <p>Returns the number of rows, with those above the cell.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_opCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.opCount</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_opCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L226">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_opCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.opCount</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_opCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L234">src</a></div>
 <p>Returns the number of rows, for <span class="code-inline">#countof</span> and a loop.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.opIndex</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L229">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.opIndex</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L237">src</a></div>
 <p>Returns the row <span class="code-inline">index</span>, with the columns on the left of the cell. Panics when there is none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opIndex</span>(index: <span class="STpe">u64</span>)-&gt;[..] <span class="SCst">T</span>
     <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_rowsAbove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.rowsAbove</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_rowsAbove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L244">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveArea_rowsAbove" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveArea.rowsAbove</span> <a class="api-item-permalink" href="#Core_Threading_WaveArea_rowsAbove" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L253">src</a></div>
 <p>Returns the number of rows above the cell: none in the first row.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">rowsAbove</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveAreas_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveAreas.opIndex</span> <a class="api-item-permalink" href="#Core_Threading_WaveAreas_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L190">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveAreas_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveAreas.opIndex</span> <a class="api-item-permalink" href="#Core_Threading_WaveAreas_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L198">src</a></div>
 <p>Returns the area of a cell, which is empty when the buffer ends before it. Panics with a cell of another wavefront.</p>
 <p>The area belongs to the cell until the end of its work: nothing can keep it further.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opIndex</span>(cell: *<span class="SKwd">const</span> <span class="SCst"><a href="#Core_Threading_WaveCell">WaveCell</a></span>)-&gt;<span class="SCst"><a href="#Core_Threading_WaveArea">WaveArea</a></span>!{<span class="SCst">T</span>}
     <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveCell_column" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveCell.column</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell_column" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L179">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveCell_column" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveCell.column</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell_column" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L187">src</a></div>
 <p>Returns the column of the cell.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">column</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_WaveCell_row" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveCell.row</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell_row" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L182">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_WaveCell_row" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WaveCell.row</span> <a class="api-item-permalink" href="#Core_Threading_WaveCell_row" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L190">src</a></div>
 <p>Returns the row of the cell.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">row</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_Wavefront_areasOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wavefront.areasOf</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront_areasOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L149">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_Wavefront_areasOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wavefront.areasOf</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront_areasOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L157">src</a></div>
 <p>Splits <span class="code-inline">values</span>, in rows of <span class="code-inline">stride</span> elements, into areas of <span class="code-inline">width</span> by <span class="code-inline">height</span> elements, one for each cell.</p>
 <p>The area of a cell also has the <span class="code-inline">left</span> columns and the <span class="code-inline">above</span> rows before it, which other cells have too, but never at the same time. Panics when it would reach further than the cells beside it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> areasOf!{<span class="SCst">T</span>}(values: [..] <span class="SCst">T</span>, stride: <span class="STpe">u64</span>, width, height, left, above: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Core_Threading_WaveAreas">WaveAreas</a></span>!{<span class="SCst">T</span>}
     <span class="SLgc">where</span> result from <span class="STpe">me</span> <span class="SLgc">or</span> values</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Threading_Wavefront_init" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wavefront.init</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront_init" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L80">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Threading_Wavefront_init" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wavefront.init</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront_init" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L79">src</a></div>
 <p>Sets the size of the grid.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">init</span>(columns, rows: <span class="STpe">u32</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">init</span>(columns, rows: <span class="STpe">u32</span>)
+    <span class="SLgc">where</span> ends .done</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Threading_Wavefront_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wavefront.run</span> <a class="api-item-permalink" href="#Core_Threading_Wavefront_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/thread/wavefront.swg#L91">src</a></div>

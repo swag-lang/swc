@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -27,7 +28,9 @@ private struct Visit
 // Reads the syntax tree once and stores in the model what the passes need to know from it.
 private struct Classifier
 {
+    #[Swag.View]
     model:   *Model
+    #[Swag.View]
     tree:    *const SyntaxTree
     spans:   Array!{NodeSpan}
     chains:  Array!{u32}     // Chain that each `else if` continues
@@ -37,6 +40,14 @@ private struct Classifier
 
 // Gives their roles to the pieces and finds the blocks, the branches and the expressions.
 func classify(model: *Model, tree: *const SyntaxTree)
+    where ends model.bitwiseExpressions
+    where ends model.blocks
+    where ends model.branchChains
+    where ends model.branches
+    where ends model.caseItems
+    where ends model.caseValues
+    where ends model.functionBodies
+    where ends model.logicalExpressions
 {
     if tree.root == 0
     {
@@ -270,7 +281,8 @@ private impl Classifier
 
     // Returns the children in a slot.
     #[Swag.Inline]
-    mtd const childrenOf!{T}(node: NodeId, slot: T)->[..] const u32 => .tree.listOf(node, cast(u32, slot))
+    mtd const childrenOf!{T}(node: NodeId, slot: T)->[..] const u32
+        where result from .tree => .tree.listOf(node, cast(u32, slot))
 
     // Returns the piece of the token of a node.
     mtd const anchorOf(node: NodeId)->u32
@@ -734,10 +746,10 @@ private impl Classifier
             .visitIf(node, span, .childOf(node, Slot.CompilerIf.Then), .childOf(node, Slot.CompilerIf.Else), isChain: false)
 
         case .SwitchCaseStmt:
-            .visitCase(span.first, .childrenOf(node, Slot.SwitchCaseStmt.Values), .childOf(node, Slot.SwitchCaseStmt.Where))
+            .visitCase(span.first, .childOf(node, Slot.SwitchCaseStmt.Values), .childOf(node, Slot.SwitchCaseStmt.Where))
 
         case .CompilerSwitchCase:
-            .visitCase(span.first, .childrenOf(node, Slot.CompilerSwitchCase.Values), 0)
+            .visitCase(span.first, .childOf(node, Slot.CompilerSwitchCase.Values), 0)
 
         case .TaggedUnionCase:
             .visitTaggedCase(span)
@@ -1140,7 +1152,9 @@ private impl Classifier
         .markBody(body, span.first)
     }
 
-    mtd visitCase(label: u32, values: [..] const u32, condition: NodeId)
+    mtd visitCase(label, list: u32, condition: NodeId)
+        where ends .model.caseItems
+        where ends .model.caseValues
     {
         .mark(label, .CaseLabel)
         .mark(label, .ControlKeyword)
@@ -1148,8 +1162,10 @@ private impl Classifier
         var separator = label
         var lastValue = 0_u32
         var header    = NodeSpan{label, label}
-        for value in values
+        let count     = .tree.list(list).count
+        for i in count
         {
+            let value = .tree.list(list)[i]
             header = .spanOf(value)
             if not header.isValid()
             {
@@ -1167,12 +1183,12 @@ private impl Classifier
             header = .spanOf(condition)
         }
 
-        let count = cast(u32, .model.caseItems.count) - firstItem
+        let items = cast(u32, .model.caseItems.count) - firstItem
         let colon = header.isValid() ? .afterOperandIf(header.last, .SymColon) : NoPiece
         .mark(colon, .CaseColon)
-        if colon != NoPiece and count > 1 and count == values.count
+        if colon != NoPiece and items > 1 and items == count
         {
-            .model.caseValues.add(CaseValues{label, colon, lastValue, firstItem, count})
+            .model.caseValues.add(CaseValues{label, colon, lastValue, firstItem, items})
         }
         else
         {

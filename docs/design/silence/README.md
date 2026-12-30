@@ -802,10 +802,10 @@ the screen to its work.
 
 ![Reading](imgs/scope.read.png) ![Video](imgs/scope.video.png)
 
-- Reading: the document alone in a centred column, with file steps on its quiet reading line.
-  Previous File and Next File place the file ordinal between their glyphs; the ordinal yields
-  first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
-  reading line's visibility. A pane that follows another starts this line with its link glyph.
+- Reading: the document alone in a centred column, above a quiet reading line.
+  The line speaks of the document only. `F8` and `Shift F8` open the next and the previous file, and
+  so do Next File and Previous File in the menu and the lens; no control on the line repeats them.
+  A reader with nothing to say has no line. A pane that follows another starts it with its link glyph.
   `Ctrl Space` opens the lens for file, view and reading actions.
   `I` opens file and reading details. A quiet outline glyph on the reading line, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
@@ -828,7 +828,9 @@ the screen to its work.
   holds its tabs and none of the explorer's navigation. The page keeps 12 px of air at each side at every
   width, so a pane fills its room, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
   the form selector; the breadcrumb on the same line, without a folder icon, which keeps the
-  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
+  last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`). In every pane the path keeps
+  96 px clear before the buttons, or 56 before the filter field and the chips, and folds its
+  ancestors to do so. The name alone may use that air before it is cut. Then comes the filter
   as a search glyph; the pane menu and close. Back, Forward, Parent Folder and pinning are in the
   pane menu, and keep their keys. The house glyph always opens the root menu, with hidden levels
   before the location commands. Counts and sizes start the foot line, and its right end holds the sort and
@@ -974,7 +976,7 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
 
 ![A chain of three cells in Papier](imgs/scope.chain.paper.png)
 
-![A linked reader with file steps in Encre](../../../apps/modules/swagscope/tests/goldens/file-steps.linked.encre.png)
+![A linked reader in Encre](../../../apps/modules/swagscope/tests/goldens/file-steps.linked.encre.png)
 
 ![A vacant cell](imgs/scope.vacant.png)
 

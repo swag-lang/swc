@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -80,7 +81,7 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
         {[0x84, 0x31, 0x95, 0x33], 4}]
     for ref mark in Marks
     {
-        requireDiagnostic(Swag.makeString(ref mark.bytes[0], mark.count), .LexErrNotUtf8, 0, 0, NotUtf8)
+        requireDiagnostic(cast(string, mark.bytes[until mark.count]), .LexErrNotUtf8, 0, 0, NotUtf8)
     }
 }
 
@@ -97,8 +98,8 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
 
     let invalid:   [5] u8 = ['a', ' ', 0xC3, ' ', 'b']
     let truncated: [4] u8 = ['a', ' ', 0xE2, 0x82]
-    requireDiagnostic(Swag.makeString(ref invalid[0], 5), .LexErrNotUtf8, 2, 1, NotUtf8)
-    Swag.require(lexText(Swag.makeString(ref truncated[0], 4)).unit.diagnostics.errorCount == 2)
+    requireDiagnostic(cast(string, invalid[to]), .LexErrNotUtf8, 2, 1, NotUtf8)
+    Swag.require(lexText(cast(string, truncated[to])).unit.diagnostics.errorCount == 2)
 }
 
 // A zero byte is refused once, wherever it is, and hides nothing.

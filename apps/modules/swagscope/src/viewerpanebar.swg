@@ -34,6 +34,7 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 func configurePanePath(path: *BreadcrumbCtrl, home: *IconButton)
 {
     path.maxVisibleItems     = 3
+    path.ancestorReserve     = Explorer.PathGap
     path.overflowCommand     = ViewerCommands.ChooseFolder
     path.sigFillOverflowMenu += func(_, menu)
     {
@@ -187,7 +188,6 @@ impl PaneBar
         {
             .focusPolicy = .Click
             configurePanePath(.breadcrumb, bar.form.home)
-            .breadcrumb.ancestorReserve     = 36
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
                 menu.addItem(ViewerCommands.Locate)
@@ -423,12 +423,9 @@ impl PaneBar
             x += back
         }
 
-        // Keep 36 px beside the file, including HeaderGap. Ancestors need another
-        // 36 px, which the leaf can reclaim once the last parent folds.
         let room = Math.max(right - x, 0)
-        let gap  = Math.clamp(room - Explorer.CrumbMinimum, 0, 36 - Explorer.HeaderGap)
         .address.show(room > 0)
-        .address.setPosition({x, top, room - gap, Explorer.ControlSize})
+        .address.setPosition({x, top, room, Explorer.ControlSize})
     }
 }
 
@@ -596,23 +593,6 @@ impl ViewerWindow
         discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
-    // The name a pane goes by where another one refers to it.
-    mtd paneName()->String
-    {
-        if .isExploring()
-        {
-            let folder = .paneFolder()
-            return String.from(folder.isEmpty() ? appStrings().home_Places : (Path.fileName(folder) orelse folder.toString()))
-        }
-
-        if not .cardFolder.isEmpty()
-        {
-            return String.from(Path.fileName(.cardFolder) orelse .cardFolder.toString())
-        }
-
-        return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
-    }
-
     // One glyph per form: the folder form is not a folder, so it takes its own.
     mtd paneFormIcon(form: PaneForm, size: f32)->Icon
     {
@@ -682,8 +662,8 @@ impl ViewerWindow
         {
             let index    = scene.viewInCell(cell)
             let document = unwrap scene.views[index].document
-            let icon     = .theme().icon(.Link, .themeMetrics().menuPopup_IconSize)
-            let item     = menu.addItem(Format.toString(appStrings().scene_Following, document.paneName()), PaneCommands.Follow, icon)
+            let icon     = .paneFormIcon(document.paneForm(), .themeMetrics().menuPopup_IconSize)
+            let item     = menu.addItem(Format.toString(appStrings().scene_Following, .sourceName(cell)), PaneCommands.Follow, icon)
             setMenuArguments!{PaneFollowOptions}(item, {source: cell + 1})
         }
 

@@ -172,9 +172,13 @@ ships; history lives in Git, not here.
 - Tags: #optim #design #simd #image
 - Evidence: with caller-owned output and no fancy upsampling, Swag/libwebp 1.5.0 take
   61.55/64.97 ms on FileSamples and 103.90/101.61 ms on noisy VP8. This mode is pixel-exact;
-  ordinary libwebp defaults to a different chroma reconstruction.
+  ordinary libwebp defaults to a different chroma reconstruction. The JPEG decoder repeats chroma samples
+  too, where libjpeg-turbo interpolates by default. On a smooth 130 × 71 picture with colored edges at
+  quality 92, the RMS error of red, green and blue against the source is 12.5/6.6/34.4 for Swag and
+  9.5/5.4/30.9 for libjpeg-turbo in 4:2:0, and 13.9/7.9/36.0 against 10.8/6.3/32.4 for libwebp at quality 60.
 - Next: isolate vertical deblocking and residual parsing on photographic and high-entropy inputs.
-  Decide whether to expose fancy chroma upsampling separately from the fast matching mode.
+  Decide whether both decoders interpolate chroma by default, with `YuvPlanarView` weights, and whether
+  the fast matching mode stays available.
 - Done when: each hot stage has a measured decision and the covered VP8 and VP8L outputs retain
   predictor, filter, and image-boundary behavior.
 - Related: std.core.043, std.compiler.082
@@ -443,3 +447,57 @@ ships; history lives in Git, not here.
   Auto decodes and encodes on CPU-only machines, strict requests are observable, and existing
   malformed-input and resource-bound tests remain effective.
 - Related: std.pixel.image.102, std.pixel.059, std.pixel.060, std.pixel.064
+
+### std.pixel.image.105 — Raise the GPU BC7 encoder to the quality of the CPU one
+
+- Tags: #feature #optim #gpu #image
+- Next: in `textureblocks.gpu.swg`, replace the two extreme texels of mode 6 by the principal axis of
+  the block refined by least squares, then add the partitioned modes 1 and 3 for opaque blocks and 5
+  and 7 for alpha. `textureblocks.bc7.swg` already makes these choices on the CPU: share its tables and
+  keep integer arithmetic where possible, so that `Gpu.CpuDevice` stays an exact reference.
+- Done when: on noisy, multicolored and cutout fixtures the PSNR is within 0.5 dB of
+  [[Pixel.CompressedTextureSource.encode]], and a physical GPU encodes a 2048x2048 image, transfers
+  included, faster than the CPU encoder on all its cores.
+- Evidence: [[Pixel.GpuTextureEncoder.encodeBc7]] only writes mode 6. On Sponza at mips 4 to 10 it
+  reaches 34.44 dB where the CPU reaches 40.76 dB. This is what keeps the GPU cook of Prism off by default.
+- Related: std.prism.streaming.180
+
+### std.pixel.image.106 — Encode a whole mip chain in one GPU submission
+
+- Tags: #feature #optim #gpu #image
+- Next: give [[Pixel.GpuTextureEncoder]] an operation that uploads level zero once, reduces each level in
+  linear light on the device, encodes every level, and copies all the blocks to one readback buffer.
+  `Gpu.ResidentCompute` records several passes behind one wait. Take the reduction rules, the color
+  space and the cutout coverage from the caller, as Prism's `TextureCook` has them.
+- Done when: a full chain takes one upload, one submission and one wait, each level matches the
+  separate encode of the same reduction, and odd extents and one-texel levels are covered.
+- Evidence: `encodeBc7` takes one level, creates and destroys three buffers per call and waits for
+  each. An isolated prototype encoded the 704 mips of Sponza with one submission per texture and the
+  same bytes.
+- Related: std.pixel.image.107, std.prism.streaming.180
+
+### std.pixel.image.107 — Keep the buffers of the GPU texture encoder and overlap its images
+
+- Tags: #optim #gpu #image #memory
+- Next: hold a small ring of upload, output and readback buffers in [[Pixel.GpuTextureEncoder]], grown on
+  demand, and split `encodeBc7` into a submission and a collection so that one image is encoded while
+  the next one uploads. On an adapter whose memory the host shares, test whether the shader can read the
+  mapped source directly and skip a copy.
+- Done when: a series of images allocates nothing once warm, the device has work queued between two
+  images, and a bound on retained bytes is stated and tested.
+- Evidence: earlier GPU ports of single Pixel operations lost to their fixed cost: a 4096x4096 inversion
+  took 1.9 ms on the CPU and about 42 ms on an Iris Xe or an RTX 4050, opening a device took 243 to
+  831 ms, and a tiny warm call 1.8 to 3.7 ms. Only a costly operation or a batch pays that back.
+- Related: std.pixel.image.106
+
+### std.pixel.image.108 — Encode BC6H for high dynamic range images
+
+- Tags: #feature #gpu #image #memory
+- Next: write a BC6H unsigned encoder, starting with the one-region 10-bit mode, as a compute shader of
+  [[Pixel.GpuTextureEncoder]] with `Gpu.CpuDevice` as its host path. Add the two-region modes once the
+  first one has a measured error.
+- Done when: an RGBA16F environment encodes to blocks that the existing BC6H decoder reads back
+  within a stated relative error, bright peaks included, and the cook of Prism environments can use it.
+- Evidence: Pixel decodes and uploads BC6H but has no encoder. BC6H takes 8 bits per texel, an eighth
+  of RGBA16F.
+- Related: std.pixel.image.105

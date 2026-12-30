@@ -27,6 +27,7 @@ struct TextureCook
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
     maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
     maxDecodedBytes: u64               // Additional import limit, zero for the decoder's defaults.
+    decoder:         maybe *const ImageDecoder     // Source decoder owned by the image streaming, which outlives the decodes.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -105,11 +106,38 @@ impl TextureCook
         try options.checkImage(width, height, .RGBA8)
     }
 
+    mtd const decodeSource(input: [..] const u8)->Pixel.Image fail
+    {
+        if let decoder = .decoder
+        {
+            return try decoder.decode(input, .decodeOptions())
+        }
+
+        return try Pixel.Image.decode(input, .decodeOptions())
+    }
+
+    // Returns the size of the source image without decoding its pixels.
+    mtd const sourceExtent(input: [..] const u8)->(s32, s32) fail
+    {
+        if let decoder = .decoder
+        {
+            if not decoder.width or not decoder.height or
+               decoder.width > cast(u32, Swag.S32.Max) or decoder.height > cast(u32, Swag.S32.Max)
+            {
+                fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
+            }
+
+            return (cast(s32, decoder.width), cast(s32, decoder.height))
+        }
+
+        return try textureSourceExtent(input)
+    }
+
     // Complete two-channel normals before any mip averages their slopes. Blue zero
     // also tells the shader that a normal texel only stores XY.
     mtd const decodePixels(input: [..] const u8)->Pixel.Image fail
     {
-        var image = try Pixel.Image.decode(input, .decodeOptions())
+        var image = try .decodeSource(input)
         try .checkOutput(image.width, image.height)
         if .candidate == .Bc5 and image.pixelFormat == .RGBA8
         {
@@ -143,6 +171,11 @@ impl TextureCook
             result.addNumber("splitColorMips", 1)
         }
 
+        if let decoder = .decoder
+        {
+            decoder.addTo(ref result)
+        }
+
         if .maxPixels
         {
             result.addNumber("maxPixels", .maxPixels)
@@ -172,7 +205,7 @@ impl TextureCook
 
         if vulkanBc7
         {
-            result.addNumber("vulkanBc7Opaque", VulkanBc7Encoder.identity())
+            result.addNumber("vulkanBc7Opaque", Pixel.GpuTextureEncoder.identity())
         }
 
         let build = buildIdentity()
@@ -219,7 +252,7 @@ impl TextureCook
     // to their format keeps them, which adds no error, and filters the smaller levels from the
     // decoded texels. A cook whose `context` is cancelled stops before its next level and returns
     // none.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null, reducedColor: maybe *const Pixel.Image = null)->CookedLevels fail
+    mtd const cook(image: Pixel.Image, encoder: maybe *TextureCookDevice = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null, reducedColor: maybe *const Pixel.Image = null)->CookedLevels fail
     {
         if context and context.isCancelled()
         {
@@ -313,7 +346,7 @@ impl TextureCook
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
     // returns no levels, so even the coarsest level uses the fallback. A cancelled cook returns none
     // either.
-    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false, mask: maybe *const MaskCoverage = null, reduced = false)->CookedLevels fail
+    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *TextureCookDevice, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false, mask: maybe *const MaskCoverage = null, reduced = false)->CookedLevels fail
     {
         var result: #returntype
         result.format = format
@@ -805,7 +838,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *TextureCookDevice, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     if cook.enabled
@@ -872,7 +905,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if not partial and Utf8.startsWith(context.input, "DDS ")
+    if not partial and not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         // A file of plain texels, or of a block format Pixel does not expose, is encoded from its image.
         catch
@@ -924,7 +957,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 }
 
 // Rebuild only the missing optional mip. The tail stays resident and keeps its original pack.
-private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *VulkanBc7Encoder) fail
+private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *TextureCookDevice) fail
     where ends cache
 {
     let recipe = cook.recipe("", 0, 0, vulkanBc7: encoder != null)
@@ -938,7 +971,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
     let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if Utf8.startsWith(context.input, "DDS ")
+    if not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         catch
         {
@@ -986,7 +1019,7 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
     }
 
-    let (width, height) = try textureSourceExtent(context.input)
+    let (width, height) = try cook.sourceExtent(context.input)
     try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2

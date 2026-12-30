@@ -967,7 +967,7 @@ with the GLSL.
 | tiles of the resolve, vertex | 386 for 395 | 56 for 64 | Yes |
 | `visibilitydepth` | 389 for 389 | 24 for 24 | Yes |
 | `volumetricfog`, composition | 2655 for 2714 | 248 for 266 | Yes |
-| `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
+| BC7 encoder of Pixel, `textureblocks.gpu.swg` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |
 | `proberelocate` | 4856 for 5696 | 607 for 712 | Yes |

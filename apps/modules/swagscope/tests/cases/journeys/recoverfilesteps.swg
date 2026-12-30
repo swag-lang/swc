@@ -48,8 +48,7 @@ using Core, Gui
     Swag.require(not workspace.primary.recent.contains(skipped) and not workspace.primary.recent.contains(missing))
 
     workspace.selectView(0)
-    let steps = left.readingLine.fileSteps
-    Swag.require(steps.previous.isEnabled() and steps.next.isEnabled() and steps.ordinal.text() == "2/4")
+    Swag.require(canStep(left, -1) and canStep(left, 1) and fileOrdinal(left) == "2/4")
     left.sendCommandEvent(ViewerCommands.NextFile)
     left.sendCommandEvent(ViewerCommands.NextFile)
     journey.waitForFile(last, left)

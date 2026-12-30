@@ -1082,10 +1082,7 @@ impl IWnd for ViewerWindow
             .refreshHome()
             .layoutFloatingParts()
 
-        case .KeyboardLayoutChanged, .ShortcutsChanged:
-            .refreshFileSteps()
-
-        case .ChildFocusChanged, .PressedElsewhere:
+        case .KeyboardLayoutChanged, .ShortcutsChanged, .ChildFocusChanged, .PressedElsewhere:
             break
         }
 
@@ -2013,15 +2010,13 @@ impl ViewerWindow
         .documentPanel.backgroundStyle = .View
         if enabled
         {
-            .readingLine.fileSteps.hide()
             .readingLine.show(.hasCellFooter())
             .mainSplitter.setPaneVisible(LeftPanelIndex, false)
             .placeInformation()
         }
         else
         {
-            .refreshFileSteps()
-            .readingLine.show(.hasCellFooter() or .readingLine.fileSteps.isLocallyVisible() or .readingLine.hasContent() and .canShowReadingLine() and not .isEdgeToEdge())
+            .readingLine.show(.hasCellFooter() or .readingLine.hasContent() and .canShowReadingLine() and not .isEdgeToEdge())
             if .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
             {
                 .mainSplitter.items[LeftPanelIndex]!.view = .currentSidePanelHost orelse .outlinePanelPlaceholder
@@ -2417,7 +2412,6 @@ impl ViewerWindow
         .refreshSearchPresentation()
         .refreshSearchReadout()
         .loadingOverlay.retranslate()
-        .refreshFileSteps()
         for ref instance in .instances where instance.view and not instance.failureReason.isEmpty()
         {
             assume cast(*ViewerErrorView, instance.view).retranslate(me)

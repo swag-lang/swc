@@ -697,6 +697,27 @@ namespace LinuxSelection
         }
     }
 
+    // Reports whether a target names a service of the owner rather than one of its formats.
+    //
+    // To ask for some of them acts on the owner: `DELETE` erases what it selects.
+    private func isServiceTarget(target: u32)->bool
+    {
+        if target == service.targets or target == service.incr
+        {
+            return true
+        }
+
+        for name in ["MULTIPLE", "TIMESTAMP", "DELETE", "SAVE_TARGETS", "INSERT_SELECTION", "INSERT_PROPERTY"]
+        {
+            if target == (catch atom(name) orelse 0)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     func publish(selection, target: u32, bytes: [..] const u8)->bool
     {
         if bytes.count > MaxBytes
@@ -724,17 +745,11 @@ namespace LinuxSelection
                     return false
                 }
 
-                let atoms     = cast([*] const u32, targets.bytes.storage())
-                let multiple  = catch atom("MULTIPLE") orelse 0
-                let timestamp = catch atom("TIMESTAMP") orelse 0
+                let atoms = cast([*] const u32, targets.bytes.storage())
                 for index in targets.bytes.count / 4
                 {
                     let offered = atoms[index]
-                    if offered == target or
-                       offered == service.targets or
-                       offered == service.incr or
-                       offered == multiple or
-                       offered == timestamp
+                    if offered == target or isServiceTarget(offered)
                     {
                         continue
                     }

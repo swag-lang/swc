@@ -275,6 +275,13 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
     requireError(try audioDecodeSoundPcm16(ref damaged), Errors.InvalidFormatError, "Opus packet has an invalid stream size")
     bytes[start + 1] += 1
     requireError(try loadCaf(ref bytes), Errors.UnsupportedFormatError, "Core Audio Opus channel layout is not supported")
+
+    // More channels than a decoder plays.
+    var endless = cafPrologue({format: "opus", framesPerPacket: 960, channels: 260})
+    var table: [24] u8
+    addChunk(ref endless, "pakt", table)
+    addChunk(ref endless, "data", [0_u8, 0, 0, 0, 1])
+    requireError(try loadCaf(ref endless), Errors.UnsupportedFormatError, "Core Audio Opus channel layout is not supported")
 }
 
 // A packet table that ends early, sizes past the file, and codecs without a decoder are refused or cut.
@@ -313,6 +320,10 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
 
         requireError(try loadCaf(ref changed), Errors.InvalidFormatError)
     }
+
+    // A packet of a day of sound.
+    let endless = cafPackets(ref source, {format: "ec-3", framesPerPacket: 0xFFFF0000}, [], 0, 0)
+    requireError(try loadCaf(ref endless), Errors.InvalidFormatError, "sound packet states more sample frames than its codec can decode")
 
     var named = cafPrologue({format: "ilbc", bytesPerPacket: 50, framesPerPacket: 240})
     addChunk(ref named, "data", [0_u8, 0, 0, 0])

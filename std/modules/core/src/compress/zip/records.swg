@@ -92,20 +92,13 @@ func decodeText(bytes: [..] const u8, utf8: bool)->String
 func dosDateTime(time, date: u16)->Time.DateTime
 {
     var result: #returntype
-    let month = (date >> 5) & 0xF
-    let day   = date & 0x1F
-    if month < 1 or month > 12 or day < 1
-    {
-        return result
-    }
-
     result.year   = 1980 + (date >> 9)
-    result.month  = month
-    result.day    = day
+    result.month  = (date >> 5) & 0xF
+    result.day    = date & 0x1F
     result.hour   = Math.min(time >> 11, 23)
     result.minute = Math.min((time >> 5) & 0x3F, 59)
     result.second = Math.min((time & 0x1F) * 2, 59)
-    return result
+    return result.isValid() ? result : {}
 }
 
 // Locates the central directory of an archive of `fileSize` bytes.

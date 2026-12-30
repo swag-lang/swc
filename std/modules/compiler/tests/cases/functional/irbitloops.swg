@@ -193,3 +193,157 @@ const Types: [4] IrType = [.I8, .I16, .I32, .I64]
         Swag.require(endless != 0)
     }
 }
+
+// The quotient is divided at least once. After a turn the old value tells whether
+// another turn follows. The count can wrap in the middle of a group.
+#test
+{
+    enum Shape
+    {
+        Count
+        Saved
+        Quotient
+        Condition
+        Step
+        Limit
+    }
+
+    const Widths: [2] IrType = [.I32, .I64]
+    const Bases:  [6] u64    = [3, 5, 10, 31, 255, 65535]
+    for type in Widths
+    {
+        let mask: u64 = type == .I32 ? 0xFFFF_FFFF : 0xFFFF_FFFF_FFFF_FFFF
+        for base in Bases
+        {
+            for shape in Shape
+            {
+                var module: IrModule
+                var b       = IrWriter.start(ref module, "divisions", .I64, [type, type])
+                let number  = b.value(type)
+                let total   = b.value(type)
+                let saved   = b.value(type)
+                let divisor = b.integer(type, cast(s64, base))
+                let step    = b.integer(type, shape == .Step ? 2 : 1)
+                let bound   = b.integer(type, cast(s64, base * base) + (shape == .Limit ? 1 : 0))
+                let loop    = b.addBlock()
+                let done    = b.addBlock()
+                b.copy(number, 0)
+                b.copy(total, 1)
+                b.jump(loop)
+                b.begin(loop)
+                b.copy(saved, number)
+                b.emit({op: .DivU, type: type, dst: number, a: number, b: divisor})
+                b.emit({op: .Add, type: type, dst: total, a: total, b: step})
+                let test = b.op(.LeU, type, bound, saved)
+                b.branch(test, loop, done)
+                b.begin(done)
+                let result = shape == .Saved ? saved : shape == .Quotient ? number : shape == .Condition ? test : total
+                b.ret(shape == .Condition or type == .I32 ? b.op(.ExtendU, .I64, result) : result)
+                requireValid(ref module)
+
+                let function = ref module.functions[0]
+                var graph: FlowGraph
+                graph.build(function)
+                var pass: BitCounter
+                let fits = base * base <= mask / (base * base * base)
+                Swag.require(pass.run(function, ref graph) == (shape == .Count and fits))
+                requireValid(ref module)
+                if shape != .Count
+                {
+                    continue
+                }
+
+                var folded: Interpreter
+                requireLoaded(ref folded, ref module)
+                let compiled = compileVariant(ref module, 0)
+                var power    = 1_u64
+                for
+                {
+                    for value in [power - 1, power, power + 1, mask]
+                    {
+                        var wanted = mask - 1
+                        var x      = value
+                        for
+                        {
+                            wanted = (wanted + #wrap 1) & mask
+                            x      /= base
+                            if x < base
+                            {
+                                break
+                            }
+                        }
+
+                        Swag.require(folded.call(0, [value, mask - 1]).value == wanted)
+                        Swag.require(compiled.call(0, value, mask - 1, 0, 0) == wanted)
+                    }
+
+                    if power > mask / base
+                    {
+                        break
+                    }
+
+                    power *= base
+                }
+            }
+        }
+    }
+}
+
+// A zero word eventually overflows the counter. Nonzero words can take at most
+// 31 turns, and a live shifted word or a narrow counter must keep the loop.
+#test
+{
+    for seed in [Swag.S32.Max - 31, Swag.S32.Max - 30]
+    {
+        for readsLast in [false, true]
+        {
+            var source: IrModule
+            var b     = IrWriter.start(ref source, "lowest", .I64, [.I32])
+            let word  = b.value(.I32)
+            let count = b.value(.I32)
+            let seen  = b.value(.I32)
+            let loop  = b.addBlock()
+            let step  = b.addBlock()
+            let done  = b.addBlock()
+            let stop  = b.addBlock()
+            let zero  = b.integer(.I32, 0)
+            let one   = b.integer(.I32, 1)
+            b.copy(word, 0)
+            b.copy(count, b.integer(.I32, seed))
+            b.jump(loop)
+
+            b.begin(loop)
+            b.copy(seen, count)
+            let bit = b.op(.And, .I32, word, one)
+            b.branch(b.op(.Eq, .I32, bit, zero), step, done)
+
+            b.begin(step)
+            b.emit({op: .ShrU, type: .I32, dst: word, a: word, b: one})
+            b.emit({op: .Add, type: .I32, dst: count, a: count, b: one})
+            b.branch(b.op(.LtS, .I32, count, seen), stop, loop)
+
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, readsLast ? word : seen))
+            b.begin(stop)
+            b.trap(.Overflow)
+            requireValid(ref source)
+
+            var module = source
+            let function = ref module.functions[0]
+            var graph: FlowGraph
+            graph.build(function)
+            var counter: BitCounter
+            Swag.require(counter.run(function, ref graph) == (seed == Swag.S32.Max - 31 and not readsLast))
+            requireValid(ref module)
+
+            for input in [0_u64, 1, 2, 3, 7, 256, 0x80000000, 0xFFFFFFFF]
+            {
+                var before = IrInterpreter{module: ref source, steps: 1000}
+                var after  = IrInterpreter{module: ref module, steps: 1000}
+                let wanted = before.run(0, [input])
+                let found  = after.run(0, [input])
+                Swag.require(wanted == found and before.trap == after.trap)
+            }
+        }
+    }
+}

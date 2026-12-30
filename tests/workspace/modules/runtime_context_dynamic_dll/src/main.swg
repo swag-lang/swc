@@ -140,7 +140,8 @@ func ctxDynamicReadContext()->*Swag.Context => Swag.getContext()
         request = {address: cast(*void, address), size: 4096}
         g_ElectricAllocator.freeBlock(ref request)
         Swag.assert(request.address == null)
-        Swag.assert(g_ElectricAllocator.stats().countAlloc == 0)
+        let stats = g_ElectricAllocator.stats()
+        Swag.assert(stats.countAlloc == 0)
         g_ElectricAllocator.releaseAll()
         return true
     }
@@ -159,7 +160,8 @@ func ctxDynamicReadContext()->*Swag.Context => Swag.getContext()
 
     func ctxDynamicReleaseElectricAllocator()
     {
-        Swag.assert(g_ElectricAllocator.stats().countAlloc == 0)
+        let stats = g_ElectricAllocator.stats()
+        Swag.assert(stats.countAlloc == 0)
         g_ElectricAllocator.releaseAll()
     }
 }

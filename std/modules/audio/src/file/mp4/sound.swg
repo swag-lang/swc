@@ -445,11 +445,6 @@ impl Track
         .isHeAac      = decoded.usesBandReplication
         for ref packet in result.packets
         {
-            if packet.sampleFrameCount > Swag.U32.Max / scale
-            {
-                fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
-            }
-
             packet.sampleFrameCount *= scale
         }
 
@@ -571,12 +566,18 @@ impl Track
             fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
         }
 
-        let silence = cast(u32, missing)
-        result.packets.add({0, 0, silence})
+        var silence = cast(u32, missing)
         result.frameCount += silence
-        if .encoding == .Eac3
+        while silence
         {
-            result.places.add({cast(u32, index), 0})
+            let part = Math.min(silence, SilencePacketFrames)
+            result.packets.add({0, 0, part})
+            if .encoding == .Eac3 or .packetBytes
+            {
+                result.places.add({cast(u32, index), 0})
+            }
+
+            silence -= part
         }
     }
 

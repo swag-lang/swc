@@ -92,7 +92,7 @@ impl Scene
                     }
                 }
                 else if (set > 0 and primitive.deferred.streamLayout().extraSets < set) or
-                        (set == 0 and not primitive.deferred.hlod and primitive.deferred.recipe.primitive.attributes.texCoord(0) == Gltf.Missing)
+                        (set == 0 and not primitive.deferred.hlod and not primitive.deferred.hasTexCoords(0))
                 {
                     fail InvalidFormatError{"A deferred baked irradiance placement reads a missing UV set."}
                 }

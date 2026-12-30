@@ -3720,7 +3720,7 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_CaughtPanic" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.CaughtPanic</span> <a class="api-item-permalink" href="#Swag_CaughtPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L202">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_CaughtPanic" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.CaughtPanic</span> <a class="api-item-permalink" href="#Swag_CaughtPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/panictext.swg#L6">src</a></div>
 <p>What <a href="#Swag_catchPanic">catchPanic</a> reports about the call it made.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CaughtPanic</span></span></div>
 </section>
@@ -6565,9 +6565,10 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setParticipants</span>(count: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_CaughtPanic_message" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaughtPanic.message</span> <a class="api-item-permalink" href="#Swag_CaughtPanic_message" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L218">src</a></div>
-<p>Returns the panic message, cut to at most 256 bytes without splitting a character. It is empty when the call did not panic.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">message</span>()-&gt;<span class="STpe">string</span></span></div>
+<div class="api-item api-item-func"><span id="Swag_CaughtPanic_message" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaughtPanic.message</span> <a class="api-item-permalink" href="#Swag_CaughtPanic_message" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/panictext.swg#L22">src</a></div>
+<p>Returns the panic message, cut to at most 256 bytes without splitting a character. The text borrows this result's storage. It is empty when the call did not panic.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">message</span>()-&gt;<span class="STpe">string</span>
+    <span class="SLgc">where</span> result from .buffer</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_Condition_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Condition.wait</span> <a class="api-item-permalink" href="#Swag_Condition_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/sync.swg#L127">src</a></div>
@@ -6598,13 +6599,13 @@ work.<span class="SFct">wait</span>()</span></div>
     <span class="SLgc">where</span> <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Context_releaseErrorStorage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Context.releaseErrorStorage</span> <a class="api-item-permalink" href="#Swag_Context_releaseErrorStorage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L260">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Context_releaseErrorStorage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Context.releaseErrorStorage</span> <a class="api-item-permalink" href="#Swag_Context_releaseErrorStorage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L243">src</a></div>
 <p>Releases error state and copied messages after this context's work has finished.</p>
 <p>Call on the current context after its callbacks and handled operations have returned, before replacing or destroying it. No lexical catch capture may still use this context. An error already transported elsewhere retains the message storage it owns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">releaseErrorStorage</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Context_resetThreadState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Context.resetThreadState</span> <a class="api-item-permalink" href="#Swag_Context_resetThreadState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L272">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Context_resetThreadState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Context.resetThreadState</span> <a class="api-item-permalink" href="#Swag_Context_resetThreadState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L255">src</a></div>
 <p>Forgets the state a copied context still shares with the thread it was copied from.</p>
 <p>A context copied to start another thread keeps its settings -- allocators, flags, capacities -- but must own its scratch blocks and error state, and must not point at the creator's innermost panic catch or at the work the creator was running. Call it on the copy before the new thread uses it, then give the scratch allocators their capacity.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetThreadState</span>()</span></div>
@@ -7442,7 +7443,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">captureOf</span>(body: *<span class="STpe">void</span>)-&gt;*<span class="STpe">void</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_catchPanic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.catchPanic</span> <a class="api-item-permalink" href="#Swag_catchPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L233">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_catchPanic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.catchPanic</span> <a class="api-item-permalink" href="#Swag_catchPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L214">src</a></div>
 <p>Calls <span class="code-inline">fn</span> and reports whether it panicked.</p>
 <p>A panic abandons every frame between it and this call: their <span class="code-inline">defer</span> statements and destructors do not run, and whatever they held stays as it was. Catch a panic to check that a test raised it, never to recover from one. Only a panic raised on the current context is caught. In a test, a hardware fault inside the call, such as a read of a freed electric block, is caught the same way and reported as "memory access violation".</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> caught = <span class="SNsp">Swag</span>.<span class="SFct">catchPanic</span>(<span class="SKwd">func</span>() { <span class="SNsp">Swag</span>.<span class="SFct">panic</span>(<span class="SStr">"stop"</span>, <span class="SCmp">#curlocation</span>) })
@@ -7502,12 +7503,12 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compiler</span>()-&gt;<span class="SNsp">Swag</span>.<span class="SCst"><a href="#Swag_ICompiler">ICompiler</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_compilerError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.compilerError</span> <a class="api-item-permalink" href="#Swag_compilerError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1025">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_compilerError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.compilerError</span> <a class="api-item-permalink" href="#Swag_compilerError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1009">src</a></div>
 <p>Raises a compiler error at the given source location. Does nothing outside compile-time execution.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compilerError</span>(message: <span class="STpe">string</span>, loc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_compilerWarning" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.compilerWarning</span> <a class="api-item-permalink" href="#Swag_compilerWarning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1034">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_compilerWarning" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.compilerWarning</span> <a class="api-item-permalink" href="#Swag_compilerWarning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1018">src</a></div>
 <p>Raises a compiler warning at the given source location. Does nothing outside compile-time execution.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compilerWarning</span>(message: <span class="STpe">string</span>, loc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
 </section>
@@ -8127,7 +8128,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">Pack</span>(value: <span class="STpe">u8</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_panic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.panic</span> <a class="api-item-permalink" href="#Swag_panic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1090">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_panic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.panic</span> <a class="api-item-permalink" href="#Swag_panic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1074">src</a></div>
 <p>Stop the execution and panic</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Safety">Safety</a>(.<a href="#Swag_SafetyWhat_All">All</a>, false), </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">panic</span>(message: <span class="SKwd">maybe</span> <span class="STpe">string</span>, loc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
@@ -8159,7 +8160,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">prepareWorkerContext</span>(context: *<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_print" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.print</span> <a class="api-item-permalink" href="#Swag_print" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L204">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_print" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.print</span> <a class="api-item-permalink" href="#Swag_print" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L58">src</a></div>
 <p>Basic print to console function</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">print</span>(params: ...)</span></div>
 </section>
@@ -8304,7 +8305,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <span class="SKwd">attr</span> <span class="SFct">Safety</span>(what: <span class="SCst"><a href="#Swag_SafetyWhat">SafetyWhat</a></span>, value: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_safetyPanic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.safetyPanic</span> <a class="api-item-permalink" href="#Swag_safetyPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1121">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_safetyPanic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.safetyPanic</span> <a class="api-item-permalink" href="#Swag_safetyPanic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/error.swg#L1105">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Safety">Safety</a>(.<a href="#Swag_SafetyWhat_All">All</a>, false), </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">safetyPanic</span>(message: <span class="STpe">string</span>, loc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
 </section>
@@ -8423,7 +8424,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <span class="SKwd">attr</span> <span class="SFct">StrictSafety</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_stringCmp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.stringCmp</span> <a class="api-item-permalink" href="#Swag_stringCmp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_stringCmp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.stringCmp</span> <a class="api-item-permalink" href="#Swag_stringCmp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L130">src</a></div>
 <p>Compares two strings, and returns <span class="code-inline">true</span> if they are equal.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">stringCmp</span>(str1: <span class="SKwd">maybe</span> <span class="STpe">string</span>, str2: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>

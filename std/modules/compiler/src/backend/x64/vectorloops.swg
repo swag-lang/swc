@@ -45,6 +45,71 @@ private impl Emitter
         return false
     }
 
+    // A masked store whose address takes no additional instructions.
+    mtd directMask(op: *const VectorOp)->bool
+    {
+        if op.shape != .Store or
+           op.c == NoValue or
+           op.level or
+           op.imm or
+           op.type != op.from or
+           op.address == NoValue
+        {
+            return false
+        }
+
+        let place = .body.addresses[op.address]
+        return place.kind == .Value and
+               fits32(place.disp) and
+               .regOf(place.base) != NoReg and
+               (place.index == NoValue or .regOf(place.index) != NoReg)
+    }
+
+    // Two stores under the same mask can skip the arithmetic between them when
+    // it has no other users. At most six instructions fit in the short jump.
+    mtd maskPartner(first, end: u32)->u32
+    {
+        let ops   = .body.vectorOps.storage()
+        let store = ref ops[first]
+        if not .directMask(store)
+        {
+            return NoValue
+        }
+
+        const MaxWork = 4
+        var count = 0
+        var last  = 0_u32
+        for at in first + 1 until end
+        {
+            let op = ref ops[at]
+            if op.shape.isShared()
+            {
+                continue
+            }
+
+            if op.level
+            {
+                return NoValue
+            }
+
+            if op.shape == .Store
+            {
+                return op.c == store.c and last <= at and .directMask(op) ? at : NoValue
+            }
+
+            last  = Math.max(last, op.last)
+            count += 1
+            if count > MaxWork or
+               (op.shape != .Unary and op.shape != .Binary) or
+               (op.shape == .Binary and ops[op.b].isDirect)
+            {
+                return NoValue
+            }
+        }
+
+        return NoValue
+    }
+
     mtd emitVector(inst: *const Inst)
     {
         if inst.form == .Pack
@@ -88,10 +153,30 @@ private impl Emitter
                 .isFewer = false
             }
 
+            // Full vectors only. An empty mask writes neither destination.
+            var skip    = 0_u32
+            var partner = NoValue
             for i in loop.first until loop.end
             {
-                .isHalfStep = isHalf and not (.isFewer and .body.vectorOps[i].level > 0)
-                .emitVectorStep(ref .body.vectorOps[i], Math.max(inst.position, 1))
+                let op = ref .body.vectorOps[i]
+                if inst.position == 1 and not skip and op.shape == .Store
+                {
+                    partner = .maskPartner(i, loop.end)
+                    if partner != NoValue
+                    {
+                        let mask = .body.vectorOps[op.c].register(0)
+                        .asm.vex(true, .P66, .Op0F38, 0x17, mask, NoReg, regOperand(mask))
+                        skip = .asm.skipIf(.Equal)
+                    }
+                }
+
+                .isHalfStep = isHalf and not (.isFewer and op.level > 0)
+                .emitVectorStep(op, Math.max(inst.position, 1))
+                if i == partner
+                {
+                    .asm.bind(skip)
+                    skip = 0
+                }
             }
 
             // Everything read the numbers of the iterations. The last step has no other after it.

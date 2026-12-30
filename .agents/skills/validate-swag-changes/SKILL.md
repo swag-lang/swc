@@ -206,10 +206,10 @@ See the [Prism profiling guide](../../../tools/std/prism/profile/README.md#read-
 - Test the owning `std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.
   Do not walk every importer mechanically.
-- After changing a public function of `core`, `net`, `truetype`, `audio`, `video`, `screen` or `pixel`, or what it
-  calls, run `python tools/tool.py clauses <module>` before a push: it takes a few seconds, and finds an effect that
-  the signature does not say. A strict source believes these clauses. Correct the signature, and do not add an
-  exception for a finding that is true.
+- After changing a public function in a module covered by the [default clause check](../../../tools/repo/clauses.py),
+  or what it calls, run `python tools/tool.py clauses <module>` before pushing. The check finds effects missing from
+  the public signature that strict callers rely on. Correct the signature when a finding is true, and reserve
+  exceptions for false findings.
 - In an application, run the test file that owns the behavior. Add `build` for module setup,
   packaging, resources, or link changes. Add `smoke` for startup, main-loop, or
   packaged-runtime changes. A local model or widget edit does not require all three.

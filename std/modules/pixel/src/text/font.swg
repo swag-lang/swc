@@ -164,6 +164,7 @@ public struct GlyphCache
         descent:       f32     // Signed distance from the baseline to the lowest recommended extent.
         height:        f32     // Recommended line height.
         capHeight:     f32     // Distance from the baseline to the top of an uppercase letter.
+        xHeight:       f32     // Distance from the baseline to the top of a lowercase `x`.
         underlinePos:  f32     // Underline position relative to the baseline.
         underlineSize: f32     // Recommended underline thickness.
 
@@ -202,6 +203,7 @@ public struct Font
         descent:       f32     // Signed distance from the baseline to the lowest recommended extent.
         height:        f32     // Recommended line height.
         capHeight:     f32     // Distance from the baseline to the top of an uppercase letter.
+        xHeight:       f32     // Distance from the baseline to the top of a lowercase `x`.
         underlinePos:  f32     // Underline position relative to the baseline.
         underlineSize: f32     // Recommended underline thickness.
     }
@@ -371,6 +373,12 @@ public impl FontCache
             cache.capHeight = cache.ascent * 0.72
         }
 
+        cache.xHeight = mulFix(cast(s32, typeFace.face.xHeight), metrics.yScale) / 64.0
+        if cache.xHeight <= 0
+        {
+            cache.xHeight = cache.ascent * 0.56
+        }
+
         return cache
     }
 
@@ -415,6 +423,7 @@ public impl FontCache
         font.descent       = cache.descent * s
         font.height        = cache.height * s
         font.capHeight     = cache.capHeight * s
+        font.xHeight       = cache.xHeight * s
         font.underlinePos  = cache.underlinePos * s
         font.underlineSize = cache.underlineSize * s
 

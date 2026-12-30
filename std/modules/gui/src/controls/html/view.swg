@@ -241,7 +241,7 @@ struct HtmlView
         localResourceRoot:    String
         resources:            HtmlResourceStore     // Active for a document that came from a URL.
         #[Swag.View]
-        resourceTimer:        maybe *Timer
+        resourceTimer: maybe *Timer
 
         late
         {
@@ -268,11 +268,11 @@ struct HtmlView
         preparation:     maybe *HtmlPreparation
         nextPreparation: HtmlPreparationKind
 
-        stream:      File.FileStream
-        fileName:    String
-        fileSize:    u64
-        bytesRead:   u64
-        sourceDone:  bool
+        stream:     File.FileStream
+        fileName:   String
+        fileSize:   u64
+        bytesRead:  u64
+        sourceDone: bool
         #[Swag.View]
         loadTimer:   maybe *Timer
         nextRefresh: u64
@@ -2633,6 +2633,7 @@ internal impl HtmlView
         }
 
         .document.clear()
+        .document.expectPage(fileName)
         .styles.clear()
         .parser.start(ref .document)
         .layout.boxes.clear()
@@ -2787,6 +2788,7 @@ internal impl HtmlView
         .fileName           = url
         .images.basePath    = url
         .images.remote      = ref .resources
+        .document.expectPage(url)
         .loadText(source)
         return true
     }

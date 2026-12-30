@@ -387,7 +387,6 @@ struct ReleaseAnalyzer
         isChanged: bool
         at:        u32
         position:  u32
-        nextTouch: u64
         given:     Array!{NamedValue}
     }
 }

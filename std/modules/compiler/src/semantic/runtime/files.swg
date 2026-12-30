@@ -7,7 +7,7 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler.
-private const RuntimeSources: [21] [..] const u8 = [
+private const RuntimeSources: [23] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/atomic.swg")),
     #run codeOf(#include("../../../../../../runtime/bootstrapallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/commandline.swg")),
@@ -15,10 +15,12 @@ private const RuntimeSources: [21] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/core.swg")),
     #run codeOf(#include("../../../../../../runtime/error.swg")),
     #run codeOf(#include("../../../../../../runtime/executor.swg")),
+    #run codeOf(#include("../../../../../../runtime/integertext.swg")),
     #run codeOf(#include("../../../../../../runtime/memory.swg")),
     #run codeOf(#include("../../../../../../runtime/movedfunc.swg")),
     #run codeOf(#include("../../../../../../runtime/parallel.swg")),
     #run codeOf(#include("../../../../../../runtime/print.swg")),
+    #run codeOf(#include("../../../../../../runtime/procpressure.swg")),
     #run codeOf(#include("../../../../../../runtime/scratchallocator.swg")),
     #run codeOf(#include("../../../../../../runtime/symbols.swg")),
     #run codeOf(#include("../../../../../../runtime/sync.swg")),
@@ -39,11 +41,11 @@ private const LinuxSources: [5] [..] const u8 = [
     #run codeOf(#include("../../../../../../runtime/os.linux.symbols.swg"))]
 
 // Their names, for the errors.
-private const RuntimeNames: [21] string = [
+private const RuntimeNames: [23] string = [
     "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "computeplacement.swg",
     "core.swg",
-    "error.swg", "executor.swg", "memory.swg", "movedfunc.swg",
-    "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
+    "error.swg", "executor.swg", "integertext.swg", "memory.swg", "movedfunc.swg",
+    "parallel.swg", "print.swg", "procpressure.swg", "scratchallocator.swg", "symbols.swg",
     "sync.swg", "task.swg", "tests.swg", "thread.swg",
     "tls.swg", "valueborrow.swg", "work.swg", "workpressure.swg"]
 
@@ -175,11 +177,15 @@ private const SchedulerText = """
     """
 
 // Those that only the test command has.
-private const RuntimeTestSources: [4] [..] const u8 = [
-    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")), #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
-    #run codeOf(#include("../../../../../../runtime/error.testing.swg")), #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
+private const RuntimeTestSources: [5] [..] const u8 = [
+    #run codeOf(#include("../../../../../../runtime/allocator.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/commandline.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/core.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/error.testing.swg")),
+    #run codeOf(#include("../../../../../../runtime/print.testing.swg"))]
 
-private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
+private const RuntimeTestNames: [5] string = [
+    "allocator.testing.swg", "commandline.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
 
 // Holds these sources for a program.
 #[Swag.NoCopy]

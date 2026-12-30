@@ -67,9 +67,11 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var nextCharIndex = 0_u64
     for value, charIndex, byteIndex in text.runes()
     {
-        Swag.require(charIndex == nextCharIndex)
+        #assert(#typeof(charIndex) == Utf8.RuneIndex)
+        #assert(#typeof(byteIndex) == Utf8.ByteOffset)
+        Swag.require(charIndex == cast(Utf8.RuneIndex, nextCharIndex))
         Swag.require(value == expectedRunes[nextCharIndex])
-        Swag.require(byteIndex == expectedByteIndices[nextCharIndex])
+        Swag.require(byteIndex == cast(Utf8.ByteOffset, expectedByteIndices[nextCharIndex]))
         nextCharIndex += 1
     }
 
@@ -79,7 +81,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var emptyCount = 0_u64
     for value, charIndex, byteIndex in empty.runes()
     {
-        Swag.require(value == 0 and charIndex == emptyCount and byteIndex == 0)
+        Swag.require(value == 0 and charIndex == cast(Utf8.RuneIndex, emptyCount) and byteIndex == cast(Utf8.ByteOffset, 0))
         emptyCount += 1
     }
 
@@ -873,4 +875,17 @@ impl Swag.IAllocator for SelectedAllocator
     Swag.require(text == "straße STRASSE kiloelvin kilo")
     text.replace("kilo", null, .UnicodeNoCase)
     Swag.require(text == "straße STRASSE elvin ")
+}
+
+#test
+{
+    let empty: String = ""
+    Swag.require(empty[to] == "")
+    Swag.require(empty[until 0] == "")
+
+    let text = String.from("abcd")
+    Swag.require(text[text.length to] == "")
+    Swag.require(text[2 until 2] == "")
+    Swag.require(text[until 2] == "ab")
+    Swag.require(text[2 to] == "cd")
 }

@@ -1136,6 +1136,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 #test
 {
     Swag.require(Lens.readableRecord("{}").isEmpty())
+    Swag.require(Lens.readableRecord(#raw """{"text":"one\ntwo\u0001three","path":"C:\\new"}""") == #raw """text: one two three, path: C:\new""")
     Swag.require(Lens.readableRecord(#raw """{"zoom":150,"status":"ready"}""") == "zoom: 150, status: ready")
     Swag.require(Lens.readableRecord(#raw """{"at":{"x":1,"y":2},"tags":["a b","c\"d"]}""") == #raw """at: {x: 1, y: 2}, tags: [a b, c"d]""")
 }
@@ -1480,4 +1481,77 @@ enum LensSortMode
     lens.setQuery(">view as")
     let section = unwrap lens.results.sections[0]
     Swag.require(section.label == "View As" and section.entries.count == 2)
+}
+
+// The keyboard goes back where it was, also after the lens opened twice, and nowhere when the
+// command that ran under the open lens destroyed that control.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    let lens  = Lens.View.create(ref host.root)
+    let field = EditBox.create(ref host.root, "text", {10, 10, 100, 24})
+    field.setFocus()
+    lens.open("/")
+    lens.open(">")
+    Swag.require(lens.input.hasFocus() and lens.returnFocus == field)
+    lens.close()
+    Swag.require(field.hasFocus())
+
+    lens.open()
+    field.destroyNow()
+    lens.close()
+    Swag.require(not lens.isOpen() and not lens.input.hasFocus())
+}
+
+// The picture and the choice that the keys reached stay chosen when more answers arrive, wherever
+// their strip and their line went.
+#test
+{
+    let found = Memory.new!{u64}()
+    defer Memory.delete(found)
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    let lens = Lens.View.create(ref host.root)
+    lens.addRestSource(func|found|(results)
+    {
+        for index in deref found
+        {
+            results.addSection("Files").addEntry(Format.toString("File %", index))
+        }
+
+        let choice = results.addSection("Choice")
+        choice.inline = true
+        for name in ["Small", "Medium", "Large"]
+        {
+            choice.addEntry(name)
+        }
+
+        let strip = results.addSection("Pictures")
+        for index in 4
+        {
+            strip.addPicture(Format.toString("Picture %", index))
+        }
+    })
+
+    lens.open()
+    host.keyPress(.Right)
+    Swag.require(lens.chosenEntry()!.title == "Medium")
+    lens.update()
+    Swag.require(lens.chosenEntry()!.title == "Medium")
+    deref found = 2
+    lens.update()
+    Swag.require(lens.chosenEntry()!.title == "Medium")
+
+    host.keyPress(.Down)
+    host.keyPress(.Right)
+    host.keyPress(.Right)
+    Swag.require(lens.chosenStrip() and lens.chosenPicture == 2)
+    lens.update()
+    Swag.require(lens.chosenStrip() and lens.chosenPicture == 2)
+    deref found = 5
+    lens.update()
+    Swag.require(lens.chosenStrip()!.label == "Pictures" and lens.chosenPicture == 2)
 }

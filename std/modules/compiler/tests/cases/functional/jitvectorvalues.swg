@@ -286,16 +286,12 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
         b.copy(total, b.op(.Add, .I64, b.op(.DivU, .I64, total, b.op(.Or, .I64, counter, b.integer(.I64, 1))), b.op(.Load, .I64, into)))
         b.jump(next)
         b.begin(next)
-        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 50)), loop, end)
-        b.begin(end)
+        b.nextTurnBelow(counter, 50, loop, end)
         b.ret(total)
 
         let result = optimizedCopy(ref module)
         let f      = ref result.functions[0]
-        var graph: FlowGraph
-        graph.build(f)
-        graph.findLoops()
+        var graph = loopsOf(f)
         var found = false
         for block in graph.order
         {
@@ -510,7 +506,7 @@ func buildWidening(type: IrType, hasZeros, isRead: bool)->IrModule
             Swag.require(checkVectors(ref module, ref result, 0, 0x8123_4567_89AB_CDEF))
 
             let program  = expect JitProgram.compile(ref result)
-            let code     = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+            let code     = machineCodeOf(ref program)
             var isWhole  = false
             var isJoined = false
             for at in code.count - 6

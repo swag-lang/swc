@@ -708,7 +708,7 @@ private impl EntrySplitter
                 if traitsOf(inst.op) & .ReadsList
                 {
                     let list = cast(u32, rest.arguments.count)
-                    rest.arguments.add(rangeOf(ref function.arguments, inst.b, inst.imm))
+                    rest.arguments.add(function.argumentsOf(inst))
                     inst.b = list
                 }
 

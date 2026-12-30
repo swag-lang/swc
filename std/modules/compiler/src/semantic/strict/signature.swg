@@ -178,9 +178,9 @@ private func hasOneWordEach(program: *const Program, info: *const FunctionInfo)-
         return false
     }
 
-    for i in info.paramCount
+    for ref param in program.paramsOf(info)
     {
-        let kind = types.storageKind(program.params[info.firstParam + i].type)
+        let kind = types.storageKind(param.type)
         if TypeTable.isPair(kind) or TypeTable.isAggregate(kind)
         {
             return false
@@ -462,7 +462,7 @@ impl StrictSignatures
         {
             for ref clause in .items[i].clauses where clause.kind == .Ends
             {
-                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in program.placesOf(clause)
                 {
                     let place = placeOf(program, info, written)
                     if place.root == .Param and
@@ -483,7 +483,7 @@ impl StrictSignatures
             let info  = ref program.functions[index]
             for ref clause in .items[index].clauses where clause.kind == .Ends
             {
-                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in program.placesOf(clause)
                 {
                     let place   = placeOf(program, info, written)
                     let isOther = place.root != .Param or place.count != 0 and types.wordAt(layout.type, place.steps[0].first).use == .View
@@ -671,7 +671,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
         result.steps[0] = {0, 8}
     }
 
-    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    for name in program.fieldsOf(place)
     {
         if TypeTable.isAddress(types.kindOf(item))
         {
@@ -705,10 +705,9 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
         }
 
         let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount where types.fields[i].name == name
+        for ref field in types.fieldsOf(layout) where field.name == name
         {
-            let field = ref types.fields[i]
-            let step  = ref result.steps[result.count]
+            let step = ref result.steps[result.count]
             step.first = (isStarted ? step.first : 0_u64) + field.offset
             step.size  = types.sizeOf(field.type)
             isStarted  = true
@@ -745,7 +744,7 @@ private func readResult(types: *MemoryTypes, program: *const Program, info: *con
     {
         item.hasResult   = true
         item.makesResult = item.makesResult or clause.isNew
-        for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param
+        for ref place in program.placesOf(clause) where place.root == .Param
         {
             item.result |= 1_u64 << Math.min(place.index, 63)
         }

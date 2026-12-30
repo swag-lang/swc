@@ -59,7 +59,7 @@ private func requireSuite(source, options, expected: string, loc = #callerlocati
     var work = DriverWorkspace{root: rootOfSources()}
     work.add("tests/one.swg", source)
     let text = work.run(Format.toString("suite -d tests -od % %", Path.combine(work.directory, "out"), options))
-    Swag.require(Utf8.contains(cast([..] const u8, text), expected), text.toString(), loc)
+    requirePart(text, expected, loc)
 }
 
 // What the interpreter cannot do is left to the engine that comes next, if there is one.

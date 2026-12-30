@@ -108,7 +108,13 @@ func moduleName(program: *Program, unit: u32)->String
 
     let source = program.units.count > 1 ? ref program.units[1] : ref program.units[0]
     let path   = source.source.path.toString()
-    var result = String.from(Path.fileNameWithoutExtension(path) orelse "")
+    return capitalized(Path.fileNameWithoutExtension(path) orelse "")
+}
+
+// Returns a name whose first letter is a capital, as the one of a namespace.
+func capitalized(name: string)->String
+{
+    var result = String.from(name)
     if result.length and result[0] >= 'a' and result[0] <= 'z'
     {
         result[0] = result[0] - ('a' - 'A')

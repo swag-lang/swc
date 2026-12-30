@@ -68,6 +68,11 @@ public impl TagBinPlan
 {
     private mtd build(type: *const Swag.TypeInfoStruct) fail
     {
+        if TagBin.isTagBinTaggedUnion(type)
+        {
+            fail UnsupportedFormatError{"TagBin tagged unions require reflected typed or named serialization"}
+        }
+
         .structType    = type
         .typeId        = try Serialization.validateTagBinSchema(type)
         .hasISerialize = Reflection.hasInterface(type, Serialization.ISerialize)

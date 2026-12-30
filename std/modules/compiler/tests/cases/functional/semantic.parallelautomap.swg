@@ -65,14 +65,7 @@
                 Swag.require(b[2] == 8 and calls == 3)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 8)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 8)
     expectCompiledOutput(source, "2 2 1 780\n3 4 2 5 13\n")
 }
 
@@ -94,7 +87,5 @@
                 parallel for |ref b, const a| i in 15 { b[i] = a[i] ^ (2 | 4) }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    let program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 0)
+    let shaders = lowerShaders(source, 0)
 }

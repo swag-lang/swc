@@ -13,7 +13,7 @@ using Core
 
         """)
     let checked = work.run("test -f selected.swg --os windows --check-only")
-    Swag.require(Utf8.contains(cast([..] const u8, checked), "check ok: 1 test\n"), checked)
+    requirePart(checked, "check ok: 1 test\n")
     Swag.require(Utf8.endsWith(cast([..] const u8, checked), "\nexit 0\n"), checked)
 
     work.add("strict.swg", """
@@ -24,12 +24,12 @@ using Core
 
         """)
     let refused = work.run("test -f strict.swg --os windows --check-only")
-    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[strict_err_unguarded_storage]"), refused)
+    requirePart(refused, "error[strict_err_unguarded_storage]")
     Swag.require(Utf8.endsWith(cast([..] const u8, refused), "\nexit 5\n"), refused)
 
     let other = #os == Swag.TargetOs.Windows ? "linux" : "windows"
     let command = Format.toString("test -f selected.swg --os %", other)
     let cannotRun = work.run(command)
-    Swag.require(Utf8.contains(cast([..] const u8, cannotRun), "error[cmd_err_test_target]"), cannotRun)
+    requirePart(cannotRun, "error[cmd_err_test_target]")
     Swag.require(Utf8.endsWith(cast([..] const u8, cannotRun), "\nexit 1\n"), cannotRun)
 }

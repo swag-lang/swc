@@ -125,7 +125,9 @@ keywords as a 'for' loop; '[..]' is the slice **type**, not the range operator.
 /**
 # Inclusive and Exclusive Slicing
 
-By default, the upper bound in a slice is inclusive. To exclude it, use 'until' instead of 'to'.
+'until' excludes the upper bound. Use it when the end is a count or the start of the
+next slice. 'to' includes the upper bound. An included end of 'Swag.U64.Max' has no
+following boundary and causes an overflow error.
 */
 #test
 {

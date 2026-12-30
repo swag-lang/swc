@@ -14,9 +14,6 @@ private enum Judge
     Start     // The same, and it runs with no other
 }
 
-private const Library = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
-private const Program = "#import(\"core\", location: \"swag@std\")\n#import(\"mm\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
-
 private const Head =
     """
       #global #[Swag.StrictSafety]
@@ -53,10 +50,7 @@ private const Main =
 private func check(code, call, module: string)->String
 {
     var work = DriverWorkspace{root: rootOfSources()}
-    work.add("w/modules/mm/module.swg", Library)
-    work.add("w/modules/mm/src/m.swg", Format.toString("%\n%\n", Head, code))
-    work.add("w/modules/use/module.swg", Program)
-    work.add("w/modules/use/src/u.swg", Format.toString(Main, call))
+    work.addPair(Format.toString("%\n%\n", Head, code), Format.toString(Main, call))
     return work.run(Format.toString("sema -w w -m %", module).toString())
 }
 
@@ -70,17 +64,17 @@ private func judge(form, call: string, by: Judge)
     let isMade = by == .User or by == .Mixed
     let module = isMade ? "use" : "mm"
     let wrong  = check(Format.toString(form, Wrong), call, module)
-    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended"), wrong.toString())
-    Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unproven_condition]"), wrong.toString())
+    requirePart(wrong, "error[strict_err_ended_view]: 'one' shows storage that 'clear' ended")
+    requirePart(wrong, "error[strict_err_unproven_condition]")
     Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_unguarded_storage]") == (by != .Start), wrong.toString())
     Swag.require(Utf8.contains(wrong.toSlice(), "error[strict_err_missing_clause]") == (by == .Owner or by == .User), wrong.toString())
     let right = check(Format.toString(form, Right), call, module)
-    Swag.require(not Utf8.contains(right.toSlice(), "error["), right.toString())
+    requireNoPart(right, "error[")
     if isMade
     {
         // The module that only writes the pattern has no body to judge.
         let alone = check(Format.toString(form, Wrong), call, "mm")
-        Swag.require(not Utf8.contains(alone.toSlice(), "error["), alone.toString())
+        requireNoPart(alone, "error[")
     }
 }
 

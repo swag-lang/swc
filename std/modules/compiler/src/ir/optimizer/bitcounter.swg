@@ -468,7 +468,7 @@ private impl BitCounter
 
     mtd constant(function: *IrFunction, type: IrType, bits: u64, place: u32)->u32
     {
-        return function.compute(ref .code, IrInst{op: .Const, type: type, dst: NoValue, a: NoValue, b: NoValue, position: place, imm: bits})
+        return function.constant(ref .code, type, bits, place)
     }
 
     // Returns `value` as an integer of type `type`: it is small enough when it loses bits.

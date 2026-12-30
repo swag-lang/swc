@@ -1488,9 +1488,8 @@ private func onlyReadsAt(program: *const Program, signatures: *const StrictSigna
         let layout = types.structOf(inner)
         var found  = 0_u32
         var start  = 0_u64
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             if place >= field.offset and place - field.offset < types.sizeOf(field.type)
             {
                 if found != 0

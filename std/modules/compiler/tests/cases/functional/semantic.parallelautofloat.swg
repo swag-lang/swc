@@ -67,14 +67,7 @@
                 Swag.print("ok")
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 7)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
-
+    discard lowerShaders(source, 7)
     expectCompiledOutput(source, "ok")
 }
 
@@ -116,10 +109,7 @@
                     d[i] = t }
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 1)
-    requireValidSpirv(ref program.shaders[0])
+    discard lowerShaders(source, 1)
 }
 
 // No shader state probe for an absent profile, missing rates, a small grid,
@@ -223,12 +213,6 @@
                 Swag.require(d[0] == -6 and d[1] == 15 and d[221] == 81 and probes == 5 and calls == 5)
             }
             """
-    var parsed  = ParsedSources.from([source])
-    var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 14)
-    for ref shader in program.shaders
-    {
-        requireValidSpirv(shader)
-    }
+    discard lowerShaders(source, 14)
     expectCompiledOutput(source, "")
 }

@@ -239,7 +239,7 @@ private impl AddressSinker
         return sum.shift != NoValue or .writes[inst.b] > 1
     }
 
-    // Follows the sums that hold through `block`, from its start.
+    // Follows through `inst` the sums that still hold, one bit of `held` for each.
     mtd follow(inst: *const IrInst, held: *u64)
     {
         if writesValue(inst)
@@ -335,31 +335,26 @@ private impl AddressSinker
                         let bit = .bit[deref operand]
                         if bit != NoValue and .sums[bit].base == NoValue
                         {
-                            let sum    = .sums[bit]
-                            let scaled = function.addValue(.I64)
-                            .code.add(IrInst{op: .Shl, type: .I64, dst: scaled, a: sum.index, b: sum.shift, position: inst.position})
-                            deref operand = scaled
+                            deref operand = .scaledIndex(function, .sums[bit], inst.position)
                         }
                     }
                 }
                 else if (inst.op == .Load or inst.op == .Store) and .bit[inst.a] != NoValue
                 {
                     let sum   = .sums[.bit[inst.a]]
-                    var index = sum.index
-                    if sum.shift != NoValue
-                    {
-                        index = function.addValue(.I64)
-                        .code.add(IrInst{op: .Shl, type: .I64, dst: index, a: sum.index, b: sum.shift, position: inst.position})
-                    }
-
-                    let address = function.addValue(.I64)
-                    .code.add(IrInst{op: .Add, type: .I64, dst: address, a: sum.base, b: index, position: inst.position})
-                    inst.a = address
+                    let index = sum.shift != NoValue ? .scaledIndex(function, sum, inst.position) : sum.index
+                    inst.a = function.compute(ref .code, IrInst{op: .Add, type: .I64, dst: NoValue, a: sum.base, b: index, position: inst.position})
                 }
 
                 // The dead definitions of the address go away with what they alone read.
                 .code.add(inst)
             }
         }
+    }
+
+    // Computes the index of a sum again, with its shift.
+    mtd scaledIndex(function: *IrFunction, sum: AddressSum, position: u32)->u32
+    {
+        return function.compute(ref .code, IrInst{op: .Shl, type: .I64, dst: NoValue, a: sum.index, b: sum.shift, position: position})
     }
 }

@@ -35,7 +35,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         break
 
     case .CompilerInject:
-        return evaluateInject(body, node, 0)
+        return evaluateInject(body, node)
 
     case .CompilerSafety, .CompilerSanity:
         var checks: SafetyChecks
@@ -110,8 +110,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     let field = word != .CompilerIsConstExpr ? fieldOfType(body, argument) : Operand.nothing()
 
     // The operand is only looked at: the code it needs is dropped.
-    let mark        = body.builder.mark()
-    let ends        = body.defers.count
+    let mark        = body.mark()
     let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
@@ -139,8 +138,7 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     body.isConstant = wasConstant
     body.isLooking  = wasLooking
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     restoreFacts(body, ref facts)
     if value.isError()
     {
@@ -302,12 +300,17 @@ private func readTag(body: *Body, node: NodeId)->Operand
     return convert(body, value, type, list[1])
 }
 
+// Evaluates a text that the compiler must know.
+private func evaluateText(body: *Body, node: NodeId)->Operand
+{
+    return convert(body, evaluateConstant(body, node, Native.Invalid, 0), Native.String, node)
+}
+
 // Evaluates `#include`, the bytes of a file whose path starts at the directory of the source.
 private func includeFile(body: *Body, argument: NodeId)->Operand
 {
     let program = body.program
-    let value   = evaluateConstant(body, argument, Native.Invalid, 0)
-    let given   = convert(body, value, Native.String, argument)
+    let given   = evaluateText(body, argument)
     if given.isError()
     {
         return given
@@ -334,8 +337,7 @@ private func includeFile(body: *Body, argument: NodeId)->Operand
 
 private func hasTag(body: *Body, argument: NodeId)->Operand
 {
-    let value = evaluateConstant(body, argument, Native.Invalid, 0)
-    let text  = convert(body, value, Native.String, argument)
+    let text = evaluateText(body, argument)
     if text.isError()
     {
         return text
@@ -530,8 +532,7 @@ func joinText(body: *Body, children: [..] const u32, text: *String)->bool
         }
 
         // A name that is not constant gives its text, so its value is only looked at.
-        let mark        = body.builder.mark()
-        let ends        = body.defers.count
+        let mark        = body.mark()
         let wasConstant = body.isConstant
         body.isConstant = false
         let value = evaluate(body, child)
@@ -541,8 +542,7 @@ func joinText(body: *Body, children: [..] const u32, text: *String)->bool
             return false
         }
 
-        body.builder.rewind(mark)
-        body.defers.resize(ends)
+        body.rewind(mark)
         defer body.isConstant = wasConstant
         if value.kind == .Type
         {

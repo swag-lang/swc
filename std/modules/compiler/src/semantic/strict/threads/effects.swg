@@ -598,9 +598,8 @@ impl ThreadEffects
             return false
         }
 
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            let field = ref program.types.fields[layout.firstField + i]
             if .levels.guardOf(program, field.uses) == 0 and
                .executors.boundOf(program, field.uses) == 0 and
                not .isShareable(program, field.type, depth + 1)
@@ -625,9 +624,9 @@ impl ThreadEffects
         }
 
         let layout = ref program.types.structs[record.index]
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            var item = program.types.fields[layout.firstField + i].uses
+            var item = field.uses
             while item != 0
             {
                 if program.attributeUses[item - 1].known == .owner
@@ -1110,21 +1109,7 @@ private impl ThreadEffects
         let info = ref program.functions[callee]
         if info.kind == .Hook
         {
-            if info.hook != .Drop
-            {
-                return false
-            }
-
-            let owner = ref program.functions[function]
-            for i in owner.firstClause until owner.firstClause + owner.clauseCount where program.clauses[i].kind == .Drops
-            {
-                if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == info.receiver
-                {
-                    return true
-                }
-            }
-
-            return false
+            return info.hook == .Drop and dropsType(program, function, info.receiver)
         }
 
         var at = .items[function].firstDrop

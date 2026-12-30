@@ -257,15 +257,6 @@ impl FastReader
             {
                 if not Reflection.hasDeclaredValue(field.enumType, values + index * size)
                 {
-                    // The elements stay in the value of the caller: each gets one that its type has.
-                    for rest in index until count
-                    {
-                        if not Reflection.hasDeclaredValue(field.enumType, values + rest * size)
-                        {
-                            Memory.defaultInit(values + rest * size, field.enumType)
-                        }
-                    }
-
                     fail SerializationError{"serialized value is not a member of the requested enum"}
                 }
             }
@@ -284,9 +275,32 @@ impl FastReader
         }
     }
 
+    // Gives each element of a closed enum array that holds a value its type does not declare the
+    // default one. A read that fails leaves its elements in the value of the caller.
+    private func repairEnumElements(field: *const FastField, destination: [*]u8)
+    {
+        if not field.enumType
+        {
+            return
+        }
+
+        let array  = cast(*Array!{u8}, destination)
+        let values = field.fixedCount ? destination : cast(maybe [*]u8, array.buffer) orelse destination
+        let count  = field.fixedCount ? field.fixedCount : array.count
+        let size   = (unwrap field.element).sizeof
+        for index in count
+        {
+            if not Reflection.hasDeclaredValue(field.enumType, values + index * size)
+            {
+                Memory.defaultInit(values + index * size, field.enumType)
+            }
+        }
+    }
+
     // Reads a numeric array: a packed kind-14 node, or the legacy kind-9 form.
     private mtd readNumericArray(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8) fail
     {
+        defer #fail .repairEnumElements(field, destination)
         let size = (unwrap field.element).sizeof
         if nodeKind == 14
         {

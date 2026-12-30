@@ -21,12 +21,7 @@ private enum CounterUse
 private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
 {
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let size  = b.integer(.I64, 4)
     let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, size))
     let first = b.op(.Load, .I32, b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, size)))
@@ -114,8 +109,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         b.branch(b.op(.LtS, .I32, index, count), loop, done)
         b.begin(done)
         b.ret(0)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
         var hasStart = false
         for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue
@@ -185,20 +179,14 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "scaled", .I64, [.I64, .I64, .I64])
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let product = b.op(.Mul, .I64, index, b.integer(.I64, step))
         let number  = b.op(.Xor, .I64, index, b.op(.Add, .I64, product, 0))
         let place   = b.op(.Mul, .I64, index, b.integer(.I64, 8))
         b.store(.I64, b.op(.Add, .I64, 1, place), number)
         b.nextTurn(index, 2, loop, done)
         b.ret(0)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
         var starts = 0
         for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue

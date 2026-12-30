@@ -54,9 +54,8 @@ private func opaqueOwner(program: *const Program, module: u32, type: TypeId, sta
             return type
         }
 
-        for i in layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = deref ref types.fields[layout.firstField + i]
             let first = start + field.offset
             let owner = place >= first and place < first + types.sizeOf(field.type) ? opaqueOwner(program, module, field.type, first, place) : Native.Invalid
             if owner != Native.Invalid
@@ -116,9 +115,8 @@ private func isText(types: *const TypeTable, type: TypeId, offset: u64)->bool
 
     case .Struct, .Record:
         let layout = deref types.structOf(type)
-        for i in layout.fieldCount where record.flags & .Union == .Zero
+        for ref field in types.fieldsOf(layout) where record.flags & .Union == .Zero
         {
-            let field = deref ref types.fields[layout.firstField + i]
             if offset >= field.offset and offset < field.offset + types.sizeOf(field.type)
             {
                 return isText(types, field.type, offset - field.offset)

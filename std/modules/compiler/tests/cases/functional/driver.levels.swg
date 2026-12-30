@@ -2,7 +2,6 @@
 
 using Core
 
-private const Library = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n"
 private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n#import(\"beta\")\n#import(\"gamma\")\n"
 
 private const Beta =
@@ -53,9 +52,9 @@ private func check(body: string)->String
 {
     var work: DriverWorkspace
     work.add("w/modules/alpha/module.swg", Program)
-    work.add("w/modules/beta/module.swg", Library)
+    work.add("w/modules/beta/module.swg", LibrarySetup)
     work.add("w/modules/beta/src/b.swg", Beta)
-    work.add("w/modules/gamma/module.swg", Library)
+    work.add("w/modules/gamma/module.swg", LibrarySetup)
     work.add("w/modules/gamma/src/g.swg", Gamma)
     work.add("w/modules/alpha/src/a.swg", Format.toString("""
         #global #[Swag.StrictSafety]
@@ -80,13 +79,13 @@ private func check(body: string)->String
 private func requireRight(body: string, loc = #callerlocation)
 {
     let actual = check(body)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace ok: w [alpha], 3 modules\n"), actual.toString(), loc)
+    requirePart(actual, "workspace ok: w [alpha], 3 modules\n", loc)
 }
 
 private func requireError(body, expected: string, loc = #callerlocation)
 {
     let actual = check(body)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString(), loc)
+    requirePart(actual, expected, loc)
 }
 
 // The locks of an imported module are above those of the module that imports it, whatever their names.

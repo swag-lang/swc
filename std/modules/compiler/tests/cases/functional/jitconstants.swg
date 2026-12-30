@@ -27,12 +27,7 @@ private func numberOf(k: u32)->u32 => (k + 3) * 0x01234567
 private func buildTerms(module: *IrModule)
 {
     var b     = IrWriter.start(module, "loop", .Void, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
     let x      = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
     var total  = x
@@ -103,8 +98,7 @@ private func termsOf(x: u32)->u32
 {
     var module: IrModule
     buildTerms(ref module)
-    var body: X64.Body
-    body.build(ref module, 0)
+    let body = bodyOf(ref module)
     Swag.require(body.vectorLoops.count == 1)
 
     var numPooled = 0
@@ -149,12 +143,7 @@ private func termsOf(x: u32)->u32
             deref factor = b.op(.Load, .I32, 0, imm: k * 4)
         }
 
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
         let x      = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
         var total  = x
@@ -164,12 +153,9 @@ private func termsOf(x: u32)->u32
         }
 
         b.store(.I32, b.op(.Add, .I64, 1, offset), total)
-        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, count)), loop, done)
-        b.begin(done)
+        b.nextTurnBelow(index, count, loop, done)
         b.ret(NoValue)
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         let homes = body.vectorLoops[0].homes
         Swag.require((homes <= 1) == (count == 8), Format.toString("count %, homes %", count, homes).toString())

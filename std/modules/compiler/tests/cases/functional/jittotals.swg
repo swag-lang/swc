@@ -152,8 +152,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         buildShape(ref module, shape)
         Swag.require(verifyModule(ref module).isValid())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         let isKept = shape >= .FloatSum
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
@@ -336,8 +335,7 @@ private enum Dot
         b.ret(total)
         Swag.require(verifyModule(ref module).isValid())
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         var paired, split: bool
         for ref op in body.vectorOps
         {
@@ -379,12 +377,7 @@ private enum Dot
 
     var module: IrModule
     var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
     let value  = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
     b.store(.F32, b.op(.Add, .I64, 1, offset), b.op(.IntToFloatU, .F32, value))
@@ -418,12 +411,7 @@ private enum Dot
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let next   = b.op(.Add, .I64, index, b.integer(.I64, 1))
         let first  = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, index)))
         let second = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, next)))
@@ -436,8 +424,7 @@ private enum Dot
         b.begin(done)
         b.ret(index)
 
-        var body: X64.Body
-        body.build(ref module, 0)
+        let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
         var isWide: bool
         for ref op in body.vectorOps
@@ -479,12 +466,7 @@ private enum Dot
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
-        let index = b.value(.I64)
-        b.copy(index, b.integer(.I64, 0))
-        let loop = b.addBlock()
-        let done = b.addBlock()
-        b.jump(loop)
-        b.begin(loop)
+        let {index, loop, done} = b.beginTurns()
         let place = b.op(.Mul, .I64, index, b.integer(.I64, cast(s64, stride)))
         let field = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, place)))
         let value = b.op(.ShrU, .I32, b.op(.Mul, .I32, field, b.integer(.I32, 77)), b.integer(.I32, 3))
@@ -545,8 +527,7 @@ private enum Dot
                 b.nextTurn(index, 2, loop, done)
                 b.ret(total)
 
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found: bool
                 for ref op in body.vectorOps where op.isMask and op.code.opcode == X64.vectorCodeOf(.LtS, type).opcode
                 {

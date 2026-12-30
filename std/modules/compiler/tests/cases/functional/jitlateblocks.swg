@@ -27,28 +27,8 @@ private func buildSide(module: *IrModule, op: IrOp, limit: s64, type: IrType)
     b.copy(sum, b.op(.Xor, .I64, sum, b.integer(.I64, SideMark)))
     b.jump(next)
     b.begin(next)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(index, 50, head, done)
     b.ret(b.op(.Xor, .I64, sum, b.integer(.I64, DoneMark)))
-}
-
-// Returns where the machine code has the four bytes of `mark`.
-private func placeOf(program: *const JitProgram, mark: u32)->u64
-{
-    let code = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
-    for i in code.count - 3
-    {
-        var found: u32
-        Memory.copy(ref found, ref code[i], 4)
-        if found == mark
-        {
-            return i
-        }
-    }
-
-    Swag.require(false, "mark not found")
-    return 0
 }
 
 private struct SideCase
@@ -69,7 +49,7 @@ private struct SideCase
         requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
-        Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == test.isLate)
+        Swag.require((placeOfMark(ref program, SideMark) > placeOfMark(ref program, DoneMark)) == test.isLate)
     }
 }
 
@@ -126,9 +106,7 @@ private func buildSides(module: *IrModule, kind: SidesKind)
     b.copy(sum, b.op(.Mul, .I64, sum, b.integer(.I64, 7)))
     b.jump(last)
     b.begin(last)
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 50)), head, done)
-    b.begin(done)
+    b.nextTurnBelow(index, 50, head, done)
     b.ret(b.op(.Xor, .I64, sum, b.integer(.I64, DoneMark)))
 }
 
@@ -142,6 +120,6 @@ private func buildSides(module: *IrModule, kind: SidesKind)
         requireValid(ref module)
         Swag.require(checkModule(ref module))
         let program = expect JitProgram.compile(ref module)
-        Swag.require((placeOf(ref program, SideMark) > placeOf(ref program, DoneMark)) == (kind == .Joined), Format.toString("%", kind).toString())
+        Swag.require((placeOfMark(ref program, SideMark) > placeOfMark(ref program, DoneMark)) == (kind == .Joined), Format.toString("%", kind).toString())
     }
 }

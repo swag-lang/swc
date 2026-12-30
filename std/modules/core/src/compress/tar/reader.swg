@@ -129,6 +129,7 @@ private struct Overrides
     hasPath:     bool
     hasLinkPath: bool
     hasSize:     bool
+    modified:    Time.DateTime
     hasModified: bool
 }
 
@@ -138,7 +139,12 @@ impl Overrides
     private mtd take(found: #move Overrides)
         where ends me
     {
-        .hasModified = .hasModified or found.hasModified
+        if found.hasModified
+        {
+            .modified    = found.modified
+            .hasModified = true
+        }
+
         if found.hasPath
         {
             .path    = #move found.path
@@ -289,11 +295,8 @@ impl Reader
 
         var entry: #returntype
         readMode(header[100 until 108], ref entry)
-        if not .archive.hasModified and not .pending.hasModified
-        {
-            entry.modified = dateTime(header[136 until 148])
-        }
-
+        entry.modified = .pending.hasModified ? .pending.modified :
+                         .archive.hasModified ? .archive.modified : headerTime(header[136 until 148])
         .pending = {}
         if type == '5'
         {
@@ -491,24 +494,63 @@ private func readMode(bytes: [..] const u8, entry: *Entry)
     }
 }
 
-// The twelve-byte field bounds the octal second count well within the calendar range.
-private func dateTime(bytes: [..] const u8)->Time.DateTime
+// Reads the octal second count of a header. An empty or malformed field gives the zero date.
+private func headerTime(bytes: [..] const u8)->Time.DateTime
 {
-    var result: #returntype
     let digits = cast([..] const u8, Latin1.trim(field(bytes)))
     if not digits.count
     {
-        return result
+        return {}
     }
 
     for byte in digits where byte < '0' or byte > '7'
     {
-        return result
+        return {}
     }
 
-    let seconds = catch octal(digits) { return result }
-    let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
-    return Time.Timestamp.fromTicks(epoch.ticks + seconds * Time.TicksPerSecond).toDateTime().toLocal()
+    return dateTime(catch octal(digits) { return {} }, 0)
+}
+
+// Reads the decimal second count of a PAX record, which may have a sign and a fraction. A malformed
+// one gives the zero date.
+private func extendedTime(value: [..] const u8)->Time.DateTime
+{
+    let isNegative = value.count != 0 and value[0] == '-'
+    let digits     = isNegative ? value[1 to] : value
+    let point      = Math.min(Utf8.indexOf(cast(string, digits), "."), digits.count)
+    let seconds    = catch decimal(digits[until point]) { return {} }
+    var milliseconds: u64
+    if point < digits.count
+    {
+        let fraction = digits[point + 1 to]
+        for byte in fraction where byte < '0' or byte > '9'
+        {
+            return {}
+        }
+
+        for index in 3_u64
+        {
+            milliseconds = milliseconds * 10 + (index < fraction.count ? fraction[index] - '0' : 0)
+        }
+    }
+
+    return dateTime(seconds, milliseconds, isNegative)
+}
+
+// Returns the local time at this distance from the start of 1970, after it or before it when
+// `isNegative` is set, or the zero date when the calendar does not reach it.
+private func dateTime(seconds, milliseconds: u64, isNegative = false)->Time.DateTime
+{
+    const MaxSeconds = 1_u64 << 36     // What the twelve octal digits of a header can say.
+    let epoch = Time.Timestamp.fromDateTime({1970, 1, 1})
+    if seconds >= (isNegative ? epoch.ticks / Time.TicksPerSecond - 366 * 24 * 3600 : MaxSeconds)
+    {
+        return {}
+    }
+
+    let distance = seconds * Time.TicksPerSecond + milliseconds * Time.TicksPerMillisecond
+    let ticks    = isNegative ? epoch.ticks - distance : epoch.ticks + distance
+    return Time.Timestamp.fromTicks(ticks).toDateTime().toLocal()
 }
 
 // Reads bounded POSIX PAX records, and notes modification times that supersede the header.
@@ -592,6 +634,7 @@ private func parseExtended(bytes: [..] const u8)->Overrides fail
         }
         else if key == "mtime"
         {
+            result.modified    = extendedTime(value)
             result.hasModified = true
         }
 

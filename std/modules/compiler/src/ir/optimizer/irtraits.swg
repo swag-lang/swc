@@ -263,17 +263,6 @@ func closeBlock(code: *Array!{IrInst}, blocks: *Array!{IrBlock}, first: u32, stm
     blocks.add(IrBlock{first, cast(u32, code.count) - first})
 }
 
-// Returns `count` elements of `array` from `first` on. Unlike a slice of the array, it can be empty.
-func rangeOf!{T}(array: *const Array!{T}, first, count: u64)->[..] const T
-{
-    if count == 0
-    {
-        return []
-    }
-
-    return array[first until first + count]
-}
-
 // Replaces the values that `inst` reads by their new names. A value of `names` without one is `NoValue`.
 func renameReads(function: *IrFunction, inst: *IrInst, names: *const Array!{u32})
 {

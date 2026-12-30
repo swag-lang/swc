@@ -49,11 +49,11 @@ using Core
 // A stage that refers to its files has the same text as one that copies them, and each device reads all of it.
 #test
 {
-    const Files: [2] string = ["first\n", "second\n"]
+    const Files: [2] ShaderFiles = [#run swagFile("first.swg", "let first = 1  // One\n"), #run swagFile("second.swg", "let second = 2\n")]
     let shared = #run stageOf("trace", Files, [3, 4])
     Swag.require(shared.files.count == 2 and shared.text == "//@swag trace 3 4\n")
     Swag.require(shared.wholeText() == swagStage("trace", Files, [3, 4]))
-    Swag.require(shared.wholeText() == "//@swag trace 3 4\nfirst\nsecond\n")
+    Swag.require(shared.wholeText() == "//@swag trace 3 4\n//@file first.swg\nlet first = 1\n\n//@file second.swg\nlet second = 2\n\n")
 
     let copied: StageSource = "whole"
     Swag.require(not copied.files.count and copied.wholeText() == "whole")

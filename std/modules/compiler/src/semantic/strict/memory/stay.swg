@@ -308,7 +308,7 @@ impl MemoryChecker
             }
 
             var result = 0_u64
-            for arg in rangeOf(ref (unwrap .code).arguments, inst.b, inst.imm)
+            for arg in (unwrap .code).argumentsOf(inst)
             {
                 result |= .heldBit(arg)
             }

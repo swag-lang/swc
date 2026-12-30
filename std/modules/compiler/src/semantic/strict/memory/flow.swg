@@ -1173,7 +1173,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let types   = ref program.types
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args    = .code!.argumentsOf(inst)
         if callee != NoValue and program.functions[callee].kind == .View
         {
             // A cast looks in what a dynamic value shows, where the address of an object can be.
@@ -1227,9 +1227,9 @@ impl MemoryChecker
 
         let info = ref program.functions[callee]
         var next = returnsInMemory(program, info.returnType) ? 1_u64 : 0
-        for i in info.paramCount
+        for ref param in program.paramsOf(info)
         {
-            let type   = types.plainOf(program.params[info.firstParam + i].type)
+            let type   = types.plainOf(param.type)
             let kind   = types.storageKind(type)
             let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
             if next < args.count and .isAddress(args[next])
@@ -1522,7 +1522,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let info    = unwrap .info
-        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        for ref capture in program.capturesOf(info)
         {
             if meets(place.first, place.size, capture.offset, capture.isAddress ? 8_u64 : program.types.sizeOf(capture.type))
             {

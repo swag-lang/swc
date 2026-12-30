@@ -127,7 +127,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         return evaluateUnwrap(body, node, expected)
 
     case .CompilerInject:
-        return evaluateInject(body, node, expected)
+        return evaluateInject(body, node)
 
     case .CompilerRunExpr, .CompilerRunBlock:
         return evaluateRun(body, node, expected)
@@ -520,12 +520,10 @@ func lookQuietly(body: *Body, node: NodeId, keepsFacts = false)->Operand
 // Evaluates an expression as it is where it stands, but without its code and what it proves.
 func evaluateAside(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
+    let mark  = body.mark()
     let facts = saveFacts(body)
     let value = evaluate(body, node, expected)
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     restoreFacts(body, ref facts)
     return value
 }
@@ -535,8 +533,7 @@ func evaluateAside(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 // `keepsFacts` is as for [[lookQuietly]].
 func evaluateItemQuietly(body: *Body, node: NodeId, expected: TypeId = 0, keepsFacts = false)->Operand
 {
-    let mark        = body.builder.mark()
-    let ends        = body.defers.count
+    let mark        = body.mark()
     let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
@@ -545,8 +542,7 @@ func evaluateItemQuietly(body: *Body, node: NodeId, expected: TypeId = 0, keepsF
     let value = expected != 0 ? evaluateGivenItem(body, node, expected) : evaluate(body, node)
     body.isConstant = wasConstant
     body.isLooking  = wasLooking
-    body.builder.rewind(mark)
-    body.defers.resize(ends)
+    body.rewind(mark)
     if not keepsFacts
     {
         restoreFacts(body, ref facts)

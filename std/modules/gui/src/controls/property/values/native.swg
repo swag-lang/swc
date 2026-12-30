@@ -35,7 +35,7 @@ internal impl Properties
             func setEd!{T}()
             {
                 let p = cast(*T, unwrap data)
-                item.sliderBox.slider.setValue(cast(f32, deref p))
+                item.sliderBox.setValue(cast(f32, deref p), notify: false)
             }
 
             item.sliderBox.invalidate()
@@ -481,13 +481,9 @@ internal impl Properties
         {
             item.editBox.sigCommitted += func|prop = me, item|(ed)
             {
-                if ed.isValid()
+                if prop.takesEdit(ed, prop.fieldIsMixed(item))
                 {
                     prop.validateNative(item)
-                }
-                else
-                {
-                    ed.restoreOriginalText()
                 }
             }
         }

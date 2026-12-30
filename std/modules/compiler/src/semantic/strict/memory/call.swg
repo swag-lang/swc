@@ -117,7 +117,7 @@ impl MemoryChecker
 
     mtd readCall(at: u32, inst: *const IrInst)
     {
-        let args   = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let args   = .code!.argumentsOf(inst)
         let callee = .callees[at]
         if .isEnd[at]
         {
@@ -225,7 +225,7 @@ impl MemoryChecker
 
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let place = placeOfEnd(program, info, written)
                 .addEnd(at, callee, ref place, params.toSlice(), isDropping)
@@ -262,7 +262,7 @@ impl MemoryChecker
             }
 
             let target = .resolve(ref subject, params.toSlice())
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let known  = placeOf(program, info, written)
                 let place  = .seenPlace(info, ref known)
@@ -446,9 +446,9 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         var at    = 0_u64
-        for i in info.paramCount
+        for ref param in .program.paramsOf(info)
         {
-            let type   = types.plainOf(.program.params[info.firstParam + i].type)
+            let type   = types.plainOf(param.type)
             let kind   = types.storageKind(type)
             let isHeld = TypeTable.isAggregate(kind)
             let target = isHeld ? type : .types.targetOf(type)
@@ -567,7 +567,7 @@ impl MemoryChecker
         {
             for ref clause in signature.clauses where clause.kind == .Result
             {
-                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                for ref written in program.placesOf(clause)
                 {
                     let known = placeOf(program, info, written)
                     let seen  = .seenPlace(info, ref known)
@@ -753,9 +753,8 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(item)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             if offset >= field.offset and
                offset - field.offset < types.sizeOf(field.type) and
                .isInside(field.type, goal, offset - field.offset)
@@ -1037,7 +1036,7 @@ impl MemoryChecker
                 let signature = signatures.of(ender)
                 for ref clause in signature.clauses where clause.kind == .Ends
                 {
-                    for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                    for ref written in program.placesOf(clause)
                     {
                         let known = placeOf(program, info, written)
                         if known.root == .Class
@@ -1597,7 +1596,7 @@ impl MemoryChecker
         .madeTypes.clear()
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result and clause.isNew
         {
-            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            for ref written in program.placesOf(clause)
             {
                 let known = placeOf(program, ref program.functions[callee], written)
                 let place = .resolve(ref known, params)

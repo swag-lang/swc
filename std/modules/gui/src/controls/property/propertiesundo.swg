@@ -171,17 +171,16 @@ internal impl PropFieldValue
 
 // One undoable property edit, restoring the old or the new value at the instance addresses it was captured on.
 //
-// The command does not reference the row it came from: `generation` records the grid content it was built against, so a command replayed after a rebuild silently
-// skips the row refresh (the values still land at the right addresses).
+// The command does not reference the row it came from: a command replayed after a rebuild still
+// restores the values at their addresses, and the rows that the grid has now show them.
 internal struct PropUndoCommand
 {
     public
     {
         #[Swag.View]
-        late prop:  *Properties        // Grid the edit was made in.
-        generation: u64                // Grid content the command was recorded against.
-        oldVal:     PropFieldValue     // Value before the edit.
-        newVal:     PropFieldValue     // Value after the edit.
+        late prop: *Properties        // Grid the edit was made in.
+        oldVal:    PropFieldValue     // Value before the edit.
+        newVal:    PropFieldValue     // Value after the edit.
     }
 }
 
@@ -191,14 +190,14 @@ internal impl IUndoCommand for PropUndoCommand
     mtd impl redo()
     {
         .newVal.restore()
-        .prop.postUndoRefresh(.generation)
+        .prop.postUndoRefresh()
     }
 
     // Restores the previous value and refreshes its property grid.
     mtd impl undo()
     {
         .oldVal.restore()
-        .prop.postUndoRefresh(.generation)
+        .prop.postUndoRefresh()
     }
 }
 
@@ -242,10 +241,9 @@ internal impl Properties
             else
             {
                 let cmd = Memory.new!{PropUndoCommand}()
-                cmd.prop       = me
-                cmd.generation = .generation
-                cmd.oldVal     = item.undoValue
-                cmd.newVal     = cur
+                cmd.prop   = me
+                cmd.oldVal = item.undoValue
+                cmd.newVal = cur
                 .activeUndoMgr().pushCmd(cmd, 0, false)
                 if .dragItem == item
                 {
@@ -257,42 +255,13 @@ internal impl Properties
         item.undoValue = cur
     }
 
-    // Refresh/notify tail of an undo/redo restore. When the command predates the current grid
-    // content (generation mismatch), the rows it knew are gone: the values are already restored
-    // at their addresses, there is nothing to refresh here.
-    mtd postUndoRefresh(generation: u64)
+    // Refresh/notify tail of an undo/redo restore. Any row can depend on the value: which ones
+    // show, the group that it switches, the revert marks.
+    mtd postUndoRefresh()
     {
-        if generation != .generation
-        {
-            // The old rows are gone, but their document still changed. Let the host
-            // invalidate retained content and update its dirty state without a row.
-            .sigValueChanged.call(me, null)
-            .hostNtfy?.itemHasChanged(me, null)
-            return
-        }
-
         .applyingUndo = true
         .refresh()
-
-        // Resync every row snapshot with the restored values, so the next edit diffs against
-        // the timeline position we just moved to.
-        for it in .items
-        {
-            let itn = unwrap it
-            itn.undoValue.capture(me, itn)
-        }
-
-        var relayout = .updateValidation()
-        if .updateDefaults()
-        {
-            relayout = true
-        }
-
-        if relayout
-        {
-            .applyLayout()
-            .scrollWnd.view.sendResizeEvent()
-        }
+        .updateStates()
 
         // Item-agnostic notification: the restored command may span rows that no longer exist,
         // so the signal and the host notify are called without a row.
@@ -355,11 +324,7 @@ impl Properties
     mtd clearUndo()
     {
         .activeUndoMgr().clear()
-        for it in .items
-        {
-            let itn = unwrap it
-            itn.undoValue.capture(me, itn)
-        }
+        .assignUndoSnapshots(0)
     }
 
     // Turns undo recording on or off, for example to batch programmatic changes without polluting the history.

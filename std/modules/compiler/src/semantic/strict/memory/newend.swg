@@ -97,7 +97,7 @@ impl MemoryChecker
         let code = unwrap .code
         let inst = ref code.code[at]
         var result: u64
-        for value in rangeOf(ref code.arguments, inst.b, inst.imm)
+        for value in code.argumentsOf(inst)
         {
             result += .isPlaceGiven(value) ? 1_u64 : 0
         }

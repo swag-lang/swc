@@ -8,9 +8,7 @@ using Core
 
 private func built(module: *IrModule)->FlowGraph
 {
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     return graph
 }
 
@@ -208,9 +206,7 @@ private func addBases(module: *IrModule, kind: u32)
         b.copy(next, b.op(.Add, .I64, item, b.op(.And, .I64, sum, b.integer(.I64, 8))))
     }
 
-    b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 30)), loop, done)
-    b.begin(done)
+    b.nextTurnBelow(counter, 30, loop, done)
     b.ret(sum)
 }
 

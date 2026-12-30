@@ -48,13 +48,9 @@ private func buildTotal(dice: *IrDice, isSimple: *bool)->IrModule
     let left = lane == .I32 ? read : b.op(dice.chance(50) ? .ExtendU : .ExtendS, .I32, read)
     let part = b.op(.Mul, .I32, left, b.op(.Load, .I32, two, imm: 64))
     b.copy(sum, b.op(.Add, .I32, sum, part))
-    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, index, b.integer(.I64, start + turns)), loop, next)
-    b.begin(next)
+    b.nextTurnBelow(index, start + turns, loop, next)
     b.copy(all, b.op(.Add, .I64, b.op(.Mul, .I64, all, b.integer(.I64, 31)), b.op(.ExtendS, .I64, sum)))
-    b.copy(row, b.op(.Add, .I64, row, b.integer(.I64, 1)))
-    b.branch(b.op(.LtU, .I64, row, b.integer(.I64, 11)), outer, done)
-    b.begin(done)
+    b.nextTurnBelow(row, 11, outer, done)
     b.ret(all)
     deref isSimple = turns == 8 and stride == 1
     return module

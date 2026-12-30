@@ -130,8 +130,7 @@ impl OverflowWriter
 
 func countChecked(module: *const IrModule)->u32
 {
-    var body: X64.Body
-    body.build(module, 0)
+    let body = bodyOf(module)
     var count: u32
     for ref inst in body.insts where inst.form == .Checked
     {
@@ -419,8 +418,7 @@ alias SampleProduct = func(s64, s64)->s64
 
                 b.ret(b.op(op, type, 0, 1))
                 Swag.require(verifyModule(ref module).isValid())
-                var body: X64.Body
-                body.build(ref module, 0)
+                let body = bodyOf(ref module)
                 var found = false
                 for ref inst in body.insts where inst.form == .CheckedDiv
                 {
@@ -470,8 +468,7 @@ alias SampleProduct = func(s64, s64)->s64
             b.function().code.backPtr().detail = PositiveDivisor
             b.ret(value)
             Swag.require(verifyModule(ref module).isValid())
-            var body: X64.Body
-            body.build(ref module, 0)
+            let body = bodyOf(ref module)
             var found = false
             for ref inst in body.insts where inst.op == op
             {
@@ -511,7 +508,7 @@ alias SampleProduct = func(s64, s64)->s64
     Swag.require(run(0x7FFF_FFFF, 1) == 0x7FFF_FFFE)
     Swag.require(run(0x8000_0000, 0x8000_0000) == 0)
 
-    let code    = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    let code    = machineCodeOf(ref program)
     var hasSign = false
     for i in code.count - 2 where code[i] == 0x03 and code[i + 1] >= 0xC0
     {

@@ -181,7 +181,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     }
 
     let hasGenerics = narrowFitting(body, site, ref fitting, second != 0)
-    if hasGenerics and evaluateArguments(body, site) == false
+    if hasGenerics and not evaluateArguments(body, site)
     {
         return Operand.error()
     }

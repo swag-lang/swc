@@ -840,7 +840,7 @@ impl ViewerSearchResults
         }
 
         let text   = Text.decode(piece, encoding)
-        let sample = Utf8.byteIndex(text, SampleRunes)
+        let sample = Utf8.byteIndex(text, cast(Utf8.RuneIndex, SampleRunes))
         var result = displaySample(text.toString(), sample.index)
         if sample.success or count < match.length
         {
@@ -850,11 +850,11 @@ impl ViewerSearchResults
         return result
     }
 
-    private func displaySample(text: string, end = Swag.U64.Max)->String
+    private func displaySample(text: string, end: Utf8.ByteOffset = cast(Utf8.ByteOffset, Swag.U64.Max))->String
     {
         var result: #returntype
         var read:   u64
-        while read < Math.min(end, text.count)
+        while read < Math.min(cast(u64, end), text.count)
         {
             let {c, eat} = Utf8.decodeRune(text[read to])
             switch c
@@ -940,7 +940,8 @@ impl ViewerSearchResults
         let beforeBreak   = Utf8.lastIndexOfAny(decodedBefore, ['\r'_rune, '\n'_rune])
         let beforeLine    = beforeBreak == Swag.U64.Max ? decodedBefore.toString() : decodedBefore.toString()[beforeBreak + 1 to]
         let beforeRunes   = Utf8.countRunes(beforeLine)
-        let keptFrom      = Utf8.byteIndex(beforeLine, beforeRunes - Math.min(beforeRunes, radius)).index
+        let skippedRunes  = cast(Utf8.RuneIndex, beforeRunes - Math.min(beforeRunes, radius))
+        let keptFrom      = cast(u64, Utf8.byteIndex(beforeLine, skippedRunes).index)
         if keptFrom or (beforeStart and beforeBreak == Swag.U64.Max)
         {
             result.before += '…'
@@ -959,7 +960,7 @@ impl ViewerSearchResults
         let decodedAfter = Text.decode(suffix, encoding)
         let afterBreak   = Utf8.indexOfAny(decodedAfter, ['\r'_rune, '\n'_rune])
         let afterLine    = decodedAfter.toString()[until Math.min(afterBreak, decodedAfter.length)]
-        let kept         = Utf8.byteIndex(afterLine, radius)
+        let kept         = Utf8.byteIndex(afterLine, cast(Utf8.RuneIndex, radius))
         result.after = displaySample(afterLine, kept.index)
         if kept.success or (afterStart + suffix.count < size and afterBreak == Swag.U64.Max)
         {

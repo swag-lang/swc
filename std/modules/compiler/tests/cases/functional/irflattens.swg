@@ -320,9 +320,7 @@ impl FlatWriter
 
         b.begin(last)
         b.store(.I32, at, b.op(.Add, .I32, .kinds[0], b.op(.Mul, .I32, .kinds[1], b.integer(.I32, 3))), 128)
-        b.copy(.index, b.op(.Add, .I64, .index, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, .index, b.integer(.I64, 27)), head, done)
-        b.begin(done)
+        b.nextTurnBelow(.index, 27, head, done)
         var sum = b.integer(.I64, 7)
         for i in 13
         {

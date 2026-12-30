@@ -53,6 +53,35 @@ impl IrBuilder
         .current().beginBlock(block)
     }
 
+    // Starts a loop that counts its turns from zero, and fills its first block. The block `done` comes after the loop.
+    mtd beginTurns()->struct {index, loop, done: u32}
+    {
+        let index = .value(.I64)
+        .copy(index, .constant(.I64, 0))
+        let loop = .newBlock()
+        let done = .newBlock()
+        .jump(loop)
+        .enter(loop)
+        return {index, loop, done}
+    }
+
+    // Ends a turn of the loop that starts at `loop`: adds one to `index`, goes back when it is below `count`, and
+    // begins `done`.
+    mtd nextTurn(index, count, loop, done: u32)
+    {
+        .copy(index, .binary(.Add, .I64, index, .constant(.I64, 1)))
+        .branch(.compare(.LtU, .I64, index, count), loop, done)
+        .enter(done)
+    }
+
+    // Does the same with a limit that is a constant, computed after the addition.
+    mtd nextTurnBelow(index: u32, limit: u64, loop, done: u32)
+    {
+        .copy(index, .binary(.Add, .I64, index, .constant(.I64, 1)))
+        .branch(.compare(.LtU, .I64, index, .constant(.I64, limit)), loop, done)
+        .enter(done)
+    }
+
     mtd value(type: IrType)->IrValue => .current().addValue(type)
 
     mtd slot(size: u32, align = 8_u32)->u32 => .current().addSlot(size, align)

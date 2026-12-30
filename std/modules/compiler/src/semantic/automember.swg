@@ -59,7 +59,7 @@ func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Operand
         let value = enumValue(program, expected, id)
         if value.kind != .Nothing
         {
-            return value
+            return requireUnambiguousEnumMember(body, node, id, expected) ? value : Operand.error()
         }
     }
 
@@ -71,7 +71,12 @@ func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Operand
         let subject = body.subjects[i]
         if hasMember(body, subject, id)
         {
-            return requireInnermost(body, i + 1, subject.type, node) ? dotted(memberOf(body, subject, name)) : Operand.error()
+            if not requireInnermost(body, i + 1, subject.type, node) or not requireUnambiguousSubject(body, node, id, subject, i)
+            {
+                return Operand.error()
+            }
+
+            return dotted(memberOf(body, subject, name))
         }
     }
 
@@ -113,6 +118,136 @@ func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     return rejectAutoName(body, node, id)
+}
+
+// The two readings here both give a value of the exact same type. This proof uses only
+// accessible, direct fields of completed types; it does not execute the access or rank a call.
+private func selectableFieldType(body: *Body, subject: Operand, name: NameId)->TypeId
+{
+    if not subject.isValue() or mayBeNull(body.typeOf(subject.type), subject)
+    {
+        return Native.Invalid
+    }
+
+    let program = body.program
+    let source  = body.typeOf(subject.type)
+    let type    = source.kind == .Pointer or source.kind == .BlockPointer ? source.element : subject.type
+    let record  = body.typeOf(type)
+    if (record.kind != .Struct and record.kind != .Record) or record.flags & (TypeFlags.Union | .Tuple)
+    {
+        return Native.Invalid
+    }
+
+    let layout = program.types.structOf(type)
+    if layout.state != .Done
+    {
+        return Native.Invalid
+    }
+
+    let index = findField(ref program.types, deref layout, name)
+    if index == NoValue
+    {
+        return Native.Invalid
+    }
+
+    let field    = ref program.types.fields[index]
+    let hidden   = field.isPrivate and not canWrite(body, type, field) or isForeign(body, layout, field)
+    let reserved = not program.units[body.unit].isOwn and isForgotten(program, deref layout, program.names.get(name))
+    return hidden or reserved ? Native.Invalid : field.type
+}
+
+private func requireUnambiguousEnumMember(body: *Body, node: NodeId, name: NameId, type: TypeId)->bool
+{
+    if body.expansion != 0 or body.program.quiet != 0
+    {
+        return true
+    }
+
+    let self    = body.findReceiver()
+    let isMe    = body.subjects.isEmpty() and self != 0
+    let subject = not body.subjects.isEmpty() ? body.subjects.back() :
+                  isMe ? body.locals[self - 1].value : Operand.nothing()
+    return selectableFieldType(body, subject, name) != type or
+           rejectCompetingField(body, node, name, type, Operand.typeName(type), subject, isMe)
+}
+
+private func requireUnambiguousSubject(body: *Body, node: NodeId, name: NameId, subject: Operand, depth: u64)->bool
+{
+    let self = body.findReceiver()
+    if body.expansion != 0 or body.program.quiet != 0 or (depth == 0 and self == 0)
+    {
+        return true
+    }
+
+    let type = selectableFieldType(body, subject, name)
+    if type == Native.Invalid
+    {
+        return true
+    }
+
+    func competes(body: *Body, first, other: Operand, name: NameId, type: TypeId)->bool
+    {
+        // The same captured value cannot change the binding.
+        let isSame = first.kind == other.kind and first.type == other.type and first.first == other.first and first.bits == other.bits
+        return not isSame and selectableFieldType(body, other, name) == type
+    }
+
+    for i in reversed(depth)
+    {
+        let other = body.subjects[i]
+        if competes(body, subject, other, name, type)
+        {
+            return rejectCompetingField(body, node, name, type, subject, other, false)
+        }
+    }
+
+    if self != 0
+    {
+        let other = body.locals[self - 1].value
+        if competes(body, subject, other, name, type)
+        {
+            return rejectCompetingField(body, node, name, type, subject, other, true)
+        }
+    }
+
+    return true
+}
+
+// Gives an explicit spelling for a subject when it can be named directly.
+private func dotChoice(body: *Body, subject: Operand, member, description: string, isMe = false)->String
+{
+    let program = body.program
+    if subject.kind == .Type or isMe
+    {
+        let name = isMe ? "me" : program.typeName(subject.type)
+        return String.join("'", name, ".", member, "'")
+    }
+
+    if subject.path != 0
+    {
+        let path = body.paths[subject.path - 1]
+        if path.parent == 0 and path.name != 0 and path.name <= body.locals.count
+        {
+            let local = ref body.locals[path.name - 1]
+            if body.findLocal(local.name) == path.name
+            {
+                return String.join("'", program.names.get(local.name), ".", member, "'")
+            }
+        }
+    }
+
+    return Format.toString("% of type '%'", description, program.typeName(targetOfSubject(body, subject.type)))
+}
+
+private func rejectCompetingField(body: *Body, node: NodeId, name: NameId, type: TypeId, first, second: Operand, isMe: bool)->bool
+{
+    let program = body.program
+    let member  = program.names.get(name)
+    let left    = dotChoice(body, first, member, "the current 'with' target")
+    let label   = first.kind == .Type ? "the current 'with' target" : "an enclosing 'with' target"
+    let right   = dotChoice(body, second, member, label, isMe)
+    body.report(.SemaErrAutoScopeCompetingMember, node, {"value", member}, {"left", left.toString()}, {"right", right.toString()}, {"type", program.typeName(type)})
+    return false
 }
 
 // Reports a name after a dot that nothing around has.

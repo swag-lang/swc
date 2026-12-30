@@ -299,7 +299,7 @@ private impl Decoder
 
             if traits & .ReadsList
             {
-                for value in rangeOf(ref function.arguments, inst.b, inst.imm)
+                for value in function.argumentsOf(inst)
                 {
                     .values[value].reads += 1
                 }
@@ -797,7 +797,7 @@ private impl Decoder
         case .Compute where inst.imm != 0 and
                             inst.imm <= 2 and
                             cast(u8, inst.detail) < cast(u8, IrDeviceCall.DerivativeX):
-            let arguments = rangeOf(ref .function!.arguments, inst.b, inst.imm)
+            let arguments = .function!.argumentsOf(inst)
             .emit(.Device, d, arguments[0], arguments[arguments.count - 1], extra: cast(u16, inst.detail))
 
         case .Compute, .Device, .ResourceAddress:
@@ -998,7 +998,7 @@ private impl Decoder
     mtd decodeCall(inst: *const IrInst)
     {
         let function  = unwrap .function
-        let arguments = rangeOf(ref function.arguments, inst.b, inst.imm)
+        let arguments = function.argumentsOf(inst)
         let first     = cast(u32, .lists.count)
         let d         = inst.dst == NoValue ? .scratch : inst.dst
         if inst.op == .CallIndirect

@@ -7,10 +7,7 @@ struct MutableSliceBox
 
 impl MutableSliceBox
 {
-    mtd opSlice(lower, upper: u64)->[..] s32
-    {
-        return Swag.makeSlice(ref .values[lower], upper - lower + 1)
-    }
+    mtd opSlice(first, end: u64)->[..] s32 => .values[first until end]
 }
 
 func sliceReadOnly(box: *const MutableSliceBox)

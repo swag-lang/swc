@@ -15,12 +15,7 @@ private const Weights: [3] [3] u8 = [[1, 2, 1], [2, 4, 2], [1, 2, 1]]
 private func buildBlur(module: *IrModule)
 {
     var b     = IrWriter.start(module, "blur", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let base = b.op(.Add, .I64, 0, index)
     var sum  = NoValue
     for y in 3

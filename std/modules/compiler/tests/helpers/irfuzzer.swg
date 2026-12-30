@@ -377,12 +377,7 @@ impl IrFuzzer
     private mtd turns()
     {
         let b     = ref .builder
-        let count = b.value(.I64)
-        let loop  = b.newBlock()
-        let done  = b.newBlock()
-        b.copy(count, b.constant(.I64, 0))
-        b.jump(loop)
-        b.enter(loop)
+        let {index: count, loop, done} = b.beginTurns()
         let known = .temps.count
         let slot  = b.emit(.SlotAddress, .I64, .I64, .floats[0], imm: .dice.below(8))
         let place = b.binary(.Add, .I64, slot, b.binary(.Shl, .I64, count, b.constant(.I64, 3)))

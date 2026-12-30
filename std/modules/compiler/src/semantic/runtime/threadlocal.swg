@@ -104,8 +104,7 @@ private const WindowsThreadText = """
 
     """
 
-// Prepares a `tls` variable, whose initial value is at `offset`, and returns what the variable keeps to find
-// its key, or zero after an error.
+// Prepares a `tls` variable, and returns what it keeps to find its key, or zero after an error.
 func reserveThreadLocal(program: *Program, symbol: Symbol, type: TypeId)->u64
 {
     if type != Native.Invalid and cast(bool, lifetimeOf(program, type) & .Drop)

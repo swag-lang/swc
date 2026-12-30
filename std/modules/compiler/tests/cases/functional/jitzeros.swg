@@ -5,8 +5,7 @@ using Core
 // Returns the number of instructions of each kind that write memory in the last function.
 private func writesOf(module: *const IrModule)->[2] u32
 {
-    var body: X64.Body
-    body.build(module, cast(u32, module.functions.count - 1))
+    let body = bodyOf(module, cast(u32, module.functions.count - 1))
     var result: [2] u32
     for ref inst in body.insts
     {

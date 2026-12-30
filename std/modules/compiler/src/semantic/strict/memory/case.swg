@@ -332,10 +332,10 @@ impl MemoryChecker
             }
         }
 
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let offset = types.fields[i].offset
-            if .isInCase(types.fields[i].type, start + offset, target, shift, place)
+            let offset = field.offset
+            if .isInCase(field.type, start + offset, target, shift, place)
             {
                 return true
             }

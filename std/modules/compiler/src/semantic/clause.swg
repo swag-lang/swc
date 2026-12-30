@@ -146,7 +146,12 @@ func provesTests(program: *const Program, info: *const FunctionInfo)->bool
 // Tells whether a function has a condition after `when`, and not only clauses.
 func hasConditions(tree: *const SyntaxTree, node: NodeId, slot: u32)->bool
 {
-    for child in tree.listOf(node, slot) where tree.kindOf(child) != .ClauseDecl
+    return hasConditions(tree, tree.listOf(node, slot))
+}
+
+func hasConditions(tree: *const SyntaxTree, children: [..] const NodeId)->bool
+{
+    for child in children where tree.kindOf(child) != .ClauseDecl
     {
         return true
     }
@@ -294,15 +299,15 @@ private func areOthers(body: *Body, nodes: [..] const NodeId, subject: *const Cl
 // Returns whether a clause `ends` names a place, or something that has it inside.
 private func endsPlace(program: *const Program, clauses: [..] const Clause, place: *const ClausePlace)->bool
 {
-    let fields = rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    let fields = program.fieldsOf(place)
     for ref clause in clauses where clause.kind == .Ends
     {
-        for ref ended in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+        for ref ended in program.placesOf(clause)
         {
             if ended.root == place.root and
                ended.index == place.index and
                ended.fieldCount <= place.fieldCount and
-               Slice.equals(rangeOf(ref program.clauseFields, ended.firstField, ended.fieldCount), fields[until ended.fieldCount])
+               Slice.equals(program.fieldsOf(ended), fields[until ended.fieldCount])
             {
                 return true
             }
@@ -318,7 +323,7 @@ private func placeText(body: *Body, index: u32, place: *const ClausePlace)->Stri
     let program = body.program
     let info    = program.function(index)
     var result  = String.from(program.names.get(place.root == .Global ? program.symbols[place.index].name : program.params[info.firstParam + place.index].name))
-    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
+    for name in program.fieldsOf(place)
     {
         result += "."
         result += program.names.get(name)
@@ -461,7 +466,7 @@ private func addGroup(body: *Body, group: SymbolId, node, clause: NodeId, clause
         return
     }
 
-    for item in rangeOf(ref program.clauses, info.firstClause, info.clauseCount)
+    for item in program.clausesOf(info)
     {
         clauses.add(item)
         clauses.backPtr().node = clause
@@ -480,7 +485,7 @@ func addNeverLocks(program: *Program, index: u32)
         return
     }
 
-    for ref clause in rangeOf(ref program.clauses, info.firstClause, info.clauseCount) where clause.kind == .Locks or clause.kind == .Waits
+    for ref clause in program.clausesOf(info) where clause.kind == .Locks or clause.kind == .Waits
     {
         return
     }

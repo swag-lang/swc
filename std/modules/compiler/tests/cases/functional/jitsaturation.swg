@@ -12,12 +12,7 @@ private const Count = 70_u64
 private func buildSaturation(module: *IrModule, type: IrType, low, high: s64, isHighFirst: bool)
 {
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
-    let index = b.value(.I64)
-    b.copy(index, b.integer(.I64, 0))
-    let loop = b.addBlock()
-    let done = b.addBlock()
-    b.jump(loop)
-    b.begin(loop)
+    let {index, loop, done} = b.beginTurns()
     let from    = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 4)))
     let into    = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, type == .I8 ? 1 : 2)))
     let value   = b.op(.Load, .I32, from)

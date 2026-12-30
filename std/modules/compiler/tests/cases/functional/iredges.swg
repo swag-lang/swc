@@ -124,9 +124,7 @@ impl EdgeWriter
         b.copy(.counter, update)
         b.branch(b.op(less, .type, .dice.chance(50) ? update : .counter, .limit), loop, next)
         b.begin(next)
-        b.copy(turns, b.op(.Add, .I64, turns, b.integer(.I64, 1)))
-        b.branch(b.op(.LtU, .I64, turns, b.integer(.I64, outer ? 3 : 1)), again, done)
-        b.begin(done)
+        b.nextTurnBelow(turns, outer ? 3 : 1, again, done)
         let last = .type == .I64 ? .counter : b.op(.ExtendU, .I64, .counter)
         b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, .sum, b.integer(.I64, 31)), last))
     }
@@ -229,9 +227,7 @@ impl EdgeWriter
         b.ret(total)
         let source   = module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var splitter: EdgeSplitter
         let changed = splitter.run(function, ref graph)
         Swag.require(changed == (shape == .Swap), Format.toString("%", shape).toString())

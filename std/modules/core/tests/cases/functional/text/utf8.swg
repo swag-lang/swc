@@ -571,25 +571,28 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(Utf8.countBytesAt(text[3 until text.count]) == 3)
     Swag.require(Utf8.countBytesAt(text[6 until text.count]) == 4)
 
-    var idx = Utf8.byteIndex(text, 0)
+    var idx = Utf8.byteIndex(text, cast(Utf8.RuneIndex, 0))
     Swag.require(idx.success)
-    Swag.require(idx.index == 0)
+    Swag.require(idx.index == cast(Utf8.ByteOffset, 0))
 
-    idx = Utf8.byteIndex(text, 1)
+    idx = Utf8.byteIndex(text, cast(Utf8.RuneIndex, 1))
     Swag.require(idx.success)
-    Swag.require(idx.index == 1)
+    Swag.require(idx.index == cast(Utf8.ByteOffset, 1))
 
-    idx = Utf8.byteIndex(text, 2)
+    idx = Utf8.byteIndex(text, cast(Utf8.RuneIndex, 2))
     Swag.require(idx.success)
-    Swag.require(idx.index == 3)
+    Swag.require(idx.index == cast(Utf8.ByteOffset, 3))
 
-    idx = Utf8.byteIndex(text, 3)
+    idx = Utf8.byteIndex(text, cast(Utf8.RuneIndex, 3))
     Swag.require(idx.success)
-    Swag.require(idx.index == 6)
+    Swag.require(idx.index == cast(Utf8.ByteOffset, 6))
 
-    idx = Utf8.byteIndex(text, 4)
+    idx = Utf8.byteIndex(text, cast(Utf8.RuneIndex, 4))
     Swag.require(not idx.success)
-    Swag.require(idx.index == text.count)
+    Swag.require(idx.index == cast(Utf8.ByteOffset, text.count))
+
+    let empty = Utf8.byteIndex("", cast(Utf8.RuneIndex, 0))
+    Swag.require(not empty.success and empty.index == cast(Utf8.ByteOffset, 0))
 }
 
 #test
@@ -734,9 +737,12 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
 
     Utf8.visitRunes(text) #code(c, charIndex, byteIndex)
     {
-        Swag.require(charIndex == nextCharIndex)
+        #assert(#typeof(charIndex) == Utf8.RuneIndex)
+        #assert(#typeof(byteIndex) == Utf8.ByteOffset)
+        Swag.require(charIndex == cast(Utf8.RuneIndex, nextCharIndex))
         Swag.require(c == expectedRunes[nextCharIndex])
-        Swag.require(byteIndex == expectedByteIndices[nextCharIndex])
+        Swag.require(byteIndex == cast(Utf8.ByteOffset, expectedByteIndices[nextCharIndex]))
+        Swag.require(Utf8.byteIndex(text, charIndex).index == byteIndex)
         nextCharIndex += 1
     }
 
@@ -835,15 +841,15 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
 
     for index in 81_u32
     {
-        let result = Utf8.byteIndex(ascii, index)
-        Swag.require(result.index == index)
+        let result = Utf8.byteIndex(ascii, cast(Utf8.RuneIndex, index))
+        Swag.require(result.index == cast(Utf8.ByteOffset, index))
         Swag.require(result.success == (index < ascii.count))
     }
 
     let mixed = "aaaaaaaaaaaaaaa\u00E9"
-    Swag.require(Utf8.byteIndex(mixed, 15).index == 15)
-    let end = Utf8.byteIndex(mixed, 16)
-    Swag.require(end.index == mixed.count and not end.success)
+    Swag.require(Utf8.byteIndex(mixed, cast(Utf8.RuneIndex, 15)).index == cast(Utf8.ByteOffset, 15))
+    let end = Utf8.byteIndex(mixed, cast(Utf8.RuneIndex, 16))
+    Swag.require(end.index == cast(Utf8.ByteOffset, mixed.count) and not end.success)
 }
 
 // Latin-1 case folding must not reinterpret another character's continuation bytes.

@@ -388,8 +388,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
 
     for i in module.functions.count
     {
-        var body: X64.Body
-        body.build(ref module, cast(u32, i))
+        let body = bodyOf(ref module, cast(u32, i))
         var found: bool
         for ref inst in body.insts where inst.op == .Select
         {

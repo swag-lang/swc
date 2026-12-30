@@ -107,9 +107,9 @@ private const Source = """
         for configuration in ["devmode", "release"]
         {
             let actual = work.run(Format.toString("test -f f.swg -od out --engine % -bc %", engine, configuration))
-            let bytes  = cast([..] const u8, actual)
-            Swag.require(Utf8.contains(bytes, Wanted), actual.toString())
-            Swag.require(Utf8.contains(bytes, "true 5\n") and Utf8.contains(bytes, "true 18\n"), actual.toString())
+            requirePart(actual, Wanted)
+            requirePart(actual, "true 5\n")
+            requirePart(actual, "true 18\n")
         }
     }
 }

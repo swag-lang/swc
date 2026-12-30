@@ -253,6 +253,9 @@ impl IrFunction
         return cast(u32, .values.count - 1)
     }
 
+    // Returns the arguments of an instruction that has a list of them.
+    mtd const argumentsOf(inst: *const IrInst)->[..] const IrValue => rangeOf(ref .arguments, inst.b, inst.imm)
+
     // Adds a stack variable.
     mtd addSlot(size, align: u32)->u32
         where ends .slots
@@ -292,6 +295,11 @@ impl IrFunction
         added.dst   = value
         return value
     }
+
+    // Adds to `code` a constant, and returns its value.
+    internal mtd constant(code: *Array!{IrInst}, type: IrType, bits: u64, position: u32)->IrValue
+        where ends .values
+        where ends code => .compute(code, IrInst{.Const, type, NoValue, NoValue, NoValue, position, imm: bits})
 
     // Gives back the storage that its lists do not use, once nothing is to be added for long.
     //

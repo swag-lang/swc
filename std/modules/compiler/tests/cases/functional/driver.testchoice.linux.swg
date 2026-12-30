@@ -39,7 +39,7 @@ private func namesOf(text: string)->String
 private func addSources(work: *DriverWorkspace)
 {
     work.root = rootOfSources()
-    work.add("w/modules/m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n")
+    work.add("w/modules/m/module.swg", ProgramSetup)
     work.add("w/modules/m/src/a.swg", "#main {}\n#test {}\n#[Swag.TestTag(\"slow\")]\n#test {}\n")
     work.add("w/modules/m/src/b.swg", "#test {}\n#[Swag.TestTag(\"slow\")]\n#test {}\n#[Swag.TestTag(\"other\")]\n#test {}\n")
     work.add("w/modules/m/src/ab.swg", "#[Swag.TestTag(\"integration.far\")]\n#test {}\n#test {}\n")
@@ -96,7 +96,7 @@ private func addSources(work: *DriverWorkspace)
         {
             let actual = runOf(ref work, engine, arguments)
             Swag.require(namesOf(actual) == "", actual)
-            Swag.require(Utf8.contains(cast([..] const u8, actual), "no '#test' function ran: none matches "), actual)
+            requirePart(actual, "no '#test' function ran: none matches ")
             Swag.require(Utf8.endsWith(cast([..] const u8, actual), "exit 5\n"), actual)
         }
     }
@@ -111,7 +111,7 @@ private func addSources(work: *DriverWorkspace)
     work.add("w/modules/m/src/b.swg", "#test { Swag.require(false, \"no\") }\n#[Swag.TestTag(\"slow\")]\n#test {}\n#test {}\n")
     let actual = runOf(ref work, "jit", "swag.test-tag=!slow swag.test-file=/b.swg")
     Swag.require(namesOf(actual) == "b.swg:1 b.swg:4 ", actual)
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "1 passed, 1 did not pass"), actual)
+    requirePart(actual, "1 passed, 1 did not pass")
 }
 
 // A program that ends during a test did not pass.
@@ -128,6 +128,6 @@ private func addSources(work: *DriverWorkspace)
 
         """)
     let actual = runOf(ref work, "native", "")
-    Swag.require(Utf8.contains(cast([..] const u8, actual), "ended before the last of its tests"), actual)
+    requirePart(actual, "ended before the last of its tests")
     Swag.require(Utf8.endsWith(cast([..] const u8, actual), "exit 5\n"), actual)
 }

@@ -48,6 +48,11 @@ internal impl Properties
                 .setFloatingPointRange()
                 .sigCommitted += func|prop = me, item, fieldOffset|(ed)
                 {
+                    if not prop.takesEdit(ed, prop.subFieldIsMixed(item, fieldOffset, #sizeof(f32)))
+                    {
+                        return
+                    }
+
                     // Write this component into every edited instance, leaving the others.
                     prop.writeFloatComponent(item, fieldOffset, catch StrConv.toF32(ed.text()) orelse 0)
                     prop.commitItemChange(item)
@@ -58,7 +63,7 @@ internal impl Properties
 
             item.sigRefresh += func|prop = me, ed, dataField, fieldOffset|(item)
             {
-                ed.setText(Format.toString("%", deref dataField))
+                ed.setText(f32Text(deref dataField))
                 prop.setEditMixedSub(item, ed, fieldOffset, #sizeof(f32))
             }
         }

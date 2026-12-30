@@ -1416,8 +1416,7 @@ impl HtmlPainter
             let start = Math.max(rangeStart, item.sourceStart) - item.sourceStart
             let end   = Math.min(rangeEnd, item.sourceEnd) - item.sourceStart
 
-            // A range that starts before this item has an empty prefix, and an empty range cannot
-            // reach a user opSlice: its inclusive upper bound would underflow.
+            // The match can start before this item or end before any of its text is covered.
             if start
             {
                 result.left += .layout.measure(item.style, text[0 until start])

@@ -888,6 +888,16 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         all  += isIn ? 1 : 0
     }
 
+    #static if #defined(Swag.TypeInfoFlags.CompleteUnionCases)
+    {
+        if layout.tag != Native.Invalid and all == layout.fieldCount
+        {
+            const FlagsOffset = #offsetof(Swag.TypeInfo.flags)
+            let current = program.readData(offset + FlagsOffset, 4)
+            program.writeData(offset + FlagsOffset, 4, current | cast(u32, Swag.TypeInfoFlags.CompleteUnionCases))
+        }
+    }
+
     let fields = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.fields), all, Size)
     let usings = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.usingFields), lent, Size)
     var reflected: Array!{u32}

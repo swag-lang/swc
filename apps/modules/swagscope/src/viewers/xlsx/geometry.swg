@@ -278,10 +278,10 @@ impl Sheet
                 let column = try readWorksheetColumn(ref token, digitWidth, defaultWidth)
                 for index in column.first until Math.min(column.end, .columns.count)
                 {
-                    with ref .columns[index]
+                    with let shownColumn = ref .columns[index]
                     {
                         .width    = column.width
-                        .hidden   = column.hidden
+                        shownColumn.hidden   = column.hidden
                         .authored = authoredWidth or column.authored
                     }
 

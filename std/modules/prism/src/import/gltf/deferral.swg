@@ -59,8 +59,8 @@ impl ViewEncoding
         let decoder = unwrap Swag.makeInterface(null, unwrap .decoder.type, IBufferViewDecoder)
         with var parameters: CompressedView
         {
-            .byteStride = me.byteStride
-            .count      = me.count
+            parameters.byteStride = me.byteStride
+            parameters.count      = me.count
             .mode       = me.mode
             .filter     = me.filter
         }

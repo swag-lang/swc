@@ -831,7 +831,7 @@ private func hasAddress(program: *const Program, type: TypeId, depth = 0_u32)->b
     }
 
     let layout = deref program.types.structOf(program.types.plainOf(type))
-    for i in layout.fieldCount where depth >= MaxDepth or hasAddress(program, program.types.fields[layout.firstField + i].type, depth + 1)
+    for ref field in program.types.fieldsOf(layout) where depth >= MaxDepth or hasAddress(program, field.type, depth + 1)
     {
         return true
     }

@@ -9,24 +9,11 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
 {
     discard catch compileProgram(sources, options) as e
     {
-        let refusal = expect cast(Errors.BadParameterError, e)
-        let found   = refusal.message orelse ""
-        Swag.require(found == message, found)
+        requireRefusal(e, message)
         return
     }
 
     Swag.require(false, message)
-}
-
-func repeated(text: string, count: u32)->String
-{
-    var result: String
-    for _ in count
-    {
-        result.append(text)
-    }
-
-    return result
 }
 
 // A program prints what the interpreter prints, and needs no library.
@@ -238,8 +225,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
     imports[1].systemCall = 1
     discard catch buildNative(ref module, options) as e
     {
-        let refusal = expect cast(Errors.BadParameterError, e)
-        Swag.require((refusal.message orelse "") == "the host function `half` does not have the signature of a system call")
+        requireRefusal(e, "the host function `half` does not have the signature of a system call")
         return
     }
 

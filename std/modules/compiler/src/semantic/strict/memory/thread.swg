@@ -113,7 +113,7 @@ impl MemoryChecker
             if params.isEmpty()
             {
                 let isStored = returnsInMemory(program, info.returnType)
-                .readArguments(rangeOf(ref .code!.arguments, inst.b, inst.imm)[isStored ? 1_u64 : 0 to], info, ref params)
+                .readArguments(.code!.argumentsOf(inst)[isStored ? 1_u64 : 0 to], info, ref params)
             }
 
             let written = ref program.clausePlaces[program.clauses[i].firstPlace]
@@ -170,9 +170,8 @@ impl MemoryChecker
         }
 
         let layout = program.types.structOf(owner)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in program.types.fieldsOf(layout)
         {
-            let field = ref program.types.fields[i]
             .graph.steps += 1
             if levels.guardOf(program, field.uses) != name
             {
@@ -200,9 +199,8 @@ impl MemoryChecker
         }
 
         let layout = types.structOf(type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
+        for ref field in types.fieldsOf(layout)
         {
-            let field = ref types.fields[i]
             let place = start + field.offset
             if isLock(.program, field.type) and place == offset
             {
@@ -241,7 +239,7 @@ impl MemoryChecker
     // Returns whether a clause `ends` only names such variables.
     private mtd const isOnlyShared(at: u32, clause: *const Clause)->bool
     {
-        for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root != .Global or not .isShared(at, place.index)
+        for ref place in .program!.placesOf(clause) where place.root != .Global or not .isShared(at, place.index)
         {
             return false
         }

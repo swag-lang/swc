@@ -836,7 +836,8 @@ func flameCaption(title: string, font: *Font, width, scale: f32, file: bool)->St
 
     let extension = Path.extension(title) orelse ""
     let stem      = title[until title.count - extension.count]
-    let prefix    = stem[until Utf8.byteIndex(stem, 2).index]
+    let end       = Utf8.byteIndex(stem, cast(Utf8.RuneIndex, 2)).index
+    let prefix    = stem[until cast(u64, end)]
     let room      = width - Painter.measureStringSnapped("…", font, deviceScale: scale)
     let tailRoom  = room - Painter.measureStringSnapped(prefix, font, deviceScale: scale) - 1
     let suffix    = Painter.measureStringSnapped(extension, font, deviceScale: scale)

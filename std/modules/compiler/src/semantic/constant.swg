@@ -25,7 +25,7 @@ enum FoldResult: u8
 
 impl WideInteger
 {
-    // Reads the value stored as `bits` in a type of kind `kind`.
+    // Reads the value stored as `bits` in a type with a sign, or without one.
     func fromBits(bits: u64, isSigned: bool)->WideInteger
     {
         if isSigned and (bits >> 63) != 0

@@ -117,8 +117,9 @@ internal impl Properties
             return
         }
 
+        // A value that owns something cannot be copied byte by byte.
         let sz = .fieldSize(item)
-        if sz == 0
+        if sz == 0 or not Reflection.isPod(item.type)
         {
             return
         }
@@ -183,6 +184,24 @@ internal impl Properties
 
         ed.setPlaceholder("")
         return false
+    }
+
+    // Reports whether the text of `ed` is a value to write. An empty box over instances that differ
+    // is not one: the keyboard only went through it. A text that cannot be read goes back.
+    mtd takesEdit(ed: *EditBox, mixed: bool)->bool
+    {
+        if mixed and ed.text().count == 0
+        {
+            return false
+        }
+
+        if not ed.isValid()
+        {
+            ed.restoreOriginalText()
+            return false
+        }
+
+        return true
     }
 
     // Write a single f32 component (at byte offset 'byteOffset') into every instance.

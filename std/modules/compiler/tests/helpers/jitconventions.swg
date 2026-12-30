@@ -1,5 +1,7 @@
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
+using Core
+
 // Compiles a module for both calling conventions, and calls it with the matching one.
 //
 // The registers left to the values also vary, down to none, so that every instruction is written
@@ -62,4 +64,33 @@ impl JitVariant
         let w       = cast #bit(f64, d)
         return .abi == .Windows ? cast(WindowsFloat4, address)(x, y, z, w) : cast(NativeFloat4, address)(x, y, z, w)
     }
+}
+
+// Returns the machine code of a program, which lasts as long as the program does.
+func machineCodeOf(program: *const JitProgram)->[..] const u8 => Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+
+// Returns where the machine code of a program first has the four bytes of `mark`, or `Swag.U64.Max`.
+func findMark(program: *const JitProgram, mark: u32)->u64
+{
+    let code = machineCodeOf(program)
+    for i in code.count - 3
+    {
+        var found: u32
+        Memory.copy(ref found, ref code[i], 4)
+        if found == mark
+        {
+            return i
+        }
+    }
+
+    return Swag.U64.Max
+}
+
+func holdsMark(program: *const JitProgram, mark: u32)->bool => findMark(program, mark) != Swag.U64.Max
+
+func placeOfMark(program: *const JitProgram, mark: u32)->u64
+{
+    let result = findMark(program, mark)
+    Swag.require(result != Swag.U64.Max, "mark not found")
+    return result
 }

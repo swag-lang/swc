@@ -171,9 +171,9 @@ func showsAddress(program: *const Program, type: TypeId)->bool
     }
 
     let layout = deref types.structOf(type)
-    for i in layout.fieldCount
+    for ref field in types.fieldsOf(layout)
     {
-        if showsAddress(program, types.fields[layout.firstField + i].type)
+        if showsAddress(program, field.type)
         {
             return true
         }

@@ -880,6 +880,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal
   `strictwatch.swg` run leaves closure-as-value forms out of its generator. Its extended run enables them.
+- Evidence: the extended watcher on the returned-closure checker passed both tests with
+  `SWAG_TEST_SEEDS=20`. It rejected all 3,106 generated programs with an observed fault and
+  accepted 6,053 of the 9,694 programs in which the interpreter observed none.
 - Evidence: on the compiler before the untagged-union fix, `SWAG_TEST_SEEDS=25` reported no accepted
   faults among 3,850 programs with an observed fault. Of the programs where the interpreter
   observed no fault, the checker accepted 7,637 and refused 4,513. Review those refusals in the
@@ -929,7 +932,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 65 of 170 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 496 of 569 | 356 of 415 |
+  | `compiler` | 494 of 569 | 354 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -959,6 +962,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
+  the output buffer it can grow and the input arguments that remain apart from it. All 17
+  driver option and project cases pass in both native Linux configurations and check on Windows.
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
   The file fixtures check LF, CRLF and preservation of lone CR while formatting.

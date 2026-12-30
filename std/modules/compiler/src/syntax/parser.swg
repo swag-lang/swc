@@ -1737,9 +1737,8 @@ private impl SyntaxParser
     {
         let saved = .headerDepth
         .headerDepth = .depth
-        let result = .parseExpression()
-        .headerDepth = saved
-        return result
+        defer .headerDepth = saved
+        return .parseExpression()
     }
 
     mtd parseRange()->NodeId
@@ -4011,9 +4010,8 @@ private impl SyntaxParser
         deref open = .index
         let saved = .legacyGenerics
         .legacyGenerics = true
-        let result = .parseList(.GenericParams, .SymLeftParen)
-        .legacyGenerics = saved
-        return result
+        defer .legacyGenerics = saved
+        return .parseList(.GenericParams, .SymLeftParen)
     }
 
     mtd errorLegacyGenerics(keyword, open, end, name: TokenId, isFunction: bool)

@@ -159,7 +159,7 @@ func recoverLock(allocator: *Allocator)
     request.size = 100
     itf.alloc(ref request)
     let old = cast(u64, request.address)
-    for i in 100_u64
+    for i in 100_u32
     {
         writeAt(old + i, cast #wrap (u8, i))
     }
@@ -169,7 +169,7 @@ func recoverLock(allocator: *Allocator)
     itf.realloc(ref request)
     let moved = cast(u64, request.address)
     Swag.require(moved != 0 and moved != old)
-    for i in 100_u64
+    for i in 100_u32
     {
         Swag.require(readAt(moved + i) == cast #wrap (u8, i))
     }

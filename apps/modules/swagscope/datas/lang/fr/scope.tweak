@@ -787,7 +787,7 @@ arg_CellAddress  Adresse de la cellule, avec ou sans sa feuille, ou un nom défi
 arg_SheetSheet  Numéro d'une feuille visible, à partir de 1.
 arg_IndexStatusRoot  Dossier ou volume indexé à examiner. Sans lui, tous les index sont listés.
 help_Print  Imprimer le document courant.
-help_Close  Fermer le fichier ou le dossier courant. Dans une grille, la vue reste et se ferme une fois vide.
+help_Close Fermer le fichier ou le dossier courant
 help_FullScreen  Afficher la fenêtre en plein écran, ou quitter le plein écran.
 help_GeneralOptions  Ouvrir les options générales de Swag Scope.
 help_ViewerChoose  Choisir la visionneuse qui affiche le fichier courant.

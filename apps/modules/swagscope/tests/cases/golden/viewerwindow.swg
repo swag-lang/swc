@@ -507,7 +507,7 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     Swag.require(lensEntryOnFirstPage(window, appStrings().cmd_OpenChosen))
     Swag.require(window.lens.results.sections[0]!.label == appStrings().lens_Folder)
     Swag.require(file.entries.count == 2 and file.entries[0].title == appStrings().cmd_Open)
-    Swag.require(file.entries[1].title == appStrings().ui_CloseFile)
+    Swag.require(file.entries[1].title == appStrings().ui_CloseFolder)
     Swag.require(folder.entries.count >= 4)
 
     var image = host.render(window)

@@ -804,7 +804,7 @@ struct AppStrings
     arg_SheetSheet:                         string = "Number of a visible sheet, from 1."
     arg_IndexStatusRoot:                    string = "Indexed folder or volume to inspect. Without it, every index is listed."
     help_Print:                             string = "Print the current document."
-    help_Close:                             string = "Close the current file or folder. In a grid, the view stays and closes once it is empty."
+    help_Close:                             string = "Close the current file or folder."
     help_FullScreen:                        string = "Show the window full screen, or leave full screen."
     help_GeneralOptions:                    string = "Open the general options of Swag Scope."
     help_ViewerChoose:                      string = "Choose which viewer shows the current file."

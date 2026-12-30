@@ -178,6 +178,7 @@ internal struct Optimizer
     flattener: BranchFlattener
     lifted:    LoadLifter
     peeler:    BytePeeler
+    sextets:   SextetPacker
     columns:   ColumnPacker
     totals:    TotalPacker
     table:     RowPacker
@@ -418,6 +419,15 @@ internal impl Optimizer
             }
 
             if .peeler.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .renumber(module, function)
+                .graph.build(function)
+                .graph.findLoops()
+            }
+
+            if .sextets.run(function, ref .graph, .plan.places.toSlice())
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)

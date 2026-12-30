@@ -474,3 +474,24 @@ struct NestedSettings
     let help = CommandLine.optionHelp(#typeof(NestedSettings))
     Swag.require(Utf8.startsWith(help, "--grid true|false\n--render.quality Low|High\n--render.fog.enabled true|false"))
 }
+
+private struct FlagAndNumbers
+{
+    verbose: bool
+    x:       bool
+    numbers: Array!{s32}
+}
+
+// A value that an option carries belongs to it, even when it looks like another option.
+#test
+{
+    var options: FlagAndNumbers
+    requireError(try CommandLine.parse(ref options, ["--verbose=-x"]), Errors.SyntaxError)
+}
+
+// An array fails on a value that ends its text, rather than dropping the values after it.
+#test
+{
+    var options: FlagAndNumbers
+    requireError(try CommandLine.parse(ref options, ["--numbers", "1", "#", "2"]), Errors.SyntaxError)
+}

@@ -116,55 +116,6 @@ public func makeLower(buffer: [..] rune)
     }
 }
 
-// Compares two rune sequences, returning -1, 0 or 1.
-//
-// When `len` is not 0, only the first `len` runes count, and a sequence shorter than `len` sorts
-// first. `ignoreCase` compares the [[Core.Unicode.toLower]] mappings.
-func compare(src, dst: [..] const rune, ignoreCase = false, len: u64 = 0)->s32
-{
-    let length      = src.count
-    let otherLength = dst.count
-
-    var minLen = Math.min(length, otherLength)
-    if len
-    {
-        minLen = Math.min(minLen, len)
-    }
-
-    var result: s32
-    if ignoreCase
-    {
-        for i in minLen
-        {
-            let c1 = toLower(src[i])
-            let c2 = toLower(dst[i])
-            if c1 != c2
-            {
-                return c1 < c2 ? -1 : 1
-            }
-        }
-    }
-    else
-    {
-        #[Swag.Trusted("The two slices have at least 'minLen' runes, their smaller count")]
-        {
-            result = Memory.compare(src.buffer, dst.buffer, minLen * #sizeof(rune))
-        }
-    }
-
-    if result != 0
-    {
-        return Math.sign(result)
-    }
-
-    if len and length >= len and otherLength >= len
-    {
-        return 0
-    }
-
-    return length <=> otherLength
-}
-
 // Marks a range of alternating uppercase and lowercase code points.
 const UpperLower = Swag.S32.Max
 

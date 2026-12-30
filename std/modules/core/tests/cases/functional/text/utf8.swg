@@ -875,3 +875,14 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(not Utf8.startsWith("\u0100xyz", "\u0120", .Latin1NoCase))
     Swag.require(not Utf8.endsWith("xyz\u0100", "\u0120", .Latin1NoCase))
 }
+
+// A Unicode case pair of another UTF-8 width is found from the end as it is from the start.
+#test
+{
+    const Kelvin = "a\u212Ab\u212Ac"
+    Swag.require(Utf8.indexOf(Kelvin, "KB", comparisonType: .UnicodeNoCase) == 1)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "K", .UnicodeNoCase) == 5)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "kb", .UnicodeNoCase) == 1)
+    Swag.require(Utf8.lastIndexOf("k", "\u212A", .UnicodeNoCase) == 0)
+    Swag.require(Utf8.lastIndexOf(Kelvin, "d", .UnicodeNoCase) == Swag.U64.Max)
+}

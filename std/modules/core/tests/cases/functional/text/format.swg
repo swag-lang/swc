@@ -325,3 +325,17 @@ struct ShortestFloatCase
     Swag.require(Format.byteSize(1023 * 1024) == "1023 KB")
     Swag.require(Format.byteSize(1024 * 1024 - 1) == "1.00 MB")
 }
+
+// A base must have two digits at least, and no more than the sixteen that have a character.
+#test
+{
+    for base in [0_u32, 1, 17]
+    {
+        let failure = Swag.catchPanic(func|base|()
+        {
+            var buffer: ConcatBuffer
+            StrConv.convertInt(ref buffer, 5, {base: base})
+        })
+        Swag.require(failure.raised and failure.message() == "invalid convert base")
+    }
+}

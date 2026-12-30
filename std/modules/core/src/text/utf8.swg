@@ -1080,20 +1080,15 @@ func indexOf(src: [..] const u8, what: string, startByteIndex = 0_u64, compariso
         return Swag.U64.Max
     }
 
-    if comparisonType == .Latin1 or comparisonType == .Unicode
+    if comparisonType == .UnicodeNoCase
     {
-        let result = Slice.findSubslice(src[startByteIndex to], what)
-        return result == Swag.U64.Max ? result : startByteIndex + result
+        let match = indexOfMatch(src, what, startByteIndex, comparisonType)
+        return match.found ? match.index : Swag.U64.Max
     }
 
-    if comparisonType == .Latin1NoCase
-    {
-        let result = findSubsliceNoCase(src[startByteIndex to], what)
-        return result == Swag.U64.Max ? result : startByteIndex + result
-    }
-
-    let match = indexOfMatch(src, what, startByteIndex, comparisonType)
-    return match.found ? match.index : Swag.U64.Max
+    let rest   = src[startByteIndex to]
+    let result = comparisonType == .Latin1NoCase ? findSubsliceNoCase(rest, what) : Slice.findSubslice(rest, what)
+    return result == Swag.U64.Max ? result : startByteIndex + result
 }
 
 // Returns the first match and the number of subject bytes it occupies. Unicode simple case
@@ -1366,43 +1361,33 @@ func lastIndexOf(src: [..] const u8, what: string, comparisonType = ComparisonTy
     }
 
     let lengthStr = what.count
-    if lengthStr > length
-    {
-        return Swag.U64.Max
-    }
-
     if not lengthStr
     {
         return length
     }
 
-    if comparisonType == .Latin1 or comparisonType == .Unicode
+    // Unicode case pairs can have different byte widths, so only the runes tell where a match starts.
+    if comparisonType == .UnicodeNoCase
     {
-        return lastIndexOfSubslice(src, what)
-    }
-
-    if comparisonType == .Latin1NoCase
-    {
-        return findSubsliceNoCase(src, what)
-    }
-
-    var idx = length - lengthStr
-    for
-    {
-        if compare(src[idx to][until lengthStr], what, comparisonType) == 0
+        var start = length
+        while start
         {
-            return idx
+            start -= decodeLastRune(src[until start]).eat
+            if matchUnicodeNoCaseAt(src, start, what).found
+            {
+                return start
+            }
         }
 
-        if not idx
-        {
-            return Swag.U64.Max
-        }
-
-        idx -= 1
+        return Swag.U64.Max
     }
 
-    return Swag.U64.Max
+    if lengthStr > length
+    {
+        return Swag.U64.Max
+    }
+
+    return comparisonType == .Latin1NoCase ? findSubsliceNoCase(src, what) : lastIndexOfSubslice(src, what)
 }
 
 // Returns whether `src` starts with `str` under the case policy `comparisonType`.
@@ -1492,14 +1477,11 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
 {
     switch #complete comparisonType
     {
-    case .Latin1:
-        return Core.Latin1.compare(src, dst)     // bytes compare
+    case .Latin1, .Unicode:
+        return Core.Latin1.compare(src, dst)
 
     case .Latin1NoCase:
         return Core.Latin1.compare(src, dst, ignoreCase: true)
-
-    case .Unicode:
-        return Core.Latin1.compare(src, dst)     // bytes compare
 
     case .UnicodeNoCase:
         var data      = src

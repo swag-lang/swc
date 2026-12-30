@@ -939,7 +939,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 110 |
+  | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 493 | 98 of 487 |
   | `gpu` | 64 of 173 | 26 of 173 |
@@ -1187,6 +1187,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
   on Linux and check on Windows in Release and Release Safe.
+- Evidence: 23 MP3 tests check the decoder, seek index, range reads and read-ahead in strict
+  code. The malformed-padding fixture checks the tag before editing its bounded delay field.
+  The two playback cases keep their original code. All 25 cases run natively in both Release
+  configurations and check for Windows.
 - Evidence: 13 direct Vorbis cases use named path owners and bounded reference PCM samples.
   The existing seek and restart playback case still exercises the no-sound engine. All 14
   cases pass natively on Linux and check for Windows in Release and Release Safe.

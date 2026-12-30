@@ -15,7 +15,6 @@ private struct DocumentedModule
 {
     imports:   Array!{Doc.Import}
     guides:    Array!{SourceFile}
-    extras:    Array!{SourceFile}     // Texts and sources that have their own page
     pages:     Array!{Doc.Page}
     fileCount: u64     // Number of sources read for the pages
     elapsed:   u64

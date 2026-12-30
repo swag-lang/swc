@@ -127,7 +127,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         return evaluateUnwrap(body, node, expected)
 
     case .CompilerInject:
-        return evaluateInject(body, node, expected)
+        return evaluateInject(body, node)
 
     case .CompilerRunExpr, .CompilerRunBlock:
         return evaluateRun(body, node, expected)

@@ -171,7 +171,7 @@
 #test
 {
     var values: [9] u32
-    for count in 10
+    for count in 10_u32
     {
         for size in 1 to 10
         {

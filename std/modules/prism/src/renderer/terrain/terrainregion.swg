@@ -545,7 +545,7 @@ private impl TerrainCook
         if level
         {
             let count = terrainTileCount(level - 1)
-            for quadrant in 4
+            for quadrant in 4_u32
             {
                 node.children.add(index + 1 + quadrant * count)
             }

@@ -11,12 +11,12 @@ func rotr(x, k: u64)->u64 => ((x >> k) | (x << (32 - k))) & M32
 func schedule(seed: u64)->u64
 {
     var head: [3] u64
-    for t in 3
+    for t in 3_u32
     {
         head[t] = seed + t
     }
     var w: [64] u64
-    for t in 8
+    for t in 8_u32
     {
         w[t] = ((seed & 0xFFFFFF) * (t + 3)) & M32
     }
@@ -39,12 +39,12 @@ func schedule(seed: u64)->u64
 func scheduleReference(seed: u64)->u64
 {
     var head: [3] u64
-    for t in 3
+    for t in 3_u32
     {
         head[t] = seed + t
     }
     var w: [64] u64
-    for t in 8
+    for t in 8_u32
     {
         w[t] = ((seed & 0xFFFFFF) * (t + 3)) & M32
     }
@@ -69,12 +69,12 @@ func scheduleReference(seed: u64)->u64
 func scheduleUnmasked(seed: u64)->u64
 {
     var head: [3] u64
-    for t in 3
+    for t in 3_u32
     {
         head[t] = seed + t
     }
     var w: [64] u64
-    for t in 8
+    for t in 8_u32
     {
         w[t] = ((seed & 0xFFFFFF) * (t + 3)) & M32
     }
@@ -97,12 +97,12 @@ func scheduleUnmasked(seed: u64)->u64
 func scheduleUnmaskedReference(seed: u64)->u64
 {
     var head: [3] u64
-    for t in 3
+    for t in 3_u32
     {
         head[t] = seed + t
     }
     var w: [64] u64
-    for t in 8
+    for t in 8_u32
     {
         w[t] = ((seed & 0xFFFFFF) * (t + 3)) & M32
     }

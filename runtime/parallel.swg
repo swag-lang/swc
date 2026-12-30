@@ -170,7 +170,7 @@ private var g_ParallelTickBudget: AtomicValue!{u64}
 private func parallelProfile(entry: u64)->maybe *ParallelProfile
 {
     let first = ((entry >> 4) ^ (entry >> 12) ^ (entry >> 20)) & 255
-    for offset in 4
+    for offset in 4_u32
     {
         let profile = ref g_ParallelProfiles[(first + offset) & 255]
         var known   = profile.entry.load()

@@ -815,7 +815,7 @@ impl IndexedFrame
         let transparent = Math.Simd.splat(indexed.control.tindex)
         let sampleStep  = indices.count / 8
         var empty       = 0_u32
-        for probe in 8
+        for probe in 8_u32
         {
             let offset = sampleStep * probe + sampleStep / 2
             empty += cast(u32, Math.Simd.allTrue(Slice.loadAt!{Math.Simd.U8x16}(indices, offset) == transparent))

@@ -6,7 +6,7 @@ impl Wide { mtd bind(node: *Node) { .link = node } }
 func scribble()->u64
 {
     var data: [64] u64
-    for i in 64 { data[i] = Swag.U64.Max - i }
+    for i in 64_u32 { data[i] = Swag.U64.Max - i }
     var sum = 0_u64
     for i in 64 { sum ^= data[i] }
     return sum

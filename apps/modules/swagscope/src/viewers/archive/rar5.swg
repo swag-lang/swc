@@ -228,7 +228,7 @@ private impl RarFilter
                         address -= #wrap offset
                     }
 
-                    for byte in 4
+                    for byte in 4_u32
                     {
                         data[at + byte] = Math.byteAt(address, byte)
                     }

@@ -195,7 +195,7 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
         const TableAt = 8 + 12 + 32 + 12
         let tableAt = TableAt + cookie.count + 12
         let valid   = source.sampleFrameCount() - 2112 - 1500
-        for index in 8
+        for index in 8_u32
         {
             bytes[tableAt + 8 + index] = Math.byteAt(valid, 7 - index)
         }

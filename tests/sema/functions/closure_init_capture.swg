@@ -60,6 +60,6 @@ func semaTest005()
 {
     let base = 0x10
     let bit  = 0x04
-    let cb: InitCaptureNullary = func|mask = base | (bit)|()->s32 { return mask }
+    let cb: InitCaptureNullary = func|mask = (base | bit)|()->s32 { return mask }
     #assert(#typeof(cb) == InitCaptureNullary)
 }

@@ -32,7 +32,7 @@ using Swag, Core
         for y, point in Rows
         {
             let source = ((Height - 1 - y) * Width + Cols[point]) * 3
-            for channel in 3
+            for channel in 3_u32
             {
                 Swag.require(decoded.pixels[source + channel] == Expected[index][point * 3 + channel])
             }

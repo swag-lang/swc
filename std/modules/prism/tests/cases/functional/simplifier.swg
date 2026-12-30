@@ -12,7 +12,7 @@ func requireClosedSphere(positions: [..] const Vector3, indices: [..] const u32)
     var used:     HashTable!{u32, bool}
     for triangle in indices.count / 3
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let a = indices[triangle * 3 + corner]
             let b = indices[triangle * 3 + (corner + 1) % 3]
@@ -245,7 +245,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         let left  = a.x < 8 or b.x < 8 or c.x < 8
         let right = a.x > 8 or b.x > 8 or c.x > 8
         Swag.require(not (left and right), "a triangle crosses the seam")
-        for corner in 3
+        for corner in 3_u32
         {
             let vertex = triangles[triangle * 3 + corner]
             Swag.require(not left or vertex < seam, "a triangle left of the seam uses a vertex of its right side")
@@ -714,7 +714,7 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
         for triangle in view.indices.count / 3
         {
             let first = view.vertices[view.indices[triangle * 3]].texCoord.x >= 50
-            for corner in 3
+            for corner in 3_u32
             {
                 Swag.require((view.vertices[view.indices[triangle * 3 + corner]].texCoord.x >= 50) == first, "a triangle crosses the seam")
             }

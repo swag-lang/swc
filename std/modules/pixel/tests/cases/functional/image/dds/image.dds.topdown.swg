@@ -31,7 +31,7 @@ func topDownDds(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{
     const Codes:  [5] u32 = [0x31545844, 0x33545844, 0x35545844, 0x31495441, 0x32495441]
     const Sizes:  [5] u64 = [8, 16, 16, 8, 16]
     const Format: [5] CompressedTextureFormat = [.BC1, .BC2, .BC3, .BC4, .BC5]
-    for index in 5
+    for index in 5_u32
     {
         var blocks: Array!{u8}
         blocks.resize(Sizes[index] * 2 * 3)

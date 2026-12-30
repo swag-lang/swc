@@ -207,7 +207,7 @@ namespace MeshPageCook
             for key in keys[first until end]
             {
                 let triangle = (key & 0xFFFF_FFFF) * 3
-                for corner in 3
+                for corner in 3_u32
                 {
                     let vertex = primitive.indices[triangle + corner]
                     leaf.indices.add(vertex)
@@ -490,7 +490,7 @@ namespace MeshPageCook
             for key in orderSlice[start until end]
             {
                 let triangle = (key & 0xFFFF_FFFF) * 3
-                for corner in 3
+                for corner in 3_u32
                 {
                     cluster.add(vertexOf[reduced[triangle + corner]])
                 }

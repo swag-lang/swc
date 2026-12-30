@@ -424,7 +424,7 @@ private impl AnimationRig
                 {
                     let weights         = set.weights[vertex]
                     let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
-                    for influence in 4 where weight[influence] > 0
+                    for influence in 4_u32 where weight[influence] > 0
                     {
                         let joint = set.joints[vertex * 4 + influence]
                         let local = skin.inverseBindMatrices[joint].transformPoint(position)

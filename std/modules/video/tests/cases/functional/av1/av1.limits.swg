@@ -21,7 +21,9 @@ impl Band
     }
 
     // The sample at a place, far enough from the ends for the widest block.
-    mtd at(column, row: u32)->[*] T => .samples.buffer + (row + 16) * BandStride + column + 16
+    mtd at(column, row: u32)->[*] T => .sliceAt(column, row).buffer
+
+    mtd sliceAt(column, row: u32)->[..] T => .samples[(row + 16) * BandStride + column + 16 until]
 
     // Checks what a kernel wrote for a block that starts at a place.
     mtd check(probe: *Av1Probe, column, row, width, height: u32)
@@ -195,7 +197,7 @@ func checkBlocks!{T}(probe: *Av1Probe, band: *Band!{T}, depth: u32)
         output.fill(probe)
         let target  = cast(u32, probe.between(1, 128))
         let reduced = max((target * 8 + 8) / 16, 1_u32)
-        Av1.upscaleRows!{T}(output.at(0, 0), BandStride, band.at(0, 0), BandStride, target, reduced, reduced - 1, height, depth)
+        Av1.upscaleRows!{T}(Slice.asMutableBytes(output.sliceAt(0, 0)), BandStride, Slice.asBytes(band.sliceAt(0, 0)), BandStride, target, reduced, reduced - 1, height, depth)
         output.check(probe, 0, 0, target, height)
 
         output.fill(probe)

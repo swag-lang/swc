@@ -149,15 +149,15 @@ impl IByteLayout for ElementaryLayout
 
         var position = first.offset
         var done     = 0_u64
-        var packet: Packet
-        var span:   PayloadSpan
         while done < buffer.count
         {
-            if not try packets.next(stored, ref packet)
+            let next = try packets.next(stored)
+            if not next.hasPacket
             {
                 fail InvalidFormatError{"MPEG transport stream changed after it was indexed"}
             }
 
+            let packet = next.packet
             while move < .moves.count and .moves[move].packet <= packet.position
             {
                 pid     = .moves[move].pid
@@ -165,6 +165,7 @@ impl IByteLayout for ElementaryLayout
                 move    += 1
             }
 
+            var span: PayloadSpan
             if packet.pid != pid or not payload.accept(ref packet, packets.resyncs, ref span)
             {
                 continue

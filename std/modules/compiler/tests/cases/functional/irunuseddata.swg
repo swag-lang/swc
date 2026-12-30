@@ -54,7 +54,7 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
         {
             it.distance = dice.below(count)
             let distance = values[it.distance].offset - #wrap (it.offset + 12)
-            for k in 4
+            for k in 4_u32
             {
                 module.data[it.offset + 8 + k] = cast(u8, distance >> cast(u32, k * 8) & 0xFF)
             }

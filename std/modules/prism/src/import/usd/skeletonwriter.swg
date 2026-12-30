@@ -189,7 +189,7 @@ impl SceneWriter
         {
             for ref influence in primitive.influences
             {
-                for slot in 4
+                for slot in 4_u32
                 {
                     indices.add(.jointOrder[influence.joints[vertex * 4 + slot]])
                 }

@@ -16,7 +16,7 @@ using Swag, Core
         const RightImpulseTime = 0.21_f64
         let leftImpulse  = cast(u64, Math.round(LeftImpulseTime * sourceRate))
         let rightImpulse = cast(u64, Math.round(RightImpulseTime * sourceRate))
-        for packetIndex in 25
+        for packetIndex in 25_u32
         {
             for frame in packetFrames
             {

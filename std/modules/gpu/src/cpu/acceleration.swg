@@ -218,7 +218,7 @@ impl CpuDevice
         for triangle in count / 3
         {
             var corners: [3] [3] f32
-            for corner in 3
+            for corner in 3_u32
             {
                 var vertex = triangle * 3 + corner
                 if indexed

@@ -67,10 +67,10 @@ func indexAt(bytes: [..] const u8, indexSize, position: u64)->u32
 func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)->bool
 {
     let first = triangle * 3
-    for rotation in 3
+    for rotation in 3_u32
     {
         var isSame = true
-        for corner in 3
+        for corner in 3_u32
         {
             let decodedIndex  = indexAt(decoded, indexSize, first + (corner + rotation) % 3)
             let expectedIndex = indexAt(expected, indexSize, first + corner)
@@ -397,7 +397,7 @@ func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->
                     }
 
                     var escaped: Array!{u8}
-                    for i in 16
+                    for i in 16_u32
                     {
                         var value = sentinel
                         if random.nextU32() % 4 < rate

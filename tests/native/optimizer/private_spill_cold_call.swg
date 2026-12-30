@@ -164,7 +164,7 @@ func mutableReference(source: [*] u64, rounds, mask, stop: u64)->u64
             for mask in [0_u64, 3, 31]
             {
                 var actual: [12] u64
-                for i in 12
+                for i in 12_u32
                 {
                     actual[i] = seed + i * 0x17ABCDEF
                 }

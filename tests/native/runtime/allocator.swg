@@ -219,7 +219,7 @@ func allocatorRemoteFreeThread(param: maybe *void)->u32
     let beforeSize  = alloc.stats().sizeAlloc
 
     var reqs: [12] AllocatorRequest
-    for i in 12
+    for i in 12_u32
     {
         reqs[i].size = 31 + cast(u64, i) * 37
         if i % 3 == 0

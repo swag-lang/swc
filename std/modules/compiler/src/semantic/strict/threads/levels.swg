@@ -361,8 +361,10 @@ impl ThreadLevels
 // Returns the module of a source, where the runtime is one.
 func moduleOf(program: *const Program, unit: u32)->u32
 {
-    let source    = ref program.units[unit]
-    let isRuntime = source.module == NoModule and (source.isLazy or source.isHost or source.isOwn)
+    let source = ref program.units[unit]
+    // A standalone runtime check can give its sources a module index.
+    let isRuntime = source.isOwn and program.hasRuntime and not source.isLazy or
+                    source.module == NoModule and (source.isLazy or source.isHost or source.isOwn)
     return isRuntime ? RuntimeModule : source.module
 }
 

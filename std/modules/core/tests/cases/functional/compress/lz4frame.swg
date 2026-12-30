@@ -103,7 +103,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     var data: Array!{u8}
     data.resize(8 * BlockSize + 19)
     var random = 17_u32
-    for block in 9
+    for block in 9_u32
     {
         let start = BlockSize * block
         let count = Math.min(BlockSize, data.count - start)

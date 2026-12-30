@@ -828,7 +828,7 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     var grid: LightGrid
     grid.virtualRecords[0] = maps.writeRecord(0, ref grid.virtualWords, {}, 0)
     let first = cast(u64, grid.virtualRecords[0] + 8) * 4
-    for word in 4
+    for word in 4_u32
     {
         Swag.require(grid.virtualWords[first + word] == 0, "the record names filter pools or marks before the frame knows them")
     }

@@ -220,7 +220,7 @@ private func decodeLanes(table: [..] const Code, output: [..] u8, bytes: [..] co
         let bit    = positions[lane]
         let start  = bit >> 3
         var window = 0_u64
-        for i in 3 where start + i < data.count
+        for i in 3_u32 where start + i < data.count
         {
             let offset = start + i
             let byte   = data[lane == 1 ? data.count - 1 - offset : offset]

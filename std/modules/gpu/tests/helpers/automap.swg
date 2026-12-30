@@ -27,7 +27,7 @@ func autoMapFixture(count: u64, mask: u32, cpu = false)
         }
     }
 
-    for i in target.count
+    for i in cast(u32, target.count)
     {
         let expected = i >= 3 and i < count + 3 ? (source[i] ^ bits) & 0x00FF_FFFF_u32 : 0xDEAD_BEEF_u32
         Swag.require(target[i] == expected)

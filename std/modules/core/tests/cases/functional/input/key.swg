@@ -247,7 +247,7 @@ func assertKey(key: Input.Key, index: u32)
 
 #test
 {
-    for index in Input.Key.count
+    for index in cast(u32, Input.Key.count)
     {
         Swag.require(cast(u64, Input.keyFromStorageIndex(index)) == index)
     }

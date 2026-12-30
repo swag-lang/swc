@@ -835,7 +835,7 @@ using Core, Gui, Pixel
     })
 
     Swag.require(explorer.shown.count == 3)
-    for row in 2
+    for row in 2_u32
     {
         let entry = ref explorer.entries[explorer.shown[row]]
         Swag.require(entry.directory and entry.mosaic().held == row + 1 and entry.mosaic().wholePicture)

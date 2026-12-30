@@ -156,7 +156,7 @@ impl FrameState
             deriveShears(model)
         }
 
-        .prepareMatrices()
+        prepareMatrices(ref .matrices, ref .matrixOffsets, header.quantization, .planeCount())
     }
 
     private mtd prepareReferences()

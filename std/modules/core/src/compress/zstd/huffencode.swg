@@ -317,7 +317,7 @@ impl HuffmanEncoder
             let segment = (input.count + 3) / 4
             let jump    = .encoded.count
             appendLittle(ref .encoded, 0, 6)
-            for stream in 4
+            for stream in 4_u32
             {
                 let start  = stream * segment
                 let end    = Math.min(start + segment, input.count)

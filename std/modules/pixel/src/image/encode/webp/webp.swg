@@ -1987,7 +1987,7 @@ impl Encoder
         }
 
         let step = count / 2048
-        for index in 2048
+        for index in 2048_u32
         {
             let color = sampler.readPixel(index * step)
             if not tooManyColors and palette.indexOf(color) < 0

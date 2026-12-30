@@ -28,7 +28,7 @@ func makePalette!{Depth: u32 = 8, Sample = u8}(block: [*] const Sample)->SampleP
     // for both the exact and quantized palettes.
     var found = 0_u32
     var samples: [64] Sample
-    for word in present.count
+    for word in cast(u32, present.count)
     {
         var mask = present[word]
         while mask

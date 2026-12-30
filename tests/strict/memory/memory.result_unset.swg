@@ -55,7 +55,7 @@ func givenAfterTest(s: *Array!{u8})->[..] const u8 fail
 func givenInLoop(s: *Pair)->[..] const u8 fail
     where ends s
 {
-    for i in 4
+    for i in 4_u32
     {
         if s.first.count > i
         {

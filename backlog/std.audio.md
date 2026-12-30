@@ -316,6 +316,10 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
   have no release method. The remaining 24 test files lack the file attribute. The open test work includes views
   without a proven count (`Swag.makeSlice`), byte operations on addresses and views ended by helpers without
   clauses. The Windows test bodies still need native validation as described in design.safety.033.
+- Evidence: `Voice.readBuffer` reaches codec storage again after decode has ended the receiver view.
+  The codec interfaces need explicit release and drop effects before they can carry owned codecs.
+  `IBackend.createBus` also needs to express what it keeps. Even with that contract, storing a bus
+  that borrows its parent into `g_Driver.buses` needs a global lifetime rule or a different owner.
 - Next: take the owner decisions recorded in design.safety.md (release method of the codecs, ownership of `Voice`
   and `Bus`), then the helpers of the tests, then the tests file by file.
 - Done when: every source and test of `std/modules/audio` has `#[Swag.StrictSafety]`.

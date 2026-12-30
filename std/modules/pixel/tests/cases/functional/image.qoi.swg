@@ -213,7 +213,7 @@ using Swag, Core
             let encoded = expect source.encodeToBytes("uniform.qoi")
             let prefix  = solid.argb == 0xFF000000 ? 0_u64 : (format.hasAlpha() ? 5_u64 : 4_u64)
             Swag.require(encoded.count == 14 + prefix + 5 + 8)
-            for run in 4
+            for run in 4_u32
             {
                 Swag.require(encoded[14 + prefix + run] == 0xFD)
             }

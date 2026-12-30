@@ -169,7 +169,7 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
     var memory: [Words] u64
     for v in VariantCount
     {
-        for i in memory.count
+        for i in cast(u32, memory.count)
         {
             memory[i] = 0x1234_5678_9ABC_DEF0_u64 * (i * 2 + 1)
         }

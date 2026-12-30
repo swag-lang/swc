@@ -187,7 +187,7 @@ private func countTables(module: *const IrModule)->u64
                 }
 
                 var numbers: [512] u64
-                for i in numbers.count
+                for i in cast(u32, numbers.count)
                 {
                     // What is above the type must not matter.
                     let isNear = i % 4 != 3
@@ -361,7 +361,7 @@ private func countTables(module: *const IrModule)->u64
                 {
                     var numbers: [8] u64
                     var wanted = 1_u64
-                    for i in numbers.count
+                    for i in cast(u32, numbers.count)
                     {
                         let number = (start * #wrap 7 + #wrap i * #wrap 5) % 13
                         numbers[i] = number == 12 ? mask : number == 11 ? mask / 2 + 1 : number

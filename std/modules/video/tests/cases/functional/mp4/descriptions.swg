@@ -86,7 +86,7 @@ func afterName(bytes: *const Array!{u8}, name: string, from = 0_u64)->u64
 {
     var bytes = fixtureBytes("ffmpeg-h264-baseline.mp4")
     let ratio = afterName(ref bytes, "pasp")
-    for index in 8
+    for index in 8_u32
     {
         bytes[ratio + index] = 0
     }

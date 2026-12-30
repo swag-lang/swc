@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a list owns its elements, and these are slices that borrow. Two tasks can write one slice, one through the list
-// and one through the slice. The list of `tests/strict/support` does not say that `add` keeps its value: `threads.list_views.swg` has one that does.
+// An Array owns its slice elements and keeps what they borrow. Two tasks cannot write the same
+// elements through the Array and through a separate slice.
 
 func firstOf(parts: *Array!{[..] u32})
 {

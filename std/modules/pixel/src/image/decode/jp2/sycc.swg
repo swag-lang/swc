@@ -364,7 +364,7 @@ private func writeMixedSyccRows!{T}(image: *Image, planes: [..] const SyccPlane,
 
             let level = (try syccSample(ref planes[0].plane, row + x, scales[0])) + scales[0].midpoint
             let luma  = cast(f64, level) * inverse[0]
-            for c in 3
+            for c in 3_u32
             {
                 let normalized = Math.clamp(luma + color[c], 0.0_f64, 1.0_f64)
                 Slice.storeAt(target, (at + c) * #sizeof(T), cast(T, Math.floor(normalized * cast(f64, TargetMax) + 0.5)))

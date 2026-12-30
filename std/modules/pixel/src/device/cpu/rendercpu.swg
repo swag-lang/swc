@@ -6233,7 +6233,7 @@ private impl RenderCpu
                 {
                     var colors: [16] u8
                     var alphas: [16] u8
-                    for lane in 4
+                    for lane in 4_u32
                     {
                         let sourceColumn = sourceColumns[cast(u64, column) + lane]
                         let sourcePixel  = sourceRow + cast(u64, sourceColumn) * 4

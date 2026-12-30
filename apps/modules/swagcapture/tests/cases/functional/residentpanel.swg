@@ -396,7 +396,7 @@ using Swag, Core, Gui, Pixel
 
     defer main.hookOnEvent = null
 
-    for i in 2
+    for i in 2_u32
     {
         main.showHub()
         Swag.require(main.workspace == .Hub and surface.isHidden)

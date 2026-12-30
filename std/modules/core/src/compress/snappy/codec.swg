@@ -286,7 +286,7 @@ internal func readHeader(buffer: [..] const u8, maxOutputSize: u64)->struct { si
 private const CopyTags = #run
 {
     var result: [256] u64
-    for tag in result.count
+    for tag in cast(u32, result.count)
     {
         let kind = tag & 3
         if not kind

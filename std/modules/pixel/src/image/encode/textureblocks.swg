@@ -51,7 +51,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
         {
             let row    = block / columns
             let column = block % columns
-            for y in 4
+            for y in 4_u32
             {
                 let top    = Math.min(row * 4 + y, height - 1)
                 let source = pixels[(height - 1 - top) * stride to][until width * 4]
@@ -61,7 +61,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
                     continue
                 }
 
-                for x in 4
+                for x in 4_u32
                 {
                     texels[y * 4 + x] = Slice.loadAt!{u32}(source, Math.min(column * 4 + x, width - 1) * 4)
                 }

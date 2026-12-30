@@ -42,7 +42,7 @@ private
 private func sqliteVarint(image: *BinaryImage, offset, end: u64)->SqliteVarint
 {
     var value = 0_u64
-    for index in 9
+    for index in 9_u32
     {
         if offset + index >= end
         {

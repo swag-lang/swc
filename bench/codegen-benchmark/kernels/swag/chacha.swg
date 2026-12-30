@@ -39,7 +39,7 @@ func encrypt(state: [*] u32)
             quarter(ref x[0], 3, 4, 9, 14)
         }
 
-        for i in 16
+        for i in 16_u32
         {
             let word = x[i] + #wrap state[i]
             g_Text[at + i * 4]     ^= cast #wrap(u8, word)

@@ -10,7 +10,7 @@ using Swag, Core
     {
         let at  = (i % 4) * 3
         let dst = i * 3
-        for component in 3
+        for component in 3_u32
         {
             rgb.pixels[dst + component] = Pixels[at + component]
             bgr.pixels[dst + component] = Pixels[at + 2 - component]

@@ -377,7 +377,7 @@ impl MaterialColorGraph
             if channels.count >= 2
             {
                 var fields: [4] String
-                for index in 4
+                for index in 4_u32
                 {
                     fields[index] = index < channels.count ? Format.toString("@0[%]", channels[index]) : String.from("0.0_f32")
                 }

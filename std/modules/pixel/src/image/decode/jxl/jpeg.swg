@@ -61,7 +61,7 @@ impl JpegCoefficients
         var scales: [3] Array!{s32}
         for ref scale, c in scales
         {
-            for i in 64
+            for i in 64_u32
             {
                 scale.add((steps[64 + i] << RatioBits) / steps[c * 64 + i])
             }

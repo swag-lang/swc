@@ -109,7 +109,7 @@ func deformed(scene: *const Scene, node: u32, vertex: u64)->Vector3
     {
         let weights         = set.weights[vertex]
         let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
-        for slot in 4 where weight[slot] > 0
+        for slot in 4_u32 where weight[slot] > 0
         {
             let joint  = set.joints[vertex * 4 + slot]
             let matrix = skin.inverseBindMatrices[joint].multiplied(world[skin.joints[joint]])

@@ -703,7 +703,7 @@ private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *
         }
 
         let pixel = index * 4
-        for channel in 4
+        for channel in 4_u32
         {
             texture.image.pixels[pixel + channel] = table[texture.image.pixels[pixel + channel]][channel]
         }

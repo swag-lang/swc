@@ -39,12 +39,12 @@ private struct Blake2bWordSelection
 private func planBlake2bSelections()->[48] Blake2bWordSelection
 {
     var result: #returntype
-    for group in 48
+    for group in 48_u32
     {
         let round = group / 4
         let slot  = group & 3
         var indices, merge: [8] u32
-        for lane in 4
+        for lane in 4_u32
         {
             let ordered   = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
             let word      = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])

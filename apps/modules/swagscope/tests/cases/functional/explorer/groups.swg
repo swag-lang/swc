@@ -165,7 +165,7 @@ func createGroupedExplorer(host: *Testing.HeadlessHost)->*Explorer
     let columns = grid.columns
     Swag.require(grid.tileRect(5).x == grid.tileRect(0).x and grid.tileRect(5).y > grid.tileRect(4).bottom())
     Swag.require(grid.rowAt({grid.tileRect(0).x + 4, 4}) == Swag.U64.Max)
-    for row in 25
+    for row in 25_u32
     {
         let tile = grid.tileRect(row)
         if tile.bottom() < grid.clientRect().height

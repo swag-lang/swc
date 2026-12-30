@@ -91,7 +91,7 @@ using Core, Core.Math
     var expected: Array!{u64}
     for triangle in sphere.indices.count / 3
     {
-        for corner in 3
+        for corner in 3_u32
         {
             let from = sphere.indices[triangle * 3 + corner]
             let onto = sphere.indices[triangle * 3 + (corner + 1) % 3]

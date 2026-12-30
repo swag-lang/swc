@@ -123,6 +123,7 @@ private struct SyntaxParser
     kind:        TokenKind       // Kind of the current token
     context:     Context
     depth:       Depth     // Delimiters open around the current token
+    parallelRangeDepth: Depth = NoDepth     // Where a range after a capture initializer needs a grouped OR
     headerDepth: Depth = NoDepth     // Where a `{` opens the body of a control statement
     withDepth:    Depth = NoDepth     // Where a `{` opens the statement of a with header
     captureStop: Depth = NoDepth     // Where a `|` can close a capture list
@@ -1296,9 +1297,22 @@ private impl SyntaxParser
         while left != 0
         {
             let precedence = binaryPrecedence(.kind)
-            if precedence < minimum or (.kind == .SymPipe and .isCaptureEnd())
+            if precedence < minimum
             {
                 break
+            }
+
+            if .kind == .SymPipe
+            {
+                if .sameDepth(ref .captureStop)
+                {
+                    break
+                }
+
+                if .sameDepth(ref .parallelRangeDepth)
+                {
+                    .error(.ParserErrParallelRangeOr, .index)
+                }
             }
 
             if .startsLine()
@@ -2527,7 +2541,7 @@ private impl SyntaxParser
         var value: NodeId
         if .kind == .Identifier and .nextIs(.SymEqual)
         {
-            // A `|` at this depth can close the list.
+            // A `|` at this depth closes the list. An operator needs a nested expression.
             renamed = .consume()
             discard .consume()
             let stop = .captureStop
@@ -2542,39 +2556,6 @@ private impl SyntaxParser
 
         .context = context
         return .add(.ClosureArgument, token, renamed, value, flags)
-    }
-
-    // Returns whether the current `|` closes a capture list rather than being an operator.
-    //
-    // A parallel loop can name its index here. A closure has a parameter list instead.
-    mtd const isCaptureEnd()->bool
-    {
-        if (.context & .Capture) == .Zero or not .sameDepth(ref .captureStop)
-        {
-            return false
-        }
-
-        if (.nextIs(.Identifier) or .nextIs(.KwdUnnamed)) and .index + 2 <= .last and .kindAt(.index + 2) == .KwdIn
-        {
-            return true
-        }
-
-        if not .nextIs(.SymLeftParen)
-        {
-            return false
-        }
-
-        let close = .findClosing(.index + 1, .SymLeftParen, .SymRightParen)
-        if close >= .last
-        {
-            return false
-        }
-
-        let after = .kindAt(close + 1)
-        return after == .SymMinusGreater or
-               after == .KwdFail or
-               after == .SymEqualGreater or
-               after == .SymLeftCurly
     }
 
     // Returns the token that closes the `open` at `first`, or the last token.
@@ -5308,8 +5289,23 @@ private impl SyntaxParser
 
         .checkRangeStart()
         let header = .headerDepth
+        let rangeDepth = .parallelRangeDepth
         .headerDepth = .depth
+        .parallelRangeDepth = NoDepth
+        if inToken == token and captures != 0
+        {
+            // An ungrouped OR from an old capture initializer can otherwise become part of this range.
+            let list = .tree.list(captures)
+            let last = list[list.count - 1]
+            let isReduction = (.tree.node(last).flags & NodeFlag.CaptureReduce) != 0
+            if not isReduction and .tree.slot(last, cast(u32, Slot.ClosureArgument.Alias)) != NoToken
+            {
+                .parallelRangeDepth = .depth
+            }
+        }
+
         let range = .parseRange()
+        .parallelRangeDepth = rangeDepth
         .headerDepth = header
         let body = .parseControlBlock()
 
@@ -5617,56 +5613,20 @@ private impl SyntaxParser
     // Reads `#code { ... }` and `#code => value`, both with optional names for the block parameters.
     mtd parseCode()->NodeId
     {
-        let token = .index
-        if not .nextIs(.SymLeftCurly) and not .nextIs(.SymEqualGreater) and not .atCodeBinders()
-        {
-            .error(.ParserErrUnexpectedToken, .index)
-            discard .consume()
-            return 0
-        }
-
-        discard .consume()
+        let token   = .consume()
         let binders = .kind == .SymLeftParen ? .parseCodeBinders() : 0_u32
         if .kind == .SymLeftCurly
         {
             return .add(.CompilerCodeBlock, token, binders, .parseCodeBlock())
         }
 
-        discard .consume()
+        if not .accept(.SymEqualGreater)
+        {
+            .error(.ParserErrCodeNeedsBody, .index)
+            return 0
+        }
+
         return .add(.CompilerCodeExpr, token, binders, .parseExpression())
-    }
-
-    // Returns whether `#code` is followed by names between parentheses, then by a block or a `=>`.
-    mtd const atCodeBinders()->bool
-    {
-        if not .nextIs(.SymLeftParen)
-        {
-            return false
-        }
-
-        var at = .index + 2
-        while at < .last and .kindAt(at) != .SymRightParen
-        {
-            if .kindAt(at) != .Identifier and .kindAt(at) != .KwdUnnamed
-            {
-                return false
-            }
-
-            at += 1
-            if at >= .last or .kindAt(at) != .SymComma
-            {
-                break
-            }
-
-            at += 1
-        }
-
-        if at >= .last or .kindAt(at) != .SymRightParen
-        {
-            return false
-        }
-
-        return .kindAt(at + 1) == .SymLeftCurly or .kindAt(at + 1) == .SymEqualGreater
     }
 
     mtd parseCodeBinders()->u32

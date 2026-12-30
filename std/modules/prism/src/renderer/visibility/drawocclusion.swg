@@ -55,7 +55,7 @@ impl OccluderSurface
             {
                 let a = main[edge]
                 let b = main[(edge + 1) % 3]
-                for corner in 3 where indices[index * 3 + corner] == b and indices[index * 3 + (corner + 1) % 3] == a
+                for corner in 3_u32 where indices[index * 3 + corner] == b and indices[index * 3 + (corner + 1) % 3] == a
                 {
                     let opposite = indices[index * 3 + (corner + 2) % 3]
                     if opposite >= vertices.count or opposite == main[(edge + 2) % 3]

@@ -172,15 +172,16 @@ impl StreamIndex
 
         var packets = .packetReader(source)
         var payload = PayloadReader{extension: track.part}
-        var packet: Packet
-        var span:   PayloadSpan
         for _ in MaxProbedPackets
         {
-            if not (try packets.next(source, ref packet))
+            let next = try packets.next(source)
+            if not next.hasPacket
             {
                 break
             }
 
+            let packet = next.packet
+            var span: PayloadSpan
             if packet.pid == track.pid and payload.accept(ref packet, packets.resyncs, ref span)
             {
                 return startsLikeElementaryFrame(track.encoding, span.bytes)
@@ -213,9 +214,15 @@ impl StreamIndex
     {
         var packets = .packetReader(source)
         packets.storedSize = Math.min(packets.storedSize, .begin + MaxTableSearchBytes)
-        var packet: Packet
-        while not .table.isComplete() and try packets.next(source, ref packet)
+        while not .table.isComplete()
         {
+            let next = try packets.next(source)
+            if not next.hasPacket
+            {
+                break
+            }
+
+            let packet = next.packet
             discard .table.accept(ref packet)
         }
     }
@@ -306,12 +313,18 @@ impl StreamIndex
         var codec   = track ? track.codec : TrackCodec.Other
         var packets = .packetReader(source)
         var payload: PayloadReader
-        var packet:  Packet
-        var span:    PayloadSpan
         var epoch   = 0_u32
         var scanned = 0_u32
-        while try packets.next(source, ref packet)
+        for
         {
+            let next = try packets.next(source)
+            if not next.hasPacket
+            {
+                break
+            }
+
+            let packet = next.packet
+            var span: PayloadSpan
             scanned += 1
             if scanned % CancelCheckPackets == 0
             {
@@ -662,12 +675,18 @@ impl StreamIndex
         let pid     = .info.frameCount ? .layout.lastPid() : .sounds[0].layout.lastPid()
         var packets = .packetReader(source)
         var payload: PayloadReader
-        var packet:  Packet
-        var span:    PayloadSpan
         var last    = Swag.S64.Min
         packets.position += (source.size() - .framing.start - tail) / .framing.stride * .framing.stride
-        while try packets.next(source, ref packet)
+        for
         {
+            let next = try packets.next(source)
+            if not next.hasPacket
+            {
+                break
+            }
+
+            let packet = next.packet
+            var span: PayloadSpan
             if packet.pid != pid or not payload.accept(ref packet, packets.resyncs, ref span)
             {
                 continue

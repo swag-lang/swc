@@ -170,7 +170,7 @@ using Swag
 {
     var buffer: Array!{u8}
     var writer = ByteStream.openWrite(ref buffer)
-    for widthIndex in 10
+    for widthIndex in 10_u32
     {
         let width   = widthIndex + 1
         let minimum = widthIndex ? 1_u64 << (widthIndex * 7) : 0_u64

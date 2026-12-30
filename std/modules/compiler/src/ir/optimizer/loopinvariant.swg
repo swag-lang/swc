@@ -508,14 +508,7 @@ private impl LoopInvariantMover
     {
         if .reads.count == 0
         {
-            reset(ref .reads, function.values.count, 0)
-            for ref inst in function.code
-            {
-                visitReads(function, inst)
-                {
-                    .reads[deref operand] += 1
-                }
-            }
+            countReads(function, ref .reads)
         }
 
         return .reads[value]

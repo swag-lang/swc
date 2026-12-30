@@ -66,17 +66,10 @@ impl CheckedAppend
             if not defs
             {
                 defs = graph.describeValues(f)
-                reset(ref .reads, f.values.count, 0_u32)
-                for ref inst in f.code
-                {
-                    visitReads(f, inst)
-                    {
-                        .reads[deref operand] += 1
-                    }
-                }
+                countReads(f, ref .reads)
             }
 
-            changed = .tryAppend(f, unwrap defs, places, entry, header, more.a) or changed
+            changed = .tryAppend(f, defs, places, entry, header, more.a) or changed
         }
 
         return changed

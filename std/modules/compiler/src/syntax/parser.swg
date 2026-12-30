@@ -1141,19 +1141,16 @@ private impl SyntaxParser
         return left
     }
 
-    // Reads what follows `orelse`, where an operator that binds looser than a reader expects is refused.
+    // Reads an exit or an expression whose operators bind tighter than `orelse`.
     mtd parseFallback(token: TokenId)->NodeId
     {
-        if .kind == .KwdReturn
+        switch .kind
         {
-            let keyword = .consume()
-            .error(.ParserErrOrElseReturn, keyword)
-            if not .startsLine() and not .atEnd() and not .atOuterClosing() and .kind != .SymSemiColon
-            {
-                discard .parseExpression()
-            }
-
-            return 0
+        case .KwdReturn:   return .parseReturn(fallback: true)
+        case .KwdBreak:    return .parseBreak()
+        case .KwdContinue: return .add(.ContinueStmt, .consume())
+        case .KwdFail:     return .parseFail()
+        default:           break
         }
 
         let start    = .index
@@ -4969,8 +4966,7 @@ private impl SyntaxParser
             return .parseDiscard()
 
         case .KwdFail:
-            let token = .consume()
-            return .add(.FailExpr, token, .parseExpression())
+            return .parseFail()
 
         case .KwdExpect, .KwdAssume, .KwdCatch, .KwdTry:
             return .parseErrorStatement()
@@ -5139,10 +5135,16 @@ private impl SyntaxParser
         }
     }
 
-    mtd parseReturn()->NodeId
+    mtd parseReturn(fallback = false)->NodeId
     {
-        // Nothing on the line after `return` is a bare return.
+        // An expression delimiter can follow a bare return on the same line.
         let token = .consume()
+        if fallback and (.atEnd() or .atOuterClosing() or .kind == .SymComma or .kind == .SymColon or .kind == .KwdElse)
+        {
+            return .add(.ReturnStmt, token)
+        }
+
+        // If a line ends with `return`, it returns without a value.
         var value: NodeId
         if .kind == .SymRightCurly and not .startsLine()
         {
@@ -5154,6 +5156,12 @@ private impl SyntaxParser
         }
 
         return .add(.ReturnStmt, token, value)
+    }
+
+    mtd parseFail()->NodeId
+    {
+        let token = .consume()
+        return .add(.FailExpr, token, .parseExpression())
     }
 
     mtd parseBreak()->NodeId

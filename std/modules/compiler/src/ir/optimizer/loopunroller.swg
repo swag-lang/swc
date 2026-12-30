@@ -857,8 +857,7 @@ private impl LoopUnroller
             }
         }
 
-        swap(ref function.code, ref .code)
-        swap(ref function.blocks, ref .blocks)
+        function.exchangeBlocks(ref .code, ref .blocks)
     }
 
     mtd copyBlock(function: *IrFunction, graph: *const FlowGraph, block, loop, turn: u32)

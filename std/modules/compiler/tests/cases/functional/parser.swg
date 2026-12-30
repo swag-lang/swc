@@ -356,3 +356,13 @@ private func repeat(unit: string, count: u64)->String
         Swag.require(not errors(Format.toString("func f(a, b: *T) where % {}", clause)).isEmpty(), clause)
     }
 }
+
+#test
+{
+    let guarded = shape("func f(x: maybe string) { let text = (x orelse return) }")
+    Swag.require(Utf8.contains(guarded.toString(), "(NullCoalescingExpr x (ReturnStmt))"))
+    let loop = shape("func f(x: maybe string) { for { discard x orelse break to out } }")
+    Swag.require(Utf8.contains(loop.toString(), "(NullCoalescingExpr x (ScopedBreakStmt))"))
+    let caught = shape("func f() { let x = catch g() as e orelse fail e }")
+    Swag.require(Utf8.contains(caught.toString(), "(FailExpr e)"))
+}

@@ -1218,9 +1218,7 @@ func lowerPreset(program: *Program, index: u32)
     body.builder.target.paramCount = 1
     initialize(ref body, Operand.place(info.receiver, target))
     body.builder.leave(NoValue)
-    body.builder.finish()
-    deref ref program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState = .Done
+    finishFunction(ref body, index)
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -32,13 +32,12 @@ func foreignCall() { f<s32>(1) }           // swc-expected-error {{parser_err_an
 func foreignCast(x: u32)->s32 => x as s32  // swc-expected-error {{parser_err_infix_cast_spelling}}
 func parameter(const x: s32) {}            // swc-expected-error {{parser_err_const_parameter}}
 
-func foreignStatements(x: s32, value: maybe *s32)->s32
+func foreignStatements(x: s32)->s32
 {
     var i = 1
     i++                                   // swc-expected-error {{parser_err_postfix_update}}
     i--                                   // swc-expected-error {{parser_err_postfix_update}}
     var a, b = 1, 2                        // swc-expected-error {{parser_err_multiple_initializers}}
-    discard value orelse return 0          // swc-expected-error {{parser_err_orelse_return}}
 
     if x == 0 {}
     elif x == 1 {}                         // swc-expected-error {{parser_err_elif_spelling}}

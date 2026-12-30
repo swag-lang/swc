@@ -257,7 +257,8 @@ func semaTest008()
 func semaTest009()
 {
     var owner: SemaWithOwner
-    Swag.assert(owner.applyShadow() == 1020)
+    let result = owner.applyShadow()
+    Swag.assert(result == 1020)
 }
 
 func semaTest010()
@@ -278,7 +279,8 @@ func semaTest012()
 {
     var owner: SemaWithMemberOwner
     owner.point = semaWithMakePoint()
-    Swag.assert(owner.applyMemberScope() == 1527)
+    let result = owner.applyMemberScope()
+    Swag.assert(result == 1527)
 }
 
 // A 'with' subject is written out again for every member the block reaches, so it names a place.

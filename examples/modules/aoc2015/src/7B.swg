@@ -15,5 +15,6 @@ func day7B()
     let first = circuit.signal("a")
     circuit.signals.clear()
     circuit.signals.add("b", first)
-    Swag.assert(circuit.signal("a") == 14134)
+    let result = circuit.signal("a")
+    Swag.assert(result == 14134)
 }

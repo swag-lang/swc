@@ -416,7 +416,7 @@ private func readAssertion(body: *Body, node: NodeId, list: [..] const u32, give
 // Lowers what follows the condition of an assertion or of a check, which only runs when it fails.
 //
 // An assertion without a text only needs the trap that follows: its place gives the condition.
-func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind)
+func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind, checkEffects = false)
 {
     let program = body.program
     let facts   = saveFacts(body)
@@ -426,7 +426,12 @@ func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind:
     var message = convert(body, Operand.constant(Native.Null, 0), type, node)
     if given.text != 0
     {
-        message = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
+        let before = body.builder.mark()
+        message   = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
+        if checkEffects
+        {
+            keepAssertionOperand(body, given.text, before)
+        }
     }
     else if isCheck
     {
@@ -435,7 +440,12 @@ func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind:
     }
 
     let isGiven = not stopsAlone(body) and (given.text != 0 or given.place != 0 or isCheck)
+    let before  = body.builder.mark()
     var place   = given.place != 0 ? evaluateValue(body, given.place) : Operand.nothing()
+    if checkEffects and given.place != 0
+    {
+        keepAssertionOperand(body, given.place, before)
+    }
     if isGiven and not message.isError() and not place.isError()
     {
         discard isCheck ? loadVerdict(program) : loadProcess(program)
@@ -544,8 +554,13 @@ private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
     discard lowerCondition(body, given.value, passed, failed)
+    if not isRequired
+    {
+        keepAssertionOperand(body, given.value, mark)
+    }
+
     beginAfter(builder, failed)
-    lowerMessage(body, node, given, .Assertion)
+    lowerMessage(body, node, given, .Assertion, not isRequired)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.

@@ -94,16 +94,13 @@ using Core
 {
     let source =
         """
-            var calls = 0
-            func count(x: bool)->bool { calls += 1
-                return x }
             func size(p: maybe *s32)->s32 { Swag.assert(p != null)
                 return deref p }
             #main { var x = 5
-                Swag.assert(count(false))
-                Swag.print(calls, size(ref x)) }
+                Swag.assert(false)
+                Swag.print(size(ref x)) }
             """
-    expectOutput(source, "05", {safety: {asserts: false}})
+    expectOutput(source, "5", {safety: {asserts: false}})
 }
 
 #test

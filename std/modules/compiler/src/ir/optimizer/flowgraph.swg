@@ -153,7 +153,7 @@ impl FlowGraph
     {
         if .hasDefinitions
         {
-            Swag.assert(not .readSuccessors(function), "a pass changed the blocks without a call to forgetValues")
+            Swag.assert(.keepsSuccessors(function), "a pass changed the blocks without a call to forgetValues")
             return
         }
 
@@ -329,6 +329,27 @@ impl FlowGraph
 
 private impl FlowGraph
 {
+    // Tests whether the previous graph still describes the successors.
+    mtd const keepsSuccessors(function: *const IrFunction)->bool
+    {
+        if .successors.count != function.blocks.count * 2
+        {
+            return false
+        }
+
+        for block in function.blocks.count
+        {
+            let next  = successorsOf(function.terminatorOf(cast(u32, block)))
+            let known = .successors.storage() + block * 2
+            if known[0] != next.first or known[1] != (next.count > 1 ? next.second : NoValue)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Lists the successors of every block, and tells whether they changed since the last call.
     mtd readSuccessors(function: *IrFunction)->bool
     {

@@ -387,7 +387,7 @@ impl AddressRoots
 }
 
 // Returns whether an instruction writes memory at its first operand.
-private func writesMemory(op: IrOp)->bool
+func writesMemory(op: IrOp)->bool
 {
     switch op
     {

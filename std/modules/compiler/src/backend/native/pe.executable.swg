@@ -197,11 +197,7 @@ private impl ImageWriter
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Bytes and sections
 
-    mtd name(text: string)
-    {
-        .bytes.add(cast([..] const u8, text))
-        .bytes.add(0_u8)
-    }
+    mtd name(text: string) { Native.addTerminated(ref .bytes, text) }
 
     // Returns the address of the next byte.
     mtd const address()->u64

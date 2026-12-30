@@ -145,13 +145,7 @@ private struct VersionWriter
 
 private impl VersionWriter
 {
-    mtd align()
-    {
-        while .bytes.count & 3
-        {
-            .bytes.add(0_u8)
-        }
-    }
+    mtd align() { Native.alignBytes(ref .bytes, 4) }
 
     mtd text(value: string)
     {
@@ -324,10 +318,7 @@ private func writeTree(list: *const Array!{Resource}, address: u64)->Array!{u8}
     for ref item in deref list
     {
         bytes.add(item.bytes.toSlice())
-        while bytes.count & 7
-        {
-            bytes.add(0_u8)
-        }
+        Native.alignBytes(ref bytes, 8)
     }
 
     return bytes

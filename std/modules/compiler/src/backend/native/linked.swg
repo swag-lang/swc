@@ -186,12 +186,7 @@ func membersOf(archive: *const NativeArchive)->Array!{NativeArchive} fail
     while at + MemberHeaderSize <= bytes.count
     {
         let name = cast(string, bytes[at until at + 16])
-        var size = 0_u64
-        for digit in bytes[at + 48 until at + 58] where digit >= '0' and digit <= '9'
-        {
-            size = size * 10 + (digit - '0')
-        }
-
+        let size = numberIn(cast(string, bytes[at + 48 until at + 58]))
         at += MemberHeaderSize
         if at + size > bytes.count
         {
@@ -223,12 +218,7 @@ private func memberName(field: string, long: [..] const u8)->string
     var bytes = cast([..] const u8, field)
     if field[0] == '/'
     {
-        var start = 0_u64
-        for digit in bytes[1 until bytes.count] where digit >= '0' and digit <= '9'
-        {
-            start = start * 10 + (digit - '0')
-        }
-
+        let start = numberIn(field)
         bytes = start < long.count ? long[start until long.count] : []
     }
 
@@ -301,8 +291,7 @@ func writeArchive(file: string, members: [..] const Array!{u8}, names: *Array!{A
 
     for ref it in names
     {
-        first.add(cast([..] const u8, it.text))
-        first.add(0_u8)
+        addTerminated(ref first, it.text)
     }
 
     // The second one is sorted.
@@ -321,8 +310,7 @@ func writeArchive(file: string, members: [..] const Array!{u8}, names: *Array!{A
 
     for ref it in names
     {
-        second.add(cast([..] const u8, it.text))
-        second.add(0_u8)
+        addTerminated(ref second, it.text)
     }
 
     var bytes: Array!{u8}

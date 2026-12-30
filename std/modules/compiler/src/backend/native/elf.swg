@@ -110,8 +110,7 @@ impl Names
         }
 
         let offset = cast(u32, .bytes.count)
-        .bytes.add(cast([..] const u8, name))
-        .bytes.add(0_u8)
+        Native.addTerminated(ref .bytes, name)
         return offset
     }
 }

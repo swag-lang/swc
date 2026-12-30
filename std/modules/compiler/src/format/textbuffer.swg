@@ -4,6 +4,28 @@
 
 using Core
 
+// The first line ending in a source, or LF for a source without one.
+enum SourceLineEnding: u8
+{
+    Lf
+    Crlf
+    Cr
+}
+
+impl SourceLineEnding
+{
+    mtd const toText()->string
+        where result from nothing
+    {
+        switch me
+        {
+        case .Lf:   return "\n"
+        case .Crlf: return "\r\n"
+        case .Cr:   return "\r"
+        }
+    }
+}
+
 // Owns the text used by a formatting pass. Offsets into it survive buffer growth.
 struct TextBuffer
 {
@@ -26,6 +48,26 @@ impl TextBuffer
 
     #[Swag.Inline]
     mtd const opIndex(index: u64)->u8 => .bytes[index]
+
+    // Detects the first line ending within the original source bytes.
+    mtd const lineEnding(sourceLength: u32)->SourceLineEnding
+    {
+        let source = .bytes.toSlice()[until sourceLength]
+        for c, i in source
+        {
+            if c == '\n'
+            {
+                return .Lf
+            }
+
+            if c == '\r'
+            {
+                return i + 1 < source.count and source[i + 1] == '\n' ? .Crlf : .Cr
+            }
+        }
+
+        return .Lf
+    }
 
     // Returns a view that ends when the buffer grows or is reset.
     #[Swag.Inline]

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -99,7 +100,11 @@ func makeMasks(module: *IrModule, form: Form)
             let program = expect JitProgram.compile(ref module)
             #[Swag.CallingConvention(.C)]
             alias RunMasks = func(u64)->u32
-            let call = cast(RunMasks, program.address(0))
+            var call: maybe RunMasks
+            #[Swag.Trusted("The fixture emits this C signature as function zero, and the program lives through the call")]
+            {
+                call = cast(RunMasks, program.address(0))
+            }
             for i in 12_u64
             {
                 let before = runOnce(ref old, 0, [i])

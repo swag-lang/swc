@@ -952,7 +952,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 63 of 175 | 26 of 174 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 489 of 576 | 360 of 422 |
+  | `compiler` | 491 of 578 | 359 of 424 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1000,6 +1000,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   patterns in strict code. Matching declares which scratch arrays can grow. The four optimizer
   tests compare the transformed paths in each native Release configuration and check for
   Windows. The separate emitters still need disjoint output and input views.
+- Evidence: the bisection, mask-slot and reduction-suffix fixtures are strict. Four existing
+  JIT casts carry scoped trust annotations for the exact C signature each fixture emits.
+  Reduction data is filled through a bounded local slice before it moves to the module.
+  The four tests pass natively in both Release configurations and check for Windows.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.

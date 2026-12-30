@@ -366,13 +366,11 @@ private impl StoreSinker
                 .code.add(.change[at] == NoValue ? inst : IrInst{.Copy, inst.type, .sunk[.change[at]].value, inst.b, NoValue, inst.position})
             }
 
-            let last = .code.backPtr()
-            visitTargets(last)
+            closeBlock(ref .code, ref .blocks, first)
             {
                 deref target = .targetOf(graph, cast(u32, i), deref target)
             }
 
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
             for ref exit in .exits where exit.after == i
             {
                 .writeExit(function, exit)

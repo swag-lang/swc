@@ -23,19 +23,48 @@ struct AttributeUse
     valueCount: u32                 // Number of values
 }
 
+// Lists the attributes of a declaration, from the last one to the first, by their place among the uses of the program plus one.
+struct UseChain
+{
+    uses:  *const Array!{AttributeUse}
+    first: u32     // Or zero
+}
+
+impl UseChain
+{
+    #[Swag.Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: u32))
+        when not ptr
+    {
+        scope(Up)
+        {
+            var at = .first
+            while at != 0
+            {
+                let current = at
+                at = .uses[current - 1].previous
+                scope(Down)
+                {
+                    #inject(stmt, item = current, break = break to Up, continue = break to Down)
+                }
+            }
+        }
+    }
+}
+
+// Returns the attributes of the declaration whose last one is `first`.
+func usesFrom(program: *const Program, first: u32)->UseChain => {ref program.attributeUses, first}
+
 // Returns the attribute of the runtime called `name` in the list that ends at `uses`, or null.
 func findUse(program: *const Program, uses: u32, name: string)->maybe *const AttributeUse
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0 and program.names.get(use.known) == name
         {
             return use
         }
-
-        item = use.previous
     }
 
     return null
@@ -70,8 +99,7 @@ func recordUse(program: *Program, use: AttributeUse, isMulti: bool, result: *Att
 
 private func findRepeated(program: *const Program, use: AttributeUse, first: u32)->bool
 {
-    var i = first
-    while i != 0
+    for i in usesFrom(program, first)
     {
         let other = ref program.attributeUses[i - 1]
         if other.group == use.group and
@@ -81,8 +109,6 @@ private func findRepeated(program: *const Program, use: AttributeUse, first: u32
         {
             return true
         }
-
-        i = other.previous
     }
 
     return false
@@ -138,8 +164,7 @@ func isSelected(program: *const Program, info: *const FunctionInfo)->bool
 // Returns the text given to `#[Swag.TestTag]`, or nothing.
 func tagOfTest(program: *const Program, uses: u32)->string
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0 and program.names.get(use.known) == "TestTag" and use.call != 0
@@ -152,8 +177,6 @@ func tagOfTest(program: *const Program, uses: u32)->string
                 return text[1 until text.count - 1]
             }
         }
-
-        item = use.previous
     }
 
     return ""
@@ -673,16 +696,13 @@ func writeUses(program: *Program, offset: u64, uses: u32)
 {
     const Size = cast(u64, #sizeof(Swag.Attribute))
     var list: Array!{u32}
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         resolveUse(program, item - 1)
         if program.attributeUses[item - 1].state == .Done
         {
             list.add(item - 1)
         }
-
-        item = program.attributeUses[item - 1].previous
     }
 
     if list.count == 0

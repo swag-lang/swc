@@ -626,15 +626,12 @@ impl ThreadEffects
         let layout = ref program.types.structs[record.index]
         for ref field in program.types.fieldsOf(layout)
         {
-            var item = field.uses
-            while item != 0
+            for item in usesFrom(program, field.uses)
             {
                 if program.attributeUses[item - 1].known == .owner
                 {
                     return true
                 }
-
-                item = program.attributeUses[item - 1].previous
             }
         }
 

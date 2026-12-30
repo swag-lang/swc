@@ -537,3 +537,17 @@ func appendToProgram(archive: [..] const u8)->Array!{u8}
     discard catch Zip.Reader.openMemory(damaged.toSlice()) into failure
     Swag.require((assume cast(*Zip.ZipError, failure.value())).fault == .EntrySignature)
 }
+
+// A read at the end succeeds only for an empty range. Refused ranges leave the output alone.
+#test
+{
+    const Archive = [1_u8, 2, 3]
+    var output: [2] u8
+
+    Swag.require(Zip.readMemoryRange(Archive, 1, output))
+    Swag.require(Slice.equals(output, [2_u8, 3]))
+    Swag.require(Zip.readMemoryRange(Archive, 3, output[until 0]))
+    Swag.require(not (Zip.readMemoryRange(Archive, 3, output)))
+    Swag.require(not (Zip.readMemoryRange(Archive, 4, output[until 0])))
+    Swag.require(Slice.equals(output, [2_u8, 3]))
+}

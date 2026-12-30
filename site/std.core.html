@@ -25155,7 +25155,7 @@ front.<span class="SFct">run</span>(lanes: <span class="SNum">4</span>, <span cl
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">Zero</span>     = <span class="SCst"><a href="#Core_Math_Vector4">Vector4</a></span>{<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">0</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Core_Compress_Zip_DefaultMaxEntries" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Zip.DefaultMaxEntries</span> <a class="api-item-permalink" href="#Core_Compress_Zip_DefaultMaxEntries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L60">src</a></div>
+<div class="api-item api-item-const"><span id="Core_Compress_Zip_DefaultMaxEntries" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Zip.DefaultMaxEntries</span> <a class="api-item-permalink" href="#Core_Compress_Zip_DefaultMaxEntries" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L54">src</a></div>
 <p>Entries a reader accepts by default. Each costs far more than its directory record.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DefaultMaxEntries</span> = <span class="SNum">250_000_</span><span class="STpe">u64</span></span></div>
 </section>
@@ -35247,7 +35247,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> result from .header</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.name</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L86">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.name</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L80">src</a></div>
 <p>Returns the decoded name of the entry <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">name</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
@@ -35277,12 +35277,12 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .stream</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_openFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.openFile</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_openFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L75">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_openFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.openFile</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_openFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L69">src</a></div>
 <p>Opens <span class="code-inline">fileName</span> and reads its directory. The file stays open for the life of the reader.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openFile</span>(fileName: <span class="STpe">string</span>, maxEntries: <span class="STpe">u64</span> = <span class="SCst"><a href="#Core_Compress_Zip_DefaultMaxEntries">DefaultMaxEntries</a></span>)-&gt;<span class="SCst"><a href="#Core_Compress_Zip_Reader">Reader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_openMemory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.openMemory</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_openMemory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_openMemory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.openMemory</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_openMemory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L59">src</a></div>
 <p>Reads the directory of the archive held in <span class="code-inline">bytes</span>, which must outlive the reader.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openMemory</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxEntries: <span class="STpe">u64</span> = <span class="SCst"><a href="#Core_Compress_Zip_DefaultMaxEntries">DefaultMaxEntries</a></span>)-&gt;<span class="SCst"><a href="#Core_Compress_Zip_Reader">Reader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
@@ -35332,7 +35332,7 @@ culture.numberFormat.decimalSeparator = <span class="SStr">','</span>
     <span class="SLgc">where</span> ends .codecs</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_unpack" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.unpack</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_unpack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L89">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Compress_Zip_Reader_unpack" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.unpack</span> <a class="api-item-permalink" href="#Core_Compress_Zip_Reader_unpack" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/core/src/compress/zip/reader.swg#L83">src</a></div>
 <p>Unpacks the entry <span class="code-inline">index</span>, which must not expand beyond <span class="code-inline">maxSize</span> bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">unpack</span>(index: <span class="STpe">u64</span>, maxSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>

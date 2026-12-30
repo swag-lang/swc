@@ -1276,6 +1276,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view.
     `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
   - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
+- Evidence: ZIP memory reads copy only complete ranges through bounded slices. The 16 ZIP
+  tests pass natively in both Release configurations, including empty reads at the end and
+  unchanged output on rejected ranges. The Windows target checks 15 cases. The legacy reader
+  still needs a contract for borrowed captures returned as `ReadAt` and the lifetimes of its
+  directory views.
+- Evidence: `list_own_bytes` rejects reacquiring a job through the array after resize in
+  both the strict harness and Core. Core's growth-only `growResize` has the same result.
+  Inserting an initialized job directly with `add` passes. The original fixture stays open
+  so it continues to check the reacquisition case.
 - Waiting files of `core`: callback contracts in `system/commands`, disjoint output parts in
   the parallel decoders, OS callbacks that wait or lock, swaps of two owners in collections and
   algorithms, and views beside owner fields in serialization. Generic collections need callers that exercise

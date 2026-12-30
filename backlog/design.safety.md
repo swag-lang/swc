@@ -952,7 +952,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 495 | 98 of 488 |
-  | `gpu` | 62 of 176 | 26 of 175 |
+  | `gpu` | 61 of 176 | 26 of 175 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
   | `compiler` | 491 of 579 | 359 of 424 |
@@ -1145,7 +1145,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   template copies in strict mode. The 268 native fixtures keep their order and results in both
   Release configurations, and 408 Linux and 407 Windows cases check. Code, templates, masks,
   move records and debug source agree byte for byte on six shaders. Paired timings do not
-  resolve a stable decode throughput change. The parse entry still sits in a legacy source.
+  resolve a stable decode throughput change.
+- Evidence: the public SoftGpu parser and the branch, switch, phi and call emitters now check
+  in strict code. The function emission driver still needs to separate its analysis and loop
+  state from the instruction words it borrows. Both native Release configurations retain all
+  269 cases. Across six shaders in each execution mode, all 15,022 comparison words agree.
 - Evidence: formatted SPIR-V rejections now retain their message through the error runtime,
   so a later parse cannot replace it. A strict regression holds two errors across a third parse.
   All three diagnostic texts and their error type match the baseline. The 269 native SoftGpu

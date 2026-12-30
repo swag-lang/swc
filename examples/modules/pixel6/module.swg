@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #import("pixelcommon")
 #import("pixel", location: "swag@std")
 #static if #os == Swag.TargetOs.Windows

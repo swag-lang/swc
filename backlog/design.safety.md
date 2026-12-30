@@ -1268,8 +1268,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 156 of the 316 tracked example sources or scripts and 23 of the 31 example module
-  files still lack the file attribute. The reference has 108 unmarked sources and two unmarked
+- Evidence: 156 of the 316 tracked example sources or scripts still lack the file attribute.
+  All 31 example module setup files are strict. The reference has 108 unmarked sources and two unmarked
   module files. It describes safety guards and borrow checks separately. The strict guarantee and
   its tested conditions still need their reference page.
 - Next: migrate representative standalone and workspace examples after their libraries. Update the

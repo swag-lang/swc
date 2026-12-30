@@ -66,6 +66,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   closure when both captures preserve their exact provenance and the enclosing effect ends the same
   place. Known aliases, missing proofs and escaping closures are still refused
   (`memory.nested_closure_apart.swg`, `memory.nested_closure_apart_rejected.swg`).
+- Decided: when same-type pointer parameters can show the same object, an unresolved call of
+  the same closure field includes the captured effects of an earlier local closure copied there.
+  The checker leaves the target and result of the call unknown
+  (`memory.closure_two_params.swg`, `memory.closure_two_params_result.swg`).
 - Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
   not: it can be anywhere.
 - Decided: a function that keeps a value of a generic type in a list that it ends says no `apart from`, and each call proves that the views of the
@@ -839,9 +843,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.007 — Close the strict checker validation gate
 
 - Tags: #test #safety #language #compiler
-- Evidence: `tests/strict/open` has 14 memory fixtures outside the normal strict suite. Eight
-  produce an unexpected diagnostic about an end, escape or alias. Four miss an expected
-  diagnostic: `allocator_runs`, `closure_stored`, `closure_two_params` and `given_count`.
+- Evidence: `tests/strict/open` has 13 memory fixtures outside the normal strict suite. Eight
+  produce an unexpected diagnostic about an end, escape or alias. Three miss an expected
+  diagnostic: `allocator_runs`, `closure_stored` and `given_count`.
   Two depend on the unfinished arena and pin rules.
 - Evidence: the open suite is only part of the gate. There are separate known issues for indirect
   recursion, relocation at unknown indices and allocator lifetimes, tracked below. The normal

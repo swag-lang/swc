@@ -29,6 +29,21 @@ using Core, Core.Math
     Swag.require(detail.scale == 1)
 }
 
+// A sustained GPU overload consumes the feedback delay in target intervals.
+#test
+{
+    var detail = FrameDetail{settle: 0}
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 1)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 0.25)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(not detail.settle)
+    detail.observe(160, 10, 1024, false)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 0.0625)
+}
+
 // An overlay that draws one pass at each stage after the scene: into the output color after the
 // upscale, and into the display after the output pass.
 struct LateOverlay

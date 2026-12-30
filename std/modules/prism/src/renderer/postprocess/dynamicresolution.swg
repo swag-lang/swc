@@ -67,7 +67,17 @@ internal impl FrameDetail
 
         if .settle
         {
-            .settle -= 1
+            // The feedback delay should not last seconds during a growing workload.
+            // After a reduction, count the target intervals consumed by the GPU.
+            if .scale < 1 and ms > target
+            {
+                .settle -= cast(u32, Math.min(ms / target, cast(f32, .settle)))
+            }
+            else
+            {
+                .settle -= 1
+            }
+
             return
         }
 
@@ -76,14 +86,15 @@ internal impl FrameDetail
             .roomy = 0
             .fastest = .over ? Math.min(.fastest, ms) : ms
             .over += 1
-            if .over < (moving ? 8 : 3)
+            // Reject an isolated spike. When even the faster frame costs several
+            // target intervals, react without waiting for more missed intervals.
+            if .over < 2 or cast(f32, .over) * .fastest < (moving ? 8.0_f32 : 3.0_f32) * target
             {
                 return
             }
 
-            // At most one mip per decision. Stop at a one-pixel projection.
             .over = 0
-            let ratio = Math.max(Math.sqrt(target / .fastest), 0.5)
+            let ratio = Math.sqrt(target / .fastest)
             .scale = Math.max(1.0_f32 / extent, .scale * ratio)
         }
         else

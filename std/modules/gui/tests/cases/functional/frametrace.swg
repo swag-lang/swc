@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Event-only turns do not count as rendered frames, but their presentation wait still costs time.

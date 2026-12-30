@@ -860,7 +860,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `pixel` | 43 of 486 | 113 of 481 | 1 |
   | `gpu` | 77 of 160 | 29 of 167 | |
   | `video` | 120 of 315 | 156 of 202 | 1 |
-  | `gui` | 215 of 281 | 358 of 358 | 1 |
+  | `gui` | 215 of 281 | 334 of 358 | 1 |
   | `compiler` | 533 of 534 | 372 of 386 | 1 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.

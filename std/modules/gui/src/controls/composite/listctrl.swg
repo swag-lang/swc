@@ -613,16 +613,21 @@ impl IWnd for ListView
             return
         }
 
-        if evt.kind == .Pressed
-        {
-            .keyRangeAnchor = Swag.U32.Max
-            .typed.clear()
-        }
-
         let metrics = .themeMetrics()
 
         let ctrl  = evt.modifiers.has(.Control)
         let shift = evt.modifiers.has(.Shift)
+
+        // A click with Shift extends the range from the row where it started.
+        if evt.kind == .Pressed
+        {
+            if not shift
+            {
+                .keyRangeAnchor = Swag.U32.Max
+            }
+
+            .typed.clear()
+        }
 
         // Right mouse button
 
@@ -715,7 +720,11 @@ impl IWnd for ListView
                         {
                             for l in .list.selModel
                             {
-                                .list.checkModel.setSelected(l, checked)
+                                let selected = .list.idxLineToIdxList.tryFind(l)
+                                if selected and .list.lines[selected.value]!.canCheck
+                                {
+                                    .list.checkModel.setSelected(l, checked)
+                                }
                             }
                         }
                         else
@@ -789,7 +798,8 @@ impl IWnd for ListView
         .discardMouseRelease = evt.kind == .Pressed
 
         let canUnsel = idx != Swag.U32.Max or not .list.listFlags.has(.PreserveSelectionOnEmptyClick)
-        if canUnsel and (.list.selectionMode == .Single or (not ctrl and not shift))
+        let extends  = shift and idx == Swag.U32.Max
+        if canUnsel and (.list.selectionMode == .Single or (not ctrl and not extends))
         {
             .list.selModel.clear()
         }
@@ -799,10 +809,14 @@ impl IWnd for ListView
             // Range selection
             if shift and .list.selectionMode == .Multi
             {
-                let startIdx = .list.focusIndex == Swag.U32.Max ? 0 : .list.focusIndex
-                let idx0     = Math.min(startIdx, idx)
-                let idx1     = Math.max(startIdx, idx)
-                for i in idx0 to idx1 where .list.isVirtual or not .list.lines[i]!.sectionHeading
+                if .keyRangeAnchor >= .list.lineCount()
+                {
+                    .keyRangeAnchor = .list.focusIndex == Swag.U32.Max ? 0 : .list.focusIndex
+                }
+
+                let idx0 = Math.min(.keyRangeAnchor, idx)
+                let idx1 = Math.max(.keyRangeAnchor, idx)
+                for i in idx0 to idx1 where .list.isVirtual or .list.lines[i]!.acceptsSelection()
                 {
                     let idxLine = .list.isVirtual ? i : .list.lines[i]!.index
                     .list.selModel.select(idxLine)
@@ -2256,6 +2270,9 @@ impl ListCtrl
     }
 
     // Creates an empty root or child row and returns its retained object.
+    //
+    // A child created under a row that already shows its children appears once that row expands
+    // again, or at the next [[Gui.ListCtrl.updateRootLines]].
     mtd createLine(parentLine: maybe *ListLine)->*ListLine
         where ends .lines
         where ends .toFreeLines
@@ -2365,8 +2382,7 @@ impl ListCtrl
 
         .collectVisibleLines(ref .lines, roots)
         .mapIndexes()
-        .focusIndex    = .visibleRowForIdentity(focus)
-        .listView.keyRangeAnchor = .visibleRowForIdentity(keyStart)
+        .restoreKeyboardRows(focus, keyStart)
         .hotIndex      = .visibleRowForIdentity(hot)
         .leftIndex     = .visibleRowForIdentity(left)
         .dropMarkIndex = .visibleRowForIdentity(drop)
@@ -2781,6 +2797,13 @@ impl ListCtrl
         return .idxLineToIdxList.tryFind(identity)?.value orelse Swag.U32.Max
     }
 
+    // Follows the focused row and the start of the range that Shift extends to where they are now.
+    private mtd restoreKeyboardRows(focus, keyStart: u32)
+    {
+        .focusIndex              = .visibleRowForIdentity(focus)
+        .listView.keyRangeAnchor = .visibleRowForIdentity(keyStart)
+    }
+
     private mtd const retainedRowNear(first: u32, retained: *const HashSet!{u32})->u32
     {
         if first >= .lines.count
@@ -2940,13 +2963,11 @@ impl ListCtrl
         }
 
         // The focus is a position: remember its row and find it again once the rows moved.
-        let focused = .focusIndex < .lines.count ? .lines[.focusIndex] : null
+        let focus    = .identityAtRow(.focusIndex)
+        let keyStart = .identityAtRow(.listView.keyRangeAnchor)
         .sort(column, descending, ref .lines)
         .mapIndexes()
-        if focused
-        {
-            .focusIndex = .idxLineToIdxList.tryFind(focused.index)?.value orelse Swag.U32.Max
-        }
+        .restoreKeyboardRows(focus, keyStart)
 
         if .header != null and persistent
         {
@@ -3007,12 +3028,11 @@ impl ListCtrl
         .collectVisibleLines(ref toInsert, line.lines.toSlice())
         if toInsert.count
         {
+            let focus    = .identityAtRow(.focusIndex)
+            let keyStart = .identityAtRow(.listView.keyRangeAnchor)
             .lines.insertAt(cast(u64, (lineRow + 1)), toInsert.toSlice())
             .mapIndexes()
-            if .focusIndex != Swag.U32.Max and .focusIndex > lineRow
-            {
-                .focusIndex += cast(u32, toInsert.count)
-            }
+            .restoreKeyboardRows(focus, keyStart)
         }
 
         .computeLayout()
@@ -3040,54 +3060,38 @@ impl ListCtrl
         .sigCollapsed.call(me, line)
         .turnMark(line)
 
-        var tmp: Array!{maybe *ListLine}
-        tmp.add(line)
-
-        var removeCount = 0_u32
-        while tmp.count
-        {
-            let toI = unwrap tmp.popBack()
-            for l in toI.lines
-            {
-                removeCount += 1
-                if l!.expanded
-                {
-                    tmp.add(l)
-                }
-            }
-        }
-
-        // Insert at the right position
         let res = .idxLineToIdxList.tryFind(line.index)
         if not res
         {
             return
         }
 
-        let idxInsert = res.value
-        if removeCount
+        // The rows below 'line' that show its descendants. A child created since it expanded has none.
+        let lineRow = res.value
+        var endRow  = lineRow + 1
+        while endRow < .lines.count and line.isParentOf(unwrap .lines[endRow])
         {
-            .lines.removeAtOrdered(cast(u64, (idxInsert + 1)), cast(u64, removeCount))
-            .mapIndexes()
+            endRow += 1
         }
 
-        // Update selection
-        if .focusIndex >= idxInsert + 1 and .focusIndex < idxInsert + 1 + removeCount
+        let hidesFocus = .focusIndex > lineRow and .focusIndex < endRow
+        if endRow > lineRow + 1
         {
-            if .listFlags.has(.DetachedFocus)
-            {
-                .focusIndex = idxInsert
-            }
-            else
+            let focus    = .identityAtRow(.focusIndex)
+            let keyStart = .identityAtRow(.listView.keyRangeAnchor)
+            .lines.removeAtOrdered(cast(u64, lineRow + 1), cast(u64, endRow - lineRow - 1))
+            .mapIndexes()
+            .restoreKeyboardRows(focus, keyStart)
+        }
+
+        if hidesFocus
+        {
+            .focusIndex = lineRow
+            if not .listFlags.has(.DetachedFocus)
             {
                 .unselectAll()
-                .focusIndex = idxInsert
-                .selectLine(.focusIndex)
+                .selectLine(lineRow)
             }
-        }
-        else if .focusIndex != Swag.U32.Max and .focusIndex >= idxInsert + 1 + removeCount
-        {
-            .focusIndex -= removeCount
         }
 
         .computeLayout()

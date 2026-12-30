@@ -329,7 +329,7 @@ impl Process
     // Closes the Linux standard-output pipe and retains bytes already captured by ordinary waits.
     //
     // Repeated calls are safe.
-    mtd closeStandardOutput() => closeProcessPipe(ref .outputPipe)
+    mtd closeStandardOutput()->void => closeProcessPipe(ref .outputPipe)
 
     // Reads currently available Linux standard-output bytes directly into `destination`.
     //

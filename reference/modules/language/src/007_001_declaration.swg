@@ -92,11 +92,25 @@ func seasonAt(index: s32)->Season
 }
 
 /**
-# Inferring Return Types
+# Expression Bodies
 
-Use '=>' for simple expressions when the return type can be inferred automatically.
+Use '=>' to write a function body as one expression. The value of the expression
+is the result of the function.
+
+A public function or method with an expression body declares its return type after
+'->', even when public access comes from an enclosing block or '#global public'.
+Write '->void' when the body produces no value. Internal, private, and local
+functions can omit '->' and infer the return type from the expression.
 */
-func sum(x, y: s32) => x + y
+public func sum(x, y: s32)->s32 => x + y
+
+private func difference(x, y: s32) => x - y
+
+#test
+{
+    Swag.require(sum(4, 3) == 7)
+    Swag.require(difference(4, 3) == 1)
+}
 
 /**
 # Defining Parameters in Functions

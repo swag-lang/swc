@@ -888,13 +888,5 @@ private func isReturn(code: *const IrFunction, block: u32)->bool
 func nameOfAtomicCall(program: *const Program, function: u32)->string
 {
     let info = ref program.functions[function]
-    if info.symbol == 0 or
-       program.types.kindOf(info.receiver) != .Struct or
-       moduleOf(program, info.unit) != RuntimeModule
-    {
-        return ""
-    }
-
-    let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
-    return program.names.get(holder.name) == "AtomicValue" ? program.names.get(program.symbols[info.symbol].name) : ""
+    return isMethodOf(program, info, "AtomicValue") ? program.names.get(program.symbols[info.symbol].name) : ""
 }

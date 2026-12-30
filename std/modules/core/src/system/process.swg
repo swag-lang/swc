@@ -299,13 +299,13 @@ func runProcess(info: StartInfo)->Process fail
 impl Process
 {
     // Releases the process and pipe resources when this owner leaves scope.
-    mtd opDrop() => .close()
+    mtd opDrop()->void => .close()
 
     // Releases owned resources, retaining captured text and any observed exit code.
     //
     // Repeated calls are safe. Closing does not kill a child. Linux queues a live child for
     // reaping; Core shutdown waits for it, and a close after shutdown waits synchronously.
-    mtd close() => .closeNative()
+    mtd close()->void => .closeNative()
 
     // Reads currently available output without waiting, at most 64 KiB from each stream.
     //
@@ -406,7 +406,7 @@ impl Process
     }
 
     // Closes the input pipe so a child waiting for EOF can finish. Repeated calls are safe.
-    mtd closeStandardInput() => .closeStandardInputNative()
+    mtd closeStandardInput()->void => .closeStandardInputNative()
 
     // Returns whether the process is still running as far as the last wait could tell.
     //

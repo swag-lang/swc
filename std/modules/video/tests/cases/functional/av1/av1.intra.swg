@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Core.Math
@@ -20,6 +22,7 @@ func checkIntra!{T}(probe: *Av1Probe, depth: u32)
     var samples: Array!{T}
     var scratch: Av1.IntraScratch
     samples.resize(Stride * Stride)
+    let picture = samples.toSlice()
     for size in 19_u32
     {
         probe.begin("intra", depth, size, 200 + size)
@@ -36,7 +39,7 @@ func checkIntra!{T}(probe: *Av1Probe, depth: u32)
             let directional = mode >= 1 and mode <= 8
             for _ in directional ? 24_u32 : 6_u32
             {
-                probe.fill!{T}(samples.storage(), Stride * Stride, depth)
+                probe.fill!{T}(picture.buffer, Stride * Stride, depth)
                 var block: Av1.IntraBlock
                 block.widthLog2       = widthLog2
                 block.heightLog2      = heightLog2
@@ -55,8 +58,12 @@ func checkIntra!{T}(probe: *Av1Probe, depth: u32)
                 block.filterEdges     = probe.below(4) != 0
                 block.smoothNeighbour = probe.flag()
                 block.angleDelta      = cast(s8, probe.between(-3, 3))
-                Av1.predictIntra!{T}(samples.storage(), Stride, ref block, ref scratch)
-                probe.addSamples!{T}(samples.storage() + block.row * Stride + block.column, Stride, 1_u32 << widthLog2, 1_u32 << heightLog2)
+                Av1.predictIntra!{T}(picture.buffer, Stride, ref block, ref scratch)
+                let width  = 1_u32 << widthLog2
+                let height = 1_u32 << heightLog2
+                let start  = block.row * Stride + block.column
+                let region = picture[start until start + (height - 1) * Stride + width]
+                probe.addSamples!{T}(region.buffer, Stride, width, height)
             }
         }
 
@@ -100,7 +107,7 @@ func checkChromaFromLuma!{T}(probe: *Av1Probe, depth: u32)
             {
                 probe.fill!{T}(luma.buffer, 64 * 64, depth)
                 probe.fill!{T}(chroma.buffer, 1, depth)
-                Av1.fillSamples!{T}(Swag.makeSlice(chroma.buffer, 32 * height), chroma[0])
+                Av1.fillSamples!{T}(chroma[until 32 * height], chroma[0])
                 let lumaWidth   = width << subsamplingX
                 let lumaHeight  = height << subsamplingY
                 let knownWidth  = min(8 * cast(u32, probe.between(1, max(cast(s32, lumaWidth / 8), 1))), lumaWidth)

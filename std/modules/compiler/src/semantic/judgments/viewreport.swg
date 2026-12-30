@@ -101,13 +101,12 @@ private impl ProgramJudge
             summaries.keepNothing(function, 0, 0)
         }
 
-        let space = program.find(RootSymbol, program.names.intern("Swag"))
         for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
         {
             summaries.markVariable(symbol.value.bits, program.types.get(symbol.type).size)
         }
 
-        let keep = space != 0 ? program.find(space, program.names.intern("keepError")) : 0_u32
+        let keep = librarySymbol(program, "keepError")
         if keep != 0
         {
             summaries.settled = program.function(program.symbols[keep].index).target
@@ -174,17 +173,10 @@ private func findDroppers(program: *Program, summaries: *BorrowSummaries)
     }
 }
 
-// Returns the declaration of `Swag.AllocatorRequest`, or zero.
-func allocatorRequest(program: *Program)->SymbolId
-{
-    let space = program.find(RootSymbol, program.names.intern("Swag"))
-    return space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
-}
-
 // States what the functions that take a request for memory do: a block that is given back is no view.
 private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
 {
-    let request = allocatorRequest(program)
+    let request = librarySymbol(program, "AllocatorRequest")
     if request == 0 or program.symbols[request].type == Native.Invalid
     {
         return

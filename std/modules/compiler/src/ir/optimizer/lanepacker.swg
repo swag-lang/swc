@@ -727,13 +727,9 @@ private impl LanePacker
             }
         }
 
-        for i in first.op == .Shl ? 1_u32 : count
+        if not .packOperands(function, ref node, sides[until (first.op == .Shl ? 1_u32 : count)], depth + 1)
         {
-            node.operands[i] = .pack(function, sides[i], depth + 1)
-            if node.operands[i] == NoValue
-            {
-                return NoValue
-            }
+            return NoValue
         }
 
         if first.op == .BitCast or first.op == .ExtendU
@@ -742,6 +738,21 @@ private impl LanePacker
         }
 
         return addIndexed(ref .nodes, node)
+    }
+
+    // Packs the operands of `node`. Returns false when one of them cannot be.
+    mtd packOperands(function: *IrFunction, node: *LaneNode, sides: [..] [Lanes] u32, depth: u32)->bool
+    {
+        for side, i in sides
+        {
+            node.operands[i] = .pack(function, side, depth)
+            if node.operands[i] == NoValue
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Finds the operands of each lane. Those of a sum or a product can be exchanged to agree better.
@@ -812,13 +823,9 @@ private impl LanePacker
         var node = LaneNode{kind: .Mask, lanes: lanes, isInverted: first.op == .Ne or first.op == .LeU or first.op == .LeS}
         var sides: [3][Lanes] u32
         .readOperands(function, lanes, 2, ref sides[0])
-        for i in 2_u32
+        if not .packOperands(function, ref node, sides[until 2], depth + 1)
         {
-            node.operands[i] = .pack(function, sides[i], depth + 1)
-            if node.operands[i] == NoValue
-            {
-                return NoValue
-            }
+            return NoValue
         }
 
         return addIndexed(ref .nodes, node)

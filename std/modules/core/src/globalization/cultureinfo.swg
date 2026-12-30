@@ -483,7 +483,7 @@ public func currentCulture()->*const CultureInfo
 //
 // Each culture that is set stays in memory until the end of the program, since a thread can still read it. For
 // another culture in one place, use a [[Core.Globalization.CultureInfo]] of its own.
-public func setCurrentCulture(culture: CultureInfo) => g_CurrentCulture.store(immortalCopy(culture))
+public func setCurrentCulture(culture: CultureInfo)->void => g_CurrentCulture.store(immortalCopy(culture))
 
 // Returns the number format of the current culture.
 //

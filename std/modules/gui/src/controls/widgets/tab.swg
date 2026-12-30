@@ -511,14 +511,15 @@ private impl Tab
             popup.setSelectedIndex(.visibleIndexForItem(.selectedIndex))
         }
 
+        // The popup goes first: who hears of the selection can change the tabs and what they show.
         popup.sigClosed = func|tab = me|(_, idx)
         {
-            if idx != Swag.U32.Max
-            {
-                tab.setSelectedIndex(tab.itemIndexAtVisibleIndex(idx))
-            }
-
             tab.hidePopup()
+            let index = idx == Swag.U32.Max ? idx : tab.itemIndexAtVisibleIndex(idx)
+            if index != Swag.U32.Max
+            {
+                tab.setSelectedIndex(index)
+            }
         }
 
         popup.show(x, y)
@@ -817,6 +818,9 @@ private impl Tab
             x -= .itemPadding * 0.5
         }
 
+        // The tabs overflow, or not, whichever of them the bar starts with.
+        let overflows = Math.round(x + .mostRightPos - rect.x) > .paddedClientRect().right()
+
         .mostRightPos = Math.round(rect.x)
         for idx in .firstVisibleIndex until cast(u32, .items.count)
         {
@@ -835,16 +839,17 @@ private impl Tab
             .mostRightPos = right
         }
 
-        .createDestroyButtonPopup()
+        .updatePopupButton(overflows)
     }
 
-    mtd createDestroyButtonPopup()
+    // Keeps the button that lists the tabs of a bar too narrow to show them all.
+    mtd updatePopupButton(overflows: bool)
     {
-        let barRect = .paddedClientRect()
-        let metrics = .themeMetrics()
-        if .mostRightPos > barRect.right()
+        if overflows
         {
-            // Create a button if there are too many items for the given size
+            let barRect = .paddedClientRect()
+            let metrics = .themeMetrics()
+
             if not .buttonPopup
             {
                 let btnPopup = IconButton.create(me, .theme().icon(ThemeIcons.ChevronDown, metrics.tabBar_PopupButtonGlyph), {})
@@ -860,11 +865,15 @@ private impl Tab
             let size = metrics.tabBar_PopupButtonSize
             .buttonPopup.setPosition(Math.Rectangle{barRect.right() - size - metrics.tabBar_PopupButtonMargin, (.barHeight - size) * 0.5, size, size})
         }
-        else if .buttonPopup
+        else if .buttonPopup or .firstVisibleIndex
         {
             .firstVisibleIndex = 0
-            .buttonPopup.destroy()
-            .buttonPopup = null
+            if .buttonPopup
+            {
+                .buttonPopup.destroy()
+                .buttonPopup = null
+            }
+
             .computeTabLayout()
         }
     }

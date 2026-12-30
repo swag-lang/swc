@@ -230,7 +230,7 @@ through `VulkanDevice.enabledDeviceExtensions()`.
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that
   orders the writes of the multisampled images. `submit` checks that a suspended list is followed
   by a resumed one, and the encoder fails a barrier, dispatch, copy, timestamp or other pass
-  between two parts. Khronos layers 1.4.304 through 1.4.328 can report the final part after a
+  between two parts. Khronos layers 1.3.275 through 1.4.328 can report the final part after a
   middle part as resuming nothing (`VUID-VkSubmitInfo2-commandBuffer-06192`). The waiver requires
   a matching queue, submission thread and command buffer index in an already checked split pass.
   The diagnostic stays in the report. The waiver expires at 1.4.329, where the layer correctly

@@ -98,14 +98,10 @@ impl EffectReader
 
             if wrong != .Zero
             {
-                let given = .effectsAlone(owner, at, inst) & wrong ? String{} : .describeGiven(owner, at, wrong)
-                let place = strictPlace(function, at)
-                findings.add(StrictFinding{
-                    unit: place.unit,
-                    start: place.start,
-                    length: place.length,
-                    id: .StrictErrEffect,
-                    args: [{"what", given.isEmpty() ? .describe(owner, at, inst, wrong) : given}, {"value", String.from(nameOfEffect(wrong))}, {}]})
+                let given   = .effectsAlone(owner, at, inst) & wrong ? String{} : .describeGiven(owner, at, wrong)
+                var finding = findingAt(function, at, .StrictErrEffect)
+                finding.args = [{"what", given.isEmpty() ? .describe(owner, at, inst, wrong) : given}, {"value", String.from(nameOfEffect(wrong))}, {}]
+                findings.add(#move finding)
             }
         }
 
@@ -323,13 +319,9 @@ private impl EffectReader
             // The comparison of a value that holds this one is written by the compiler, which proves nothing.
             if i == 0 and isEquality(function)
             {
-                let place = strictPlace(function, mark.at)
-                findings.add(StrictFinding{
-                    unit: place.unit,
-                    start: place.start,
-                    length: place.length,
-                    id: .StrictErrEqualsCondition,
-                    args: [{"value", String.from(textOnLine(function.program, mark.unit, mark.node))}, {}, {}]})
+                var finding = findingAt(function, mark.at, .StrictErrEqualsCondition)
+                finding.args = [{"value", String.from(textOnLine(function.program, mark.unit, mark.node))}, {}, {}]
+                findings.add(#move finding)
             }
 
             if mark.isGiven
@@ -339,13 +331,9 @@ private impl EffectReader
 
             if .readsAllocator(function, mark)
             {
-                let place = strictPlace(function, mark.isGiven ? mark.first : mark.at)
-                findings.add(StrictFinding{
-                    unit: place.unit,
-                    start: place.start,
-                    length: place.length,
-                    id: .StrictErrUnprovenCondition,
-                    args: [{"what", String.from("the state of an allocator")}, {}, {}]})
+                var finding = findingAt(function, mark.isGiven ? mark.first : mark.at, .StrictErrUnprovenCondition)
+                finding.args = [{"what", String.from("the state of an allocator")}, {}, {}]
+                findings.add(#move finding)
             }
             else if mark.isGiven
             {
@@ -384,16 +372,12 @@ private impl EffectReader
     {
         let program = function.program
         let name    = mark.function == NoValue ? "" : program.names.get(program.symbols[program.functions[mark.function].symbol].name)
-        let place   = strictPlace(function, mark.at)
         let writer  = .writerBefore(function.info.target, mark.at)
-        findings.add(StrictFinding{
-            unit: place.unit,
-            start: place.start,
-            length: place.length,
-            id: .StrictErrUnprovenCondition,
-            args: [{"value", String.from(textOnLine(program, mark.unit, mark.node))},
-                   {name == "" ? "" : "sym", String.from(name)},
-                   {writer == "" ? "" : "what", String.from(writer)}]})
+        var finding = findingAt(function, mark.at, .StrictErrUnprovenCondition)
+        finding.args = [{"value", String.from(textOnLine(program, mark.unit, mark.node))},
+                        {name == "" ? "" : "sym", String.from(name)},
+                        {writer == "" ? "" : "what", String.from(writer)}]
+        findings.add(#move finding)
     }
 
     // Returns the name of a function that a clause would let the condition at `at` be proven, or nothing.
@@ -454,13 +438,9 @@ private impl EffectReader
             let inst = ref function.code.code[at]
             if isCall(inst.op) and .effectsOf(owner, at, inst) & .Writes
             {
-                let place = strictPlace(function, at)
-                findings.add(StrictFinding{
-                    unit: place.unit,
-                    start: place.start,
-                    length: place.length,
-                    id: .StrictErrUnprovenCondition,
-                    args: [{"what", .describe(owner, at, inst, .Writes)}, {}, {}]})
+                var finding = findingAt(function, at, .StrictErrUnprovenCondition)
+                finding.args = [{"what", .describe(owner, at, inst, .Writes)}, {}, {}]
+                findings.add(#move finding)
             }
         }
     }

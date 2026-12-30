@@ -146,6 +146,7 @@ enum AstKind: u8
     UnreachableStmt           // `unreachable`
     DeferStmt                 // `defer { ... }`
     WithStmt                  // `with value { ... }`
+    MembershipExpr            // `value in (...)` or `value not in (...)`
 }
 
 // States what one slot of a node holds.
@@ -234,6 +235,7 @@ namespace Slot
     enum BinaryExpr: u32 { Left, Right }
     enum LogicalExpr: u32 { Left, Right }
     enum RelationalExpr: u32 { Left, Right }
+    enum MembershipExpr: u32 { Value, Items }
     enum NullCoalescingExpr: u32 { Left, Right }
     enum OptionalChainExpr: u32 { Value }
     enum ConditionalExpr: u32 { Condition, Then, Else }
@@ -432,6 +434,7 @@ private func buildLayouts()->KindTable!{AstKind, AstLayout, AstKind.count}
     table.set(.ScopedBreakStmt, layoutOf(.Token))
     table.set(.DeferStmt, layoutOf(.Node))
     table.set(.WithStmt, layoutOf(.Node, .Node))
+    table.set(.MembershipExpr, layoutOf(.Node, .List))
     return table
 }
 

@@ -823,7 +823,7 @@ impl Decoder
     }
 
     // Finishes reading and validates the end of the document.
-    mtd end() fail => try .finishDocument()
+    mtd end()->void fail => try .finishDocument()
 
     private mtd finishDocument() fail
     {
@@ -899,7 +899,7 @@ impl IDecoder for Decoder
         try .serializer.beginRoot()
     }
 
-    mtd impl end() fail => try .finishDocument()
+    mtd impl end()->void fail => try .finishDocument()
 
     mtd impl beginField(val: Swag.TypeValue)->bool fail
         where ends .serializer

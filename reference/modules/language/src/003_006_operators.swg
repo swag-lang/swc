@@ -426,6 +426,41 @@ modifier to promote operands to at least 32 bits before the operation.
 
 /**
 
+# Membership Tests
+
+'value in (a, b, low to high)' checks whether the value equals a listed item or lies inside
+one of the ranges. 'not in' gives the opposite result. The subject is evaluated once.
+The parenthesized list has one or more items. Each value and range bound is a compile-time
+constant in the subject's type, so an enum member can use a leading dot. A tagged union
+compares its tag. Use 'is' or a tagged union 'case' to bind a matching value.
+
+A range ending in 'to high' includes 'high'. A range ending in 'until high' excludes it.
+Either form can omit the lower bound. This syntax tests a finite list written in the program.
+Use a collection's lookup operation to test membership in a runtime collection.
+
+The membership operators bind after arithmetic and bitwise operators, and before 'and'
+and 'or'. Like the other comparisons, they need parentheses when the result is compared.
+*/
+
+enum Signal
+{
+    Stop
+    Yield
+    Go
+}
+
+func mustPause(signal: Signal)->bool => signal in (.Stop, .Yield)
+
+#test
+{
+    Swag.require(mustPause(.Yield) and not mustPause(.Go))
+    #assert(3 + 4 in (0, 2 to 7, 9 until 12))
+    #assert(12 not in (0, 2 to 7, 9 until 12))
+    #assert(-2 in (until 0))
+}
+
+/**
+
 # Operator Precedence
 
 Precedence runs from tightest (top) to loosest (bottom). Operators listed on the
@@ -439,7 +474,7 @@ unwrap ref deref not ~ - +    (prefix)
 &
 ^
 |
-<=> < <= > >= is is not
+<=> < <= > >= is is not in not in
 == !=
 and
 or
@@ -473,7 +508,7 @@ and its message gives the parentheses that keep the reading of the table:
   operator. It needs no parentheses beside 'and' and 'or', or on the right side.
 - The fallback of 'orelse', also after 'catch', cannot be a comparison, 'and', 'or' or a
   ternary.
-- A comparison, including `is` and `is not`, cannot be the operand of another comparison.
+- A comparison, including a type or membership test, needs parentheses as the operand of another comparison.
 - `value is not T` means `not (value is T)`. A negated test cannot bind a name with `as`.
 - A shift or a bit operator cannot take an arithmetic operation as an operand. Shifts and
   bit operators mix with each other as the table says.

@@ -416,7 +416,7 @@ impl Curve
     }
 
     // Returns whether the curve holds no key at all.
-    mtd const isEmpty() => .keys.isEmpty()
+    mtd const isEmpty()->bool => .keys.isEmpty()
 
     // Inserts `key` at its place in abscissa order and returns the index it landed on.
     //

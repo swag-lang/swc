@@ -549,3 +549,40 @@ using Swag, Core
     Swag.require(pick.position.x > name.position.x)
     Swag.require(form.contentHeight > 0)
 }
+
+// A child that takes the free room leaves none to move the stack by, and one with a limit leaves the rest.
+#test
+{
+    for mode in [StackLayoutMode.HorizontalEnd, StackLayoutMode.HorizontalCenter]
+    {
+        var host: Testing.HeadlessHost
+        host.setup(260, 160)
+        let stack = StackLayoutCtrl.create(ref host.root, mode, {0, 0, 200, 100})
+        stack.spacing = 10
+        let fixed  = Wnd.create!{Wnd}(stack, {0, 0, 50, 20})
+        let expand = Wnd.create!{Wnd}(stack, {0, 0, 30, 20})
+        expand.layoutSpec.policyX = .Expand
+        expand.layoutSpec.weightX = 1
+        stack.computeLayout()
+        Swag.require(fixed.position.x == 0 and expand.position.x == 60 and expand.position.right() == 200)
+
+        expand.maxSize.x = 100
+        stack.computeLayout()
+        Swag.require(expand.position.width == 100)
+        Swag.require(fixed.position.x == (mode == .HorizontalEnd ? 40_f32 : 20_f32))
+    }
+}
+
+// A stack that runs backwards keeps its children on whole pixels, their sizes rounded.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 160)
+    let stack = StackLayoutCtrl.create(ref host.root, .Right, {0, 0, 200, 100})
+    stack.spacing = 10
+    let first = Wnd.create!{Wnd}(stack, {0, 0, 50.4, 20})
+    let next  = Wnd.create!{Wnd}(stack, {0, 0, 30.6, 20})
+    stack.computeLayout()
+    Swag.require(first.position.right() == 200 and first.position.width == 50)
+    Swag.require(next.position.x == Math.round(next.position.x) and next.position.right() <= first.position.x - 9)
+}

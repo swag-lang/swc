@@ -1524,7 +1524,20 @@ impl MemoryChecker
                 continue
             }
 
-            .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
+            var first = event.place.first
+            var size  = event.place.size
+            if event.kind == .Ends and event.place.indexedSize != 0 and not .isInferred() and event.place.base != NoValue
+            {
+                let root = .paramOf(.sourceOf(event.place.base), 0)
+                if root < .paramPlace.count and .graph.find(.paramPlace[root].region) == .graph.find(event.place.region)
+                {
+                    // The clause must cover every possible element. The event itself still ends an unknown element.
+                    first = event.place.indexedFirst
+                    size  = event.place.indexedSize
+                }
+            }
+
+            .climb(event.place.region, first, size, .allowed.toSlice(), event.place.base)
             let isWhole = .isInWhole(event.place.region)
             var isFound, isFirstHeld: bool
             for ref root in .climbed

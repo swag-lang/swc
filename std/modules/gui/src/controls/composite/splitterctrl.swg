@@ -568,7 +568,7 @@ impl SplitterCtrl
 
     // Reports whether panes are stacked vertically.
     #[Swag.Inline]
-    mtd const isVertical() => .flags.has(.Vertical)
+    mtd const isVertical()->bool => .flags.has(.Vertical)
 
     // Adds `pane` and optionally creates a title label for it.
     //

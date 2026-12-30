@@ -367,7 +367,7 @@ impl Inspector
     }
 
     // Folds an unfolded inspector and unfolds a folded one, as its key does.
-    mtd toggleFolded()
+    mtd toggleFolded()->void
         where ends any Application.animator.animations => .setFolded(not .folded)
 
     // Returns the height the body needs to hold the header and every row.

@@ -14,10 +14,10 @@ func depReleaseBox(box: *maybe *s32)
 }
 
 #[Swag.NoInline]
-func depReleaseBoxWrapper(box: *maybe *s32) => depReleaseBox(box)
+func depReleaseBoxWrapper(box: *maybe *s32)->void => depReleaseBox(box)
 
 #[Swag.NoInline]
-func depReleaseBoxOuter(box: *maybe *s32) => depReleaseBoxWrapper(box)
+func depReleaseBoxOuter(box: *maybe *s32)->void => depReleaseBoxWrapper(box)
 
 #[Swag.NoInline]
-func depReleaseSecondBox(_: *maybe *s32, box: *maybe *s32) => depReleaseBoxOuter(box)
+func depReleaseSecondBox(_: *maybe *s32, box: *maybe *s32)->void => depReleaseBoxOuter(box)

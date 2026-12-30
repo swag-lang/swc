@@ -104,7 +104,7 @@ public impl RenderGpu
         return result
     }
 
-    mtd opDrop() => .close()
+    mtd opDrop()->void => .close()
 
     // Releases the renderer's resources without closing the borrowed device.
     mtd close()

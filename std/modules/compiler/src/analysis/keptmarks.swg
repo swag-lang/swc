@@ -254,13 +254,15 @@ impl KeptMarks
     }
 
     // Returns how far the element that a value shows can be from the first one of its array, plus one, or zero when
-    // nothing tells it.
-    mtd const roomOf(value: IrValue, needsBounds = false)->u32
+    // nothing tells it. `deferredOffset`, when given, must be the one recorded for the array, and `accessSize` must fit in one element.
+    mtd const roomOf(value: IrValue, needsBounds = false, deferredOffset = Swag.U64.Max, accessSize = 0_u64)->u32
     {
         let low = countFirst(.elements, it.value < value)
 
         return low < .elements.count and
                .elements[low].value == value and
+               (deferredOffset == Swag.U64.Max or .elements[low].deferredOffset == deferredOffset) and
+               accessSize <= .elements[low].elementBytes and
                (not needsBounds or .elements[low].bounded) ? .elements[low].room : 0
     }
 }

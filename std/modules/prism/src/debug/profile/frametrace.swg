@@ -34,7 +34,7 @@ struct FrameTrace
 impl FrameTrace
 {
     // Adds the jobs and passes of `stats` to the trace.
-    mtd add(stats: *const FrameStats) => .addFrame(stats, false)
+    mtd add(stats: *const FrameStats)->void => .addFrame(stats, false)
 
     internal mtd addTimelineFrame(stats: *const FrameStats, shadows: maybe *const VirtualShadowStats = null) => .addFrame(stats, true, shadows)
 

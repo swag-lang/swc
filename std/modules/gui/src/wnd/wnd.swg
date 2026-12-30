@@ -643,34 +643,34 @@ impl Wnd
     #[Swag.Inline]
     {
         // Returns the application that owns this window.
-        mtd app() => .surface!.app
+        mtd app()->*Application => .surface!.app
 
         // Returns the root content view of this window's surface.
-        mtd topView() => .surface!.wnd.view
+        mtd topView()->*Wnd => .surface!.wnd.view
 
         // Returns the root surface window.
-        mtd topWindow() => .surface!.wnd
+        mtd topWindow()->*SurfaceWnd => .surface!.wnd
 
         // Returns the resolved theme.
-        mtd theme() => .style.refr!.theme
+        mtd theme()->*Theme => .style.refr!.theme
 
         // Returns the resolved theme metrics.
-        mtd themeMetrics() => ref .style.refr!.theme.metrics
+        mtd themeMetrics()->*ThemeMetrics => ref .style.refr!.theme.metrics
 
         // Returns the resolved theme colors.
-        mtd themeColors() => ref .style.refr!.theme.colors
+        mtd themeColors()->*ThemeColors => ref .style.refr!.theme.colors
 
         // Returns the resolved theme image rectangles.
-        mtd themeRects() => ref .style.refr!.theme.rects
+        mtd themeRects()->*ThemeImageRects => ref .style.refr!.theme.rects
 
         // Returns the current frame timing.
-        mtd timing() => ref .surface!.app.timing
+        mtd timing()->*const Time.FrameTiming => ref .surface!.app.timing
 
         // Returns the time between the last two painted frames of the surface, in seconds.
-        mtd paintDeltaSeconds() => .surface!.paintDeltaSeconds
+        mtd paintDeltaSeconds()->f32 => .surface!.paintDeltaSeconds
 
         // Returns the resolved font family.
-        mtd font() => .style.resolvedFont()
+        mtd font()->FontFamily => .style.resolvedFont()
     }
 
     // Returns how much of the top of this window the top strip of its surface covers.
@@ -1995,10 +1995,10 @@ impl Wnd
     }
 
     // Replaces all four margins with `value`.
-    mtd setAllMargins(value: f32) => .setMargin(value, value, value, value)
+    mtd setAllMargins(value: f32)->void => .setMargin(value, value, value, value)
 
     // Replaces the left, top, right, and bottom margins from `value`.
-    mtd setAllMargins(value: Math.Vector4) => .setMargin(value.x, value.y, value.z, value.w)
+    mtd setAllMargins(value: Math.Vector4)->void => .setMargin(value.x, value.y, value.z, value.w)
 
     // Updates selected inner paddings; `Swag.F32.Inf` leaves an edge unchanged.
     mtd setPadding(left: f32 = Swag.F32.Inf, top: f32 = Swag.F32.Inf, right: f32 = Swag.F32.Inf, bottom: f32 = Swag.F32.Inf)
@@ -2031,10 +2031,10 @@ impl Wnd
     }
 
     // Replaces all four paddings with `value`.
-    mtd setAllPaddings(value: f32) => .setPadding(value, value, value, value)
+    mtd setAllPaddings(value: f32)->void => .setPadding(value, value, value, value)
 
     // Replaces the left, top, right, and bottom paddings from `value`.
-    mtd setAllPaddings(value: Math.Vector4) => .setPadding(value.x, value.y, value.z, value.w)
+    mtd setAllPaddings(value: Math.Vector4)->void => .setPadding(value.x, value.y, value.z, value.w)
 
     // Removes a child from this window's child list without destroying it.
     //

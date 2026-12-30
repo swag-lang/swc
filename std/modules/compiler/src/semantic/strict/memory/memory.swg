@@ -33,6 +33,8 @@ struct MemoryPlace
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
     from:   u64                         // Where this address is
     bytes:  TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
+    indexedFirst: u64                    // Start of a bounded array argument, for checking a clause that covers all of it
+    indexedSize:  u64                    // Size of this span, zero when none is known
 }
 
 // Holds something that ends a place.
@@ -914,6 +916,15 @@ impl MemoryChecker
         }
 
         result.isHeld = false
+        if result.indexedSize != 0
+        {
+            let first = place.steps[0].first
+            if place.count != 1 or first > result.size or place.steps[0].size > result.size - first
+            {
+                result.indexedSize = 0
+            }
+        }
+
         for k in place.count
         {
             let step = ref place.steps[k]

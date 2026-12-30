@@ -87,7 +87,7 @@ impl FileDropHighlight
     }
 
     // Shows that `bounds`, in the parent's local coordinates, takes the file.
-    mtd showTargetIn(bounds: Math.Rectangle, showPrompt = false) => .aim(bounds, bounds, showPrompt ? .prompt.toString() : "")
+    mtd showTargetIn(bounds: Math.Rectangle, showPrompt = false)->void => .aim(bounds, bounds, showPrompt ? .prompt.toString() : "")
 
     // Moves the wash to `target`, a place of `area`, and names the result with `label`.
     //

@@ -25,7 +25,7 @@ impl Icon
 {
     // Reports whether the borrowed list still describes the frame this icon was created for.
     #[Swag.Inline]
-    mtd const isValid() => .imageList != null and
+    mtd const isValid()->bool => .imageList != null and
                            .imageList.isValid() and
                            .imageList.revision == .imageListRevision and
                            .index >= 0 and

@@ -57,3 +57,10 @@ func runNative(module: *const IrModule, options: NativeOptions, arguments: [..] 
     let directory = ElfDirectory.create()
     return directory.run(module, options, arguments)
 }
+
+// Runs a compiled program in a directory of its own, and returns the finished process.
+func runCompiled(program: *const CompiledProgram)->Env.Process
+{
+    let directory = ElfDirectory.create()
+    return expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+}

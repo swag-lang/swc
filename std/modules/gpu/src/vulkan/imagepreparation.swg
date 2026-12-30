@@ -34,7 +34,7 @@ impl VulkanImagePreparation
     }
 
     // Waits for the worker phase. The device thread still has to advance or collect it.
-    public mtd waitForPreparation() => .work.wait()
+    public mtd waitForPreparation()->void => .work.wait()
 
     public mtd const isPending()->bool => .work.isPending()
     public mtd const needsViews()->bool => .stage == .Views

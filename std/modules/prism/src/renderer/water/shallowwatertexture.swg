@@ -142,7 +142,7 @@ impl ShallowWaterTexture
     // Depth, discharge and transported foam interpolate between the last two
     // completed states. Residual wet marks use the last physical wetness sample.
     // The grid origin, dimensions, cell size and whether wetness is stored must match creation.
-    mtd update(simulation: *const ShallowWater) fail => try .updateSurface(simulation, null)
+    mtd update(simulation: *const ShallowWater)->void fail => try .updateSurface(simulation, null)
 
     // Updates the texture as in [[Prism.ShallowWaterTexture.update]] and measures the
     // interpolation, packing and device-write phases. Durations include any blocking inside

@@ -396,7 +396,7 @@ impl Array
 
     // Returns whether the array contains no elements.
     #[Inline]
-    mtd const isEmpty() => .count == 0
+    mtd const isEmpty()->bool => .count == 0
 
     // Returns a mutable slice containing all elements of the array.
     mtd toSlice()->[..] T

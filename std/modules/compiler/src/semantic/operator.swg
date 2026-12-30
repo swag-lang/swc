@@ -331,7 +331,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
-        if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+        if mayBeNull(record, value)
         {
             return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }

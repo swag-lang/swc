@@ -41,6 +41,32 @@ using Core, Gpu.Vulkan
     }
 }
 
+// The split-pass report is waived for the checked submission, in the plain form of a 1.4 layer
+// and behind the header that a 1.3 layer puts in front of it.
+#test
+{
+    const Text = "vkQueueSubmit2(): pSubmits[0].pCommandBufferInfos[2].commandBuffer resumes a render pass instance, but there is no suspended render pass instance. More."
+    const Header = "Validation Error: [ VUID-VkSubmitInfo2KHR-commandBuffer-06192 ] Object 0: handle = 0x7, type = VK_OBJECT_TYPE_QUEUE; | MessageID = 0x36954245 | "
+    var log = VulkanValidationLog{layerVersion: makeApiVersion(0, 1, 3, 275), layerImplementation: 1}
+    log.splitThread = Env.Process.currentThreadId()
+    log.splitQueue = 7
+    log.splitEnds.add(2)
+
+    var headed = String.from(Header)
+    headed += Text
+    var plain = String.from(Text)
+    let id = String.from("VUID-VkSubmitInfo2KHR-commandBuffer-06192")
+    let objects = [VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_QUEUE, objectHandle: 7}]
+    for text in [plain.buffer, headed.buffer]
+    {
+        let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: id.buffer, pMessage: text, objectCount: 1, pObjects: ref objects[0]}
+        discard onValidationMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, ref data, ref log)
+    }
+
+    let report = log.report()
+    Swag.require(report.received == 2 and report.waived == 2 and not log.unexpected.load())
+}
+
 // A flood replaces the oldest records without losing the total or reordering the snapshot.
 #test
 {

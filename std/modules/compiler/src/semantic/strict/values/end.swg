@@ -167,15 +167,11 @@ func checkHiddenEnds(function: *const StrictFunction, findings: *Array!{StrictFi
             continue
         }
 
-        let place  = strictPlace(function, cast(u32, at))
-        let symbol = program.functions[callee].symbol
-        findings.add(StrictFinding{
-            unit: place.unit,
-            start: place.start,
-            length: place.length,
-            id: .StrictErrEffect,
-            args: [{"sym", String.from(symbol == 0 ? "" : program.names.get(program.symbols[symbol].name))},
-                   {"value", String.from(program.names.get(program.symbols[program.types.structOf(hidden).symbol].name))},
-                   {}]})
+        let symbol  = program.functions[callee].symbol
+        var finding = findingAt(function, cast(u32, at), .StrictErrEffect)
+        finding.args = [{"sym", String.from(symbol == 0 ? "" : program.names.get(program.symbols[symbol].name))},
+                        {"value", String.from(program.names.get(program.symbols[program.types.structOf(hidden).symbol].name))},
+                        {}]
+        findings.add(#move finding)
     }
 }

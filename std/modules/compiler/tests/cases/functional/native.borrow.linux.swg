@@ -70,8 +70,7 @@ func requireCall(module: *const IrModule, name: string, expected: bool)
         requireCall(ref lowered.module, "fill", not alone)
         if alone
         {
-            let directory = ElfDirectory.create()
-            let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+            let process   = runCompiled(ref program)
             Swag.require(process.exitCode() == 0 and process.standardOutput() == "70")
         }
     }
@@ -82,11 +81,22 @@ func requireConflict(source: string)
     let parsed  = ParsedSources.from([source])
     let program = expect compileProgram(parsed.sources.toSlice(), {lowering: {safety: {borrows: true}}})
     Swag.require(program.errorCount == 0)
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let process   = runCompiled(ref program)
     Swag.require(process.exitCode() != 0)
     let message = process.standardError()
     Swag.require(Utf8.contains(cast([..] const u8, message), "conflicts with the 16 bytes borrowed"), message)
+}
+
+// Requires that `update` needs no check to write apart from what it borrows, and what the program prints.
+func requireApart(source, expected: string, loc = #callerlocation)
+{
+    let parsed  = ParsedSources.from([source])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0, "", loc)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    requireCall(ref lowered.module, "update", false)
+    let process = runCompiled(ref program)
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == expected, process.standardOutput(), loc)
 }
 
 // The write is in a different function from the one that holds the value.
@@ -151,8 +161,7 @@ func requireConflict(source: string)
         Swag.require(lowered.errorCount == 0)
         let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
         requireCall(ref lowered.module, "read", not separate)
-        let directory = ElfDirectory.create()
-        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        let process   = runCompiled(ref program)
         if separate
         {
             Swag.require(process.exitCode() == 0 and process.standardOutput() == "1119")
@@ -193,8 +202,7 @@ func requireConflict(source: string)
         Swag.require(lowered.errorCount == 0)
         let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
         requireCall(ref lowered.module, "read", not checked)
-        let directory = ElfDirectory.create()
-        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        let process   = runCompiled(ref program)
         Swag.require(process.exitCode() == 0 and process.standardOutput() == "12112221")
     }
 }
@@ -271,14 +279,7 @@ func requireConflict(source: string)
 
         """
     let apart   = Format.toString(Source, "ref row.count")
-    let parsed  = ParsedSources.from([apart.toString()])
-    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
-    Swag.require(lowered.errorCount == 0)
-    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
-    requireCall(ref lowered.module, "update", false)
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-    Swag.require(process.exitCode() == 0 and process.standardOutput() == "2531")
+    requireApart(apart.toString(), "2531")
     for address in ["ref row.first.b", "ref row.last.a", "cast(*u64, cast(u64, ref row.count) + 1)"]
     {
         let overlap = Format.toString(Source, address)
@@ -311,14 +312,7 @@ func requireConflict(source: string)
     for operation, i in ["Swag.memcpy(target, ref source, 16)", "Swag.memset(target, 0, 16)"]
     {
         let apart   = Format.toString(Source, operation, "ref row.middle")
-        let parsed  = ParsedSources.from([apart.toString()])
-        var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
-        Swag.require(lowered.errorCount == 0)
-        let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
-        requireCall(ref lowered.module, "update", false)
-        let directory = ElfDirectory.create()
-        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-        Swag.require(process.exitCode() == 0 and process.standardOutput() == (i == 0 ? "259" : "250"))
+        requireApart(apart.toString(), i == 0 ? "259" : "250")
         for address in ["ref row.first", "cast(*Item, cast(u64, ref row.middle) + 1)"]
         {
             let overlap = Format.toString(Source, operation, address)
@@ -354,14 +348,7 @@ func requireConflict(source: string)
 
         """
     let apart   = Format.toString(Source, "ref row.count", "ref row.count")
-    let parsed  = ParsedSources.from([apart.toString()])
-    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
-    Swag.require(lowered.errorCount == 0)
-    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
-    requireCall(ref lowered.module, "update", false)
-    let directory = ElfDirectory.create()
-    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-    Swag.require(process.exitCode() == 0 and process.standardOutput() == "31197")
+    requireApart(apart.toString(), "31197")
     requireConflict(Format.toString(Source, "ref row.last.b", "ref row.count").toString())
     requireConflict(Format.toString(Source, "ref row.count", "ref row.first.b").toString())
 }
@@ -572,8 +559,7 @@ func requireConflict(source: string)
         requireCall(ref lowered.module, "putItem", not alone)
         if alone
         {
-            let directory = ElfDirectory.create()
-            let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+            let process   = runCompiled(ref program)
             Swag.require(process.exitCode() == 0 and process.standardOutput() == "46")
         }
     }
@@ -610,8 +596,7 @@ func requireConflict(source: string)
         let program = expect compileProgram([LoweringSource{ref file, ref syntax}], {lowering: {safety: {borrows: true}}, countsChecks: true})
         Swag.require(program.errorCount == 0)
         Swag.require(program.checks.counts[Borrow] == (cached ? 1 : 0), program.checks.describe().toString())
-        let directory = ElfDirectory.create()
-        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        let process   = runCompiled(ref program)
         Swag.require(process.exitCode() == 0 and process.standardOutput() == (cached ? "true" : "false"), process.standardOutput())
     }
 }

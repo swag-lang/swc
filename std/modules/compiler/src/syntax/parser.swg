@@ -138,6 +138,8 @@ private struct SyntaxParser
     operandFirst:    TokenId = NoToken     // Tokens of the last operand of a type constructor
     operandLast:     TokenId = NoToken
     topLevelAccess:  TokenId = NoToken     // Access word that applies here
+    isPublicFile:    bool                 // A '#global' directive gives declarations public access
+    inStatement:     bool                 // A function declared here belongs to a local scope
     memberAccess:    TokenId = NoToken
     memberReadOnly:  TokenId = NoToken
     topLevelStorage: u16     // Storage words that apply here
@@ -1201,7 +1203,7 @@ private impl SyntaxParser
         return left
     }
 
-    // Reads the comparisons and the type test `is`.
+    // Reads comparisons, type tests, and membership tests.
     mtd parseComparison(minimum: s32)->NodeId
     {
         let start = .index
@@ -1216,21 +1218,34 @@ private impl SyntaxParser
         var left = first
         while left != 0
         {
-            let precedence = comparisonPrecedence(.kind)
+            let kind = .kind
+            let isNotIn = kind == .KwdNot and .nextIs(.KwdIn)
+            let precedence = comparisonPrecedence(isNotIn ? .KwdIn : kind)
             if precedence < minimum
             {
                 break
             }
 
-            let isTest = .kind == .KwdIs
-            let token  = .consume()
+            let token = .consume()
             .checkNotOperand(left, start, token)
             if .isComparisonNode(left)
             {
                 .errorOperand(.ParserErrChainedComparison, start, token - 1, token)
             }
 
-            if isTest
+            if kind == .KwdIn or isNotIn
+            {
+                if isNotIn
+                {
+                    discard .consume()
+                }
+
+                .addLink()
+                left = .parseMembership(left, token)
+                continue
+            }
+
+            if kind == .KwdIs
             {
                 .addLink()
                 let negation = .acceptToken(.KwdNot)
@@ -1279,6 +1294,37 @@ private impl SyntaxParser
         }
 
         return left
+    }
+
+    // Reads a nonempty parenthesized list of values and ranges.
+    mtd parseMembership(value: NodeId, token: TokenId)->NodeId
+    {
+        let open = .expectToken(.SymLeftParen, .ParserErrExpectedTokenBefore)
+        if open == NoToken
+        {
+            return 0
+        }
+
+        let mark = .scratch.count
+        if .kind == .SymRightParen
+        {
+            .error(.ParserErrEmptyMembership, .index)
+        }
+        else
+        {
+            for
+            {
+                .pushNode(.parseRange())
+                if not .accept(.SymComma) or .kind == .SymRightParen
+                {
+                    break
+                }
+            }
+        }
+
+        let items = .takeList(mark)
+        discard .expectClosing(.SymRightParen, open)
+        return .add(.MembershipExpr, token, value, items)
     }
 
     // Reads the arithmetic and bitwise operators by precedence climbing.
@@ -1376,7 +1422,7 @@ private impl SyntaxParser
     mtd const isComparisonNode(node: NodeId)->bool
     {
         let kind = .tree.kindOf(node)
-        return kind == .RelationalExpr or kind == .IsTypeExpr or
+        return kind == .RelationalExpr or kind == .MembershipExpr or kind == .IsTypeExpr or
                (kind == .UnaryExpr and .tree.kindOf(.tree.slot(node, 0)) == .IsTypeExpr)
     }
 
@@ -3118,7 +3164,14 @@ private impl SyntaxParser
         let mark  = .scratch.count
         while .kind == .CompilerGlobal
         {
-            .pushNode(.parseGlobal())
+            let directive = .parseGlobal()
+            let mode      = .tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode))
+            if mode == cast(u32, GlobalMode.Public) or mode == cast(u32, GlobalMode.Export)
+            {
+                .isPublicFile = true
+            }
+
+            .pushNode(directive)
         }
 
         let globals = .takeList(mark)
@@ -3667,6 +3720,13 @@ private impl SyntaxParser
         var body: NodeId
         if .accept(.SymEqualGreater)
         {
+            let access   = .topLevelAccess
+            let isPublic = access != NoToken ? .kindAt(access) == .KwdPublic : .isPublicFile
+            if returnType == 0 and isPublic and not .inStatement
+            {
+                .error(.ParserErrPublicExpressionReturn, .index - 1)
+            }
+
             flags |= NodeFlag.FuncShort
             body  = .parseExpression()
         }
@@ -4701,6 +4761,10 @@ private impl SyntaxParser
         }
 
         defer .nesting -= 1
+        let saved = .inStatement
+        .inStatement = true
+        defer .inStatement = saved
+
         switch .kind
         {
         case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen, .KwdDestructure:
@@ -5916,7 +5980,7 @@ private func isOperator(kind: TokenKind)->bool
     {
     case .SymAsterisk, .SymSlash, .SymPercent, .SymPlus, .SymMinus, .SymGreaterGreater,
          .SymLowerLower, .SymAmpersand, .SymCircumflex, .SymPipe, .SymEqualEqual, .SymBangEqual,
-         .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs,
+         .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs, .KwdIn, .KwdNot,
          .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe, .KwdOrElse, .SymQuestion, .KwdAs:
         return true
 
@@ -5929,7 +5993,7 @@ private func comparisonPrecedence(kind: TokenKind)->s32
     switch kind
     {
     case .SymEqualEqual, .SymBangEqual: return 5
-    case .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs: return 6
+    case .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs, .KwdIn: return 6
     default: return -1
     }
 }

@@ -376,7 +376,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
                   : floating ? "__parallelTryAutoFloatTransform"
                   : second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
                   : grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
-    let symbol = program.find(runtimeScope(program), program.names.intern(service))
+    let symbol = runtimeSymbol(program, service)
     if symbol == 0 or program.symbols[symbol].kind != .Function
     {
         return NoValue
@@ -598,8 +598,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                      : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
     let volumeEntry = floating and second.name != 0 ? "__parallelFloatBinaryVolumeTransform"
                       : floating ? "__parallelFloatVolumeTransform" : transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
-    let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
-    let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
+    let entry  = volume ? volumeEntry : grid ? gridEntry : rangeEntry
+    let symbol = runtimeSymbol(program, entry)
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -724,7 +724,7 @@ private func lowerDeviceReduction(body: *Body, node: NodeId, low, high: Operand,
     }
 
     discard loadContext(program)
-    let symbol = program.find(runtimeScope(program), program.names.intern(reduction == .Add ? "__parallelSum" : "__parallelExtreme"))
+    let symbol = runtimeSymbol(program, reduction == .Add ? "__parallelSum" : "__parallelExtreme")
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device reduction support"})

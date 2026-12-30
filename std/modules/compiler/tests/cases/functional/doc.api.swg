@@ -364,6 +364,29 @@ const PublicApi = #raw """
     requireNoPart(page, "href=\"#Factory_value\"")
 }
 
+// A declaration without a body retains its last clause even if the clause has no operand node.
+#test
+{
+    var sample: DocSample
+    sample.input.space = "Compiler_doc_test"
+    sample.add("effects.swg", """
+        #global public
+
+        interface PageReader
+        {
+            mtd render() where waits
+            mtd clear() where ends tls
+        }
+
+        """)
+
+    let page = sample.makePage()
+    let render = partBetween(page, "id=\"Compiler_doc_test_PageReader_render\"", "</section>")
+    let clear  = partBetween(page, "id=\"Compiler_doc_test_PageReader_clear\"", "</section>")
+    requirePart(render, "where</span> waits")
+    requirePart(clear, ">tls</span>")
+}
+
 // The links to the sources give the line of the declarations, the last one without a line break included.
 #test
 {

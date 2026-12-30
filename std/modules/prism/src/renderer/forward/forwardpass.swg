@@ -246,16 +246,16 @@ struct DrawRange
 
 impl DrawRange
 {
-    // Returns the indices a draw of state `state` of primitive `gpu` draws.
-    func of(renderer: *const Renderer, gpu: *const GpuPrimitive, state: DrawPipelines)->DrawRange
+    // Returns the indices a draw of level `level` of primitive `gpu` draws.
+    func of(renderer: *const Renderer, gpu: *const GpuPrimitive, level: u32)->DrawRange
     {
-        if state.level == NoLevel
+        if level == NoLevel
         {
             return {gpu.indexCount, 0, 0}
         }
 
-        let level = ref renderer.meshLevels[state.level]
-        return {level.indexCount, level.firstIndex, level.page}
+        let drawn = ref renderer.meshLevels[level]
+        return {drawn.indexCount, drawn.firstIndex, drawn.page}
     }
 }
 
@@ -354,7 +354,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         var indices  = gpu.indices
         var storage  = 0_u32
         var packed   = false
-        var range    = DrawRange.of(renderer, gpu, state)
+        var range    = DrawRange.of(renderer, gpu, state.level)
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]

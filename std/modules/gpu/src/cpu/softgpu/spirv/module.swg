@@ -42,32 +42,6 @@ public struct Module
 
 public impl Module
 {
-    // Parses and decodes the words of a SPIR-V module.
-    //
-    // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
-    // module never fails while it runs. The modules of Vulkan shaders are decoded, whether a compiler
-    // or an assembler wrote them: vertex, fragment, compute, task and mesh entry points, integers of
-    // 8 to 64 bits and floats of 16 to 64 bits, their vectors, matrices, arrays and structs, the
-    // GLSL.std.450 extended instructions, buffers reached by device address, the subgroup operations,
-    // on subgroups of 4 invocations, and the ray queries of `GL_EXT_ray_query`.
-    //
-    // A `checked` module reports the undefined operations that it runs in
-    // [[Gpu.SoftGpu.Spirv.Module.faults]]. Its results are the same, and it runs several times slower.
-    // The other modules have no check and do not pay for them.
-    func parse(words: [..] const u32, checked = false)->Module fail
-    {
-        var result: #returntype
-        result.checked = checked
-        var decoder = Decoder{words: words, mod: ref result}
-        let count = try decoder.prepare()
-
-        // The first entry of the move table is reserved: index zero means no moves.
-        result.moves.add(0)
-        result.moves.add(0)
-        try decoder.run(count)
-        return result
-    }
-
     // Returns the entry point called `name`, or null.
     mtd const entry(name: string)->maybe *const EntryPoint
     {

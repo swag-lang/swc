@@ -939,7 +939,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Marked files also need semantic checks on their targets, exercise of their generic instances and review
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
-  All 13 standard module setup files have the file-level annotation.
+  All 13 standard module setup files have the file-level annotation. The target-aware
+  inventory with tests counts 1,792 of 3,196 production files and 1,117 of 2,741 test files
+  strict for Linux. It counts 1,706 of 3,098 production files and 1,080 of 2,653 test files
+  strict for Windows.
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
@@ -952,10 +955,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `audio` | 7 of 141 | 22 of 111 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 495 | 98 of 488 |
-  | `gpu` | 62 of 176 | 26 of 175 |
-  | `video` | 98 of 318 | 132 of 206 |
+  | `gpu` | 61 of 176 | 26 of 175 |
+  | `video` | 98 of 320 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 491 of 578 | 359 of 424 |
+  | `compiler` | 492 of 580 | 360 of 425 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1003,6 +1006,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   extraction declares that its output lines keep views of the original source text. The 49
   documentation and driver cases pass natively in each Release configuration and check for
   Windows.
+- Evidence: adding an IR value or constant to an instruction buffer is strict. The emitter
+  describes the growth of its value table and code buffer and their separation. The focused
+  optimizer tests pass natively in both Release configurations and check for Windows,
+  including the updated backward-minimum cases. Pattern emitters with both arrays under one
+  receiver still need a separation proof at their calls.
 - Evidence: the compiler recognizes the bisection, row-minimum and reduction-suffix loop
   patterns in strict code. Matching declares which scratch arrays can grow. The four optimizer
   tests compare the transformed paths in each native Release configuration and check for
@@ -1140,7 +1148,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   template copies in strict mode. The 268 native fixtures keep their order and results in both
   Release configurations, and 408 Linux and 407 Windows cases check. Code, templates, masks,
   move records and debug source agree byte for byte on six shaders. Paired timings do not
-  resolve a stable decode throughput change. The parse entry still sits in a legacy source.
+  resolve a stable decode throughput change.
+- Evidence: the public SoftGpu parser and the branch, switch, phi and call emitters now check
+  in strict code. The function emission driver still needs to separate its analysis and loop
+  state from the instruction words it borrows. Both native Release configurations retain all
+  269 cases. Across six shaders in each execution mode, all 15,022 comparison words agree.
 - Evidence: formatted SPIR-V rejections now retain their message through the error runtime,
   so a later parse cannot replace it. A strict regression holds two errors across a third parse.
   All three diagnostic texts and their error type match the baseline. The 269 native SoftGpu
@@ -1256,6 +1268,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   fixture `thread.publication.swg` checks the two callback slots and exactly one execution after
   start and wait. It passes natively in both Release configurations and checks for Windows.
   The engine startup contracts still carry that effect while the two steps share a checker model.
+- Evidence: Video resolves MP4 track color descriptions and completes display color metadata
+  in strict code. The 51 MP4, HEIF, AVIF and deep-frame cases pass natively in both Release
+  configurations and check for Windows. The display conversion and codec open paths still
+  need proofs for their separate output planes and stream owners.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
@@ -1759,8 +1775,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 565 of 579. All three module
-  setup files are strict. Of 771 application test files, 746 remain unmarked. Scope's strict
+  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 567 of 581. All three module
+  setup files are strict. Of 772 application test files, 747 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of

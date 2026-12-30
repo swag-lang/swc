@@ -165,6 +165,77 @@ impl Decoder
         return offset
     }
 
+    // Emits the code of one function.
+    mtd emitFunction(at, index: u32) fail
+    {
+        .curFunction = index
+        let analysisInput = FunctionAnalysisInput{words: .words, ids: .ids.toSlice(), types: .mod.types.toSlice(),
+                                                  heads: .decoHead.toSlice(), decos: .decos.toSlice()}
+        .analysis.analyze(analysisInput, at, index)
+        .curOrd = 0
+        .mod.functions[index].entryPc = cast(u32, .mod.code.count)
+        .mergeStack.clear()
+        .patches.clear()
+        .beginLoops(at)
+
+        var pos = at + (.words[at] >> 16)
+        for
+        {
+            let first  = .words[pos]
+            let len    = first >> 16
+            let opcode = cast(SpvOp, first & 0xFFFF)
+            if opcode == SpvOp.FunctionEnd
+            {
+                break
+            }
+
+            .curAt   = pos
+            .curSite = NoValue
+            let start = cast(u32, .mod.code.count)
+            if .physical
+            {
+                try .emitAddressed(pos, len, opcode)
+            }
+            else
+            {
+                try .emitInstruction(pos, len, opcode)
+            }
+
+            if producesValue(opcode) and .mod.code.count > start
+            {
+                let first   = cast(Ins, .mod.code[start])
+                let defined = ref .ids[.word(pos, 2)]
+                if writesDestinationFirst(first)
+                {
+                    defined.defPos    = start
+                    defined.defAt     = pos
+                    defined.defCopies = false
+                }
+                else if first == Ins.Copy1 or first == Ins.Copy
+                {
+                    defined.defPos    = start
+                    defined.defEnd    = cast(u32, .mod.code.count)
+                    defined.defAt     = pos
+                    defined.defCopies = true
+                }
+            }
+
+            if opcode != SpvOp.Label
+            {
+                .curOrd += 1
+            }
+
+            pos += len
+        }
+
+        for patch in .patches
+        {
+            .mod.code[patch.at] = .ids[patch.label].index
+        }
+
+        try .endLoops()
+    }
+
     // Emits one instruction of a function body.
     mtd emitInstruction(at, len: u32, opcode: SpvOp) fail
     {

@@ -2860,7 +2860,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrBlock" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrBlock</span> <a class="api-item-permalink" href="#Compiler_IrBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L158">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrBlock" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrBlock</span> <a class="api-item-permalink" href="#Compiler_IrBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L196">src</a></div>
 <p>Holds a run of instructions entered at its first one and left by its last one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrBlock</span></span></div>
 </section>
@@ -2875,7 +2875,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrFunction</span> <a class="api-item-permalink" href="#Compiler_IrFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L177">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrFunction</span> <a class="api-item-permalink" href="#Compiler_IrFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L216">src</a></div>
 <p>Holds one function.</p>
 <p>The parameters are the first values. Blocks are filled one at a time and in order: start each one with <a href="#Compiler_IrFunction_beginBlock">Compiler.IrFunction.beginBlock</a>. Block zero is the entry.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrFunction</span></span></div>
@@ -2947,7 +2947,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrHostFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrHostFunction</span> <a class="api-item-permalink" href="#Compiler_IrHostFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L260">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrHostFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrHostFunction</span> <a class="api-item-permalink" href="#Compiler_IrHostFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L311">src</a></div>
 <p>Describes a function of the host program that the module calls.</p>
 <p>An integer narrower than 64 bits reaches it zero-extended: the types here hold no sign.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrHostFunction</span></span></div>
@@ -2992,7 +2992,7 @@ unit.<span class="SFct">parse</span>(source)
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrInst" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrInst</span> <a class="api-item-permalink" href="#Compiler_IrInst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L145">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrInst" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrInst</span> <a class="api-item-permalink" href="#Compiler_IrInst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L170">src</a></div>
 <p>Holds one instruction. The last one of each block, and only that one, is <span class="code-inline">Jump</span>, <span class="code-inline">Branch</span>, <span class="code-inline">Return</span> or <span class="code-inline">Trap</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrInst</span></span></div>
 </section>
@@ -3019,7 +3019,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrModule" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrModule</span> <a class="api-item-permalink" href="#Compiler_IrModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L330">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrModule" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrModule</span> <a class="api-item-permalink" href="#Compiler_IrModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L387">src</a></div>
 <p>Holds the code and the data of one program.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrModule</span></span></div>
 </section>
@@ -3058,7 +3058,7 @@ unit.<span class="SFct">parse</span>(source)
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrRelocation" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrRelocation</span> <a class="api-item-permalink" href="#Compiler_IrRelocation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L286">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrRelocation" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrRelocation</span> <a class="api-item-permalink" href="#Compiler_IrRelocation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L337">src</a></div>
 <p>Asks for the address of a function or of module data to be written in the module data.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrRelocation</span></span></div>
 </section>
@@ -3199,7 +3199,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrSlot" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrSlot</span> <a class="api-item-permalink" href="#Compiler_IrSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L165">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrSlot" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrSlot</span> <a class="api-item-permalink" href="#Compiler_IrSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L203">src</a></div>
 <p>Describes a stack variable whose address is taken.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrSlot</span></span></div>
 </section>
@@ -3218,12 +3218,12 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Compiler_IrValue" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Compiler.IrValue</span> <a class="api-item-permalink" href="#Compiler_IrValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L134">src</a></div>
+<div class="api-item api-item-alias"><span id="Compiler_IrValue" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Compiler.IrValue</span> <a class="api-item-permalink" href="#Compiler_IrValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L148">src</a></div>
 <p>Refers to a value of a function, a register that can be written several times.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">IrValue</span> = <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrVariable</span> <a class="api-item-permalink" href="#Compiler_IrVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L321">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrVariable</span> <a class="api-item-permalink" href="#Compiler_IrVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L378">src</a></div>
 <p>Tells where a value is in the module data: a variable, a constant or a part of one.</p>
 <p>An address that the module names belongs to the value when it is one of these bytes, which <a href="#Compiler_placeData">Compiler.placeData</a> relies on. The byte after the value is one of them, for the address of its end.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrVariable</span></span></div>
@@ -6558,7 +6558,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Compiler_IrOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.IrOp</span> <a class="api-item-permalink" href="#Compiler_IrOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L27">src</a></div>
+<div class="api-item api-item-enum"><span id="Compiler_IrOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.IrOp</span> <a class="api-item-permalink" href="#Compiler_IrOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L33">src</a></div>
 <p>Names every IR operation.</p>
 <p><span class="code-inline">d</span>, <span class="code-inline">a</span>, <span class="code-inline">b</span> and <span class="code-inline">imm</span> are the fields of <a href="#Compiler_IrInst">Compiler.IrInst</a>, and <span class="code-inline">T</span> its type. An integer has no sign of its own: the operation states how it reads its operands. A float operation that gives a NaN does not state its sign nor its payload.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">IrOp</span>: <span class="STpe">u8</span></span></div>
@@ -6773,7 +6773,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Compiler_IrTrap" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.IrTrap</span> <a class="api-item-permalink" href="#Compiler_IrTrap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L115">src</a></div>
+<div class="api-item api-item-enum"><span id="Compiler_IrTrap" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.IrTrap</span> <a class="api-item-permalink" href="#Compiler_IrTrap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L129">src</a></div>
 <p>Names what <a href="#Compiler_IrOp_Trap">Compiler.IrOp.Trap</a> reports.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">IrTrap</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -9867,12 +9867,12 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NoToken</span> = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#namespace_Swag_U32">U32</a></span>.<span class="SCst"><a href="swag.runtime.html#Swag_U32_Max">Max</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_NoValue" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NoValue</span> <a class="api-item-permalink" href="#Compiler_NoValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L141">src</a></div>
+<div class="api-item api-item-const"><span id="Compiler_NoValue" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NoValue</span> <a class="api-item-permalink" href="#Compiler_NoValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L163">src</a></div>
 <p>Stands for a value that is absent, such as the result of a call to a function without one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NoValue</span> = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#namespace_Swag_U32">U32</a></span>.<span class="SCst"><a href="swag.runtime.html#Swag_U32_Max">Max</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_RoundedFloat" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.RoundedFloat</span> <a class="api-item-permalink" href="#Compiler_RoundedFloat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L138">src</a></div>
+<div class="api-item api-item-const"><span id="Compiler_RoundedFloat" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.RoundedFloat</span> <a class="api-item-permalink" href="#Compiler_RoundedFloat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L152">src</a></div>
 <p>Tells, in the <span class="code-inline">imm</span> of a sum, a difference, a product or a quotient of floats, that its result is rounded, and that its operands are, even where [[Compiler.contractFloats]] rounds a product and a sum once.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">RoundedFloat</span> = <span class="SNum">1_</span><span class="STpe">u64</span></span></div>
 </section>
@@ -10938,36 +10938,36 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">requiredCount</span>(<span class="STpe">me</span>, actual: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_addBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addBlock</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L223">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_addBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addBlock</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L267">src</a></div>
 <p>Reserves a block, to be referred to before it is filled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addBlock</span>()-&gt;<span class="STpe">u32</span>
     <span class="SLgc">where</span> ends .blocks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_addSlot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addSlot</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L215">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_addSlot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addSlot</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L260">src</a></div>
 <p>Adds a stack variable.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addSlot</span>(size, align: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
     <span class="SLgc">where</span> ends .slots</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_addValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addValue</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L207">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_addValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.addValue</span> <a class="api-item-permalink" href="#Compiler_IrFunction_addValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L249">src</a></div>
 <p>Adds a value of type <span class="code-inline">type</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addValue</span>(type: <span class="SCst"><a href="#Compiler_IrType">IrType</a></span>)-&gt;<span class="SCst"><a href="#Compiler_IrValue">IrValue</a></span>
     <span class="SLgc">where</span> ends .values</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_beginBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.beginBlock</span> <a class="api-item-permalink" href="#Compiler_IrFunction_beginBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L231">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_beginBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.beginBlock</span> <a class="api-item-permalink" href="#Compiler_IrFunction_beginBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L275">src</a></div>
 <p>Makes the next instructions belong to <span class="code-inline">block</span>, which must not have been filled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginBlock</span>(block: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_emit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.emit</span> <a class="api-item-permalink" href="#Compiler_IrFunction_emit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L249">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_emit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.emit</span> <a class="api-item-permalink" href="#Compiler_IrFunction_emit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L300">src</a></div>
 <p>Adds an instruction to <span class="code-inline">block</span>, the one last begun.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">emit</span>(block: <span class="STpe">u32</span>, inst: <span class="SCst"><a href="#Compiler_IrInst">IrInst</a></span>)
     <span class="SLgc">where</span> ends .code</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrRelocation_wordOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrRelocation.wordOf</span> <a class="api-item-permalink" href="#Compiler_IrRelocation_wordOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L297">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrRelocation_wordOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrRelocation.wordOf</span> <a class="api-item-permalink" href="#Compiler_IrRelocation_wordOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L354">src</a></div>
 <p>Returns the word to write for <span class="code-inline">address</span>, where the data has <span class="code-inline">before</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">wordOf</span>(address, before: <span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>

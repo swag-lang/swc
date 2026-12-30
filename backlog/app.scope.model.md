@@ -668,7 +668,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
 - Next: measure with more cold openings whether the meshes of the partial scene, which cook during
-  the import, delay the complete scene. Bring the lights and the sky of the map into the partial
+  the import, delay the complete scene. Use the Electric Dreams route in [std.prism.210](std.prism.md#stdprism210--keep-electric-dreams-navigable-from-the-first-preview-through-streaming)
+  and the memory limits in [std.prism.211](std.prism.md#stdprism211--admit-large-worlds-against-host-and-device-memory-together).
+  Time the first displayed response to motion across the scene swap separately from the first
+  preview. Bring the lights and the sky of the map into the partial
   scene, which needs a way to find their actors without opening every package. A cache of
   mesh descriptions, keyed by path, size and modification time, would spare most of the 10 s of
   processor time that a warm import still uses. Opening the materials and textures ahead, as the

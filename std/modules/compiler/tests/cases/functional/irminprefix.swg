@@ -5,6 +5,8 @@ using Core
 enum Form
 {
     Basic
+    Earlier
+    Advanced
     High
     Left
     Corner
@@ -36,21 +38,29 @@ func makeRow(module: *IrModule, form: Form, n: u64)
         }
     }
 
-    var b      = IrWriter.start(module, "costs", .I64, [.I64])
-    let row    = b.op(.GlobalAddress, .I64, imm: 16)
-    let chars  = b.op(.GlobalAddress, .I64, imm: form == .Alias ? 16 : 512)
-    let key    = b.integer(.I8, 1)
-    let limit  = b.integer(.I64, cast(s64, n) + 1)
-    let one    = b.integer(.I64, 1)
-    let two    = b.integer(.I64, 2)
-    let minus  = b.integer(.I64, -1)
-    let cost   = b.integer(.I32, form == .Increment ? 2 : 1)
-    let corner = b.value(.I32)
-    let left   = form == .Shared ? corner : b.value(.I32)
-    let i      = b.value(.I64)
-    let body   = b.addBlock()
-    let done   = b.addBlock()
-    b.copy(i, form == .Start ? two : one)
+    var b       = IrWriter.start(module, "costs", .I64, [.I64])
+    let row     = b.op(.GlobalAddress, .I64, imm: 16)
+    let chars   = b.op(.GlobalAddress, .I64, imm: form == .Alias ? 16 : 512)
+    let key     = b.integer(.I8, 1)
+    let limit   = b.integer(.I64, cast(s64, n) + 1)
+    let one     = b.integer(.I64, 1)
+    let two     = b.integer(.I64, 2)
+    let minus   = b.integer(.I64, -1)
+    let cost    = b.integer(.I32, form == .Increment ? 2 : 1)
+    let corner  = b.value(.I32)
+    let left    = form == .Shared ? corner : b.value(.I32)
+    let i       = b.value(.I64)
+    let dynamic = form == .Earlier or form == .Advanced
+    let before  = dynamic ? b.addBlock() : NoValue
+    let body    = b.addBlock()
+    let done    = b.addBlock()
+    b.copy(i, form == .Start or form == .Advanced ? two : one)
+    if dynamic
+    {
+        b.jump(before)
+        b.begin(before)
+    }
+
     b.copy(corner, b.integer(.I32, form == .Corner ? -1 : 7))
     b.copy(left, b.integer(.I32, form == .Left ? -1 : 9))
     b.jump(body)
@@ -92,7 +102,12 @@ func makeRow(module: *IrModule, form: Form, n: u64)
             var pass: MinPrefix
             let places  = [KeptPlace{16, form == .Short ? 4 * n : 4 * (n + 1) + 1}, {512, n + 1}]
             let changed = pass.run(ref module.functions[0], ref graph, places)
-            Swag.require(changed == (form == .Basic or form == .High or form == .Left or form == .Corner))
+            Swag.require(changed == (form == .Basic or
+                                     form == .Earlier or
+                                     form == .Advanced or
+                                     form == .High or
+                                     form == .Left or
+                                     form == .Corner))
             Swag.require(verifyModule(ref module).isValid())
             if not changed
             {

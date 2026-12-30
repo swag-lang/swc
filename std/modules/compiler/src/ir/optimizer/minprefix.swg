@@ -10,14 +10,15 @@ struct MinPrefix
 {
     private
     {
-        row:       u32
-        bytes:     u32
-        key:       u32
-        index:     u32
-        corner:    u32
-        left:      u32
-        limit:     u64
-        temporary: Array!{bool}
+        row:          u32
+        bytes:        u32
+        key:          u32
+        index:        u32
+        corner:       u32
+        left:         u32
+        limit:        u64
+        dynamicStart: bool
+        temporary:    Array!{bool}
     }
 }
 
@@ -135,20 +136,20 @@ private impl MinPrefix
             return false
         }
 
-        let entry  = f.blocks[h - 1]
-        var starts = false
+        let entry = f.blocks[h - 1]
+        .dynamicStart = true
         for i in entry.first until entry.first + entry.count - 1
         {
             let item = ref f.code[i]
             if writesValue(item) and item.dst == .index
             {
-                starts = item.op == .Copy and defs.numberOf(f, item.a, 0) == 1
-            }
-        }
+                if item.op != .Copy or defs.numberOf(f, item.a, 0) != 1
+                {
+                    return false
+                }
 
-        if not starts
-        {
-            return false
+                .dynamicStart = false
+            }
         }
 
         // The vector exit reconstructs only the two carries and the index.
@@ -215,7 +216,7 @@ private impl MinPrefix
         // most 2^31, including the next carry. Adding up to eight cannot
         // wrap. The initial diagonal retains its original modular add.
         let bound     = f.constant(ref f.code, .I32, 0x80000000, pos)
-        let can       = f.compute(ref f.code, IrInst{op: .LeU, type: .I32, a: .left, b: bound, position: pos})
+        var can       = f.compute(ref f.code, IrInst{op: .LeU, type: .I32, a: .left, b: bound, position: pos})
         let zero      = f.constant(ref f.code, .I32, 0, pos)
         let scale     = f.constant(ref f.code, .I64, 2, pos)
         let step      = f.constant(ref f.code, .I64, 8, pos)
@@ -235,6 +236,15 @@ private impl MinPrefix
             previous[i] = .unpack(f, pos, f.constant(ref f.code, .I64, bits, pos))
             let by = f.constant(ref f.code, .I32, 1_u64 << cast(u32, i), pos)
             amounts[i] = .vec(f, pos, .Splat, by, by)
+        }
+
+        // The preheader may follow guards which versioned the loop. The
+        // scalar fallback retains the incoming index in every other case.
+        if .dynamicStart
+        {
+            let one    = f.constant(ref f.code, .I64, 1, pos)
+            let starts = f.compute(ref f.code, IrInst{op: .Eq, type: .I64, a: .index, b: one, position: pos})
+            can = f.compute(ref f.code, IrInst{op: .And, type: .I8, a: can, b: starts, position: pos})
         }
 
         f.code.add(IrInst{op: .Branch, dst: can, a: check, b: h, position: pos})

@@ -84,7 +84,7 @@ impl MeshPlanScratch
         {
             let streamed = ref meshes[index]
             let coarsest = cast(u32, streamed.levels.count - 1)
-            let proxy    = Math.min(streamed.proxy, coarsest)
+            let proxy    = streamed.base()
             for level in proxy to coarsest
             {
                 fixed += streamed.levels[level].bytes
@@ -123,7 +123,7 @@ impl MeshPlanScratch
         for index in active where meshes[index].levels.count
         {
             let streamed = ref meshes[index]
-            let proxy    = Math.min(streamed.proxy, cast(u32, streamed.levels.count - 1))
+            let proxy    = streamed.base()
             streamed.target = proxy
             if not room or streamed.needed >= proxy
             {
@@ -214,7 +214,7 @@ func meshLevelPriority!{T}(streamed: *const T, level: u32, levelError, shadowErr
     }
 
     // The levels down to the proxy come right after the coarsest one, whatever the view.
-    if level >= streamed.proxy
+    if level >= streamed.base()
     {
         return (MeshStreaming.CoarsePriority + meshNeed!{T}(streamed)) - MeshStreaming.ProxyLag
     }
@@ -284,6 +284,12 @@ struct MeshPlanEntry
 
     target: u32
     needed: u32
+}
+
+impl MeshPlanEntry
+{
+    // Finest level that has to be resident, whatever the views need.
+    mtd const base()->u32 => Math.min(.proxy, cast(u32, .levels.count - 1))
 }
 
 struct CameraMeshDemand
@@ -589,7 +595,7 @@ impl MeshPlanner
 
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
-                          stage: mesh.stage, seen: mesh.seen, proxy: mesh.proxy,
+                          stage: mesh.stage, seen: mesh.seen, proxy: mesh.base(),
                           resident: mesh.resident, drawn: mesh.drawn, recentLevels: mesh.recentLevels,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority, rootBytes: mesh.rootBytes})
             for level in mesh.levels

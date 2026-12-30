@@ -525,8 +525,10 @@ private impl Renderer
                 discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
             }
 
-            .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
-            .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
+            .measureDraws(world, items, frame.viewProjection, eye, scale, size)
+            let measures = .streamMeasures.toSlice()
+            .measureImageDemand(world, items, measures, frame.viewProjection, eye, scale, size, size / area)
+            .measureMeshDemand(world, items, measures, frame.viewProjection, eye, scale, size / area, ref state.gpuCulling)
 
             if not frame.gpuCulling
             {

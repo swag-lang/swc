@@ -39,6 +39,7 @@ struct VulkanMemoryBlock
 {
     memory:    VkDeviceMemory
     size:      u64
+    used:      u64      // Bytes of the block handed out to resources.
     typeIndex: u32
     linear:    bool
     #[Swag.View]
@@ -49,8 +50,9 @@ struct VulkanMemoryBlock
 
 // Sub-allocates device memory for buffers and images.
 //
-// Every resource takes a range of a 64 MiB block of its memory type, first fit, aligned as the
-// driver requires; a resource of half a block or more gets a dedicated allocation. Host-visible
+// Every resource takes a range of a 64 MiB block of its memory type, aligned as the driver
+// requires, from the fullest block that has room: the emptier blocks can then drain and go back to
+// the driver. A resource of a quarter of a block or more gets a dedicated allocation. Host-visible
 // blocks are mapped once for their whole life, so mapping a buffer costs nothing.
 struct VulkanMemory
 {
@@ -187,25 +189,47 @@ impl VulkanMemory
         let allocationSize = (requirements.size + atom - 1) & ~(atom - 1)
 
         let blockSize = .budget ? Math.clamp(.budget / 16, 64 * 1024_u64, VulkanBlockSize) : VulkanBlockSize
-        if allocationSize >= blockSize / 2
+        if allocationSize >= blockSize / 4
         {
             return try .allocateDedicated(allocationSize, typeIndex, coherent)
         }
 
-        for index in .blocks.count
+        // A failed search can leave a range that is large enough but badly aligned, so each round
+        // only considers the blocks after the last one tried, from the fullest to the emptiest.
+        var tried = Swag.U64.Max
+        var after = Swag.U64.Max
+        for
         {
-            let block = ref .blocks[index]
-            if block.memory == cast(VkDeviceMemory, 0) or block.typeIndex != typeIndex or block.linear != linear
+            var best = Swag.U64.Max
+            for ref block, index in .blocks
             {
-                continue
+                if block.memory == cast(VkDeviceMemory, 0) or block.typeIndex != typeIndex or block.linear != linear or
+                   block.freeLimit < allocationSize
+                {
+                    continue
+                }
+
+                let later = block.used < tried or (block.used == tried and index > after)
+                if later and (best == Swag.U64.Max or block.used > .blocks[best].used)
+                {
+                    best = index
+                }
+            }
+
+            if best == Swag.U64.Max
+            {
+                break
             }
 
             var allocation: VulkanAllocation
-            if .take(cast(u32, index), allocationSize, alignment, ref allocation)
+            if .take(cast(u32, best), allocationSize, alignment, ref allocation)
             {
                 allocation.coherent = coherent
                 return allocation
             }
+
+            tried = .blocks[best].used
+            after = best
         }
 
         // No block has room: add one, reusing a released slot.
@@ -238,6 +262,7 @@ impl VulkanMemory
         {
             .memory    = fresh.memory
             .size      = size
+            .used      = 0
             .typeIndex = typeIndex
             .linear    = linear
             .mapped    = fresh.mapped
@@ -325,6 +350,7 @@ impl VulkanMemory
         }
 
         let block = ref .blocks[allocation.block - 1]
+        block.used -= allocation.size
         var index = 0_u64
         while index < block.free.count and block.free[index].offset < allocation.offset
         {
@@ -493,6 +519,7 @@ private impl VulkanMemory
                 block.free.removeAtOrdered(index)
             }
 
+            block.used       += size
             result.memory    = block.memory
             result.offset    = start
             result.size      = size

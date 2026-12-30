@@ -74,6 +74,7 @@ struct Need
     question: Question
     op:       IrOp = .Const     // A comparison of `value` with `base` when it is one, in place of the question
     holds:    bool
+    span:     u64     // Exclusive constant limit for the sum of an initial index and a trip count
 }
 
 // One bit for each known word. A failed scan is cached with no
@@ -1055,6 +1056,7 @@ impl GuardProver
         .slotBounds.clear()
         .writes.clear()
         .missedWrite = false
+        .indexReads.clear()
         .function    = function
         .graph       = graph
         .definitions = graph.describeValues(function)
@@ -1070,8 +1072,36 @@ impl GuardProver
         return bound.high == 0 and bound.low <= limit
     }
 
+    // Concentrate the span tests on loops with a relative index. This can
+    // replace both the checks of the destination and the checks of the source.
+    mtd hasRelativeIndex(function: *IrFunction, loop: u32)->bool
+    {
+        let graph = unwrap .graph
+        for block in graph.order where graph.loopOf[block] == loop
+        {
+            let place = function.blocks[block]
+            let last  = .code[place.first + place.count - 1]
+            if last.op != .Branch or not isIndexStop(function, last.a)
+            {
+                continue
+            }
+
+            let check = .definitionOf(last.dst)
+            if check and check.op == .LeU and check.type == .I64
+            {
+                let index = .definitionOf(check.b)
+                if index and index.op == .Sub
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
-    mtd passesInLoop(function: *IrFunction, block, loop: u32)->bool
+    mtd passesInLoop(function: *IrFunction, block, loop: u32, movesSpans: bool)->bool
         where ends .needs
     {
         const MaxLoopSteps = 2 * MaxSteps
@@ -1080,6 +1110,24 @@ impl GuardProver
         .loop = loop
         defer .loop = NoValue
         .beginProof(MaxLoopSteps)
+        if movesSpans and isIndexStop(function, last.a) and .spanNeed(last.dst, loop)
+        {
+            return true
+        }
+
+        let body = function.blocks[block]
+        if movesSpans and isStop(function, last.a) and body.count >= 6 and function.blocks[last.b].count == 2 and
+           (unwrap .graph).predecessorsOf(last.b).count == 1
+        {
+            let next = function.blocks[last.b].first + 1
+            if .code[next].op == .Branch and isIndexStop(function, .code[next].a) and
+               .checkedAddOrSub(function, body.first + body.count - 6) and
+               .spanNeed(.code[next].dst, loop, .code[body.first + body.count - 6].dst)
+            {
+                return true
+            }
+        }
+
         if isStop(function, last.a) and (.canCount(last.dst, loop) or .accumulatesInLoop(last.dst, loop))
         {
             return true
@@ -2605,6 +2653,85 @@ private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
 // Loops.
 private impl GuardProver
 {
+    // A checked index based on a zero-based counter fits when its entire span fits.
+    mtd spanNeed(condition, loop: u32, result = NoValue)->bool
+    {
+        let check = .definitionOf(condition)
+        if not check or check.op != .LeU or check.type != .I64 or result != NoValue and check.b != result
+        {
+            return false
+        }
+
+        let limit  = .constantOf(check.a)
+        let index  = .definitionOf(check.b)
+        if not limit.isKnown or limit.bits == 0 or limit.bits > cast(u64, Swag.S64.Max) or not index
+        {
+            return false
+        }
+
+        let distance = index.op == .Sub ? index.b : NoValue
+        let sum      = distance == NoValue ? index : .definitionOf(index.a)
+        if not sum or sum.op != .Add or distance != NoValue and not .isBefore(distance)
+        {
+            return false
+        }
+
+        let graph  = unwrap .graph
+        let header = graph.loops[loop].header
+        let paths  = graph.predecessorsOf(header)
+        if paths.count != 2
+        {
+            return false
+        }
+
+        let back  = graph.isInLoop(paths[0], loop) ? 0_u32 : 1_u32
+        let latch = paths[back]
+        if not graph.isInLoop(latch, loop) or graph.isInLoop(paths[1 - back], loop)
+        {
+            return false
+        }
+
+        let block = .function!.blocks[latch]
+        let last  = .code[block.first + block.count - 1]
+        if last.op != .Branch or last.a != header or graph.isInLoop(last.b, loop)
+        {
+            return false
+        }
+
+        let test = .definitionOf(last.dst)
+        if not test or test.op != .LtS or test.type != .I64 or not .isBefore(test.b)
+        {
+            return false
+        }
+
+        let next = .beforeCopy(test.a)
+        let step = .definitionOf(next)
+        if not step or step.op != .Add or step.type != .I64
+        {
+            return false
+        }
+
+        let stride = .constantOf(step.b)
+        let name   = .names[step.a]
+        if not stride.isKnown or stride.bits != 1 or name.block != header or name.input == NoValue or
+           .beforeCopy(.inputs[name.input + back]) != next
+        {
+            return false
+        }
+
+        let seed = .constantOf(.beforeCopy(.inputs[name.input + (1 - back)]))
+        let base = sum.a == step.a ? sum.b : sum.a
+        if not seed.isKnown or seed.bits != 0 or (sum.a != step.a and sum.b != step.a) or not .isBefore(base)
+        {
+            return false
+        }
+
+        // The shifted index is also in range if its distance is smaller
+        // than the initial index. Both values are then nonnegative.
+        return .addNeed(Need{question: Question{value: base, base: test.b}, span: limit.bits}) and
+               (distance == NoValue or .addNeed(Need{Question{distance, base}, .LeU, true}))
+    }
+
     // A comparison adds at most one per turn. Leave enough room in the
     // initial sum for every back edge and the last turn, which can fail.
     mtd canCount(condition, loop: u32)->bool
@@ -2881,6 +3008,7 @@ private impl GuardProver
             let other = ref it.question
             if it.op == need.op and
                it.holds == need.holds and
+               it.span == need.span and
                other.value == question.value and
                other.base == question.base and
                other.isSigned == question.isSigned and

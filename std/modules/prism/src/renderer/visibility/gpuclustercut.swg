@@ -2372,7 +2372,14 @@ impl Renderer
             return false
         }
 
-        let dag       = ref streamed.clusters
+        let dag = ref streamed.clusters
+        // While a root loads, most draws of a large scene stop here: decide it before any matrix.
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
+           not .clusterTables.isResident(meshIndex, dag.root())
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance), padInShader: true),
                                         transform: transform,
@@ -2387,12 +2394,6 @@ impl Renderer
         while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
         {
             classic -= 1
-        }
-
-        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
-        {
-            return false
         }
 
         let culling = ref .gpuCulling
@@ -2454,7 +2455,14 @@ impl Renderer
             return false
         }
 
-        let dag       = ref streamed.clusters
+        let dag = ref streamed.clusters
+        // While a root loads, most draws of a large scene stop here: decide it before any matrix.
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
+           not .clusterTables.isResident(meshIndex, dag.root())
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
         let texels    = shadowTexels(view)
         let cut       = MeshClusterView{frustum: clusterFrustum(transform, view.viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance), padInShader: true),
@@ -2472,12 +2480,6 @@ impl Renderer
         while classic and (cut.error == 0 or streamed.levels[classic].error * scale > cut.error)
         {
             classic -= 1
-        }
-
-        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
-           not .clusterTables.isResident(meshIndex, dag.root())
-        {
-            return false
         }
 
         let entry   = ClusterCutItem{item, false, cast(u64, streamed.levels[classic].indexCount) * 2 / 3, cast(u32, index), pipeline, view.key}

@@ -2,14 +2,6 @@
 
 using Core, Core.Math
 
-// One instance of the top level, as [[RayTracingScene.prepareFrame]] lists it from the instance
-// records of a [[RayScene]].
-struct RayPlacement
-{
-    transform: [12] f32     // Rows of the object to world transform, three by four.
-    primitive: u32          // Primitive of the scene, whose bottom level the instance places.
-}
-
 // The acceleration structures of a [[RayScene]], shared by traced lighting passes on devices
 // with ray queries through `shaders/tracerays.swg`.
 //
@@ -44,7 +36,7 @@ struct RayTracingScene
     proxyPace:        ProxyBuildPace
     entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
-    placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
+    placed:           u32     // Instances of the top level of the frame.
     instanceRevision: u64     // Instance table these placements represent.
     geometryRevision: u64     // Published software geometry checked for this instance table.
     incompleteProxies: bool   // A placed software proxy has no native bottom level yet.
@@ -175,7 +167,7 @@ impl IRenderPass for RayTracingScenePass
         }
         else
         {
-            commands.buildAccelerationStructure(scene.top, cast(u32, scene.placements.count))
+            commands.buildAccelerationStructure(scene.top, scene.placed)
         }
     }
 }
@@ -200,7 +192,7 @@ impl RayTracingScene
     mtd const isBuilt()->bool => .positions.isValid()
 
     // Returns the address of the top level of the frame, zero when using the software hierarchy.
-    mtd const frameTopAddress()->u64 => .placements.count ? .topAddress : 0
+    mtd const frameTopAddress()->u64 => .placed ? .topAddress : 0
 
     // Destroys every structure and buffer.
     mtd release(device: IDevice)
@@ -256,7 +248,7 @@ impl RayTracingScene
         device.destroyBuffer(.indices)
         .positions = {}
         .indices   = {}
-        .placements.clear()
+        .placed = 0
         .cook = {}
     }
 
@@ -387,7 +379,7 @@ impl RayTracingScene
         {
             .bottoms[primitive] = bottom
             .building.add(primitive)
-            .placements.clear()
+            .placed = 0
             .incompleteProxies = false
         }
     }
@@ -446,7 +438,7 @@ impl RayTracingScene
             return
         }
 
-        .placements.clear()     // Even a masked placeholder may refer to this bottom.
+        .placed = 0     // Even a masked placeholder may refer to this bottom.
         .incompleteProxies = false
         device.destroyAccelerationStructure(.bottoms[primitive])
         var retained = false
@@ -537,7 +529,7 @@ impl RayTracingScene
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
-                .placements.clear()
+                .placed = 0
                 .incompleteProxies = false
             }
             else if current and retry and not build.retried
@@ -670,17 +662,16 @@ impl RayTracingScene
     // frame, and writes them to the device, growing the top level when it is too small. The frame
     // then builds the top level.
     mtd prepareFrame(device: IDevice, scene: *const RayScene) fail
-        where ends .placements
     {
         Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
-        if (.placements.count or .incompleteProxies) and
+        if (.placed or .incompleteProxies) and
            .instanceRevision == scene.instanceRevision and .geometryRevision == scene.revision
         {
             return
         }
 
-        .placements.clear()
-        defer #fail .placements.clear()
+        .placed = 0
+        defer #fail .placed = 0
         .rebuild = false
         .incompleteProxies = false
         .instanceRevision = scene.instanceRevision
@@ -694,7 +685,7 @@ impl RayTracingScene
         }
 
         // Retain every placement in the software hierarchy when the top level cannot fit.
-        if not scene.instances.count or scene.ordered.isEmpty() or scene.ordered.count > limit
+        if not scene.placedCount() or scene.ordered.isEmpty() or scene.ordered.count > limit
         {
             return
         }
@@ -708,55 +699,27 @@ impl RayTracingScene
             break
         }
 
-        let hasBottom = anyBottom.isValid()
-        if hasBottom
-        {
-            .placements.reserve(scene.ordered.count)
-        }
-
         for instance in scene.ordered
         {
             // The shader chooses one traversal for the scene. A masked placeholder
             // can stand for an empty primitive, but hides a published software proxy.
             if not .bottomOf(instance.primitive).isValid() and scene.primitives[instance.primitive].triangleCount
             {
-                .placements.clear()
                 .incompleteProxies = true
                 return
             }
-
-            if not hasBottom
-            {
-                continue
-            }
-
-            var placement = RayPlacement{primitive: instance.primitive}
-            for row in 3
-            {
-                let r = instance.toWorld[row]
-                placement.transform[row * 4]     = r.x
-                placement.transform[row * 4 + 1] = r.y
-                placement.transform[row * 4 + 2] = r.z
-                placement.transform[row * 4 + 3] = r.w
-            }
-
-            .placements.add(placement)
         }
 
-        if not hasBottom
+        if not anyBottom.isValid()
         {
             return
         }
 
-        let count = cast(u32, .placements.count)
+        let count = cast(u32, scene.ordered.count)
         if count > .capacity
         {
             .releaseTop(device)
-            var capacity = Math.min(64_u32, limit)
-            while capacity < count
-            {
-                capacity = Math.min(capacity * 2, limit)
-            }
+            let capacity = cast(u32, Math.min(reservedTableRecords(0, count, 64), cast(u64, limit)))
 
             .instanceBuffer = try device.createBuffer(BufferDesc{size: cast(u64, capacity) * #sizeof(AccelerationInstance), usage: .AccelerationInput}, [])
             .top            = try device.createAccelerationStructure({level: .Top, instanceBuffer: .instanceBuffer, maxInstances: capacity, preferFastBuild: true})
@@ -764,16 +727,26 @@ impl RayTracingScene
             .capacity       = capacity
         }
 
-        var placed: Array!{AccelerationInstance}
-        placed.reserve(.placements.count)
-        for placement, index in .placements
+        // Write the records in batches, so a large world needs no second copy of its table.
+        const Batch = 8192_u64
+        var records: Array!{AccelerationInstance}
+        records.reserve(Math.min(scene.ordered.count, Batch))
+        for ref placement, index in scene.ordered
         {
             let bottom = .bottomOf(placement.primitive)
 
             // traceHardware in tracerays.swg uses bit 0 for rigid instances and bit 1 for the rest pose.
-            let mask = bottom.isValid() ? (scene.ordered[index].deforming() ? 2_u32 : 1_u32) : 0
+            let mask = bottom.isValid() ? (placement.deforming() ? 2_u32 : 1_u32) : 0
             var instance: AccelerationInstance
-            instance.transform       = placement.transform
+            for row in 3
+            {
+                let r = placement.toWorld[row]
+                instance.transform[row * 4]     = r.x
+                instance.transform[row * 4 + 1] = r.y
+                instance.transform[row * 4 + 2] = r.z
+                instance.transform[row * 4 + 3] = r.w
+            }
+
             instance.customIndexMask = cast(u32, index) | (mask << 24)
             instance.structure       = device.accelerationStructureAddress(bottom.isValid() ? bottom : anyBottom)
 
@@ -788,15 +761,22 @@ impl RayTracingScene
 
             // Only a simplified mesh needs its opaque hits exposed to the
             // ray guard. Exact opaque triangles stay on the hardware path.
-            if scene.ordered[index].offset > 0
+            if placement.offset > 0
             {
                 instance.offsetFlags |= 0x800000 | (cast(u32, AccelerationInstanceFlags.ForceNoOpaque) << 24)
             }
 
-            placed.add(instance)
+            records.add(instance)
+            if records.count == Batch or index + 1 == scene.ordered.count
+            {
+                let first = index + 1 - records.count
+                let bytes = Swag.makeSlice(cast([*] const u8, records.storage()), records.count * #sizeof(AccelerationInstance))
+                try device.writeBuffer(.instanceBuffer, first * #sizeof(AccelerationInstance), bytes)
+                records.clear()
+            }
         }
 
-        try device.writeBuffer(.instanceBuffer, 0, Swag.makeSlice(cast([*] const u8, placed.toSlice().buffer), placed.count * #sizeof(AccelerationInstance)))
+        .placed  = count
         .rebuild = true
     }
 

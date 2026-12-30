@@ -911,7 +911,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 71 of 168 | 28 of 171 |
   | `video` | 98 of 318 | 138 of 206 |
   | `gui` | 210 of 283 | 337 of 364 |
-  | `compiler` | 514 of 562 | 358 of 405 |
+  | `compiler` | 513 of 563 | 359 of 406 |
 
 - Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
   The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
@@ -942,6 +942,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the strict compiler accessors borrow bounded array ranges and typed syntax-tree
   lists from the storage that owns them. An empty array range still returns without reading its
   starting index.
+- Evidence: the compiler borrows the backing array of an item chain and checks its traversal
+  in strict code. Enum member collection and lookup are strict, including the end of lookup
+  table views when adding a member.
 - Waiting in the compiler formatter: the public entry needs a checked output borrow contract
   that permits reading markers from the previous output before replacing it.
 - Evidence: the Vulkan device copies its scalar settings in strict code. Shader paths

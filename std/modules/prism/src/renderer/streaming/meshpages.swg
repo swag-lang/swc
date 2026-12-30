@@ -976,6 +976,18 @@ private impl Renderer
                 continue
             }
 
+            // The GPU cuts nothing without the root ([[queueClusterCut]]): while roots load, most
+            // draws of a large scene stop here, before any measure.
+            let cellFade = world.cellFades[item.instance] != 0
+            let deformed = world.isDeformed(item.instance)
+            let cutHere  = onGpu and not cellFade and not deformed
+            let dag      = ref streaming.meshes[index].clusters
+            if dag.isEmpty() or (cutHere and not .clusterTables.isResident(index, dag.root()))
+            {
+                .addMeshPageDraw(deref item)
+                continue
+            }
+
             let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
             if not view.seen
             {
@@ -983,10 +995,8 @@ private impl Renderer
                 continue
             }
 
-            let gpu      = ref .primitives[item.primitive]
-            let cellFade = world.cellFades[item.instance] != 0
-            let deformed = world.isDeformed(item.instance)
-            if onGpu and not cellFade and not deformed
+            let gpu = ref .primitives[item.primitive]
+            if cutHere
             {
                 if .queueClusterCut(world, deref item, viewProjection, index, view.scale)
                 {

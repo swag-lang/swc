@@ -940,7 +940,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gpu` | 64 of 171 | 26 of 173 |
   | `video` | 98 of 318 | 132 of 206 |
   | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 490 of 569 | 353 of 415 |
+  | `compiler` | 487 of 569 | 353 of 415 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -967,6 +967,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the seven ImageReader animation blend operations and 18 reader fixtures are strict.
   The 26 reader tests include the alpha-pair sweep and the separate allocator case. That case
   still needs a lifetime contract for the two allocator interfaces.
+- Evidence: the borrow-route analysis, ELF version tables, and native source-row lookup are
+  strict. Debug source lookup takes a bounded slice of the selected line rows and returns a
+  view of the program line map. The native-program, Linux debug, and view-analysis selections
+  pass 33 native cases in each Release configuration. The Windows target checks 22 cases.
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.

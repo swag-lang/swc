@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Native
 
@@ -14,6 +15,7 @@ struct Place
 // Finds the places of the code in the sources, for the debug information.
 struct SourcePlaces
 {
+    #[Swag.View]
     program: *const Native.Program
     firsts:  Array!{u32}             // Position of the first byte of each source
     lines:   Array!{Array!{u32}}     // Offset of each line of each source
@@ -22,6 +24,7 @@ struct SourcePlaces
 impl SourcePlaces
 {
     func of(program: *const Native.Program)->SourcePlaces
+        where result from program
     {
         var result = SourcePlaces{program: program}
         var first  = 0_u32
@@ -61,6 +64,7 @@ impl SourcePlaces
 
     // Returns the rows of a function.
     mtd const rowsOf(range: Native.Range)->[..] const Native.LineRow
+        where result from .program.code.map.lines
     {
         let rows = ref .program.code.map.lines
 
@@ -71,7 +75,7 @@ impl SourcePlaces
 
         let first = find(rows, range.start)
         let end   = find(rows, range.start + range.size)
-        return Swag.makeSlice(rows.storage() + first, end - first)
+        return rows.toSlice()[first until end]
     }
 
     // Returns the place of the first row of a function that has one.

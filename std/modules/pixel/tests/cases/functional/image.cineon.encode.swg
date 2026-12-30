@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -5,7 +6,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var source = Image.create(13, 3, .RGB16)
-    let input  = cast([*] u16, source.pixels.storage())
+    let input  = pixelValues!{u16}(source.pixels.toSlice())
     for i in source.pixels.count / 2
     {
         let code = cast(u32, (i * 13 + i * i * 7) & 1023)
@@ -30,7 +31,7 @@ using Swag, Core, Core.Errors
     {
         var source = Image.create(17, 3, format)
         let count  = source.pixels.count / 2
-        let input  = cast([*] u16, source.pixels.storage())
+        let input  = pixelValues!{u16}(source.pixels.toSlice())
         for i in count
         {
             input[i] = cast(u16, ((i * i * 17 + i * 683 + 265) & 65535))
@@ -50,7 +51,7 @@ using Swag, Core, Core.Errors
                     Swag.require(decoded.width == 17 and
                                  decoded.height == 3 and
                                  decoded.pixelFormat == expectedFormat)
-                    let words = cast([*] const u16, decoded.pixels.storage())
+                    let words = pixelValues!{u16}(decoded.pixels.toSlice())
                     for i in count
                     {
                         let code = (cast(u32, input[i]) * maximum + 32767) / 65535
@@ -93,7 +94,7 @@ using Swag, Core, Core.Errors
             continue
         }
 
-        let output  = cast([*] const u16, decoded.pixels.storage())
+        let output  = pixelValues!{u16}(decoded.pixels.toSlice())
         let maximum = (1_u32 << depth) - 1
         for sample, i in source.pixels
         {

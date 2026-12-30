@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -106,7 +107,7 @@ using Core, Core.Errors
     var image = Image.create(1, 2, expect Jp2.outputFormat(planes))
     Swag.require(image.pixelFormat == .GrayAlpha16)
     expect Jp2.writeReconstructedTile(ref image, planes, .None, 0, 0, 1, 2)
-    let pixels = cast([*] const u16, image.pixels.storage())
+    let pixels = pixelValues!{u16}(image.pixels.toSlice())
 
     // Pixel buffers are stored with the bottom row first.
     Swag.require(pixels[0] == 34952 and pixels[1] == 0)

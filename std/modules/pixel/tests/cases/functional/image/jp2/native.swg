@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -50,7 +51,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     let grayBytes = expect Base64.decode(Jp2Gray16)
     let gray      = expect Image.decode("raw.j2k", grayBytes.toSlice())
     Swag.require(gray.pixelFormat == .Gray16 and gray.width == 5 and gray.height == 3)
-    let samples = cast([*] const u16, gray.pixels.storage())
+    let samples = pixelValues!{u16}(gray.pixels.toSlice())
     Swag.require(samples[0] == 38 * 557 and samples[14] == 52 * 557)
 }
 

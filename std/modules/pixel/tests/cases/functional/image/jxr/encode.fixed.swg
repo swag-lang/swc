@@ -1,10 +1,11 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
 {
     const Source: [12]f32 = [-190, 0.25, 4.5, 1, -3.25, 0.75, 0.125, 0.5, 3.125, -0.125, 63.2513, 0]
     var image = Image.create(19, 17, .RGBAF32)
-    let input = cast([*]f32, image.pixels.storage())
+    let input = pixelValues!{f32}(image.pixels.toSlice())
     for i in image.byteCount / 4
     {
         input[i] = Source[i % Source.count]
@@ -26,7 +27,7 @@ using Swag, Core
             Swag.require(decoded.width == image.width and
                          decoded.height == image.height and
                          decoded.pixelFormat == .RGBAF32)
-            let output = cast([*] const f32, decoded.pixels.storage())
+            let output = pixelValues!{f32}(decoded.pixels.toSlice())
             for i in image.byteCount / 4
             {
                 let expected = Math.round(Math.clamp(cast(f64, input[i]) * scale, -limit, limit - 1)) / scale

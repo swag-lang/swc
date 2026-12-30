@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Every fixture stores the same 37 × 29 pattern, so its pixels are known without a reference file.
@@ -106,7 +107,7 @@ private func requirePattern(image: Image, x, y, sourceX, sourceY, tolerance: s32
 {
     let path   = getTestFixturePath("samples-elevation-s16be.tiff")
     let image  = expect Image.load(path)
-    let values = cast([*] const f32, image.pixels.storage())
+    let values = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .GrayF32 and image.width == Width and image.height == Height)
     for y in Height
     {
@@ -119,7 +120,7 @@ private func requirePattern(image: Image, x, y, sourceX, sourceY, tolerance: s32
 
     var reader = expect ImageReader.load(path, {useDisplayRange: true})
     let view   = expect reader.read(0)
-    let shown  = cast([*] const f32, view.pixels.storage())
+    let shown  = pixelValues!{f32}(view.pixels.toSlice())
     Swag.require(not reader.canReadRegion(0) and (expect ImageReader.load(path)).canReadRegion(0))
     Swag.require(shown[0] == 0 and
                  shown[(Height - 1) * Width + Width - 1] == 1 and
@@ -132,13 +133,13 @@ private func requirePattern(image: Image, x, y, sourceX, sourceY, tolerance: s32
 #test
 {
     let image  = expect Image.load(getTestFixturePath("samples-rgb-u32-tiles.tiff"))
-    let values = cast([*] const f32, image.pixels.storage())
+    let values = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .RGBF32 and image.width == Width and image.height == Height)
     for y in Height
     {
         for x in Width
         {
-            let pixel = values + ((Height - 1 - y) * Width + x) * 3
+            let pixel = values[((Height - 1 - y) * Width + x) * 3 until values.count]
             Swag.require(Math.abs(pixel[0] - cast(f32, x) / 36) < 1e-6)
             Swag.require(Math.abs(pixel[1] - cast(f32, y) / 28) < 1e-6)
             Swag.require(pixel[2] == 0.5)
@@ -150,7 +151,7 @@ private func requirePattern(image: Image, x, y, sourceX, sourceY, tolerance: s32
 #test
 {
     let image = expect Image.load(getTestFixturePath("samples-float24.tiff"))
-    let words = cast([*] const u32, image.pixels.storage())
+    let words = pixelValues!{u32}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .GrayF32 and image.width == 4)
     Swag.require(words[0] == 0x3F80_0000 and
                  words[1] == 0xC020_0000 and

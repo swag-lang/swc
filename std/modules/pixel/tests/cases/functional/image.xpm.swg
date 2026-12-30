@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
 // Both extensions use the same decoder registered by Pixel.
@@ -13,7 +14,7 @@ using Swag, Core, Core.Errors
     var image = Image.create(3, 2, .RGB8)
     const Pixels: [18] u8 = [0, 0, 255, 255, 0, 0, 0, 0, 255,
                              0, 255, 0, 0, 255, 0, 255, 0, 0]
-    Memory.copy(image.pixels.storage(), Pixels.buffer, Pixels.count)
+    Slice.copy(image.pixels.toSlice()[0 until Pixels.count], Pixels)
 
     const Expected = "/* XPM */\nstatic const char *image[] = {\n\"3 2 3 1\",\n\"! c #00FF00\",\n\"# c #FF0000\",\n\"$ c #0000FF\",\n\"!!#\",\n\"$#$\"\n};\n"
     let encoded = expect image.encodeToBytes("picture.xpm")
@@ -23,7 +24,7 @@ using Swag, Core, Core.Errors
                  decoded.height == image.height and
                  decoded.pixelFormat == .RGBA8)
     let rgba = image.convertedTo(.RGBA8)
-    Swag.require(Memory.compare(decoded.pixels.storage(), rgba.pixels.storage(), rgba.byteCount) == 0)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), rgba.pixels.toSlice()))
 }
 
 // Gray samples expand to RGB; binary alpha uses XPM's transparent color entry.
@@ -38,7 +39,7 @@ using Swag, Core, Core.Errors
 
     var rgba = Image.create(2, 1, .RGBA8)
     const Pixels: [8] u8 = [0, 0, 0, 0, 0, 0, 0, 255]
-    Memory.copy(rgba.pixels.storage(), Pixels.buffer, Pixels.count)
+    Slice.copy(rgba.pixels.toSlice()[0 until Pixels.count], Pixels)
     let alphaBytes = expect rgba.encodeToBytes("alpha.xpm")
     const AlphaExpected = "/* XPM */\nstatic const char *image[] = {\n\"2 1 2 1\",\n\"! c None\",\n\"# c #000000\",\n\"!#\"\n};\n"
     Swag.require(Slice.equals(alphaBytes.toSlice(), cast([..] const u8, AlphaExpected)))
@@ -86,7 +87,7 @@ using Swag, Core, Core.Errors
                                0, 0, 0, 0, 18, 52, 86, 255, 47, 79, 79, 255, 240, 0, 160, 255]
     Swag.require(image.width == 4 and image.height == 2 and image.pixelFormat == .RGBA8)
     Swag.require(image.alphaMode == .Straight and image.byteCount == Expected.count)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // XPM2 preserves space pixel codes and resolves X11 names with their X11 values.
@@ -97,7 +98,7 @@ using Swag, Core, Core.Errors
     const Expected: [24] u8 = [0, 0, 0, 0, 0, 255, 0, 255, 190, 190, 190, 255,
                                160, 32, 240, 255, 127, 127, 127, 255, 170, 0, 255, 255]
     Swag.require(image.width == 6 and image.height == 1 and image.pixelFormat == .RGBA8)
-    Swag.require(image.byteCount == Expected.count and Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(image.byteCount == Expected.count and Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // Probe only reads the geometry. Pixel decoding remains subject to byte limits.
@@ -133,7 +134,7 @@ using Swag, Core, Core.Errors
     let valid = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefg1abcdefg2        \n"
     let image = expect Image.decode("wide.xpm", cast([..] const u8, valid))
     const Expected: [12] u8 = [7, 8, 9, 255, 10, 11, 12, 255, 0, 0, 0, 0]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // The C row scanner crosses SIMD chunks before it decodes an escaped two-byte key.
@@ -148,7 +149,7 @@ using Swag, Core, Core.Errors
     source += "a\\\"\"};"
 
     let image  = expect Image.decode("dense.xpm", source.toSlice())
-    let pixels = cast([*] const u32, image.pixels.storage())
+    let pixels = pixelValues!{u32}(image.pixels.toSlice())
     for i in 2047
     {
         Swag.require(pixels[i] == Math.littleEndianToNative(0xFF30_2010_u32))

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -6,7 +7,7 @@ using Swag, Core, Core.Errors
 {
     const Samples: [10] u32 = [0x3F80_000A, 0x8000_0000, 0x7F80_0000, 0xFF80_0000, 0x7FC1_2345,
                                0x4040_0000, 0xBF00_0000, 0x0000_0001, 0x7F81_2345, 0x0A3F_8000]
-    let source = Image.create(5, 2, .GrayF32, Swag.makeSlice(cast([*] const u8, Samples.buffer), #sizeof(Samples)))
+    let source = Image.create(5, 2, .GrayF32, Slice.asBytes(Samples))
     Swag.require(Image.canSave("negative.PFM"))
 
     for big in [false, true]
@@ -36,7 +37,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var source = Image.create(17, 3, .RGBF32)
-    let values = cast([*] f32, source.pixels.storage())
+    let values = pixelValues!{f32}(source.pixels.toSlice())
     for i in source.byteCount / 4
     {
         values[i] = cast(f32, i) * 0.125 - 2

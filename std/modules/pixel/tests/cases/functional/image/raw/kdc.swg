@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -37,8 +38,8 @@ func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
         putTiffNumber(bytes, ChannelBits + channel * 2, 2, 8, little)
     }
 
-    Memory.copy(result.storage() + MakeOffset, Make.buffer, Make.count)
-    Memory.copy(result.storage() + PreviewData, pixels.buffer, pixels.count)
+    Slice.copy(result.toSlice()[MakeOffset until MakeOffset + Make.count], Make)
+    Slice.copy(result.toSlice()[PreviewData until PreviewData + pixels.count], pixels)
     return #move result
 }
 
@@ -52,7 +53,7 @@ func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
     let rgb = expect Raw.loadPreview(name)
     Swag.require(rgb.format == .TiffRgb and rgb.orientation == 6 and rgb.encodedBytes == SmallKdcPixels.count)
     Swag.require(rgb.image.width == 2 and rgb.image.height == 1 and rgb.image.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(rgb.image.pixels.storage(), SmallKdcPixels.buffer, SmallKdcPixels.count) == 0)
+    Swag.require(Slice.equals(rgb.image.pixels.toSlice(), SmallKdcPixels))
 
     let file = makeKdcPreview(jpeg.toSlice())
     expect File.writeAllBytes(name, file.toSlice())
@@ -61,5 +62,5 @@ func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
     Swag.require(decoded.format == .JPEG and decoded.orientation == 6 and decoded.encodedBytes == jpeg.count)
     Swag.require(decoded.image.width == direct.width and decoded.image.height == direct.height)
     Swag.require(decoded.image.pixelFormat == direct.pixelFormat and decoded.image.byteCount == direct.byteCount)
-    Swag.require(Memory.compare(decoded.image.pixels.storage(), direct.pixels.storage(), direct.byteCount) == 0)
+    Swag.require(Slice.equals(decoded.image.pixels.toSlice(), direct.pixels.toSlice()))
 }

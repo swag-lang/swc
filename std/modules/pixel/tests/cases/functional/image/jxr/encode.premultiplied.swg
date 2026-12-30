@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -17,14 +18,14 @@ using Swag, Core
                 image.pixels[at + 3] = 127
 
             case .RGBA16:
-                let pixels = cast([*]u16, image.pixels.storage())
+                let pixels = pixelValues!{u16}(image.pixels.toSlice())
                 pixels[at + 0] = cast(u16, (pixel * 173) & 8191)
                 pixels[at + 1] = 147
                 pixels[at + 2] = 347
                 pixels[at + 3] = 32768
 
             default:
-                let pixels = cast([*]f32, image.pixels.storage())
+                let pixels = pixelValues!{f32}(image.pixels.toSlice())
                 pixels[at + 0] = cast(f32, pixel & 63) / 256
                 pixels[at + 1] = 0.125
                 pixels[at + 2] = 0.0625
@@ -52,7 +53,7 @@ using Swag, Core
     }
 
     var half   = Image.create(17, 7, .RGBAF16, alphaMode: .Premultiplied)
-    let target = cast([*]u16, half.pixels.storage())
+    let target = pixelValues!{u16}(half.pixels.toSlice())
     const Samples: [4]u16 = [0x3400, 0x3000, 0x2C00, 0x3800]
     for i in half.byteCount / 2
     {

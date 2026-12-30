@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -9,7 +10,7 @@ using Swag, Core
     for format in [PixelFormat.GrayF32, PixelFormat.RGBF32, PixelFormat.RGBAF32]
     {
         var image  = Image.create(29, 19, format)
-        let pixels = cast([*]u32, image.pixels.storage())
+        let pixels = pixelValues!{u32}(image.pixels.toSlice())
         for i in image.byteCount / 4
         {
             pixels[i] = Input[(i + i / 37) % Input.count]
@@ -20,7 +21,7 @@ using Swag, Core
         Swag.require(decoded.width == image.width and
                      decoded.height == image.height and
                      decoded.pixelFormat == image.pixelFormat)
-        let samples = cast([*] const u32, decoded.pixels.storage())
+        let samples = pixelValues!{u32}(decoded.pixels.toSlice())
         for i in image.byteCount / 4
         {
             Swag.require(samples[i] == Expected[(i + i / 37) % Expected.count])

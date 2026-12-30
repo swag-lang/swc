@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -20,7 +21,7 @@ using Core, Core.Errors
 #test
 {
     var source = Image.create(137, 83, .RGBA16)
-    let pixels = cast([*] u16, source.pixels.storage())
+    let pixels = pixelValues!{u16}(source.pixels.toSlice())
     for index in source.pixels.count / 2
     {
         pixels[index] = cast(u16, (index * 971 + (index >> 4) * 63) & 65535)
@@ -35,7 +36,7 @@ using Core, Core.Errors
 #test
 {
     var gray = Image.create(130, 77, .Gray8)
-    Memory.set(gray.pixels.storage(), 128, gray.pixels.count)
+    Slice.fill(gray.pixels.toSlice(), 128)
     let zero   = expect gray.encodeToBytes("zero.jp2", Jp2.EncodeOptions{maximumLevels: 0, tileSide: 64})
     let actual = expect Image.decode("zero.jp2", zero.toSlice())
     Swag.require(Slice.equals(gray.pixels.toSlice(), actual.pixels.toSlice()))

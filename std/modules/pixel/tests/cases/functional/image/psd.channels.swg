@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -121,7 +122,7 @@ func open(document: ConcatBuffer)->ImageReader => expect ImageReader.decode("cha
     Swag.require(frames.count == 2 and frames[0].pixelFormat == .GrayAlpha16)
     Swag.require(frames[1].name == "Alpha 1" and frames[1].pixelFormat == .Gray16 and frames[1].layer == 2)
     let image = expect reader.read(1)
-    Swag.require(cast([*] const u16, image.pixels.storage())[0] == 0x0405)
+    Swag.require(pixelValues!{u16}(image.pixels.toSlice())[0] == 0x0405)
 }
 
 // Composites of 32 bits also have white mixed into their translucent pixels, and keep light above one.
@@ -139,7 +140,7 @@ func open(document: ConcatBuffer)->ImageReader => expect ImageReader.decode("cha
 
     let image = expect Image.decode("matted.psd", nnBytes(document(1, 32, 2, [], nnBytes(samples.toSlice()), 3, nnBytes(section.toSlice())).toSlice()))
     assertImage(image, 3, 1, .GrayAlphaF32)
-    let pixels = cast([*] const f32, image.pixels.storage())
+    let pixels = pixelValues!{f32}(image.pixels.toSlice())
     Swag.require(pixels[0] == 0 and pixels[1] == 0.25)
     Swag.require(pixels[2] == 1.5 and pixels[3] == 0.5)
     Swag.require(pixels[4] == 1 and pixels[5] == 0)
@@ -212,7 +213,7 @@ func open(document: ConcatBuffer)->ImageReader => expect ImageReader.decode("cha
     const Planes: [8] u8 = [0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0x80]
     let plain = expect Image.decode("inks.psd", nnBytes(document(7, 16, 4, [], Planes, 1).toSlice()))
     assertImage(plain, 1, 1, .RGB16)
-    let words = cast([*] const u16, plain.pixels.storage())
+    let words = pixelValues!{u16}(plain.pixels.toSlice())
     Swag.require(words[0] == 0 and words[1] == 0x8080 and words[2] == 0x8080)
 
     var displays, resources: ConcatBuffer

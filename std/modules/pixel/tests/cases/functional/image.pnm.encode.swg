@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -6,7 +7,7 @@ using Swag, Core, Core.Errors
 {
     const Samples: [10] u16 = [0x00FF, 0x7FFF, 0x1234, 0xFEED, 0x9EFF,
                                0x0001, 0xFFFF, 0xAA55, 0x7EAD, 0x1200]
-    let source = Image.create(5, 2, .Gray16, Swag.makeSlice(cast([*] const u8, Samples.buffer), #sizeof(Samples)))
+    let source = Image.create(5, 2, .Gray16, Slice.asBytes(Samples))
     let pgm    = expect source.encodeToBytes("frame.PGM")
     let pnm    = expect source.encodeToBytes("frame.pnm")
     Swag.require(Slice.equals(pgm.toSlice(), pnm.toSlice()))
@@ -36,7 +37,7 @@ using Swag, Core, Core.Errors
     const PixelCount = 37
     var mono  = Image.create(PixelCount, 2, .Gray8)
     var wide  = Image.create(PixelCount, 2, .Gray16)
-    let words = cast([*] u16, wide.pixels.storage())
+    let words = pixelValues!{u16}(wide.pixels.toSlice())
     for y in 2
     {
         for x in PixelCount

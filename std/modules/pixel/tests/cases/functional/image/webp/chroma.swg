@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -5,10 +6,10 @@ using Swag, Core
     const Width  = 1229
     const Height = 857
     var rgba = Image.create(Width, Height, .RGBA8)
-    let data = cast([*] u32, rgba.pixels.storage())
+    let data = pixelValues!{u32}(rgba.pixels.toSlice())
     for y in Height
     {
-        let row = data + (Height - 1 - y) * Width
+        let row = data[(Height - 1 - y) * Width until data.count]
         for x in Width
         {
             let green = (5 * x + 3 * y + x * y / 32) & 255
@@ -29,6 +30,6 @@ using Swag, Core
         let decoded = expect Image.decode("chroma.webp", encoded.toSlice())
         Swag.require(decoded.width == Width and decoded.height == Height and decoded.pixelFormat == .RGBA8)
         Swag.require(decoded.byteCount == expected.byteCount)
-        Swag.require(Memory.compare(decoded.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), expected.pixels.toSlice()))
     }
 }

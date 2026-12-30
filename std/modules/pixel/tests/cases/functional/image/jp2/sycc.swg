@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core, Core.Errors
@@ -62,7 +63,7 @@ using Core, Core.Errors
         {{samples53: A, precision: 8},  4, 7, 3, 1, 1, 1}]
     var image = Image.create(3, 1, .RGBA16)
     expect Jp2.writeSyccImage(ref image, planes, 4, 7)
-    let pixels = cast([*] const u16, image.pixels.storage())
+    let pixels = pixelValues!{u16}(image.pixels.toSlice())
     Swag.require(pixels[0] == 32768 and pixels[1] == 32768 and pixels[2] == 32768 and pixels[3] == 0)
     Swag.require(pixels[4] == 32770 and pixels[5] == 32770 and pixels[6] == 32770 and pixels[7] == 32896)
     Swag.require(pixels[8] == 19595 and pixels[9] == 65535 and pixels[10] == 7471 and pixels[11] == 65535)

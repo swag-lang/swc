@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core, Core.Errors
@@ -160,7 +161,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
         var reader  = expect ImageReader.decode("float-composite.psd", encoded)
         let image   = expect reader.read(0)
         assertImage(image, 2, 2, .RGBAF32)
-        let words = cast([*] const u32, image.pixels.storage())
+        let words = pixelValues!{u32}(image.pixels.toSlice())
         for y in 2_u64
         {
             for x in 2_u64
@@ -245,7 +246,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
 
         let image = expect Image.decode("raw-words-odd-width.psd", nnBytes(bytes.toSlice()))
         assertImage(image, 11, 2, format)
-        let words = cast([*] const u16, image.pixels.storage())
+        let words = pixelValues!{u16}(image.pixels.toSlice())
         for y in 2
         {
             for x in 11
@@ -271,7 +272,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
 
     let image = expect Image.decode("gray-odd-width.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 11, 2, .Gray16)
-    let words = cast([*] const u16, image.pixels.storage())
+    let words = pixelValues!{u16}(image.pixels.toSlice())
     for y in 2
     {
         for x in 11
@@ -292,7 +293,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
 
     let image = expect Image.decode("deep.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 1, 1, .RGBA16)
-    let raw = cast([*] const u16, image.pixels.storage())
+    let raw = pixelValues!{u16}(image.pixels.toSlice())
     Swag.require(raw[0] == 0x1234 and raw[1] == 0x5678 and raw[2] == 0x9ABC and raw[3] == 0xDEF0)
 
     var options: DecodeOptions
@@ -321,7 +322,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     psdAddU16(ref bytes, 0xBEEF)
     let image = expect Image.decode("gray16.psd", nnBytes(bytes.toSlice()))
     assertImage(image, 1, 1, .GrayAlpha16)
-    let raw = cast([*] const u16, image.pixels.storage())
+    let raw = pixelValues!{u16}(image.pixels.toSlice())
     Swag.require(raw[0] == 0x2468 and raw[1] == 0xBEEF)
 }
 

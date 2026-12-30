@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
@@ -7,7 +8,7 @@ using Swag, Core
         var image = Image.create(17, 19, format)
         if format.bitDepth() == 16
         {
-            let words = cast([*]u16, image.pixels.storage())
+            let words = pixelValues!{u16}(image.pixels.toSlice())
             for index in image.byteCount / 2
             {
                 words[index] = cast(u16, (index * 5329 + (index / 9) * 2953) & 65535)
@@ -28,6 +29,6 @@ using Swag, Core
         Swag.require(decoded.width == image.width and
                      decoded.height == image.height and
                      decoded.pixelFormat == image.pixelFormat)
-        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
     }
 }

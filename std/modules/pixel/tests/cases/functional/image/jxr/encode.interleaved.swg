@@ -1,9 +1,10 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 #test
 {
     var image  = Image.create(33, 19, .RGBA16)
-    let source = cast([*]u16, image.pixels.storage())
+    let source = pixelValues!{u16}(image.pixels.toSlice())
     for i in image.byteCount / 2
     {
         source[i] = cast(u16, (i * 17021 + i * (i % 41) * 13) & 65535)
@@ -24,7 +25,7 @@ using Swag, Core
                      actual.height == image.height and
                      actual.pixelFormat == image.pixelFormat)
         Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
-        let output = cast([*] const u16, actual.pixels.storage())
+        let output = pixelValues!{u16}(actual.pixels.toSlice())
         for pixel in image.byteCount / 8
         {
             Swag.require(output[pixel * 4 + 3] == source[pixel * 4 + 3])

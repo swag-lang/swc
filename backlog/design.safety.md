@@ -926,7 +926,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `core` | 58 of 407 | 78 of 348 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 103 |
+  | `audio` | 7 of 141 | 22 of 104 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 490 | 98 of 487 |
   | `gpu` | 64 of 171 | 26 of 173 |
@@ -1142,6 +1142,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the four AIFF and AIFC decoder fixtures and their fixture builder are strict.
   The unchanged no-sound playback fixture remains separate with the same driver lifetime
   issue. All five tests pass natively on Linux and check on Windows in both configurations.
+- Evidence: the five direct Audio precision fixtures use bounded bytes for their checksums.
+  The two playback cases keep the original asynchronous engine setup in `voice.precise.swg`.
+  The seven cases pass natively on Linux and check on Windows in both configurations.
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane

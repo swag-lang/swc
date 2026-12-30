@@ -893,7 +893,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 60 of 399 | 74 of 329 |
+  | `core` | 61 of 400 | 75 of 331 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
@@ -904,6 +904,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 512 of 551 | 350 of 396 |
 
+- Evidence: the strict formatter buffer detects the original line ending from bounded bytes.
+  The model stores a line-ending kind, and the formatter borrows output from a bounded slice.
+  The file fixtures check LF, CRLF and preservation of lone CR while formatting.
 - Waiting in the compiler formatter: `Model` still retains the formatter option markers.
   Separate their lifetime from the reusable text buffer. The option line parser uses bounded
   views of names and values in strict code. The formatter options still need typed reflection
@@ -922,6 +925,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `Core.CommandLine.options` enumerates reflected fields in strict code. The
   traversal moves one result array through nested structs in declaration order. The
   parser still needs checked writes to the fields selected by reflection.
+  The read-only dynamic array type queries are also strict. Their fixtures check the element
+  descriptor of a nested `Array` and reject null, fixed arrays and other generic structs.
+  Reflected mutation still needs a checked storage contract. `PriorityQueue` still needs the
+  array descriptor to stay live across growth and removal of elements with borrowed fields.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.

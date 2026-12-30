@@ -379,6 +379,14 @@ using Core
     requireFormat(Source, Expected, "end-of-line-style = crlf")
 }
 
+// A preserved CR line ending survives a change of layout.
+#test
+{
+    const Source   = "const X = 1   \rconst Y = 2\r"
+    const Expected = "const X = 1\rconst Y = 2\r"
+    requireFormat(Source, Expected, "preserve-trailing-whitespace = false")
+}
+
 // Trim trailing whitespace.
 #test
 {

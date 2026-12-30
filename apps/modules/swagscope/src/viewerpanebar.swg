@@ -59,7 +59,10 @@ impl PaneSelector
 {
     const Forms = [PaneForm.Tree, .Folder, .File]
 
-    const DividerSpace = 8.0
+    // The rule stands midway between the arrow of the button and the first letter of the path. The
+    // button already keeps 9 px after its arrow, and the path 3 before its letter.
+    const DividerSpace = 13.0
+    const DividerInset = 3.0
     const MenuWidth    = 40.0
     const HomeWidth    = Explorer.ControlSize
     const Width        = HomeWidth + MenuWidth + DividerSpace
@@ -133,7 +136,7 @@ impl IWnd for PaneSelector
         }
 
         let area = .clientRect()
-        let x    = area.right() - PaneSelector.DividerSpace * 0.5
+        let x    = .button.position.right() + PaneSelector.DividerInset
         evt.paintContext.painter.fillRect({x, area.vertCenter() - 8, 1, 16}, .themeColors().line)
     }
 }
@@ -415,8 +418,14 @@ impl PaneBar
         let back = BackWidth + Explorer.ControlGap
         .back.show(.back.isLocallyVisible() and right - inset >= PaneSelector.Width + back + Explorer.ControlSize)
         var x = inset
-        .form.setPosition({x, top, PaneSelector.Width, Explorer.ControlSize})
-        x += PaneSelector.Width
+
+        // The Back arrow stands in the middle of its button, which already keeps it off the rule. The
+        // narrowest pane gives up the space after the rule before its buttons meet.
+        let after = .back.isLocallyVisible() ? PaneSelector.DividerSpace - 5 : PaneSelector.DividerSpace
+        let forms = PaneSelector.Width - PaneSelector.DividerSpace
+        let width = forms + Math.clamp(right + Explorer.HeaderGap - x - forms, 0, after)
+        .form.setPosition({x, top, width, Explorer.ControlSize})
+        x += width
         if .back.isLocallyVisible()
         {
             .back.setPosition({x, top, BackWidth, Explorer.ControlSize})

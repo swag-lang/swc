@@ -59,8 +59,8 @@ impl TraceVariants
 // The stage of a pass for some materials, whose first line is made when a pipeline needs it: the program only has the widest one.
 struct TraceStage
 {
-    text:  String     // Its first line
-    files: [..] const string     // Those of the widest one
+    text:  String          // Its first line
+    files: ShaderFiles     // Those of the widest one
     name:  string
 }
 

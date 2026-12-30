@@ -46,8 +46,9 @@ impl MeshLevelRetention
 
 struct MeshPlanScratch
 {
-    steps: Array!{MeshPlanStep}
-    keys:  Array!{u64}
+    steps:  Array!{MeshPlanStep}
+    keys:   Array!{u64}
+    needed: u64     // Bytes of the last plan that no finer level could give back, the visible roots included.
 }
 
 impl MeshPlanScratch
@@ -110,6 +111,7 @@ impl MeshPlanScratch
             }
         }
 
+        .needed = fixed - wholeBytes + roots
         let left = budget > fixed ? budget - fixed : 0
         let held = Math.min(aside, left)
         var room = left - held
@@ -685,6 +687,7 @@ impl Renderer
             {
                 published = true
                 streaming.clusterBudget = planner.clusterBudget
+                streaming.neededBytes   = planner.scratch.needed
                 if not planner.appliedPolicy.matches(planner.policy) or planner.appliedResidency != planner.capturedResidency
                 {
                     planner.requestsToVisit = streaming.active.items.count

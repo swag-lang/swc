@@ -198,26 +198,6 @@ namespace Swag
         }
     }
 
-    // What [[catchPanic]] reports about the call it made.
-    public struct CaughtPanic
-    {
-        public
-        {
-            raised: bool     // Whether the call panicked
-            loc:    SourceCodeLocation     // Where the panic was raised
-        }
-
-        length: u32
-        buffer: [256] u8
-    }
-
-    public impl CaughtPanic
-    {
-        // Returns the panic message, cut to at most 256 bytes without splitting a character.
-        // It is empty when the call did not panic.
-        mtd const message()->string => Swag.makeString(ref .buffer[0], .length)
-    }
-
     // Calls `fn` and reports whether it panicked.
     //
     // A panic abandons every frame between it and this call: their 'defer' statements and
@@ -312,12 +292,7 @@ private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
     let frame = cast(*PanicCatchFrame, unwrap cxt.panicCatch)
 
     // The message can live in a frame the resume abandons.
-    let text = __clipPanicText(message, #sizeof(frame.caught.buffer))
-    if text.count
-    {
-        Swag.memcpy(ref frame.caught.buffer[0], text.buffer, text.count)
-        frame.caught.length = cast(u32, text.count)
-    }
+    frame.caught.__captureMessage(message)
 
     frame.caught.loc = loc
 
@@ -1140,40 +1115,6 @@ func safetyPanic(message: string, loc: SourceCodeLocation)
     }
 
     Swag.panic(message, loc)
-}
-
-// Returns the first `maxCount` bytes of `text`, or fewer: a cut never splits a UTF-8 sequence, it
-// ends before the lead byte of a character that does not fit whole.
-#[Swag.Safety(.All, false)]
-private func __clipPanicText(text: maybe string, maxCount: u64)->string
-{
-    if not text
-    {
-        return ""
-    }
-
-    var count = Swag.min(text.count, maxCount)
-    if count < text.count
-    {
-        while count and (text[count] & 0xC0) == 0x80
-        {
-            count -= 1
-        }
-    }
-
-    return Swag.makeString(text.buffer, count)
-}
-
-// The text of a failure raised without a message of its own.
-func __defaultPanicText(kind: ExceptionKind)->string
-{
-    switch kind
-    {
-    case .Assert: return "assertion does not hold"
-    case .Safety: return "runtime safety contract does not hold"
-    case .Check:  return "check does not hold"
-    default:      return "runtime error"
-    }
 }
 
 #[Swag.Safety(.All, false)]

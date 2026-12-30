@@ -5,6 +5,7 @@
 //
 #global namespace Mpeg4
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -233,25 +234,38 @@ private func roundWarp(value: s64, bits: u32)->s64
 // Predicts a block of `Size` by `Size` samples of a plane under global motion, clause 7.8.5.
 // `origin` maps the first sample of the block, and stands `finer` bits further left than the
 // units of `warp`, as the chrominance origins do.
-func compensateWarp!{Size: u64}(destination: [*] u8, destinationStride: u64, reference: *const Reference, x, y: s32, origin: [2] s64, warp: *const Warp, finer, rounding: u32)
+func compensateWarp!{Size: u64}(destination: [..] u8, destinationStride: u64, reference: *const Reference, x, y: s32, origin: [2] s64, warp: *const Warp, finer, rounding: u32)
 {
-    let bits = warp.accuracy + 1
-    let mask = cast(s32, (1_u32 << bits) - 1)
+    let samples = reference.samples
+    let bits    = warp.accuracy + 1
+    let mask    = cast(s32, (1_u32 << bits) - 1)
     if warp.translation
     {
         // Every sample sits at the same place between its neighbours, in sixteenths.
         let scale  = 3 - warp.accuracy
         let partX  = cast(u16, (cast(s32, origin[0] & cast(s64, mask))) << scale)
         let partY  = cast(u16, (cast(s32, origin[1] & cast(s64, mask))) << scale)
-        let first  = reference.locate(cast(s32, origin[0] >> bits) + x, cast(s32, origin[1] >> bits) + y, Size, Size)
+        let first  = reference.locateOffset(cast(s32, origin[0] >> bits) + x, cast(s32, origin[1] >> bits) + y, Size, Size)
         let weight = [Math.Simd.splatWide((16 - partX) * (16 - partY)), Math.Simd.splatWide(partX * (16 - partY)), Math.Simd.splatWide((16 - partX) * partY), Math.Simd.splatWide(partX * partY)]
         let bias   = Math.Simd.splatWide(cast(u16, 128 - rounding))
         for row in Size
         {
             let above = first + row * reference.stride
             let below = above + reference.stride
-            let sum   = Math.Simd.widen(Math.Simd.load(above)) * weight[0] + Math.Simd.widen(Math.Simd.load(above + 1)) * weight[1] + Math.Simd.widen(Math.Simd.load(below)) * weight[2] + Math.Simd.widen(Math.Simd.load(below + 1)) * weight[3]
-            writeLine!{Size, false}(destination + row * destinationStride, Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x16, (sum + bias) >> 8_u32)))
+            let sum   = Math.Simd.widen(Slice.loadAt!{Math.Simd.U8x16}(samples, above)) * weight[0] +
+                        Math.Simd.widen(Slice.loadAt!{Math.Simd.U8x16}(samples, above + 1)) * weight[1] +
+                        Math.Simd.widen(Slice.loadAt!{Math.Simd.U8x16}(samples, below)) * weight[2] +
+                        Math.Simd.widen(Slice.loadAt!{Math.Simd.U8x16}(samples, below + 1)) * weight[3]
+            let pixels = Math.Simd.packUnsigned(cast #bit(Math.Simd.S16x16, (sum + bias) >> 8_u32))
+            let at     = row * destinationStride
+            #static if Size == 16
+            {
+                Slice.storeAt(destination, at, pixels)
+            }
+            else
+            {
+                Slice.storeAt(destination, at, cast #bit(Math.Simd.U64x2, pixels)[0])
+            }
         }
 
         return
@@ -274,11 +288,11 @@ func compensateWarp!{Size: u64}(destination: [*] u8, destinationStride: u64, ref
             let wholeY = Math.clamp(atY >> (shift + bits), -2_s64, farY)
             let partX  = cast(s32, (atX >> shift) & cast(s64, mask))
             let partY  = cast(s32, (atY >> shift) & cast(s64, mask))
-            let from   = reference.samples + cast(u64, cast(s64, reference.origin) + wholeY * cast(s64, reference.stride) + wholeX)
+            let from   = cast(u64, cast(s64, reference.origin) + wholeY * cast(s64, reference.stride) + wholeX)
             let below  = from + reference.stride
-            let top    = cast(s32, from[0]) * (one - partX) + cast(s32, from[1]) * partX
-            let bottom = cast(s32, below[0]) * (one - partX) + cast(s32, below[1]) * partX
-            (destination + row * destinationStride)[column] = cast(u8, (top * (one - partY) + bottom * partY + half) >> (2 * bits))
+            let top    = cast(s32, samples[from]) * (one - partX) + cast(s32, samples[from + 1]) * partX
+            let bottom = cast(s32, samples[below]) * (one - partX) + cast(s32, samples[below + 1]) * partX
+            destination[row * destinationStride + column] = cast(u8, (top * (one - partY) + bottom * partY + half) >> (2 * bits))
             atX += warp.across[0] << finer
             atY += warp.across[1] << finer
         }

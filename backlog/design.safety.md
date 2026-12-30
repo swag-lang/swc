@@ -81,6 +81,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a variable of a loop is another object at each turn. What only it had is good again at the next one, and a view kept out of the loop is not
   (`memory.loop_turns.swg`). In a source with `Swag.NeverLocks`, a function with a `parallel for` still owes `ends tls`, and this is right: such a
   promise tells the callers that no other task runs on this thread. Without it, the function owes nothing.
+- Decided: the variadic argument array of a call ends with its statement. A new pack in a loop
+  does not inherit ended references from the previous pack, even when it has too many elements
+  to track separately. An ended view kept outside the loop is still refused when it goes into
+  the new pack (`memory.variadic_loop.swg`, `memory.any_view.swg`).
 - Decided: an end in an object that the function made, where nothing was put since, leaves what is older than this object (`memory.new_end.swg`).
 - Decided: when an unshifted pointer is read only by a return, the checker keeps the regions of its
   alternatives distinct. A method can replace `.next` and return `.next orelse me` with `ends .next`
@@ -881,7 +885,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 52 | |
+  | `runtime` | 27 of 53 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 398 | 74 of 328 |
@@ -891,7 +895,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 110 of 316 | 143 of 202 |
+  | `video` | 109 of 316 | 143 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 514 of 546 | 371 of 395 |
 
@@ -933,6 +937,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   return the terminator index, checked by the native numeric text tests. Decimal integer output
   now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
   supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
+  own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
   contract with the planned `readonly` fields for buffer, size, capacity and allocator. Provide operations
   for legitimate external writes, migrate the callers, then make the lifetime and bounds invariants
@@ -1007,6 +1013,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
   block. Give the fixture an existing bounded initialization path, or make active references a
   bounded field before enabling the marker.
+  MPEG-4 global motion now takes bounded padded plane slices through its scalar and SIMD paths.
+  The other MPEG-4 predictors still receive an address through the reference adapter.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1320,11 +1328,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 576 of 576. All three module
-  setup files are strict. Of 765 application test files, 744 remain unmarked. Scope has strict DOCX,
-  ODT and PPTX fixtures, but the remaining chart fixtures need the result contract of
+  the pilot excluded. Swag Capture has 115 of 115, and Swag Scope 568 of 577. All three module
+  setup files are strict. Of 765 application test files, 740 remain unmarked. Scope's strict
+  sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
+  code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
+  PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
+  the application's modal-exit callback after adding an embedded resource. Their outline
+  fixtures also need the contracts that say how the tree keeps its rows.
 - Next: finish the Vault pilot in design.safety.004. Move the remaining OS and FFI trust to library
   boundaries, then migrate Capture and Scope by subsystem and viewer as their dependencies close.
 - Done when: the three applications have strict sources and tests, native Linux and Windows validation

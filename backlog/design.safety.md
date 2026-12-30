@@ -870,7 +870,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 28 of 50 | |
+  | `runtime` | 28 of 51 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
   | `core` | 61 of 396 | 77 of 328 |
@@ -880,9 +880,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 72 of 161 | 28 of 169 |
-  | `video` | 111 of 316 | 151 of 202 |
+  | `video` | 110 of 316 | 151 of 202 |
   | `gui` | 210 of 283 | 337 of 363 |
-  | `compiler` | 513 of 545 | 371 of 395 |
+  | `compiler` | 514 of 546 | 371 of 395 |
 
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
@@ -1175,8 +1175,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence, `src/http/fetchqueue.swg`: the lock is taken by hand, and jobs and threads are behind raw pointers.
 - Evidence, tests: `http.timeout.swg` and the cancellation callback in `client.swg` need a thread-entry
   signature that can wait. `fetchqueue.swg` needs a contract that separates its queue from the server
-  thread views. `release.github.swg` and the release cases in `client.swg` need a more precise lifetime
-  contract for parsed release objects, download cancellation and progress callbacks.
+  thread views. In `release.github.swg`, a new `Release` is refused at `findAsset` immediately
+  after parsing with `ends any Array!{Serialization.UnknownField}`. An explicit `result from nothing`
+  alone does not clear the diagnostic. The release cases in `client.swg` also need precise lifetimes
+  for download cancellation and a contract for the stored progress callback.
 - Next: decide, with the owner of the language, what a type of function says about the data behind an address that it receives (a thread entry, a
   callback of a library), then design.safety.024.
 - Done when: every file of `net` is strict.
@@ -1324,9 +1326,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 118 of the 316 tracked example sources or scripts still lack the file attribute.
   All 31 example module setup files and both reference module setup files are strict. The language
-  reference has 16 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
-  memory intrinsics and safety boundaries. The strict guarantee and its tested conditions still
-  need their reference page.
+  reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
+  memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
+  it stores as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
+  links selected current checks to fixtures and gives the runtime guard defaults. The per-class
+  guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
   routes by value and uses bot indices across changes to its table. Two `aoc2015` sources remain

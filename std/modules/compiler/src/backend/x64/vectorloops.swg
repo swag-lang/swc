@@ -331,7 +331,7 @@ private impl Emitter
             return
         }
 
-        // When the first half changes, issue both masked stores without a second test.
+        // Skip the pair when neither mask changes any lane.
         var empty = 0_u32
         if registers == 2 and
            op.shape == .Store and
@@ -341,11 +341,20 @@ private impl Emitter
         {
             let first  = ops[op.c].register(0)
             let second = ops[op.c].register(1)
-            asm.vex(true, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
-            let active = asm.skipIf(.NotEqual)
-            asm.vex(true, .P66, .Op0F38, 0x17, second, NoReg, regOperand(second))
-            empty = asm.skipIf(.Equal)
-            asm.bind(active)
+            if isXmm(op.temp)
+            {
+                asm.vex(true, .P66, .Op0F, 0xEB, op.temp, first, regOperand(second))
+                asm.vex(true, .P66, .Op0F38, 0x17, op.temp, NoReg, regOperand(op.temp))
+                empty = asm.skipIf(.Equal)
+            }
+            else
+            {
+                asm.vex(true, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
+                let active = asm.skipIf(.NotEqual)
+                asm.vex(true, .P66, .Op0F38, 0x17, second, NoReg, regOperand(second))
+                empty = asm.skipIf(.Equal)
+                asm.bind(active)
+            }
         }
 
         for c in registers

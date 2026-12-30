@@ -116,7 +116,7 @@ struct VectorOp
     fields:  u32     // Bit set of the fields it computes
     last:    u32     // Last operation that reads it
     regs:    [MaxVectors] Reg
-    temp:    Reg     // `MulHigh` and `FromDouble`: a register they can change
+    temp:    Reg     // Scratch for wide products, conversions and paired masked stores
 }
 
 impl VectorOp

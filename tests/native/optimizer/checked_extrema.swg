@@ -44,6 +44,34 @@ func improve(from, into: s64, delta: s32)
     }
 }
 
+// Only the selected lanes can change, including in a pair with one empty mask.
+#test
+{
+    const Changed = [3, 10, 18, 62, 66]
+    for i in Width
+    {
+        rows[0][i] = 10
+        rows[1][i] = 4
+    }
+
+    for i in Changed
+    {
+        rows[1][i] = 100
+    }
+
+    improve(0, 1, 1)
+    for i in Width
+    {
+        var expected = 4
+        for index in Changed where index == i
+        {
+            expected = 11
+        }
+
+        Swag.require(rows[1][i] == expected)
+    }
+}
+
 // The smallest bias still fits at each end of the row, even in place.
 #test
 {

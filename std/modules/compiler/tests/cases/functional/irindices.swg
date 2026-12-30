@@ -12,8 +12,7 @@ using Core
         requireValid(ref source)
 
         var module = source
-        optimizeModule(ref module, .Full)
-        Swag.require(verifyModule(ref module).isValid())
+        optimizeSafely(ref module)
         if not checkModule(ref module, ref source)
         {
             Console.println("seed ", seed)
@@ -308,8 +307,7 @@ private func countsNarrow(module: *const IrModule)->bool
                 {
                     let source = buildOpenLoop(test, extension, first, step)
                     var module = source
-                    optimizeModule(ref module, .Full)
-                    Swag.require(verifyModule(ref module).isValid())
+                    optimizeSafely(ref module)
                     Swag.require(checkModule(ref module, ref source))
                 }
             }
@@ -541,9 +539,7 @@ private func buildMultiples(seed: u64, distance: s64, isMultiple: *bool)->IrModu
         let place    = Format.toString("seed %", seed)
         requireValid(ref source)
         var module = source
-        var graph: FlowGraph
-        graph.build(ref module.functions[0])
-        graph.findLoops()
+        var graph = loopsOf(ref module.functions[0])
         var simplifier: IndexSimplifier
         let isChanged = simplifier.run(ref module.functions[0], ref graph)
         Swag.require(isChanged or not isMultiple, place.toString())

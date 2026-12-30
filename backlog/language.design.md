@@ -499,16 +499,16 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
-- Evidence: a line that starts with `.name` is a member of the receiver, not of the line above. In a
-  method, `let r = .f()` followed by a line `.f()` at the same indentation is a second call on the
-  receiver. Only an unused result reports it, so a method without result, or
-  `#[Swag.Discardable]`, gives no message. An indented line is reported.
-- Evidence: the Swag workspaces write about 40000 lines that start with `.name` after a statement, so
-  the indentation is what tells them from a chain today.
-- Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
-  compiler also reports a `.name` below an expression whose value has that member.
-- Next: report such lines from semantic analysis alone, and count them in the workspaces.
-- Done when: the misread chain is either valid or reported in every case.
+- Evidence: a dot that starts a statement can still select `me` when the previous
+  expression looks like the start of a chain. `sema_warn_leading_dot_after_call` detects
+  adjacent same-indent `let value = .factory()` and `.method()` statements when both
+  non-null pointer receivers have an applicable direct, unambiguous method. The audit
+  found no reports in std, apps, examples or reference on Linux or Windows.
+- Next: use reproductions to assess cases with call arguments, overloads, and omitted
+  qualifiers after assignments or multiline initializers. Keep the receiver explicit in
+  the diagnostic whenever both interpretations are possible.
+- Done when: each potentially misread chain has an explicit spelling and is diagnosed
+  where the compiler can identify the two meanings.
 - Related: language.design.050.
 
 ### language.design.089 — Check the code that nothing instantiates or selects

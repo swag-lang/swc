@@ -255,9 +255,7 @@ private func buildMix(seed: u64)->MixedModule
 
 private func packRows(module: *IrModule)->bool
 {
-    var graph: FlowGraph
-    graph.build(ref module.functions[0])
-    graph.findLoops()
+    var graph = loopsOf(ref module.functions[0])
     var packer: RowPacker
     return packer.run(ref module.functions[0], ref graph)
 }

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core, Audio
 
 // Apple Lossless sound comes out exactly, from an ISO file and from the `wave` box of a QuickTime one
@@ -9,7 +11,8 @@ using Swag, Core, Audio
     let reference = expect File.readAllBytes(videoFixturePath("audio-only-alac.pcm"))
     for name in ["audio-only-alac.m4a", "audio-only-alac.mov", "audio-only-alac-v2.mov"]
     {
-        var reader = expect Reader.open(videoFixturePath(name))
+        let path   = videoFixturePath(name)
+        var reader = expect Reader.open(path.toString())
         Swag.require(reader.frameCount() == 0 and reader.audioTrackCount() == 1)
         let sound = unwrap reader.audioTrack(0)
         Swag.require(sound.sampleEncoding() == .Alac and
@@ -20,7 +23,7 @@ using Swag, Core, Audio
         samples.resize(Frames * 2)
         expect sound.decodePcm16(0, samples.toSlice())
         Swag.require(reference.count == samples.count * #sizeof(s16))
-        Swag.require(Memory.compare(samples.storage(), reference.storage(), reference.count) == 0)
+        Swag.require(Slice.equals(Slice.asBytes(samples.toSlice()), reference.toSlice()))
 
         const First = 8_100_u64
         var part: [200] s16

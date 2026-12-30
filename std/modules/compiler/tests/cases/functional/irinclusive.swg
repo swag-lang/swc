@@ -140,9 +140,7 @@ private func buildInclusive(module: *IrModule, type: IrType, isSigned: bool, sha
                 buildInclusive(ref module, type, isSigned, shape)
                 let plain    = expect JitProgram.compile(ref module)
                 let function = ref module.functions[0]
-                var graph: FlowGraph
-                graph.build(function)
-                graph.findLoops()
+                var graph = loopsOf(function)
                 var closer: LoopCloser
                 let isClosed = closer.run(function, ref graph)
                 Swag.require(isClosed == (shape <= .Skipping or shape == .Anew), name.toString())

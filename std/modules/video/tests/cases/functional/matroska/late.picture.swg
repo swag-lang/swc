@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Audio
 
@@ -38,7 +39,7 @@ func requireAlignment(reader: *const Reader)
     var actual: Array!{s16}
     actual.resize(sound.sampleFrameCount())
     expect sound.decodePcm16(0, actual.toSlice())
-    Swag.require(Memory.compare(actual.storage(), expected.storage(), expected.count) == 0)
+    Swag.require(Slice.equals(Slice.asBytes(actual.toSlice()), expected.toSlice()))
 
     let bytes  = expect File.readAllBytes(path)
     let memory = expect Reader.openMemory("late.mkv", bytes.toSlice())

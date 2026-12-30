@@ -770,9 +770,7 @@ func buildCrowd(b: *IrBuilder, type: IrType, count: u32)
 
         var module   = b.module
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var keeper: PlaceKeeper
         var places: Array!{KeptPlace}
         Swag.require(keeper.run(function, places.toSlice(), ref graph) == (start == 16))

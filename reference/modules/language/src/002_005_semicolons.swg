@@ -57,6 +57,11 @@ line starts with a binary operator. That operator takes a blank after it: a line
 A '(' or a '[' that starts a line never continues the line above. Neither does a '.': '.name' there
 is a member of the receiver, and starts a statement. Indented under the statement above, it would
 read as a chain, so it is reported.
+
+The compiler can also warn at statement indentation. Consider a 'let' named 'part', initialized
+with '.make()' and followed on the next line by '.advance()'. It asks for an explicit receiver if 'me'
+and 'part' are non-null pointers and each has a single visible, direct 'advance' method that
+takes no arguments and whose result may be ignored. The unqualified call still uses 'me'.
 */
 
 #test
@@ -69,6 +74,40 @@ read as a chain, so it is reported.
     let sum = width +
               total
     Swag.require(sum == 18)
+}
+
+struct ChainPart { steps: s32 }
+
+impl ChainPart
+{
+    mtd advance() { .steps += 10 }
+}
+
+struct ChainBuilder
+{
+    part: ChainPart
+    steps: s32
+}
+
+impl ChainBuilder
+{
+    mtd make()->*ChainPart => ref .part
+    mtd advance() { .steps += 1 }
+
+    mtd advanceBoth()->s32
+    {
+        let part = .make()
+        me.advance()
+        part.advance()
+        return part.steps
+    }
+}
+
+#test
+{
+    var builder: ChainBuilder
+    Swag.require(builder.advanceBoth() == 10)
+    Swag.require(builder.steps == 1)
 }
 
 /**

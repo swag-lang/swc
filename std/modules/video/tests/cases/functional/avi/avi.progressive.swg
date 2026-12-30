@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Pixel
 
@@ -26,7 +27,8 @@ using Core, Pixel
         }
     }
 
-    var reader = expect Reader.open(videoFixturePath("swag-candidate-progressive-mjpeg.avi"), pictureOnly: true)
+    let path   = videoFixturePath("swag-candidate-progressive-mjpeg.avi")
+    var reader = expect Reader.open(path.toString(), pictureOnly: true)
     Swag.require(reader.streamInfo().codecName == "Motion JPEG")
     Swag.require(reader.width() == Width and reader.height() == Height)
     Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))

@@ -208,9 +208,7 @@ private func countVectors(module: *const IrModule, op: IrVector)->u64
         requireValid(ref source)
         var module   = source
         let function = ref module.functions[0]
-        var graph: FlowGraph
-        graph.build(function)
-        graph.findLoops()
+        var graph = loopsOf(function)
         var packer: LanePacker
         var storer: LaneStorer
         let isPacked = packer.run(function, [], ref graph)

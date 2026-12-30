@@ -3,7 +3,6 @@
 
 using Core, Core.Errors
 
-private const MaximumSequenceEntries = 65536_u32
 
 struct SequenceRange
 {
@@ -183,7 +182,7 @@ private impl SequenceReader
     mtd readGlobalTracks(reader: Archive, parameters: *Array!{SequenceCollectionParameter}) fail
     {
         var input = reader
-        let count = try input.count(MaximumSequenceEntries)
+        let count = try input.elements()
         for _ in count
         {
             try checkCancellation()
@@ -220,7 +219,7 @@ private impl SequenceReader
 
     mtd readPossessables(reader: *Archive) fail
     {
-        let count = try .asset.beginStructArray(reader, MaximumSequenceEntries)
+        let count = try .asset.beginStructArray(reader)
         for _ in count
         {
             var id, parent: Guid128
@@ -254,7 +253,7 @@ private impl SequenceReader
             }
 
             var rows = Archive{bytes: property.data}
-            let count = try .asset.beginStructArray(ref rows, MaximumSequenceEntries)
+            let count = try .asset.beginStructArray(ref rows)
             var seen: HashSet!{Guid128}
             for _ in count
             {
@@ -295,7 +294,7 @@ private impl SequenceReader
 
             // One fragment serializes its type name, then the payload's tagged fields.
             var fragment = Archive{bytes: property.data}
-            if (try fragment.count(MaximumSequenceEntries)) != 1
+            if (try fragment.elements()) != 1
             {
                 return {}
             }
@@ -345,7 +344,7 @@ private impl SequenceReader
                    clip: *Prism.Animation, maximumNodes: u64) fail
     {
         var reader = Archive{bytes: bytes}
-        let count = try .asset.beginStructArray(ref reader, MaximumSequenceEntries)
+        let count = try .asset.beginStructArray(ref reader)
         for _ in count
         {
             try checkCancellation()
@@ -367,7 +366,7 @@ private impl SequenceReader
                 continue
             }
 
-            let trackCount = try tracks.count(MaximumSequenceEntries)
+            let trackCount = try tracks.elements()
             for _ in trackCount
             {
                 let reference = try tracks.number!{s32}()
@@ -793,7 +792,7 @@ private func sequenceTrackSection(package: *const Package, track: ObjectExport, 
             }
 
         case "Sections":
-            if (try field.count(MaximumSequenceEntries)) != 1
+            if (try field.elements()) != 1
             {
                 fail UnsupportedFormatError{"The track needs exactly one keyed section."}
             }
@@ -856,7 +855,7 @@ func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wid
         fail UnsupportedFormatError{"Unsupported Unreal keyframe time layout."}
     }
 
-    let count = try reader.count(MaximumSequenceEntries)
+    let count = try reader.elements()
     if not count and not allowDefault
     {
         fail UnsupportedFormatError{"A Sequencer curve has no keys."}
@@ -880,7 +879,7 @@ func readSequenceCurve(reader: *Archive, range: SequenceRange, seconds: f64, wid
         fail UnsupportedFormatError{"The Unreal curve extrapolation is not constant."}
     }
 
-    if (try reader.number!{u32}()) != (wide ? 32_u32 : 28_u32) or (try reader.count(MaximumSequenceEntries)) != count
+    if (try reader.number!{u32}()) != (wide ? 32_u32 : 28_u32) or (try reader.elements()) != count
     {
         fail UnsupportedFormatError{"Unsupported Unreal numeric keyframe layout."}
     }

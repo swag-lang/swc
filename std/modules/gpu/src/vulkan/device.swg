@@ -453,6 +453,7 @@ struct VulkanDevice
 
     shaderCache:       maybe IShaderStore
     pipelineCache:     VkPipelineCache
+    #[Swag.Owns]
     pipelineStore:     maybe IPipelineStore
     pipelineCacheKey:  PipelineCacheKey
     driverCache:       DriverShaderCache     // The cache of the driver that slowed the opening.

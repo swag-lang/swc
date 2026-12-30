@@ -890,25 +890,26 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 27 of 53 | |
+  | `runtime` | 27 of 54 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 60 of 398 | 74 of 328 |
+  | `core` | 60 of 399 | 74 of 329 |
   | `net` | 3 of 28 | 4 of 20 |
   | `truetype` | 0 of 39 | 1 of 31 |
   | `audio` | 8 of 141 | 24 of 100 |
   | `screen` | 1 of 4 | 2 of 8 |
   | `pixel` | 43 of 486 | 113 of 481 |
   | `gpu` | 71 of 161 | 28 of 169 |
-  | `video` | 107 of 316 | 143 of 203 |
+  | `video` | 105 of 316 | 142 of 203 |
   | `gui` | 210 of 283 | 337 of 363 |
   | `compiler` | 513 of 549 | 350 of 396 |
 
 - Waiting in the compiler formatter: `Model` needs bounded source views and separate marker lifetimes, and
   formatter options need typed reflection for the fields now read and written by address.
   The wrap pass still needs precise effects on the formatting model.
-- Waiting in GPU: the Vulkan device retains a pipeline store. Its close path needs a
-  release contract for `IPipelineStore` and the ownership of the store on the device.
+- Waiting in GPU: `VulkanDevice.close` still needs the ownership and retained-view
+  contracts of the `open` family. Checking the close body reports the device identity
+  view after deletion, and strict callers cannot prove that the open result is owned.
 - Next: start with the remaining runtime and `core` files and the public boundaries used by the pilot.
   Inventory trusted operations and have a second reviewer check their contracts on both targets
   (design.safety.034). Run the tests and goldens and measure the agreed performance cases as each module closes.
@@ -918,6 +919,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   completed unit. It keeps both reusable buffers. The targeted reader, nearby-frame and caption
   cases pass in a native Linux executable, and Video semantic checks pass on both targets. The MP4
   metadata and edit paths still need contracts for reader subviews and the aliasing of packet writes.
+- Waiting in MPEG-4: all ten decoder sources and three of the four test files are strict.
+  In `mpeg4.swg`, reusing the destination of `decodeFramePlanesInto` still reports an
+  ended view and a shared argument after declaring its owner before the reader.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
 - Decided: a leaf file without locks and without allocations is `#global #[Swag.StrictSafety, Swag.NeverLocks]`. `swc build --workspace std` refuses it on
@@ -945,8 +949,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   capacities before its first write. The legacy parser also borrows its command line into a bounded
   table, and the tests supply their own table. The numeric print seams take fixed-size buffers and
   return the terminator index, checked by the native numeric text tests. Decimal integer output
-  now formats into a strict fixed buffer. The lower-level panic and floating-point callers still
-  supply a raw destination, and the adapter writes the digits, any sign and the terminator only.
+  and floating-point output use strict fixed buffers. The raw adapters copy through the
+  terminator for callers that still supply an address, including the numeric panic path.
   `CaughtPanic` clips and copies the message in bounded strict code and returns a view into its
   own buffer. Native resumption and abandoned-frame cleanup remain in `error.swg`.
 - The `Array` and `String` documentation still describes their headers as writable. Reconcile this
@@ -1023,8 +1027,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code cannot write these fields from outside the type because `Slice.activeRefs` is an unbounded
   block. Give the fixture an existing bounded initialization path, or make active references a
   bounded field before enabling the marker.
-  MPEG-4 global motion now takes bounded padded plane slices through its scalar and SIMD paths.
-  The other MPEG-4 predictors still receive an address through the reference adapter.
 - Waiting in `gui`: `clipboard.payload.swg` needs typed TagBin substitutions with callback effects.
   The encoder retains bounded byte views for final assembly, and the decoder writes through a
   reflected destination. Check the clipboard envelope and Capture copy and paste together with
@@ -1412,9 +1414,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `gpu`, `gui`, `prism` and `compiler` are outside that list, as are the runtime and applications.
   The Linux and Win32 checks cover Swag bodies and the declared contracts at the native boundary.
 - Waiting in Core: start, wait, waitFor, join and run of `TaskGraph` still report
-  `ends any TaskGraphNode`. The finding survives a no-op `Work` body that captures the
-  node. Distinguish submitting the node's work from an effect that ends the node or an
-  object shown by the user's job. Reset already describes expiration of its node storage.
+  `ends any TaskGraphNode`. A read-only capture still appears to end its owner through
+  `Work.submit` and `dispatchWork`, even when `Work` is a separate argument. Follow the
+  submitted callback through dispatch while preserving its effects when it runs inline.
+  Reset already describes expiration of its node storage.
 - Next: extend coverage to the modules on the pilot's dependency paths first. Exercise generics at their
   real call sites, check interface implementations and use both target bodies. Resolve the 15 remaining
   Pixel exceptions and account for any public trusted contract exposed to a strict caller.

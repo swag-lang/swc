@@ -27,6 +27,7 @@ struct TextureCook
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
     maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
     maxDecodedBytes: u64               // Additional import limit, zero for the decoder's defaults.
+    decoder:         maybe *const ImageDecoder     // Source decoder owned by the image streaming, which outlives the decodes.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -105,11 +106,38 @@ impl TextureCook
         try options.checkImage(width, height, .RGBA8)
     }
 
+    mtd const decodeSource(input: [..] const u8)->Pixel.Image fail
+    {
+        if let decoder = .decoder
+        {
+            return try decoder.decode(input, .decodeOptions())
+        }
+
+        return try Pixel.Image.decode(input, .decodeOptions())
+    }
+
+    // Returns the size of the source image without decoding its pixels.
+    mtd const sourceExtent(input: [..] const u8)->(s32, s32) fail
+    {
+        if let decoder = .decoder
+        {
+            if not decoder.width or not decoder.height or
+               decoder.width > cast(u32, Swag.S32.Max) or decoder.height > cast(u32, Swag.S32.Max)
+            {
+                fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
+            }
+
+            return (cast(s32, decoder.width), cast(s32, decoder.height))
+        }
+
+        return try textureSourceExtent(input)
+    }
+
     // Complete two-channel normals before any mip averages their slopes. Blue zero
     // also tells the shader that a normal texel only stores XY.
     mtd const decodePixels(input: [..] const u8)->Pixel.Image fail
     {
-        var image = try Pixel.Image.decode(input, .decodeOptions())
+        var image = try .decodeSource(input)
         try .checkOutput(image.width, image.height)
         if .candidate == .Bc5 and image.pixelFormat == .RGBA8
         {
@@ -141,6 +169,11 @@ impl TextureCook
         if .splitColor
         {
             result.addNumber("splitColorMips", 1)
+        }
+
+        if let decoder = .decoder
+        {
+            decoder.addTo(ref result)
         }
 
         if .maxPixels
@@ -872,7 +905,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if not partial and Utf8.startsWith(context.input, "DDS ")
+    if not partial and not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         // A file of plain texels, or of a block format Pixel does not expose, is encoded from its image.
         catch
@@ -938,7 +971,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
     let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if Utf8.startsWith(context.input, "DDS ")
+    if not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         catch
         {
@@ -986,7 +1019,7 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
     }
 
-    let (width, height) = try textureSourceExtent(context.input)
+    let (width, height) = try cook.sourceExtent(context.input)
     try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2

@@ -173,10 +173,10 @@ private impl LoadForwarder
 
         // Handing a loaded value over is only worth it in a loop that must run one turn at a time anyway.
         let known = .carried.count
-        .findCarried(function, header, true)
+        .findCarried(function, graph, bounds, header, true)
         if .carried.count != known
         {
-            .findCarried(function, header, false)
+            .findCarried(function, graph, bounds, header, false)
         }
 
         for at in block.first until end where writesValue(ref function.code[at])
@@ -391,8 +391,52 @@ private impl LoadForwarder
         return addPart(access, inst.op == .ExtendU ? .Unsigned : .Signed, step.value, factor)
     }
 
+    // Leave consecutive byte reads in place when the loop sets flags outside the
+    // bits it reads. The vectorizer checks every use before it groups the reads.
+    mtd setsOtherBits(function: *IrFunction, from, load: *const Access)->bool
+    {
+        if not from.isStore or load.type != .I8 or load.stride != 1 or from.at <= .first
+        {
+            return false
+        }
+
+        let read  = ref function.code[load.at + 1]
+        let merge = ref function.code[from.at - 1]
+        if read.op != .And or
+           read.a != function.code[load.at].dst or
+           merge.op != .Or or
+           merge.dst != function.code[from.at].b or
+           .lastWrite[merge.b] == NoValue
+        {
+            return false
+        }
+
+        let choice = ref function.code[.lastWrite[merge.b]]
+        var mask, yes, no: u64
+        return choice.op == .Select and
+               .constantOf(function, choice.a, ref yes) and
+               .constantOf(function, choice.b, ref no) and
+               .constantOf(function, read.b, ref mask) and
+               (mask & (yes | no)) == 0
+    }
+
+    // Keep passing a byte from turn to turn when a counter cannot even fill one vector.
+    mtd canFillBytes(function: *IrFunction, graph: *const FlowGraph, bounds: *IndexSimplifier)->bool
+    {
+        const Bytes = 32
+        for step in .steps where step.growth == 1
+        {
+            if bounds.mostOfCounter(function, graph, step.value, MaxDepth) < Bytes
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Finds the loads that read what a store, or another load, accessed one turn before.
-    mtd findCarried(function: *IrFunction, header: u32, fromStores: bool)
+    mtd findCarried(function: *IrFunction, graph: *const FlowGraph, bounds: *IndexSimplifier, header: u32, fromStores: bool)
     {
         for ref load in .accesses where not load.isStore and load.isEven
         {
@@ -412,7 +456,8 @@ private impl LoadForwarder
                    from.offset == load.offset + #wrap load.stride and
                    (fromStores or load.stride != 0) and
                    .isUntouched(from, load) and
-                   .lastsUntilEnd(function, from)
+                   .lastsUntilEnd(function, from) and
+                   not (.setsOtherBits(function, from, load) and .canFillBytes(function, graph, bounds))
                 {
                     let value = cast(u32, function.values.count)
                     function.values.add(load.type)

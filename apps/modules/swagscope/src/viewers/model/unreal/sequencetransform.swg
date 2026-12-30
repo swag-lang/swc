@@ -124,11 +124,6 @@ func bakeSequenceTransform(channels: [..] const SequenceCurve, rest: Vector3, pa
             steps = Math.max(1_u32, cast(u32, Math.ceil(angle / 4)))
         }
 
-        if result.times.count + steps > 65536
-        {
-            fail OverflowError{"The resampled Unreal transform exceeds the keyframe budget."}
-        }
-
         for index in steps
         {
             let weight = cast(f32, index + 1) / cast(f32, steps)

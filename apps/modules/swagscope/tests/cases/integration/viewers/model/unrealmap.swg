@@ -157,24 +157,31 @@ private func applyCapturePose(text: string, camera: *Prism.OrbitCamera, aspect: 
     for file, index in scene.imageFiles where not file.path.isEmpty()
     {
         Swag.require(index < scene.images.count and scene.images[index].pixels.isEmpty())
-        Swag.require((expect File.info(file.path)).size == file.size)
+        Swag.require(file.size > 0 and file.offset + file.size <= (expect File.info(file.path)).size)
     }
 
+    // Decode as Prism does, within a budget of source bytes: a map can name tens of gigabytes.
+    var decodeBudget = 512 * 1024 * 1024_u64
     for mesh in scene.meshes
     {
         for part in mesh.primitives where not part.deferred.isEmpty()
         {
-            let range = ref part.deferred.ranges[0]
-            let data = expect File.readAllBytes(range.path)
-            let decoded = expect part.deferred.decode([data.toSlice()])
-            // The descriptor counts source vertices. Generated tangents may split UV seams.
-            Swag.require(decoded.positions.count >= part.deferred.vertexCount)
-            Swag.require(decoded.indices.count == part.deferred.indexCount)
-            if decoded.positions.count > part.deferred.vertexCount
+            let file  = ref part.deferred
+            let range = ref file.ranges[0]
+            if range.size > decodeBudget
             {
-                Swag.require(decoded.tangents.count == decoded.positions.count)
-                Swag.require(decoded.positions.count <= part.deferred.vertexCount + part.deferred.indexCount)
+                continue
             }
+
+            decodeBudget -= range.size
+            var source = expect File.MappedFile.open(range.path, share: .Read | .Delete)
+            let region = expect source.map(range.offset, range.size)
+            let decoded = expect file.decode([region.bytes()])
+            // Generated tangents split vertices, never triangles.
+            Swag.require(decoded.indices.count == file.indexCount)
+            let bounds = decoded.bounds()
+            Swag.require(bounds.min.x >= file.bounds.min.x and bounds.min.y >= file.bounds.min.y and bounds.min.z >= file.bounds.min.z)
+            Swag.require(bounds.max.x <= file.bounds.max.x and bounds.max.y <= file.bounds.max.y and bounds.max.z <= file.bounds.max.z)
         }
     }
 

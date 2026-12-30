@@ -242,7 +242,7 @@ impl BitReader
     }
 
     #[Swag.Inline]
-    mtd readMagnitude(value, escape: u32, gain: f32)->f32
+    mtd readMagnitude(tables: *const SpectrumTables, value, escape: u32, gain: f32)->f32
     {
         var magnitude = value
         if value == 15 and escape
@@ -255,7 +255,7 @@ impl BitReader
             return 0
         }
 
-        let sample = Powers43[magnitude] * gain
+        let sample = tables.powers[magnitude] * gain
         let sign   = .readBit() << 31
         return cast #bit(f32, cast #bit(u32, sample) ^ sign)
     }
@@ -540,8 +540,6 @@ private func buildPowers43()->[15 + (1 << 13)] f32
     return powers
 }
 
-private const Powers43 = #run buildPowers43()
-
 // A gain exponent is in quarter steps from global_gain minus 210. Mid/side subtracts two
 // steps. A five-bit scalefactor can cost four steps per unit and short-window gain another
 // eight per unit of its three-bit field. The long-block preemphasis fits within that bound.
@@ -671,7 +669,7 @@ private const PairTailRows   = 149_u64     // Ten-bit prefixes that still name a
 // Leaf entries carry two five-bit magnitudes with signs, the four-bit code length,
 // and the two-bit sign count. A sign count of three leaves the trailing bits to the
 // reader. A zero code length carries a continuation row instead of magnitudes.
-private struct PairLookup
+struct PairLookup
 {
     roots: [25, 1 << PairPrefixBits] u16
     tails: [PairTailRows, 1 << PairTailBits] u16
@@ -750,13 +748,27 @@ private func buildSignedPowers()->[32] f32
     var values: #returntype
     for value in values.count
     {
-        values[value] = value & 16 ? -Powers43[value & 15] : Powers43[value & 15]
+        let power = cast(f32, Math.pow(cast(f64, value & 15), 4.0_f64 / 3.0_f64))
+        values[value] = value & 16 ? -power : power
     }
 
     return values
 }
 
-private const PairCodes    = #run buildPairLookup()
+// What the lines of every granule are read with, made for the first one: the program does not hold these 88 KB.
+struct SpectrumTables
+{
+    pairs:  PairLookup
+    powers: [15 + (1 << 13)] f32
+}
+
+private var g_SpectrumTables: Swag.Once!{SpectrumTables}
+
+private func spectrumTables()->*const SpectrumTables
+{
+    return g_SpectrumTables.get(func()->SpectrumTables => {buildPairLookup(), buildPowers43()})
+}
+
 private const SignedPowers = #run buildSignedPowers()
 
 impl FrameDecoder
@@ -967,6 +979,7 @@ impl FrameDecoder
         let lines = .lines[channel][to]
         Slice.clear(lines)
 
+        let tables    = spectrumTables()
         var line      = 0_u64
         var band      = 0_u64
         var pairsLeft = 0_u64     // Pairs the current band still holds.
@@ -1017,7 +1030,7 @@ impl FrameDecoder
 
                 for _ in take
                 {
-                    let token = cast(u32, PairCodes.roots[table, reader.peek(PairPrefixBits)])
+                    let token = cast(u32, tables.pairs.roots[table, reader.peek(PairPrefixBits)])
                     let bits  = (token >> 10) & 15
                     if bits
                     {
@@ -1030,8 +1043,8 @@ impl FrameDecoder
                         if signs == 3
                         {
                             reader.consume(bits)
-                            lines[line]     = reader.readMagnitude((token >> 5) & 15, escape, gain)
-                            lines[line + 1] = reader.readMagnitude(token & 15, escape, gain)
+                            lines[line]     = reader.readMagnitude(tables, (token >> 5) & 15, escape, gain)
+                            lines[line + 1] = reader.readMagnitude(tables, token & 15, escape, gain)
                         }
                         else
                         {
@@ -1045,7 +1058,7 @@ impl FrameDecoder
                     }
 
                     reader.consume(PairPrefixBits)
-                    let tail       = cast(u32, PairCodes.tails[token, reader.peek(PairTailBits)])
+                    let tail       = cast(u32, tables.pairs.tails[token, reader.peek(PairTailBits)])
                     let tailLength = tail >> 8
                     var symbol     = cast(s32, (tail & 255))
                     if tailLength
@@ -1064,8 +1077,8 @@ impl FrameDecoder
                     }
 
                     let pair = cast(u32, symbol)
-                    lines[line]     = reader.readMagnitude(pair >> 4, escape, gain)
-                    lines[line + 1] = reader.readMagnitude(pair & 15, escape, gain)
+                    lines[line]     = reader.readMagnitude(tables, pair >> 4, escape, gain)
+                    lines[line + 1] = reader.readMagnitude(tables, pair & 15, escape, gain)
                     line            += 2
                 }
             }

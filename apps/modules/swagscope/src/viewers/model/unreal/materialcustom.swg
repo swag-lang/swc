@@ -809,7 +809,7 @@ func lowerCustomMaterial(graph: *MaterialColorGraph, frame: *MaterialGraphScope,
     var reader = Archive{bytes: try landscapeExpressionProperty(package, object, "Inputs")}
     if reader.bytes.count
     {
-        for _ in (try package.beginStructArray(ref reader, 32))
+        for _ in (try package.beginStructArray(ref reader))
         {
             var entry: CustomMaterialInput
             var property: Property

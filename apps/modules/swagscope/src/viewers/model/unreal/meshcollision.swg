@@ -3,9 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaximumCollisionShapes = 64_u32
-private const MaximumHullVertices    = 1024_u32
-private const MaximumHullIndices     = 6144_u32
 
 // Reads boxes, spheres and indexed convex shapes from the editor properties of a mesh's BodySetup.
 // The result is a preview of the saved collision, with no dependency on cooked physics data.
@@ -71,7 +68,7 @@ private func readCollisionShapes(package: *const Package, reader: *Archive)->Pri
         let shape = package.name(property.nameIndex)
         if shape != "ConvexElems" and shape != "BoxElems" and shape != "SphereElems"
         {
-            if try array.count(MaximumCollisionShapes)
+            if try array.elements()
             {
                 fail UnsupportedFormatError{"The Unreal collision body contains an unsupported shape."}
             }
@@ -79,7 +76,7 @@ private func readCollisionShapes(package: *const Package, reader: *Archive)->Pri
             continue
         }
 
-        let count = try package.beginStructArray(ref array, MaximumCollisionShapes)
+        let count = try package.beginStructArray(ref array)
         for _ in count
         {
             try checkCancellation()
@@ -186,7 +183,7 @@ private func appendCollisionHull(package: *const Package, reader: *Archive, prim
         switch package.name(property.nameIndex)
         {
         case "VertexData":
-            let count = try package.beginStructArray(ref field, MaximumHullVertices)
+            let count = try package.beginStructArray(ref field)
             if count < 4
             {
                 fail InvalidFormatError{"An Unreal convex collision hull needs at least four vertices."}
@@ -206,7 +203,7 @@ private func appendCollisionHull(package: *const Package, reader: *Archive, prim
             }
 
         case "IndexData":
-            let count = try field.count(MaximumHullIndices)
+            let count = try field.elements()
             for _ in count
             {
                 indices.add(try field.number!{u32}())

@@ -5,16 +5,16 @@ using Core, Core.Math, Core.Errors
 
 const EditorPackages = Prism.SceneFormat{name: "Unreal editor packages", extensions: ".umap;.uasset;.uproject"}
 
-private const MaximumSceneNodes     = 524288_u64
-private const InlineSceneVertices   = 1_000_000_u64
-private const MaximumSceneInstances = 4_000_000_u32
-private const MaximumSceneLevels    = 2048_u32
-private const MaximumLevelDepth     = 16_u32
+// Node and instance indices of the reader are signed and unsigned 32 bit numbers.
+private const MaximumSceneNodes     = cast(u64, Swag.S32.Max)
+private const MaximumSceneInstances = Swag.U32.Max
+
+// Attachments are followed by recursion, so a damaged chain must stop before the stack does.
+private const MaximumComponentDepth = 1024_u32
 
 struct OpenedScene
 {
     scene:                Prism.Scene
-    files:                SceneFiles
     missing:              u32
     substituteMeshes:     u32
     missingMaterials:     u32
@@ -42,7 +42,6 @@ private struct SceneReader
     unresolved:      HashSet!{String}
     mapStack:        Array!{String}
     mapsLoaded:      u32
-    vertices:        u64
     instances:       u32
     galleryX:        f32
     lastAssetError:  String
@@ -143,7 +142,6 @@ func load(fileName: string)->OpenedScene fail
     reader.result.report.file              = String.from(Path.fileName(path) orelse path)
     reader.result.report.levels            = reader.mapsLoaded
     reader.result.report.instances         = reader.instances
-    reader.result.report.inlineVertices    = reader.vertices
     reader.result.report.inlineTextureBytes = reader.materialLibrary.textureBytes
     reader.result.report.materialShaders    = reader.result.scene.materialShaders.count
     reader.result.report.missingTextures    = reader.materialLibrary.missingTextures.count
@@ -158,6 +156,7 @@ func load(fileName: string)->OpenedScene fail
     {
         for ref primitive in mesh.primitives
         {
+            reader.result.report.inlineVertices   += primitive.positions.count
             reader.result.report.streamedVertices += primitive.deferred.vertexCount
         }
     }
@@ -199,7 +198,6 @@ func load(fileName: string)->OpenedScene fail
         reader.result.scene.environmentIntensity = skyIntensity
     }
 
-    reader.result.files = #move reader.materialLibrary.files
     reader.result.scene.generateTangents()
     return #move reader.result
 }
@@ -282,11 +280,6 @@ private impl SceneReader
     mtd addMap(path: string, parent = -1_s32, transform = Transform3.Identity) fail
     {
         try checkCancellation()
-        if .mapStack.count >= MaximumLevelDepth or .mapsLoaded >= MaximumSceneLevels
-        {
-            fail OverflowError{"The Unreal preview reached its sublevel limit."}
-        }
-
         for active in .mapStack where Path.equals(active.toString(), path)
         {
             fail InvalidFormatError{"Cyclic Unreal sublevel reference."}
@@ -371,12 +364,6 @@ private impl SceneReader
             }
 
             try checkCancellation()
-            if levels.count >= MaximumSceneLevels
-            {
-                .result.report.add(package.path, .Sublevel, .Unavailable, "The Unreal preview reached its sublevel limit.")
-                return
-            }
-
             catch
             {
                 if not pathsRead
@@ -625,11 +612,6 @@ private impl SceneReader
         }
 
         let first = .result.scene.meshes.count
-        for ref mesh in stage.meshes
-        {
-            try .admitMeshGeometry(mesh)
-        }
-
         appendUsdStage(ref .result.scene, ref stage, parent)
         .instances += cast(u32, instances)
         .meshSlots.resize(.result.scene.meshes.count)
@@ -733,7 +715,7 @@ private impl SceneReader
                      rootNode: s32, depth: u32)->s32 fail
     {
         if index >= package.exports.count or
-           depth >= 128 or
+           depth >= MaximumComponentDepth or
            .result.scene.nodes.count >= MaximumSceneNodes
         {
             fail InvalidFormatError{"Invalid Unreal component hierarchy or scene node limit reached."}
@@ -1106,30 +1088,8 @@ private impl SceneReader
         return mesh
     }
 
-    mtd admitMeshGeometry(mesh: *Prism.Mesh) fail
-    {
-        // Keep small meshes available for inspection. Large meshes and those
-        // beyond the inline budget share file ranges across material overrides.
-        var count = 0_u64
-        for ref primitive in mesh.primitives where primitive.deferred.isEmpty()
-        {
-            let vertices = primitive.positions.count
-            if vertices >= 65536 or vertices > InlineSceneVertices - .vertices - count
-            {
-                try .materialLibrary.files.storeGeometry(primitive)
-            }
-            else
-            {
-                count += vertices
-            }
-        }
-
-        .vertices += count
-    }
-
     mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
     {
-        try .admitMeshGeometry(ref mesh)
         let meshIndex = cast(u32, .result.scene.meshes.count)
         .result.scene.meshes.add(#move mesh)
         .lightmapUvSets.add(lightmapUv)
@@ -1156,7 +1116,7 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
 
         case "OverrideMaterials":
             result.written |= .Materials
-            let count = try value.count(4096)
+            let count = try value.elements()
             result.overrides.clear()
             for _ in count
             {

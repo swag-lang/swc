@@ -76,10 +76,10 @@ private impl CopyCarrier
                 let load         = f.code[before]
                 let type: IrType = copy.imm == 8 ? .I64 : copy.imm == 4 ? .I32 : .I16
                 let value        = f.addValue(type)
-                .code.add(f.code[start until before])
+                .code.add(f.code.toSlice()[start until before])
                 .code.add(IrInst{op: .Load, type: type, dst: value, a: copy.b, position: load.position})
                 .code.add(IrInst{op: .Truncate, type: load.type, dst: load.dst, a: value, position: load.position})
-                .code.add(f.code[before + 1 until at])
+                .code.add(f.code.toSlice()[before + 1 until at])
                 .code.add(IrInst{op: .Store, type: type, dst: NoValue, a: copy.a, b: value, position: copy.position})
                 start       = at + 1
                 block.count += 1
@@ -89,7 +89,7 @@ private impl CopyCarrier
 
         if extra
         {
-            .code.add(f.code[start until f.code.count])
+            .code.add(f.code.toSlice()[start until f.code.count])
             swap(ref f.code, ref .code)
         }
     }

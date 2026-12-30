@@ -172,6 +172,39 @@ internal func updateThreadProc(th: *const Threading.Thread)
 
 impl Driver
 {
+    // Installs the bus and its borrowed parent in this engine's registry.
+    mtd createBus(channelCount: u32, parent: maybe *Bus)->*Bus fail
+        where .buses keeps parent
+        where result keeps parent
+        where ends .buses.buffer
+    {
+        if not .isCreated
+        {
+            fail BadParameterError{"audio engine is not created"}
+        }
+
+        if channelCount == 0
+        {
+            fail BadParameterError{"bus channel count must be greater than zero"}
+        }
+
+        if parent and not parent.handle
+        {
+            fail BadParameterError{"parent bus is not valid"}
+        }
+
+        let allocator = .allocationAllocator
+        let bus       = Memory.new!{Bus}(allocator)
+        bus.allocationAllocator = allocator
+        defer #fail Memory.delete(bus, allocator)
+        try .backend!.createBus(bus, channelCount, parent)
+        bus.initRouting(channelCount, parent)
+
+        Sync.scopedLock(ref .mutexBuses)
+        .buses.add(bus)
+        return bus
+    }
+
     private mtd createBackend(kind: DriverKind) fail
     {
         let resolved = kind == .Default ? defaultDriverKind() : kind

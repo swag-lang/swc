@@ -679,3 +679,20 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     Swag.require(spans[0] > spans[1] and spans[0] <= 63 and spans[1] <= 48)
 }
+
+// The casters of the shadow views follow the draws of the camera, and keep only what differs
+// from the state of a caster.
+#test
+{
+    let camera  = [DrawPipelines{depth: 1, shading: 2, gbuffer: 3, level: 4, picking: 5}]
+    let casters = [CasterDraw{6, 7, 0.5}, CasterDraw{8, NoLevel, 0}]
+    let draws   = FrameDraws{pipelines: camera, casters: casters}
+    Swag.require(draws.stateOf(0) == camera[0])
+
+    let first = draws.stateOf(1)
+    Swag.require(first.depth == 6 and first.level == 7 and first.casterOffset == 0.5 and first.fade == 0)
+    Swag.require(first.shading == PipelineCache.Missing and first.gbuffer == PipelineCache.Missing and first.resolve == PipelineCache.Missing)
+    let second = draws.stateOf(2)
+    Swag.require(second.depth == 8 and second.level == NoLevel and not sameInstanceDraw(ref first, ref second))
+    Swag.require(#sizeof(CasterDraw) == 12)
+}

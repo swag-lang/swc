@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Views that outlive what they show, and programs near them that are right.
@@ -947,6 +948,16 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
         var unit: SyntaxUnit
         unit.parse(ref file)
         let program = lowerSources([LoweringSource{ref file, ref unit}])
-        Swag.require(program.errorCount == 0, unit.diagnostics.items.isEmpty() ? body : unit.diagnostics.items[0].message.toString())
+        if program.errorCount != 0
+        {
+            if unit.diagnostics.items.isEmpty()
+            {
+                Swag.require(false, body)
+            }
+            else
+            {
+                Swag.require(false, unit.diagnostics.items[0].message.toString())
+            }
+        }
     }
 }

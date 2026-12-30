@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -6,7 +7,9 @@ using Core
 // Shows where the compiler finds and keeps its files, without a source to compile.
 struct Information
 {
+    #[Swag.View]
     options: *const Options
+    #[Swag.View]
     writer:  *RecordWriter
 }
 

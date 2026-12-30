@@ -36,9 +36,9 @@ struct HtmlStyleResolver
         #[Swag.View]
         document: *HtmlDocument
         #[Swag.View]
-        sheet:    *HtmlStyleSheet
+        sheet: *HtmlStyleSheet
         #[Swag.View]
-        pool:     *HtmlValuePool
+        pool: *HtmlValuePool
     }
 
     defaults:     HtmlStyleDefaults
@@ -579,6 +579,7 @@ impl HtmlStyleResolver
     {
         var pushed        = 0_u64
         let defaultMargin = style.fontSize
+        style.openBorders()
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
@@ -630,7 +631,9 @@ impl HtmlStyleResolver
         }
 
         // The built-in vertical margins are lengths in `em`, so they follow a size the author chose.
-        if style.fontSize != defaultMargin and .document.constNode(element).tag != .Body
+        if style.fontSize != defaultMargin and
+           defaultMargin > 0 and
+           .document.constNode(element).tag != .Body
         {
             let scale = style.fontSize / defaultMargin
             style.margin.top.value    *= scale
@@ -661,7 +664,7 @@ impl HtmlStyleResolver
         }
 
         .applyVisibility(style, element, inlineBlock)
-        style.settleCurrentColor()
+        style.settleBorders()
         style.authorFace = {}
         if style.fontAuthor != HtmlNoNode
         {

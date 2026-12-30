@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core
@@ -14,29 +16,28 @@ func checkResolve(width, height: s32)
             deref value = cast(u8, (index * 37 + index / 11) % 256)
         }
 
-        Memory.clear(source.pixels.storage(), cast(u64, source.rowStride * factor))
+        Slice.fill(source.pixels.toSlice()[0 until cast(u64, source.rowStride * factor)], 0_u8)
 
         var cpu: RenderCpu
         cpu.begin(width, height)
-        let renderer: IRenderer = ref cpu
-        defer renderer.end()
-        var texture = renderer.addImage(source)
-        defer renderer.removeTexture(ref texture)
-        var target = renderer.createRenderTarget(width, height)
-        defer renderer.deleteRenderTarget(ref target)
+        defer cpu.IRenderer.end()
+        var texture = cpu.IRenderer.addImage(source)
+        defer cpu.IRenderer.removeTexture(ref texture)
+        var target = cpu.IRenderer.createRenderTarget(width, height)
+        defer cpu.IRenderer.deleteRenderTarget(ref target)
 
-        var images: [2] Image
-        for pass in 2
+        func renderPass(cpu: *RenderCpu, target: *RenderTarget, texture: Texture, width, height, factor: s32, general: bool)->Image
+            where ends cpu
         {
-            var painter = Painter.create(renderer)
+            var painter: Painter
             painter.begin()
-            painter.bindRenderTarget(ref target)
+            painter.bindRenderTarget(target)
             painter.setColorMaskFull()
             painter.setBlendingMode(.Copy)
             painter.setResolveShader(factor)
 
             // A full-size scissor preserves the picture while selecting the general path.
-            if pass
+            if general
             {
                 painter.setClippingRect({0, 0, width, height})
             }
@@ -46,8 +47,14 @@ func checkResolve(width, height: s32)
             painter.setDefaultShader()
             painter.unbindRenderTarget()
             painter.end()
-            expect renderer.draw(ref painter)
-            images[pass] = renderer.readRenderTarget(ref target, 0, 0, width, height)
+            expect cpu.IRenderer.draw(ref painter)
+            return cpu.IRenderer.readRenderTarget(target, 0, 0, width, height)
+        }
+
+        var images: [2] Image
+        for general, index in [false, true]
+        {
+            images[index] = renderPass(ref cpu, ref target, texture, width, height, factor, general)
         }
 
         for value, index in images[0].pixels
@@ -94,7 +101,8 @@ func checkResolve(width, height: s32)
                     color.g = cast(u8, (x * 11 + y * 13) % 256)
                 }
 
-                let pixel = source.pixels.storage() + cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * 4
+                let offset = cast(u64, y) * cast(u64, source.rowStride) + cast(u64, x) * 4
+                let pixel  = source.pixels.toSlice()[offset until offset + 4]
                 pixel[0] = color.b
                 pixel[1] = color.g
                 pixel[2] = color.r
@@ -102,22 +110,22 @@ func checkResolve(width, height: s32)
             }
         }
 
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
-        var texture = renderer.addImage(source)
-        defer renderer.removeTexture(ref texture)
-        var target = renderer.createRenderTarget(width, Height)
-        defer renderer.deleteRenderTarget(ref target)
-        var images: [2] Image
-        for general, index in [false, true]
+        var cpu: RenderCpu
+        var texture = cpu.IRenderer.addImage(source)
+        defer cpu.IRenderer.removeTexture(ref texture)
+        var target = cpu.IRenderer.createRenderTarget(width, Height)
+        defer cpu.IRenderer.deleteRenderTarget(ref target)
+
+        func renderPass(cpu: *RenderCpu, target: *RenderTarget, texture: Texture, width, height: s32, general: bool)->Image
+            where ends cpu
         {
-            var painter = Painter.create(renderer)
+            var painter: Painter
             painter.begin()
-            painter.bindRenderTarget(ref target)
+            painter.bindRenderTarget(target)
             painter.setResolveShader(2)
             painter.setColorMaskFull()
             painter.setBlendingMode(.Copy)
-            let rect = Math.Rectangle{0, 0, width, Height}
+            let rect = Math.Rectangle{0, 0, width, height}
 
             // A full-target scissor preserves every pixel but selects the general shader.
             if general
@@ -125,12 +133,18 @@ func checkResolve(width, height: s32)
                 painter.setClippingRect(rect)
             }
 
-            painter.drawTexture(rect, {0, 0, source.width, source.height}, texture)
+            painter.drawTexture(rect, {0, 0, width * 2, height * 2}, texture)
             painter.setDefaultShader()
             painter.unbindRenderTarget()
             painter.end()
-            expect renderer.draw(ref painter)
-            images[index] = renderer.readRenderTarget(ref target, 0, 0, width, Height)
+            expect cpu.IRenderer.draw(ref painter)
+            return cpu.IRenderer.readRenderTarget(target, 0, 0, width, height)
+        }
+
+        var images: [2] Image
+        for general, index in [false, true]
+        {
+            images[index] = renderPass(ref cpu, ref target, texture, width, Height, general)
         }
 
         for value, index in images[0].pixels

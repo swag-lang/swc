@@ -1121,7 +1121,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     var host: Testing.HeadlessHost
     host.setup(120, 80)
 
-    let source = "<style>body{margin:0;background:#fff}p{margin:0}img{width:80px;height:160px;background:#f00}</style><p id='short'><img id='picture' src='missing.png'></p>"
+    let source = "<style>body{margin:0;background:#fff}p{margin:0}img{width:80px;height:160px;background:#f00;vertical-align:bottom}</style><p id='short'><img id='picture' src='missing.png'></p>"
     let view   = HtmlView.createText(ref host.root, source)
     view.resize(120, 80)
     view.applyLayout()
@@ -1630,8 +1630,8 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(gridPin.rect.right() == grid.rect.right() - 4)
 }
 
-// A positioned span written in the middle of a paragraph splits that paragraph's text into
-// anonymous blocks. The box still answers to the card, not to the paragraph it was written in.
+// A positioned span written in the middle of a paragraph leaves the line of that paragraph whole. The box answers to the
+// card, not to the paragraph it was written in.
 #test
 {
     var host: Testing.HeadlessHost
@@ -1653,7 +1653,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     let card = view.layout.constBox(view.boxOfNode(view.elementById("card")))
     let para = view.layout.constBox(view.boxOfNode(view.elementById("para")))
     let tag  = view.layout.constBox(view.boxOfNode(view.elementById("tag")))
-    Swag.require(para.children.count >= 2)
+    Swag.require(para.children.count == 1 and para.lines.count == 1)
     Swag.require(tag.rect.width == 16 and tag.rect.height == 7)
     Swag.require(tag.rect.y == card.rect.y + 3)
     Swag.require(tag.rect.right() == card.rect.right() - 5)

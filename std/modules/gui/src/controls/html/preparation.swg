@@ -111,6 +111,7 @@ impl HtmlPreparation
             if .kind == .Load or .kind == .Window
             {
                 .document = HtmlDocument.create()
+                .document.expectPage(.view.fileName.toString())
                 .document.reserveForSource(.source.length)
                 .parser.start(ref .document)
                 var start = 0_u64

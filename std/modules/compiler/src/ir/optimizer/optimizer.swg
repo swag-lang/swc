@@ -173,6 +173,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     sweeps:    SweepMover
+    batch:     OutputBatch
     dot:       RowDot
     readHint:  ReadHint
     heapRead:  HeapRead
@@ -369,6 +370,13 @@ internal impl Optimizer
             discard .forwardSlots(module, function)
         }
 
+        if level == .Full and .guards.foldByteShifts(function, ref .graph, module.data.toSlice(), .plan.places.toSlice())
+        {
+            changed = true
+            .graph.forgetValues()
+            discard .cfg.run(function)
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -389,6 +397,13 @@ internal impl Optimizer
         {
             .countBits(module, function)
             .removeGuards(module, function)
+            .graph.build(function)
+            var records: RecordDispatch
+            if records.run(function, ref .graph, module, .plan.places.toSlice())
+            {
+                .renumber(module, function)
+            }
+
             .unrollLoops(module, function)
             .splitEdges(module, function)
             .moveInvariants(module, function)
@@ -1050,6 +1065,13 @@ internal impl Optimizer
         }
 
         .jamLoops(module, function)
+        if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
@@ -1145,6 +1167,13 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if not .mover.isForDevice and .sweeps.repeatPrefix(function, ref .graph, .plan!.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumberLoops(module, function)
+        }
+
         if .checked.run(function, ref .graph, .plan!.places.toSlice())
         {
             .renumberLoops(module, function)

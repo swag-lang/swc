@@ -520,7 +520,7 @@ impl HtmlParser
         while index < count
         {
             let character = source[index]
-            if Latin1.isSpace(character) or character == '/' or character == '>'
+            if isHtmlSpace(character) or character == '/' or character == '>'
             {
                 break
             }
@@ -557,7 +557,7 @@ impl HtmlParser
                 continue
             }
 
-            if Latin1.isSpace(character)
+            if isHtmlSpace(character)
             {
                 index += 1
                 continue
@@ -568,7 +568,7 @@ impl HtmlParser
             while index < count
             {
                 let letter = source[index]
-                if Latin1.isSpace(letter) or letter == '=' or letter == '/' or letter == '>'
+                if isHtmlSpace(letter) or letter == '=' or letter == '/' or letter == '>'
                 {
                     break
                 }
@@ -583,7 +583,7 @@ impl HtmlParser
 
             attribute.name = HtmlRange{cast(u32, nameStart), cast(u32, (index - nameStart))}
 
-            while index < count and Latin1.isSpace(source[index])
+            while index < count and isHtmlSpace(source[index])
             {
                 index += 1
             }
@@ -600,7 +600,7 @@ impl HtmlParser
             }
 
             index += 1
-            while index < count and Latin1.isSpace(source[index])
+            while index < count and isHtmlSpace(source[index])
             {
                 index += 1
             }
@@ -640,7 +640,7 @@ impl HtmlParser
             else
             {
                 let valueStart = index
-                while index < count and not Latin1.isSpace(source[index]) and source[index] != '>'
+                while index < count and not isHtmlSpace(source[index]) and source[index] != '>'
                 {
                     if source[index] == '&'
                     {
@@ -933,7 +933,17 @@ impl HtmlParser
         if Utf8.startsWith(remaining, "<!") or Utf8.startsWith(remaining, "<?")
         {
             let end = Utf8.indexOf(source, '>'_rune, index + 2)
-            return end == Swag.U64.Max ? Swag.U64.Max : end + 1
+            if end == Swag.U64.Max
+            {
+                return Swag.U64.Max
+            }
+
+            if Utf8.startsWith(remaining, "<!doctype", .Latin1NoCase)
+            {
+                .document.readDoctype(source[index until end])
+            }
+
+            return end + 1
         }
 
         var nameStart = index + 1
@@ -995,7 +1005,7 @@ impl HtmlParser
             }
 
             let next = source[delimiter]
-            if next == '>' or next == '/' or Latin1.isSpace(next)
+            if next == '>' or next == '/' or isHtmlSpace(next)
             {
                 break
             }

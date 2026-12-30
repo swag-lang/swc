@@ -229,6 +229,10 @@ struct HtmlDocument
     disclosureState: HashTable!{u32, bool}
     sourceText:      String
     builtText:       String
+
+    // Whether a line is only as high as what stands on it, as in a page that declares no modern type. Elsewhere, a line is
+    // at least as high as an empty run of its own face.
+    tightLines: bool
 }
 
 impl HtmlDocument
@@ -584,9 +588,44 @@ impl HtmlDocument
         .disclosureState.clear()
         .sourceText.clear()
         .builtText.clear()
+        .tightLines = false
         var root: HtmlNode
         root.kind = .Document
         .nodes.add(#move root)
+    }
+
+    // Prepares the document for the page that `path` names, or for a text of the program when it is empty.
+    //
+    // A page of the web that says nothing of its type is an old one, unless it is written in XML. A text that the
+    // program builds follows the current rules.
+    mtd expectPage(path: string)
+    {
+        // An address can carry a query and a fragment after its name.
+        let name = Utf8.contains(path, "://") ? path[until Math.min(Utf8.indexOfAny(path, "?#"), path.count)] : path
+        .tightLines = name.count != 0 and
+                      not Utf8.endsWith(name, ".xhtml", .Latin1NoCase) and
+                      not Utf8.endsWith(name, ".xht", .Latin1NoCase) and
+                      not Utf8.endsWith(name, ".xml", .Latin1NoCase)
+    }
+
+    // Reads what a document type declaration, without its closing bracket, says about the lines of the document.
+    mtd readDoctype(source: string)
+    {
+        let words = htmlSplitValue(source)
+        if words.count < 2 or Utf8.compare(words[1].toString(), "html", .Latin1NoCase) != 0
+        {
+            return
+        }
+
+        // Only the transitional types of the first versions, and those that came before, keep the tight lines.
+        .tightLines = false
+        for mark in ["transitional//", "frameset//", "//ietf//", "dtd html 2", "dtd html 3"]
+        {
+            if Utf8.indexOf(source, mark, comparisonType: .Latin1NoCase) != Swag.U64.Max
+            {
+                .tightLines = true
+            }
+        }
     }
 
     // Appends fed source to the document and returns where it landed.
@@ -920,13 +959,13 @@ impl HtmlDocument
             var start = 0_u64
             while start < text.count
             {
-                while start < text.count and Latin1.isSpace(text[start])
+                while start < text.count and isHtmlSpace(text[start])
                 {
                     start += 1
                 }
 
                 var end = start
-                while end < text.count and not Latin1.isSpace(text[end])
+                while end < text.count and not isHtmlSpace(text[end])
                 {
                     end += 1
                 }

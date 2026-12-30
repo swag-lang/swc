@@ -350,13 +350,31 @@ impl RegionGraph
         return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
     }
 
-    // Adds the code of a function.
+    // Adds the code of a function. `NoValue` stands for code returned by an opaque call.
     mtd addCode(function: u32)->u32
     {
-        let region = .add(.Fixed, 0, Native.Invalid)
+        let region = .add(function == NoValue ? RegionFlags.Zero : RegionFlags.Fixed, 0, Native.Invalid)
+        .regions[region].isMixed = function == NoValue
         .codes.add({function, NoValue})
         .regions[region].firstCode = cast(u32, .codes.count) - 1
         return region
+    }
+
+    // A closure code may come from an opaque call result.
+    mtd const hasUnknownCode(region: u32)->bool
+    {
+        var entry = .regions[region].firstCode
+        while entry != NoValue
+        {
+            if .codes[entry].function == NoValue
+            {
+                return true
+            }
+
+            entry = .codes[entry].next
+        }
+
+        return false
     }
 
     // Returns whether a region has the code of functions that are all known.

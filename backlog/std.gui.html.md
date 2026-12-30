@@ -75,27 +75,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: browser-checked `html.flex-grid.html` fixtures cover explicit and implicit positions,
   line-based spans, named and negative lines, and width-dependent repetition alongside named areas.
 
-### std.gui.html.005 — Complete flex ordering, alignment and column wrapping
-
-- Tags: #bug #feature #conformance #rendering #html
-- Intent: four parsed properties never reach flex layout. `order` is stored and never sorted on.
-  `align-content` never distributes the cross axis of a wrapped container. `align-items:
-  baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
-  and stretch. And a column container ignores `justify-content` entirely — `layoutFlexColumn`
-  stacks from the top whatever the document asks — and cannot wrap.
-- Evidence: Scope and Chromium place the sidebar to the left of the article in the original Python
-  3.13 `pathlib` and What's New pages. Both use the flex container's width to resolve the authored
-  `margin-left: -100%`. The row flex regressions cover signed percentages, auto margins, flexible
-  sizing, and line wrapping.
-  [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
-- Next: apply order, align-content, baseline alignment, and column justify-content in flex layout
-  and cover each in the flex fixture. Include margins on the row cross axis and column main axis,
-  and implement column wrapping.
-- Done when: items lay out in `order` order, a wrapped container distributes its lines per
-  `align-content`, row items align on their first baselines, a column container distributes free
-  main-axis space per `justify-content`, and cross-axis margins and wrapped columns match browser
-  geometry.
-
 ### std.gui.html.006 — Keep fixed boxes attached through clipping and stacking contexts
 
 - Tags: #bug #conformance #ui #rendering #html
@@ -414,23 +393,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   reveals the full content and preserves the outer reader's scroll anchor.
 - Related: std.gui.html.036
 
-### std.gui.html.039 — Place inline floats on the active line
-
-- Tags: #bug #conformance #rendering #html
-- Evidence: the original Sphinx 8.1.3 Logging and Project API pages use
-  `.viewcode-link { float: right }` for their `[source]` links. Chromium puts the link on
-  the same line as `getLogger`, `SphinxLoggerAdapter`, `warning`, and `doc2path`. Scope
-  puts those links one line below. Chromium already drops the link for the longer
-  `Project` signature when the two cannot share the line.
-  [Sphinx 8.1.3 manual, `extdev/logging.html` and `extdev/projectapi.html`](https://deb.debian.org/debian/pool/main/s/sphinx/sphinx-doc_8.1.3-5_all.deb)
-- Next: preserve an inline float's position in the sequence of runs. Place it beside the
-  active line when the laid-out text, float margins, and existing exclusions leave room.
-  Keep the existing block-float behavior and preserve `clear`, source order, and link hit
-  targets.
-  [CSS 2.2 float placement](https://www.w3.org/TR/CSS22/visuren.html#float-position)
-- Done when: the original short signatures match Chromium's single-line placement and the
-  longer signatures and narrow viewports move the float to a later line without overlap.
-
 ### std.gui.html.040 — Render CSS list marker images
 
 - Tags: #feature #conformance #rendering #html
@@ -447,38 +409,13 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   and a missing or disallowed URL uses the authored text fallback without changing item order.
 - Related: std.gui.html.010, std.gui.html.028
 
-### std.gui.html.041 — Raise the inline children of superscript and subscript text
+### std.gui.html.043 — Keep thin borders visible at fractional positions
 
 - Tags: #bug #conformance #rendering #html
-- Evidence: layout reads `vertical-align` from the style of each text item, and the property does not
-  inherit, so `<sup><a href="#n">1</a></sup>` stays on the baseline while `<a href="#n"><sup>1</sup></a>` is
-  raised. Browsers raise both. The Word reader writes its note and comment marks in the first form.
-- Next: carry the shift of an aligned inline box to its inline descendants when their line is placed.
-- Done when: both forms draw the mark at the same height, and nested shifts add up as in Chromium.
-
-### std.gui.html.042 — Split HTML attributes on ASCII white space only
-
-- Tags: #bug #conformance #i18n #html
-- Evidence: `parser.swg` and the class reader of `document.swg` test single bytes with
-  `Latin1.isSpace`, which accepts 0x85 and 0xA0. Those bytes also end UTF-8 characters:
-  `Р` is `D0 A0`. An unquoted attribute value or a class name holding one is cut inside
-  the character. The page's text reader had the same defect and no longer does.
-- Next: give the module one HTML white-space test (tab, line feed, form feed, carriage
-  return, space) and use it at these sites.
-- Done when: `class="РР"` matches `.РР`, and `id=РР` is found by its fragment.
-
-### std.gui.html.043 — Keep relative offsets and negative margins out of the following flow
-
-- Tags: #bug #conformance #rendering #html
-- Evidence: `layoutBlockChildren` in `controls/html/layout.swg` continues at the bottom of a child's box
-  after `position:relative` has moved it, so a `top` offset also moves the blocks that follow. Adjoining
-  margins collapse with `Math.max` alone, so a negative margin beside a zero one is ignored. Swag Scope
-  works around both when it places slide text.
 - Evidence: some one-pixel borders disappear at fractional positions, as in the text boxes of
   `viewer.pptx.typography.lines.paper.png`, which show only two or three of their four sides.
-- Next: continue the flow from the box's place before its relative offset, add the largest positive and the
-  smallest negative of adjoining margins, and snap thin borders to at least one device pixel.
-- Done when: focused layout tests cover the three cases and that golden shows every side of its boxes.
+- Next: snap thin borders to at least one device pixel, as browsers do.
+- Done when: a focused test covers it and that golden shows every side of its boxes.
 
 ### std.gui.html.044 — Refine the loading of host-supplied resources
 

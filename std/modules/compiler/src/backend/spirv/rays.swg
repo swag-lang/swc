@@ -69,6 +69,7 @@ impl SpirvRays
     // Returns what is known of a hit: the candidate when `hit` is zero, and the committed one when it is one.
     mtd read(call: IrDeviceCall, ray, hit: u32, types: *SpirvMemory)->u32
         where ends .words.code
+        where ends types.failure
     {
         let words = unwrap .words
         let which = words.uint(hit)

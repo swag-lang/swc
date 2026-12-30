@@ -278,7 +278,8 @@ struct Renderer
     lodPixels:                           f32                          // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
-    drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
+    drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw of the camera, the first of `drawItems`.
+    casterDraws:     Array!{CasterDraw}        // State of each caster of the shadow views, the draws of `drawItems` that follow them.
     pickingTarget:   TargetHandle
     pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
     pickingSize:     struct {width: u32, height: u32}
@@ -830,7 +831,7 @@ internal impl Renderer
     mtd const capturedDraws()->FrameDraws
     {
         let previousPose = .deformation.arrays[.deformation.previous].serial
-        return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
+        return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), casters: .casterDraws.toSlice(), keys: .drawKeys.toSlice(),
                 opaqueRuns: .opaqueRuns.toSlice(), transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(previousPose == .previousPoseUpload), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),

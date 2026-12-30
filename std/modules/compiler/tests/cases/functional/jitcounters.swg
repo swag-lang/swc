@@ -98,7 +98,7 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
 // A number that grows by any step, which the loop stores as it is.
 #test
 {
-    for step in [1_s32, 2, 3, 7, 1664525, -1, -4, -5]
+    for step in [1_s32, 2, 3, 7, 1664525, -1, -4, -5, Swag.S32.Min + 7]
     {
         var module: IrModule
         var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
@@ -119,6 +119,13 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         var body: X64.Body
         body.build(ref module, 0)
         Swag.require(body.vectorLoops.count == 1, Format.toString("step %", step).toString())
+        var hasStart = false
+        for ref op in body.vectorOps where op.shape == .Index and op.a != NoValue
+        {
+            hasStart = true
+        }
+
+        Swag.require(hasStart, Format.toString("step %", step).toString())
         let program = expect JitProgram.compile(ref module)
         for last in 1_u64 until 70
         {

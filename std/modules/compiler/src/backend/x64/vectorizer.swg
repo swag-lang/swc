@@ -880,25 +880,23 @@ private impl Vectorizer
     // lane.
     mtd linearOp(value: u32, type: IrType, at: u32)->u32
     {
-        let fact   = .facts[value]
-        let step   = fact.step
-        let isLong = type == .I64
-        if .fields > 1 or .body().values[value].type != type or (type != .I32 and not isLong)
+        let fact = .facts[value]
+        let step = fact.step
+        if .fields > 1 or .body().values[value].type != type or (type != .I32 and type != .I64)
         {
             return NoValue
         }
 
-        // A 64-bit lane has no packed product. Start with scaled indices instead, then
-        // advance by the number of lanes times the step. The arithmetic wraps at 64 bits.
+        // A packed product of 64-bit lanes does not exist on AVX2. For both widths
+        // start with scaled indices and advance by the number of lanes times the step.
         if not step
         {
             return NoValue
         }
 
-        let isPower = step > 0 and (step & (step - 1)) == 0
-        let scale   = isLong and not isPower ? cast #bit(u64, step) : 0_u64
-        let base    = step == 1 or scale ? .broadcastOp(type, value) : NoValue
-        var number  = NoValue
+        let scale  = step == 1 ? 0_u64 : cast #bit(u64, step)
+        let base   = .broadcastOp(type, value)
+        var number = NoValue
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = ref .body().vectorOps[i]
@@ -913,14 +911,7 @@ private impl Vectorizer
             number = .addOp(VectorOp{shape: .Index, type: type, imm: scale, a: base})
         }
 
-        if step != 1 and not scale
-        {
-            number = isPower ? .shiftOp(.Shl, type, number, Math.trailingZeros(cast(u64, step)))
-                     : .binaryOp(.Mul, type, number, .constantOp(type, zeroExtend(type, cast #bit(u64, step))))
-        }
-
-        let result = base != NoValue ? number : .binaryOp(.Add, type, number, .broadcastOp(type, value))
-        return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, result, .constantOp(type, zeroExtend(type, cast #bit(u64, step)))) : result
+        return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, number, .constantOp(type, zeroExtend(type, cast #bit(u64, step)))) : number
     }
 
     // Returns the operation that gives the second operand of `inst`.

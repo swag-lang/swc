@@ -172,7 +172,7 @@ private impl Emitter
 
         case .Index:
 
-            // The bytes 0, 1, 2 and so on, extended.
+            // Load the scaled lanes, or widen the bytes 0, 1, 2 and so on for a unit step.
             let lanes = VectorBytes >> sizeLog2(op.type)
             for c in op.registers(copies)
             {
@@ -181,7 +181,15 @@ private impl Emitter
                     var indices: [4] u64
                     for i in 4_u64
                     {
-                        indices[i] = (c * lanes + i) * #wrap op.imm
+                        if op.type == .I64
+                        {
+                            indices[i] = (c * lanes + i) * #wrap op.imm
+                        }
+                        else
+                        {
+                            let low = (c * lanes + 2 * i) * #wrap op.imm
+                            indices[i] = (low & 0xFFFF_FFFF) | ((low + #wrap op.imm) << 32)
+                        }
                     }
 
                     asm.vex(true, .None, .Op0F, 0x10, op.regs[c], NoReg, memOperand(.poolVector(indices)))

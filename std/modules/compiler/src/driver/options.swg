@@ -141,6 +141,7 @@ struct Options
         editsFile:       String                          // Saved output of the compiler, whose `edit` records `fix` applies
         writesClauses:   bool                            // Write in the sources of `module` the clauses that its signatures lack, for `fix`
         checksClauses:   bool                            // Report the public functions that do more than their clauses say, for `sema`
+        includesTests:   bool                            // Read module tests and use the test source mode, for `audit`
         isSilent:        bool                            // Leave out the lines of the stages
         hasDurations:    bool             = true         // End these lines with a duration
     }
@@ -156,6 +157,9 @@ impl Options
     {
         return .hasLevel ? .level : .configuration == .DevMode ? .Fast : .Full
     }
+
+    // Returns whether to read the test sources and their conditional code.
+    internal mtd const readsTests()->bool => .command == .Test or (.command == .Audit and .includesTests)
 
     // Returns whether the command leaves tests out.
     internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty() or choosesTests(ref .arguments)
@@ -213,6 +217,7 @@ private enum OptionKind: u8
     Edits
     Clauses
     CheckClauses
+    IncludeTests
     Cpu
     OptimLevel
     WarnAsError
@@ -298,6 +303,7 @@ private const Specs: [?] OptionSpec = [
     {"--edits",                 "",     .Edits,           "",                                                                 "fix",                                       "Read the 'edit' records of this saved output, and apply them to the files that they name"},
     {"--clauses",               "",     .Clauses,         "",                                                                 "fix",                                       "Write in the sources of --module the clauses that its signatures lack, as far as the analyses of today know what the functions do"},
     {"--check-clauses",         "",     .CheckClauses,    "",                                                                 "sema",                                      "Report the public functions of the module that do more than their clauses say, for the strict sources that call them"},
+    {"--include-tests",         "",     .IncludeTests,    "",                                                                 "audit",                                     "Include module test sources and read all sources as the test command does"},
     {"--cpu",                   "-cpu", .Cpu,             "",                                                                 "sema, doc, test, build, run",               "Set the value of #cpu, which changes no generated code"},
     {"--optim-level",           "-O",   .OptimLevel,      "0, 1, 2",                                                          "sema, doc, test, build, run, suite",        "Set the work of the optimizer, whatever the configuration and the setup say: 0 for none, 1 for what is quick, 2 for everything"},
     {"--warn-as-error",         "-we",  .WarnAsError,     "",                                                                 "!clean, new, fix, info, format",            "Report these warnings as errors; separate the names with '|', use 'all' for every warning, or repeat the option"},
@@ -805,6 +811,7 @@ private impl ArgumentReader
         case .Rebuild:       .options.isRebuild = isOn
         case .Clauses:       .options.writesClauses = isOn
         case .CheckClauses:  .options.checksClauses = isOn
+        case .IncludeTests:  .options.includesTests = isOn
         case .RebuildModule: .isPartial = isOn
         case .TestJit:       .options.testsInMemory = isOn
         case .TestNative:    .options.testsAsFile = isOn
@@ -1063,7 +1070,7 @@ private func isFlag(kind: OptionKind)->bool
 {
     switch kind
     {
-    case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .CheckClauses, .RebuildModule,
+    case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .CheckClauses, .IncludeTests, .RebuildModule,
          .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .CheckOnly, .TestJit, .TestNative, .Output,
          .ShowConfig, .ShowChecks, .ShowShaders, .DumpConfig, .VerboseVerify, .Debug:
         return true

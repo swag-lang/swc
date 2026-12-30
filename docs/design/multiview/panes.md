@@ -112,9 +112,15 @@ and on the right, each with a small sketch of the side and Tree, Folder and File
 
 Every row and thumbnail can be dragged, folders included, as can tree rows, breadcrumb segments
 (the last one is the pane's name), tabs pulled out of the strip, and files from the system. The
-hovered pane shows zones that name their result: open here, new pane on the left, new pane on the
-right, and, in a tab with one pane, new pane below. Dragged back onto its own pane, a row only
-offers the zones that open another one.
+hovered pane takes the file whole at once: a light Arc wash covers it, the content stays readable,
+and a chip names the result. Its left and right edges, and its lower edge in a tab with one pane,
+take a new pane instead. Each only carries a short mark, and is chosen by resting on it for 220 ms:
+the wash then glides to the half the new pane takes. Released on an edge before that, the file opens
+in the pane.
+
+Over its own pane a row shows nothing but the mark of the edge it reaches, and the edge the drag
+starts on stays quiet until the pointer has left it. A drag that crosses edges on its way to another
+pane therefore moves nothing on screen.
 
 | Dropped at the centre | On Tree | On Folder | On File |
 | --- | --- | --- | --- |

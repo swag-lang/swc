@@ -1051,7 +1051,7 @@ impl ViewerWorkspace
             else
             {
                 .dropView = cell
-                .dropHighlight?.showTargetIn(rect)
+                .aimDropCell(rect)
             }
 
             evt.effect = .Copy

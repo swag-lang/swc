@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -169,7 +170,8 @@ func countOrCode(name: maybe string)->u64
     Swag.require(safeCount(null) == 0)
     Swag.require(countOrCode(null) == 7)
 
-    let required = catch loadRequiredValue() orelse ref requiredValue
+    var stored = 42
+    let required = catch loadRequiredValue(null) orelse ref stored
     Swag.require(deref required == 42)
 
     discard catch count(null)
@@ -403,13 +405,21 @@ passes failures to the caller's handler.
     Swag.require(value == 4)
 }
 
-var requiredValue: s32 = 42
+func loadRequiredValue(value: maybe *s32)->*s32 fail
+    where result from value
+{
+    if let required = value
+    {
+        return required
+    }
 
-func loadRequiredValue()->*s32 fail => ref requiredValue
+    fail MyError{base: Swag.BaseError{"value cannot be null"}}
+}
 
 #test
 {
-    let value = expect loadRequiredValue()
+    var stored = 42
+    let value = expect loadRequiredValue(ref stored)
     #assert(#typeof(value) == *s32)
     Swag.require(deref value == 42)
 }
@@ -445,7 +455,8 @@ For conversions, 'assume cast(T, value)' states the same invariant. Its checks u
 {
     let value = assume count("swag")
     Swag.require(value == 4)
-    let required = assume loadRequiredValue()
+    var stored = 42
+    let required = assume loadRequiredValue(ref stored)
     Swag.require(deref required == 42)
 }
 
@@ -454,20 +465,18 @@ For conversions, 'assume cast(T, value)' states the same invariant. Its checks u
 A plain 'defer' still runs when a function exits through 'fail', because
 'fail' is an early return carrying an error value.
 */
-var DeferTrace: s32 = 0
-
-func deferOnFail(name: maybe string)->u64 fail
+func deferOnFail(name: maybe string, trace: *s32)->u64 fail
 {
-    defer DeferTrace += 1
+    defer deref trace += 1
     return try count(name)
 }
 
 #test
 {
-    DeferTrace = 0
+    var trace = 0
     var errOutcome: Swag.Error
-    discard catch deferOnFail(null) into errOutcome
+    discard catch deferOnFail(null, ref trace) into errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
-    Swag.require(DeferTrace == 1)
+    Swag.require(trace == 1)
 }

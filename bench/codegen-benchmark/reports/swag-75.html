@@ -36,18 +36,18 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <p>Pour chaque programme, le meilleur concurrent est le plus rapide parmi GCC, Clang, Rust et Go. Les écarts sont les médianes des rapports de temps CPU par programme.</p>
 <article>
 <div class="line"><strong>Release face au meilleur concurrent</strong><span class="ok"><b>0,8 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:54.66667%"></i></div>
-<div class="line score"><div class="ok">Release gagne 41 fois</div><div class="bad">Le concurrent gagne 34 fois</div></div>
+<div class="bar"><i style="width:56.00000%"></i></div>
+<div class="line score"><div class="ok">Release gagne 42 fois</div><div class="bad">Le concurrent gagne 33 fois</div></div>
 </article>
 <article>
 <div class="line"><strong>Release face à Release-safe</strong><span class="ok"><b>4,5 %</b> de temps en moins</span></div>
-<div class="bar"><i style="width:76.00000%"></i></div>
-<div class="line score"><div class="ok">Release gagne 57 fois</div><div class="bad">Release-safe gagne 18 fois</div></div>
+<div class="bar"><i style="width:74.66667%"></i></div>
+<div class="line score"><div class="ok">Release gagne 56 fois</div><div class="bad">Release-safe gagne 19 fois</div></div>
 </article>
 <article>
-<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>3,8 %</b> de temps en plus</span></div>
-<div class="bar"><i style="width:38.66667%"></i></div>
-<div class="line score"><div class="ok">Release-safe gagne 29 fois</div><div class="bad">Le concurrent gagne 46 fois</div></div>
+<div class="line"><strong>Release-safe face au meilleur concurrent</strong><span class="bad"><b>3,2 %</b> de temps en plus</span></div>
+<div class="bar"><i style="width:40.00000%"></i></div>
+<div class="line score"><div class="ok">Release-safe gagne 30 fois</div><div class="bad">Le concurrent gagne 45 fois</div></div>
 </article>
 <details><summary>Voir les 75 programmes</summary><p>Temps CPU en millisecondes. Le meilleur temps de chaque ligne apparaît en gras.</p><section>
 <table>
@@ -91,7 +91,7 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>life</td><td><b class="ok">13,876</b></td><td>15,476</td><td>GCC O3 v3</td><td>238,647</td></tr>
 <tr><td>lu</td><td>74,757</td><td>72,644</td><td>Clang O3 v3</td><td><b class="ok">60,947</b></td></tr>
 <tr><td>lz</td><td>339,511</td><td>364,802</td><td>Clang O3 v3</td><td><b class="ok">329,118</b></td></tr>
-<tr><td>mandel</td><td>545,512</td><td>545,916</td><td>Clang O3 v3</td><td><b class="ok">519,468</b></td></tr>
+<tr><td>mandel</td><td>205,235</td><td><b class="ok">204,801</b></td><td>Clang O3 v3</td><td>532,362</td></tr>
 <tr><td>matmul</td><td>63,897</td><td><b class="ok">61,924</b></td><td>GCC O3 v3</td><td>62,583</td></tr>
 <tr><td>matmulS</td><td>65,961</td><td>67,444</td><td>GCC O3 v3</td><td><b class="ok">63,384</b></td></tr>
 <tr><td>matmulT</td><td><b class="ok">265,489</b></td><td>274,933</td><td>GCC O3 v3</td><td>890,153</td></tr>
@@ -132,5 +132,5 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 </tbody>
 </table></section>
 </details></main>
-<footer>Linux x86-64 · master 9ad8a7919f · 5 mesures après échauffement. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
+<footer>Linux x86-64 · master 9ad8a7919f · 5 mesures après échauffement. Mandel remesuré sur master 6dc14e4d1c en 9 passages. Chaque programme compte une fois. Les barres comptent les victoires, même de justesse. Les petits écarts peuvent varier d’une série à l’autre.</footer>
 </html>

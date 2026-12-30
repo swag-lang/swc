@@ -176,6 +176,7 @@ struct AppStrings
     msg_VideoStoppedForStorage:   string = "Recording stopped because the destination is nearly full"
     msg_VideoExportDifferentFile: string = "Choose another file for the exported video. The original belongs to this capture."
     tip_VideoPauseUnavailable:    string = "Pause is unavailable for video"
+    ui_DropTitle:                 string = "Drop a file to open it"     // Over the window while a file is dragged onto it.
     ui_DroppedFrames:             string = "% frames were dropped"     // A toast after a recording whose cadence could not be kept.
     ui_DroppedCount:              string = "· % missed"                // A running count in the recording pill.
     tip_WaitingForWindow:         string = "Waiting for window"        // Pause command while an attached window is hidden.

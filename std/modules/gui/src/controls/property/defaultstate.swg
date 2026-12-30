@@ -187,13 +187,18 @@ internal impl Properties
     // chain) may take over; otherwise the declared default is written into every edited instance.
     mtd resetItemDefault(item: *PropertiesItem)
     {
-        var scan = cast(maybe *PropertiesItem, item)
+        let generation = .generation
+        var scan       = cast(maybe *PropertiesItem, item)
         while scan
         {
             if scan.ntfyItf and scan.ntfyItf.resetItemToDefault(me, item)
             {
-                .refreshItem(item)
-                .commitItemChange(item)
+                if generation == .generation
+                {
+                    .refreshItem(item)
+                    .commitItemChange(item)
+                }
+
                 return
             }
 

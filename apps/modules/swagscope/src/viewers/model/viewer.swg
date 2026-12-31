@@ -50,9 +50,9 @@ struct ViewerSettings
     renderDebugView:       Prism.ProbeDebugView
 }
 
-// Keep warnings and changes of mode visible. Performance counters and the shader
-// log can cover a whole grid cell, so leave them to the renderer's Overlay options.
-private const ScopeHud = Prism.ViewHud{log: false, frameRate: false, memory: false}
+// Show warnings, changes of mode, the log and the frame rate. Leave the memory
+// readings to the renderer's Overlay options.
+private const ScopeHud = Prism.ViewHud{memory: false}
 var g_RendererDefaults = Prism.ViewOptions{options: {hud: ScopeHud}}
 
 private var g_RendererDefaultsReady: bool

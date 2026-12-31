@@ -1461,3 +1461,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and measure contact and reflection offsets against raster silhouettes through delayed
   proxy replacement, deformation and mirrored placements. Include software traversal.
 - Related: std.prism.geometry.001, std.prism.geometry.105, std.prism.streaming.081
+
+### std.prism.geometry.121 — Keep the frame on lavapipe when the camera cut lacks room
+
+- Tags: #bug #gpu #rendering #3d #streaming
+- Next: Trace why, with one seed, one cluster draw and one value, the instances short of room draw
+  no classic level on lavapipe: check which classic levels are resident and what the indirect
+  draws of that frame hold.
+- Evidence: `python3 tools/tool.py std test prism -bc release --test-file
+  cases/integration/clusterdraws.swg --test-tag integration.renderer.vulkan` on Linux lavapipe
+  fails "the instances short of room go missing": 0 of 4156 covered pixels are kept, with 84 seeds
+  and 14 overflows. The case fails alone at 80b52e6e78 and later; it passes on a Windows GPU. An
+  earlier failing case of the file can hide it.
+- Done when: The case passes on lavapipe.

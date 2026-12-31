@@ -1,6 +1,22 @@
 #global #[Swag.StrictSafety]
 using Swag, Core, Core.Errors
 
+#test
+{
+    var bytes = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    bytes.reserve(bytes.count * 3)
+    let capacity = bytes.capacity
+    var reader = expect ImageReader.decodeOwned("", #move bytes)
+    Swag.require(reader.bytes.capacity == capacity)
+    let preview = expect reader.readPreview(0, 165)
+    Swag.require(preview.decodeKind == .NativeReduced and preview.image.width == 165)
+    reader.close()
+    var limited = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
+    let size = limited.count
+    limited.reserve(size * 2)
+    requireError(try ImageReader.decodeOwned("", #move limited, {maxRetainedBytes: size}), UnsupportedFormatError)
+}
+
 // JPEG previews expose quarter/eighth reduced decoding directly and through ImageReader.
 #test
 {

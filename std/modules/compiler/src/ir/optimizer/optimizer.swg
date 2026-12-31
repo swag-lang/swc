@@ -198,6 +198,7 @@ internal struct Optimizer
     storer:    StoreCarrier
     delayer:   StoreSinker
     sinker:    AddressSinker
+    plain:     PlainAddresses
     ranges:    RangeSplitter
     threader:  JumpThreader
     divisions: DivisionMerger
@@ -481,10 +482,19 @@ internal impl Optimizer
             }
         }
 
-        .copies.run(function, ref .graph)
-        if level == .Full
+        if level == .Full and .plain.run(function, ref .graph)
         {
-            discard .sinker.run(function, ref .graph)
+            .graph.forgetValues()
+        }
+
+        if .copies.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
+        if level == .Full and .sinker.run(function, ref .graph)
+        {
+            .graph.forgetValues()
         }
 
         if level == .Full and hasFloatAcrossCall(function)

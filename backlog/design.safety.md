@@ -1569,6 +1569,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   from the widget, is what is said to show ended storage, after an earlier call of the same function. Small programs with the same calls are accepted.
   Next: reduce one paint function of `gui` (`controls/composite/popupanchor.swg` has this error alone) until the refusal goes, which names the fact
   that is missing.
+- Measured on 2026-12-31: 3,999 of the 7,464 sources that `swc audit --include-tests` counts are strict (53.6%), after a pass that marked every source
+  that passes alone or in a small group, with the clauses and `Swag.View` marks that its errors ask for. What is left needs a change of code, of the
+  checkers, or a trusted block. Of the 422 errors of the files that had one or two, tested alone, 171 are a view said to show ended storage, 41 the
+  address of a function, 26 a shared argument and 24 a clause that no signature of the file can say.
 - Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
   step 4 gates on Linux and Windows. Each trusted block has an independent review.
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,

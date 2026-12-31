@@ -10,7 +10,7 @@ using Core
 //     u += c / f(i + 1, j) * x[j]
 // ```
 //
-// [[Compiler.LoopJammer]] writes such loops. A division of two numbers takes no longer than a division of one, so it
+// A division of two numbers takes no longer than a division of one, so it
 // is worth the instructions that bring the operands together. The other operations alone are not.
 //
 // Every number gets the same operations in the same order. Nothing that touches memory moves: what a load gives is

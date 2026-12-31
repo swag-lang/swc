@@ -171,16 +171,11 @@ internal struct Optimizer
     closer:    LoopCloser
     rotator:   LoopRotator
     unroller:  LoopUnroller
-    jammer:    LoopJammer
-    split:     PolynomialSplit
     tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
     flattener: BranchFlattener
-    lifted:    LoadLifter
-    columns:   ColumnPacker
     totals:    TotalPacker
-    table:     RowPacker
     signs:     SignFlipper
     lanes:     LanePacker
     ends:      LaneStorer
@@ -197,10 +192,8 @@ internal struct Optimizer
     previous:  StepReader
     products:  ProductNarrower
     safeLoops: LoopGuardMover
-    checked:   CheckedRows
     copies:    CopyCoalescer
     chains:    ChainShortener
-    bitRows:   BitRows
     hoister:   BranchHoister
     storer:    StoreCarrier
     delayer:   StoreSinker
@@ -386,7 +379,6 @@ internal impl Optimizer
             .splitEdges(module, function)
             .moveInvariants(module, function)
             .flattenLoops(module, function)
-            .liftLoads(module, function)
             if .quotients.run(function)
             {
                 .graph.forgetValues()
@@ -502,11 +494,6 @@ internal impl Optimizer
         }
 
         .deadCode.run(module, function)
-        if level == .Full and .bitRows.run(function)
-        {
-            .deadCode.run(module, function)
-        }
-
         .deadCode.compact(function)
         function.fit()
     }
@@ -886,19 +873,6 @@ internal impl Optimizer
         }
     }
 
-    // Two loads can take the place of a branch that goes either way.
-    mtd liftLoads(module: *IrModule, function: *IrFunction)
-    {
-        .graph.build(function)
-        .graph.findLoops()
-        if .lifted.run(function, .plan!.places.toSlice(), ref .graph)
-        {
-            .graph.forgetValues()
-            discard .convertBranches(function, isLate: true)
-            .renumber(module, function)
-        }
-    }
-
     mtd moveInvariants(module: *IrModule, function: *IrFunction)
     {
         .graph.build(function)
@@ -916,23 +890,9 @@ internal impl Optimizer
         }
 
         .moveGuards(module, function)
-        if not .mover.isForDevice and .split.run(function, ref .graph)
-        {
-            .graph.forgetValues()
-            discard .cfg.run(function)
-            .renumber(module, function)
-        }
-
-        .jamLoops(module, function)
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
-        if .table.run(function, ref .graph)
-        {
-            .graph.forgetValues()
-            .renumberLoops(module, function)
-        }
-
         let kept = .places.run(function, .plan.places.toSlice(), ref .graph)
         if kept
         {
@@ -971,11 +931,6 @@ internal impl Optimizer
         if .storer.run(function, ref .graph, ref .indices)
         {
             discard .cfg.run(function)
-            .renumberLoops(module, function)
-        }
-
-        if .columns.run(function, ref .graph, ref .indices)
-        {
             .renumberLoops(module, function)
         }
 
@@ -1019,11 +974,6 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
-        if .checked.run(function, ref .graph, .plan!.places.toSlice())
-        {
-            .renumberLoops(module, function)
-        }
-
         if not .safeLoops.run(function, ref .graph)
         {
             return
@@ -1044,27 +994,8 @@ internal impl Optimizer
             .graph.forgetValues()
         }
 
-        discard .mover.run(function, .plan.places.toSlice(), ref .graph)
+        discard .mover.run(function, .plan!.places.toSlice(), ref .graph)
         .renumber(module, function)
-    }
-
-    // Runs at once several turns of the loops around others.
-    mtd jamLoops(module: *IrModule, function: *IrFunction)
-    {
-        const MaxRounds = 8
-        for _ in MaxRounds
-        {
-            .graph.build(function)
-            .graph.findLoops()
-            if not .jammer.run(function, ref .graph, ref .indices)
-            {
-                return
-            }
-
-            .graph.forgetValues()
-            discard .cfg.run(function)
-            .renumber(module, function)
-        }
     }
 
     // Numbers the values again after a change, then removes the blocks that nothing reaches any more.

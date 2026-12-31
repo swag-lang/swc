@@ -364,24 +364,13 @@ it, so discuss the contract before the code.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
-- `loopjammer.swg` runs four turns of a loop together in the loop inside of it, when that one adds floats one after the
-  other or loads and stores the same places at each turn. Each number still gets the same operations in the same order.
-  It needs to know that no turn reads what another one writes, which it proves from the bounds of the counters: only
-  variables of the module or of the function, and a number of turns known when compiling.
 - `stridereducer.swg` replaces `(k * step) << 4` in the addresses of a loop by a variable that grows at each turn, when only the
   caller knows the step. It takes a register, so a loop that reads many values stays as it is.
-- `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
-  loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
-  enough turns. The loop as it was stays for the other case.
-- `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
-  `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
+- `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, when each of them
+  divides: a division of two numbers takes no longer than one. It brings the operands
   together without moving any access to the memory, and gives the totals back after the loop.
 - `zerotrimmer.swg` does not clear the bytes of a variable that are written before they are read, by the instructions that
   follow or by a loop that fills an array from one element to the next.
-- `rowpacker.swg` gives vectors to a block that does the same integer work on the four columns of a table, then on its
-  diagonals, as ciphers do. It starts from the loads of four neighbors, which are rows. Four instructions that read the
-  same rows in different lanes make another one, and only the order of the lanes changes between a column and a
-  diagonal. The block must touch memory only by whole rows, which it then reads first and writes last.
 - `twinpacker.swg` gives vectors of two `f64` to a block that does the same work on neighboring places, such as the
   `x` and `y` of a body. It starts from the stores of neighbors, and judges together all the operations that use each
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
@@ -472,8 +461,6 @@ it, so discuss the contract before the code.
 - `branchflattener.swg` replaces all the branches of a turn by selections when a loop writes one result per turn, such as
   the next generation of a grid of cells. The backend can then give it vectors. A place that only some turns read is
   read each time when it is between two others that every turn reads, close enough for the same pages to hold them.
-- `loadlifter.swg` reads both next nodes of a search in an array before it chooses one, without a branch that the
-  processor would guess half of the time. The program must read another part of the same node anyway.
 - `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
   the load is done by the time the processor knows that it did not guess the first branch.
 - `bitcounter.swg` replaces a loop that counts the bits of a number by the operation that counts them at once: one that

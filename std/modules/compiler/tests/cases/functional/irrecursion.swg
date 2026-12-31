@@ -136,9 +136,9 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
     let original = module
     optimizeModule(ref module)
 
-    // A level less leaves 43 of them.
+    // Without a copy, 20 of them are left.
     let size = module.functions[0].code.count
-    Swag.require(size > 45 and size <= 160, Format.toString("% instructions", size).toString())
+    Swag.require(size > 40 and size <= 160, Format.toString("% instructions", size).toString())
     for n in 20_u64
     {
         Swag.require(runOnce(ref original, 0, [n]).value == runOnce(ref module, 0, [n]).value)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A guarded rectangular transform with both signs on each axis. Check the

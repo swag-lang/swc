@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A synchronous test provider observes exactly what the device would receive. No GPU is required.

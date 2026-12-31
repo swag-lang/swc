@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks what programs of `tests` need, and what the compiler does with it.
 
 #test

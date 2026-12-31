@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Operations that count bits or exchange bytes.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Types and addresses that the program reads from descriptions at compile time, and values handed over.
 
 #test

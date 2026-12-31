@@ -440,6 +440,7 @@ struct RenderWorld
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
+    stillBlocks: Array!{StillBlock}
     distanceBlocks: Array!{DistanceBlock}
     distanceOrder: Array!{u32}
     distanceEye: Vector3
@@ -537,6 +538,7 @@ impl RenderWorld
         {
             .deformNode(scene, node)
         }
+        .indexStillBlocks()
         if .transforms.count
         {
             .notePlacementChange()
@@ -1000,6 +1002,7 @@ impl RenderWorld
         .meshFirst.clear()
         .primitiveBoxes.clear()
         .placements.clear()
+        .stillBlocks.clear()
         .distanceBlocks.clear()
         .raySelection = {}
         .distanceOrder.clear()
@@ -2124,7 +2127,9 @@ private impl RenderWorld
             .queueDeformation(index)
         }
 
-        if .distanceView and .extracting and shown and node.instanceEndDistance > 0 and not node.instances.isEmpty()
+        let limited = node.instanceEndDistance > 0
+        var order: Array!{u64}
+        if .distanceView and .extracting and shown and not node.instances.isEmpty() and (limited or count > InstanceTree.Fanout)
         {
             let local = .meshBoxes[node.mesh].center
             // The file can interleave distant regions. Group nearby centers before
@@ -2140,35 +2145,39 @@ private impl RenderWorld
                 bounds.add(center)
             }
 
-            var order: Array!{u64}
             if count > Leaf
             {
                 order = MeshPageCook.mortonOrder(points.toSlice(), [], bounds)
             }
 
-            for block in (count + Leaf - 1) / Leaf
+            if limited
             {
-                let first = block * Leaf
-                let end   = Math.min(first + Leaf, count)
-                let start = cast(u32, .distanceOrder.count)
-                var centers: Bounds
-                for item in first until end
+                for block in (count + Leaf - 1) / Leaf
                 {
-                    let source = cast(u32, order.isEmpty() ? item : order[item] & 0xFFFF_FFFF)
-                    .distanceOrder.add(source)
-                    centers.add(points[source])
+                    let first = block * Leaf
+                    let end   = Math.min(first + Leaf, count)
+                    let start = cast(u32, .distanceOrder.count)
+                    var centers: Bounds
+                    for item in first until end
+                    {
+                        let source = cast(u32, order.isEmpty() ? item : order[item] & 0xFFFF_FFFF)
+                        .distanceOrder.add(source)
+                        centers.add(points[source])
+                    }
+
+                    .distanceBlocks.add({index, start, cast(u32, end - first), centers})
                 }
 
-                .distanceBlocks.add({index, start, cast(u32, end - first), centers})
+                return count
             }
-
-            return count
         }
 
         let first = .nodePlacements[index]
         let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
-        for placement in count
+        // Spatial order is internal. Handles remain indexed by source placement.
+        for item in count
         {
+            let placement = order.isEmpty() ? item : order[item] & 0xFFFF_FFFF
             let entry    = first + placement
             let instance = .placements[entry]
             if not shown

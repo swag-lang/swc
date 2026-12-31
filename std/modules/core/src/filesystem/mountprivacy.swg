@@ -103,6 +103,8 @@ impl MountPrivacy
 {
     // Follows filesystem aliases, then finds a publication on the path or one of its parents.
     //
+    // On Windows, a path on a network share that no Swag Vault serves is read as written, without
+    // reaching its server, so the query does not wait for a share that is offline.
     // Known Swag Vault filesystems without a readable publication are conservatively private.
     // A path that cannot be resolved and has no recognized mount returns an empty policy.
     func query(path: string)->MountPrivacy

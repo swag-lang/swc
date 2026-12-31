@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Words and instructions that the compiler replaces by a value.
 
 #test

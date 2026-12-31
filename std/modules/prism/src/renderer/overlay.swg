@@ -173,6 +173,7 @@ struct OverlayGraph
     recorders:        *Array!{OverlayRecorder}
     output:           *OverlayLatePasses     // Draws into the output color, after the upscale.
     screen:           *OverlayLatePasses     // Draws into the display, after the output pass.
+    clearScene:       bool
     lastPass:         OverlayPass
     invalidAccess:    OverlayPass
     accessFault:      OverlayAccessFault
@@ -244,9 +245,14 @@ impl OverlayGraph
     mtd addDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
     {
         let pass = .graph.addPass(name)
-        .graph.read(pass, .color)
+        if not .clearScene
+        {
+            .graph.read(pass, .color)
+        }
+
         .graph.write(pass, .color)
-        .recorders.add(OverlayRecorder{recorder: recorder, color: .color})
+        .recorders.add(OverlayRecorder{recorder: recorder, color: .color, clearScene: .clearScene})
+        .clearScene = false
         return .rememberPass({pass})
     }
 
@@ -665,6 +671,7 @@ internal struct OverlayRecorder
     recorder:   IOverlayRecorder
     color:      GraphResource     // The target of a draw pass. Invalid for a compute pass.
     clearDepth: bool
+    clearScene: bool
 }
 
 internal impl IRenderPass for OverlayRecorder
@@ -678,7 +685,11 @@ internal impl IRenderPass for OverlayRecorder
         }
 
         let target = graph.target(.color)
-        if .clearDepth
+        if .clearScene
+        {
+            commands.beginPass(target, {})
+        }
+        else if .clearDepth
         {
             commands.resumePass(target, 1)
         }

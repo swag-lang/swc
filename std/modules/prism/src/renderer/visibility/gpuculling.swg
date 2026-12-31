@@ -89,6 +89,12 @@ impl CpuCullSlots
         where ends .slots
         where ends items
     {
+        if world.still and not .moving and not world.stillBlocks.isEmpty()
+        {
+            world.cullStillBlocks(filter, planes, items)
+            return
+        }
+
         .refresh(world, filter)
         world.cullSlots(planes, .slots.toSlice(), filter.primitives, items, .moving)
     }
@@ -1490,13 +1496,21 @@ impl Renderer
         let history = culling.history
         culling.resetCulledDraws()
         try culling.readDemand(.device, slot, .cullRevision, .primitives.count)
-        if frame.gpuClusters
-        {
-            try .prepareClusterDraws(world, frame, slot, screenSpace, history)
-        }
-
         let table = .drawTable()
         let slots = world.slotCount()
+        var visible: Array!{u32}
+        if frame.gpuCulling and world.still and not world.stillBlocks.isEmpty() and table.cullRecords.count == slots
+        {
+            visible.add(table.meshCounts.toSlice())
+            world.cameraCounts(CullPlanes.from(frame.viewProjection), ref visible)
+        }
+
+        let counts = visible.isEmpty() ? table.meshCounts.toSlice() : visible.toSlice()
+        if frame.gpuClusters
+        {
+            try .prepareClusterDraws(world, frame, slot, screenSpace, history, counts)
+        }
+
         if not frame.gpuCulling or not slots or table.cullRecords.count != slots
         {
             if culling.occlusionPolicy.active
@@ -1517,7 +1531,7 @@ impl Renderer
             for mirrored in 2_u32
             {
                 let index    = cast(u64, mesh) * 2 + mirrored
-                let capacity = index < table.meshCounts.count ? table.meshCounts[index] : 0
+                let capacity = index < counts.count ? counts[index] : 0
                 if not capacity
                 {
                     continue

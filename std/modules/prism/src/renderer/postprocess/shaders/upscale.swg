@@ -458,9 +458,10 @@ func upscaleTemporal(push: UpscalePush)
     let isCut      = push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5
     var isValid    = push.hasHistory != 0 and not isCut and m.depth > 0
 
-    // In a pan or a translation, a lock of a nearer surface can leave its light in the sky, and move the exposure. Only the four taps
-    // around the texel reach its reconstruction there.
-    if depth >= 1 and isEven and (m.isMoving or not view.isEyeStill())
+    // A translated eye uncovers sky even when the background direction has
+    // zero motion. A sky gradient can carry a foreground lock just as a flat
+    // clear color can. Reconstruct the uncovered background from this frame.
+    if depth >= 1 and (m.isMoving or not view.isEyeStill())
     {
         isValid = false
     }

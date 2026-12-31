@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Writes two loops, one in the other, that compute indices and addresses from their counters.

@@ -1053,6 +1053,7 @@ struct AppStrings
     help_ModelNaturalLighting:         string = "Show the model with its natural lighting."
     help_ModelNeutralLighting:         string = "Show the model under neutral lighting."
     help_ModelRenderNormals:           string = "Inspect the shading normals of the rendered model."
+    help_ModelRenderClusters:          string = "Show each packed mesh cluster in color and conventional geometry in gray."
     help_ModelRenderRoughness:         string = "Inspect the roughness of the rendered materials."
     help_ModelRenderOcclusion:         string = "Inspect the ambient occlusion of the rendered model."
     help_ModelSolarSky:                string = "Light the model with a procedural sky at the selected solar time."

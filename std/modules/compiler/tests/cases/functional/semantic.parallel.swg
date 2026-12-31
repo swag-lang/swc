@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Loops whose iterations can run on several threads.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Simulate successful publication and a failing device with no GPU module linked.

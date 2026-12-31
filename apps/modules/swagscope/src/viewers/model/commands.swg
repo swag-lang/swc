@@ -171,7 +171,7 @@ impl IActionUI for ModelCommands
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
-                evt.argumentHelp = "Use view: with normal, shading-normals, roughness, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
+                evt.argumentHelp = "Use view: with normal, shading-normals, roughness, clusters, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
                 evt.argumentType = DiagnosticRequest
             }
 

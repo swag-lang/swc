@@ -23,6 +23,13 @@ using Core
     Swag.require(streaming.baseUploadPriority(mask) > streaming.baseUploadPriority(color))
     mask.residentBytes = 16
     Swag.require(streaming.headPriority(mask) == streaming.headPriority(color))
+    mask.retryBytes = 1024
+    mask.demand = MaxDemand
+    color.retryBytes = 512
+    color.demand = MinDemand
+    Swag.require(streaming.headPriority(color) > streaming.headPriority(mask))
+    color.residentBytes = 16
+    Swag.require(streaming.headPriority(color) < streaming.headPriority(mask))
 }
 
 // A draw counts once for a packed image, at the finest demand of the slots still sampling it.

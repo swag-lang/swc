@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Requires `asm` to hold exactly these hexadecimal bytes, and empties it.

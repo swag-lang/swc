@@ -262,6 +262,11 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
 
     let packed = encodeOctahedral(core.normal)
     result.surface = [packed.x, packed.y, core.roughness, core.metallic]
+    if frame.exposure.w > 0
+    {
+        let code = input.clusterTag == 0 ? 0_u32 : 1_u32 + ((input.clusterTag >> 1) % 1023_u32)
+        result.surface = [packed.x, packed.y, cast(f32, code) / 1023, 1]
+    }
 
     // W is the view depth of the place where the skinned or morphed point was, or Z gives it in an orthographic view. The current point
     // cannot give it, so it is kept with the motion.

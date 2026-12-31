@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Names lent by namespaces, enums and fields.
 
 #test

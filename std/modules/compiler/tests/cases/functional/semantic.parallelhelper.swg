@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Reading a parameter or a binding twice must not duplicate its computation.

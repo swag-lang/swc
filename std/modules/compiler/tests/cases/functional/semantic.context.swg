@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the context, its allocators, the arguments of the process and `Swag.panic`.
 
 // A program has one context, which it can replace for a while.

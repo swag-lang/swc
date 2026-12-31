@@ -140,7 +140,8 @@ Progress report
 Read and follow the common rules in backlog/repo.prompts.md.
 Read AGENTS.md, its applicable skills, docs/design/compiler/README.md, and the open work in
 backlog/std.compiler.md, starting with std.compiler.012 and std.compiler.050. Read
-bench/codegen-benchmark/README.md.
+bench/codegen-benchmark/README.md. Running this prompt authorizes pushing each validated batch to
+origin/master, without asking again. It never publishes a release, which is Prompt 9.
 
 Make the programs that swc generates faster, with two tracks that run at the same time, each held
 by its own agent:
@@ -162,9 +163,12 @@ after the other. A harness without agents runs one session per track.
   - Departing from the common rules, each agent works on master in a clone of its own, made from
     the main checkout and outside it, with its own compiler, outputs and caches. It never builds
     or writes in the checkout of the other.
-  - The coordinator brings each committed batch into master of the main checkout as it arrives,
-    and each agent merges that master before its next batch. After a merge of both tracks, verify
-    again the outputs of the programs that both can reach.
+  - The coordinator brings each validated batch into master of the main checkout as soon as it
+    arrives, and pushes it to origin/master at once, before taking the next one. Batches are never
+    held back for the end of the campaign. Fetch before pushing; when origin/master has moved,
+    merge it, run the focused check of the batch again, then push. Each agent merges that master
+    before its next batch. After a merge of both tracks, verify again the outputs of the programs
+    that both can reach.
   - Each agent has its own session name, such as claude-performance-speed and
     claude-performance-safety, and states the compiler files that it is about to change. When the
     same pass serves both tracks, one agent owns it at a time.
@@ -274,16 +278,43 @@ session report with the tested revisions, output checks, hashes, static work and
 dispersion. Keep a case set fixed across any before/after comparison and report per-case
 ratios before any aggregate. Record exactly which measurements remain pending.
 
+GLOBAL RESULT
+
+The coordinator states the global result regularly: after each push, and at least once an hour
+while the agents work. It gives:
+
+  - the programs where Swag is ahead, out of the total, and each program where it is not, with
+    its ratio to the fastest reference;
+  - the time of release-safe over release, as the geometric mean, the median and the worst
+    programs;
+  - what changed since the previous report, the batches pushed, and the revision and date of the
+    complete measurement that the figures come from. Say which gains that measurement does not
+    include yet.
+
+UPDATE THE BENCHMARK RESULTS
+
+The published results come only from a complete measurement: every program, in release, in
+release-safe and with every reference, on one revision of origin/master and one host, in one
+run. Never replace some rows with a later measurement or mix revisions. If
+bench/codegen-benchmark/run.py cannot time release-safe in that run, teach it first.
+
+Make a complete measurement about every five retained batches, after a gain or a loss that
+changes the global result, and at the end. Each one updates reports/results.md and
+reports/swag-75.html of bench/codegen-benchmark, and
+reference/modules/web/src/performance.md, with the revision, host, compiler versions, CPU pinning
+and run count. Commit them as their own batch and push them. Neither agent builds or times
+anything else while it runs.
+
 WHEN THE CAMPAIGN ENDS
 
-The campaign ends when a run of the whole benchmark on the combined revision of both tracks shows
-Swag ahead on 100% of the programs, with release-safe measured in the same run. Until then,
+The campaign ends when a complete measurement on the combined revision of both tracks shows
+Swag ahead on 100% of the programs, and its results are published and pushed. Until then,
 both tracks keep working: a round without a gain, a hard program or a small remaining gap is not
 a reason to stop. The safety cost track then finishes its batch and records what release-safe
 still adds, program by program. Only a cutoff that the owner asked for, or an external blocker
 described precisely, stops the campaign earlier, and neither completes it.
 
-Leave the best validated revision committed and identify pending work. The backlog holds only
+Leave the best validated revision pushed and identify pending work. The backlog holds only
 open, actionable decisions. Keep completed investigations in Git history and the session report,
 which gives for each track what was gained and what remains.
 ```

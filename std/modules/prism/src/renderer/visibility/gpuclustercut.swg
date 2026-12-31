@@ -2412,6 +2412,7 @@ impl Renderer
         let seeds  = frame.clusterSeeds.seeds.toSlice()
         let counts = .drawTable().meshCounts.toSlice()
         var skips: [2] Array!{bool}
+        var restored: Array!{bool}
         for mesh in .meshFirst.count - 1
         {
             for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seeds.count and
@@ -2458,12 +2459,45 @@ impl Renderer
                     }
 
                     skip[primitive] = false
+                    if world.still and not world.stillBlocks.isEmpty()
+                    {
+                        if restored.isEmpty()
+                        {
+                            restored.resize(.meshFirst.count - 1)
+                        }
+
+                        restored[mesh] = true
+                    }
                 }
             }
         }
 
         if skips[0].isEmpty() and skips[1].isEmpty()
         {
+            return
+        }
+
+        // A missing root or pipeline often concerns only one mesh. Avoid
+        // revisiting every placement of a still scene for its fallback.
+        if not restored.isEmpty()
+        {
+            for ref block in world.stillBlocks
+            {
+                if (block.mesh != NoMesh and not restored[block.mesh]) or frame.planes.classify(block.box) == .Outside
+                {
+                    continue
+                }
+
+                for slot in block.first until block.end where not world.isDeformed(slot) and world.cellFades[slot] == 0
+                {
+                    let skip = ref skips[world.mirrored[slot] ? 1 : 0]
+                    if not skip.isEmpty()
+                    {
+                        world.cullSlot(frame.planes, slot, ref .drawItems, skip.toSlice())
+                    }
+                }
+            }
+
             return
         }
 
@@ -2653,7 +2687,7 @@ impl Renderer
     // In a frame drawn through the visibility buffer, a classic bucket enters the buffer as a CPU
     // draw of a level does: the visibility pass names each of its instances, and the forward pass
     // shades them over the buffer's depth, since the resolve fetches no triangle of a level.
-    mtd cameraGateOf(table: *const DrawTable, mesh, primitive: u32, screenSpace: bool)->ClusterCameraGate fail
+    mtd cameraGateOf(counts: [..] const u32, mesh, primitive: u32, screenSpace: bool)->ClusterCameraGate fail
     {
         var result: #returntype
         let streaming = unwrap .meshStreaming
@@ -2669,7 +2703,7 @@ impl Renderer
         for mirrored in 2_u32
         {
             let at = cast(u64, mesh) * 2 + mirrored
-            result.slots[mirrored] = at < table.meshCounts.count ? table.meshCounts[at] : 0
+            result.slots[mirrored] = at < counts.count ? counts[at] : 0
             if not result.slots[mirrored]
             {
                 continue
@@ -2771,7 +2805,7 @@ impl Renderer
     // of them earlier frames asked for ([[GpuCulling.seedRoom]], [[GpuCulling.cameraPool]]); an
     // instance short of them draws a classic level rather than going missing. Those of a seeded
     // primitive that is not gated follow, with room for every instance that places it.
-    mtd prepareClusterDraws(world: *const RenderWorld, frame: *const CameraFrame, slot: u32, screenSpace: bool, history: bool) fail
+    mtd prepareClusterDraws(world: *const RenderWorld, frame: *const CameraFrame, slot: u32, screenSpace: bool, history: bool, counts: [..] const u32) fail
     {
         let culling = ref .gpuCulling
         let cut     = ref culling.cut
@@ -2892,7 +2926,7 @@ impl Renderer
                         continue
                     }
 
-                    let gate = try .cameraGateOf(table, cast(u32, mesh), primitive, screenSpace)
+                    let gate = try .cameraGateOf(counts, cast(u32, mesh), primitive, screenSpace)
                     if gate.ready
                     {
                         gateOf.add(primitive, cast(u32, cameraGates.count))
@@ -2915,7 +2949,7 @@ impl Renderer
                     for mirrored in 2_u32
                     {
                         let at    = cast(u64, mesh) * 2 + mirrored
-                        let slots = cast(u64, at < table.meshCounts.count ? table.meshCounts[at] : 0)
+                        let slots = cast(u64, at < counts.count ? counts[at] : 0)
                         if not slots
                         {
                             continue
@@ -3279,7 +3313,7 @@ impl Renderer
                     {
                         record.buckets[mirrored] = Shading.CutNone
                         let at    = cast(u64, mesh) * 2 + mirrored
-                        let slots = cast(u64, at < table.meshCounts.count ? table.meshCounts[at] : 0)
+                        let slots = cast(u64, at < counts.count ? counts[at] : 0)
                         if not slots
                         {
                             continue

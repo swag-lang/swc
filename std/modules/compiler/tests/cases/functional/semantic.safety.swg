@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks that stop a program, and the identities that some of them look at.
 
 #global private

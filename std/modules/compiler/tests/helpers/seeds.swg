@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Returns how many random programs a test tries.

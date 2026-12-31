@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Ranges of bytes and atomic operations of the language.

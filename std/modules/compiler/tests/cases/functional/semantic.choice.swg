@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Overloads chosen by a literal, conversions shared by several targets, and values that leave a function.
 
 #test

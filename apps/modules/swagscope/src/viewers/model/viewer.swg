@@ -409,10 +409,11 @@ private const RenderViews: [?] RenderViewChoice = [
     {.None, .D0, "scope.model.neutralLighting", true},
     {.Normals, .None, "scope.model.renderView.normals"},
     {.Roughness, .None, "scope.model.renderView.roughness"},
+    {.Clusters, .None, "scope.model.renderView.clusters"},
     {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"}]
 
 // What the Inspect page offers, the shaded model first.
-private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion]
+private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion, .Clusters]
 
 // A diagnostic of the renderer, as `scope.model.setDiagnostic view:` names it: a screen-space
 // buffer, a view of the probes or of the instance BVH, or a lighting without some of its terms.
@@ -428,6 +429,7 @@ const Diagnostics: [?] RendererDiagnostic = [
     {name: "normal"},
     {name: "shading-normals", screen: .Normals},
     {name: "roughness", screen: .Roughness},
+    {name: "clusters", screen: .Clusters},
     {name: "ao", screen: .AmbientOcclusion},
     {name: "diffuse", screen: .IndirectDiffuse},
     {name: "reflections", screen: .Reflections},
@@ -504,6 +506,7 @@ private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)-
     case .Normals:          return strings.ui_ShadingNormals
     case .BentNormals:      return strings.ui_BentNormals
     case .Roughness:        return strings.ui_Roughness
+    case .Clusters:         return strings.ui_Clusters
     case .MotionVectors:    return strings.ui_MotionVectors
     }
 }

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Computes one number from the bits that the mathematical functions of the runtime give.

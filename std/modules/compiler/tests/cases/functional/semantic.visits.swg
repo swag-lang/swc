@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A loop over a value without a name takes the `const` visit, whatever the other one gives.

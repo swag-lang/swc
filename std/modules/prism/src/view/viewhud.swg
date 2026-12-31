@@ -477,7 +477,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
                 deref base = deref last
             }
 
-            let done     = (kind == .Geometry or kind == .Images) ? count.cooked : count.cooked - Math.min(count.cooked, base.cooked)
+            let done     = count.cooked - Math.min(count.cooked, base.cooked)
             let failed   = count.failed - Math.min(count.failed, base.failed)
             let progress = DebugDraw.HudProgress{done: done, active: count.cooking, failed: failed,
                                                  total: done + failed + count.cooking + count.queued}
@@ -538,8 +538,8 @@ private func cookName(kind: ViewCook)->string
     case .Shaders:     return "Compiling shaders"
     case .Environment: return "Baking lighting environment"
     case .Meshes:      return "Cooking meshes"
-    case .Geometry:    return "Streaming visible meshes"
-    case .Images:      return "Streaming visible textures"
+    case .Geometry:    return "Streaming meshes"
+    case .Images:      return "Streaming textures"
     case .Textures:    return "Cooking textures"
     case .Pipelines:   return "Compiling shaders"
     }
@@ -557,6 +557,7 @@ private func debugViewName(view: ScreenSpaceDebugView)->string
     case .MotionVectors:    return "Motion vectors"
     case .Normals:          return "Normals"
     case .Roughness:        return "Roughness"
+    case .Clusters:         return "Clusters"
     default:                return ""
     }
 }

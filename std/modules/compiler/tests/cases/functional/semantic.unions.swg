@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the unions, plain and tagged: their layout, their values, and the proofs that reading a case needs.
 
 // A plain union gives one place to all its fields.

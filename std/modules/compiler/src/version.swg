@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // The version of this compiler, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a program.

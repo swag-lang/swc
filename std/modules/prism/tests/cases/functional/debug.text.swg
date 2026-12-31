@@ -262,7 +262,7 @@ using Core, Core.Math
 
     // Each category retains its total across preparation batches until a new scene starts.
     let labels: [ViewCookKinds] string = ["Compiling shaders", "Baking lighting environment", "Cooking meshes", "Cooking textures",
-                                          "Streaming visible meshes", "Streaming visible textures", "Compiling shaders"]
+                                          "Streaming meshes", "Streaming textures", "Compiling shaders"]
     for kind in ViewCook
     {
         discard resetViewCooks(ref activity)
@@ -315,22 +315,23 @@ using Core, Core.Math
     Swag.require(group.rows.isEmpty())
 }
 
-// Drawable coverage follows the current view even after every mesh has cooked.
+// Only running reads and decodes open streaming rows. Neither waiting
+// dependencies nor retained results keep the progress group alive.
 #test
 {
     var hud: DebugDraw.Hud
     var log: ViewActivityLog
     log.hud = ref hud
-    reportViewResidency(ref log, {meshVisible: 199, meshMissing: 77})
-    settleViewCooks(ref log, true)
-    Swag.require(hud.hasGroup(PrepareGroup))
+    reportViewLoads(ref log, {queued: 16}, {waiting: 113, ready: 500})
+    Swag.require(not hud.hasGroup(PrepareGroup))
+    reportViewLoads(ref log, {reading: 2, queued: 3}, {})
     let row = ref hud.groups[0].rows[0]
-    Swag.require(row.progress.done == 122 and row.progress.total == 199)
-    reportViewResidency(ref log, {meshVisible: 100, meshMissing: 1})
-    Swag.require(hud.groups[0].rows[0].progress.done == 99)
-    reportViewResidency(ref log, {meshVisible: 100, imageVisible: 148, imageMissing: 113})
-    Swag.require(hud.groups[0].rows.count == 2 and hud.groups[0].rows[1].progress.done == 35)
-    reportViewResidency(ref log, {imageVisible: 148, imageMissing: 0})
+    Swag.require(row.progress.active == 2 and row.progress.total == 5)
+    reportViewLoads(ref log, {decoding: 1, completed: 1, queued: 3}, {})
+    Swag.require(hud.groups[0].rows[0].progress.done == 1)
+    reportViewLoads(ref log, {completed: 2, queued: 3}, {decoding: 1})
+    Swag.require(hud.groups[0].rows.count == 2 and hud.groups[0].rows[1].progress.active == 1)
+    reportViewLoads(ref log, {queued: 3}, {waiting: 113, completed: 1})
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
 

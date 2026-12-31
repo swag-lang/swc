@@ -14,6 +14,7 @@ func commandHelp(id: string)->string
     case "scope.model.naturalLighting":             return appStrings().help_ModelNaturalLighting
     case "scope.model.neutralLighting":             return appStrings().help_ModelNeutralLighting
     case "scope.model.renderView.normals":          return appStrings().help_ModelRenderNormals
+    case "scope.model.renderView.clusters":         return appStrings().help_ModelRenderClusters
     case "scope.model.renderView.roughness":        return appStrings().help_ModelRenderRoughness
     case "scope.model.renderView.ambientOcclusion": return appStrings().help_ModelRenderOcclusion
     case "scope.model.enableSolarSky":              return appStrings().help_ModelSolarSky

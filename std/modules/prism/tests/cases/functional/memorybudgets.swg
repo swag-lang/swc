@@ -105,6 +105,11 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 #test
 {
     var warnings: ViewWarnings
+    warnings.check({meshMissing: 16, imageMissing: 3}, 0)
+    Swag.require(warnings.has(ViewWarnings.MissingKey))
+    warnings.check({}, ViewWarnings.HoldMs)
+    Swag.require(not warnings.has(ViewWarnings.MissingKey))
+    warnings = {}
     var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 3 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}
     warnings.check(memory, 1000)
     Swag.require(warnings.items.isEmpty() and warnings.revision == 0)

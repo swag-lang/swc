@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 const Text      = 1_u32

@@ -1508,8 +1508,9 @@ impl Renderer
             return
         }
 
-        let poolLimit   = GpuClusterCut.gatedPoolLimit(.deviceMemory)
-        let castersFull = last.gatedSeeds >= seedLimit or last.casterPoolWords >= poolLimit
+        let poolLimit      = GpuClusterCut.gatedPoolLimit(.deviceMemory)
+        let castersFull    = last.gatedSeeds >= seedLimit or last.casterPoolWords >= poolLimit
+        let shadowUnseeded = (unseeded & GpuClusterCut.ShadowFallback) != 0
         func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
         // A close view can contain far fewer instances than the return
@@ -1521,6 +1522,12 @@ impl Renderer
         {
             culling.seedRoom.low = 0
             culling.cameraPool.low = 0
+        }
+
+        // The pages that wait ask for their seeds in the frames that draw them, not in those between.
+        if last.retainsShadows
+        {
+            culling.seedRoom.low = 0
         }
 
         if last.seedsFull
@@ -1587,10 +1594,11 @@ impl Renderer
                     }
                 }
 
-                // Casters that lack only seeds or values, both at their limit, keep the classic
-                // level they drew: their pages drawn again would find the same room.
+                // Casters that lack only seeds or values, at their limit, keep the classic level
+                // they drew: their pages drawn again would find the same room. Seeds below their
+                // limit get more room, even when the values cannot.
                 culling.classicCasters += feedback.classic
-                if feedback.overflow and (feedback.run > caster.room or not castersFull)
+                if feedback.overflow and (feedback.run > caster.room or shadowUnseeded or not castersFull)
                 {
                     culling.overflowCasters += feedback.overflow
                     .redrawOverflow(caster, feedback.lacksRoom)
@@ -1654,14 +1662,14 @@ impl Renderer
         }
 
         // A caster short of room drew its classic level, which its view must not retain.
-        if culling.overflowCasters or shortShadow or (unseeded & GpuClusterCut.ShadowFallback) != 0
+        if culling.overflowCasters or shortShadow or shadowUnseeded
         {
             .shadows.castersShort = true
         }
 
         // The per-primitive counters identify the affected casters. Only a shortage
         // without that feedback needs to revisit the entire cache.
-        if not culling.overflowCasters and (shortShadow or (unseeded & GpuClusterCut.ShadowFallback) != 0)
+        if not culling.overflowCasters and (shortShadow or shadowUnseeded)
         {
             .shadows.virtual.redrawDrawn()
         }

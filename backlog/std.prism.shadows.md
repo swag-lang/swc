@@ -792,10 +792,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 - Tags: #bug #gpu #rendering #3d
 - Evidence: in the forest of `bench/render-benchmark/reports/fern.md`, at rest with dynamic resolution off
-  (about 600 pages asked), bright rectangles with the shape of pages cross trunks and leaves for
-  40 s or more, while hundreds of pages wait. Seen before and after ea4c54cc07. They are gone in the views whose
-  pages are all up to date.
-- Next: read which level serves a pixel inside a rectangle and which casters that page holds. A guess to check:
-  a page drawn before its casters arrived lacks the leaves above, and serves until it is drawn again.
+  (about 640 pages asked, 1 to 4 drawn by frame), lit rectangles with the shape of pages cross trunks and leaves
+  while hundreds of pages wait. Two causes are fixed: a wide penumbra whose search page was not drawn fell back to
+  the narrow filter, and a shortage of seeds made every page stale. The blocks far too lit fell from 5.6-7.9 % to
+  2.6-2.7 % of the image; the report has the measurement.
+- What remains: hard edges between a page drawn again and stale neighbors, which still hold the casters of
+  their own time. In a colored build, the brightest block of a trunk came from pages up to date.
+- Tried and not kept: serving the oldest stale depths first, in a level and between levels (7.6 % then 2.5 % of
+  blocks in two runs, no steady gain); a page cost by level for the pacing (frames of 690 to 1458 ms, since a page
+  drawn before its casters costs almost nothing).
+- Next: find why a page up to date can be more lit than the settled image: read which cut of its casters
+  it drew. Also check `pacePages`: it pairs the time of `frameProfiler.frameStats()` with counters that can come from
+  another frame.
 - Done when: a view whose pages still wait shows softer shadows, never a lit rectangle.
 - Related: std.prism.shadows.005, std.prism.shadows.006

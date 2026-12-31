@@ -798,6 +798,14 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.readSeedFeedback(ref seeded, short, [3, 7, 4, 0, 0, 0, 0, 0])
     Swag.require(virtual.fallbackCasters.contains(5) and renderer.shadows.castersShort)
 
+    // Seeds below their limit get more room even when the values are at theirs: only the pages of the casters without seeds are drawn again.
+    seeded.gatedSeeds      = seeds / 2
+    seeded.casterPoolWords = limit
+    seeded.casters[0]      = {primitive: 6, room: 2, camera: false}
+    renderer.readSeedFeedback(ref seeded, short, [3, 7, 1, 0, 0, 0, 0, 0])
+    Swag.require(virtual.fallbackCasters.contains(6) and not virtual.redrawAll)
+    seeded.casterPoolWords = 0
+
     virtual.redrawAll = false
     renderer.viewState.gpuCulling.overflows = 1
     seeded.casters.clear()
@@ -897,6 +905,26 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.readSeedFeedback(ref frame, shadow, unseeded)
     Swag.require(renderer.shadows.virtual.fallbackCasters.contains(4))
     Swag.require(not renderer.shadows.virtual.redrawAll)
+
+    // The frames between two draws of the pages ask for few seeds, and do not shrink their room.
+    frame.casters.clear()
+    frame.retainsShadows = true
+    Swag.init(ref shadow, 1)
+    let seedRoom = ref renderer.viewState.gpuCulling.seedRoom
+    let kept     = seedRoom.room
+    for _ in MeasuredRoom.DecayFrames * 2
+    {
+        renderer.readSeedFeedback(ref frame, shadow, [])
+    }
+
+    Swag.require(seedRoom.room == kept, "pages that wait shrink the room of the seeds")
+    frame.retainsShadows = false
+    for _ in MeasuredRoom.DecayFrames
+    {
+        renderer.readSeedFeedback(ref frame, shadow, [])
+    }
+
+    Swag.require(seedRoom.room < kept)
 }
 
 // The CPU casters stay listed in slot order as slots join and leave, and the list is built again

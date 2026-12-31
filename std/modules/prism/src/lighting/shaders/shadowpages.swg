@@ -144,6 +144,20 @@ impl ShadowPages
                 [cast(F32x4, [x.x, y.x, z.x, 0]), [x.y, y.y, z.y, 0], [x.z, y.z, z.z, 0], [x.w, y.w, z.w, 1]], place.texel, shadow.toDistance, false}
     }
 
+    // Finds the first drawn page that holds a surface from a level on, the coarser ones after it. Returns its level, or the number of levels
+    // when none is drawn.
+    private mtd const findFrom(first: s32, surface: *const ShadowSurface, found: *PagePlace)->s32
+    {
+        let levels = .shadow().levels
+        var level  = first
+        while level < levels and not .find(level, surface.place, surface.normal, found)
+        {
+            level += 1
+        }
+
+        return level
+    }
+
     // Returns the light that passes the casters of one level, from the page `found` that it has at the surface, for a light whose radius
     // is `given`.
     //
@@ -161,9 +175,12 @@ impl ShadowPages
         {
             if radius > 0 and widest > SoftTexels and shadow.coarser > 0
             {
+                // While the page of the search waits to be drawn, the next coarser one that is drawn takes its place. The fixed filter alone
+                // would leave the page as lit as the gaps between its casters.
                 let coarse = Swag.min(level + cast(s32, shadow.coarser), shadow.levels - 1)
                 var wide: PagePlace
-                if coarse > level and .find(coarse, surface.place, surface.normal, ref wide)
+                let search = .findFrom(coarse, surface, ref wide)
+                if coarse > level and search < shadow.levels
                 {
                     let receiver = .receiver(ref wide)
                     let casters  = receiver.findCasters(ref map, receiver.slope(map.limits.y, surface), SoftTexels)
@@ -182,12 +199,14 @@ impl ShadowPages
                         radius = 0
                     }
 
-                    let shift = clamp(cast(s32, Swag.ceil(Swag.log2(Swag.max(texels / SoftTexels, 1)))), 0_s32, coarse - level)
+                    let shift = clamp(cast(s32, Swag.ceil(Swag.log2(Swag.max(texels / SoftTexels, 1)))), 0_s32, search - level)
                     var shifted: PagePlace
-                    if shift > 0 and .find(level + shift, surface.place, surface.normal, ref shifted)
+                    if shift > 0
                     {
+                        // The page of the search is drawn, so this finds one at the latest there.
+                        let used = .findFrom(level + shift, surface, ref shifted)
                         place  = shifted
-                        widest /= Swag.exp2(cast(f32, shift))
+                        widest /= Swag.exp2(cast(f32, used - level))
                     }
                 }
             }

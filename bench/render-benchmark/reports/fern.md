@@ -237,3 +237,23 @@ next inside one process, and each frame is compared with its neighbors. The base
 - Compare variants inside one process. Between processes the same build varies more than these gains, and
   dynamic resolution hides them: a cheaper shader gets more pixels.
 - No change was kept. std.prism.gi.178 lists the trials.
+
+### Lit rectangles while the shadow pages wait
+
+Same fixture and host, 8c7ad32a0c against the same tree with the change below. Full resolution, dynamic resolution off,
+camera at rest. Six images from 24 to 44 s after the start, compared by blocks of 18 pixels with an image taken once
+every page had been drawn. Two runs of each build, in opposite orders.
+
+| | Before | After |
+|---|---:|---:|
+| Blocks more than 40 levels of 255 too lit | 7.9 %, 5.6 % | 2.6 %, 2.7 % |
+| Mean excess of light, in levels | 12.7, 11.1 | 8.8, 8.6 |
+| Mean lack of light, in levels | 9.8, 10.5 | 11.0, 10.5 |
+
+- A wide penumbra looks for its casters two levels coarser. When that page was not drawn, the surface took the narrow
+  filter, which shows the gaps between the leaves as full light. It now takes the next coarser drawn page.
+- A shortage of seeds for the shadows made every page stale. Only the pages of the casters that lacked seeds are now
+  drawn again, and the room of the seeds no longer shrinks while pages wait.
+- Forward pass, both filters inside one process: ratios of 1.015 and 1.001, within the noise.
+- The first run after a shader change compiles its pipelines for more than 20 s and still shows rectangles at 40 s.
+- Some rectangles remain: std.prism.shadows.024.

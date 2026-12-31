@@ -60,6 +60,8 @@ def build_swag(swc, kernel, work, env, config='release'):
 def build(tag, kernel, work, swc, env):
     if tag == 'swag':
         return build_swag(swc, kernel, work, env)
+    if tag == 'release-safe':
+        return build_swag(swc, kernel, work, env, tag)
     language, prefix = TOOLS[tag]
     source = HERE / 'kernels' / language / f'{kernel}.{EXT[language]}'
     exe = work / f'{kernel}.{tag}'
@@ -113,10 +115,7 @@ def verify_kernels(kernels, compiler, env):
         with tempfile.TemporaryDirectory(prefix='codegen-check-') as temp:
             work = Path(temp)
             for tag in tags:
-                if tag == 'release-safe':
-                    exe = build_swag(compiler, kernel, work, env, tag)
-                else:
-                    exe = build(tag, kernel, work, compiler, env)
+                exe = build(tag, kernel, work, compiler, env)
                 if exe is None:
                     print(f'{kernel} {tag}: build did not produce an executable', file=sys.stderr)
                     break
@@ -141,7 +140,7 @@ def verify_kernels(kernels, compiler, env):
 
 
 def run_kernels(args, compiler, env):
-    tags = ['swag'] + available_tools()
+    tags = ['swag', 'release-safe'] + available_tools()
     print('kernel\t' + '\t'.join(tags))
     with tempfile.TemporaryDirectory(prefix='codegen-bench-') as temp:
         work = Path(temp)
@@ -156,7 +155,8 @@ def run_kernels(args, compiler, env):
                 outputs[tag] = output
                 cells.append(f'{milliseconds:.0f}')
             print(f'{kernel}\t' + '\t'.join(cells), flush=True)
-            print(f'  swag output: {outputs.get("swag", "")}   reference output: {outputs.get("gcc-O2", "")}', file=sys.stderr)
+            print(f'  swag output: {outputs.get("swag", "")}   release-safe output: {outputs.get("release-safe", "")}'
+                  f'   reference output: {outputs.get("gcc-O2", "")}', file=sys.stderr)
 
 
 if __name__ == '__main__':

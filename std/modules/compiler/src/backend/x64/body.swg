@@ -313,6 +313,7 @@ struct Body
         first:      u32             // First instruction of the block being optimized
         depth:      u32             // Number of loops around it
         tests:      Array!{u32}     // Tests of truth values, for [[repeatCompares]]
+        shifts:     Array!{u32}     // For [[scaleIndexes]], the uses of each shift that no address does, plus one
         dataBase:   u32             // Value that the last address in the module data comes from
         lastWrite:  u32             // Position of the last instruction that may write memory
         function:   u32             // Index of the function
@@ -393,6 +394,8 @@ impl Body
         .zeroJoiner.run(me)
         .stepper.run(me)
         .updater.run(me)
+        .loadBases()
+        .scaleIndexes()
         .overflows.run(me)
         .latches.run(me)
         .findInnerLoops()

@@ -471,6 +471,13 @@ it, so discuss the contract before the code.
 - `stepreader.swg` reads a counter before it grows when a loop adds one, then subtracts it to use the counter as an index.
 - `basemerger.swg` comes just before the registers are shared: a loop that keeps both an object and an address in this object
   reads the object from the second one alone.
+- `loadedbases.swg`, in the backend, leaves the index of an array to the accesses, and loads the address of the array alone,
+  when an addition to the index would need a copy of it or a shift before. `indexscaler.swg` then removes the shift of an
+  index that the addresses of several blocks share, when each of them can do it.
+- `plainaddresses.swg` removes the number that an array without storage gives as its address, when only accesses read it:
+  none happens in an array without storage. A comparison or a call still gets this number.
+- The allocator prefers for each step of a computation the register that a call or a return wants for its result
+  (`hintOperand`), which spares a move at the end.
 - `latchcopier.swg`, in the backend, writes the end of a turn a second time before a loop with a filter: a turn that stops
   early takes one jump and not two. The vectorizer and the passes that copy the turns of a loop want a single test, so this
   comes after them.

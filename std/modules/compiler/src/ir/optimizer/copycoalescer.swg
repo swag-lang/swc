@@ -30,18 +30,18 @@ struct CopyCoalescer
 
 impl CopyCoalescer
 {
-    // Rewrites `function`. `graph` must be built.
-    mtd run(function: *IrFunction, graph: *FlowGraph)
+    // Rewrites `function`, and tells whether it did. `graph` must be built.
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if not hasCopy(function)
         {
-            return
+            return false
         }
 
         .definitions = graph.describeValues(function)
         if not .hasResultCopy(function)
         {
-            return
+            return false
         }
 
         let count = function.values.count
@@ -90,6 +90,8 @@ impl CopyCoalescer
         {
             .rename(function)
         }
+
+        return found
     }
 
     private func hasCopy(function: *const IrFunction)->bool

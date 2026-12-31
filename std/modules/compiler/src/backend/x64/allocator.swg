@@ -743,7 +743,7 @@ private impl Allocator
                 {
                 case .Call, .CallHost, .CallIndirect: .addArguments(module, body, inst, abi, from, i, cost)
                 case .Nop: .addVectorArguments(body, inst, from, i, cost)
-                default:   .hint(body, inst)
+                default:   .hint(body, inst, i)
                 }
             }
         }
@@ -797,7 +797,7 @@ private impl Allocator
     }
 
     // Records the registers that would spare a move around `inst`.
-    mtd hint(body: *const Body, inst: *const Inst)
+    mtd hint(body: *const Body, inst: *const Inst, at: u32)
     {
         switch inst.op
         {
@@ -831,6 +831,7 @@ private impl Allocator
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
              .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             .intervals[inst.dst].hintValue = inst.form == .None or inst.b == NoValue or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
+            .hintOperand(inst, at)
 
             // Keep a recurring high byte in BH, leaving AH, CH and DH
             // available to the intermediate results of the same loop.
@@ -855,6 +856,7 @@ private impl Allocator
 
         case .Shl, .ShrS, .ShrU:
             .intervals[inst.dst].hintValue = inst.a
+            .hintOperand(inst, at)
             if inst.form == .Rotate and inst.b != NoValue
             {
                 .intervals[inst.b].hintReg = Rcx
@@ -863,6 +865,40 @@ private impl Allocator
         default:
             break
         }
+    }
+
+    // Gives to the operand whose register the result takes the one that a call or a return wants for this result: every step of
+    // the computation of an argument is then in its register. The steps are seen from the last one to the first one.
+    mtd hintOperand(inst: *const Inst, at: u32)
+    {
+        let result = ref .intervals[inst.dst]
+        if inst.form == .None and
+           inst.flags == .Zero and
+           (traits(inst.op) & .Commutes) and
+           not .endsWith(inst.a, at) and
+           .endsWith(inst.b, at)
+        {
+            result.hintValue = inst.b
+        }
+
+        let source = result.hintValue
+        if .endsWith(source, at) and .intervals[source].hintReg == NoReg
+        {
+            .intervals[source].hintReg = result.hintReg
+        }
+    }
+
+    // Tells whether nothing after the instruction at `at`, which reads `value`, reads what it holds there. The ranges after this
+    // instruction are known.
+    mtd const endsWith(value, at: u32)->bool
+    {
+        if value == NoValue
+        {
+            return false
+        }
+
+        let range = .intervals[value].range
+        return range != NoValue and .ranges[range].end == at * 4 + 1
     }
 
     // Keeps a parameter where it arrives for the whole function, when nothing else can be there.

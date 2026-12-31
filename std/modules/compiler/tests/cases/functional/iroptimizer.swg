@@ -382,7 +382,7 @@ using Core
     b.copy(x, b.op(.Xor, .I64, x, y))
     b.ret(x)
     optimizer.graph.build(b.function())
-    optimizer.copies.run(b.function(), ref optimizer.graph)
+    discard optimizer.copies.run(b.function(), ref optimizer.graph)
     const Expected = """
         func coalesce(v0: I64, v1: I64)->I64
         {

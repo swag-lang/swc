@@ -361,7 +361,18 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   median of 9 alternated runs: `release` 0.78 and 0.81 s, `release-safe` 1.65 and 1.70 s, and 0.80 s for `release-safe` without this
   guard. With cheaper records, the proof on the variables of the stack and `dropRelays`, `release-safe` takes 1.26 and 1.31 s.
   `sema` of `truetype` opens 0.97 million borrows in place of 3.16. Half of those left are the allocator that `Array` gives to `Memory`.
-- Next: `__guardWrite` is now the largest cost, with 35 million calls in that run. Look at the writes that follow each other in one object.
+- Evidence: the writes near one address share the answer of `__guardWrite` (`guardsharer.swg`). In `swc`, 1079 guards go and 2899
+  depend on another one, in 1187 functions. The machine code in `release-safe` is 4.3% smaller for `swc`, 5.5% for the
+  applications and 5.9% for the examples. `sema` of `truetype` runs 7% fewer instructions, but its time and the one of `core`
+  stay within the noise (1.20 s before and after, best of 28). The 12 kernels where safety costs the most do not change: what they pay is
+  the overflow and index checks, and the loops that these keep from vectors. A program that writes in the fields of its
+  accounts while a call holds one of them goes from 2.3 to 1.5 times its time in `release`.
+- Evidence: without the test of the writes, `sema` of `core` would gain about 0.15 s of 1.26, and without the work of
+  `__valueBorrowEnter` and `__valueBorrowLeave` about 0.18. Each of these two takes a lock. Block counters of 32 bits, and
+  consecutive ones for a page, change nothing.
+- Evidence: the allocator that `Array` gives to `Memory` keeps its borrow. It is given to an indirect call, which could write the field.
+- Next: look for a way to publish a borrow without a lock, or for proofs that remove more of them. For the kernels, start
+  with the overflow checks of `imix`, `knapsack` and `floyd`.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067

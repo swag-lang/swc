@@ -1084,6 +1084,8 @@ impl SourceProgram
             kept.add(entry.function)
         }
 
+        // The native program of the same tests comes after this one.
+        .lowered.forgetProofs()
         let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice(), dropsData: true)
         for ref entry in .lowered.entries where entry.kind != other
         {

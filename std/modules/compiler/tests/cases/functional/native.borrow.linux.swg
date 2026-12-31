@@ -849,3 +849,121 @@ const ChangesSaved = "#[Swag.NoInline] func change() { if saved != 0 { deref cas
         Swag.require(heldValues([stored.toString()], "", isDebugged) != 0)
     }
 }
+
+// A borrow protects the call that holds the value, not the next one that gets the same address.
+#test
+{
+    const Source = """
+
+        #[Swag.NoInline]
+        func quiet(value: Item)->u64
+        {
+            change()
+            return value.second
+        }
+        #[Swag.NoInline]
+        func inner(value: Item, target: *u64)->u64
+        {
+            deref target = 9
+            return value.first
+        }
+        #[Swag.NoInline]
+        func give(target: *Item, written: *u64)->u64 => inner(deref target, written)
+        #[Swag.NoInline]
+        func both(target: *Item, written: *u64)->u64 => quiet(deref target) + give(target, written)
+        #main { Swag.print(both(ref item, ref %)) }
+
+        """
+    Swag.require(heldValues([Chain, ChangesLog, Format.toString(Source, "log[0]").toString()], "12") != 0)
+    Swag.require(heldValues([Chain, ChangesLog, Format.toString(Source, "item.first").toString()], "") != 0)
+}
+
+const SharedWrites = """
+
+    struct Item { first, second: u64 }
+    struct Row { count: u64, item: Item, far: [12] u64 }
+    var row, other: Row
+    var log: u64
+    #[Swag.NoInline]
+    func read(value: Item, target: *Row, i: u64)->u64
+    {
+        write(target, i)
+        return value.first + value.second
+    }
+
+    """
+
+struct GuardCount
+{
+    asking: u32     // Checks that always call the runtime
+    shared: u32     // Those that do when an earlier one did not answer for them
+}
+
+// Counts the checks that the native code of the function `write` makes.
+func guardsOfWrite(body: string)->GuardCount
+{
+    const Main = "#main { Swag.print(read(row.item, ref other, 1)) }"
+    let parsed  = ParsedSources.from([SharedWrites, body, Main])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    let process = runCompiled(ref program)
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "0", process.standardOutput())
+
+    var result: GuardCount
+    let functions = lowered.module.functions.toSlice()
+    for ref code in functions where code.name == "write"
+    {
+        for ref block, i in code.blocks
+        {
+            for at in block.first until block.first + block.count where code.code[at].op == .Call and functions[code.code[at].a].name == "Swag.__guardWrite"
+            {
+                var isShared = false
+                for ref inst in code.code where inst.op == .Branch and inst.b == i
+                {
+                    isShared = isShared or code.code[at].dst == NoValue or inst.dst != code.code[at].dst
+                }
+
+                result.shared += isShared ? 1 : 0
+                result.asking += isShared ? 0 : 1
+            }
+        }
+    }
+
+    return result
+}
+
+// Writes near one address share the answer of the runtime, and the same bytes are checked once.
+#test
+{
+    let near = guardsOfWrite("#[Swag.NoInline]\nfunc write(target: *Row, i: u64)\n{\ntarget.count = i\ntarget.item.first = i + 1\ntarget.item.second = 3\n}")
+    Swag.require(near.asking == 1 and near.shared == 2, Format.toString("% asking, % shared", near.asking, near.shared).toString())
+
+    let same = guardsOfWrite("#[Swag.NoInline]\nfunc write(target: *Row, i: u64)\n{\ntarget.count = i\nlog = target.count\ntarget.count = i + 1\n}")
+    Swag.require(same.shared == 0, Format.toString("% asking, % shared", same.asking, same.shared).toString())
+
+    // The second write starts after the bytes that the first answer covers.
+    let far = guardsOfWrite("#[Swag.NoInline]\nfunc write(target: *Row, i: u64)\n{\ntarget.count = i\ntarget.far[8] = i\n}")
+    Swag.require(far.asking == 2 and far.shared == 0, Format.toString("% asking, % shared", far.asking, far.shared).toString())
+
+    // Another thread can hold the value once it sees the atomic write.
+    let atomic = guardsOfWrite("#[Swag.NoInline]\nfunc write(target: *Row, i: u64)\n{\ntarget.count = i\nSwag.atomicStore(ref log, i)\ntarget.item.first = i\n}")
+    Swag.require(atomic.shared == 0, Format.toString("% asking, % shared", atomic.asking, atomic.shared).toString())
+}
+
+// The proofs name the functions by their index. They go when others leave the program before its end, and the checks stay.
+#test
+{
+    const Main = "#main { Swag.print(start(item)) }"
+    let parsed  = ParsedSources.from([Chain, ChangesLog, Main])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0 and not lowered.borrowRelays.relays.isEmpty() and lowered.freeWrites[0] == NoValue)
+
+    let count = lowered.module.functions.count
+    keepWholeTests(ref lowered)
+    Swag.require(lowered.module.functions.count < count and lowered.borrowRelays.relays.isEmpty() and lowered.privateWriters.isEmpty())
+
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    let process = runCompiled(ref program)
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "40", process.standardOutput())
+}

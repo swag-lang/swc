@@ -189,6 +189,18 @@ struct LoweredProgram
     internal lentCount:      u32     // First functions of the module, whose code is in the memory of a file
 }
 
+impl LoweredProgram
+{
+    // Forgets which checks can go once all the calls are known, so that they all stay. These proofs name functions by their
+    // index: call it when the indexes change before [[finishProgram]].
+    internal mtd forgetProofs()
+    {
+        .privateWriters.clear()
+        .borrowRelays = {}
+        .freeWrites   = [NoValue, NoValue, NoValue]
+    }
+}
+
 // Names a function of the sources by its declaration, or by its name.
 struct ShaderPlace
 {

@@ -83,17 +83,25 @@ const BorrowText = """
     }
     }
 
-    func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)
+    // Returns whether no call holds anything from the address to the end of the next block of 64 bytes. The writes that
+    // follow in these bytes use the answer, see [[shareWriteGuards]].
+    #[Swag.NoInline]
+    func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)->bool
     {
-    if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
-    else { __valueBorrowStore(address, size, location) }
+    if __isInterpreted == 0
+    {
+    if __valueBorrowIsApart(address, size) { return true }
+    return __valueBorrowStore(address, size, location)
+    }
+
+    __guardHeld(cast(u64, address), size, location)
+    return false
     }
 
     func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation, isFixed: bool)
     {
     if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
-    else if isFixed { __valueBorrowStore(address, size, location) }
-    else { __valueBorrowWrite(address, size, location) }
+    else if not isFixed or not __valueBorrowIsApart(address, size) { __valueBorrowWrite(address, size, location) }
     }
 
     }
@@ -528,7 +536,7 @@ func guardWrites(body: *Body)
         target.arguments.add(address)
         target.arguments.add(bytes)
         target.arguments.add(source)
-        written.add(IrInst{op: .Call, type: .Void, dst: NoValue, a: guard, b: first, position: position, imm: 3})
+        written.add(IrInst{op: .Call, type: .I8, dst: target.addValue(.I8), a: guard, b: first, position: position, imm: 3})
         written.add(inst)
     }
 
@@ -569,8 +577,13 @@ private struct BorrowReview
     guard:   u32                       // The one that asks whether a write is free
     range:   u32                       // The one that checks an explicit memory range
     leave:   u32                       // The one that gives a value back
-    lent:    HashTable!{u64, u64}      // Bytes that a call protects, by function and by value that it gives. Empty unless `relays` is there
     relays:  maybe *BorrowRelays       // Receives the borrows that depend on the callers of a function
+
+    // Bytes that a call protects, by function and by value that it gives. Empty unless `relays` is there.
+    //
+    // A value here has to stand for one call: any call that gets it counts as protected. [[openBorrow]] ensures it, as it
+    // copies the address in a new register for each borrow, which only the call that holds the value reads.
+    lent: HashTable!{u64, u64}
 }
 
 private impl BorrowReview

@@ -617,6 +617,10 @@ it, so discuss the contract before the code.
   `dropRelays` removes their borrow in a native program once every call of the function is known to hold the parameter,
   or to give a variable that nothing can write meanwhile. A write is stopped at the same instruction, and the message
   names the first call that holds the value. A parameter that is only safe because it is read early protects nothing after that.
+- `shareWriteGuards` runs after the optimizer. The guard of a write answers for the 65 bytes from its address: when no
+  call holds anything there, the next writes in these bytes skip theirs, as long as nothing between them can open a
+  borrow or wait for another thread. When it does not hold, each write makes its own check, so the write that is stopped
+  and its message do not change.
 
 ### Analysis of the values
 

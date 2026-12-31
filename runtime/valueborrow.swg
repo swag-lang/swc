@@ -477,22 +477,30 @@ private func valueBorrowBlockIsClear(extent: *ValueBorrowExtent, start: u64)->bo
 
 // Keep just the short write test at the store. A cold mapping, a larger write or a possible
 // overlap still goes through the full guard, including the exact range comparison.
+//
+// When it holds, no borrow touches a byte from the address to the end of the next block, at least
+// Block + 1 bytes: the compiler shares the answer with other writes in these bytes.
 #[Swag.Inline]
-func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)
+func __valueBorrowIsApart(address: *void, size: u64)->bool
 {
     const Block = 1_u64 << ValueBorrowBlockShift
 
     // Even from the last byte of a block a write of Block + 1 still fits.
-    if size <= Block + 1 or size <= 2 * Block and size <= 2 * Block - (cast(u64, address) & (Block - 1))
+    if size > Block + 1 and (size > 2 * Block or size > 2 * Block - (cast(u64, address) & (Block - 1)))
     {
-        let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
-        if known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
-        {
-            return
-        }
+        return false
     }
 
+    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+    return known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
+}
+
+// Makes the full test of a write for which the short one does not hold. It returns false, so that a guard ends by a jump here.
+#[Swag.NoInline]
+func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)->bool
+{
     __valueBorrowWrite(address, size, location)
+    return false
 }
 
 // A write outside the extent cannot touch any open borrow. A cold cache says nothing about

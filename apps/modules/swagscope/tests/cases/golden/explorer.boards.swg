@@ -600,48 +600,41 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 
         if deref rendered == 0
         {
-            Swag.require(sheet.page.rows[0].label.text == appStrings().explore_View)
-            Swag.require(sheet.page.rows[0].value == appStrings().explore_Small)
+            Swag.require(sheet.page.rows[0].label.text == appStrings().explore_SectionLayout)
             var image = host.render(ref host.surfaceWnd)
             Pixel.Testing.assertImageGolden(ref image, "explorer.view.options.encre")
-            Swag.require(sheet.activateRow(appStrings().explore_View))
+            host.theme.setLight()
+            host.notify(.ThemeChanged)
+            Swag.require(sheet.activateRow(appStrings().explore_ShowTileCaption))
             host.finishAnimations()
+        }
+        else if deref rendered == 1
+        {
+            Swag.require(not explorer.showTileCaption)
+            var options = host.render(ref host.surfaceWnd)
+            Pixel.Testing.assertImageGolden(ref options, "explorer.view.options.display.paper")
+            sheet.close()
         }
         else
         {
-            if deref rendered == 1
+            var checked = false
+            for ref row in sheet.page.rows where row.label.text == appStrings().explore_Small
             {
-                var checked = false
-                for ref row in sheet.page.rows where row.label.text == appStrings().explore_Small
-                {
-                    Swag.require(row.checked)
-                    checked = true
-                }
+                Swag.require(row.checked)
+                checked = true
+            }
 
-                Swag.require(checked)
-                host.theme.setLight()
-                host.notify(.ThemeChanged)
-                host.finishAnimations()
-                var modes = host.render(ref host.surfaceWnd)
-                Pixel.Testing.assertImageGolden(ref modes, "explorer.view.options.mode.paper")
-                sheet.back()
-                host.finishAnimations()
-                Swag.require(sheet.activateRow(appStrings().explore_ShowTileCaption))
-                host.finishAnimations()
-            }
-            else
-            {
-                Swag.require(not explorer.showTileCaption)
-                var options = host.render(ref host.surfaceWnd)
-                Pixel.Testing.assertImageGolden(ref options, "explorer.view.options.display.paper")
-                sheet.close()
-            }
+            Swag.require(checked)
+            var modes = host.render(ref host.surfaceWnd)
+            Pixel.Testing.assertImageGolden(ref modes, "explorer.view.options.mode.paper")
+            sheet.close()
         }
 
         deref rendered += 1
     }
 
     explorer.showModeMenu()
+    explorer.showViewMenu()
     host.app.sigFrame.clear()
     Swag.require(rendered == 3)
 }

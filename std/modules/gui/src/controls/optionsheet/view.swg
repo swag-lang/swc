@@ -137,6 +137,27 @@ private const ChoiceHold: Time.Duration = 170_ms
 
 impl IWnd for View
 {
+    // An anchored sheet stays with its button. A choice may reword it or move it, and the
+    // opener is painted over the button: left where it was, it would be drawn twice.
+    mtd impl onBeforePaint(_: *PaintEvent)
+    {
+        if .placement != .Anchored or .anchorButton == null or not .anchorButton.isLocallyVisible()
+        {
+            return
+        }
+
+        let rect = .anchorButton.surfaceRect()
+        if rect == .anchorSurfaceRect
+        {
+            return
+        }
+
+        .anchorSurfaceRect = rect
+        .decidePlacement()
+        .place()
+        .parent?.invalidate()
+    }
+
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
@@ -359,7 +380,7 @@ impl View
         {
             .focusPolicy = .Click
             .owner       = owner orelse parent
-            .wndFlags    |= .Hidden
+            .wndFlags    |= .Hidden | .BeforeChildrenPaint
             .levels.add(Level{build: build})
         }
 

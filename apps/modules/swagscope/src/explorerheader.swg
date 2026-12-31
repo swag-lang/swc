@@ -155,13 +155,21 @@ impl Explorer
         let query     = .filter.text()
         .extractAll.show(listing and .listing.isArchive and not .listing.archive.entries.isEmpty())
         .modeMenu.show(not places)
-        .sortButton.show(listing and exploring and .mode != .Details)
+        // The sort comes and goes with the view: it fades rather than jumps in and out of the foot.
+        let sorted = .sortButton.isLocallyVisible()
+        let sorts  = listing and exploring and .mode != .Details
+        if sorts
+        {
+            .sortButton.show()
+        }
         let texts     = appStrings()
         let direction = .descending ? texts.cmd_SortDescending : texts.cmd_SortAscending
-        .sortButton.setIcon(.sortDirectionIcon())
+        .sortButton.setArrowPosition(.descending ? .RightDownward : .RightUpward)
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
         .sortButton.resize(Math.ceil(.sortButton.itf.measureContent({}).x), ControlSize)
+        .viewButton.show(listing)
+        .viewButton.setIcon(.window.explorerModeIcon(.treeMode ? .Tree : .mode))
         .searchButton.show(listing)
 
         .moreButton.toolTip  = texts.scene_PaneMenu
@@ -313,6 +321,7 @@ impl Explorer
         .address.refreshPath()
         .address.show()
         .layoutFoot()
+        .animateSort(sorted, sorts)
         .layoutEmptyActions()
     }
 
@@ -622,12 +631,19 @@ impl Explorer
         .storeMark  = createPaneMark(.foot, "scope.explorer.filestore")
         .readButton = createPaneToolButton(.foot, .window, ViewerCommands.ExploreContents, "scope.explorer.read")
 
-        // The tools of the listing end the line: views without column headers choose their sort here,
-        // and one quiet glyph opens the options of the page.
+        // The tools of the listing end the line: the view in force, the sort of the views without
+        // column headers, and one quiet glyph that opens the options of the page.
+        with .viewButton = IconButton.createQuiet(.foot, id: "scope.explorer.mode")
+        {
+            .setArrowPosition(.RightUpward)
+            .resize(0, ControlSize)
+            .sigPressed += func|view = me|(_) { view.showViewMenu() }
+            .hide()
+        }
+
         with .sortButton = IconButton.createQuiet(.foot, menu: false, id: "scope.explorer.sort")
         {
             .resize(0, ControlSize)
-            .setTextPosition(.Left)
             .sigPressed += func|view = me|(_) { view.showSortMenu() }
             .hide()
         }
@@ -755,6 +771,54 @@ impl Explorer
         .footSpace.show(text.count != 0)
     }
 
+    // Fades the sort button in when the view brings it, and out when the view takes it away.
+    private mtd animateSort(sorted, sorts: bool)
+    {
+        if sorts and not sorted and .sortButton.isLocallyVisible()
+        {
+            discard .app().animator.fadeIn(.sortButton, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
+        else if not sorts and sorted
+        {
+            discard .app().animator.leave(.sortButton)
+        }
+    }
+
+    // Writes the view in force on its button, or keeps its glyph alone where the words would
+    // take the room of what the line reads.
+    private mtd fitViewButton(room: f32)
+    {
+        let title = appStrings().explore_View
+        let name  = .chosenViewName()
+        .viewButton.setArrowPosition(.RightUpward)
+        .viewButton.setQuietText(name)
+        .viewButton.toolTip = title
+
+        var needed = 0.0
+        for tool in [.modeMenu, .sortButton, .viewButton] where tool.isLocallyVisible()
+        {
+            needed += tool.position.width + ControlGap
+        }
+
+        for link in [.stopLink, .skippedLink, .compareLink, .openLink] where link.isLocallyVisible()
+        {
+            needed += Math.ceil(link.itf.measureContent({}).x) + HeaderGap
+        }
+
+        for label in [.footLabel, .footSpace] where label.isLocallyVisible()
+        {
+            needed += Math.ceil(label.itf.measureContent({}).x) + HeaderGap
+        }
+
+        if needed > room
+        {
+            .viewButton.setArrowPosition(.None)
+            .viewButton.setQuietText("")
+            .viewButton.resize(ControlSize, ControlSize)
+            .viewButton.toolTip = Format.toString("% · %", title, name)
+        }
+    }
+
     // Places the line of the foot and its links, which stand at its end.
     mtd layoutFoot()
     {
@@ -781,7 +845,10 @@ impl Explorer
         }
 
         var right = Math.max(.clientRect().width - .foot.padding.z, left)
-        for tool in [.modeMenu, .sortButton] where tool.isLocallyVisible()
+        .fitViewButton(right - left)
+        // The view stands by the options and the sort before it: the sort comes and goes with the
+        // view, and the button the reader presses to change it stays where it is.
+        for tool in [.modeMenu, .viewButton, .sortButton] where tool.isLocallyVisible()
         {
             let width = tool.position.width
             if right - left < width

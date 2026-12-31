@@ -142,12 +142,7 @@ impl IWnd for IconButton
         var height = iconHeight
         if .showsLabel()
         {
-            .name.compute()
-            var format: RichStringFormat
-            format.font = .font()
-            Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref .name, format, .deviceScale())
-
-            let labelWidth  = .name.boundRect.width
+            let labelWidth  = .labelWidth()
             let labelHeight = .name.boundRect.height
             switch #complete .textPosition
             {
@@ -366,7 +361,17 @@ private impl IconButton
 {
     mtd const showsLabel()->bool => not .name.isEmpty() and not .flags.has(.IconOnly)
 
-    mtd labelWidth()->f32 => Painter.measureString(.name.text.toString(), nnFont(.font().regular)).width
+    // Width of the label as it is drawn. The measure and the paint read this one value: the
+    // hinted advances at the device scale differ from the nominal ones, and a second measure
+    // would cut the words or move the chevron away from them.
+    mtd labelWidth()->f32
+    {
+        .name.compute()
+        var format: RichStringFormat
+        format.font = .font()
+        Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref .name, format, .deviceScale())
+        return .name.boundRect.width
+    }
 
     // Returns the theme image of the form.
     mtd shapeRect()->*const ThemeImageRect
@@ -537,7 +542,7 @@ private impl IconButton
     mtd contentRect(icon: Icon)->Math.Rectangle
     {
         let bounds = .paddedClientRect()
-        if not .flags.has(.CenterContent)
+        if not .groupsContent()
         {
             return bounds
         }
@@ -600,7 +605,7 @@ private impl IconButton
     {
         let metrics = .themeMetrics()
         let side    = metrics.btnIcon_ArrowSize
-        let margin  = .flags.has(.CenterContent) ? 0 : metrics.btnIcon_MarginArrow
+        let margin  = .groupsContent() ? 0 : metrics.btnIcon_MarginArrow
         var x       = content.horzCenter() - side * 0.5
         var y       = .lineTop(content.vertCenter(), side)
         switch #complete .arrowPosition
@@ -919,37 +924,24 @@ impl IconButton
         }
     }
 
-    // Returns the air between the content and the disclosure marker: a glyph keeps its own air,
-    // words are followed closely, as a word and its mark.
-    //
-    // A value that opens a menu, such as a zoom reading, is one control with its chevron. Set at
-    // the distance a glyph keeps, the chevron stood apart from the words and read as a second,
-    // tiny control beside them; the combo box ends its value the same close way.
-    internal mtd arrowGap()->f32
-    {
-        let metrics = .themeMetrics()
-        return .quiet or .wordsMeetArrow() ? metrics.quiet_ChevronGap : metrics.btnIcon_SpacingArrowH
-    }
+    // Returns the air between the content and a side chevron: one measure for every button, so a
+    // word, a glyph and a value are all followed at the same distance.
+    internal mtd arrowGap()->f32 => .themeMetrics().btnIcon_SpacingArrowH
 
-    // Reports whether the label is the part of the content standing next to a side chevron: a
-    // label with no glyph, or one written on the chevron's side of its glyph.
-    internal mtd wordsMeetArrow()->bool
+    // Reports whether the content and its chevron stand together as one centered group, whatever
+    // the width of the button. Only a painter that declares no size fills its button instead, and
+    // leaves the chevron at the far edge as a field does.
+    internal mtd groupsContent()->bool
     {
-        if not .showsLabel()
-        {
-            return false
-        }
-
-        if not .icon.isValid() and not .iconPainter
+        if .flags.has(.CenterContent)
         {
             return true
         }
 
         switch .arrowPosition
         {
-        case .Right, .RightUpward, .RightDownward: return .textPosition == .Right
-        case .Left: return .textPosition == .Left
-        default:    return false
+        case .Left, .Right, .RightUpward, .RightDownward: return not .iconPainter or .iconWidth != 0
+        default:                                          return false
         }
     }
 

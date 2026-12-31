@@ -199,6 +199,7 @@ struct Explorer
         extractAll:    *IconButton
         modeMenu:      *IconButton       // Opens the Explorer's view options.
         sortButton:    *IconButton       // Opens the sort choices for the tiles.
+        viewButton:    *IconButton       // Names the view in force and opens the choice of views.
         paneForm:      *PaneSelector     // Tree, Folder or File.
         linkButton:    *IconButton       // The link of the pane, which starts its foot.
         moreButton:    *IconButton       // The other actions of the pane, among them adding one.
@@ -869,6 +870,39 @@ impl Explorer
         sheet.doModal(.sortButton, autoDestroy: true)
     }
 
+    // Shows the choice of views under the view anchor.
+    mtd showViewMenu()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
+    {
+        let sheet = OptionSheet.View.create(.viewButton, func|view = me|(page) { view.describeModeOptions(page) }, owner: me)
+        sheet.doModal(.viewButton, autoDestroy: true)
+    }
+
+    mtd describeModeOptions(page: *OptionSheet.Page)
+    {
+        for id in ViewerCommands.ModeOptions
+        {
+            page.addCommand(id, .window)
+        }
+    }
+
+    // The wording of the view command in force.
+    mtd chosenViewName()->String
+    {
+        for id in ViewerCommands.ModeOptions
+        {
+            let state = .window.sendComputeCommandStateEvent(id)
+            if state.updatedFields.has(.Checked) and state.checked
+            {
+                return String.from(state.updatedFields.has(.LongName) ? state.longName : state.name)
+            }
+        }
+
+        return String.from(.viewName())
+    }
+
     mtd describeSortOptions(page: *OptionSheet.Page)
     {
         let window = .window
@@ -901,7 +935,13 @@ impl Explorer
     {
         let text = appStrings()
         let size = themeRowIconSize(.themeMetrics())
-        page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.treeMode ? .Tree : .mode))
+
+        // What the foot has no room for leads the sheet.
+        if not .viewButton.isLocallyVisible()
+        {
+            page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.treeMode ? .Tree : .mode))
+        }
+
         if .treeMode
         {
             page.addCommand(ViewerCommands.HiddenItems, .window)
@@ -914,10 +954,9 @@ impl Explorer
             page.addLink(.sortLabel(), "", func|view = me|(choices) { view.describeSortOptions(choices) }, icon: .sortDirectionIcon())
         }
 
-        page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
-        if .listing.isArchive and not .listing.archive.isDebian()
+        if .isThumbnailView() or .resizesColumns()
         {
-            page.addCommand(ViewerCommands.ExtractAll, .window, accented: false)
+            page.addHeading(text.explore_SectionLayout)
         }
 
         if .isThumbnailView() and not .listing.isArchive
@@ -939,8 +978,10 @@ impl Explorer
             page.addCommandLink(text.explore_ArtworkSection, ViewerCommands.Artwork, .window, .theme().icon(.FileImage, size))
         }
 
-        page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
-        page.addCommand(ViewerCommands.HiddenItems, .window)
+        if .isThumbnailView()
+        {
+            page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
+        }
 
         if .showsColumns()
         {
@@ -964,8 +1005,17 @@ impl Explorer
             page.addCommand(ViewerCommands.ColumnsReset, .window, accented: false)
         }
 
-        page.addCommand(ViewerCommands.Refresh, .window, accented: false)
+        page.addHeading(text.explore_SectionShown)
+        page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
+        page.addCommand(ViewerCommands.HiddenItems, .window)
+
+        page.addHeading(text.explore_SectionFolder)
         page.addCommand(ViewerCommands.PinFolder, .window, accented: false)
+        page.addCommand(ViewerCommands.Refresh, .window, accented: false)
+        if .listing.isArchive and not .listing.archive.isDebian()
+        {
+            page.addCommand(ViewerCommands.ExtractAll, .window, accented: false)
+        }
     }
 
     // Reports whether the page lists files in columns the reader can choose. The listing of an

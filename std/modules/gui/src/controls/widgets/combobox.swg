@@ -267,7 +267,7 @@ impl IWnd for ComboBox
         var iconX = fieldRect.right() - (metrics.comboBox_RightMargin + icon.sizeX) * 0.5
         if .quietCell and not .popup
         {
-            iconX = Math.min(iconX, valueEnd + metrics.quiet_ChevronGap)
+            iconX = Math.min(iconX, valueEnd + metrics.btnIcon_SpacingArrowH)
         }
 
         let iconColor = bc.isDisabled or .isHot or .popup ? colorText : colors.faintText

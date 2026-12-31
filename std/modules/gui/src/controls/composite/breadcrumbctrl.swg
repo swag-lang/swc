@@ -349,7 +349,7 @@ private impl BreadcrumbCtrl
         let anchor = IconButton.createQuiet(me, menu: not overflow)
         defer anchor.destroy()
         anchor.style.setFont(.font())
-        let arrowRoom = overflow ? 0.0 : .themeMetrics().btnIcon_ArrowSize + .themeMetrics().btnIcon_SpacingTextH
+        let arrowRoom = overflow ? 0.0 : .themeMetrics().btnIcon_ArrowSize + .themeMetrics().btnIcon_SpacingArrowH
         let room      = Math.max(rect.width - .padX * 2 - arrowRoom, 0)
         if overflow and .overflowIcon != .More
         {

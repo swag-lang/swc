@@ -179,7 +179,7 @@ func iconButtonHeadlessReset()
     let words = reading.itf.measureContent({}).x
     reading.setArrowPosition(.RightUpward)
     let whole = reading.itf.measureContent({}).x
-    Swag.require(whole == words + metrics.btnIcon_ArrowSize + metrics.quiet_ChevronGap,
+    Swag.require(whole == words + metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowH,
                  "the chevron of a value follows its words closely")
     reading.resize(Math.ceil(whole), 32)
     reading.sigPressed += ref iconButtonHeadlessPressed
@@ -207,7 +207,7 @@ func iconButtonHeadlessReset()
     let glyph  = action.itf.measureContent({}).x
     action.setArrowPosition(.RightUpward)
     Swag.require(action.itf.measureContent({}).x == glyph + metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowH,
-                 "a glyph keeps its own air before the chevron")
+                 "a glyph keeps the same air before the chevron as words do")
 }
 
 // A plain icon button posts a command and fires sigPressed on click.

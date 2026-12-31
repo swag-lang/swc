@@ -514,13 +514,12 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         {
             tried = true
             let texts = appStrings()
-            Swag.require(sheet.activateRow(texts.explore_View))
             Swag.require(sheet.activateRow(texts.explore_Details))
             host.fireTimers()
-            Swag.require(explorer.mode == .Details and sheet.depth() == 2 and not sheet.isClosed())
+            Swag.require(explorer.mode == .Details and sheet.depth() == 1 and not sheet.isClosed())
             Swag.require(sheet.activateRow(texts.explore_Names))
             host.fireTimers()
-            Swag.require(explorer.mode == .Names and sheet.depth() == 2 and not sheet.isClosed())
+            Swag.require(explorer.mode == .Names and sheet.depth() == 1 and not sheet.isClosed())
 
             var outside = Math.Point{4, explorer.surfaceRect().bottom() - 4}
             host.surface.surfaceToScreen(ref outside)
@@ -529,7 +528,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         }
     }
 
-    explorer.showModeMenu()
+    explorer.showViewMenu()
     host.app.sigFrame.clear()
     Swag.require(tried and explorer.mouseCapture() == null)
 }
@@ -611,7 +610,11 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)
-    chooseInViewSheet(explorer, [appStrings().explore_View, appStrings().explore_Auto])
+    let views = OptionSheet.View.create(explorer.viewButton, func|explorer|(page) { explorer.describeModeOptions(page) }, owner: explorer)
+    defer views.destroy()
+    views.refresh()
+    Swag.require(views.activateRow(appStrings().explore_Auto))
+    host.fireTimers()
     Swag.require(explorer.modeChoice == .Auto)
     Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
 }

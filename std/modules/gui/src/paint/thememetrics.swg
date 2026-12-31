@@ -309,7 +309,7 @@ struct ThemeMetrics
         btnIcon_ArrowSize:     f32 = 8     // Size of the disclosure marker beside an icon-button action.
         btnIcon_MarginArrow:   f32 = 4     // Air around the disclosure marker of an icon button.
         btnIcon_SpacingIcon:   f32 = 4     // Air between two glyphs of an icon button.
-        btnIcon_SpacingArrowH: f32 = 8     // Air between an icon-button action and its disclosure marker.
+        btnIcon_SpacingArrowH: f32 = 4     // Air between the content of an icon button and its side chevron, the same on every button.
         btnIcon_SpacingArrowV: f32 = 4     // Air between an icon-button action and a disclosure marker placed under it.
         btnIcon_SpacingTextH:  f32 = 8     // Air between the glyph of an icon button and wording set beside it.
         btnIcon_SpacingTextV:  f32 = 0     // Air between the glyph of an icon button and wording set under it.
@@ -342,7 +342,6 @@ struct ThemeMetrics
         property_CondensedRowHeight: f32 = 26     // Height of a row of the condensed property grid.
         property_FieldGap:           f32 = 8      // Air between two fields of one value, such as the axes of a vector.
         quiet_Height:                f32 = 32     // Height of a quiet control: the words of a header that act or open a menu.
-        quiet_ChevronGap:            f32 = 2      // Air between the words of a quiet control and the box of its chevron, whose ink is inset.
 
         progressBar_Height:    f32 = 16      // Height of a progress bar created without one.
         progressBar_TrackSize: f32 = 4       // Thickness of the track, centered in the bar.
@@ -434,4 +433,4 @@ func themeActionButtonSize(metrics: *const ThemeMetrics)->f32 => themeActionIcon
 func themeCompactButtonSize(metrics: *const ThemeMetrics)->f32 => metrics.editBox_Height
 
 // Returns the width of an action cell that also carries a drop-down arrow.
-func themeDropDownButtonWidth(metrics: *const ThemeMetrics)->f32 => themeActionButtonSize(metrics) + 2 * metrics.btnIcon_SpacingArrowH
+func themeDropDownButtonWidth(metrics: *const ThemeMetrics)->f32 => themeActionButtonSize(metrics) + 2 * metrics.btnIcon_SpacingTextH

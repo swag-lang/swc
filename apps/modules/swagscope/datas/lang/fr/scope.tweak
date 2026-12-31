@@ -441,6 +441,9 @@ explore_FolderUnreadable Illisible. Réessayer ?
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
 explore_Columns Colonnes
+explore_SectionLayout Présentation
+explore_SectionShown Contenu affiché
+explore_SectionFolder Ce dossier
 explore_FitColumns Ajuster à la largeur
 explore_ResetColumns Rétablir les colonnes
 explore_Created Création

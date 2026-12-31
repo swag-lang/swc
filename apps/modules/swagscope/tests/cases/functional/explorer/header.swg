@@ -39,24 +39,29 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         Swag.require(explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
     }
 
-    // At full width the sort and match controls have their own anchors.
+    // At full width the view, sort and match controls have their own anchors.
     let text  = appStrings()
     let sheet = explorer.createViewOptionsSheet()
     defer sheet.destroy()
     sheet.refresh()
+    Swag.require(explorer.viewButton.isLocallyVisible())
+    Swag.require(not sheet.activateRow(text.explore_View))
     Swag.require(not sheet.activateRow(text.explore_Name))
     Swag.require(not sheet.activateRow(text.ui_SearchOptions))
-    Swag.require(sheet.activateRow(text.explore_View))
+    Swag.require(sheet.activateRow(text.explore_FilterByType))
+
+    // The view button names the view in force and follows it.
     for mode in [ExplorerMode.Names, .Details]
     {
+        let views = OptionSheet.View.create(explorer.viewButton, func|explorer|(page) { explorer.describeModeOptions(page) }, owner: explorer)
+        defer views.destroy()
+        views.refresh()
         let label = mode == .Names ? text.explore_Names : text.explore_Details
-        Swag.require(sheet.activateRow(label))
+        Swag.require(views.activateRow(label))
         host.fireTimers()
-        Swag.require(explorer.mode == mode and sheet.depth() == 2 and not sheet.isClosed())
+        window.applyLayout()
+        Swag.require(explorer.mode == mode and explorer.viewButton.text() == label)
     }
-
-    sheet.back()
-    Swag.require(sheet.activateRow(text.explore_FilterByType))
 }
 
 // The header controls stay within the Explorer pane as it narrows, with or without a filter.
@@ -106,8 +111,8 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                         Swag.require(tools.contains(explorer.searchButton.surfaceRect()))
                     }
 
-                    // Sort and View end the foot of the listing.
-                    for button in [explorer.modeMenu, explorer.sortButton] where button.isLocallyVisible()
+                    // View, sort and options end the foot of the listing.
+                    for button in [explorer.modeMenu, explorer.sortButton, explorer.viewButton] where button.isLocallyVisible()
                     {
                         Swag.require(button.surfaceRect().y >= header.bottom())
                         Swag.require(button.surfaceRect().right() <= explorer.surfaceRect().right())

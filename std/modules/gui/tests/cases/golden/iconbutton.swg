@@ -12,7 +12,7 @@ using Swag, Core, Pixel
 
     let metrics = ref host.theme.metrics
     Swag.require(metrics.btnIcon_Padding == metrics.btnIcon_SpacingTextH)
-    Swag.require(metrics.btnIcon_SpacingArrowH == metrics.btnIcon_SpacingTextH)
+    Swag.require(metrics.btnIcon_SpacingArrowH < metrics.btnIcon_SpacingTextH)
 
     let btn = IconButton.create(ref host.root, host.theme.icon(.Redo, 18), {20, 16, 120, 36}, flags: .CenterContent)
     btn.setArrowPosition(.RightDownward)

@@ -208,11 +208,14 @@ impl MeshCook
         }
 
         // Allow both decoded attributes and packed vertices during conversion,
-        // with up to three further UV sets and a color. Codec and tangent work
-        // keep the more conservative workspace for temporary and split data.
+        // with up to three further UV sets and a color. A codec keeps the more
+        // conservative workspace for temporary data. Tangents weld the corners and link
+        // the faces: a scanned cliff of 7.4 million triangles takes 60 bytes per corner
+        // with them, vertices included.
         const PackedVertexBytes = #sizeof(Vertex) + 10 * #sizeof(f32)
-        let extra = codec or splits
-        let built = Cook.addWorkingBytes(Cook.addWorkingBytes(bytes, vertices, extra ? 320 : 2 * PackedVertexBytes), indices, extra ? 48 : 2 * #sizeof(u32))
+        let perVertex = codec ? 320 : 2 * PackedVertexBytes
+        let perIndex  = codec ? 48 : splits ? 36 : 2 * #sizeof(u32)
+        let built     = Cook.addWorkingBytes(Cook.addWorkingBytes(bytes, vertices, perVertex), indices, perIndex)
         if file.decoder.isEmpty()
         {
             return built
@@ -231,8 +234,27 @@ impl MeshCook
     {
         let indices  = Math.max(file.indexCount, file.vertexCount)
         let vertices = reservedVertices(file)
-        let bytes    = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, paged ? 256 : 320)
-        return Math.max(decodeBytes(file), Cook.addWorkingBytes(bytes, indices, paged ? 64 : 48))
+        if paged
+        {
+            // The decoded geometry stays in memory while the hierarchy is built from it.
+            const DecodedVertexBytes = #sizeof(Vertex) + 10 * #sizeof(f32)
+            let decoded = Cook.addWorkingBytes(Cook.addWorkingBytes(0, vertices, DecodedVertexBytes), indices, 2 * #sizeof(u32))
+            return Math.max(decodeBytes(file), Cook.addWorkingBytes(decoded, hierarchyBytes(vertices, indices), 1))
+        }
+
+        let bytes = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, 320)
+        return Math.max(decodeBytes(file), Cook.addWorkingBytes(bytes, indices, 48))
+    }
+
+    // Returns the memory that a cluster hierarchy takes on top of the geometry it is built from,
+    // its encoded pages and their pack included.
+    //
+    // The foliage and the cliffs of a scanned forest peak between 27 and 58 bytes per index with
+    // both, vertices included; the ones with the most vertices per triangle need the most.
+    internal func hierarchyBytes(vertices, indices: u64)->u64
+    {
+        let bytes = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, 64)
+        return Cook.addWorkingBytes(bytes, indices, 48)
     }
 
     // Cooks the levels of `primitive`: level zero as imported, then coarser ones while the
@@ -244,6 +266,18 @@ impl MeshCook
         let streams = GeometryStreams.build(primitive)
         let head    = geometryHead(primitive, streams)
         let radius  = primitive.bounds().radius()
+        return cookLevels(head, streams, primitive.indices.toSlice(), radius, [], context)
+    }
+
+    // Cooks `primitive` as [[cook]] does, but releases what its streams already hold first:
+    // only its indices are read afterwards, and a dense source need not sit beside its levels.
+    internal func cookConsuming(primitive: *Primitive, context: maybe *const Streaming.DecodeContext)->CookedMesh
+    {
+        let streams = GeometryStreams.build(primitive)
+        let head    = geometryHead(primitive, streams)
+        let radius  = primitive.bounds().radius()
+        releaseAttributes(primitive)
+        primitive.positions.free()
         return cookLevels(head, streams, primitive.indices.toSlice(), radius, [], context)
     }
 
@@ -614,7 +648,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         return decodePagedMesh(context, ref primitive, cook, cache, publish)
     }
 
-    let cooked = MeshCook.cook(ref primitive, context)
+    let cooked = MeshCook.cookConsuming(ref primitive, context)
     if context.isCancelled()
     {
         return false
@@ -636,12 +670,10 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
 
     // The partitioner still needs positions and indices. The other attributes
     // are already interleaved into the vertex streams used to write the pages.
-    primitive.normals.free()
-    primitive.tangents.free()
-    primitive.texCoordSets.free()
-    primitive.colors.free()
-    let view    = streams.view(primitive.indices.toSlice())
-    let dag     = MeshPageCook.build(primitive, head, view, context, uploadReady: publish and cook.rawPages)
+    releaseAttributes(primitive)
+    let view = streams.view(primitive.indices.toSlice())
+    let dag  = MeshPageCook.build(primitive, head, view, context, uploadReady: publish and cook.rawPages)
+    primitive.positions.free()
     if context.isCancelled()
     {
         return false
@@ -671,6 +703,15 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
 
     appendCookedMesh(ref context.output, cooked, pagedPack)
     return complete
+}
+
+// Releases the attributes of a decoded primitive once its vertex streams interleave them.
+private func releaseAttributes(primitive: *Primitive)
+{
+    primitive.normals.free()
+    primitive.tangents.free()
+    primitive.texCoordSets.free()
+    primitive.colors.free()
 }
 
 // Preserve the decoded source as a single lossless level when a cluster

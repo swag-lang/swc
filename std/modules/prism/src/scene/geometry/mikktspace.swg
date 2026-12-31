@@ -35,6 +35,15 @@ public impl Primitive
 
 internal impl Primitive
 {
+    // Generates the tangents like [[Prism.Primitive.generateTangents]] in a decode job. The jobs that
+    // do so at once share the threads: a large primitive that the cook memory runs alone gets them all.
+    mtd decodeTangents(texCoordSet: u32)->bool
+    {
+        let others = tangentDecodes.add(1)
+        defer discard tangentDecodes.sub(1)
+        return .makeTangents(texCoordSet, Math.max(tangentLanes() / (others + 1), 1))
+    }
+
     // Generates the tangents like [[Prism.Primitive.generateTangents]], on up to `lanes` threads.
     mtd makeTangents(texCoordSet: u32, lanes: u64)->bool
     {
@@ -198,6 +207,9 @@ public impl Scene
 
 // Corners from which the tangents are worth several threads. Fewer stay on the calling thread.
 private const SharedCorners = 48 * 1024_u64
+
+// Decode jobs that generate tangents at this moment.
+private var tangentDecodes: AtomicValue!{u64}
 
 // Corners of the primitives computed side by side, all threads together, which bounds the memory they take.
 private const MaxCornersTogether = 6 * 1024 * 1024_u64

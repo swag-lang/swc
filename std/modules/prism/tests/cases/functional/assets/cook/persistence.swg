@@ -9,9 +9,14 @@ using Core
     sample.commitBytes = 32000
     sample.availableCommitBytes = 5000
     Swag.require(Cook.hostCookBudget(sample, 200) == 1350)
+
+    // A cook alone takes more of the free memory than the reserve leaves to several.
+    sample.availableBytes = 2400
+    Swag.require(Cook.soloCookBudget(sample) == 1800 and Cook.hostCookBudget(sample, 0) < 1800)
     sample.availableBytes = 400
     Swag.require(Cook.hostCookBudget(sample, 0) == 100)
     sample.memoryValid = false
+    Swag.require(Cook.soloCookBudget(sample) == Swag.U64.Max)
     Swag.require(Cook.hostCookBudget(sample, 0) == Swag.U64.Max)
 }
 

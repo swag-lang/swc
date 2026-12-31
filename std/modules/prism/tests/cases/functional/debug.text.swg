@@ -564,6 +564,24 @@ using Core, Core.Math
     Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)
 }
 
+// A message longer than its column wraps between words on up to three rows of the log, and a
+// warning longer than its band grows the band.
+#test
+{
+    var runs: Array!{DebugDraw.HudRun}
+    runs.add({String.from("Unreadable LOD: keeping the resident levels of this very long asset until it loads again")})
+    var lines: Array!{DebugDraw.HudLine}
+    lines.add({id: 1, serial: 1, runs: #move runs})
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer    = frame.writer()
+    var panel: DebugDraw.HudLogPanel
+    var draw      = DebugDraw.HudDraw{writer: ref writer, now: 1000}
+    let placement = DebugDraw.HudPanelPlacement{{400, 280}, 340, 220, .BottomRight}
+    panel.draw(ref draw, lines.toSlice(), [], placement)
+    Swag.require(panel.rows.count == 1 and panel.rows[0].span == 3 and panel.hidden == 0)
+}
+
 // Text through the renderer: the overlay uploads the font once, names its glyph table, atlas and
 // sampler in the push constants, and draws backgrounds, then glyphs, one indirect draw each.
 #test

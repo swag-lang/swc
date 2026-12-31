@@ -1433,6 +1433,41 @@ private impl Renderer
     }
 }
 
+// Only already resident detail may survive a partial retention scan.
+#test
+{
+    var planner: ClusterPlanner
+    planner.entries.add({load: {0, 1, 0}, bytes: 32, needsRoot: true, resident: true, needsDrop: true})
+    planner.entries.add({load: {0, 2, 0}, bytes: 32, needsRoot: true})
+    planner.select(64)
+    Swag.require(planner.order.isEmpty())
+    planner.select(31)
+    Swag.require(planner.kept == 0 and planner.retired.count == 1)
+}
+
+// Missing camera feedback must not submit an isolated slice of a resident
+// hierarchy as fresh admission work when the full cache fits.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.priority = 1
+    mesh.clusters.clusters.resize(1)
+    let page = ref mesh.clusters.clusters[0]
+    page.resident = true
+    streaming.trackCluster({0, 0}, page)
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming, true)
+    Swag.require(streaming.clusterDemand.isEmpty() and page.resident)
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming, false)
+    Swag.require(streaming.clusterDemand.count == 1)
+}
+
 // Cold demand has no page to retire. Keep live reads, transfers and resident pages
 // across both a normal admission and a batch that does not reach admission.
 #test

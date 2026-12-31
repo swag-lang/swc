@@ -299,7 +299,12 @@ impl ClusterPlanner
             else if not detailFull and entry.bytes != Swag.U64.Max
             {
                 let root = entry.needsRoot ? .roots.tryFind(entry.load.mesh) : null
-                if not entry.needsRoot or (root and root.value.admit(ref remaining))
+                // Retention scans only part of the live set. A resident detail
+                // page can outlive a scan that missed its root. Keep it only
+                // in spare space, never load new detail on that evidence.
+                let partial = entry.resident and entry.load.priority <= 0 and
+                              (not root or root.value.present < root.value.needed)
+                if not entry.needsRoot or (root and root.value.admit(ref remaining)) or partial
                 {
                     // The refinement stays a prefix so a rejected ancestor cannot
                     // be replaced by one of its descendants.

@@ -345,6 +345,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   of the color and of the counter. `release-safe` takes 1.72 times the time of `release` (193 and 112 ms, best of 15
   alternated runs, one core, `0adaf96f5f`). Removing a few tests gains nothing while one is left: `vectorizer.swg` has to
   leave for the scalar loop when a lane fails a test, before the first store of the step.
+- Evidence: read in the code, a vector step is one pseudo instruction without a successor, so a failing lane has nowhere
+  to go before the stores. It takes a step split in a part that tests and one that stores, or a second exit that register
+  allocation knows. `isCandidate` and `LoopFlattener.findLatch` also refuse the jumps to the traps.
+- Next: measure first the other way, which leaves the vectorizer alone: a loop that only reads and gathers the failures
+  of the tests, then the loop without tests when none fails, or else the loop as written.
 - Evidence: in `wrap`, the inner search keeps checks on differences of prefix lengths, the square of the remaining width, and
   the sum with a saved cost. Moving the last-line test outside the search and combining the sign and square tests did not make
   the search faster. The bounds depend on earlier writes to the prefix and cost arrays.

@@ -354,6 +354,7 @@ struct RenderWorld
     cellFades:         Array!{f32}           // Signed screen coverage for a streamed cell transition.
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
+    instanceRandom:    Array!{f32}     // Allocated only for scenes that supply per-instance material values.
     irradianceSlots:   HashTable!{u32, u32}     // World slot to baked irradiance index plus one, for authored bindings only.
     irradianceBindingRevision: u64           // Changes when the slots are assigned different baked irradiance.
     liveCount:         u64
@@ -826,6 +827,10 @@ impl RenderWorld
         .cellFades[slot] = 0
         .moving[slot]    = false
         .meshes[slot]    = NoMesh
+        if slot < .instanceRandom.count
+        {
+            .instanceRandom[slot] = 0
+        }
         if not .irradianceSlots.isEmpty()
         {
             .updateBakedIrradiance(slot, 0)
@@ -966,6 +971,7 @@ impl RenderWorld
         .originRevision = 0
         .boxes.clear()
         .meshes.clear()
+        .instanceRandom.clear()
         .irradianceSlots = {}
         .irradianceBindingRevision = 0
         .mirrored.clear()
@@ -1777,6 +1783,24 @@ internal impl RenderWorld
     // Returns the atlas binding plus one, or zero for dynamic diffuse lighting alone.
     mtd const bakedIrradianceOf(slot: u32)->u32 => .irradianceSlots.tryFind(slot)?.value orelse 0
 
+    mtd setInstanceRandom(slot: u32, value: f32)->bool
+    {
+        if slot >= .instanceRandom.count
+        {
+            if not value
+            {
+                return false
+            }
+            .instanceRandom.resize(.meshes.count)
+        }
+        if .instanceRandom[slot] == value
+        {
+            return false
+        }
+        .instanceRandom[slot] = value
+        return true
+    }
+
     // Updates the sparse slot binding. A zero binding removes it. Returns whether it changed.
     #[Swag.Discardable]
     mtd updateBakedIrradiance(slot, binding: u32)->bool
@@ -2199,7 +2223,9 @@ private impl RenderWorld
             }
 
             let slot = .placements[entry].slot
-            if .updateBakedIrradiance(slot, baked) and not logged
+            let random = placement < node.instanceRandom.count ? node.instanceRandom[placement] : 0
+            let changedRandom = .setInstanceRandom(slot, random)
+            if (.updateBakedIrradiance(slot, baked) or changedRandom) and not logged
             {
                 .logChange(slot)
             }
@@ -2273,6 +2299,10 @@ private impl RenderWorld
                 {
                     let added = .appendInstance(node.mesh, transform, 0, 0)
                     .placements[entry] = added
+                    if i < node.instanceRandom.count
+                    {
+                        discard .setInstanceRandom(added.slot, node.instanceRandom[i])
+                    }
                     if baked
                     {
                         discard .updateBakedIrradiance(added.slot, baked)

@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1203 in development, commit `cb844e9242`, not a published release |
+| `swc` | 0.1.1203 in development, commit `6711aa4254`, not a published release |
 | Date | December 31, 2026 |
 | Host | Intel Xeon at 2.10 GHz, 4 virtual cores, 15 GB, Linux x86-64, shared cloud machine |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.100.1, Go 1.27.5 |
@@ -19,27 +19,27 @@ none of them inlined, then links an executable that calls all of them.
 
 | Compiler | Time |
 |---|---:|
-| **`swc` release, one function changed** | **0.09 s** |
-| **`swc` release** | **0.12 s** |
-| **`swc` devmode** | **0.18 s** |
-| Go `go build` | 1.22 s |
-| rustc `-C opt-level=0` | 1.68 s |
-| gcc `-O0` | 2.85 s |
-| rustc `-O` | 3.52 s |
-| clang `-O2` | 5.67 s |
-| gcc `-O2` | 11.72 s |
+| **`swc` release, one function changed** | **0.08 s** |
+| **`swc` release** | **0.11 s** |
+| **`swc` devmode** | **0.15 s** |
+| Go `go build` | 1.13 s |
+| rustc `-C opt-level=0` | 1.91 s |
+| gcc `-O0` | 2.27 s |
+| rustc `-O` | 3.38 s |
+| clang `-O2` | 5.82 s |
+| gcc `-O2` | 13.26 s |
 
 `swc` uses the four cores for this one file. On one thread (`-j 1`) its `release` build takes
-0.18 s. The Go time does not include the build of the standard library, which was done before.
+0.17 s. The Go time does not include the build of the standard library, which was done before.
 
 `swc` keeps the code of the functions that it built, and uses it again for those that did not change. The first
 line measures that. All the other builds start without this code.
 
-Small programs build in 10 to 12 ms: the n-body and Mandelbrot kernels below take that with `swc`, where
-gcc needs 48 to 63 ms, clang 76 to 88 ms and rustc 96 to 157 ms.
+Small programs build in 11 to 13 ms: the n-body and Mandelbrot kernels below take that with `swc`, where
+gcc needs 45 to 70 ms, clang 74 to 104 ms and rustc 82 to 136 ms.
 
 Scripts skip the link step: `swc hello.swgs` compiles into memory and runs through the JIT in about
-60 ms the first time, and a script that imports `core` in about 130 ms. `swc` keeps the code of a
+60 ms the first time, and a script that imports `core` in about 120 ms. `swc` keeps the code of a
 script that ran, so the next run takes 3 to 4 ms.
 
 ## Speed of the generated code
@@ -47,200 +47,202 @@ script that ran, so the next run takes 3 to 4 ms.
 Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core.
 The fastest result of each row is in bold. Two results less than 4 percent apart are the same one. The host is
 a shared cloud machine: timings on it move by several percent from one run to the next, and by 15 percent or
-more for some rows. `fnv`, `bvh` and `adpcm` have moved that much, so one measurement does not settle their
-place.
+more for some rows.
 
-The rows marked (*) measure almost no work and are not significant. The recursion of `fib` is rewritten into a
-short computation, which takes about 2 ms. In `cmul`, `imix`, `reduce` and `bytes`, the repeated loops appear to
-be removed, which was not verified in the disassembly. The counts of wins and the means below leave these five
-rows out unless they say otherwise.
+Each turn of a repeated loop depends on the turns before it, and each call of `fib` has its own arguments, so
+that no compiler can skip the work or reuse a result.
 
 | Kernel | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| N-body, 10M steps | **343** | 386 | 367 | 419 | 444 | 374 | 655 |
-| Matrix multiply, 1024x1024 f32 | **99** | 184 | 165 | 180 | 156 | 230 | 416 |
-| Matrix multiply, transposed | **291** | 657 | 591 | 610 | 1186 | 638 | 827 |
-| Matrix multiply, rows as slices | **103** | 197 | 169 | 198 | 175 | 223 | 408 |
-| Sieve of Eratosthenes, 100M | **727** | 837 | 924 | 947 | 944 | 920 | 815 |
-| Collatz, 6M starts | **792** | 1182 | 1233 | 851 | 871 | 1105 | 1504 |
-| Mandelbrot, 2400x2400 | **134** | 511 | 538 | 488 | 510 | 508 | 470 |
-| Recursive Fibonacci (*) | **2** | 353 | 341 | 544 | 599 | 641 | 1049 |
-| Spectral norm | **208** | 356 | 447 | 368 | 362 | 421 | 398 |
-| saxpy | **64** | 601 | 1091 | 589 | 593 | 586 | 1739 |
-| Complex rotation, split arrays (*) | **2** | 85 | 235 | 80 | 74 | 81 | 404 |
-| Integer mix over three arrays (*) | **2** | 55 | 42 | 43 | 42 | 45 | 246 |
-| Quicksort | **570** | 835 | 885 | 833 | 792 | 906 | 869 |
-| FNV-1a hash | 921 | 962 | 1042 | 1059 | 1057 | **792** | 984 |
-| Vector structs passed by value | **6** | 10 | 83 | 24 | 21 | 35 | 47 |
-| Trial division | 186 | 372 | 371 | **183** | 197 | 231 | 382 |
-| Integer reductions (*) | **2** | 149 | 26 | 107 | 34 | 105 | 217 |
-| Byte arithmetic (*) | **2** | 16 | 12 | 14 | 14 | 18 | 548 |
+| N-body, 10M steps | **312** | 445 | 398 | 433 | 367 | 373 | 734 |
+| Matrix multiply, 1024x1024 f32 | **98** | 202 | 149 | 186 | 158 | 217 | 480 |
+| Matrix multiply, transposed | **314** | 617 | 660 | 662 | 1177 | 674 | 845 |
+| Matrix multiply, rows as slices | **119** | 229 | 182 | 201 | 176 | 226 | 452 |
+| Sieve of Eratosthenes, 100M | **627** | 691 | 669 | 767 | 720 | 724 | 760 |
+| Collatz, 6M starts | **726** | 1337 | 1298 | 1036 | 934 | 957 | 1401 |
+| Mandelbrot, 2400x2400 | **162** | 542 | 582 | 519 | 515 | 494 | 527 |
+| Recursive Fibonacci | **473** | 482 | 546 | 778 | 682 | 608 | 1060 |
+| Spectral norm | **198** | 380 | 404 | 405 | 358 | 356 | 373 |
+| saxpy | **59** | 572 | 1038 | 599 | 586 | 583 | 1794 |
+| Complex rotation, split arrays | **64** | 102 | 224 | 77 | 85 | 94 | 409 |
+| Integer mix over three arrays | **41** | 62 | 61 | 72 | 67 | 62 | 323 |
+| Quicksort | **679** | 796 | 766 | 803 | 891 | 975 | 901 |
+| FNV-1a hash | **757** | 861 | 863 | 920 | 937 | 771 | 950 |
+| Vector structs passed by value | **8** | 11 | 88 | 21 | 21 | 35 | 40 |
+| Trial division | 220 | 326 | 298 | 225 | 225 | **184** | 357 |
+| Integer reductions | **28** | 143 | 36 | 116 | 36 | 117 | 247 |
+| Byte arithmetic | **13** | 20 | 18 | 20 | 18 | 26 | 486 |
 
 | Program | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `lz` | **298** | 347 | 363 | 303 | 308 | 464 | 356 |
-| `json` | 241 | 352 | 256 | **229** | 238 | 292 | 450 |
-| `hashmap` | **184** | 265 | 267 | 277 | 265 | 276 | 372 |
-| `rays` | **151** | 207 | 158 | 218 | 168 | 193 | 205 |
-| `sha256` | 200 | 209 | **195** | 259 | 254 | 261 | 320 |
-| `vm` | **376** | 571 | 614 | 535 | 476 | 467 | 674 |
-| `paths` | **210** | 320 | 316 | 341 | 341 | 375 | 371 |
-| `words` | **356** | 371 | 370 | 368 | 363 | 410 | 441 |
-| `blur` | **36** | 286 | 83 | 100 | 85 | 103 | 366 |
-| `fft` | **76** | 135 | 131 | 145 | 133 | 131 | 154 |
-| `lu` | **110** | 174 | 112 | 127 | 112 | 133 | 175 |
-| `edit` | **70** | 354 | 365 | 242 | 207 | 205 | 483 |
-| `queens` | **151** | 171 | 168 | 178 | 171 | 165 | 170 |
-| `treap` | **275** | 336 | 340 | 369 | 394 | 364 | 367 |
-| `life` | **17** | 330 | 262 | 304 | 300 | 413 | 374 |
-| `bigint` | **134** | 163 | 143 | 146 | 143 | 135 | 167 |
-| `huffman` | **238** | 326 | 291 | 316 | 288 | 291 | 343 |
-| `base64` | **224** | 449 | 383 | 416 | 373 | 437 | 644 |
-| `sudoku` | **158** | 300 | 182 | 342 | 191 | 290 | 306 |
-| `raster` | **131** | 235 | 203 | 240 | 174 | 626 | 292 |
-| `kmeans` | **145** | 342 | 242 | 280 | 260 | 284 | 709 |
-| `regex` | **173** | 195 | 209 | 220 | 187 | 240 | 339 |
-| `noise` | **65** | 114 | 109 | 80 | 80 | 93 | 124 |
-| `utf8` | 72 | 79 | 76 | 75 | **69** | 85 | 97 |
-| `dct` | **58** | 167 | 88 | 115 | 63 | 96 | 336 |
-| `lexer` | 236 | 266 | 290 | 212 | 225 | **208** | 298 |
-| `knapsack` | **20** | 50 | 51 | 53 | 53 | 64 | 136 |
-| `bvh` | 245 | 241 | 244 | **211** | 245 | 314 | 473 |
-| `radix` | **430** | 647 | 556 | 494 | 485 | 653 | 781 |
-| `floyd` | **143** | 368 | 159 | 299 | 288 | 280 | 431 |
-| `stencil` | **348** | 462 | 384 | 435 | 386 | 415 | 843 |
-| `adpcm` | 205 | 273 | 293 | 211 | **180** | 214 | 202 |
-| `aes` | 257 | 294 | 278 | 312 | **238** | 250 | 305 |
-| `expr` | 171 | 182 | **169** | 201 | 200 | 183 | 190 |
-| `crc` | **257** | 273 | 269 | 313 | 336 | 346 | 370 |
-| `median` | **23** | 386 | 27 | 41 | 31 | 39 | 399 |
-| `btree` | **352** | 526 | 543 | 525 | 530 | 487 | 556 |
-| `csv` | **139** | 196 | 165 | 180 | 168 | 180 | 265 |
-| `fannkuch` | **150** | 179 | 169 | 166 | 193 | 175 | 164 |
-| `trie` | **149** | 179 | 187 | 196 | 173 | 179 | 226 |
-| `hull` | **154** | 196 | 177 | 193 | 198 | 177 | 199 |
-| `suffix` | **129** | 145 | 146 | 141 | 142 | 141 | 195 |
-| `filter` | **83** | 129 | 110 | 155 | 87 | 109 | 143 |
-| `poker` | **173** | 364 | 209 | 231 | 213 | 363 | 349 |
-| `coder` | 124 | **119** | 142 | 121 | 129 | **119** | 192 |
-| `wrap` | 85 | 92 | 91 | 106 | 93 | **81** | 126 |
-| `reversi` | **95** | 190 | 129 | 120 | 114 | 137 | 240 |
-| `cloth` | 355 | 368 | 331 | **328** | 375 | 440 | 369 |
-| `resize` | **46** | 99 | 101 | 90 | 58 | 76 | 110 |
-| `skin` | **47** | 66 | 76 | 155 | 102 | 100 | 147 |
-| `chacha` | 128 | 234 | 136 | 147 | 129 | **120** | 165 |
-| `varint` | **258** | 296 | 277 | 310 | 352 | 308 | 435 |
-| `sparse` | **150** | 164 | 151 | 157 | 163 | 163 | 307 |
-| `merge` | 366 | 410 | 406 | 436 | 465 | **362** | 417 |
-| `label` | **140** | 190 | 146 | 182 | 182 | 157 | 346 |
-| `digits` | **187** | 258 | 268 | 220 | 267 | 256 | 324 |
-| `yuv` | **71** | 248 | 184 | 218 | 101 | 248 | 366 |
+| `lz` | **259** | 375 | 367 | 358 | 357 | 384 | 360 |
+| `json` | 237 | 320 | 260 | **232** | 235 | 267 | 457 |
+| `hashmap` | **190** | 253 | 254 | 265 | 267 | 265 | 342 |
+| `rays` | **145** | 177 | 169 | 207 | 196 | 189 | 188 |
+| `sha256` | 218 | 209 | **193** | 226 | 210 | 205 | 255 |
+| `vm` | **345** | 593 | 579 | 534 | 501 | 486 | 632 |
+| `paths` | **198** | 313 | 312 | 305 | 321 | 329 | 386 |
+| `words` | **346** | 374 | 361 | 361 | 373 | 401 | 455 |
+| `blur` | **36** | 293 | 86 | 121 | 102 | 103 | 380 |
+| `fft` | **86** | 135 | 136 | 136 | 140 | 135 | 142 |
+| `lu` | 115 | 189 | **113** | 131 | 116 | 135 | 181 |
+| `edit` | **72** | 395 | 338 | 242 | 206 | 231 | 555 |
+| `queens` | **143** | 187 | 158 | 157 | 150 | 167 | 190 |
+| `treap` | **252** | 321 | 306 | 356 | 370 | 365 | 372 |
+| `life` | **19** | 317 | 237 | 304 | 311 | 482 | 374 |
+| `bigint` | **116** | 143 | 145 | 153 | 171 | 155 | 177 |
+| `huffman` | **246** | 296 | 289 | 283 | 288 | 327 | 326 |
+| `base64` | **218** | 454 | 404 | 406 | 387 | 437 | 619 |
+| `sudoku` | 178 | 279 | **164** | 273 | 189 | 284 | 296 |
+| `raster` | **121** | 251 | 221 | 210 | 165 | 628 | 276 |
+| `kmeans` | **154** | 347 | 290 | 273 | 232 | 329 | 640 |
+| `regex` | **180** | 190 | 212 | 188 | 181 | 269 | 318 |
+| `noise` | **60** | 128 | 100 | 80 | 66 | 99 | 134 |
+| `utf8` | 72 | 80 | 75 | 73 | **66** | 81 | 93 |
+| `dct` | **48** | 165 | 82 | 118 | 51 | 90 | 272 |
+| `lexer` | 220 | 231 | 245 | 215 | 217 | **207** | 272 |
+| `knapsack` | **16** | 56 | 57 | 54 | 53 | 50 | 128 |
+| `bvh` | 214 | 272 | 299 | 242 | **211** | 250 | 461 |
+| `radix` | **380** | 594 | 537 | 459 | 453 | 631 | 731 |
+| `floyd` | **146** | 415 | 166 | 294 | 285 | 293 | 384 |
+| `stencil` | **337** | 475 | 385 | 419 | 377 | 418 | 836 |
+| `adpcm` | **178** | 274 | 262 | 180 | 205 | 181 | 231 |
+| `aes` | **216** | 280 | 224 | 264 | 239 | 259 | 254 |
+| `expr` | **151** | 165 | 164 | 175 | 194 | 199 | **151** |
+| `crc` | **241** | 266 | 261 | 300 | 314 | 301 | 354 |
+| `median` | **22** | 365 | 27 | 36 | 27 | 39 | 426 |
+| `btree` | **366** | 531 | 566 | 533 | 568 | 494 | 537 |
+| `csv` | **162** | 242 | 199 | 211 | 171 | 176 | 232 |
+| `fannkuch` | 156 | 173 | **150** | 162 | 193 | 153 | 162 |
+| `trie` | **132** | 165 | 153 | 156 | 162 | 154 | 196 |
+| `hull` | **139** | 188 | 180 | 157 | 209 | 205 | 240 |
+| `suffix` | **134** | 141 | 150 | 137 | 139 | 147 | 230 |
+| `filter` | **78** | 135 | 112 | 127 | 83 | 108 | 164 |
+| `poker` | 175 | 340 | 174 | 201 | **173** | 299 | 378 |
+| `coder` | **104** | 120 | 123 | 112 | 108 | 133 | 199 |
+| `wrap` | 85 | 100 | 89 | 95 | **79** | **79** | 105 |
+| `reversi` | **104** | 194 | 137 | 140 | 130 | 133 | 214 |
+| `cloth` | 325 | 359 | 342 | **315** | 346 | 381 | 322 |
+| `resize` | **39** | 100 | 92 | 101 | 63 | 90 | 108 |
+| `skin` | **56** | 64 | 74 | 139 | 106 | 88 | 127 |
+| `chacha` | **114** | 255 | 132 | 131 | 117 | 145 | 175 |
+| `varint` | **247** | 366 | 339 | 325 | 360 | 360 | 465 |
+| `sparse` | 158 | 170 | 162 | **154** | 173 | 168 | 304 |
+| `merge` | **319** | 365 | 384 | 501 | 436 | 367 | 391 |
+| `label` | **112** | 174 | 165 | 145 | 172 | 142 | 308 |
+| `digits` | **168** | 261 | 236 | 256 | 215 | 252 | 254 |
+| `yuv` | **82** | 205 | 180 | 246 | 117 | 208 | 301 |
 
-Of the 70 significant rows, Swag is at least 4 percent ahead of the best of the others on 50, within
-4 percent of it on 9, and at least 4 percent behind on 11. With the five marked rows, it has the
-shortest time on 60 of the 75 rows, and another compiler has it on 15.
+Of the 75 rows, Swag is at least 4 percent ahead of the best of the others on 53, less than 4 percent
+from it on 15, and at least 4 percent behind on 7. It has the shortest time alone on 61 rows and shares
+it on one, and another compiler has it on 13.
 
-`release-safe`, the same programs with runtime safety, takes 1.068 times the time of `release` on the 70
-significant rows as a geometric mean, and 1.054 times as a median (1.069 and 1.052 on all 75).
+`release-safe`, the same programs with runtime safety, takes 1.082 times the time of `release` on the 75
+rows as a geometric mean, and 1.041 times as a median.
 
 As a geometric mean, Swag takes this part of the time of the other compilers, 1.00 being the same time:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
-| 13 kernels | 0.52 | 0.42 | 0.52 | 0.50 | 0.48 | 0.35 |
-| 57 programs | 0.61 | 0.73 | 0.68 | 0.75 | 0.67 | 0.48 |
+| 18 kernels | 0.54 | 0.49 | 0.53 | 0.57 | 0.52 | 0.26 |
+| 57 programs | 0.58 | 0.71 | 0.68 | 0.74 | 0.65 | 0.48 |
 
 ### Distance to the best of the others
 
-Each significant row against the fastest of the six other builds, in milliseconds. A negative number means that
+Each row against the fastest of the six other builds, in milliseconds. A negative number means that
 Swag takes less time.
 
-At least 4 percent ahead, 50 rows:
+At least 4 percent ahead, 53 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `life` | 17 | 262, gcc `-O3` v3 | -94% |
-| saxpy | 64 | 586, rustc `-O` | -89% |
-| Mandelbrot, 2400x2400 | 134 | 470, Go | -71% |
-| `edit` | 70 | 205, rustc `-O` | -66% |
-| `knapsack` | 20 | 50, gcc `-O2` | -60% |
-| `blur` | 36 | 83, gcc `-O3` v3 | -57% |
-| Matrix multiply, transposed | 291 | 591, gcc `-O3` v3 | -51% |
-| `fft` | 76 | 131, gcc `-O3` v3 and rustc `-O` | -42% |
-| Spectral norm | 208 | 356, gcc `-O2` | -42% |
-| `kmeans` | 145 | 242, gcc `-O3` v3 | -40% |
-| Vector structs passed by value | 6 | 10, gcc `-O2` | -40% |
-| `base64` | 224 | 373, clang `-O3` v3 | -40% |
-| Matrix multiply, rows as slices | 103 | 169, gcc `-O3` v3 | -39% |
-| Matrix multiply, 1024x1024 f32 | 99 | 156, clang `-O3` v3 | -37% |
-| `paths` | 210 | 316, gcc `-O3` v3 | -34% |
-| `hashmap` | 184 | 265, gcc `-O2` and clang `-O3` v3 | -31% |
-| `yuv` | 71 | 101, clang `-O3` v3 | -30% |
-| `skin` | 47 | 66, gcc `-O2` | -29% |
-| Quicksort | 570 | 792, clang `-O3` v3 | -28% |
-| `btree` | 352 | 487, rustc `-O` | -28% |
-| `raster` | 131 | 174, clang `-O3` v3 | -25% |
-| `resize` | 46 | 58, clang `-O3` v3 | -21% |
-| `vm` | 376 | 467, rustc `-O` | -19% |
-| `noise` | 65 | 80, clang `-O2` and clang `-O3` v3 | -19% |
-| `treap` | 275 | 336, gcc `-O2` | -18% |
-| `huffman` | 238 | 288, clang `-O3` v3 | -17% |
-| `poker` | 173 | 209, gcc `-O3` v3 | -17% |
-| `reversi` | 95 | 114, clang `-O3` v3 | -17% |
-| `csv` | 139 | 165, gcc `-O3` v3 | -16% |
-| `digits` | 187 | 220, clang `-O2` | -15% |
-| `median` | 23 | 27, gcc `-O3` v3 | -15% |
-| `trie` | 149 | 173, clang `-O3` v3 | -14% |
-| `sudoku` | 158 | 182, gcc `-O3` v3 | -13% |
-| `hull` | 154 | 177, gcc `-O3` v3 and rustc `-O` | -13% |
-| `radix` | 430 | 485, clang `-O3` v3 | -11% |
-| Sieve of Eratosthenes, 100M | 727 | 815, Go | -11% |
-| `floyd` | 143 | 159, gcc `-O3` v3 | -10% |
-| `stencil` | 348 | 384, gcc `-O3` v3 | -9% |
-| `fannkuch` | 150 | 164, Go | -9% |
-| `suffix` | 129 | 141, clang `-O2` and rustc `-O` | -9% |
-| `queens` | 151 | 165, rustc `-O` | -8% |
-| `dct` | 58 | 63, clang `-O3` v3 | -8% |
-| `regex` | 173 | 187, clang `-O3` v3 | -7% |
-| Collatz, 6M starts | 792 | 851, clang `-O2` | -7% |
-| `varint` | 258 | 277, gcc `-O3` v3 | -7% |
-| N-body, 10M steps | 343 | 367, gcc `-O3` v3 | -7% |
-| `filter` | 83 | 87, clang `-O3` v3 | -5% |
-| `crc` | 257 | 269, gcc `-O3` v3 | -4% |
-| `rays` | 151 | 158, gcc `-O3` v3 | -4% |
-| `label` | 140 | 146, gcc `-O3` v3 | -4% |
+| `life` | 19 | 237, gcc `-O3` v3 | -92% |
+| saxpy | 59 | 572, gcc `-O2` | -90% |
+| `knapsack` | 16 | 50, rustc `-O` | -68% |
+| Mandelbrot, 2400x2400 | 162 | 494, rustc `-O` | -67% |
+| `edit` | 72 | 206, clang `-O3` v3 | -65% |
+| `blur` | 36 | 86, gcc `-O3` v3 | -58% |
+| Matrix multiply, transposed | 314 | 617, gcc `-O2` | -49% |
+| Spectral norm | 198 | 356, rustc `-O` | -44% |
+| `base64` | 218 | 387, clang `-O3` v3 | -44% |
+| `resize` | 39 | 63, clang `-O3` v3 | -38% |
+| `fft` | 86 | 135, gcc `-O2` and rustc `-O` | -36% |
+| `paths` | 198 | 305, clang `-O2` | -35% |
+| Matrix multiply, 1024x1024 f32 | 98 | 149, gcc `-O3` v3 | -34% |
+| `kmeans` | 154 | 232, clang `-O3` v3 | -34% |
+| Integer mix over three arrays | 41 | 61, gcc `-O3` v3 | -33% |
+| Matrix multiply, rows as slices | 119 | 176, clang `-O3` v3 | -32% |
+| `yuv` | 82 | 117, clang `-O3` v3 | -30% |
+| `vm` | 345 | 486, rustc `-O` | -29% |
+| Byte arithmetic | 13 | 18, gcc `-O3` v3 and clang `-O3` v3 | -28% |
+| `lz` | 259 | 357, clang `-O3` v3 | -27% |
+| Vector structs passed by value | 8 | 11, gcc `-O2` | -27% |
+| `raster` | 121 | 165, clang `-O3` v3 | -27% |
+| `btree` | 366 | 494, rustc `-O` | -26% |
+| `hashmap` | 190 | 253, gcc `-O2` | -25% |
+| `varint` | 247 | 325, clang `-O2` | -24% |
+| Collatz, 6M starts | 726 | 934, clang `-O3` v3 | -22% |
+| Integer reductions | 28 | 36, gcc `-O3` v3 and clang `-O3` v3 | -22% |
+| `digits` | 168 | 215, clang `-O3` v3 | -22% |
+| `label` | 112 | 142, rustc `-O` | -21% |
+| `reversi` | 104 | 130, clang `-O3` v3 | -20% |
+| `bigint` | 116 | 143, gcc `-O2` | -19% |
+| `median` | 22 | 27, gcc `-O3` v3 and clang `-O3` v3 | -19% |
+| `treap` | 252 | 306, gcc `-O3` v3 | -18% |
+| Complex rotation, split arrays | 64 | 77, clang `-O2` | -17% |
+| `radix` | 380 | 453, clang `-O3` v3 | -16% |
+| N-body, 10M steps | 312 | 367, clang `-O3` v3 | -15% |
+| `rays` | 145 | 169, gcc `-O3` v3 | -14% |
+| `trie` | 132 | 153, gcc `-O3` v3 | -14% |
+| `huffman` | 246 | 283, clang `-O2` | -13% |
+| `merge` | 319 | 365, gcc `-O2` | -13% |
+| `skin` | 56 | 64, gcc `-O2` | -12% |
+| `floyd` | 146 | 166, gcc `-O3` v3 | -12% |
+| `hull` | 139 | 157, clang `-O2` | -11% |
+| Quicksort | 679 | 766, gcc `-O3` v3 | -11% |
+| `stencil` | 337 | 377, clang `-O3` v3 | -11% |
+| `noise` | 60 | 66, clang `-O3` v3 | -9% |
+| `crc` | 241 | 261, gcc `-O3` v3 | -8% |
+| Sieve of Eratosthenes, 100M | 627 | 669, gcc `-O3` v3 | -6% |
+| `filter` | 78 | 83, clang `-O3` v3 | -6% |
+| `dct` | 48 | 51, clang `-O3` v3 | -6% |
+| `csv` | 162 | 171, clang `-O3` v3 | -5% |
+| `queens` | 143 | 150, clang `-O3` v3 | -5% |
+| `words` | 346 | 361, gcc `-O3` v3 and clang `-O2` | -4% |
 
-Less than 4 percent apart, 9 rows:
-
-| Row | Swag | Best other | Swag against it |
-|---|---:|---:|---:|
-| `words` | 356 | 363, clang `-O3` v3 | -2% |
-| `lu` | 110 | 112, gcc `-O3` v3 and clang `-O3` v3 | -2% |
-| `lz` | 298 | 303, clang `-O2` | -2% |
-| `bigint` | 134 | 135, rustc `-O` | -1% |
-| `sparse` | 150 | 151, gcc `-O3` v3 | -1% |
-| `merge` | 366 | 362, rustc `-O` | +1% |
-| `expr` | 171 | 169, gcc `-O3` v3 | +1% |
-| Trial division | 186 | 183, clang `-O2` | +2% |
-| `sha256` | 200 | 195, gcc `-O3` v3 | +3% |
-
-At least 4 percent behind, 11 rows:
+Less than 4 percent apart, 15 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| FNV-1a hash | 921 | 792, rustc `-O` | +16% |
-| `bvh` | 245 | 211, clang `-O2` | +16% |
-| `adpcm` | 205 | 180, clang `-O3` v3 | +14% |
-| `lexer` | 236 | 208, rustc `-O` | +13% |
-| `cloth` | 355 | 328, clang `-O2` | +8% |
-| `aes` | 257 | 238, clang `-O3` v3 | +8% |
-| `chacha` | 128 | 120, rustc `-O` | +7% |
-| `json` | 241 | 229, clang `-O2` | +5% |
-| `wrap` | 85 | 81, rustc `-O` | +5% |
-| `utf8` | 72 | 69, clang `-O3` v3 | +4% |
-| `coder` | 124 | 119, gcc `-O2` and rustc `-O` | +4% |
+| `coder` | 104 | 108, clang `-O3` v3 | -4% |
+| `aes` | 216 | 224, gcc `-O3` v3 | -4% |
+| `chacha` | 114 | 117, clang `-O3` v3 | -3% |
+| `suffix` | 134 | 137, clang `-O2` | -2% |
+| Recursive Fibonacci | 473 | 482, gcc `-O2` | -2% |
+| FNV-1a hash | 757 | 771, rustc `-O` | -2% |
+| `adpcm` | 178 | 180, clang `-O2` | -1% |
+| `regex` | 180 | 181, clang `-O3` v3 | -1% |
+| `expr` | 151 | 151, Go | 0% |
+| `poker` | 175 | 173, clang `-O3` v3 | +1% |
+| `bvh` | 214 | 211, clang `-O3` v3 | +1% |
+| `lu` | 115 | 113, gcc `-O3` v3 | +2% |
+| `json` | 237 | 232, clang `-O2` | +2% |
+| `sparse` | 158 | 154, clang `-O2` | +3% |
+| `cloth` | 325 | 315, clang `-O2` | +3% |
+
+At least 4 percent behind, 7 rows:
+
+| Row | Swag | Best other | Swag against it |
+|---|---:|---:|---:|
+| Trial division | 220 | 184, rustc `-O` | +20% |
+| `sha256` | 218 | 193, gcc `-O3` v3 | +13% |
+| `utf8` | 72 | 66, clang `-O3` v3 | +9% |
+| `sudoku` | 178 | 164, gcc `-O3` v3 | +9% |
+| `wrap` | 85 | 79, clang `-O3` v3 and rustc `-O` | +8% |
+| `lexer` | 220 | 207, rustc `-O` | +6% |
+| `fannkuch` | 156 | 150, gcc `-O3` v3 | +4% |
 
 Several of these programs also served to find weaknesses in `swc` and to correct them, which favors it.
-
-The argument of the Fibonacci kernel is only known when it runs. With a constant one, `swc` computes the result
-while it compiles.
+Several optimizations of `swc` currently apply to only one program of this benchmark,
+so a lead on such a program should be read with caution: `edit`, `btree`, `bigint`, `base64` and `kmeans`. For
+each of them, one independent variant of the program did not trigger them.

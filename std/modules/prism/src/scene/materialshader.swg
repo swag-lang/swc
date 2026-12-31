@@ -21,6 +21,8 @@ in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene
 and [[Prism.Material.extraShaderParameters]]).
 Materials can share the source with different parameters. Animation channels can drive each
 parameter through [[Prism.AnimationPath.MaterialShaderParameter]].
+`objectCenter` is the world center of the placement bounds. `instanceRandom` is the value
+from [[Prism.Node.instanceRandom]], or zero without a supplied value.
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,
 `objectAxisY` and `objectAxisZ` are the model transform's world columns, including scale.
 `tangent` and `bitangent` complete the geometric normal frame in world space.

@@ -108,6 +108,7 @@ struct MaterialShaderSource
 struct SurfaceSource
 {
     values:            [SurfaceInputCount] SurfaceValue
+    foliage:           SurfaceValue
     specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
     problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
     blockedProblem:    [SurfaceInputCount] u32
@@ -462,6 +463,7 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
         return
     }
 
+    result.foliage = #move baked.bake.foliage
     result.blockedProblem = baked.bake.blockedProblem
     let isExact = baked.bake.problems.isEmpty()
     if not isExact and not baked.front

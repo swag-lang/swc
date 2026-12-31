@@ -334,6 +334,13 @@ impl MaterialLibrary
             material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 
+        if input.foliage.present and not material.unlit
+        {
+            let tint = input.foliage.factor
+            material.diffuseTransmission = {factor: 1, color: {tint.x, tint.y, tint.z}, model: .TwoSidedFoliage}
+            material.setTexture(.DiffuseTransmissionColor, .texture(scene, mounts, ref input.foliage, .Color))
+        }
+
         let level = ref input.specular
         if level.present and not material.unlit
         {

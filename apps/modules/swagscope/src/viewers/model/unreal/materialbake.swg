@@ -1530,6 +1530,7 @@ struct MaterialBake
     values:   [SurfaceInputCount] SurfaceValue
     blockedProblem: [SurfaceInputCount] u32     // One-based problem index superseded by a translated shader output.
     known:    u32     // One bit per input of `values` the graph gives.
+    foliage:  SurfaceValue     // Backlit color of a two-sided leaf.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
     problems: Array!{String}     // What keeps an input approximate, one sentence each.
@@ -1669,6 +1670,10 @@ private impl MaterialBaker
         {
             result.problems.add(Format.toString("Shading model needs %.", model.text))
         }
+        else if not decal and name == "MSM_TwoSidedFoliage"
+        {
+            .convert(ref result, bundle, .Subsurface, .Unknown, .Color)
+        }
         else if not decal and
                 name != "" and
                 name != "MSM_DefaultLit" and
@@ -1798,7 +1803,11 @@ private impl MaterialBaker
             return
         }
 
-        if slot == .Unknown
+        if pin == .Subsurface
+        {
+            result.foliage = #move surface
+        }
+        else if slot == .Unknown
         {
             result.specular = #move surface
         }

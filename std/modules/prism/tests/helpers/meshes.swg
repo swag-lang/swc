@@ -369,6 +369,20 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
     view.settle()
 }
 
+// Wait for the finest representation of one mesh at zero allowed error.
+// A paged primitive draws the leaves directly without assembling every classic level.
+func finestMeshReady(renderer: *Prism.Renderer)->bool
+{
+    let stats = renderer.meshStreamingStats()
+    let mesh = ref (unwrap renderer.meshStreaming).meshes[0]
+    if mesh.cuts and not mesh.packless
+    {
+        return stats.drawnRegions > 0 and stats.drawnTriangles == mesh.levels[0].indexCount / 3
+    }
+
+    return stats.levels > 0 and stats.residentLevels == stats.levels
+}
+
 // Draws as [[drawMeshesUntil]], until settled runs of frames load and release no cluster either.
 func drawClustersUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
 {

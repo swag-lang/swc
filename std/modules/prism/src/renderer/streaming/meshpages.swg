@@ -1208,12 +1208,15 @@ private impl Renderer
             // Visible meshes can zoom back in after any number of frames.
             // Retain already uploaded pages at zero priority in unused room.
             // Never extend a pending read or outrank a new refinement.
-            let cached = cluster.resident and (mesh.priority <= 0 or (mesh.seen and streaming.retention != 0))
-            if cached and idleCache
+            // Camera feedback can be absent while the view moves. A retention
+            // slice alone may contain detail without its root, which the planner
+            // would reject even though all resident pages still fit.
+            if idleCache and cluster.resident
             {
                 continue
             }
 
+            let cached = cluster.resident and (mesh.priority <= 0 or (mesh.seen and streaming.retention != 0))
             if cached or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.keepCluster(load, cluster)

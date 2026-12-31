@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -24,6 +25,8 @@ func isSfntFont(image: *BinaryImage)->bool
 // Adds the table directory of a font, and the names the font calls itself by.
 func reportSfntFont(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     // Everything in an sfnt container is big endian, including the collection header.
     image.bigEndian = true

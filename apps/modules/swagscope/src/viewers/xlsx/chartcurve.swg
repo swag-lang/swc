@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Xlsx
 
@@ -20,6 +21,8 @@ func chartNeighbour(points: [..] Math.Vector2, index: u64, fallback: Math.Vector
 // Draws the smooth segment from `start` to `finish` as Excel does: a cubic Bezier whose control points
 // follow the chord between each end and the point beyond it.
 func drawSmoothSegment(painter: *Painter, before, start, finish, after: Math.Vector2, color: Color, width: f32)
+    where ends painter.commandBuffer
+    where ends painter.vertexBuffer
 {
     let startX = start.x + (finish.x - before.x) / 6
     let startY = start.y + (finish.y - before.y) / 6
@@ -109,6 +112,8 @@ func naturalSplineMoments(points: [..] const Math.Vector2)->Array!{f64}
 
 // Draws one segment of that spline, which Calc samples twenty times between its two points.
 func drawSplineSegment(painter: *Painter, start, finish: Math.Vector2, startMoment, finishMoment: f64, color: Color, width: f32)
+    where ends painter.commandBuffer
+    where ends painter.vertexBuffer
 {
     let span = cast(f64, finish.x - start.x)
     var last = start

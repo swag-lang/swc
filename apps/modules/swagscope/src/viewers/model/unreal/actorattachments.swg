@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Model.Unreal
 
@@ -20,6 +21,7 @@ struct ActorAttachments
 impl ActorAttachments
 {
     mtd remember(key: #move String, node: u32)
+        where ends .nodes
     {
         if key.isEmpty()
         {
@@ -37,6 +39,9 @@ impl ActorAttachments
     }
 
     mtd attach(scene: *Prism.Scene, node: u32, parent: s32)
+        where ends .parents
+        where ends scene.nodes
+        where ends scene.roots
     {
         if parent < 0
         {
@@ -51,6 +56,9 @@ impl ActorAttachments
     }
 
     mtd finish(scene: *Prism.Scene, report: *ImportReport) fail
+        where ends .parents
+        where ends scene.nodes
+        where ends scene.roots
     {
         for ref pending in .pending
         {

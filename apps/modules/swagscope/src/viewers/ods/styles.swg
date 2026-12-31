@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Ods
 
@@ -274,6 +275,12 @@ private func withoutStyleMaps(source: string)->String
 impl Styles
 {
     mtd read(source: string) fail
+        where ends .names
+        where ends .index
+        where ends .defaults
+        where ends .cellData
+        where ends .displayed
+        where ends .data
     {
         if Utf8.contains(source, "style:map")
         {
@@ -433,6 +440,10 @@ impl Styles
     }
 
     mtd finish()
+        where ends .conditions
+        where ends .formats
+        where ends .cells.styles
+        where ends .cellIds
     {
         .typography.finish()
         .cells.styles.add(.cellLook(""))

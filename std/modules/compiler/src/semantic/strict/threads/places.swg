@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -47,8 +48,11 @@ struct ThreadPlaces
 {
     private
     {
+        #[Swag.View]
         code:     maybe *const IrFunction
+        #[Swag.View]
         program:  maybe *const Program
+        #[Swag.View]
         info:     maybe *const FunctionInfo     // Of a closure, or null
         defined:  Array!{u32}                   // For each value, the instruction that gives it plus one, `Many`, or zero for a parameter
         contents: Array!{SlotValue}             // Values written in the variables of the stack, by slot
@@ -574,6 +578,7 @@ func widthOf(type: IrType)->u32
 
 // Lists the blocks that hold code, in the order of their code.
 func listBlocks(code: *const IrFunction, order: *Array!{u32})
+    where ends order.buffer
 {
     order.clear()
     for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0

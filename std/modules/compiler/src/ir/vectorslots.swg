@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -8,7 +9,9 @@ using Core
 // same in memory.
 private struct VectorSpiller
 {
+    #[Swag.View]
     source:   *const IrFunction
+    #[Swag.View]
     result:   *IrFunction
     slots:    Array!{u32}     // Stack variable of each value, plus one
     position: u32
@@ -27,6 +30,10 @@ func hasVectorValues(function: *const IrFunction)->bool
 
 // Writes in `result` the code of `source` without vector values.
 func spillVectorValues(source: *const IrFunction, result: *IrFunction)
+    where ends result.code
+    where ends result.slots
+    where ends result.values
+    where ends result
 {
     deref result = deref source
     result.code.clear()

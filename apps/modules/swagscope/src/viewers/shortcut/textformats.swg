@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Shortcut
 
@@ -126,6 +127,9 @@ impl Document
 {
     // Reads a Windows internet shortcut.
     mtd readInternetShortcut(bytes: [..] const u8) fail
+        where ends .icon
+        where ends .workingFolder
+        where ends .target
     {
         const Section = "InternetShortcut"
 
@@ -146,6 +150,14 @@ impl Document
     // Reads a freedesktop entry: a program with its actions, a link, or a folder.
     mtd readDesktopEntry(bytes: [..] const u8) fail
         where ends .actions
+        where ends .program
+        where ends .target
+        where ends .mediaTypes
+        where ends .categories
+        where ends .icon
+        where ends .workingFolder
+        where ends .description
+        where ends .name
     {
         const Section = "Desktop Entry"
         const Action  = "Desktop Action "
@@ -189,6 +201,7 @@ impl Document
 
     // Reads the address a macOS location file holds, in either form of a property list.
     mtd readWebLocation(bytes: [..] const u8) fail
+        where ends .target
     {
         const Key = "URL"
 

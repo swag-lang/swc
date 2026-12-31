@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -23,6 +24,10 @@ impl FunctionUse
 {
     // Reads what the cache of a script knows of its modules.
     mtd open(cache: *const ScriptCache)
+        where ends .unused
+        where ends .path
+        where ends .used
+        where ends .key
     {
         .key  = cache.modulesKey()
         .path = cache.modulesPath()
@@ -70,6 +75,8 @@ impl FunctionUse
 
     // Adds a function without error, or what a program tells about it. One that a script needed once stays among those that are compiled first.
     mtd add(key: u64, isUsed: bool)
+        where ends .unused
+        where ends .used
     {
         if not .isNew(key)
         {
@@ -92,6 +99,8 @@ impl FunctionUse
 
     // Writes the file. The next script does without it when this is not possible.
     mtd save()
+        where ends .unused
+        where ends .used
     {
         if .path.isEmpty()
         {

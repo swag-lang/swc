@@ -58,6 +58,7 @@ struct CameraFrame
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
     eye, forward, right: Vector3
+    orbit:             OrbitCamera     // Pose used for continuity checks on orbit views.
     nearPlane:         f32
     farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
     clusterScale:      f32 = 1     // Linear fraction of output samples on the adaptive raster grid.
@@ -117,6 +118,7 @@ impl CameraFrame
                 viewNumber = 0_u64) fail
     {
         .explicitCamera = explicitCamera != null
+        .orbit = camera
         if explicitCamera
         {
             try explicitCamera.configure(me, viewNumber)

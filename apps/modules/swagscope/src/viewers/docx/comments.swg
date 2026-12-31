@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Docx
 
@@ -285,6 +286,7 @@ impl CommentCatalog
     // Reads the threads of `word/commentsExtended.xml`: the comment each reply answers and the threads that are resolved.
     // Word keeps one level of replies, so the answer to a reply belongs to the comment that opened the thread.
     mtd readThreads(source: string) fail
+        where ends .comments
     {
         var scan = Package.Scanner.create(source)
         var token: Package.Token

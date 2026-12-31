@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -19,6 +20,7 @@ struct StrideReducer
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         isAddress:   Array!{bool}     // The value is a part of an address
         reads:       Array!{u32}
@@ -57,6 +59,15 @@ impl StrideReducer
         where indices.definitions keeps graph
         where ends indices.firstWriter
         where ends indices.writers
+        where ends .blocks
+        where ends .walks
+        where ends .walkOf
+        where ends .hasStride
+        where ends .reads
+        where .definitions keeps graph
+        where ends .code
+        where ends .isAddress
+        where ends function.values
     {
         if not graph.loops.count or not hasProduct(function, graph, includeShifts: true)
         {

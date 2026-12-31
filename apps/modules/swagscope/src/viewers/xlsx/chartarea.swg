@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Xlsx
 
@@ -40,6 +41,12 @@ private func paintAreaRun(painter: *Painter, samples: [..] const AreaSample, ink
 
 // Splits gaps and sign changes so an area never forms a self-intersecting polygon.
 func paintChartArea(painter: *Painter, plot: Math.Rectangle, series: *const WorksheetChartSeries, count: u64, low, high: f64, stack: *ChartStackLayout, ink: Color)
+    where ends painter.commandBuffer
+    where ends painter.gradientStops
+    where ends painter.curState
+    where ends painter.scanContourEnds
+    where ends painter.scanPoints
+    where ends painter.vertexBuffer
 {
     var samples: Array!{AreaSample}
     painter.pushClippingRect(plot)

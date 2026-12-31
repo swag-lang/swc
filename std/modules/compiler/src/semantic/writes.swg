@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -31,6 +32,8 @@ private func holderOf(program: *const Program, type: TypeId)->TypeId
 // Adds a field of `holder` to a place, after the `using` fields that lead to it. Returns its type, or
 // `Invalid` when there is none.
 private func addField(program: *const Program, holder: TypeId, name: NameId, place: *WrittenPlace, depth = 0_u32)->TypeId
+    where ends place.holders
+    where ends place.names
 {
     if holder == Native.Invalid or depth > UsingLimit
     {

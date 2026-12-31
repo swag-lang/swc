@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -51,6 +52,7 @@ impl TurnWriter
 
     // Returns a number that depends on those of this lane.
     mtd tree(from: u32, depth: u32)->u32
+        where ends .plan
     {
         if depth == 0
         {

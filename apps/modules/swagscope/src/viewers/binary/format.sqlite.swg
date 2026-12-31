@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -35,6 +36,9 @@ private func sqliteEncoding(encoding: u32)->string
 // Describes the fixed, big-endian header and catalog of the main database file.
 func reportSqlite(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
+    where ends any Report.rows
 {
     let strings = texts()
     image.bigEndian   = true

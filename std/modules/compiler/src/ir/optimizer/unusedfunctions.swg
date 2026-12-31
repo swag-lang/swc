@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -23,6 +24,10 @@ using Core
 //
 // At most `workers` threads take part, or one per processor when it is zero.
 func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = false, workers = 0_u32)->Array!{u32}
+    where ends module.distances
+    where ends module.functions
+    where ends module.relocations
+    where ends module.variables
 {
     var names: ModuleNames
     names.read(module, workers)
@@ -31,6 +36,11 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
 
 // Does it for a module whose names are known, and leaves them up to date.
 internal func removeUnusedFunctions(module: *IrModule, names: *ModuleNames, kept: [..] const u32, dropsData = false)->Array!{u32}
+    where ends module.functions
+    where ends names.lists
+    where ends module.distances
+    where ends module.relocations
+    where ends module.variables
 {
     var moved: #returntype
     moved.resize(module.functions.count)

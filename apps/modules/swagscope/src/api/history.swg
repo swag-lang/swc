@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Viewer
 
@@ -37,6 +38,9 @@ impl History
     //
     // A new jump starts a new branch: the places a return had left ahead are forgotten.
     mtd visit(current: T)
+        where ends .forwardVisits
+        where ends .backVisits
+        where drops T
     {
         push(ref .backVisits, current)
         .forwardVisits.clear()
@@ -46,6 +50,9 @@ impl History
     //
     // The caller checks [[Viewer.History.canGoBack]] first.
     mtd back(current: T)->T
+        where ends .forwardVisits
+        where ends .backVisits
+        where drops T
     {
         let result = .backVisits.popBack()
         push(ref .forwardVisits, current)
@@ -56,6 +63,9 @@ impl History
     //
     // The caller checks [[Viewer.History.canGoForward]] first.
     mtd forward(current: T)->T
+        where ends .backVisits
+        where ends .forwardVisits
+        where drops T
     {
         let result = .forwardVisits.popBack()
         push(ref .backVisits, current)
@@ -64,6 +74,9 @@ impl History
 
     // Forgets every place, as a viewer does when it shows another document.
     mtd clear()
+        where ends .forwardVisits
+        where ends .backVisits
+        where drops T
     {
         .backVisits.clear()
         .forwardVisits.clear()

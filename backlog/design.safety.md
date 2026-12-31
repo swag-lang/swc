@@ -1569,6 +1569,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   from the widget, is what is said to show ended storage, after an earlier call of the same function. Small programs with the same calls are accepted.
   Next: reduce one paint function of `gui` (`controls/composite/popupanchor.swg` has this error alone) until the refusal goes, which names the fact
   that is missing.
+- Measured on 2026-12-31: 3,999 of the 7,464 sources that `swc audit --include-tests` counts are strict (53.6%), after a pass that marked every source
+  that passes alone or in a small group, with the clauses and `Swag.View` marks that its errors ask for. What is left needs a change of code, of the
+  checkers, or a trusted block. Of the 422 errors of the files that had one or two, tested alone, 171 are a view said to show ended storage, 41 the
+  address of a function, 26 a shared argument and 24 a clause that no signature of the file can say.
+- Traced on 2026-12-31, "'module' shows storage that 'resize' ended" in the compiler tests: it comes from `IrHostFunction.address`, a
+  `maybe *const void` in `ir/ir.swg`, which is not strict, so that the rule "a `*void` shows nothing" does not apply to it. Reduced to a structure
+  with an `Array!{u8}` and an `Array` of such items, passed on after `resize`. Marking `ir.swg` strict removes it, but 19 `strict_err_ended_view`
+  then appear in strict tests (`jit*.swg`, `irunused*.swg`), on the programs compiled from such a module.
+- Right code refused, reduced on 2026-12-31, with `ir.swg` strict: a function of a source that is not strict is
+  `start(module: *IrModule)->*IrModule => module`. In a strict `#main`, `discard start(ref module)`, then
+  `discard removeUnusedFunctions(ref module, [0])`, then `JitProgram.compile(ref module, {})` is refused with
+  `'module' shows storage that 'removeUnusedFunctions' ended`, although nothing keeps what `start` returned. Without `start`, or without the removal,
+  it is accepted, and so is the compilation when a strict function does it from `*const IrModule`. Not found: which fact of the memory checker the
+  discarded result leaves behind. It did not reproduce with a structure of `core` types only.
+- Narrowed the same day: any end after `discard start(ref module)` is enough, `module.data.resize(8)` or a strict function `where ends
+  module.functions`, followed in `#main` by `JitProgram.compile(ref module, {})`. A trace in `MemoryFlow.readRegion` shows that the words of the
+  local `module` show nothing ended: the ended view is three links away, in a region that the graph of `#main` reaches from another local, a word
+  at offset 64 of a structure held at offset 160 of it, and the report names `module`. Next: name the types of these regions in the trace, to find
+  which argument or temporary it is.
 - Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
   step 4 gates on Linux and Windows. Each trusted block has an independent review.
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,

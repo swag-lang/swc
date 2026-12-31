@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -12,6 +13,8 @@ func isRiffContainer(image: *BinaryImage)->bool => image.matches(0, "RIFF") or i
 // Adds the chunk chain of a RIFF container, including the chunks nested inside its lists.
 func reportRiffContainer(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     // `RIFX` is the same container written the other way round; everything else about it is equal.
     image.bigEndian = image.matches(0, "RIFX")
@@ -48,6 +51,7 @@ func reportRiffContainer(image: *BinaryImage, report: *Report)
 
 // Adds the chunks between `at` and `end`, and returns how many there were.
 private func reportRiffChunks(image: *BinaryImage, report: *Report, at, end: u64, open: bool)->u64
+    where ends report.rows
 {
     let texts = texts()
     var scan  = at

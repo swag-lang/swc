@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Code
 
@@ -121,6 +122,8 @@ impl DeclarationHead
 {
     // Recognizes the declaration these tokens make. Its scope is set even when nothing is named.
     mtd declare()->Declaration
+        where .tokens keeps me
+        where ends .tokens
     {
         switch #complete .family
         {

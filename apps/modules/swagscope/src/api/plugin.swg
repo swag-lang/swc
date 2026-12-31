@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Viewer
 
@@ -152,6 +153,7 @@ struct Plugin
         staticName:      String                         // Display name used when `resolveName` is null.
         resolveName:     maybe PluginName               // Optional dynamic or localized display-name provider.
         attach:          maybe PluginAttach             // Optional one-time preparation for the host application.
+        #[Swag.View]
         iconAtlas:       maybe *IconAtlas               // Vector document the viewer glyph is rasterized from.
         iconIndex:       s32                            // Zero-based cell of that document, in grid order.
         late create:     PluginCreate                   // Synchronous presentation factory.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -62,6 +63,8 @@ func zipMethodName(value: u16)->string
 // reading it is what tells a reader whether opening the archive is worth it at all.
 func reportZipArchive(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.formatName
+    where ends report.summary
 {
     image.bigEndian = false
 

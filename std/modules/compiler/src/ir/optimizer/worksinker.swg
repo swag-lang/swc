@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -63,6 +64,17 @@ impl WorkSinker
         where ends .out
         where ends .pending
         where ends .targets
+        where ends .blockOf
+        where ends .code
+        where ends .changes
+        where ends .firstUse
+        where ends .firstNew
+        where ends .homes
+        where ends .hasEffect
+        where ends .writes
+        where ends .lists
+        where ends function.values
+        where ends .seen
     {
         if function.blocks.count < 3
         {

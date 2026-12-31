@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
@@ -49,6 +50,7 @@ impl ChoiceWriter
     }
 
     mtd writeWork(depth: u32, record: u32)
+        where ends .known
     {
         let count = .known.count
         for _ in 1 + .dice.below(6)

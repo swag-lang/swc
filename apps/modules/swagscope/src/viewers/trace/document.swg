@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Trace
 
@@ -145,6 +146,8 @@ impl Track
     }
 
     mtd index(origin: f64) fail
+        where ends .rows
+        where ends .frameEnds
     {
         if not .isFrame and try .canIndexInOneRow()
         {
@@ -526,6 +529,9 @@ struct Builder
 impl Builder
 {
     mtd intern(name: string)->u32
+        where ends .document.nameColors
+        where ends .document.names
+        where ends .dictionary
     {
         let key = String.from(name)
         if let prior = .dictionary.tryFind(key)
@@ -542,6 +548,7 @@ impl Builder
 
     mtd track(key: u64, process: u32, trackId: string)->u32
         where ends .document.tracks
+        where ends .trackIds
     {
         if let prior = .trackIds.tryFind(key)
         {
@@ -555,6 +562,7 @@ impl Builder
     }
 
     mtd add(track: u32, event: Event) fail
+        where ends .document.tracks
     {
         if .document.count >= EventLimit
         {

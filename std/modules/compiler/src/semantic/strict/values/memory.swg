@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -16,8 +17,11 @@ struct MemoryReader
 {
     private
     {
+        #[Swag.View]
         code:     maybe *IrFunction
+        #[Swag.View]
         graph:    maybe *FlowGraph
+        #[Swag.View]
         writes:   maybe *const Array!{CallWrite}     // What each call can write
         states:   [..] const AllocatorMark = []      // Where the allocators are
         inState:  Array!{bool}                       // Values that come from what an allocator holds
@@ -96,6 +100,17 @@ impl MemoryReader
 {
     // Writes copies in `code` for what is known already. `writes` has one entry for each instruction.
     mtd run(code: *IrFunction, graph: *FlowGraph, writes: *const Array!{CallWrite}, states: [..] const AllocatorMark)
+        where ends .entries
+        where ends .current
+        where .writes keeps writes
+        where .graph keeps graph
+        where .code keeps code
+        where ends .walk
+        where ends .placer
+        where .states keeps states
+        where ends graph
+        where ends any FlowGraph.frontier
+        where ends any FlowGraph.frontierHead
     {
         // What a long look costs stays proportional to the size of the function.
         const StepsOfAll = 10_000_u32

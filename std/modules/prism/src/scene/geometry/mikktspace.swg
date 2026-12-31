@@ -455,6 +455,12 @@ private impl MikkTSpace
             })
         }
 
+        // The pass in order reads the corner tangents and the indices, not the welded items.
+        .ids.free()
+        .flags.free()
+        .ends.free()
+        .corners.free()
+
         for corner in .tangents.count where isLeft.isEmpty() or isLeft[corner]
         {
             let tangent = .tangents[corner]

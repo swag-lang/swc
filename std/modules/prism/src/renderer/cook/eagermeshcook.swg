@@ -67,6 +67,10 @@ impl EagerMeshCook
             return false
         }
 
+        // The delivery and the pack are built from the hierarchy and its coarse cut alone.
+        .streams = {}
+        .primitive.indices.free()
+
         // Make the coarsest cut available without waiting for the cache
         // writer. The remaining levels will be read back from the pack.
         appendCookedMesh(ref context.output, checked, true)

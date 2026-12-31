@@ -957,6 +957,12 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         context.releaseSourceRanges()
     }
 
+    // Converted here, the decoded samples are released before the cook rather than held beside their copy.
+    if image.pixelFormat != .RGBA8
+    {
+        image = image.convertedSamplesTo(.RGBA8)
+    }
+
     let cooked = try cook.cook(image, partial or admission.previewSide ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
                                reducedColor: partial and cook.splitColor ? ref reducedColor : null)
     // The levels own their bytes: the publication below, which may wait for the writer, holds
@@ -977,10 +983,15 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         context.sourceChanged = recipe.sourceKey(digests, []) != key
         if not context.sourceChanged and not context.isCancelled()
         {
-            var writer = TextureCook.packWriter(cooked, key)
             if not context.isCancelled()
             {
-                context.publication = cache.enqueuePublication(TextureCook.cooker(), key, ref writer, context)
+                // The first writer holds a copy of the chain: it goes before the second one.
+                scope
+                {
+                    var writer = TextureCook.packWriter(cooked, key)
+                    context.publication = cache.enqueuePublication(TextureCook.cooker(), key, ref writer, context)
+                }
+
                 if cooked.levels.count > 1 and not context.isCancelled()
                 {
                     var detail = TextureCook.packWriter(cooked, key, mip0: true)

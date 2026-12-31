@@ -108,17 +108,8 @@ impl SequentialWriter
 
         var index: Array!{u8}
         index.reserve(size)
-        index.resize(HeaderSize)
-        index.add(cast([..] const u8, .sections.toSlice()))
-        index.add(cast([..] const u8, .resources.toSlice()))
-        index.add(cast([..] const u8, .parts.toSlice()))
-        index.add(cast([..] const u8, .chunks.toSlice()))
-        index.add(.strings.toSlice())
-        let header = Header{magic: Magic, version: Version, indexSize: cast(u32, size), producer, key,
-                            sectionCount: cast(u32, .sections.count), resourceCount: cast(u32, .resources.count),
-                            partCount: cast(u32, .parts.count), chunkCount: cast(u32, .chunks.count),
-                            stringsSize: cast(u32, .strings.count), indexHash: Hash.xxHash64(index.toSlice()[HeaderSize to])}
-        Memory.copy(index.storage(), ref header, HeaderSize)
+        appendPackIndex(ref index, size, producer, key, .sections.toSlice(), .resources.toSlice(),
+                        .parts.toSlice(), .chunks.toSlice(), .strings.toSlice())
 
         var staged = File.stage(.staged.target.toString())
         var output = try File.open(staged.path.toString(), .CreateNew, .Write, .Zero)

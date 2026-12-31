@@ -56,7 +56,7 @@ func rewriteLocalPack(source, destination: string, compact: bool, maxBytes, inde
         for chunk in index.chunks
         {
             let size = chunk.reserved == CompactChunk ? chunk.outputSize : chunk.storedSize
-            required = ((required + Alignment - 1) & ~(Alignment - 1)) + size
+            required = alignPackChunk(required) + size
             if required > maxSize
             {
                 return 0
@@ -119,7 +119,7 @@ func rewriteLocalPack(source, destination: string, compact: bool, maxBytes, inde
         }
 
         // A compact file uses buffered reads and does not need device-aligned holes.
-        let start = compact ? position : (position + Alignment - 1) & ~(Alignment - 1)
+        let start = compact ? position : alignPackChunk(position)
         if start > maxSize or stored.count > maxSize - start
         {
             return 0

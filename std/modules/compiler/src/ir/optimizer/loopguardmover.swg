@@ -161,7 +161,6 @@ private impl LoopGuardMover
     mtd canBeSafe(function: *IrFunction, graph: *FlowGraph, loop: u32)->bool
     {
         .prover.needs.clear()
-        let movesSpans = .prover.hasRelativeIndex(function, loop)
         var moved, kept: u32
         for block in graph.order where graph.loopOf[block] == loop
         {
@@ -171,7 +170,7 @@ private impl LoopGuardMover
                 continue
             }
 
-            if .prover.passesInLoop(function, block, loop, movesSpans)
+            if .prover.passesInLoop(function, block, loop)
             {
                 .removed[block] = true
                 moved += 1
@@ -283,8 +282,7 @@ private impl LoopGuardMover
         var all = NoValue
         for ref need in needs
         {
-            let holds = need.span != 0 ? .writeSpan(function, need, position) :
-                        need.op == .Const ? .writeOrder(function, need.question, position) : .writeComparison(function, need, position)
+            let holds = need.op == .Const ? .writeOrder(function, need.question, position) : .writeComparison(function, need, position)
             all = all == NoValue ? holds : .emit(function, .And, .I8, all, holds, position)
         }
 
@@ -306,18 +304,6 @@ private impl LoopGuardMover
     {
         let bits = .prover.constantOf(name)
         return bits.isKnown ? .constant(function, .prover.typeOf(name), bits.bits, position) : .prover.valueOf(name)
-    }
-
-    // Reject a negative starting index or trip count by comparing them unsigned.
-    mtd writeSpan(function: *IrFunction, need: *const Need, position: u32)->u32
-    {
-        let base   = .read(function, need.question.value, position)
-        let count  = .read(function, need.question.base, position)
-        let limit  = .constant(function, .I64, need.span, position)
-        let first  = .emit(function, .LtU, .I64, base, limit, position)
-        let room   = .emit(function, .Sub, .I64, limit, base, position)
-        let fits   = .emit(function, .LeU, .I64, count, room, position)
-        return .emit(function, .And, .I8, first, fits, position)
     }
 
     mtd writeComparison(function: *IrFunction, need: *const Need, position: u32)->u32

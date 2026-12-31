@@ -419,3 +419,81 @@ private impl PolynomialSplit
         }
     }
 }
+
+// A counter initialized just before the loop and incremented by one at the end.
+struct RowCounter
+{
+    value: u32
+    block: u32
+    step:  u32
+    limit: u64
+}
+
+impl RowCounter
+{
+    mtd find(function: *IrFunction, defs: *const Definitions, head, tail: u32, maximum: u64 = 1 << 20, start: u64 = 0, type: IrType = .I64)->bool
+    {
+        let end = function.blocks[tail]
+        if end.count < 3
+        {
+            return false
+        }
+
+        let at   = end.first + end.count - 2
+        let test = function.code[at]
+        if not isIntegerLess(test.op) or
+           test.type != type or
+           test.dst != function.terminatorOf(tail).dst
+        {
+            return false
+        }
+
+        .limit = defs.numberOf(function, test.b, 0)
+        if .limit == 0 or .limit > maximum
+        {
+            return false
+        }
+
+        .step = at - 1
+        let copy = function.code[.step]
+        if copy.op == .Copy
+        {
+            if end.count < 4 or copy.a != test.a or defs.writes[test.a] != 1
+            {
+                return false
+            }
+
+            .step -= 1
+        }
+
+        let add = function.code[.step]
+        if add.op != .Add or
+           add.dst != test.a or
+           add.a != copy.dst or
+           defs.numberOf(function, add.b, 0) != 1
+        {
+            return false
+        }
+
+        .block = head
+        .value = add.a
+        if defs.writes[.value] != 2
+        {
+            return false
+        }
+
+        let before = function.blocks[head - 1]
+        for i in before.first until before.first + before.count - 1
+        {
+            let inst = function.code[i]
+            if inst.op == .Copy and
+               inst.dst == .value and
+               defs.numberOf(function, inst.a, NoValue) == start
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+}

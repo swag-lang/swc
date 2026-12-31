@@ -129,7 +129,7 @@ private func rootDocument(package: *const ZipPackage, budget: *u64)->String fail
 // Reads the document `bytes`, whose files are found by `files` from the directory `folder`.
 private func readDocument(bytes: [..] const u8, files: Obj.FileLocator, folder: string, hasFiles: bool, options: ImportOptions, loadedBytes: u64)->Scene fail
 {
-    let text = textOf(bytes)
+    var text = textOf(bytes)
     var document: Document
     try document.read(text.isEmpty() ? bytes : text.toString())
     if document.name(document.root()) != "COLLADA"
@@ -137,7 +137,24 @@ private func readDocument(bytes: [..] const u8, files: Obj.FileLocator, folder: 
         fail invalidError("COLLADA document has the root element <%>", shown(document.name(document.root())))
     }
 
-    return try buildScene(ref document, files, folder, hasFiles, options, loadedBytes)
+    var scene = try buildScene(ref document, files, folder, hasFiles, options, loadedBytes)
+
+    // The document and its text are released before the tangents are generated.
+    document = {}
+    text     = {}
+
+    // Loading textures stops early when cancelled, leaving the materials incomplete.
+    try checkImportCancellation("COLLADA")
+    scene.generateTangents()
+
+    // Vertices are numbered with 32 bits, one value being reserved.
+    let maxVertices = Math.min(options.maxVertices, cast(u64, Swag.U32.Max - 1))
+    if scene.vertexCount() > maxVertices
+    {
+        fail limitError("COLLADA tangents exceed the limit of % output vertices", maxVertices)
+    }
+
+    return scene
 }
 
 private func isCollada(head: [..] const u8)->bool => Utf8.contains(head, "<COLLADA") or Utf8.contains(head, ":COLLADA")
@@ -190,23 +207,6 @@ private func buildScene(document: *Document, files: Obj.FileLocator, folder: str
     }
 
     try motion.bake(ref builder)
-
-    // Loading textures stops early when cancelled, leaving the materials incomplete.
-    try checkImportCancellation("COLLADA")
-    scene.generateTangents()
-    var vertices = 0_u64
-    for ref mesh in scene.meshes
-    {
-        for ref primitive in mesh.primitives
-        {
-            vertices += primitive.positions.count
-        }
-    }
-
-    if vertices > limits.maxVertices
-    {
-        fail limitError("COLLADA tangents exceed the limit of % output vertices", limits.maxVertices)
-    }
 
     return scene
 }

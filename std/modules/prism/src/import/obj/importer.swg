@@ -34,13 +34,15 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
         fail invalidError("OBJ document has no face with an area, no point and no line")
     }
 
+    // The document is released before the tangents are generated.
+    document = {}
     try addTangents(ref scene, options)
     return scene
 }
 
 // Shows a file that draws nothing by all its vertices, as it often describes a scan, or curves,
 // which a scene cannot draw.
-private func addPointCloud(scene: *Scene, document: *const Document) fail
+private func addPointCloud(scene: *Scene, document: *Document) fail
 {
     if document.positions.isEmpty()
     {
@@ -49,8 +51,8 @@ private func addPointCloud(scene: *Scene, document: *const Document) fail
 
     var cloud: Primitive
     var mesh:  Mesh
-    cloud.positions = document.positions
-    cloud.colors    = document.colors
+    cloud.positions = #move document.positions
+    cloud.colors    = #move document.colors
     try addCloud(ref mesh, #move cloud, "OBJ", document.options)
     scene.meshes.add(#move mesh)
     scene.nodes.add(Node{mesh: 0})
@@ -61,16 +63,7 @@ private func addPointCloud(scene: *Scene, document: *const Document) fail
 private func addTangents(scene: *Scene, options: ImportOptions) fail
 {
     scene.generateTangents()
-    var vertices = 0_u64
-    for mesh in scene.meshes
-    {
-        for primitive in mesh.primitives
-        {
-            vertices += primitive.positions.count
-        }
-    }
-
-    if vertices > options.maxVertices
+    if scene.vertexCount() > options.maxVertices
     {
         fail limitError("OBJ tangents exceed the limit of % output vertices", options.maxVertices)
     }

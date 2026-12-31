@@ -45,6 +45,8 @@ impl ISceneImporter for Importer
         document.resolveTransforms()
         try document.expandDag(options)
         var scene = try document.build(options, baseDirectory, bytes.count + document.references.bytes)
+        // The document is released before the tangents are generated.
+        document = {}
         scene.generateTangents()
         try checkVertexBudget(ref scene, options)
         return scene
@@ -56,15 +58,7 @@ impl ISceneImporter for Importer
 private func checkVertexBudget(scene: *const Scene, options: ImportOptions) fail
 {
     let maxVertices = Math.min(options.maxVertices, Swag.U32.Max)
-    var vertices: u64
-    for ref mesh in scene.meshes
-    {
-        for ref primitive in mesh.primitives
-        {
-            vertices += primitive.positions.count
-        }
-    }
-
+    let vertices = scene.vertexCount()
     if vertices > maxVertices
     {
         fail limitError("Maya scene exceeds the limit of % output vertices", maxVertices)

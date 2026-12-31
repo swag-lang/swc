@@ -59,10 +59,12 @@ private func reportSplines(builder: *SceneBuilder)
 }
 
 // Resolves the arcs of the document `root` and builds its scene, which lists the files that could
-// not be read with the prim types it cannot hold.
-private func importLayer(root: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
+// not be read with the prim types it cannot hold. The composed stage owns its values, so `root` is
+// emptied once it is composed.
+private func importLayer(root: *Layer, source: IAssetSource, options: ImportOptions)->Scene fail
 {
-    let composition = try compose(root, source, ReadLimits.ofImport(options))
+    let composition = try compose(deref root, source, ReadLimits.ofImport(options))
+    deref root      = {}
     var result      = try buildScene(composition.layer, source, options, composition.variants.toSlice())
     for message in composition.missing
     {
@@ -190,11 +192,13 @@ public impl ISceneImporter for Importer
                 fail invalidError("USD package has no root layer")
             }
 
-            return try importLayer(try readLayer(member, name, limits), ref source, options)
+            var root = try readLayer(member, name, limits)
+            return try importLayer(ref root, ref source, options)
         }
 
         var source     = FileSource.create(baseDirectory, options.maxInputBytes, bytes.count)
         let identifier = Path.fileName(options.documentPath.count ? options.documentPath : null) orelse "document"
-        return try importLayer(try readLayer(bytes, identifier, limits), ref source, options)
+        var root       = try readLayer(bytes, identifier, limits)
+        return try importLayer(ref root, ref source, options)
     }
 }

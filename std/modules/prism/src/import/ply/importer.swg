@@ -936,6 +936,9 @@ private impl Builder
             part.indices.add(moved[index])
         }
 
+        .primitive = {}
+        .texCoords.free()
+        .groups.free()
         return result
     }
 
@@ -987,6 +990,12 @@ private impl Builder
     {
         var scene: #returntype
         var mesh:  Mesh
+
+        // What reading the faces needed is released before the textures are loaded.
+        .copies.free()
+        .cornerUvs.free()
+        .outline.free()
+        .grid = {}
         try .issue.report(ref scene, .options, "PLY", "")
         .noteSkipped(ref scene)
         if .missingCount

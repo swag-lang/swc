@@ -78,19 +78,13 @@ impl ISceneImporter for Importer
                                                hasFiles: baseDirectory != null}}
         try builder.run()
 
+        // The document is released before the tangents are generated.
+        document = {}
+
         // Loading textures stops early when cancelled, leaving the materials incomplete.
         try checkImportCancellation("3DS")
         scene.generateTangents()
-        var vertices = 0_u64
-        for ref mesh in scene.meshes
-        {
-            for ref primitive in mesh.primitives
-            {
-                vertices += primitive.positions.count
-            }
-        }
-
-        if vertices > limits.maxVertices
+        if scene.vertexCount() > limits.maxVertices
         {
             fail limitError("3DS tangents exceed the limit of % output vertices", limits.maxVertices)
         }

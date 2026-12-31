@@ -210,7 +210,7 @@ private func bandShare(index: u32)->f32 => index == 0 ? 1.0_f32 : index < 4 ? 2.
 
 // Projects the radiance of a cube on the nine real spherical harmonics of bands zero to two, one coefficient per fragment of a row of
 // nine texels. Each texel of the level read weighs its exact solid angle. The coefficient is then convolved with the clamped cosine
-// and divided by pi, so that `EnvironmentLight.diffuse` returns the radiance that a white Lambertian surface reflects.
+// and divided by pi, so that `Sky.diffuse` returns the radiance that a white Lambertian surface reflects.
 #[Swag.Shader.Fragment]
 func projectIrradiance(given: FilterPush)->F32x4
 {

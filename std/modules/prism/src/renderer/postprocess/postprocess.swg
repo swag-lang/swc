@@ -375,8 +375,6 @@ impl PostProcess
 
     // Declares the passes `settings` asks for between the passes that draw `sceneColor` and the
     // output pass, fills what `output` reads of them, and adds their recorders to `recorders`.
-    //
-    // `manualScale` is the exposure the forward pass applied.
     mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass}, cut: GraphResource = {}, depth: GraphResource = {})
         where recorders keeps me
         where ends graph

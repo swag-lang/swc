@@ -101,7 +101,7 @@ impl Renderer
                 .brdfRetryAt = Time.monotonicMilliseconds() + LightingRetryMs
                 reportViewCook(.baker.activity, .Environment, .Unavailable)
                 reportViewCookProblem(.baker.activity, .Environment, "Environment",
-                                      "Using approximate reflectance while the BRDF table waits for memory.", DebugDraw.Hud.Lifetime)
+                                      "Low memory: rough reflections", DebugDraw.Hud.Lifetime)
             }
         }
 
@@ -257,7 +257,7 @@ private impl Renderer
         if error is GpuMemoryBudgetError
         {
             reportViewCookProblem(.baker.activity, .Environment, "Environment",
-                                  "Using available lighting while the environment waits for GPU memory.", DebugDraw.Hud.Lifetime)
+                                  "Lighting waits for VRAM", DebugDraw.Hud.Lifetime)
             return true
         }
 

@@ -1839,7 +1839,7 @@ internal impl ImageStreaming
         }
 
         reportViewCook(.activity, .Textures, .Unavailable, generation: .cookGeneration)
-        reportViewCookProblem(.activity, .Textures, "Texture cooking", "The texture is visible with lower mips. Mip zero will be retried on the next load.", generation: .cookGeneration)
+        reportViewCookProblem(.activity, .Textures, "Textures", "Low mips until next load", generation: .cookGeneration)
     }
 
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.

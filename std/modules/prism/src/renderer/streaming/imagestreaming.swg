@@ -727,7 +727,7 @@ internal impl ImageStreaming
                 reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory or waiting ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not waiting and not context.isCancelled()
                 {
-                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)
+                    reportViewCookProblem(activity, .Textures, "Textures", "Cache full: low mips until reload", generation: generation)
                 }
             }
 

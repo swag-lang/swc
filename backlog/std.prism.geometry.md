@@ -1316,6 +1316,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and leaf coverage against the finest cut. Separate shared page residency from
   per-instance triangle and shadow work. Check whether dropping small components
   during simplification preserves projected area across viewing angles.
+- Evidence: The [fern measurements](../bench/render-benchmark/reports/fern.md)
+  show two camera trips without classic fallback. Check the remaining area dip
+  at 8049 triangles, far-distance primitive increase, shadow overflows and
+  frame spikes during recovery. Compare projected alpha coverage per plant
+  on both legs with fixed and adaptive raster sizes.
 - Done when: Account for both paths without double counting transitions. Report area
   above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
   frames after cuts. Separate residency misses from simplification and selection errors.

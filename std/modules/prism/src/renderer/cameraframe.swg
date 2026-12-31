@@ -281,9 +281,20 @@ impl CameraFrame
 
         if not resized
         {
-            .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
-                                       Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
-            discard .resolution.updateMeasured(frameMs, outputMs, resolution)
+            // The cluster footprint already follows the render size. Do not
+            // apply the same overrun twice while the raster grid can shrink.
+            let resizedGrid = .resolution.updateMeasured(frameMs, outputMs, resolution)
+            if resizedGrid
+            {
+                .resolution.detail.over = 0
+                .resolution.detail.roomy = 0
+                .resolution.detail.settle = DynamicResolution.SettleFrames
+            }
+            else if .resolution.scale <= resolution.minScale or .resolution.detail.scale < 1 and frameMs <= resolution.targetMs
+            {
+                .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
+                                           Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
+            }
         }
         else
         {

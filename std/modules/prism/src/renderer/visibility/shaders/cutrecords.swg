@@ -65,7 +65,8 @@ impl CutView
     const Draw     = 4_u32      // It draws into the buckets rather than into the list,
     const Measure  = 8_u32      // or only counts its wanted indices.
     const Cone     = 16_u32     // It leaves out the clusters that face away: its passes cull back faces.
-    const Adaptive = 64_u32     // Limit camera refinement by projected triangle density.
+    const Adaptive = 64_u32     // Limit refinement by projected triangle density.
+    const Aggregate = 128_u32   // The measured footprint can also guide the cuts of shadow pages.
     const ClipRoundoff = 32.0_f32 / 16777216.0_f32    // Allows for both evaluations of a clip plane, including placement, projection and normalization.
 }
 

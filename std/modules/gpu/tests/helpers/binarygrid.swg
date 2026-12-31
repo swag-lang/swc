@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -15,6 +16,7 @@ func runBinaryGridShader(shader: *const Swag.Shader.Code, result: [..] u32, left
 }
 
 internal func verifyBinaryGridDevice(device: IDevice)
+    where BinaryGridDevice keeps device
 {
     BinaryGridDevice = device
     defer BinaryGridDevice = null

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Gpu
@@ -65,6 +66,7 @@ func addGreen(_: ShownPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->Mat
 
 // Draws two images of a canvas in `canvas`, the second one with other sizes, and gives each texture to `check`.
 func drawCanvasImages(canvas: *Canvas.WindowContext, renderer: Pixel.IRenderer, check: func||(Pixel.Texture, index: u32)) fail
+    where canvas keeps renderer
 {
     var image:  Gpu.Canvas.Image!{.Rgba16F}
     var buffer: Gpu.Canvas.Buffer!{f32}

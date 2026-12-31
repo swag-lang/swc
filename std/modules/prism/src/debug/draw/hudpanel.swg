@@ -270,21 +270,18 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let bandPadX      = padX * 1.25
     let bandPadY      = padY * 1.1
     let bandHeight    = bandText + bandPadY * 2
+    let textInset     = bandPadX + bandText + style.gap * 1.5
     let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
-    let bandChrome    = bandPadX * 2 + bandText + style.gap * 1.5
+    let bandChrome    = textInset + bandPadX
     if placement.height < bandHeight
     {
         return
     }
 
-    // The bands come first and keep their room; the readings take what is left.
-    let inset     = lines.count == 0 ? 0.0_f32 : style.gap
-    let bandSlots = cast(u64, Math.floor((placement.height - inset * 2 + style.gap) / (bandHeight + style.gap)))
-    let bands     = Math.min(warnings.count, bandSlots)
-
-    // Let visible warnings use the full log width when their values need it.
+    // Let warnings use the full log width when their text needs it.
+    let inset  = lines.count == 0 ? 0.0_f32 : style.gap
     var wanted = style.logWidth * 0.78
-    for warning in warnings[0 until bands]
+    for warning in warnings
     {
         let text = measureText(warning.text, {size: bandSize, padding: 0, face: .Bold}).x
         wanted = Math.max(wanted, Math.ceil(text + bandChrome + inset * 2))
@@ -296,7 +293,31 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
         return
     }
 
-    let bandsBlock = bands != 0 ? cast(f32, bands) * (bandHeight + style.gap) - style.gap + inset * 2 : 0.0_f32
+    // The bands come first and keep their room; the readings take what is left. A warning wraps
+    // on the lines it needs, and a band with no room for one more line ends the list.
+    let textRoom = width - inset * 2 - bandChrome
+    var bands:      u64
+    var bandsBlock: f32
+    for warning in warnings
+    {
+        let room  = placement.height - inset * 2 - bandsBlock - bandHeight
+        let extra = cast(u64, Math.floor(Math.max(0, room) / bandText))
+        let lines = wrapHudText(warning.text, textRoom, bandSize, .Bold, extra + 1).count
+        let need  = bandHeight + cast(f32, lines - 1) * bandText
+        if bandsBlock + need > placement.height - inset * 2
+        {
+            break
+        }
+
+        bandsBlock += need + style.gap
+        bands      += 1
+    }
+
+    if bands != 0
+    {
+        bandsBlock += inset * 2 - style.gap
+    }
+
     let heading    = content.heading.toString()
     let headHeight = heading.count ? textHeight + style.gap * 1.5 : 0.0_f32
     let listRoom   = placement.height - bandsBlock - padY * 2 - headHeight
@@ -317,15 +338,21 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     var y = bounds.y + inset
     for warning in warnings[0 until bands]
     {
-        let band   = Rectangle{bounds.x + inset, y, width - inset * 2, bandHeight}
-        let ground = warning.severity == .Error ? style.errorGround : style.warningGround
-        let icon   = warning.severity == .Error ? HudIcon.Error : HudIcon.Warning
-        let textX  = band.x + bandPadX + bandText + style.gap * 1.5
-        let runs: [1] HudRun = [{warning.text, .Bold}]
+        let left    = bounds.x + inset
+        let room    = placement.height - inset - (y - bounds.y) - bandHeight
+        let wrapped = wrapHudText(warning.text, textRoom, bandSize, .Bold, cast(u64, Math.floor(Math.max(0, room) / bandText)) + 1)
+        let band    = Rectangle{left, y, width - inset * 2, bandHeight + cast(f32, wrapped.count - 1) * bandText}
+        let ground  = warning.severity == .Error ? style.errorGround : style.warningGround
+        let icon    = warning.severity == .Error ? HudIcon.Error : HudIcon.Warning
         writer.screenRoundedRect(band.x, band.y, band.width, band.height, style.radius, ground)
         writer.screenIcon(band.x + bandPadX, band.y + bandPadY, icon, bandText, style.warningInk)
-        drawHudRuns(writer, runs, {textX, band.y + bandPadY}, band.right() - bandPadX - textX, bandSize, style.warningInk)
-        y += bandHeight + style.gap
+        for index in wrapped.count
+        {
+            let runs: [1] HudRun = [{String.from(wrapped.lines[index]), .Bold}]
+            drawHudRuns(writer, runs, {band.x + textInset, band.y + bandPadY + cast(f32, index) * bandText}, textRoom, bandSize, style.warningInk)
+        }
+
+        y += band.height + style.gap
     }
 
     if rows == 0
@@ -366,7 +393,8 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
 private struct HudLogPanelRow
 {
     line:      HudLine
-    slot:      f32     // Rows measured up from the bottom of the log.
+    slot:      f32     // Rows of text below it, up from the bottom of the log.
+    span:      u64 = 1 // Rows of text it takes; a long message wraps on several.
     opacity:   f32
     holdUntil: u64
     visible:   bool     // Whether this row still has a place in the log.
@@ -414,18 +442,41 @@ impl HudLogPanel
         let separator    = groupsHeight > 0 ? style.gap * 2 : 0
         let bodyRoom     = placement.height - padY * 2 - groupsHeight - separator
         let slots        = bodyRoom >= textHeight ? cast(u64, Math.floor((bodyRoom + style.gap) / rowHeight)) : 0
-        var visible      = Math.min(lines.count, Math.min(slots, cast(u64, Hud.MaxLines)))
-        if slots > 1 and lines.count > visible
-        {
-            visible = Math.min(visible, slots - 1)
-        }
-
-        let hidden  = lines.count - visible
+        let categoryX     = padX + iconSize + style.gap
+        let textSpace     = width - padX - categoryX
+        let categoryWidth = Math.min(size * 7.5, Math.min(textSpace * 0.40, textSpace - style.gap - ellipsisWidth))
+        let showCategory  = categoryWidth >= ellipsisWidth
+        let messageX      = showCategory ? categoryX + categoryWidth + style.gap : categoryX
+        let markSize      = textHeight
         let elapsed = .updated ? cast(f32, now - .updated) : 280.0_f32
         .updated = now
         let motion = 1 - Math.exp(-elapsed / 55)
         let fade   = Math.min(elapsed / cast(f32, HudLogFadeMs), 1)
-        .updateRows(lines, visible, now, motion, fade)
+        // A message that does not fit its column wraps, up to three rows.
+        var spans: Array!{u64}
+        var needed: u64
+        for ref line in lines
+        {
+            let room    = width - padX - messageX - (line.closable ? markSize + style.gap : 0)
+            let wrapped = wrapHudRuns(line.runs.toSlice(), room, size, Math.min(3_u64, Math.max(1_u64, slots)))
+            spans.add(wrapped.count)
+            needed += wrapped.count
+        }
+
+        // Keep one row for the count of hidden lines when some stay out.
+        var room = slots
+        if slots > 1 and (needed > slots or lines.count > Hud.MaxLines)
+        {
+            room = slots - 1
+        }
+
+        for ref span in spans
+        {
+            deref span = Math.min(deref span, Math.max(1_u64, room))
+        }
+
+        let visible = .updateRows(lines, spans.toSlice(), room, now, motion, fade)
+        let hidden  = lines.count - visible
 
         if slots <= 1
         {
@@ -450,7 +501,7 @@ impl HudLogPanel
 
         for row in .rows
         {
-            rows    = Math.max(rows, row.slot + 1)
+            rows    = Math.max(rows, row.slot + cast(f32, row.span))
             opacity = Math.max(opacity, row.opacity)
         }
 
@@ -482,12 +533,6 @@ impl HudLogPanel
             }
         }
 
-        let categoryX     = left + iconSize + style.gap
-        let textSpace     = textRight - categoryX
-        let categoryWidth = Math.min(size * 7.5, Math.min(textSpace * 0.40, textSpace - style.gap - ellipsisWidth))
-        let showCategory  = categoryWidth >= ellipsisWidth
-        let messageX      = showCategory ? categoryX + categoryWidth + style.gap : categoryX
-        let markSize      = textHeight
         let rowsBottom    = messagesAt + style.gap - footerHeight
 
         // Departing rows fade behind the live ones to keep the newest text readable.
@@ -495,7 +540,7 @@ impl HudLogPanel
         {
             for ref row in .rows where row.visible == visibleRows
             {
-                let top = rowsBottom - (row.slot + 1) * rowHeight
+                let top = rowsBottom - (row.slot + cast(f32, row.span)) * rowHeight
                 if top < rowsBottom - bodyHeight - 0.01
                 {
                     continue
@@ -507,7 +552,7 @@ impl HudLogPanel
                 {
                     let category: string     = row.line.category.isEmpty() ? "Log" : row.line.category.toString()
                     let runs:     [1] HudRun = [{String.from(category)}]
-                    drawHudRuns(writer, runs, {categoryX, top}, categoryWidth, size, fadedInk(style.softInk, row.opacity))
+                    drawHudRuns(writer, runs, {bounds.x + categoryX, top}, categoryWidth, size, fadedInk(style.softInk, row.opacity))
                 }
 
                 var messageRight = textRight
@@ -518,8 +563,21 @@ impl HudLogPanel
                     draw.closeMark({textRight - markSize, top, markSize, markSize}, target, row.visible ? row.opacity : 0)
                 }
 
-                let ink = row.line.fresh ? style.ink : style.softInk
-                drawHudRunsRight(writer, row.line.runs.toSlice(), {messageX, top}, messageRight - messageX, size, fadedInk(ink, row.opacity))
+                let ink     = row.line.fresh ? style.ink : style.softInk
+                let inked   = fadedInk(ink, row.opacity)
+                let start   = bounds.x + messageX
+                let wrapped = wrapHudRuns(row.line.runs.toSlice(), messageRight - start, size, row.span)
+                if wrapped.count <= 1
+                {
+                    drawHudRunsRight(writer, row.line.runs.toSlice(), {start, top}, messageRight - start, size, inked)
+                    continue
+                }
+
+                for index in wrapped.count
+                {
+                    let runs: [1] HudRun = [{String.from(wrapped.lines[index]), row.line.runs[0].face}]
+                    drawHudRuns(writer, runs, {start, top + cast(f32, index) * rowHeight}, messageRight - start, size, inked)
+                }
             }
         }
 
@@ -531,18 +589,21 @@ impl HudLogPanel
         }
     }
 
-    private mtd updateRows(lines: [..] const HudLine, visible, now: u64, motion, fade: f32)
+    // Places the lines that fit `room` rows of text, `spans` rows each, and returns their count.
+    private mtd updateRows(lines: [..] const HudLine, spans: [..] const u64, room, now: u64, motion, fade: f32)->u64
     {
         var selected: [Hud.MaxLines] u64
         var count:    u64
+        var used:     u64
         for ref row in .rows
         {
-            if row.visible and now < row.holdUntil and count < visible
+            if row.visible and now < row.holdUntil and count < Hud.MaxLines
             {
-                for ref line, index in lines where line.id == row.line.id
+                for ref line, index in lines where line.id == row.line.id and used + spans[index] <= room
                 {
                     selected[count] = index
                     count += 1
+                    used  += spans[index]
                     break
                 }
             }
@@ -550,8 +611,8 @@ impl HudLogPanel
             row.visible = false
         }
 
-        // Fill unprotected slots with recent messages, then lay them out in arrival order.
-        while count < visible
+        // Fill unprotected rows with recent messages, then lay them out in arrival order.
+        while count < Math.min(lines.count, cast(u64, Hud.MaxLines))
         {
             let picked = selected[0 until count]
             var latest: u64
@@ -562,19 +623,27 @@ impl HudLogPanel
                 next   = index
             }
 
+            if used + spans[next] > room
+            {
+                break
+            }
+
             selected[count] = next
             count += 1
+            used  += spans[next]
         }
 
         var slot = 0_u64
         for index in reversed(lines.count) where Slice.contains(selected[0 until count], index)
         {
             let line   = ref lines[index]
+            let span   = spans[index]
             let target = cast(f32, slot)
-            slot += 1
+            slot += span
             if let row = .find(line.id)
             {
                 row.visible = true
+                row.span    = span
                 row.slot    = Math.lerp(row.slot, target, motion)
                 row.opacity = Math.min(1, row.opacity + fade)
                 if row.line.serial != line.serial or row.line.fresh != line.fresh
@@ -584,7 +653,7 @@ impl HudLogPanel
             }
             else
             {
-                .rows.add({line: deref line, slot: target, opacity: Math.clamp(fade, 0.35, 0.6),
+                .rows.add({line: deref line, slot: target, span: span, opacity: Math.clamp(fade, 0.35, 0.6),
                            holdUntil: now + HudLogFadeMs + HudLogHoldMs, visible: true})
             }
         }
@@ -598,6 +667,8 @@ impl HudLogPanel
                 .rows.removeAtOrdered(index)
             }
         }
+
+        return count
     }
 
     private mtd find(id: u64)->maybe *HudLogPanelRow
@@ -639,6 +710,72 @@ private func hudIconColor(icon: HudIcon)->Vector4
     case .Error:       return {1, 0.53, 0.51, 1}
     case .None, .Message, .Close: return {0.75, 0.79, 0.84, 1}
     }
+}
+
+// The lines of a text wrapped to a width, views of the text.
+private struct HudWrap
+{
+    lines: [HudWrapLines] string = ["", "", "", ""]
+    count: u64                   = 1
+}
+
+private const HudWrapLines = 4_u64
+
+// Breaks `text` between words into at most `limit` lines of `width` pixels. A word wider than a
+// line breaks anywhere, and the last line keeps the rest, which its drawing cuts with an ellipsis.
+private func wrapHudText(text: string, width, size: f32, face: TextFace, limit: u64)->HudWrap
+{
+    var result = HudWrap{}
+    var rest   = text
+    let most   = Math.min(Math.max(limit, 1_u64), HudWrapLines)
+    let style  = TextStyle{size: size, padding: 0, face: face}
+    while result.count < most and measureText(rest, style).x > width
+    {
+        let fit = fitTextPrefix(rest, width, style)
+        if not fit.count
+        {
+            break
+        }
+
+        var cut = fit.count
+        if rest[cut] != ' '
+        {
+            for index in reversed(fit.count) where rest[index] == ' ' and index
+            {
+                cut = index
+                break
+            }
+        }
+
+        result.lines[result.count - 1] = rest[0 until cut]
+        rest = rest[cut until rest.count]
+        while rest.count and rest[0] == ' '
+        {
+            rest = rest[1 until rest.count]
+        }
+
+        if not rest.count
+        {
+            return result
+        }
+
+        result.count += 1
+    }
+
+    result.lines[result.count - 1] = rest
+    return result
+}
+
+// Wraps the text of a line of one face. A line of several faces, such as a reading with a bold
+// part, keeps one row.
+private func wrapHudRuns(runs: [..] const HudRun, width, size: f32, limit: u64)->HudWrap
+{
+    if runs.count != 1
+    {
+        return {}
+    }
+
+    return wrapHudText(runs[0].text, width, size, runs[0].face, limit)
 }
 
 private func measureHudRuns(runs: [..] const HudRun, size: f32)->Vector2

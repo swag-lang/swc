@@ -59,6 +59,8 @@ impl EagerMeshCook
         }
 
         let dag = MeshPageCook.build(ref .primitive, .head, geometry, context, uploadReady: cook.rawPages)
+        // The hierarchy and its cuts read the streams and the indices, not this owned copy.
+        .primitive.positions.free()
         var checked: CookedMesh
         if not cookMeshHierarchy(ref checked, dag, .head, geometry, context, baseOnly: true) or context.isCancelled()
         {
@@ -283,11 +285,11 @@ impl MeshStreaming
                 if mesh.eagerBudgetLimited
                 {
                     .cache?.noteLimitedMeshCook()
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "Not enough RAM to cook", generation: .cookGeneration)
                 }
                 else
                 {
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "Cluster cook failed", generation: .cookGeneration)
                 }
             }
             return
@@ -340,6 +342,6 @@ impl MeshStreaming
         mesh.request = {}
         mesh.stage = .Failed
         mesh.limitedCook = true
-        reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not produce a base level.", generation: .cookGeneration)
+        reportViewMeshLoadFailure(.activity, mesh.profileName, "Cluster cook: no base level", generation: .cookGeneration)
     }
 }

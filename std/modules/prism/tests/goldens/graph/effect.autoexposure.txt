@@ -40,7 +40,7 @@ passes
   pass 3 "exposure" Compute, queue Graphics
     uses post source:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 5), indirect dispatches 0
-    push constants 2, bytes 112, sizes 48,64
+    push constants 2, bytes 128, sizes 64
     P5: 1 dispatches
     P6: 1 dispatches
     barriers 5

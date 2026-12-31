@@ -154,7 +154,7 @@ impl ImageStreaming
                        image.resident > 0 and
                        image.resident < image.levels.levelCount and
                        .levelPriority(image, image.resident - 1, 1) >= -1
-        return {drawable: drawable, coarse: coarse, waitingCook: visible and image.retryBytes != 0,
+        return {drawable: drawable, coarse: coarse, waitingCook: visible and image.stage == .WaitingCook,
                 complete: image.stage == .Complete and not image.retryBytes, failed: image.stage == .Failed, settled: settled, visible: visible,
                 visibleSettled: visible and settled, format: image.residentBytes ? image.format : .Rgba8}
     }

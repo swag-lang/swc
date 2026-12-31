@@ -109,11 +109,18 @@ internal impl ImageStreaming
         }
     }
 
+    // A retry already in the read queue will claim its workspace when its
+    // bytes reach the decoder. Keep it in the plan without holding real RAM
+    // across I/O. Decoding and ready deliveries already have a cook charge.
+    func plannedRetryBytes(state: Streaming.RequestState, bytes: u64)->u64
+        => state == .Queued or state == .Reading or state == .Waiting ? bytes : 0
+
     // Reads ready headers and settles whole images that could not be loaded.
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
         var retryIndex = Swag.U32.Max
+        var pendingBytes = 0_u64
         var room = 0_u64
         var sampled = false
         .keys.clear()
@@ -144,6 +151,7 @@ internal impl ImageStreaming
 
             case .Whole:
                 let state = .loader.state(image.whole)
+                pendingBytes = Cook.addWorkingBytes(pendingBytes, plannedRetryBytes(state, image.retryBytes), 1)
                 if state == .Ready
                 {
                     let data = .loader.data(image.whole)
@@ -188,7 +196,7 @@ internal impl ImageStreaming
                         room = Cook.availableCookMemory(.cache.options.cookMemoryBudget)
                     }
 
-                    if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .headPriority(image) > .headPriority(ref .images[retryIndex]))
+                    if image.retryBytes <= room - Math.min(room, pendingBytes) and (retryIndex == Swag.U32.Max or .headPriority(image) > .headPriority(ref .images[retryIndex]))
                     {
                         retryIndex = index
                     }
@@ -203,7 +211,8 @@ internal impl ImageStreaming
             }
         }
 
-        if retryIndex != Swag.U32.Max
+        // Later entries may have spent room seen by an earlier candidate.
+        if retryIndex != Swag.U32.Max and .images[retryIndex].retryBytes <= room - Math.min(room, pendingBytes)
         {
             .requestWhole(ref .images[retryIndex], retry: true)
         }

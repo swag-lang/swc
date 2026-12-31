@@ -710,16 +710,19 @@ internal impl ImageStreaming
             {
                 let cook     = TextureCook.fromDecode(context)
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
-                reportViewActivity(activity, .Textures, generation: generation)
-                reportViewCook(activity, .Textures, .Started, generation: generation)
-                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
+                defer #fail reportTextureCookFailure(context, activity, generation)
                 var digest: Hash.Md5.Digest
                 if reuse
                 {
                     digest = try Cook.VerifiedFileRead.setInput(context)
                 }
 
-                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null)
+                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null, activity, generation)
+                if not context.cookMemory.hasValue()
+                {
+                    return
+                }
+
                 let waiting = context.output.count >= #sizeof(StreamedLevels) and readLevelsHeader(context.output.toSlice()).retryBytes != 0
                 reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory or waiting ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not waiting and not context.isCancelled()
@@ -1198,7 +1201,7 @@ internal impl ImageStreaming
             if image.demand != UnseenDemand
             {
                 result.visible += 1
-                if image.retryBytes
+                if image.stage == .WaitingCook
                 {
                     result.waitingCook += 1
                 }

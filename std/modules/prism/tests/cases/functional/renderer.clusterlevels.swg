@@ -2,6 +2,32 @@
 
 using Core, Core.Math
 
+// Only independent open surfaces can take up the area of removed pieces.
+// One sheet touches the bounds and the other belongs to two groups.
+#test
+{
+    var points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {3, 0, 0}, {4, 0, 0}, {3, 1, 0}]
+    let indices: [6] u32 = [0, 1, 2, 3, 4, 5]
+    let locked: [6] bool = [false, false, false, true, false, false]
+    let extent = Bounds{min: {0, 0, 0}, max: {4, 3, 0}}
+    let moved = MeshPageCook.preserveArea(points, 5, indices, indices, locked, 10, extent)
+    Swag.require(moved > 0 and points[0] == Vector3.Zero and points[1].x == 2 and points[2].y == 2)
+    Swag.require(points[3] == Vector3{3, 0, 0} and points[4] == Vector3{4, 0, 0} and points[5] == Vector3{3, 1, 0})
+    Swag.require(MeshPageCook.preserveArea(points, 5, indices, indices, locked, 10, extent) == 0)
+    let tetrahedron: [12] u32 = [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]
+    points[3] = {0, 0, 1}
+    var free: [6] bool
+    Swag.require(MeshPageCook.preserveArea(points, 50, tetrahedron, indices, free, 10, extent) == 0)
+}
+
+#test
+{
+    var leaf = Material{metallic: 0, alphaMode: .Mask, diffuseTransmission: {factor: 1, model: .TwoSidedFoliage}}
+    Swag.require(not filtersLight(ref leaf) and not castsNoShadow(ref leaf))
+    leaf.diffuseTransmission.model = .Split
+    Swag.require(filtersLight(ref leaf))
+}
+
 // Shared cells choose the outer sample. Discard collapsed faces and cyclic
 // duplicates but preserve an explicitly reversed triangle.
 #test

@@ -214,6 +214,7 @@ struct MeshClusterDag
     groups:    Array!{MeshClusterGroup}
     clusters:  Array!{MeshCluster}
     parents:   Array!{u32}
+    aggregate: bool    // The cook measured projected spacing on disconnected surfaces.
     residency: u64     // Arrival stamp for cached depth. Releasing storage does not change the surface.
 }
 
@@ -334,7 +335,7 @@ impl MeshClusterDag
             }
 
             shares[number] = sum / cast(f32, produced[number])
-            group.spacing = Math.sqrt(sum / cast(f32, children))
+            group.spacing = Math.min(group.spacing, Math.sqrt(sum / cast(f32, children)))
         }
     }
 
@@ -355,7 +356,7 @@ impl MeshClusterDag
         }
 
         let nearest = view.nearest(group.bounds.transformed(view.transform))
-        let error = view.adaptive and not view.shadow ? Math.min(group.error, group.spacing) : group.error
+        let error = view.adaptive and (not view.shadow or .aggregate) ? Math.min(group.error, group.spacing) : group.error
         return error * view.pixels * view.scale / Math.max(nearest, 0.0001)
     }
 
@@ -589,7 +590,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
         if record.firstChild != result.clusters.count or
            record.childCount == 0 or
            record.childCount > head.clusters - record.firstChild or
-           record.reserved != 0 or
+           record.spacing < 0 or not Math.isFinite(record.spacing) or
            record.reach.isEmpty() or
            not Math.isFinite(record.reach.radius()) or
            not Math.isFinite(record.radius) or
@@ -603,7 +604,9 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
             return {}
         }
 
+        result.aggregate = result.aggregate or record.spacing > 0
         var group = MeshClusterGroup{center: record.center, radius: record.radius, reach: record.reach, error: record.error,
+                                     spacing: record.spacing > 0 ? record.spacing : Swag.F32.Max,
                                      firstChild: record.firstChild, childCount: record.childCount}
         for index in record.childCount
         {
@@ -967,6 +970,7 @@ private impl Renderer
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
+                                        adaptive: .settings.resolution.dynamic,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
                                         error: .clusterShadowError(view)}

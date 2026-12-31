@@ -38,6 +38,7 @@ private func hudViewLabel(view: Prism.ScreenSpaceDebugView)->string
     case .Normals:          return HudTexts.ui_ShadingNormals
     case .BentNormals:      return HudTexts.ui_BentNormals
     case .Roughness:        return HudTexts.ui_Roughness
+    case .Clusters:         return HudTexts.ui_Clusters
     case .MotionVectors:    return HudTexts.ui_MotionVectors
     }
 }

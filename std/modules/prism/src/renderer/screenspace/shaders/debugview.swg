@@ -47,8 +47,24 @@ func showScreenSignal(push: DebugViewPush)->F32x4
     case 6:
         shown = decodeOctahedral(texel.xy) * 0.5 + 0.5
 
-    // Probe diagnostics already encode the three displayed quantities.
+    // Packed clusters retain their signature across frames. Conventional
+    // levels are gray and the cleared background stays black.
     case 8:
+        if texel.w > 0
+        {
+            let normal = decodeOctahedral(texel.xy)
+            let light = 0.6 + 0.4 * normal.y
+            shown = splat3(light * 0.7)
+            if texel.z > 0
+            {
+                let code = cast(u32, texel.z * 1023 + 0.5)
+                let tint: F32x3 = [cast(f32, code & 7), cast(f32, (code >> 3) & 7), cast(f32, (code >> 6) & 7)]
+                shown = (tint * 0.11 + 0.23) * light
+            }
+        }
+
+    // Probe diagnostics already encode the three displayed quantities.
+    case 9:
         shown = texel.xyz
 
     // G-buffer roughness.

@@ -14,7 +14,7 @@ struct FrameConstants
     cameraPosition:           F32x4
     lightDirection:           F32x4          // Unit direction toward the headlight.
     lightColor:               F32x4          // Radiance of the headlight, black for none.
-    exposure:                 F32x4          // Exposure scale, neutral-lighting flag, reciprocal exposure.
+    exposure:                 F32x4          // Exposure scale, neutral-lighting flag, reciprocal exposure, cluster inspection flag.
     viewport:                 F32x4          // Scene color width and height, mean extent of the transmission source, level bias of the material maps.
     screenTextures:           U32x4          // Screen-space occlusion, reflections and diffuse light, then a clamped sampler; zero for none.
     contactShadows:           U32x4          // Contact visibility texture, directional-light slot, traced-shadow flag, then the temporal state of the final gather.

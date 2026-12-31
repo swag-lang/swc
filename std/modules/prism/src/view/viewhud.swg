@@ -557,6 +557,7 @@ private func debugViewName(view: ScreenSpaceDebugView)->string
     case .MotionVectors:    return "Motion vectors"
     case .Normals:          return "Normals"
     case .Roughness:        return "Roughness"
+    case .Clusters:         return "Clusters"
     default:                return ""
     }
 }

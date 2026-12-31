@@ -1422,7 +1422,7 @@ impl ScreenSpaceLighting
             kind   = .Color
             color  = 1
 
-        case .Normals, .Roughness:
+        case .Normals, .Roughness, .Clusters:
             source = .gbuffer
             kind   = .Color
 
@@ -1442,7 +1442,7 @@ impl ScreenSpaceLighting
         }
 
         .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color, background: background}
-        .debugPass.constants = Shading.DebugViewPush{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
+        .debugPass.constants = Shading.DebugViewPush{mode: .diagnostics.isValid() ? 9 : cast(u32, settings.debugView) - 1,
                                                      nearest: .nearest.index,
                                                      exposure: exposure,
                                                      size: [cast(f32, width), cast(f32, height)],

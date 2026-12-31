@@ -94,12 +94,6 @@ private impl LoopRotator
             return false
         }
 
-        // Keep the first checked addition with its successors for LoopGuardMover.
-        if startsByteSum(function, header)
-        {
-            return false
-        }
-
         // One way must leave the loop, and the other one must go to another block of it.
         let staysA = graph.isInLoop(last.a, loop)
         let staysB = graph.isInLoop(last.b, loop)

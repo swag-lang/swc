@@ -153,14 +153,7 @@ private func branchLimit(function: *IrFunction, block: u32)->u32
     }
 
     let reason = function.terminatorOf(block).imm
-
-    // A chain of checked lengths can share a single test of its inputs.
-    if reason == cast(u8, IrTrap.Bounds) or reason == cast(u8, IrTrap.Domain)
-    {
-        return MaxSize
-    }
-
-    return reason == cast(u8, IrTrap.Overflow) ? MaxCheckedSize : MaxBranchedSize
+    return reason == cast(u8, IrTrap.Bounds) ? MaxSize : reason == cast(u8, IrTrap.Overflow) ? MaxCheckedSize : MaxBranchedSize
 }
 
 // Turns.

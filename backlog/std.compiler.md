@@ -1248,6 +1248,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: prove the byte selector and the other fields come from the same immutable record. Track which indices the
   dispatch can reach, including targets from immediate fields and returns to a saved index. Try specialization on the
   source record index with a small bound on copied code. Keep the original dispatch for indices outside a proven range.
+  A pass that did this for `vm` alone was removed: it reached no other program. A new one must also reach the dispatch
+  loops of the applications and the standard modules.
 - Done when: both modes retain the correct case and operand reads over the full input domain and the new dispatch gives a
   repeatable gain with the checksum and fallback paths verified.
 

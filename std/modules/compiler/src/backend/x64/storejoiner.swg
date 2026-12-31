@@ -12,9 +12,9 @@ using Core
 // p[3] = v >> 24      each group is one store
 // ```
 //
-// What the stores write must be the parts of one integer: constants, places next to each other in memory, the bytes of
-// a value in either order, or a bitwise operation on them. The last store of a group does the work of all of them, and
-// the instructions that computed the parts change in place.
+// What the stores write must be the parts of one integer: constants, places next to each other in memory, or the
+// bytes of a value in either order. The last store of a group does the work of all of them, and the instructions that
+// computed the parts change in place.
 struct StoreJoiner
 {
     private
@@ -38,7 +38,6 @@ private enum JoinShape: u8
     Constant     // `imm`
     Value        // `value`, whose bytes go in the other order when `isSwapped` is set
     Load         // The instruction at `at` reads the first address
-    Binary       // The instruction at `at` works on nodes `a` and `b`
 }
 
 private struct JoinNode
@@ -46,7 +45,6 @@ private struct JoinNode
     shape:     JoinShape
     isSwapped: bool
     at:        u32
-    a, b:      u32
     value:     u32
     imm:       u64
 }
@@ -201,7 +199,7 @@ private impl StoreJoiner
         }
 
         .nodeCount = 0
-        let root = .plan(ref values, at, 0)
+        let root = .plan(ref values, at)
         if root == NoValue or
            (not .isLast and not .isLane(ref .nodes[root])) or
            (.nodes[root].shape == .Constant and not .fits(.nodes[root].imm)) or
@@ -255,10 +253,8 @@ private impl StoreJoiner
     }
 
     // Finds how to compute at once what instructions before `at` read, one for each part. Returns a node, or `NoValue`.
-    mtd plan(values: *const JoinParts, at, depth: u32)->u32
+    mtd plan(values: *const JoinParts, at: u32)->u32
     {
-        const MaxDepth = 2_u32
-
         // Constants.
         let bits       = .size * 8
         var imm        = 0_u64
@@ -291,12 +287,7 @@ private impl StoreJoiner
             return NoValue
         }
 
-        switch def.op
-        {
-        case .Load: return .planLoad(values, at)
-        case .And, .Or, .Xor: return depth == MaxDepth ? NoValue : .planBinary(values, at, depth)
-        default:    return NoValue
-        }
+        return def.op == .Load ? .planLoad(values, at) : NoValue
     }
 
     // Finds the bytes of one value. The first part, or the last one when they are in the other order, is read from an
@@ -399,59 +390,6 @@ private impl StoreJoiner
         }
 
         return .addNode({shape: .Load, at: latest, value: body.insts[latest].dst})
-    }
-
-    mtd planBinary(values: *const JoinParts, at, depth: u32)->u32
-    {
-        let body   = .body()
-        var latest = 0_u32
-        var op:   IrOp
-        var a, b: JoinParts
-        for k in .count
-        {
-            let def = .innerDef(values.items[k].value, at)
-            if not def or
-               (def.flags & ~InstFlags.ImmB) != .Zero or
-               sizeLog2(def.type) != sizeLog2(.typeOf(.size)) or
-               (k and def.op != op)
-            {
-                return NoValue
-            }
-
-            op = def.op
-            a.items[k].value = def.a
-            if def.flags & .ImmB
-            {
-                b.items[k].imm = def.imm
-            }
-            else
-            {
-                b.items[k].value = def.b
-            }
-
-            latest = Math.max(latest, body.values[values.items[k].value].lastDef - 1)
-        }
-
-        if op != .And and op != .Or and op != .Xor
-        {
-            return NoValue
-        }
-
-        let first = .plan(ref a, at, depth + 1)
-        if first == NoValue or .nodes[first].isSwapped or .nodes[first].shape == .Constant
-        {
-            return NoValue
-        }
-
-        let second = .plan(ref b, at, depth + 1)
-        if second == NoValue or
-           .nodes[second].isSwapped or
-           (.nodes[second].shape == .Constant and not .fits(.nodes[second].imm))
-        {
-            return NoValue
-        }
-
-        return .addNode({shape: .Binary, at: latest, a: first, b: second, value: body.insts[latest].dst})
     }
 
     // Tells whether the stores can all happen at `at`, and each load where the last one of its group does.
@@ -615,24 +553,15 @@ private impl StoreJoiner
         for i in .nodeCount
         {
             let node = ref .nodes[i]
-            if node.shape != .Load and node.shape != .Binary
+            if node.shape != .Load
             {
                 continue
             }
 
-            // The operands of a node come before it.
             let old  = body.insts[node.at]
             var inst = old
             inst.type = type
-            if node.shape == .Load
-            {
-                inst.c = body.insts[.reads[i * MaxJoined]].c
-            }
-            else
-            {
-                .setOperands(ref inst, ref .nodes[node.a], ref .nodes[node.b])
-            }
-
+            inst.c    = body.insts[.reads[i * MaxJoined]].c
             body.values[inst.dst].type = type
             .replace(node.at, inst)
         }
@@ -665,14 +594,6 @@ private impl StoreJoiner
         {
             body.release(value)
         }
-    }
-
-    mtd setOperands(inst: *Inst, a, b: *const JoinNode)
-    {
-        inst.a     = a.value
-        inst.b     = b.shape == .Constant ? NoValue : b.value
-        inst.flags = b.shape == .Constant ? .ImmB : .Zero
-        inst.imm   = b.shape == .Constant ? b.imm : 0
     }
 
     // Writes `inst` at `at`. What was there keeps its operands until the end.

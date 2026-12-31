@@ -169,9 +169,7 @@ struct Inliner
         loopEdges: Array!{s32}     // Loops that start less those that end before each block
         original:  IrFunction      // Copy of a function that is inserted in itself
         liveness:  CallLiveness
-        total:     RecursionTotal
         quick:     QuickPart
-        shared:    u32 = NoValue     // Value of the callee that is one of the caller too
 
         budget:      u64                    // Instructions that the caller can still gain
         shares:      [MaxDepth + 1] u64     // Part of them that the calls in this number of loops can use
@@ -384,7 +382,6 @@ impl Inliner
         where ends .blocks
         where ends .original.arguments
         where ends graph.loopOf
-        where ends .total
         where ends .original
         where ends .liveness
         where ends .code
@@ -414,21 +411,16 @@ impl Inliner
             let kept = Swag.max(.liveness.countKept(function, index, graph), 1)
             var held = kept
             .original = deref function
-            .total.find(function, index)
-            .shared = .total.value
-            let level = Swag.max(.shared == NoValue ? kept : kept - 1, 1)
 
             // When it is little, what the first level keeps can go in memory: few calls out of all of them read it.
-            let most = level <= KeptRegisters / 2 ? KeptRegisters + level : KeptRegisters
-            while total + size * remaining <= MaxUnfoldedSize and held + level <= most
+            let most = kept <= KeptRegisters / 2 ? KeptRegisters + kept : KeptRegisters
+            while total + size * remaining <= MaxUnfoldedSize and held + kept <= most
             {
                 total     += size * remaining
                 remaining *= calls
-                held      += level
+                held      += kept
                 .insertLevel(function, index)
             }
-
-            .shared = NoValue
         }
 
         if total == size and calls <= MaxQuickCalls
@@ -451,11 +443,6 @@ private impl Inliner
     // Replaces the calls that `function` makes to itself by the code it had at the start.
     mtd insertLevel(function: *IrFunction, index: u32)
     {
-        if .shared != NoValue
-        {
-            .total.absorbCalls(function, index)
-        }
-
         .newIndex.clear()
         var next = 0_u32
         for ref block in function.blocks
@@ -639,7 +626,7 @@ private impl Inliner
                     chosen = fitsLoop or
                              (isPair and
                               rest <= .asked and
-                              (rest * 3 <= size * 2 or (depth > 0 and hasByteSum(callee))))
+                              rest * 3 <= size * 2)
                     if chosen
                     {
                         let left = fitsLoop ? ref .folded : ref .asked
@@ -827,7 +814,6 @@ private impl Inliner
     mtd insertCallee(function: *IrFunction, callee: *IrFunction, call: IrInst, first: u32)
     {
         let firstValue    = cast(u32, function.values.count)
-        let shared        = .shared
         let firstSlot     = cast(u32, function.slots.count)
         let firstArgument = cast(u32, function.arguments.count)
         let firstBlock    = cast(u32, .blocks.count) + 1
@@ -841,7 +827,7 @@ private impl Inliner
 
         for argument in callee.arguments
         {
-            function.arguments.add(argument == shared ? shared : argument + firstValue)
+            function.arguments.add(argument + firstValue)
         }
 
         for i in callee.paramCount
@@ -876,11 +862,6 @@ private impl Inliner
                 }
 
                 let traits = traitsOf(inst.op)
-                if inst.op == .Const and inst.dst == shared
-                {
-                    continue
-                }
-
                 if inst.op == .Return
                 {
                     if call.dst != NoValue and inst.type != .Void
@@ -905,13 +886,13 @@ private impl Inliner
                 {
                     visitReads(function, ref inst)
                     {
-                        deref operand = deref operand == shared ? shared : deref operand + firstValue
+                        deref operand += firstValue
                     }
                 }
 
                 if writesValue(ref inst)
                 {
-                    inst.dst = inst.dst == shared ? shared : inst.dst + firstValue
+                    inst.dst += firstValue
                 }
 
                 switch inst.op
@@ -1170,20 +1151,4 @@ private func sizeOfSlots(function: *const IrFunction)->u64
     }
 
     return size
-}
-
-// Inlining exposes the allocation behind each row to LoopGuardMover.
-private func hasByteSum(f: *IrFunction)->bool
-{
-    if f.code.count > 128 or makesCalls(f)
-    {
-        return false
-    }
-
-    for block in cast(u32, f.blocks.count) where startsByteSum(f, block)
-    {
-        return true
-    }
-
-    return false
 }

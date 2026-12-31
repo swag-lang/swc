@@ -129,8 +129,7 @@ private func termsOf(x: u32)->u32
     }
 }
 
-// A single step can broadcast into the product register. A second step
-// still needs the invariant vectors in the frame.
+// More invariant vectors than registers stay in the frame, for a single step as for a loop.
 #test
 {
     for count in [8_u64, 32_u64]
@@ -157,8 +156,7 @@ private func termsOf(x: u32)->u32
         b.ret(NoValue)
         let body = bodyOf(ref module)
         Swag.require(body.vectorLoops.count == 1)
-        let homes = body.vectorLoops[0].homes
-        Swag.require((homes <= 1) == (count == 8), Format.toString("count %, homes %", count, homes).toString())
+        Swag.require(body.vectorLoops[0].homes > 1)
         let program = expect JitProgram.compile(ref module)
         var from, into: [32] u32
         for ref value, i in from

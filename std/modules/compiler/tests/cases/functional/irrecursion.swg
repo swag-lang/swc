@@ -136,9 +136,9 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
     let original = module
     optimizeModule(ref module)
 
-    // A level less leaves 43 of them.
+    // Without a copy, 20 of them are left.
     let size = module.functions[0].code.count
-    Swag.require(size > 45 and size <= 160, Format.toString("% instructions", size).toString())
+    Swag.require(size > 40 and size <= 160, Format.toString("% instructions", size).toString())
     for n in 20_u64
     {
         Swag.require(runOnce(ref original, 0, [n]).value == runOnce(ref module, 0, [n]).value)
@@ -580,93 +580,6 @@ private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
             Swag.require((calls == 0) == isCopied, Format.toString("size %, % calls", size, calls).toString())
             Swag.require(checkModule(ref module, ref source))
         }
-    }
-}
-
-// A tree with two different step sizes. Values zero through seven fit in a register.
-// Negative inputs and the first inputs outside the shortcut still take the original path.
-#test
-{
-    for type in [IrType.I32, .I64]
-    {
-        for fails in [false, true]
-        {
-            var module: IrModule
-            var b    = IrWriter.start(ref module, "branches", type, [type])
-            let leaf = b.addBlock()
-            let next = b.addBlock()
-            b.branch(b.op(.LtS, type, 0, b.integer(type, 3)), leaf, next)
-            b.begin(leaf)
-            b.ret(b.op(.Add, type, 0, b.integer(type, 1)))
-            b.begin(next)
-            if fails
-            {
-                let stop = b.addBlock()
-                let rest = b.addBlock()
-                b.branch(b.op(.Eq, type, 0, b.integer(type, 6)), stop, rest)
-                b.begin(stop)
-                b.trap(.Overflow)
-                b.begin(rest)
-            }
-
-            let first  = b.call(.Call, type, 0, [b.op(.Sub, type, 0, b.integer(type, 1))])
-            let second = b.call(.Call, type, 0, [b.op(.Sub, type, 0, b.integer(type, 3))])
-            b.ret(b.op(.Add, type, first, second))
-            let original = module
-            optimizeModule(ref module)
-            let check = verifyModule(ref module)
-            if not check.isValid()
-            {
-                Swag.panic(check.message.toString(), #curlocation)
-            }
-
-            Swag.require((countOf(ref module, 0, .ShrU) != 0) == not fails)
-            Swag.require((countOf(ref module, 0, .Call) != 0) == fails)
-            for i in 16_u64
-            {
-                let args   = [(i - #wrap 2) & maskOf(type)]
-                let before = runOnce(ref original, 0, args)
-                let after  = runOnce(ref module, 0, args)
-                Swag.require(before.status == after.status)
-                Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
-            }
-        }
-    }
-}
-
-// After the first eight answers the loop still adds the current argument and
-// branches to the same trap, even when the caller asked for a later answer.
-#test
-{
-    var module: IrModule
-    var b    = IrWriter.start(ref module, "checked", .I64, [.I64])
-    let leaf = b.addBlock()
-    let next = b.addBlock()
-    let stop = b.addBlock()
-    let done = b.addBlock()
-    b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 2)), leaf, next)
-    b.begin(leaf)
-    b.ret(0)
-    b.begin(next)
-    let first  = b.call(.Call, .I64, 0, [b.op(.Sub, .I64, 0, b.integer(.I64, 1))])
-    let second = b.call(.Call, .I64, 0, [b.op(.Sub, .I64, 0, b.integer(.I64, 2))])
-    let sum    = b.op(.Add, .I64, b.op(.Add, .I64, first, second), 0)
-    b.branch(b.op(.LtU, .I64, b.integer(.I64, 255), sum), stop, done)
-    b.begin(stop)
-    b.trap(.Overflow)
-    b.begin(done)
-    b.ret(sum)
-    let original = module
-    optimizeModule(ref module)
-    Swag.require(verifyModule(ref module).isValid())
-    Swag.require(countOf(ref module, 0, .Call) == 0)
-    Swag.require(countOf(ref module, 0, .Trap) == 1)
-    for n in 16_u64
-    {
-        let before = runOnce(ref original, 0, [n])
-        let after  = runOnce(ref module, 0, [n])
-        Swag.require(before.status == after.status)
-        Swag.require(before.isFinished() ? before.value == after.value : after.trap == .Overflow)
     }
 }
 

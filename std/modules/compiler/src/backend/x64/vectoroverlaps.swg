@@ -165,90 +165,6 @@ private impl Vectorizer
         return true
     }
 
-    // An earlier iteration may have set bits in this byte. Each use of the load
-    // must discard all the bits the only store can set.
-    mtd keepsReadBits(a, b: *const Access)->bool
-    {
-        if a.isStore or not b.isStore or .fields != 1 or .groups[b.group].step != 1
-        {
-            return false
-        }
-
-        let ops   = .body().vectorOps.toSlice()
-        let store = ref ops[b.op]
-        if store.shape != .Store or
-           store.from != .I8 or
-           store.type != .I8 or
-           store.imm or
-           store.b != NoValue or
-           store.c != NoValue or
-           ops[a.op].shape != .Load or
-           ops[a.op].from != .I8 or
-           ops[a.op].type != .I8 or
-           ops[a.op].c != NoValue
-        {
-            return false
-        }
-
-        // old | (flags & mask), where old is the byte at the store address.
-        let merge = ref ops[store.a]
-        if not isByteLogic(merge, 0xEB) or
-           ops[merge.a].shape != .Load or
-           ops[merge.a].from != .I8 or
-           ops[merge.a].type != .I8 or
-           ops[merge.a].c != NoValue
-        {
-            return false
-        }
-
-        var same = false
-        for ref other in .accesses
-        {
-            if other.isStore and other.op != b.op
-            {
-                return false
-            }
-
-            if other.op == merge.a and other.group == b.group and other.disp == b.disp
-            {
-                same = true
-            }
-        }
-
-        // VPANDN complements the first operand and leaves the mask alone.
-        let bits = ref ops[merge.b]
-        if not same or (not isByteLogic(bits, 0xDB) and not isByteLogic(bits, 0xDF))
-        {
-            return false
-        }
-
-        let mask = ref ops[bits.b]
-        if mask.shape != .Constant or mask.scalar != NoValue or mask.imm != repeatLane(.I8, mask.imm)
-        {
-            return false
-        }
-
-        for i in .firstOp until cast(u32, ops.count)
-        {
-            let op = ref ops[i]
-            if op.b == a.op or op.c == a.op
-            {
-                return false
-            }
-
-            if op.a == a.op and
-               (not isByteLogic(op, 0xDB) or
-                ops[op.b].shape != .Constant or
-                ops[op.b].scalar != NoValue or
-                (ops[op.b].imm & mask.imm))
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
     // Tells whether two accesses of `rounds` iterations can keep the order that vectors of `width` lanes give them, where
     // `a` comes before `b`.
     mtd relationOf(a, b: *const Access, width: u32, rounds: Known)->AccessRelation
@@ -282,7 +198,7 @@ private impl Vectorizer
         if same and isKnown
         {
             let distance = (second - first) * .way
-            return distance > 0 and distance < bytes and not .keepsReadBits(a, b) ? .Mixed : .Apart
+            return distance > 0 and distance < bytes ? .Mixed : .Apart
         }
 
         if isKnown and rounds.kind == .Constant
@@ -505,13 +421,4 @@ private impl Vectorizer
 
         return .overlaps.count <= (grouped ? MaxGrouped : MaxOverlaps)
     }
-}
-
-private func isByteLogic(op: *const VectorOp, opcode: u16)->bool
-{
-    return op.shape == .Binary and
-           op.type == .I8 and
-           op.code.map == .Op0F and
-           op.code.prefix == .P66 and
-           op.code.opcode == opcode
 }

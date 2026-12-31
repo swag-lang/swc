@@ -230,11 +230,7 @@ private impl Vectorizer
             return NoValue
         }
 
-        var chosen = .clampOf(bits, a, b)
-        if chosen == NoValue
-        {
-            chosen = .absoluteOf(bits, a, b)
-        }
+        var chosen = .absoluteOf(bits, a, b)
 
         if chosen == NoValue
         {
@@ -340,56 +336,6 @@ private impl Vectorizer
         }
 
         return .addOp(VectorOp{shape: .Binary, type: type, code: extremumCodeOf(type, false, test.a != a), a: a, b: b})
-    }
-
-    // Returns the extremum that `mask ? a : b` computes when `b` is already the other one, or `NoValue`:
-    // `x < low ? low : min(x, high)` is `max(low, min(x, high))` when `low` is not above `high`.
-    mtd clampOf(mask, a, b: u32)->u32
-    {
-        let test = .body().vectorOps[mask]
-        let type = test.type
-        let less = vectorCodeOf(.LtS, type)
-        let ends = .body().vectorOps[b]
-        if .fields > 1 or
-           test.shape != .Binary or
-           test.code.opcode != less.opcode or
-           test.code.map != less.map or
-           ends.shape != .Binary or
-           .body().vectorOps[a].shape != .Constant or
-           (a != test.a and a != test.b)
-        {
-            return NoValue
-        }
-
-        // The comparison is `test.a > test.b`.
-        let isMax = a == test.a
-        let x     = isMax ? test.b : test.a
-        let inner = extremumCodeOf(type, true, not isMax)
-        let other = ends.a == x ? ends.b : ends.a
-        if (ends.a != x and ends.b != x) or
-           ends.code.opcode != inner.opcode or
-           ends.code.map != inner.map or
-           .body().vectorOps[other].shape != .Constant
-        {
-            return NoValue
-        }
-
-        let first = signExtend(type, .body().vectorOps[a].max)
-        let last  = signExtend(type, .body().vectorOps[other].max)
-        let low   = isMax ? first : last
-        let high  = isMax ? last : first
-        if low > high
-        {
-            return NoValue
-        }
-
-        let result = .addOp(VectorOp{shape: .Binary, type: type, code: extremumCodeOf(type, true, isMax), a: a, b: b})
-        if low >= 0
-        {
-            .body().vectorOps[result].max = cast(u64, high)
-        }
-
-        return result
     }
 
     // Returns the absolute value that `mask ? a : b` computes, or `NoValue`.

@@ -324,16 +324,6 @@ private impl Vectorizer
         let isLow   = op.type == .I32 and op.code.map == product.map and op.code.opcode == product.opcode
         if op.shape == .Binary and (isLow or (op.type == .I64 and isWideProduct(op.code)))
         {
-            // Two squares of differences bounded by 32767 fit together in a signed 32-bit lane.
-            if op.a == op.b and not .hasOneSize() and .differenceFits(op.a, .I16)
-            {
-                let delta = .resize(op.a, .I16)
-                if delta != NoValue
-                {
-                    return .widen(.pairOp(PairSumWords, .I32, delta, delta), type, false)
-                }
-            }
-
             if type == .I64 and not .hasOneSize()
             {
                 return .widePairs(op, signedSum)

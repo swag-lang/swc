@@ -97,7 +97,6 @@ struct VectorOp
     isLast:    bool       // `Accumulator` of a search: the last of equal elements wins
     isMask:    bool       // Each lane is all ones or all zeros
     isByteSum: bool       // A pair sum of two sums of byte counts, each with a multiplier of one
-    isDirect:  bool       // A single step broadcasts this scalar straight into the result register
     isPooled:  bool       // `Constant` and `Broadcast`: the operations read it from memory
     isFolded:  bool       // `Load`: its only reader takes it from memory
 

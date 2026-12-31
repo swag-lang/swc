@@ -2191,19 +2191,7 @@ private impl Vectorizer
     {
         let op = ref .body().vectorOps[index]
         return op.max <= greatestSigned(.I32) or
-               (op.isSigned and (op.shape == .Widen or (op.shape == .Load and op.from != .I64))) or
-               .differenceFits(index, .I32)
-    }
-
-    // Subtracting two values between zero and the signed maximum cannot reach the signed minimum.
-    mtd differenceFits(index: u32, type: IrType)->bool
-    {
-        let op = ref .body().vectorOps[index]
-        return op.shape == .Binary and
-               op.code.map == .Op0F and
-               op.code.opcode == vectorCodeOf(.Sub, op.type).opcode and
-               .body().vectorOps[op.a].max <= greatestSigned(type) and
-               .body().vectorOps[op.b].max <= greatestSigned(type)
+               (op.isSigned and (op.shape == .Widen or (op.shape == .Load and op.from != .I64)))
     }
 
     // A word product has the correct low byte. For the other byte, zero the
@@ -3216,41 +3204,6 @@ private impl Vectorizer
         return NoValue
     }
 
-    // A broadcast used by one operation of a single step needs no round trip
-    // through the frame if the result register is free before that operation.
-    mtd directBroadcasts()
-    {
-        let ops   = .body().vectorOps.storage()
-        let count = cast(u32, .body().vectorOps.count)
-
-        // Shared operands leave register allocation with no last use.
-        for i in .firstOp until count
-        {
-            let op = ref ops[i]
-            for operand in operandsOf(op) where operand != NoValue
-            {
-                let source = ref ops[operand]
-                if source.shape == .Broadcast and source.isPooled
-                {
-                    source.isDirect = source.last == NoValue and
-                                      op.shape == .Binary and
-                                      not op.level and
-                                      operand == op.b and
-                                      source.type == .I32 and
-                                      op.regs[0] != ops[op.a].regs[0]
-                    source.last = i
-                }
-            }
-        }
-
-        .homes = 0
-        for i in .firstOp until count where ops[i].shape == .Broadcast and ops[i].isPooled and not ops[i].isDirect
-        {
-            ops[i].imm = .homes
-            .homes     += 1
-        }
-    }
-
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
     //
     // When `count` is another number, writes the end too, with one more step for the last iterations.
@@ -3259,12 +3212,6 @@ private impl Vectorizer
         // A single step needs no counter.
         let isOnce  = rounds.kind == .Constant and rounds.bits == width
         let isAlone = isOnce and count.kind == .Constant and count.bits == width
-
-        let canDelay = isAlone and copies == 1 and .homes != 0
-        if canDelay
-        {
-            .directBroadcasts()
-        }
 
         // Fill the vectors that live through the loop.
         let setup = .body().arguments.count
@@ -3275,10 +3222,7 @@ private impl Vectorizer
             {
             case .Broadcast:
                 op.address = .valueOf(.startOf(op.scalar), .body().values[op.scalar].type)
-                if not op.isDirect
-                {
-                    .body().arguments.add(op.address)
-                }
+                .body().arguments.add(op.address)
 
             case .Accumulator:
                 if op.scalar != NoValue and op.isSplit and not isFloat(op.type)
@@ -3330,14 +3274,6 @@ private impl Vectorizer
         .addPart(.Setup, NoValue, setup)
 
         let step = .body().arguments.count
-        if canDelay
-        {
-            for i in .firstOp until cast(u32, .body().vectorOps.count) where .body().vectorOps[i].isDirect
-            {
-                .body().arguments.add(.body().vectorOps[i].address)
-            }
-        }
-
         if not isAlone
         {
             .body().arguments.add(index)

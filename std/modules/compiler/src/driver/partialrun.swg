@@ -57,6 +57,7 @@ func keepWholeTests(lowered: *LoweredProgram)
         kept.add(lowered.testGuard)
     }
 
+    lowered.forgetProofs()
     let moved = removeUnusedFunctions(module, kept.toSlice())
     lowered.testGuard = lowered.testGuard == NoValue ? NoValue : moved[lowered.testGuard]
     for ref entry in lowered.entries

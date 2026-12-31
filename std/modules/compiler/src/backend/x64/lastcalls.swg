@@ -56,7 +56,8 @@ impl Emitter
     // Tells whether something else than the function can know where one of its stack variables is.
     private mtd const hasOpenSlots()->bool
     {
-        for ref inst in .body.insts where inst.op == .SlotAddress
+        // The addresses in other memory are computed by the same operation.
+        for ref inst in .body.insts where inst.op == .SlotAddress and .body.addresses[inst.c].kind == .Slot
         {
             return true
         }

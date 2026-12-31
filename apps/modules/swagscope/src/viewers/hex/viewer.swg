@@ -1389,7 +1389,7 @@ impl Panel
         }
 
         let metrics = result.themeMetrics()
-        let actions = host.createActionGroup(3 * Viewer.ReadingCellSize + 2 * metrics.btnIcon_SpacingArrowH + 2 * metrics.action_Gap)
+        let actions = host.createActionGroup(3 * Viewer.ReadingCellSize + 2 * metrics.btnIcon_SpacingTextH + 2 * metrics.action_Gap)
 
         with result.goToButton = Viewer.createReadingButton(actions, .GoTo)
         {

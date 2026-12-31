@@ -13,7 +13,7 @@ const ZoomStep = 25_u32
 // words, and the slot it takes in the group with the gap that parts it from the cell before it.
 // The button stands flush against the end of the line, like the last cell of any row.
 const ZoomButtonWidth   = 52.0
-const ZoomButtonPadding = 4.0
+const ZoomButtonPadding = 3.0
 const ZoomSlotWidth     = ZoomButtonWidth + 2.0
 
 // Returns the label of a zoom level, as the information bar shows it.

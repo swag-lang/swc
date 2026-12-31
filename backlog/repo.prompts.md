@@ -12,7 +12,7 @@ watch"; its number works too.
 | Name | Campaign | Target |
 | --- | --- | --- |
 | `watch` | [1. Continuous watch of master](#1-continuous-watch-of-master-watch) | Judge each change as it lands on master, and get its regressions fixed |
-| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Reach or exceed comparable production compilers on representative workloads |
+| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `release-safe` |
 | `safety` | [3. Safety without annotations](#3-safety-without-annotations-safety) | Rust-class guarantees with nothing for the user to write |
 | `compile-speed` | [4. Compilation speed](#4-compilation-speed-compile-speed) | The fastest thing that does this work |
 | `compile-memory` | [5. Compiler memory](#5-compiler-memory-compile-memory) | A fraction of the resident set, at the same speed |
@@ -139,12 +139,62 @@ Progress report
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 Read AGENTS.md, its applicable skills, docs/design/compiler/README.md, and the open work in
-backlog/std.compiler.md, starting with std.compiler.012.
+backlog/std.compiler.md, starting with std.compiler.012 and std.compiler.050. Read
+bench/codegen-benchmark/README.md.
 
-Improve the Swag backend until ordinary Swag programs reach or exceed comparable production
-compilers. Choose work by its impact on real callers and by how widely the mechanism applies.
-Aim for parity or better on each representative workload. Report reproducible losses
-individually and claim a lead only when repeated measurements distinguish it from parity.
+Make the programs that swc generates faster, with two tracks that run at the same time, each held
+by its own agent:
+
+  - speed: the quality and the run time of the generated code in release, until Swag is ahead on
+    100% of the programs of the benchmark;
+  - safety cost: the run time of the same programs in release-safe, and so the time that runtime
+    safety adds to release.
+
+Choose work by its impact on real callers and by how widely the mechanism applies.
+
+TWO TRACKS, TWO AGENTS
+
+The session that runs this prompt coordinates. It starts one agent per track at once, gives each
+one this prompt and the name of its track, keeps both at work, and starts again an agent that
+stops before the campaign ends. Neither track waits for the other, and neither is a step to do
+after the other. A harness without agents runs one session per track.
+
+  - Departing from the common rules, each agent works on master in a clone of its own, made from
+    the main checkout and outside it, with its own compiler, outputs and caches. It never builds
+    or writes in the checkout of the other.
+  - The coordinator brings each committed batch into master of the main checkout as it arrives,
+    and each agent merges that master before its next batch. After a merge of both tracks, verify
+    again the outputs of the programs that both can reach.
+  - Each agent has its own session name, such as claude-performance-speed and
+    claude-performance-safety, and states the compiler files that it is about to change. When the
+    same pass serves both tracks, one agent owns it at a time.
+  - On a shared host, no timing overlaps a build, a test or a timing of the other agent: take a
+    lock that both see, outside the checkouts, around each measurement.
+
+TARGET OF THE SPEED TRACK
+
+The programs are all those of bench/codegen-benchmark, kernels and programs alike, including any
+added later. Swag is ahead on a program when its release build takes less time than the fastest
+reference build of that program that the benchmark runs, on the same host, and repeated
+measurements distinguish the difference from parity. A tie is not a lead. Report every program
+where Swag is not ahead, with its ratio to the fastest reference, and start the next round from
+that list. No change to a benchmark program, to its input, or to the flags of a reference, and no
+eligibility fitted to one program, counts toward the target.
+
+TARGET OF THE SAFETY COST TRACK
+
+For each program, record the time in release, the time in release-safe and their ratio. Start
+from the largest ratios and from the checks that execute most in real consumers. Lower the
+release-safe time: prove a check once in place of at each turn, remove one that the program
+already decides, make the remaining ones cheaper, and let loops that carry checks keep the
+optimizations of release, such as vectors, unrolling and inlining.
+
+A check is removed only when a proof shows that it cannot fail. Every fault that release-safe
+reports today is still reported, before the effect that it protects. Each batch that removes or
+moves a check comes with tests of both halves: a case that must still trap and a case whose check
+may go. Never lower the cost by turning a guard off, by adding an attribute or #wrap to the
+measured source, or by changing what release-safe means. A faster release must not be read as a
+lower safety cost: state both times with the ratio.
 
 CHOOSE THE NEXT GAP
 
@@ -162,10 +212,11 @@ Use independent inputs and another caller or code shape where the rule should ap
 counterexample where it must not apply. Keep only durable regression tests for the language or
 backend behavior in the compiler suites.
 
-Rotate through integer and floating-point loops, irregular branches, SIMD, memory access,
-aggregate values, allocation, native and foreign calls, and cross-module optimization. Cover
-real lengths, data distributions, unaligned inputs, short tails and different alias relationships
-when these conditions change the executed path. Preserve the program's observable behavior.
+Both tracks follow this section and the next ones. Rotate through integer and floating-point
+loops, irregular branches, SIMD, memory access, aggregate values, allocation, native and foreign
+calls, and cross-module optimization. Cover real lengths, data distributions, unaligned inputs,
+short tails and different alias relationships when these conditions change the executed path.
+Preserve the program's observable behavior.
 
 COMPARE PRODUCTION COMPILERS
 
@@ -223,10 +274,18 @@ session report with the tested revisions, output checks, hashes, static work and
 dispersion. Keep a case set fixed across any before/after comparison and report per-case
 ratios before any aggregate. Record exactly which measurements remain pending.
 
-Continue while the requested budget permits and there is a material, credible opportunity.
-Use the requested cutoff. Leave the best validated revision committed and identify pending
-work. The backlog holds only open, actionable decisions. Keep completed investigations in
-Git history and the session report.
+WHEN THE CAMPAIGN ENDS
+
+The campaign ends when a run of the whole benchmark on the combined revision of both tracks shows
+Swag ahead on 100% of the programs, with release-safe measured in the same run. Until then,
+both tracks keep working: a round without a gain, a hard program or a small remaining gap is not
+a reason to stop. The safety cost track then finishes its batch and records what release-safe
+still adds, program by program. Only a cutoff that the owner asked for, or an external blocker
+described precisely, stops the campaign earlier, and neither completes it.
+
+Leave the best validated revision committed and identify pending work. The backlog holds only
+open, actionable decisions. Keep completed investigations in Git history and the session report,
+which gives for each track what was gained and what remains.
 ```
 
 ---

@@ -25,6 +25,28 @@ struct MaterialGraphValue
     components: u32 = 4
     variation: MaterialGraphVariation
     format:    MaterialGraphFormat
+    limit:     f32 = -1     // Absolute component bound for vertex culling, negative when unknown.
+    scalar:    f32
+    fixed:     bool
+}
+
+impl MaterialGraphValue
+{
+    mtd const bounded(limit: f32)->MaterialGraphValue
+    {
+        var result: MaterialGraphValue = deref me
+        result.limit = limit
+        return result
+    }
+
+    mtd const known(value: Vector4)->MaterialGraphValue
+    {
+        var result: MaterialGraphValue = deref me
+        result.fixed = .components == 1
+        result.scalar = value.x
+        result.limit = Math.max(Math.max(Math.abs(value.x), Math.abs(value.y)), Math.max(Math.abs(value.z), Math.abs(value.w)))
+        return result
+    }
 }
 
 struct MaterialGraphScope
@@ -118,14 +140,14 @@ impl MaterialColorGraph
         return .emit(center, variation, width, format)
     }
 
-    mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue => .emit(materialConstant(value), components: components)
+    mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue => .emit(materialConstant(value), components: components).known(value)
 
     // Keep shader expressions independent of where the material record places a parameter.
     mtd authoredValue(value: Vector4, components: u32)->MaterialGraphValue
     {
         let index = .uniforms.count
         .uniforms.add({value: value, components: components})
-        return .emit(Format.toString("materialParameter%", index), components: components)
+        return .emit(Format.toString("materialParameter%", index), components: components).known(value)
     }
 
     mtd collectionValue(parameter: #move MaterialCollectionParameter)->MaterialGraphValue
@@ -524,7 +546,7 @@ impl MaterialColorGraph
         case "MaterialExpressionVertexNormalWS", "MaterialExpressionPreSkinnedNormal":
             .specialized = true
             let normal = kind == "MaterialExpressionVertexNormalWS" ? "input.geometricNormal" : "input.objectNormal"
-            return .emit(Format.toString("withAlpha(%.xzy, 0)", normal), .Fragment, 3)
+            return .emit(Format.toString("withAlpha(%.xzy, 0)", normal), .Fragment, 3).bounded(1)
 
         case "MaterialExpressionVertexInterpolator":
             let binding = try landscapeExpressionProperty(package, object, "Input")
@@ -664,10 +686,13 @@ impl MaterialColorGraph
                 let threshold = try materialGraphFloat(package, object, "EqualsThreshold", 1e-5)
                 let eps = .constant({threshold, threshold, threshold, threshold})
                 return .apply("(Swag.abs(@0.x - @1.x) <= @5.x ? @4 : (@0.x > @1.x ? @2 : @3))",
-                              [left, right, greater, less, equal, eps])
+                              [left, right, greater, less, equal, eps]).bounded(
+                                  greater.limit < 0 or less.limit < 0 or equal.limit < 0 ? -1 :
+                                  Math.max(greater.limit, Math.max(less.limit, equal.limit)))
             }
 
-            return .apply("(@0.x >= @1.x ? @2 : @3)", [left, right, greater, less])
+            return .apply("(@0.x >= @1.x ? @2 : @3)", [left, right, greater, less]).bounded(
+                greater.limit < 0 or less.limit < 0 ? -1 : Math.max(greater.limit, less.limit))
 
         case "MaterialExpressionLinearInterpolate", "MaterialExpressionMultiply", "MaterialExpressionAdd",
              "MaterialExpressionSubtract", "MaterialExpressionDivide":
@@ -678,17 +703,22 @@ impl MaterialColorGraph
             if kind == "MaterialExpressionLinearInterpolate"
             {
                 let weight = try .operand(frame, object, "Alpha", "ConstAlpha", 0.5, depth)
-                return .apply("(@0 + (@1 - @0) * @2)", [left, right, weight])
+                let limit = left.limit < 0 or right.limit < 0 or weight.limit < 0 ? -1.0_f32 :
+                            left.limit + (left.limit + right.limit) * weight.limit
+                return .apply("(@0 + (@1 - @0) * @2)", [left, right, weight]).bounded(limit)
             }
 
             if divide
             {
                 return .apply("(@0 / Swag.vecSelect(@1 < 0, Swag.min(@1, splat4(-1e-5)), Swag.max(@1, splat4(1e-5))))",
-                              [left, right])
+                              [left, right]).bounded(right.fixed and left.limit >= 0 ?
+                                  left.limit / Math.max(Math.abs(right.scalar), 1e-5_f32) : -1)
             }
 
             let op = multiply ? "*" : kind == "MaterialExpressionAdd" ? "+" : "-"
-            return .apply(Format.toString("(@0 % @1)", op), [left, right])
+            let limit = left.limit < 0 or right.limit < 0 ? -1.0_f32 :
+                        multiply ? left.limit * right.limit : left.limit + right.limit
+            return .apply(Format.toString("(@0 % @1)", op), [left, right]).bounded(limit)
 
         default: break
         }
@@ -928,14 +958,14 @@ impl MaterialColorGraph
                    Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
         if output >= 1 and output <= 4
         {
-            return .emit(Format.toString("splat4(%[%])", text, output - 1), .Fragment, 1)
+            return .emit(Format.toString("splat4(%[%])", text, output - 1), .Fragment, 1).bounded(1)
         }
         if output == 0
         {
-            return .emit(Format.toString("withAlpha(%.xyz, 0)", text), .Fragment, 3)
+            return .emit(Format.toString("withAlpha(%.xyz, 0)", text), .Fragment, 3).bounded(1)
         }
 
-        return .emit(text, .Fragment)
+        return .emit(text, .Fragment).bounded(1)
     }
 
     mtd textureMap(path: string, color: bool, normal = false)->string
@@ -1125,13 +1155,47 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         result.outputs |= 1_u32 << cast(u32, slot)
     }
 
+    var displacement: String
+    if landscapeExpression(package, inputs.offset)
+    {
+        // Vertex and fragment programs share bindings, but not expression caches or derivatives.
+        var vertex = MaterialColorGraph{mounts: mounts, parameters: parameters}
+        let saved = graph.textures.count
+        vertex.textures = #move graph.textures
+        var vertexScope = MaterialGraphScope{package: package}
+        let offset = try vertex.lower(ref vertexScope, inputs.offset, 0)
+        if offset.id and not vertex.missingDistanceField and offset.limit >= 0 and Math.isFinite(offset.limit)
+        {
+            result.displacementExtent = offset.limit * 0.01
+            displacement = String.from("func displaceMaterial(input: *const MaterialShaderInput)->F32x3\n{\n")
+            for ref uniform, index in vertex.uniforms
+            {
+                result.collectionDefaults = result.collectionDefaults or not uniform.key.isEmpty()
+                displacement += Format.toString("    let materialParameter%: F32x4 = %\n", index, materialConstant(uniform.value))
+            }
+            displacement += vertex.code
+            displacement += Format.toString("    return v%.xzy * 0.01_f32\n}\n", offset.id)
+            result.outputs |= 1_u32 << cast(u32, SurfaceInput.Offset)
+        }
+        else
+        {
+            vertex.textures.resize(saved)
+        }
+        graph.textures = #move vertex.textures
+    }
+
     if result.outputs
     {
         result.source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
+        if writes.isEmpty()
+        {
+            result.source += "    discard input\n    discard surface\n"
+        }
         writeMaterialUniforms(graph.uniforms.toSlice(), ref result)
         result.source += graph.code
         result.source += writes
         result.source += "}\n"
+        result.source += displacement
         result.textures = #move graph.textures
     }
     return #move result

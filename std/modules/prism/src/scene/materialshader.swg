@@ -45,6 +45,11 @@ from the material and its textures. `specularTint` and `scatterTint` multiply th
 diffuse transmission respectively. Both default to white. A shader can also write a world-space `normal`, or set
 `tangentNormal` to a nonzero signed normal in the surface tangent frame.
 
+The source can also define `func displaceMaterial(input: *const MaterialShaderInput)->F32x3`.
+It returns a world-space offset in scene units. Vertex samples use level zero of the resident
+texture. The G-buffer evaluates the function again at the previous frame time for motion.
+Use geometric inputs here since pixel derivatives and mapped normals are unavailable.
+
 The hook runs in raster shading. An unlit surface uses the resulting `baseColor` as its display
 input. Other passes can still use the material's
 authored inputs. Source code is supplied by trusted code, such as a codec translating a source

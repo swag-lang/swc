@@ -489,7 +489,7 @@ private impl ClusterCutPush
 
         let location = drawRecordLocation(.drawTable, slot)
         let response = bufferAt!{F32x4}(location.x)[location.y * DrawRecordVectors + 8]
-        return windReachOf(response)
+        return deformationReach(response, bufferAt!{F32x4}(location.x)[location.y * DrawRecordVectors + 4])
     }
 
     // Tells whether a box placed by a transform is wholly behind the depth that the first phase drew.

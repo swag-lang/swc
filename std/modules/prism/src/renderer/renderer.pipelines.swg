@@ -186,7 +186,7 @@ internal impl Renderer
                      pass == .Transparent or
                      pass == .AlphaCapture or
                      pass == .VisibilityResolve
-        if shades or pass == .GBuffer
+        if shades or pass == .GBuffer or .materials[gpu.material].displaced
         {
             key.materialShader = .materials[gpu.material].materialShader
         }
@@ -576,9 +576,19 @@ internal impl Renderer
     mtd forwardShaders(key: ShaderKey, mesh = false, doubleSidedTask = false)->ShaderTexts
     {
         var stages = stockForwardStages(key, .device.features(), .lighting, mesh, doubleSidedTask)
-        if key.materialShader and not stages.fragment.isEmpty()
+        if key.materialShader
         {
-            linkMaterialShader(ref stages.fragment, .materialShaderSources[key.materialShader - 1].toString())
+            let source = .materialShaderSources[key.materialShader - 1].toString()
+            if not stages.fragment.isEmpty()
+            {
+                linkMaterialShader(ref stages.fragment, source)
+            }
+            if key.pass() != .VisibilityResolve and hasMaterialDisplacement(source)
+            {
+                let stage = mesh ? ref stages.mesh : ref stages.vertex
+                stage.replace("const HasMaterialDisplacement = false", "const HasMaterialDisplacement = true")
+                linkMaterialShader(stage, source)
+            }
         }
 
         return #move stages

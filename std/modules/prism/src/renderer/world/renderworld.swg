@@ -375,6 +375,8 @@ struct RenderWorld
 
     // Local boxes of the meshes the instances place.
     meshBoxes:      Array!{WorldBox}
+    meshDisplacement: Array!{f32}   // World offset per axis, negative for a rigid material.
+    hasDisplacement: bool
     meshFirst:      Array!{u32}     // First primitive of each mesh, then the primitive count.
     primitiveBoxes: Array!{WorldBox}
     targetFirst:    Array!{u32}        // First box of each mesh in `targetBoxes`, then their count.
@@ -1002,6 +1004,8 @@ impl RenderWorld
         .targetFirst.clear()
         .targetBoxes.clear()
         .meshBoxes.clear()
+        .meshDisplacement.clear()
+        .hasDisplacement = false
         .meshWind.clear()
         .windMeshes       = 0
         .meshWindRevision += 1
@@ -1337,7 +1341,7 @@ internal impl RenderWorld
         let transform   = placement.translated(offset)
         let determinant = transform.determinant()
         let box         = .meshBoxes[placement.mesh]
-        let local       = .windBoxOf(box, placement.mesh)
+        let local       = .windBoxOf(box, placement.mesh, transform)
         return {local.transformed(transform), determinant < 0, determinant == 0}
     }
 
@@ -1514,8 +1518,11 @@ internal impl RenderWorld
         }
     }
 
+    mtd const hasDisplacedSurface(slot: u64)->bool =>
+        .hasDisplacement and slot < .meshes.count and .meshes[slot] < .meshDisplacement.count and .meshDisplacement[.meshes[slot]] >= 0
+
     // Reports whether the instance of slot `slot` moved or deformed since it was added.
-    mtd const isMoving(slot: u64)->bool => slot < .moving.count and (.moving[slot] or (.hasWind() and .windReach(slot) > 0))
+    mtd const isMoving(slot: u64)->bool => slot < .moving.count and (.moving[slot] or .hasDisplacedSurface(slot) or (.hasWind() and .windReach(slot) > 0))
 
     // Records a slot edit and, if its palette changed, stamps that palette at the same serial.
     // Writers of disjoint slots may record at the same time.
@@ -1756,10 +1763,21 @@ internal impl RenderWorld
             }
 
             .meshFirst.add(cast(u32, .primitiveBoxes.count))
+            var displacement = -1.0_f32
             for primitive in mesh.primitives
             {
                 .primitiveBoxes.add(WorldBox.from(primitive.bounds()))
+                if primitive.material < scene.materials.count
+                {
+                    let shader = scene.materials[primitive.material].materialShader
+                    if shader < scene.materialShaders.count and hasMaterialDisplacement(scene.materialShaders[shader].source.toString())
+                    {
+                        displacement = Math.max(displacement, scene.materials[primitive.material].displacementExtent)
+                    }
+                }
             }
+            .meshDisplacement.add(displacement)
+            .hasDisplacement = .hasDisplacement or displacement >= 0
         }
 
         .meshFirst.add(cast(u32, .primitiveBoxes.count))

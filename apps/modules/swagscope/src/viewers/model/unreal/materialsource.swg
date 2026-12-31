@@ -16,6 +16,7 @@ enum SurfaceInput: u32
     Packed
     Specular
     Subsurface
+    Offset
     Unknown
 }
 
@@ -75,6 +76,7 @@ struct MaterialShaderTexture
 
 struct MaterialInputLinks
 {
+    offset: [..] const u8 = []
     front: [..] const u8 = []
     pin: [SurfaceInputCount] [..] const u8 = [[], [], [], [], [], [], [], [], []]
     approximate: u32
@@ -98,6 +100,7 @@ func materialCollectionKey(path, name: string)->String => String.toLower(Format.
 
 struct MaterialShaderSource
 {
+    displacementExtent: f32
     source:       String
     blockedNode:  String
     blockedInput: string = ""
@@ -1255,6 +1258,10 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
                     property.data.count >= 4 and
                     Math.readLittleEndian!{s32}(property.data, 0) != 0
             {
+                if name == "WorldPositionOffset"
+                {
+                    links.offset = property.data
+                }
                 result.approximate = true
             }
         }

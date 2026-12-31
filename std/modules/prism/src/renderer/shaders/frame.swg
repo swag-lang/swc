@@ -44,6 +44,7 @@ struct FrameConstants
     virtualTextureFeedback:  u32       // Storage of this view's virtual texture page requests, zero for none.
     paneDepthOrigin:         u32       // Packed pane depth origin plus one, zero for a full image.
     shaderMaps:              u32       // Additional texture and sampler descriptors.
+    previousMaterialTime:    f32       // Time used to place the last displayed vertices.
     materialTime:            f32       // Host-supplied scene animation time in seconds.
 }
 

@@ -41,8 +41,18 @@ func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, u
         return splat4(1)
     }
 
-    let scale = Swag.exp2(input.textureBias)
-    let color = Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), uv, dx * scale, dy * scale)
+    var color: F32x4
+    #static if HasMaterialDisplacement
+    {
+        discard dx
+        discard dy
+        color = Swag.Shader.sampleLevel(textureAt(from.x), samplerAt(from.y), uv, 0)
+    }
+    else
+    {
+        let scale = Swag.exp2(input.textureBias)
+        color = Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), uv, dx * scale, dy * scale)
+    }
     if (map == .ShaderColor0 or map == .ShaderColor1 or map == .ShaderColor2 or map == .ShaderColor3) and (input.viewTextures & (1_u32 << slot)) != 0
     {
         return withAlpha(decodeSrgb(color.xyz), color.w)
@@ -64,8 +74,17 @@ func sampleMaterialTextureAt(input: *const MaterialShaderInput, index: u32, uv, 
         return splat4(1)
     }
 
-    let scale = Swag.exp2(input.textureBias)
-    return Swag.Shader.sampleGradient(textureAt(pair.x), samplerAt(pair.y), uv, dx * scale, dy * scale)
+    #static if HasMaterialDisplacement
+    {
+        discard dx
+        discard dy
+        return Swag.Shader.sampleLevel(textureAt(pair.x), samplerAt(pair.y), uv, 0)
+    }
+    else
+    {
+        let scale = Swag.exp2(input.textureBias)
+        return Swag.Shader.sampleGradient(textureAt(pair.x), samplerAt(pair.y), uv, dx * scale, dy * scale)
+    }
 }
 
 struct MaterialShaderSurface

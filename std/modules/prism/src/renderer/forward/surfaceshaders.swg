@@ -24,6 +24,7 @@ namespace Shading
     const HasDrawRecordPages  = true
     const HasVirtualBaseColor = false
     const HasMaterialShader   = false
+    const HasMaterialDisplacement = false
 }
 
 // The files of the forward passes.
@@ -40,6 +41,7 @@ private func surfaceFiles(drawPages = true, virtualBaseColor = false)->ShaderFil
         const HasDrawRecordPages  = %
         const HasVirtualBaseColor = %
         const HasMaterialShader   = false
+        const HasMaterialDisplacement = false
         """, drawPages, virtualBaseColor)
 
     return joined([SwagCommon,

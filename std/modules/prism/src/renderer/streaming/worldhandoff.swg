@@ -58,6 +58,7 @@ internal struct WorldChanges
     world:             RenderWorld
     records:           Array!{SlotRecord}
     meshBoxes:         Array!{WorldBox}
+    meshDisplacement:  Array!{f32}
     primitiveBoxes:    Array!{WorldBox}
     targetBoxes:       Array!{Bounds}
     meshFirst:         Array!{u32}
@@ -112,6 +113,7 @@ internal impl WorldChanges
         .frame.reset()
         .records.clear()
         .meshBoxes.clear()
+        .meshDisplacement.clear()
         .primitiveBoxes.clear()
         .targetBoxes.clear()
         .meshFirst.clear()
@@ -129,6 +131,7 @@ internal impl WorldChanges
     mtd addCatalog(source: *const RenderWorld, first: u64)
     {
         .meshBoxes.add(source.meshBoxes.toSlice()[first until source.meshBoxes.count])
+        .meshDisplacement.add(source.meshDisplacement.toSlice()[first until source.meshDisplacement.count])
         .primitiveBoxes.add(source.primitiveBoxes.toSlice()[source.meshFirst[first] until source.primitiveBoxes.count])
         .targetBoxes.add(source.targetBoxes.toSlice()[source.targetFirst[first] until source.targetBoxes.count])
         .meshFirst.add(source.meshFirst.toSlice()[first + 1 until source.meshFirst.count])
@@ -287,6 +290,12 @@ internal impl WorldChanges
         {
             // New slots in this packet may already refer to the appended meshes.
             target.meshBoxes.add(.meshBoxes.toSlice())
+            target.meshDisplacement.add(.meshDisplacement.toSlice())
+            for reach in .meshDisplacement where reach >= 0
+            {
+                target.hasDisplacement = true
+                break
+            }
             target.primitiveBoxes.add(.primitiveBoxes.toSlice())
             target.targetBoxes.add(.targetBoxes.toSlice())
             target.meshFirst.add(.meshFirst.toSlice())

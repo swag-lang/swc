@@ -4,6 +4,12 @@
 using Core, Core.Math
 
 const PaintedMaterial = """
+    func displaceMaterial(input: *const MaterialShaderInput)->F32x3
+    {
+        let mask = sampleMaterialTextureAt(input, 39, input.texCoords[0], splat2(0), splat2(0))
+        return [input.time * (1 - mask.g), 0, 0]
+    }
+
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
         let uv: F32x2 = [input.parameters.x + input.extraParameters.x + input.objectOrigin.x * 2 + input.cameraPosition.x * 4, 0.5]
@@ -27,7 +33,7 @@ const PaintedMaterial = """
     scene.images.add(Pixel.Image.create(2, 1, .RGBA8, [128_u8, 0, 0, 255, 255, 0, 0, 255]))
     scene.textures.add({image: 0})
     scene.textures.add({image: 1})
-    var material = Material{materialShader: shader, materialShaderParameters: {0.75, 0, 0, 0}, metallic: 0}
+    var material = Material{materialShader: shader, displacementExtent: 2, materialShaderParameters: {0.75, 0, 0, 0}, metallic: 0}
     material.setTexture(.ShaderColor3, {texture: 0})
     material.setTexture(.ShaderData6, {texture: 1})
     // The indexed table extends beyond the fixed map mask. Missing entries read white.
@@ -63,10 +69,18 @@ const PaintedMaterial = """
     defer gpu.destroyTarget(target)
     var world: RenderWorld
     world.extract(ref scene)
+    Swag.require(world.hasDisplacedSurface(0) and world.isMoving(0))
+    Swag.require(world.boxes[0].extent.x >= 3)
     expect renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
     let image = expect Prism.readTarget(device, target)
     let color = image.pixelColor(32, 32)
     Swag.require(cast(u32, color.r) > cast(u32, color.g) + 20 and cast(u32, color.r) > cast(u32, color.b) + 20)
+
+    // A translated square leaves the center uncovered in both depth and color.
+    discard expect renderer.renderPickingPrepared(ref world, null, {camera: frontCamera(), target: target, settings: renderer.settings,
+                                            background: {0, 0, 0, 1}, waterTime: 2})
+    let vacated = (expect Prism.readTarget(device, target)).pixelColor(32, 32)
+    Swag.require(vacated.r < 10 and vacated.b < 10)
 
     var moved = frontCamera()
     moved.target.x = 0.125
@@ -109,6 +123,18 @@ const PaintedMaterial = """
     let tiers: [1] Cook.Tier = [{path: directory}]
     var cache: ShaderCache
     cache.open({cook: {tiers: tiers}})
+    for pass in [ShadingPass.GBuffer, .Shadow, .Depth, .Picking]
+    {
+        var variant = ShaderKey.forPass(renderer.primitives[0].key, pass, false, false)
+        variant.materialShader = registered
+        let stages = renderer.forwardShaders(variant)
+        let words = expect cache.load(Gpu.ShaderTextSource{text: stages.vertex, stage: .Vertex})
+        Swag.require(words[0] == Gpu.ShaderSpirvMagic)
+        let clustered = renderer.forwardShaders(variant, mesh: true)
+        let meshWords = expect cache.load(Gpu.ShaderTextSource{text: clustered.mesh, stage: .Mesh})
+        Swag.require(meshWords[0] == Gpu.ShaderSpirvMagic)
+    }
+
     for pass in [ShadingPass.GBuffer, .VisibilityResolve]
     {
         var variant = ShaderKey.forPass(renderer.primitives[0].key, pass, false, false)

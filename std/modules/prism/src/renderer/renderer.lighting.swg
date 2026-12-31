@@ -193,6 +193,7 @@ internal impl Renderer
             maps.fullQuota = 0
         }
         .streamedCasterChanges(world, StreamingFrameBudget.start(maps.fullQuota != 0, .settings.resolution.targetMs))
+        maps.materialTime = .viewPreparation.frame.materialTime
         .movedShadowFilters(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
@@ -454,6 +455,8 @@ internal impl Renderer
     {
         let changed     = ref .shadows.changedCasters
         let retextured  = ref .retexturedCasters
+        let materialChanged = world.hasDisplacement and .shadows.materialTime != .viewPreparation.frame.materialTime
+        .shadows.materialTime = .viewPreparation.frame.materialTime
         let windy       = world.hasWind()
         let windChanged = .shadows.windRevision != world.windRevision and (windy or .shadows.windActive)
         .shadows.windActive   = windy
@@ -467,7 +470,7 @@ internal impl Renderer
             }
         }
 
-        if not changed.count and not retextured.count and not windChanged
+        if not changed.count and not retextured.count and not windChanged and not materialChanged
         {
             return
         }
@@ -496,7 +499,7 @@ internal impl Renderer
                 let material = .primitives[primitive].material
                 casts = casts or
                         (not .materials[material].castsNoShadow and
-                         (bent or changed.contains(primitive) or retextured.contains(material)))
+                         (bent or (materialChanged and .materials[material].displaced) or changed.contains(primitive) or retextured.contains(material)))
             }
 
             if not casts

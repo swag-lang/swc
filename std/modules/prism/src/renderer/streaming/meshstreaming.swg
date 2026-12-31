@@ -1023,8 +1023,20 @@ internal impl MeshStreaming
         }
 
         let cache = .cache
+        let busy  = Cook.holdsProcessCookMemory()
         let limit = cache ? cache.cookMemoryLimit() : Cook.cookHeadroom(.decodeBudget)
         var bytes = cooking ? MeshCook.workingBytes(file, cook.paged) : MeshCook.decodeBytes(file)
+
+        // A simultaneous cook can temporarily lower headroom. Retry through the existing
+        // demand queue when its charge is released, rather than settle for less detail.
+        let configured = cache ? cache.options.cookMemoryBudget : .decodeBudget
+        if bytes > limit and bytes <= configured and busy
+        {
+            streamed.stage = .Whole
+            .waitForCook(streamed, true)
+            return
+        }
+
         var limited = false
         if cooking and bytes > limit and cook.paged
         {
@@ -1039,16 +1051,6 @@ internal impl MeshStreaming
         {
             if not backing and .loadPreview(index, file, limit, cooking)
             {
-                return
-            }
-
-            // A simultaneous cook can temporarily lower headroom. Retry
-            // through the existing demand queue when its charge is released.
-            let configured = cache ? cache.options.cookMemoryBudget : .decodeBudget
-            if bytes <= configured and Cook.holdsProcessCookMemory()
-            {
-                streamed.stage = .Whole
-                .waitForCook(streamed, true)
                 return
             }
 

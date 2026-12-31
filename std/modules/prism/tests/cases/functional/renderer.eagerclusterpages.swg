@@ -148,6 +148,55 @@ func checkEagerClusterCook(rawPages: bool)
     checkEagerClusterCook(true)
 }
 
+// The meshes of a scene that fit the cook budget one at a time wait for each other. None of them
+// falls back to a coarse level because the others were prepared first.
+#test
+{
+    var scene: Scene
+    for index in 4
+    {
+        var primitive = clusterPageShape(16)
+        for ref position in primitive.positions
+        {
+            position.y *= 1 + cast(f32, index)
+        }
+
+        var mesh: Mesh
+        mesh.primitives.add(#move primitive)
+        scene.meshes.add(#move mesh)
+        scene.nodes.add(Node{mesh: cast(u32, index), translation: {cast(f32, index) * 3, 0, 0}})
+        scene.roots.add(cast(u32, index))
+    }
+
+    let shape     = ref scene.meshes[0].primitives[0]
+    let workspace = MeshCook.hierarchyBytes(shape.positions.count, shape.indices.count)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+
+    // Half a workspace more holds the four snapshots, and never two cooks.
+    let options = CookOptions{directory: directory, racyWindow: 0, environments: false, cookMemoryBudget: workspace + workspace / 2}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: options, brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings.shadows.enabled = false
+    expect renderer.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
+    expect renderer.upload(ref scene)
+    let cache = unwrap renderer.cookCache
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => (unwrap renderer.cookCache).stats().published == 4)
+    Swag.check(cache.stats().meshCookLimited == 0 and renderer.meshStreamingStats().failed == 0)
+    Swag.check(cache.stats().cookMemoryPeak <= options.cookMemoryBudget)
+    for ref mesh in (unwrap renderer.meshStreaming).meshes
+    {
+        Swag.check(not mesh.limitedCook and not mesh.waitingCook)
+    }
+}
+
 // A replacement can reserve a cold eager cook before a later allocation fails.
 // The aborted snapshot returns that workspace without starting a cache write.
 #test

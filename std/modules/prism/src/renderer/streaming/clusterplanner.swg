@@ -101,6 +101,7 @@ struct ClusterPlanner
     running:  bool
     kept:     u64
     drop:     u64
+    urgent:   u64     // End in `order` of the drops that precede every load of the plan.
     raise:    u64
 
     // Capture belongs to the device thread. Rollover gives an unfinished capture
@@ -221,6 +222,37 @@ impl ClusterPlanner
         }
     }
 
+    // Keeps the resident roots no current view asks for before any detail page, as long as they
+    // leave the views at least as many bytes of `remaining` as they take. Without its root, a mesh that comes back in view draws its classic
+    // levels until the root has been read again, at many times the cost of its clusters. The
+    // buffers of these roots stay as well: a root that moves is dropped first.
+    private mtd keepIdleRoots(remaining: *u64, chunkRoom: *u64)
+    {
+        var allowed = deref remaining / 2
+        let granted = allowed
+        for key in .order
+        {
+            let entry = ref .entries[key & 0xFFFF_FFFF]
+            if not entry.rootPages or not entry.resident
+            {
+                continue
+            }
+
+            let root = ref (unwrap .roots.tryFind(entry.load.mesh)).value
+            if not root.tried and root.present == root.needed and root.bytes <= allowed
+            {
+                discard root.admit(ref allowed)
+            }
+
+            if root.kept and not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk
+            {
+                discard .chunks[entry.chunk].keepIfFits(chunkRoom)
+            }
+        }
+
+        deref remaining -= granted - allowed
+    }
+
     mtd select(room: u64)
     {
         .order.resize(.entries.count)
@@ -274,8 +306,10 @@ impl ClusterPlanner
             }
         }
 
-        var detailFull = false
         var chunkRoom = .poolLimit
+        .keepIdleRoots(ref remaining, ref chunkRoom)
+
+        var detailFull = false
         .kept = 0
         .retired.clear()
         for key in .order
@@ -333,10 +367,33 @@ impl ClusterPlanner
             }
         }
 
+        // Reads nobody waits for and the buffers the pool gives back go first. The other resident
+        // pages leave as their room is needed, the least needed first: dropped at once, those of
+        // the view just left would empty the pool long before the new ones arrive.
         .order.resize(.kept)
-        .order.add(.retired.toSlice())
+        for key in .retired where .isUrgentDrop(ref .entries[key & 0xFFFF_FFFF])
+        {
+            .order.add(key)
+        }
+
+        .urgent = .order.count
+        for index in reversed(.retired.count)
+        {
+            let key = .retired[index]
+            if not .isUrgentDrop(ref .entries[key & 0xFFFF_FFFF])
+            {
+                .order.add(key)
+            }
+        }
+
         .drop  = .kept
         .raise = 0
+    }
+
+    private mtd const isUrgentDrop(entry: *const ClusterPlanEntry)->bool
+    {
+        return not entry.resident or
+               (not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk and not .chunks[entry.chunk].kept)
     }
 }
 
@@ -380,9 +437,19 @@ impl Renderer
                 clock.start()
             }
 
-            for _ in streaming.slice(32)
+            // With nothing to load, the plan applies whole so that the pool settles.
+            let limit = Math.min(room, ClusterPagePool.payloadLimit(poolLimit))
+            let spare = Math.min(.meshUploadRoom(0), limit)
+            let eager = planner.kept == 0 or limit == 0 ? planner.order.count : planner.urgent
+            while planner.drop != planner.order.count
             {
-                if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= streaming.slice(750)
+                if not streaming.untimed and clock.elapsedMicroseconds() >= streaming.slice(750)
+                {
+                    break
+                }
+
+                // Keep the room that the uploads of one frame can fill.
+                if planner.drop >= eager and .clusterPages.payloadBytes + spare <= limit and .meshUploadFits(spare)
                 {
                     break
                 }
@@ -392,7 +459,7 @@ impl Renderer
                 .dropMeshCluster(streaming, load.mesh, load.cluster)
             }
 
-            if planner.drop != planner.order.count
+            if planner.drop < eager
             {
                 return
             }

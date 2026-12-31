@@ -152,3 +152,32 @@ does not look like a tube from every side, and layout 11 lost most of these mesh
 In Swag Scope on Windows Vulkan, fern fronds that were broken up at 3 m, 6 m and during a dolly
 from 4.5 to 2.6 m stayed whole with an early build of layout 12. Only one plant was reviewed, not
 the repeated placements.
+
+## A forest of these meshes
+
+A temporary fixture replaced the scene of the fern in Swag Scope with 1.75 billion triangles of the
+meshes above on an 80 m square: ferns, hornbeams, elderberries, clover, vines, ivy, mossy trees,
+stumps and cliffs. The host has 13.7 GB of memory, about 5 GB of it free, and an integrated Iris Xe
+GPU that shares it. Output was 1863 by 911; dynamic resolution stayed at its floor of 932 by 456.
+GPU times are the sum of the passes, one run each. Runs of one build differ by up to 30%.
+
+| | Layout 12 alone | With the changes below |
+|---|---:|---:|
+| Meshes refused by the cook memory budget | 4 | 0 |
+| Plans without room for clusters while the forest is in view | yes | none seen |
+| Orbit at 25 m, GPU median / p95 (ms) | 99 / 220 | 37 / 103 |
+| Dolly from 60 to 3 m, GPU median / p95 (ms) | 36 / 108 | 33 / 69 |
+| Still from 60 m, GPU median (ms) | 24 | 36 |
+
+- The cook estimates follow what each phase holds. A cook that runs alone may use most of the free
+  memory, and the others wait for it instead of falling back to a coarse mesh. The 7.4 million
+  triangle cliff had reserved 3.8 GB for a peak of 1.5 GB.
+- A read larger than the whole staging budget now runs by itself. The 270 MB stump waited forever.
+- A view that moves can go a few plans without feedback of its draws. Such a plan left the clusters
+  no room, the pool dropped every page, roots included, and the forest drew its classic levels:
+  the G-buffer rose from 6 to 45 to 62 ms. The clusters keep their share as long as a hierarchy exists.
+- A plan drops the pages of the previous view as the new ones need their room. Dropping them first
+  emptied the pool, or blocked every load for hundreds of frames when paced.
+
+The virtual shadow rows (9 to 15 ms) and the forward pass (8 to 11 ms) now lead the frame. For a
+second or two after a camera jump the nearest shrub still shows a coarse cut.

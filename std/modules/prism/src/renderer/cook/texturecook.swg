@@ -836,8 +836,27 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
     }
 }
 
+// A failed header belongs to the queue. It must not decrement another
+// texture's running count.
+internal func reportTextureCookFailure(context: *Streaming.DecodeContext, activity: maybe *ViewActivityLog, generation: u64)
+{
+    if context.cookMemory.hasValue()
+    {
+        reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
+        return
+    }
+
+    reportViewCook(activity, .Textures, .Dropped, generation: generation)
+    if not context.isCancelled()
+    {
+        reportViewCook(activity, .Textures, .Unavailable, generation: generation)
+    }
+}
+
 // Publish the full chain when possible. A temporary tail never enters the full pack.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *TextureCookDevice, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *TextureCookDevice,
+                  verifiedDigest: maybe *const Hash.Md5.Digest = null, activity: maybe *ViewActivityLog = null,
+                  generation = Swag.U64.Max)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     var admission: TextureAdmission
@@ -852,9 +871,13 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             Memory.copy(unwrap context.output.buffer, ref wait, #sizeof(wait))
         }
 
+        reportViewCook(activity, .Textures, .Dropped, generation: generation)
         return {cook.format, false}
     }
 
+    // Reading the header or returning a retry receipt is not a running cook.
+    reportViewActivity(activity, .Textures, generation: generation)
+    reportViewCook(activity, .Textures, .Started, generation: generation)
     var image = try cook.decodePixels(context.input, admission.previewSide)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     let adjustsMask = not cook.maskCutoffs.isEmpty()
@@ -973,21 +996,26 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 }
 
 // Rebuild only the missing optional mip. The tail stays resident and keeps its original pack.
-private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *TextureCookDevice) fail
+private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *TextureCookDevice,
+                                activity: maybe *ViewActivityLog, generation: u64) fail
     where ends cache
 {
     let recipe = cook.recipe("", 0, 0, vulkanBc7: encoder != null)
     let digests = [Hash.Md5.compute(context.input)]
     if recipe.sourceKey(digests, []) != cook.key or context.isCancelled()
     {
+        reportViewCook(activity, .Textures, .Dropped, generation: generation)
         return
     }
 
     if not try reserveTextureCook(context, cache, ref cook)
     {
+        // The loader parks this same request. Its queued count stays live.
         return
     }
 
+    reportViewActivity(activity, .Textures, generation: generation)
+    reportViewCook(activity, .Textures, .Started, generation: generation)
     let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
@@ -1006,6 +1034,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
         var writer = TextureCook.packWriter(cooked, cook.key, mip0: true)
         context.publication = cache.enqueuePublication(TextureCook.mip0Cooker(), cook.key, ref writer, context)
     }
+    reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format, generation: generation)
 }
 
 // Reads the representative extent and its canvas without allocating decoded pixels.
@@ -1791,11 +1820,8 @@ internal impl ImageStreaming
         {
             let cook = TextureCook.fromDecode(context)
             let encoder = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
-            reportViewActivity(activity, .Textures, generation: generation)
-            reportViewCook(activity, .Textures, .Started, generation: generation)
-            defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
-            try rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder)
-            reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format, generation: generation)
+            defer #fail reportTextureCookFailure(context, activity, generation)
+            try rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder, activity, generation)
         }
 
         image.mip0Retried = true

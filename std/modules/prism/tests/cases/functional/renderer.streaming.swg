@@ -1374,7 +1374,14 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         var competing = cache.reserveCookMemory(budget)
         Swag.require(competing.hasValue() and Cook.availableCookMemory(budget) == 0)
         var context = Streaming.DecodeContext{input: bytes.toSlice()}
-        discard expect decodeCooked(ref context, cook, ref cache, null)
+        var log: ViewActivityLog
+        reportViewCook(ref log, .Textures, .Queued)
+        reportViewCook(ref log, .Textures, .Started)
+        reportViewCook(ref log, .Textures, .Queued)
+        discard expect decodeCooked(ref context, cook, ref cache, null, activity: ref log)
+        let counts = log.cooks[cast(u32, ViewCook.Textures)]
+        Swag.require(counts.queued == 0 and counts.cooking == 1 and not counts.failed and not counts.cooked)
+        Swag.require(not log.pending)
         let head = readLevelsHeader(context.output.toSlice())
         Swag.require(not context.retryMemory and not head.width and head.retryBytes != 0)
         competing = {}

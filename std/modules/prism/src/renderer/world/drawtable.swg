@@ -105,6 +105,7 @@ impl DrawTable
     const TreeCatchUpSlots = 1024_u64
     const OrderChangesMinSlots = 128 * 1024_u64
     const OrderChangesMinEntries = 8 * 1024_u64
+    const StillChunkSlots = 64 * 1024_u64
 
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
@@ -157,7 +158,18 @@ impl DrawTable
         // The records of a still world stay as uploaded, whatever else must be written again.
         let written = world.still and revision and revision == .revision and drawPages == .drawPages.active
         let previousCullCount = .cullRecords.count
-        scope
+        // The first records of a still world go up in chunks: no mirror of them is kept, so none
+        // needs to hold them all at once.
+        let chunked = not written and world.still and .records.isEmpty() and not drawPages and
+                      not .drawPages.directory.descriptor.isValid()
+        if chunked
+        {
+            let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
+            defer profiler?.endJob(writing)
+            try .writeStillRecords(device, world)
+        }
+
+        if not chunked
         {
             let preparing = profiler?.beginJob("prepare draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(preparing)
@@ -187,7 +199,7 @@ impl DrawTable
             }
         }
 
-        if not written
+        if not written and not chunked
         {
             let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
@@ -879,6 +891,45 @@ impl DrawTable
         {
             .dirty.mark(slot)
         }
+    }
+
+    // Writes every record of a still world, `StillChunkSlots` at a time, then releases the
+    // staging: the records of a large world are never all held at once.
+    private mtd writeStillRecords(device: IDevice, world: *const RenderWorld) fail
+    {
+        let count    = world.slotCount()
+        let elements = count * DrawElements
+        if elements > .buffer.count
+        {
+            try .buffer.replace(device, elements + Math.min(DrawHeadroom, elements / 4), [], minimumCapacity: elements)
+        }
+
+        .records.resizeUninitialized(Math.min(count, StillChunkSlots))
+        var first = 0_u64
+        while first < count
+        {
+            let size  = Math.min(StillChunkSlots, count - first)
+            let draws = .records.toSlice()[0 until size]
+            const BatchSize = 8192_u64
+            parallel for |world, draws, first, size| batch in (size + BatchSize - 1) / BatchSize
+            {
+                let start = batch * BatchSize
+                for index in start until Math.min(start + BatchSize, size)
+                {
+                    discard draws[index].refresh(world, first + index, uploaded: false)
+                }
+            }
+
+            let written = Swag.makeSlice(cast([*] const Vector4, cast(*const void, draws.buffer)), size * DrawElements)
+            try .buffer.writeAt(device, first * DrawElements, written)
+            first += size
+        }
+
+        .records.free()
+        .drawPages.active = false
+        .dirty.indices.clear()
+        .dirty.whole = false
+        .refreshAllCulls(world)
     }
 
     // Updates one range of slots, returning the span of the records that changed.

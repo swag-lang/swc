@@ -159,3 +159,33 @@ func drawNextWorld(renderer: *Renderer, worlds: *ViewWorlds, view: *View, scene:
     world.extractStill(ref scene)
     Swag.require(world.slotCount() == 101 and world.transforms.capacity == 101 and world.boxes.capacity == 101)
 }
+
+// A still world larger than one upload chunk writes every record in its place, and keeps no mirror.
+#test
+{
+    var scene = screenCube()
+    for index in 70000
+    {
+        scene.nodes.add(Node{mesh: 0, translation: {cast(f32, index), 0, 0}})
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+    }
+
+    var world: RenderWorld
+    world.extractStill(ref scene)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var table:  DrawTable
+    defer table.release(gpu)
+    expect table.upload(gpu, ref world)
+    Swag.require(table.records.capacity == 0 and table.buffer.buffer.isValid())
+
+    var expected: Array!{Shading.DrawConstants}
+    expected.resize(world.slotCount())
+    for slot in world.slotCount()
+    {
+        discard expected[slot].refresh(ref world, slot, uploaded: false)
+    }
+
+    let contents = unwrap device.contents[table.buffer.buffer.id - 1].buffer
+    Swag.require(Memory.compare(contents, unwrap expected.buffer, expected.count * #sizeof(Shading.DrawConstants)) == 0)
+}

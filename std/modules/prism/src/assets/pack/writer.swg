@@ -28,8 +28,8 @@ struct ResourceInput
         parts:      [..] const ([..] const u8) = []     // Ordered payload slices.
         descriptor: [..] const u8 = []     // Optional bytes stored in the index.
 
-        // The writer reads the single part where the caller holds it instead of copying it. The
-        // caller then keeps the part unchanged until the pack is finished.
+        // The writer reads the parts where the caller holds them instead of copying them. The
+        // caller then keeps them unchanged until the pack is finished.
         borrow: bool = false
     }
 }
@@ -42,7 +42,7 @@ struct WriterResource
     descriptor:     Array!{u8}
     parts:          Array!{u64}     // Size of each part.
     bytes:          Array!{u8}      // The parts, one after the other.
-    borrowed:       [..] const u8 = [] // The one part of a resource whose bytes stay with the caller.
+    borrowed:       Array!{#type [..] const u8}     // The parts whose bytes stay with the caller, instead of `bytes`.
     rawPrefixParts: u64             // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
 }
 
@@ -67,6 +67,7 @@ internal struct PreparedPack
     strings:   Array!{u8}
     inputs:    Array!{ChunkInput}
     payloads:  Array!{Array!{u8}}
+    stitched:  Array!{Array!{u8}}     // Chunks made of several borrowed parts, joined for the layout.
 }
 
 impl Writer
@@ -98,14 +99,36 @@ impl Writer
         .storeResource(ref resource)
     }
 
-    // As [[addRaw]] for one part that stays with the caller, unchanged until the pack is finished.
-    // A dense cooked hierarchy is then not held a second time by its writer.
-    internal mtd addRawBorrowed(kind: u32, name: string, part: [..] const u8, descriptor: [..] const u8)
+    // As [[add]] for parts that stay with the caller, unchanged until the pack is finished, so that
+    // a large cooked resource is not held a second time by its writer.
+    internal mtd addBorrowed(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8 = [])
     {
-        var resource = WriterResource{kind: kind, name: String.from(name), borrowed: part, rawPrefixParts: 1}
-        resource.descriptor.add(descriptor)
-        resource.parts.add(part.count)
+        var resource = borrow(kind, name, parts, descriptor)
         .storeResource(ref resource)
+    }
+
+    // As [[addRaw]] for parts that stay with the caller, as [[addBorrowed]] keeps them.
+    internal mtd addRawBorrowed(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8, prefixParts: u64)
+    {
+        Swag.assert(prefixParts > 0 and prefixParts <= parts.count)
+        var resource = borrow(kind, name, parts, descriptor)
+        resource.rawPrefixParts = prefixParts
+        .storeResource(ref resource)
+    }
+
+    private func borrow(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8)->WriterResource
+    {
+        var resource = WriterResource{kind: kind, name: String.from(name)}
+        resource.descriptor.add(descriptor)
+        resource.parts.reserve(parts.count)
+        resource.borrowed.reserve(parts.count)
+        for part in parts
+        {
+            resource.parts.add(part.count)
+            resource.borrowed.add(part)
+        }
+
+        return resource
     }
 
     // Copies the resources of `inputs` in parallel and registers them in input
@@ -121,11 +144,7 @@ impl Writer
             let input = ref inputs[index]
             if input.borrow
             {
-                Swag.assert(input.parts.count == 1)
-                var resource = WriterResource{kind: input.kind, name: String.from(input.name.toString()), borrowed: input.parts[0]}
-                resource.descriptor.add(input.descriptor)
-                resource.parts.add(input.parts[0].count)
-                output[index] = #move resource
+                output[index] = borrow(input.kind, input.name.toString(), input.parts, input.descriptor)
                 continue
             }
 
@@ -195,18 +214,9 @@ impl Writer
     }
 
     // Returns the bytes of the pack file.
-    mtd finish()->Array!{u8} => .finishReserved(null)
-
-    // The compressed size is exact only after laying out the chunks. Let a bounded
-    // destination charge that size before allocating the final contiguous file.
-    internal mtd finishReserved(reserve: maybe func||(u64)->bool)->Array!{u8}
+    mtd finish()->Array!{u8}
     {
         let pack = .prepare()
-        if reserve and not reserve(pack.size)
-        {
-            return {}
-        }
-
         return pack.toBytes()
     }
 
@@ -252,13 +262,19 @@ impl Writer
         var parts:    Array!{Range}
         var inputs:   Array!{ChunkInput}
         var strings:  Array!{u8}
+        var stitched: Array!{Array!{u8}}
         entries.reserve(.resources.count)
         parts.reserve(partCount)
         strings.reserve(stringSize)
         for index in .resources.count
         {
             let resource = ref .resources[ordered ? index : order[index]]
-            let data     = resource.borrowed.count ? resource.borrowed : resource.bytes.toSlice()
+            var total    = resource.bytes.count
+            for part in resource.borrowed
+            {
+                total += part.count
+            }
+
             if sections.isEmpty() or sections.backPtr().kind != resource.kind
             {
                 sections.add({kind: resource.kind, firstResource: cast(u32, entries.count)})
@@ -272,7 +288,7 @@ impl Writer
                                       firstPart: cast(u32, parts.count),
                                       partCount: cast(u32, resource.parts.count),
                                       firstChunk: cast(u32, inputs.count),
-                                      size: data.count}
+                                      size: total}
             strings.add(resource.name.toSlice())
             strings.add(resource.descriptor.toSlice())
 
@@ -287,21 +303,21 @@ impl Writer
                 let newRange = raw ? partIndex >= resource.rawPrefixParts : offset - chunkStart + size > ChunkSize
                 if newRange and offset > chunkStart
                 {
-                    inputs.add({data[chunkStart until offset], raw})
+                    inputs.add({chunkBytes(resource, chunkStart, offset, ref stitched), raw})
                     chunkStart = offset
                 }
 
                 offset += size
                 while offset - chunkStart > ChunkSize
                 {
-                    inputs.add({data[chunkStart until chunkStart + ChunkSize], raw})
+                    inputs.add({chunkBytes(resource, chunkStart, chunkStart + ChunkSize, ref stitched), raw})
                     chunkStart += ChunkSize
                 }
             }
 
             if offset > chunkStart
             {
-                inputs.add({data[chunkStart until offset], raw})
+                inputs.add({chunkBytes(resource, chunkStart, offset, ref stitched), raw})
             }
 
             entry.chunkCount = cast(u32, inputs.count) - entry.firstChunk
@@ -335,7 +351,44 @@ impl Writer
         let size = chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize
         return {producer: .producer, key: .key, size: size, indexSize: indexSize,
                 sections: #move sections, resources: #move entries, parts: #move parts,
-                chunks: #move chunks, strings: #move strings, inputs: #move inputs, payloads: #move payloads}
+                chunks: #move chunks, strings: #move strings, inputs: #move inputs, payloads: #move payloads,
+                stitched: #move stitched}
+    }
+
+    // Returns the bytes from `first` to `end` of `resource`. A range over several borrowed parts is
+    // joined in `stitched`, which the layout keeps.
+    private func chunkBytes(resource: *const WriterResource, first, end: u64, stitched: *Array!{Array!{u8}})->[..] const u8
+    {
+        if resource.borrowed.isEmpty()
+        {
+            return resource.bytes.toSlice()[first until end]
+        }
+
+        var joined: Array!{u8}
+        var offset = 0_u64
+        for part in resource.borrowed
+        {
+            let next = offset + part.count
+            if next > first and offset < end
+            {
+                if offset <= first and end <= next
+                {
+                    return part[first - offset until end - offset]
+                }
+
+                if joined.isEmpty()
+                {
+                    joined.reserve(end - first)
+                }
+
+                joined.add(part[Math.max(first, offset) - offset until Math.min(end, next) - offset])
+            }
+
+            offset = next
+        }
+
+        stitched.add(#move joined)
+        return stitched.backPtr().toSlice()
     }
 
     // Writes the pack to the file `path`, replacing it.

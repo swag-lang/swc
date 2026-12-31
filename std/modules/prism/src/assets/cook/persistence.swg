@@ -66,6 +66,10 @@ struct PackWrite
     cookMemory:  Shared!{MemoryCharge}
 }
 
+// A pack of this size is written from its layout on the thread that cooked it, unless a shared tier
+// needs it whole: it would fill most of the queue, as a second copy of its content.
+const DirectPackBytes = 64 * 1024 * 1024_u64
+
 // Assembly, queued packs and the write in flight share one budget. An oversized pack runs alone.
 func canQueuePack(count: u64, bytes, size: u64)->bool
 {
@@ -146,23 +150,38 @@ impl PackWrites
 
         let writes = me
         let limit  = cache.localPackLimit()
-        var full   = false
-        var bytes  = writer.finishReserved(func|writes, context, limit, ref full|(size: u64)->bool
+        var pack   = writer.prepare()
+        if limit != 0 and pack.size > limit
         {
-            full = limit != 0 and size > limit
-            return not full and writes.reserve(size, context)
-        })
-        if bytes.isEmpty()
-        {
-            if full and (not context or not context.isCancelled())
+            if context and context.isCancelled()
             {
-                cache.noteWriteFailure(.CacheFull)
-                let publication = Publication.create()
-                publication.complete(.CacheFull)
-                return publication
+                return {}
             }
+
+            cache.noteWriteFailure(.CacheFull)
+            let publication = Publication.create()
+            publication.complete(.CacheFull)
+            return publication
+        }
+
+        if pack.size >= DirectPackBytes and not cache.writesShared()
+        {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
+            let publication = Publication.create()
+            publication.complete(cache.putLocalPack(name.toString(), ref pack))
+            return publication
+        }
+
+        if not writes.reserve(pack.size, context)
+        {
             return {}
         }
+
+        var bytes = pack.toBytes()
 
         .mutex.lock()
         defer .mutex.unlock()

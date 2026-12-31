@@ -412,7 +412,7 @@ impl MeshCook
             }
 
             let descriptor = descriptorOf(cooked)
-            writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
+            writer.addBorrowed(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         }
 
         return #move writer

@@ -664,6 +664,17 @@ impl Cache
         return Shared!{MemoryCharge}.create({cache: me, bytes: bytes, processLimit: shared ? limit : 0})
     }
 
+    // Returns whether a tier of this cache is written for other machines, which takes the bytes of a pack.
+    internal mtd const writesShared()->bool
+    {
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            return true
+        }
+
+        return false
+    }
+
     internal mtd const localPackLimit()->u64
     {
         // A writable shared tier can still preserve a complete result.
@@ -1576,14 +1587,7 @@ internal impl Cache
         scope
         {
             var prepared = writer.prepare()
-            let pack = ref prepared
-            discard .putLocal(fileName(cooker, key), pack.size, func|pack|(path: string, reserve: u64) fail
-            {
-                try writeReplacing(path, func|pack|(stagedPath: string) fail
-                {
-                    try pack.writeFile(stagedPath)
-                }, minimumFreeSpace: reserve)
-            })
+            discard .putLocalPack(fileName(cooker, key), ref prepared)
         }
 
         deref writer = {}
@@ -1633,6 +1637,18 @@ internal impl Cache
         return .putLocal(name, bytes.count, func|bytes|(path: string, reserve: u64) fail
         {
             try writeReplacing(path, bytes, minimumFreeSpace: reserve)
+        })
+    }
+
+    // As [[putLocal]] for a pack written from its layout, without its bytes in one buffer.
+    mtd putLocalPack(name: string, pack: *const Streaming.Pack.PreparedPack)->PublicationState
+    {
+        return .putLocal(name, pack.size, func|pack|(path: string, reserve: u64) fail
+        {
+            try writeReplacing(path, func|pack|(stagedPath: string) fail
+            {
+                try pack.writeFile(stagedPath)
+            }, minimumFreeSpace: reserve)
         })
     }
 

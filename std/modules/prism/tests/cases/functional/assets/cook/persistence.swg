@@ -284,3 +284,38 @@ using Core
     Swag.require(data.toSlice() == cast([..] const u8, "uvwxyz"))
     Swag.check(cache.tiers[0].local!.used == 6)
 }
+
+// A large pack is written from its layout, without its bytes in one buffer, and reads the parts
+// where their owner holds them: the file is the one [[Prism.Streaming.Pack.Writer.finish]] returns.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let directory = CookDirectory.create("direct-pack")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers})
+
+    let cooker = Cook.Cooker{name: "test", version: 1}
+    let key    = expect cache.keyOf(Cook.Recipe{cooker: cooker})
+    var large  = testNoiseBytes(70 * 1024 * 1024, 1)
+    var tail   = testNoiseBytes(100_000, 2)
+    let parts: [3] [..] const u8 = [large[0 until 1000], large[1000 until large.count], tail.toSlice()]
+
+    var borrowed = Streaming.Pack.Writer.create(1, 2)
+    borrowed.addBorrowed(1, "resource", parts)
+    borrowed.addRawBorrowed(1, "raw", parts, [], 2)
+    var copied = Streaming.Pack.Writer.create(1, 2)
+    copied.add(1, "resource", parts)
+    copied.addRaw(1, "raw", parts, [], 2)
+    let expected = copied.finish()
+
+    let publication = cache.enqueuePublication(cooker, key, ref borrowed)
+    Swag.require(publication.state() == .Committed)
+    let written = expect File.readAllBytes(Path.combine(directory.path.toString(), Cook.Cache.fileName(cooker, key)))
+    Swag.require(written.count == expected.count)
+    Swag.require(Memory.compare(unwrap written.buffer, unwrap expected.buffer, expected.count) == 0)
+}

@@ -208,7 +208,7 @@ namespace MeshPageCook
                 let page = partSlice[child until child + 1]
                 if dag.uploadReady
                 {
-                    writer.addRawBorrowed(cast(u32, CookedSection.MeshClusters), name, page[0], [])
+                    writer.addRawBorrowed(cast(u32, CookedSection.MeshClusters), name, page, [], 1)
                 }
                 else
                 {

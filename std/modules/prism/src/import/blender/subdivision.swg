@@ -203,8 +203,6 @@ private func sharpnessOf(crease: f32)->f32
     return value * value * Usd.InfinitelySharp
 }
 
-private func edgeKey(a, b: u32)->u64 => (cast(u64, Math.min(a, b)) << 32) | Math.max(a, b)
-
 impl MeshSource
 {
     // Returns how many levels of `settings` keep the mesh within the budgets, zero for none.

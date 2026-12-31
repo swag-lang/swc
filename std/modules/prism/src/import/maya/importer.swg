@@ -2,14 +2,6 @@
 
 using Core, Core.Errors
 
-func invalidError(format: string, values: ...)->InvalidFormatError
-    where result from nothing
-        => InvalidFormatError{Errors.mkString(Format.toString(format, values))}
-
-func limitError(format: string, values: ...)->OverflowError
-    where result from nothing
-        => OverflowError{Errors.mkString(Format.toString(format, values))}
-
 struct Importer {}
 
 impl ISceneImporter for Importer

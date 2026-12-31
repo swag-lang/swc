@@ -6,7 +6,7 @@ using Core, Core.Math
 //
 // This is the one place that decides how such an array reaches the GPU: a storage buffer of
 // device memory, named by its entry in the bindless buffer table, which the shader indexes with
-// `prismBuffer`. A compute pass can fill the same buffer without a change to the code that fills
+// `bufferAt`. A compute pass can fill the same buffer without a change to the code that fills
 // or indexes the array.
 struct ElementArray
 {
@@ -755,7 +755,7 @@ func buildSkinVertices(primitive: *const Primitive)->Array!{SkinVertex}
 }
 
 // Returns the joints, then the weights, of the influence sets of `primitive` past the first, set
-// by set for each vertex, as `deformVertex` reads them.
+// by set for each vertex, as `shaders/deformedvertex.swg` reads them.
 func buildExtraInfluences(primitive: *const Primitive)->Array!{Vector4}
 {
     var result: #returntype

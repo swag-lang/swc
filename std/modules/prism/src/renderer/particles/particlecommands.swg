@@ -96,7 +96,8 @@ impl Renderer
     }
 }
 
-private func noParticleArguments(name: string, arguments: [..] const string) fail
+// Rejects arguments given to a command that takes none.
+internal func noParticleArguments(name: string, arguments: [..] const string) fail
 {
     if arguments.count
     {

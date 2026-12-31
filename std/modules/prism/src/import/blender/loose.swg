@@ -2,8 +2,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private func edgeKey(a, b: u32)->u64 => (cast(u64, Math.min(a, b)) << 32) | Math.max(a, b)
-
 impl MeshSource
 {
     // Returns the edges and vertices of a mesh that no face uses, which Blender draws as wires and

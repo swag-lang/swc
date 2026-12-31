@@ -309,7 +309,7 @@ impl ParticleTrail
                     description: "Reports the number of drawable points held by this trail"},
              invoke: func|trail = me|(name, arguments, receive) fail
              {
-                 try noTrailArguments(name, arguments)
+                 try noParticleArguments(name, arguments)
                  if receive
                  {
                      try receive(trail.strip().points.count)
@@ -319,17 +319,9 @@ impl ParticleTrail
                     description: "Discards the sampled path so the next point starts a new ribbon"},
              invoke: func|trail = me|(name, arguments, _) fail
              {
-                 try noTrailArguments(name, arguments)
+                 try noParticleArguments(name, arguments)
                  trail.clear()
              }}]
         try catalog.add(target, label, bindings)
-    }
-
-    private func noTrailArguments(name: string, arguments: [..] const string) fail
-    {
-        if arguments.count
-        {
-            fail Errors.BadParameterError{Errors.mkString(Format.toString("Command [[%]] takes no arguments", name))}
-        }
     }
 }

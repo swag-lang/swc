@@ -431,7 +431,6 @@ impl VirtualShadowMaps
     const RecordWords    = cast(u32, GraphRecords.RecordBytes / 4)
 
     // The state of the GPU, in words (shaders/virtualpages.swg).
-    const PoolCapacity  = Shading.VirtualPool
     const Groups        = Shading.VirtualGroups
     const GroupCounters = cast(u32, #offsetof(Shading.VirtualCounters.groups) / 4)
     const CounterWords  = cast(u32, #sizeof(Shading.VirtualCounters) / 4)

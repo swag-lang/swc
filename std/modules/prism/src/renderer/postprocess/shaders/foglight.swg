@@ -7,12 +7,12 @@ struct FogLightPush
 {
     view:        ConstElements!{ScreenView}
     depth:       Sampled
-    destination: u32       // Cells, or the marks of the frame for `markCells`.
-    history:     u32       // Cells of the frame before, or the image of the extinction that `markCells` writes.
+    destination: u32       // Cells, or the marks of the frame for the marking entry.
+    history:     u32       // Cells of the frame before, or the image of the extinction that the marking entry writes.
     size:        u32       // Columns across, then down from bit 16.
     probes:      u32       // Constants of the probe volume, zero for none.
     slices:      u32       // Slices, then fog volumes from bit 16.
-    volumes:     u32       // Descriptor of these volumes, or the texture of the extinction once `markCells` found it.
+    volumes:     u32       // Descriptor of these volumes, or the texture of the extinction once the marking entry found it.
     medium:      F32x4     // Density, base height, falloff with the height, anisotropy.
     toward:      F32x3     // Unit direction to a light that the light data does not have.
     far:         f32
@@ -37,7 +37,7 @@ const FogLightShadows       = 2_u32           // The atlas has their shadows.
 const FogLocalShadows       = 4_u32           // Local lights read theirs too.
 const FogHistory            = 8_u32           // The cells of the frame before are valid.
 const FogVirtualShadows     = 16_u32          // Directional lights read their pages of the virtual shadow maps.
-const FogPagesMarked        = 32_u32          // `markCells` ran.
+const FogPagesMarked        = 32_u32          // The marking entry, `lightCells` with `OnlyMarks`, ran.
 const FogMediumBins         = 64_u32          // The volume buffer includes particles or local edits in its bins.
 const FogParticleShadows    = 128_u32         // Puffs attenuate the dominant direct source.
 const FogParticleTwoSamples = 1_u32 << 16     // Sample particle media twice along the cell depth.
@@ -189,13 +189,6 @@ private func particleShadowDetail(local: F32x3, parameters: F32x4, footprint: f3
 {
     let envelope = Swag.max(1 - Swag.vecDot(local, local), 0)
     return particleProfile(local, parameters, footprint, envelope) - envelope
-}
-
-// The segment between a point and a light, in the image.
-struct FogSight
-{
-    start, step: F32x4
-    along:       f32
 }
 
 impl FogLightPush

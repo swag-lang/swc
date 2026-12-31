@@ -157,8 +157,8 @@ impl TextureProgram
         let primary = ref .sources[0]
         let info    = try File.info(primary.path)
         var decoder = Prism.ImageDecoder.create!{TextureProgramDecoder}(Version, .width, .height, (try .parameters()).toSlice())
-        // One source is unpacked at a time. Allow the package payload, the
-        // codec input and its scratch, plus a full RGBA decode for fallback.
+        // The reader takes the unpacked source. Allow one further copy for
+        // joined image chunks and a full decode with scratch for fallback.
         var largest = 0_u64
         for source in .sources
         {
@@ -168,7 +168,7 @@ impl TextureProgram
         let pixels = cast(u64, .width) * .height
         if largest <= Swag.U64.Max / 8 and pixels <= Swag.U64.Max / 32
         {
-            decoder.previewBytes = largest * 3 + pixels * 8
+            decoder.previewBytes = largest * 2 + pixels * 8
         }
 
         return {path: primary.path, offset: primary.offset, size: primary.size, modified: info.lastWriteTime,
@@ -307,8 +307,8 @@ private impl ProgramRun
         }
 
         .primaryRead = true
-        let bytes = try decodePayload(stored, cast #bit(PayloadStorage, storage), rawSize)
-        return {image: try decodeTextureSource(ref source, bytes.toSlice(), .previewSide), srgb: srgb, flipGreen: flipGreen}
+        var bytes = try decodePayload(stored, cast #bit(PayloadStorage, storage), rawSize)
+        return {image: try decodeProgramTexture(ref source, #move bytes, .previewSide), srgb: srgb, flipGreen: flipGreen}
     }
 
     mtd prepare()->SourceTexture fail

@@ -363,6 +363,10 @@ impl Streaming.ISource for CatalogReadSource
     addImageFile(ref scene, path)
     addImageFile(ref scene, path)
     scene.materials[0].setTexture(.Emissive, {texture: 1})
+    scene.materials[0].alphaMode = .Blend
+    scene.materials[1].alphaMode = .Mask
+    scene.materials[0].setTexture(.Opacity, {texture: 1})
+    scene.materials[1].setTexture(.Opacity, {texture: 1})
     scene.roots.clear()
     var device: RecordingDevice
     let gpu:    IDevice = ref device
@@ -379,6 +383,10 @@ impl Streaming.ISource for CatalogReadSource
     let dark        = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.ColorBlack)].entry.index
     Swag.require(placeholder != dark and renderer.materials[0].maps[0].x == placeholder)
     Swag.require(renderer.materials[0].maps[cast(u32, TextureSlot.Emissive)].x == dark and renderer.materials[1].maps[0].x == placeholder)
+    let opacity = cast(u32, TextureSlot.Opacity)
+    let clear = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.DataClear)].entry
+    Swag.require(clear.isValid() and renderer.materials[0].maps[opacity].x == clear.index)
+    Swag.require(renderer.materials[1].maps[opacity].x == renderer.imagePlaceholders[cast(u32, TexturePlaceholder.DataWhite)].entry.index)
 
     renderer.setImageStreamingActive(1, true)
     renderer.setImageStreamingActive(1, false)

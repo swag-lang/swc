@@ -113,6 +113,45 @@ private func readTextureSource(package: *const Package, bytes: [..] const u8)->T
     return #move result
 }
 
+func decodeProgramTexture(source: *const TextureSource, bytes: #move Array!{u8}, previewSide: s32)->Pixel.Image fail
+{
+    let png  = bytes.count >= PngHeader.count and Slice.equals(bytes.toSlice()[until PngHeader.count], PngHeader)
+    let jpeg = bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
+    if not previewSide or not (png or jpeg)
+    {
+        return try decodeTextureSource(source, bytes.toSlice(), previewSide)
+    }
+
+    let options = Pixel.DecodeOptions{maxPixels: cast(u64, source.width) * source.height, decodeMetadata: false}
+    var reader = try Pixel.ImageReader.decodeOwned("", #move bytes, options)
+    if reader.info.frames.isEmpty() or reader.info.frames[0].width != source.width or reader.info.frames[0].height != source.height
+    {
+        fail InvalidFormatError{"Unreal image size disagrees with its source metadata."}
+    }
+
+    var preview = try reader.readPreview(0, previewSide)
+    return textureChannels(source, #move preview.image, png)
+}
+
+private func textureChannels(source: *const TextureSource, image: #move Pixel.Image, png: bool)->Pixel.Image
+{
+    if png and source.format == "TSF_BGRA8"
+    {
+        // TextureSource writes its BGRA source samples to PNG in RGBA byte order.
+        if image.pixelFormat != .RGBA8
+        {
+            image = image.convertedSamplesTo(.RGBA8)
+        }
+
+        for i in cast(u64, image.width) * cast(u64, image.height)
+        {
+            swap(ref image.pixels[i * 4], ref image.pixels[i * 4 + 2])
+        }
+    }
+
+    return #move image
+}
+
 func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8, previewSide = 0_s32)->Pixel.Image fail
 {
     let png  = bytes.count >= PngHeader.count and Slice.equals(bytes[until PngHeader.count], PngHeader)
@@ -120,43 +159,13 @@ func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8, pre
     if png or jpeg
     {
         let options = Pixel.DecodeOptions{maxPixels: cast(u64, source.width) * source.height, decodeMetadata: false}
-        var image: Pixel.Image
-        if previewSide
-        {
-            var reader = try Pixel.ImageReader.decode("", bytes, options)
-            if reader.info.frames.isEmpty() or reader.info.frames[0].width != source.width or reader.info.frames[0].height != source.height
-            {
-                fail InvalidFormatError{"Unreal image size disagrees with its source metadata."}
-            }
-
-            var preview = try reader.readPreview(0, previewSide)
-            image = #move preview.image
-        }
-        else
-        {
-            image = try Pixel.Image.decode(bytes, options)
-        }
-
-        if not previewSide and (image.width != source.width or image.height != source.height)
+        var image = try Pixel.Image.decode(bytes, options)
+        if image.width != source.width or image.height != source.height
         {
             fail InvalidFormatError{"Unreal image size disagrees with its source metadata."}
         }
 
-        if png and source.format == "TSF_BGRA8"
-        {
-            // TextureSource writes its BGRA source samples to PNG in RGBA byte order.
-            if image.pixelFormat != .RGBA8
-            {
-                image = image.convertedSamplesTo(.RGBA8)
-            }
-
-            for i in cast(u64, image.width) * cast(u64, image.height)
-            {
-                swap(ref image.pixels[i * 4], ref image.pixels[i * 4 + 2])
-            }
-        }
-
-        return #move image
+        return textureChannels(source, #move image, png)
     }
 
     if source.format == "TSF_BGRE8"

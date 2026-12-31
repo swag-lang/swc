@@ -264,7 +264,9 @@ impl ViewerWorkspace
         catch serializer.serialize("Scope.ActiveScene", ref selected)
     }
 
-    // Resolving an alias or an offline share can block inside the filesystem.
+    // Resolving an alias can block inside the filesystem. A share is not asked anything, so that
+    // the tabs of a reader whose drive is off come back at once: only sessions written before a
+    // tab kept its folder need to know what a path is.
     mtd scanSavedScenes()
         where ends .restoreScan
     {
@@ -276,7 +278,8 @@ impl ViewerWorkspace
                 .restoreScan.addPath(view.path,
                                      checkFolder: record.supportsExplorerPair() and
                                                   view.explorer.path.isEmpty() and
-                                                  not .indexRestartSession.active)
+                                                  not .indexRestartSession.active and
+                                                  not Directory.isRemote(view.path))
                 for path in view.location.paths
                 {
                     .restoreScan.addPath(deref path)

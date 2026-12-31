@@ -113,6 +113,7 @@ Run from a Linux checkout, with a Release `swc`. This one command measures every
 python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
+The `release-safe` column is the same Swag program with runtime safety, timed in the same run.
 `--only code` or `--only compile` measures one half, and `--compiler` selects another `swc`, such as the
 one of a release. `--kernels` selects a comma-separated subset. Swag is built with `-bc release`. gcc and clang
 appear at `-O2` and at `-O3 -march=x86-64-v3`, rustc at `opt-level=3`, and Go with its default

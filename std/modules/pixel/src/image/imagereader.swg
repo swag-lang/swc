@@ -481,6 +481,22 @@ public impl ImageReader
         return result
     }
 
+    // Takes ownership of encoded bytes and indexes them as [[Pixel.ImageReader.decode]] does.
+    //
+    // The reader keeps the allocation until it closes. Do not use mutable views of the
+    // array after moving it. The retained byte limit includes its full capacity. Invalid
+    // input and exceeded limits report `fail` and release the moved allocation.
+    func decodeOwned(fileName: string, bytes: #move Array!{u8}, options: DecodeOptions = {})->ImageReader fail
+    {
+        try checkEncodedInput(bytes.count, options)
+        try options.checkRetainedBytes(bytes.capacity, 0)
+        let found = try Image.selectDecoder(fileName, bytes.toSlice())
+        var result: #returntype
+        result.bytes = #move bytes
+        try result.indexImages(found.type, options)
+        return result
+    }
+
     // Indexes the images without decoding their pixels or embedded metadata.
     //
     // The encoded bytes are borrowed for this call. The returned index owns its frame information.

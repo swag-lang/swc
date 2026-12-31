@@ -2,6 +2,21 @@
 
 using Core, Core.Math, Viewers.Model.Unreal
 
+// A reduced PNG from a material program keeps the package's BGRA channel order.
+#test
+{
+    var image = Pixel.Image.create(8, 8, .RGBA8)
+    image.fill(Pixel.Color.fromArgb(255_u8, 255_u8, 0_u8, 0_u8))
+    var encoded = expect image.encode("memory.png")
+    encoded.makeLinear()
+    var bytes: Array!{u8}
+    bytes.add(encoded.toSlice())
+    let source = TextureSource{width: 8, height: 8, format: String.from("TSF_BGRA8")}
+    let preview = expect decodeProgramTexture(ref source, #move bytes, 2)
+    Swag.require(preview.width == 2 and preview.height == 2)
+    Swag.require(preview.pixels[0] == 0 and preview.pixels[2] == 255 and preview.pixels[3] == 255)
+}
+
 // Writes raw BGRA pixels in the middle of a file, as a package holds them, and returns the
 // texture found there. Every pixel has the same color.
 func packTexture(path: string, width, height: u32, color: [4] u8)->StoredTexture

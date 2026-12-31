@@ -42,6 +42,87 @@ func hierarchy()->Scene
     return result
 }
 
+// A change of GPU eligibility must preserve the order and membership of the
+// visible CPU draws. A short prefix must not enlarge the first dense leaf.
+#test
+{
+    var scene = hierarchy()
+    scene.meshes.add(triangles([{0, 0, 0}, {0, 0, 1}]))
+    scene.nodes[2].mesh = 1
+    scene.nodes[2].translation = {}
+    for i in InstanceTree.Fanout * 3 + 3
+    {
+        let transform = Transform3{{i < InstanceTree.Fanout * 2 ? 50 : 0, 0, 0}, Quaternion.Identity, {i % 2 == 0 ? 1 : -1, 1, 1}}
+        scene.nodes[2].instances.add(transform)
+    }
+
+    var world: RenderWorld
+    world.extractStill(ref scene)
+    let planes = CullPlanes.from(Matrix4x4.createIdentity())
+    Swag.require(world.stillBlocks.count == 5 and world.stillBlocks[0].mesh == 0)
+    Swag.require(world.stillBlocks[1].first == 1 and world.stillBlocks[1].mesh == 1)
+    var counts: Array!{u32}
+    counts.resize(4)
+    for mesh, slot in world.meshes
+    {
+        counts[mesh * 2 + (world.mirrored[slot] ? 1 : 0)] += 1
+    }
+
+    let before = [counts[2], counts[3]]
+    world.cameraCounts(planes, ref counts)
+    Swag.require(counts[0] + counts[1] == 1)
+    Swag.require(counts[2] + InstanceTree.Fanout == before[0])
+    Swag.require(counts[3] + InstanceTree.Fanout == before[1])
+    var cpu: CpuCullSlots
+    for revision in 3_u64
+    {
+        let primitives: [3] bool = [true, revision != 0, revision == 2]
+        let meshes: [2] bool = [true, revision == 2]
+        var actual, expected: Array!{DrawItem}
+        cpu.cull(ref world, {true, primitives, meshes, revision + 1}, planes, ref actual)
+        for slot in world.slotCount()
+        {
+            world.cullSlot(planes, slot, ref expected, primitives)
+        }
+
+        Swag.require(actual.count == expected.count and cpu.position.isEmpty())
+        Swag.require((actual.count == 0) == (revision == 2))
+        for item, index in actual
+        {
+            Swag.require(item.id() == expected[index].id())
+        }
+    }
+}
+
+// Interleaved placements without authored cutoffs still form compact spatial
+// blocks. Picking by source instance must find the original transform.
+#test
+{
+    var scene = hierarchy()
+    scene.roots.clear()
+    scene.roots.add(2)
+    let node = ref scene.nodes[2]
+    node.translation = {}
+    for i in InstanceTree.Fanout * 2
+    {
+        node.instances.add(Transform3{{i % 2 == 0 ? 0 : 100, 0, 0}, Quaternion.Identity, Vector3.One})
+    }
+
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {}, false)
+    Swag.require(world.stillBlocks.count == 2 and world.distanceBlocks.isEmpty())
+    for handle, index in world.instancesOf(2)
+    {
+        let point = world.transform(handle).transformPoint({})
+        Swag.require(point.x == (index % 2 == 0 ? 0 : 100))
+    }
+
+    var counts: Array!{u32}
+    counts.add(cast(u32, world.instanceCount()))
+    world.cameraCounts(CullPlanes.from(Matrix4x4.createIdentity()), ref counts)
+    Swag.require(counts[0] == InstanceTree.Fanout)
+}
+
 // Distance-limited instances keep placement indices when the eye crosses a
 // boundary. A view with several cameras restores every placement.
 #test

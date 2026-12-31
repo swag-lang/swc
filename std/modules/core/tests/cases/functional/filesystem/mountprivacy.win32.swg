@@ -26,6 +26,17 @@
     Swag.require(linked.privateMode and direct.channel == linked.channel and direct.instance == linked.instance)
 }
 
+// An ordinary share is told apart without asking its server, and its path is kept as written.
+#test
+{
+    Swag.require(File.mountPrivacyOrdinaryShareNative(#raw "\\server.invalid\public\file.txt"))
+    Swag.require(File.mountPrivacyOrdinaryShareNative("//server.invalid/public/file.txt"))
+    Swag.require(not File.mountPrivacyOrdinaryShareNative(#raw "\\swagvault\12345\file.txt"))
+    Swag.require(not File.mountPrivacyOrdinaryShareNative(#raw "\\?\UNC\SWAGVAULT\12345\file.txt"))
+    Swag.require(not File.mountPrivacyOrdinaryShareNative(CoreTests.makeFilesystemTestPath("privacy_local")))
+    Swag.require(not File.MountPrivacy.query(#raw "\\server.invalid\public\file.txt").privateMode)
+}
+
 // WinFsp's final UNC name identifies a Vault mount even when its publisher cannot be read.
 #test
 {

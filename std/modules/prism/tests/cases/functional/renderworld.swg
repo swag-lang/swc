@@ -93,6 +93,35 @@ func hierarchy()->Scene
     }
 }
 
+// Interleaved placements without authored cutoffs still form compact spatial
+// blocks. Picking by source instance must find the original transform.
+#test
+{
+    var scene = hierarchy()
+    scene.roots.clear()
+    scene.roots.add(2)
+    let node = ref scene.nodes[2]
+    node.translation = {}
+    for i in InstanceTree.Fanout * 2
+    {
+        node.instances.add(Transform3{{i % 2 == 0 ? 0 : 100, 0, 0}, Quaternion.Identity, Vector3.One})
+    }
+
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {}, false)
+    Swag.require(world.stillBlocks.count == 2 and world.distanceBlocks.isEmpty())
+    for handle, index in world.instancesOf(2)
+    {
+        let point = world.transform(handle).transformPoint({})
+        Swag.require(point.x == (index % 2 == 0 ? 0 : 100))
+    }
+
+    var counts: Array!{u32}
+    counts.add(cast(u32, world.instanceCount()))
+    world.cameraCounts(CullPlanes.from(Matrix4x4.createIdentity()), ref counts)
+    Swag.require(counts[0] == InstanceTree.Fanout)
+}
+
 // Distance-limited instances keep placement indices when the eye crosses a
 // boundary. A view with several cameras restores every placement.
 #test

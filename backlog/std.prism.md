@@ -1709,7 +1709,10 @@ window samples the scene texture directly. Headless callers can request CPU read
     view on Electric Dreams reserved against 876,992 candidate placements
     instead of 1,717,761 before expanding levels and material sections.
     This is a conservative capacity, not the draw count. Shadow views keep
-    their own capacities. The host guard interrupted the run at 44 s with
+    their own capacities. Sorting dense camera placements in Morton order
+    before forming the blocks further reduced that bound to 569,408 while
+    retaining source-indexed handles. Both runs ended under memory pressure
+    before a stable timing comparison. The first stopped at 44 s with
     about 743 MiB free while another build was active. Recheck steady time
     independently. The source placements and the draw table are still global.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles

@@ -1036,3 +1036,19 @@ products.
   within a second through either path, reaching the watch limit degrades to scheduled rescans
   with a visible reason, and changes made while Scope was closed are found on launch.
 - Related: app.scope.files.003, platform.portability.108
+
+### platform.portability.110 — The native tests can stop without completing
+
+- Tags: #bug #test #flaky #investigate #concurrency #linux
+- Evidence: on the merge 2193919251, one run of `python tools/tool.py unittests native -bc release-safe -j 1`
+  on a loaded host of 4 processors stopped in the tests that run in memory. The last line was `event=start`
+  of `scheduler_background.swg:128`, a test that leaves at once there, and nothing followed for 15 minutes.
+  About 1,200 later complete runs of the same tests, in memory and as a file, did not stop, nor did as many
+  with the sources and the compiler of before 7f98212917. That commit changes the locks of
+  `runtime/valueborrow.swg`; reading them again shows no order that can stop, which proves nothing.
+  Under the same load, about 1 run in 200 fails a test, before and after that commit, among them
+  `allocator_stale_access.swg:185`. The message was not kept.
+- Next: read the stacks of all the threads of a process that stops, before ending it, and keep the output
+  of a run that fails. `--run-timeout` does not cover the tests in memory.
+- Done when: the cause of the stop is known and corrected, and the failures under load are explained.
+- Related: platform.portability.001, app.scope.012

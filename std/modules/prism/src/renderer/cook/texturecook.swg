@@ -959,6 +959,9 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 
     let cooked = try cook.cook(image, partial or admission.previewSide ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
                                reducedColor: partial and cook.splitColor ? ref reducedColor : null)
+    // The levels own their bytes: the publication below, which may wait for the writer, holds
+    // no decoded pixels.
+    releaseSourcePixels(ref image, ref reducedColor, ref stored)
     partial = partial or admission.previewSide != 0
     if context.isCancelled()
     {
@@ -995,6 +998,18 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     return {cooked.format, partial}
 }
 
+// Releases the decoded pixels of a texture cook once its levels are built.
+private func releaseSourcePixels(image: *Pixel.Image, reducedColor: maybe *Pixel.Image, stored: *Pixel.CompressedTextureSource)
+{
+    image.pixels.free()
+    if reducedColor
+    {
+        reducedColor.pixels.free()
+    }
+
+    deref stored = {}
+}
+
 // Rebuild only the missing optional mip. The tail stays resident and keeps its original pack.
 private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *TextureCookDevice,
                                 activity: maybe *ViewActivityLog, generation: u64) fail
@@ -1016,7 +1031,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
 
     reportViewActivity(activity, .Textures, generation: generation)
     reportViewCook(activity, .Textures, .Started, generation: generation)
-    let image = try cook.decodePixels(context.input)
+    var image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
     if not cook.decoder and Utf8.startsWith(context.input, "DDS ")
@@ -1029,6 +1044,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
     }
 
     let cooked = try cook.cook(image, encoder, context, blocks, baseFormat: ref format)
+    releaseSourcePixels(ref image, null, ref stored)
     if cooked.levels.count and cooked.vulkanBc7 == (encoder != null) and not context.isCancelled()
     {
         var writer = TextureCook.packWriter(cooked, cook.key, mip0: true)

@@ -22,7 +22,7 @@ struct CookedClusterGroup
     error:      f32     // Largest error of what it produced, in the primitive's local units; at least that of its children.
     firstChild: u32     // Its children follow those of the previous group.
     childCount: u32
-    spacing:    f32     // Mean projected sample spacing of an aggregate, zero on a continuous surface.
+    spacing:    f32        // Mean projected sample spacing of an aggregate, zero on a continuous surface.
     reach:      Bounds     // Box of its children and of every group below it, which a traversal of the hierarchy skips with it (std.prism.098).
 }
 
@@ -41,30 +41,78 @@ struct CookedCluster
 // group, and the encoded geometry of each cluster.
 struct CookedClusterDag
 {
-    groups:   Array!{CookedClusterGroup}
-    clusters: Array!{CookedCluster}
-    parts:    Array!{Array!{u8}}
-    grid:     ClusterGrid     // The grid every page quantizes to; not written to the pack.
-    uploadReady: bool         // Pages use 16-bit indices and are stored raw.
+    groups:      Array!{CookedClusterGroup}
+    clusters:    Array!{CookedCluster}
+    parts:       Array!{Array!{u8}}
+    grid:        ClusterGrid     // The grid every page quantizes to; not written to the pack.
+    uploadReady: bool            // Pages use 16-bit indices and are stored raw.
+}
+
+// The distinct positions of a primitive while its hierarchy is built.
+private struct PositionIndex
+{
+    firsts: Array!{u32}     // First vertex at the position of each vertex.
+    places: Array!{u32}     // Number of the position of each vertex a triangle uses.
+    count:  u32             // Positions the triangles use.
+}
+
+private impl PositionIndex
+{
+    // Numbers the positions in the order the clusters first use them. Files number vertices in any
+    // order, which would scatter the positions of neighbouring clusters over all the memory and
+    // leave no range of them to one job.
+    func of(primitive: *const Primitive, clusters: [..] const ClusterBuild)->PositionIndex
+    {
+        var result = PositionIndex{firsts: MeshPageCook.canonicalPositions(primitive)}
+        result.places.resize(result.firsts.count)
+        for ref place in result.places
+        {
+            deref place = MeshPageCook.NoGroup
+        }
+
+        for cluster in clusters
+        {
+            for vertex in cluster.indices
+            {
+                let place = ref result.places[result.firsts[vertex]]
+                if deref place == MeshPageCook.NoGroup
+                {
+                    deref place  = result.count
+                    result.count += 1
+                }
+
+                result.places[vertex] = deref place
+            }
+        }
+
+        return result
+    }
+
+    mtd free()
+    {
+        .firsts.free()
+        .places.free()
+    }
 }
 
 // A cluster while the hierarchy is built: its triangles over the vertices of the primitive.
 private struct ClusterBuild
 {
-    indices: Array!{u32}
-    coverage: f32     // Twice the surface area this product represents before simplification.
-    corners: Array!{Vector3}     // Only products with displaced vertices carry positions.
-    center:  Vector3     // Sphere of the group that produced it, or of its own box.
-    radius:  f32
-    error:   f32
-    source:  u32
+    indices:   Array!{u32}
+    coverage:  f32                 // Twice the surface area this product represents before simplification.
+    corners:   Array!{Vector3}     // Only products with displaced vertices carry positions.
+    resampled: bool                // Holds separate triangles that stand for sets of leaves ([[AggregateSurface]]).
+    center:    Vector3             // Sphere of the group that produced it, or of its own box.
+    radius:    f32
+    error:     f32
+    source:    u32
 }
 
 // What simplifying one group produced: the triangles of its new clusters, and its local error.
 private struct GroupBuild
 {
-    clusters: Array!{ClusterBuild}
-    error:    f32
+    clusters:  Array!{ClusterBuild}
+    error:     f32
     expansion: f32
     spacing:   f32
 }
@@ -82,13 +130,22 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 11_u32          // Aggregate cuts preserve projected boundaries and widen free edges.
+    const LayoutVersion    = 12_u32          // Aggregate cuts resample separate leaves by area.
     const UploadReadyPages = 1_u32           // All cluster resources use raw chunks and 16-bit indices.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
     const MinGroupClusters = 3_u64
     const MaxPasses        = 32
+
+    // Share of its area a group of leaves must keep for its collapsed edges to be drawn.
+    const MinKeptArea = 0.98_f32
+
+    // Area a resampled group covers, relative to the leaves it stands for: its triangles overlap.
+    const OverlapGain = 1.05_f32
+
+    // Share of the side of a resampled triangle a view counts as its sample spacing.
+    const SampleSpacing = 1.0_f32
 
     // Triangles from which a static opaque primitive cooks a hierarchy rather than levels: one
     // group of clusters, the least that reduces across inner boundaries (std.prism.097).
@@ -151,11 +208,11 @@ namespace MeshPageCook
                 let page = partSlice[child until child + 1]
                 if dag.uploadReady
                 {
-                    writer.addRaw(cast(u32, CookedSection.MeshClusters), name, page, [], prefixParts: 1)
+                    writer.addRawBorrowed(cast(u32, CookedSection.MeshClusters), name, page[0], [])
                 }
                 else
                 {
-                    clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: name, parts: page})
+                    clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: name, parts: page, borrow: true})
                 }
             }
         }
@@ -185,10 +242,9 @@ namespace MeshPageCook
             return {}
         }
 
-        let bounds    = primitive.bounds()
-        var canonical = canonicalPositions(primitive)
-        let maxError  = bounds.radius() * MeshCook.MaxRelativeError
-        let source    = ref geometry
+        let bounds   = primitive.bounds()
+        let maxError = bounds.radius() * MeshCook.MaxRelativeError
+        let source   = ref geometry
 
         // Level zero: runs of the triangles in Morton order.
         var clusters: Array!{ClusterBuild}
@@ -226,12 +282,14 @@ namespace MeshPageCook
 
         order.free()
 
+        var positions = PositionIndex.of(primitive, clusters.toSlice())
+
         // Each pass groups the frontier, then simplifies the groups in parallel; the results are
         // published in group order, independently of job completion.
         var groups:  Array!{CookedClusterGroup}
         var members: Array!{Array!{u32}}
         var owners:  Array!{u32}
-        owners.resize(primitive.positions.count)
+        owners.resize(positions.count)
         for _ in MaxPasses
         {
             if context and context.isCancelled()
@@ -244,9 +302,9 @@ namespace MeshPageCook
                 break
             }
 
-            let ranges    = vertexRanges(clusters.toSlice(), frontier.toSlice(), canonical.toSlice())
-            let partition = groupClusters(clusters.toSlice(), frontier.toSlice(), canonical.toSlice(), bounds, ref ranges)
-            assignOwners(owners.toSlice(), clusters.toSlice(), partition.toSlice(), canonical.toSlice(), ref ranges)
+            let ranges    = vertexRanges(clusters.toSlice(), frontier.toSlice(), positions.places.toSlice(), positions.count)
+            let partition = groupClusters(clusters.toSlice(), frontier.toSlice(), positions.places.toSlice(), positions.count, bounds, ref ranges)
+            assignOwners(owners.toSlice(), clusters.toSlice(), partition.toSlice(), positions.places.toSlice(), ref ranges)
 
             var results: Array!{GroupBuild}
             results.resize(partition.count)
@@ -254,12 +312,12 @@ namespace MeshPageCook
             let sets   = ref partition
             let built  = ref clusters
             let shared = ref owners
-            let points = ref canonical
+            let points = ref positions
             let extent = ref bounds
             parallel for |source, output, sets, built, shared, points, maxError, extent| number in partition.count
             {
                 let set = (deref sets)[number].toSlice()
-                (deref output)[number] = simplifyGroup(deref source, built.toSlice(), set, shared.toSlice(), points.toSlice(), maxError, deref extent)
+                (deref output)[number] = simplifyGroup(deref source, built.toSlice(), set, shared.toSlice(), points, maxError, deref extent)
             }
 
             var next: Array!{u32}
@@ -275,8 +333,8 @@ namespace MeshPageCook
                 reduced = true
                 let group  = cast(u32, groups.count)
                 var record = enclosing(clusters.toSlice(), set.toSlice())
-                record.error += results[number].error
-                record.radius += results[number].expansion
+                record.error   += results[number].error
+                record.radius  += results[number].expansion
                 record.spacing = results[number].spacing
                 for ref produced in results[number].clusters
                 {
@@ -305,7 +363,7 @@ namespace MeshPageCook
         }
 
         // The encoder needs the clusters, not the scratch space used to assemble them.
-        canonical.free()
+        positions.free()
         owners.free()
 
         // The root holds what no group reduced further.
@@ -317,8 +375,9 @@ namespace MeshPageCook
         return publish(clusterSlice, groups.toSlice(), members.toSlice(), head, source, uploadReady)
     }
 
-    // Orders the clusters by group, as children of consecutive ranges, and encodes them.
-    private func publish(clusters: [..] const ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView, uploadReady: bool)->CookedClusterDag
+    // Orders the clusters by group, as children of consecutive ranges, and encodes them. Each one
+    // gives its triangles back once encoded.
+    private func publish(clusters: [..] ClusterBuild, groups: [..] const CookedClusterGroup, members: [..] const Array!{u32}, head: StreamedGeometry, source: *const GeometryView, uploadReady: bool)->CookedClusterDag
     {
         // Every page quantizes to the grid of the primitive, finer than its finest simplification.
         var finest = 0_f32
@@ -358,19 +417,22 @@ namespace MeshPageCook
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref output.parts[index]
             var page: ClusterGeometry
-            var view = deref source
+            var view    = deref source
             if cluster.corners.count
             {
                 page.head = deref header
                 let stride = source.extras.count / source.vertices.count
-                var remap: HashTable!{u32, u32}
+                var remap: HashTable!{#type [4] u32, u32}
                 for vertex, corner in cluster.indices
                 {
-                    let local = ref remap.findOrAdd(vertex).value
+                    // Resampled corners can take the attributes of one vertex at several places.
+                    let point        = cluster.corners[corner]
+                    let key: [4] u32 = [vertex, cast #bit (u32, point.x), cast #bit (u32, point.y), cast #bit (u32, point.z)]
+                    let local        = ref remap.findOrAdd(key).value
                     if not deref local
                     {
                         var moved = source.vertices[vertex]
-                        moved.position = cluster.corners[corner]
+                        moved.position = point
                         page.vertices.add(moved)
                         deref local = cast(u32, page.vertices.count)
                         if stride
@@ -392,6 +454,8 @@ namespace MeshPageCook
             let bounds = encodeCluster(part, deref header, view, view.indices, deref lattice, uploadReady)
             let cone   = normalCone(view, view.indices, deref lattice)
             output.clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
+            cluster.indices.free()
+            cluster.corners.free()
         }
 
         // A group reaches as far as its children and the groups that produced them: those come
@@ -445,6 +509,17 @@ namespace MeshPageCook
         return (points[indices[first + 1]] - a).cross(points[indices[first + 2]] - a).length()
     }
 
+    private func areaOf(points: [..] const Vector3, indices: [..] const u32)->f32
+    {
+        var result = 0_f32
+        for triangle in indices.count / 3
+        {
+            result += twiceArea(points, indices, triangle * 3)
+        }
+
+        return result * 0.5
+    }
+
     // Recover lost surface at open borders. A pinned seam stays fixed
     // without preventing the rest of the same leaf from widening.
     func preserveArea(points: [..] Vector3, before: f32, reduced, canonical: [..] const u32, locked: [..] const bool, room: f32, bounds: Bounds)->f32
@@ -481,19 +556,20 @@ namespace MeshPageCook
         for t in reduced.count / 3
         {
             let start = t * 3
-            let a = points[reduced[start]]
-            let b = points[reduced[start + 1]]
-            let c = points[reduced[start + 2]]
-            let face = (b - a).cross(c - a)
-            let size = face.length()
+            let a     = points[reduced[start]]
+            let b     = points[reduced[start + 1]]
+            let c     = points[reduced[start + 2]]
+            let face  = (b - a).cross(c - a)
+            let size  = face.length()
             if size <= 0
             {
                 continue
             }
+
             let normal = face / size
             for j in 3_u64
             {
-                let v = reduced[start + j]
+                let v  = reduced[start + j]
                 let id = canonical[v]
                 if not locked[v] and border[id] != 0
                 {
@@ -508,6 +584,7 @@ namespace MeshPageCook
         {
             slope += offset.lengthSquared()
         }
+
         if not (slope > 0)
         {
             return 0
@@ -522,9 +599,9 @@ namespace MeshPageCook
             {
                 let p = points[index]
                 deref offset *= Math.min(factor, room / size)
-                offset.x = Math.clamp(offset.x, bounds.min.x - p.x, bounds.max.x - p.x)
-                offset.y = Math.clamp(offset.y, bounds.min.y - p.y, bounds.max.y - p.y)
-                offset.z = Math.clamp(offset.z, bounds.min.z - p.z, bounds.max.z - p.z)
+                offset.x     = Math.clamp(offset.x, bounds.min.x - p.x, bounds.max.x - p.x)
+                offset.y     = Math.clamp(offset.y, bounds.min.y - p.y, bounds.max.y - p.y)
+                offset.z     = Math.clamp(offset.z, bounds.min.z - p.z, bounds.max.z - p.z)
             }
         }
 
@@ -546,6 +623,7 @@ namespace MeshPageCook
                 {
                     continue
                 }
+
                 let ab = points[j] - points[i]
                 let ac = points[k] - points[i]
                 if ab.cross(ac).dot((ab + deref v - deref u).cross(ac + deref w - deref u)) <= 0
@@ -563,14 +641,15 @@ namespace MeshPageCook
         {
             let delta = offsets[canonical[index]]
             deref point += delta
-            largest = Math.max(largest, delta.length())
+            largest     = Math.max(largest, delta.length())
         }
+
         return largest
     }
 
     // Merges the clusters of `set`, simplifies them to about half with the positions other groups
     // share locked, and cuts the result into clusters; empty when the group does not reduce.
-    private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, canonical: [..] const u32, maxError: f32, bounds: Bounds)->GroupBuild
+    private func simplifyGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, owners: [..] const u32, index: *const PositionIndex, maxError: f32, bounds: Bounds)->GroupBuild
     {
         var result:    #returntype
         var local:     Array!{u16}
@@ -579,11 +658,20 @@ namespace MeshPageCook
         var locked:    Array!{bool}
         var positions: Array!{Vector3}
         var indexCount = 0_u64
-        var coverage = 0_f32
+        var coverage   = 0_f32
+
+        // A sheet reduced to a few triangles is mostly border too: only the original surface tells
+        // leaves from it.
+        var original = true
         for cluster in set
         {
+            original   = original and clusters[cluster].source == NoGroup
             indexCount += clusters[cluster].indices.count
-            coverage += clusters[cluster].coverage
+            coverage   += clusters[cluster].coverage
+            if clusters[cluster].resampled
+            {
+                return resampleGroup(source, clusters, set, maxError)
+            }
         }
 
         indices.reserve(indexCount)
@@ -620,9 +708,8 @@ namespace MeshPageCook
 
                     // Distinct source IDs that are all first at their position
                     // cannot share a position within this group.
-                    let first = canonical[vertex]
-                    unique = unique and first == vertex
-                    locked.add(owners[first] == SharedPosition)
+                    unique = unique and index.firsts[vertex] == vertex
+                    locked.add(owners[index.places[vertex]] == SharedPosition)
                     vertexOf.add(vertex)
                     local[slot] = cast(u16, vertexOf.count)
                 }
@@ -636,16 +723,23 @@ namespace MeshPageCook
         var simplifier = unique
                          ? MeshSimplifier.createUnique(positions.toSlice(), view.indices, locked.toSlice())
                          : weldedSimplifier(positions.toSlice(), view, locked.toSlice(), vertexOf.toSlice())
-        let target = indices.count / 6 * 3
-        let reached = simplifier.reduce(target, maxError)
-        let aggregate = simplifier.isAggregate()
+        let target    = indices.count / 6 * 3
+        let reached   = simplifier.reduce(target, maxError)
+        let aggregate = coverage > 0 or simplifier.isAggregate() or (original and simplifier.isMostlyBorder())
         if not reached and aggregate
         {
-            // Leaves and grass are pieces that are all border: moving it, then dropping the smallest
-            // pieces, is all that reduces them.
+            // Leaves and grass are pieces that are all border. Moving it reduces them as long as it
+            // keeps their surface; then the triangles that are left each stand for several.
+            let before = areaOf(positions.toSlice(), simplifier.triangles())
             simplifier.preserveOutline = true
             simplifier.relax()
-            discard simplifier.reduce(target, maxError)
+            let kept    = simplifier.reduce(target, maxError)
+            let after   = areaOf(positions.toSlice(), simplifier.triangles())
+            let spacing = Math.sqrt(before / cast(f32, Math.max(target / 3, 1)))
+            if not kept or after < before * MinKeptArea or simplifier.error() > spacing
+            {
+                return resampleGroup(source, clusters, set, maxError)
+            }
         }
 
         let reduced = simplifier.triangles()
@@ -668,15 +762,16 @@ namespace MeshPageCook
                         coverage += twiceArea(positions.toSlice(), indices.toSlice(), start + triangle * 3)
                     }
                 }
+
                 start += page.indices.count
             }
 
             // Evaluate the triangles that would actually replace the children.
             // Coverage stores twice their area. Mean absolute cosine is 1/2.
             let reach = Math.sqrt(coverage / cast(f32, reduced.count / 3))
-            result.spacing = reach * 0.5
+            result.spacing   = reach * 0.5
             result.expansion = preserveArea(positions.toSlice(), coverage, reduced, simplifier.canonical.toSlice(), locked.toSlice(), Math.min(reach, maxError - result.error), bounds)
-            result.error += result.expansion
+            result.error     += result.expansion
         }
 
         // Cut the result in Morton order into clusters of balanced sizes.
@@ -703,7 +798,7 @@ namespace MeshPageCook
                 let triangle = (key & 0xFFFF_FFFF) * 3
                 for corner in 3_u32
                 {
-                    let local = reduced[triangle + corner]
+                    let local  = reduced[triangle + corner]
                     let vertex = vertexOf[local]
                     if not moved and positions[local] != source.vertices[vertex].position
                     {
@@ -719,11 +814,76 @@ namespace MeshPageCook
                     {
                         cluster.corners.add(positions[local])
                     }
+
                     cluster.indices.add(vertex)
                 }
             }
 
             cluster.coverage = coverage * (cast(f32, end - start) / cast(f32, triangles))
+            result.clusters.add(#move cluster)
+        }
+
+        return result
+    }
+
+    // Replaces the triangles of `set` by half as many that cover the same surface.
+    private func resampleGroup(source: GeometryView, clusters: [..] const ClusterBuild, set: [..] const u32, maxError: f32)->GroupBuild
+    {
+        var result:  #returntype
+        var surface: AggregateSurface
+        var covered = 0_f32
+        for cluster in set
+        {
+            let page  = ref clusters[cluster]
+            let known = surface.area
+            for triangle in page.indices.count / 3
+            {
+                var points:  [3] Vector3
+                var sources: [3] u32
+                for corner in 3_u32
+                {
+                    let at = triangle * 3 + corner
+                    sources[corner] = page.indices[at]
+                    points[corner]  = page.corners.count ? page.corners[at] : source.vertices[page.indices[at]].position
+                }
+
+                surface.add(points, sources)
+            }
+
+            covered += page.coverage > 0 ? page.coverage * 0.5 : surface.area - known
+        }
+
+        // One cluster is the least a group can become.
+        let target = surface.count() / 4 * 2
+        if not target
+        {
+            return result
+        }
+
+        let reduced = surface.resampled(target, covered * OverlapGain / surface.area)
+
+        // It draws the primitive from afar as a few rectangles, whose corners may be as far from
+        // their centre as those of the primitive.
+        if reduced.error > maxError * 2 or not reduced.surface.count()
+        {
+            return result
+        }
+
+        let output    = ref reduced.surface
+        let triangles = output.count()
+        let count     = (triangles + ClusterTriangles - 1) / ClusterTriangles
+        covered        *= reduced.visible
+        result.error   = reduced.error
+        result.spacing = Math.sqrt(covered / cast(f32, triangles)) * SampleSpacing
+        for part in count
+        {
+            let start = part * triangles / count * 3
+            let end   = (part + 1) * triangles / count * 3
+            var cluster: ClusterBuild
+            cluster.resampled = true
+            cluster.coverage  = covered * 2 * (cast(f32, end - start) / cast(f32, triangles * 3))
+            cluster.indices.add(output.vertices.toSlice()[start until end])
+            cluster.corners.add(output.corners.toSlice()[start until end])
             result.clusters.add(#move cluster)
         }
 
@@ -787,10 +947,10 @@ namespace MeshPageCook
         count: u64
     }
 
-    private func vertexRanges(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32)->VertexRanges
+    private func vertexRanges(clusters: [..] const ClusterBuild, frontier, places: [..] const u32, placeCount: u64)->VertexRanges
     {
         const MinParallelClusters = 1024
-        if frontier.count < MinParallelClusters or canonical.count > frontier.count * ClusterTriangles * 2
+        if frontier.count < MinParallelClusters or placeCount > frontier.count * ClusterTriangles * 2
         {
             return {}
         }
@@ -803,18 +963,18 @@ namespace MeshPageCook
 
         // More ranges than workers allow uneven vertex densities to share the pool.
         let target = Math.min(cast(u64, workers) * 4, 32)
-        let shift  = cast(u32, Math.bitWidth((canonical.count - 1) / target))
-        let count  = ((canonical.count - 1) >> shift) + 1
+        let shift  = cast(u32, Math.bitWidth((placeCount - 1) / target))
+        let count  = ((placeCount - 1) >> shift) + 1
         var result: VertexRanges
         result.masks.resizeUninitialized(clusters.count)
         let masks = result.masks.storage()
-        parallel for |clusters, frontier, canonical, masks, shift| slot in frontier.count
+        parallel for |clusters, frontier, places, masks, shift| slot in frontier.count
         {
             let cluster = frontier[slot]
             var mask    = 0_u32
             for vertex in clusters[cluster].indices
             {
-                mask |= 1_u32 << (canonical[vertex] >> shift)
+                mask |= 1_u32 << (places[vertex] >> shift)
             }
 
             masks[cluster] = mask
@@ -840,18 +1000,18 @@ namespace MeshPageCook
         return result
     }
 
-    private func assignOwners(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, canonical: [..] const u32, ranges: *const VertexRanges)
+    private func assignOwners(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, places: [..] const u32, ranges: *const VertexRanges)
     {
         if not ranges.count
         {
-            markOwners!{false}(owners, clusters, sets, canonical, [], 0, 0)
+            markOwners!{false}(owners, clusters, sets, places, [], 0, 0)
             return
         }
 
         let output = ref owners
         let built  = ref clusters
         let groups = ref sets
-        let points = ref canonical
+        let points = ref places
         let masks  = ref ranges.masks
         let width  = 1_u64 << ranges.shift
         parallel for |output, built, groups, points, masks, width| index in ranges.count
@@ -862,7 +1022,7 @@ namespace MeshPageCook
         }
     }
 
-    private func markOwners!{RANGED: bool}(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, canonical, masks: [..] const u32, first, bit: u32)
+    private func markOwners!{RANGED: bool}(owners: [..] u32, clusters: [..] const ClusterBuild, sets: [..] const Array!{u32}, places, masks: [..] const u32, first, bit: u32)
     {
         for ref owner in owners
         {
@@ -884,7 +1044,7 @@ namespace MeshPageCook
 
                 for vertex in clusters[cluster].indices
                 {
-                    let position = canonical[vertex]
+                    let position = places[vertex]
                     #static if RANGED
                     {
                         if position < first or position >= end
@@ -932,7 +1092,7 @@ namespace MeshPageCook
         }
     }
 
-    private func countClusterEdges!{RANGED: bool}(clusters: [..] const ClusterBuild, frontier, canonical, masks: [..] const u32, owners: [..] EdgeOwners, pairs: *HashTable!{Edge, u32}, begin, bit: u32)
+    private func countClusterEdges!{RANGED: bool}(clusters: [..] const ClusterBuild, frontier, places, masks: [..] const u32, owners: [..] EdgeOwners, pairs: *HashTable!{Edge, u32}, begin, bit: u32)
     {
         var edges: HashTable!{Edge, u32}
         if not owners.count
@@ -955,9 +1115,9 @@ namespace MeshPageCook
             let own     = cast(u32, slot)
             for triangle in indices.count / 3
             {
-                let a = canonical[indices[triangle * 3]]
-                let b = canonical[indices[triangle * 3 + 1]]
-                let c = canonical[indices[triangle * 3 + 2]]
+                let a = places[indices[triangle * 3]]
+                let b = places[indices[triangle * 3 + 1]]
+                let c = places[indices[triangle * 3 + 2]]
                 countEdge!{RANGED}(owners, ref edges, pairs, a, b, own, begin, end)
                 countEdge!{RANGED}(owners, ref edges, pairs, b, c, own, begin, end)
                 countEdge!{RANGED}(owners, ref edges, pairs, c, a, own, begin, end)
@@ -965,31 +1125,31 @@ namespace MeshPageCook
         }
     }
 
-    private func clusterPairs(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32, ranges: *const VertexRanges)->HashTable!{Edge, u32}
+    private func clusterPairs(clusters: [..] const ClusterBuild, frontier, places: [..] const u32, placeCount: u64, ranges: *const VertexRanges)->HashTable!{Edge, u32}
     {
         var pairs: #returntype
         var rows:  Array!{EdgeOwners}
         if not ranges.count
         {
             // Direct rows suit the first reductions. Coarse levels use sparse edges.
-            if canonical.count <= frontier.count * ClusterTriangles * 2
+            if placeCount <= frontier.count * ClusterTriangles * 2
             {
-                rows.resize(canonical.count)
+                rows.resize(placeCount)
             }
 
-            countClusterEdges!{false}(clusters, frontier, canonical, [], rows.toSlice(), ref pairs, 0, 0)
+            countClusterEdges!{false}(clusters, frontier, places, [], rows.toSlice(), ref pairs, 0, 0)
             return pairs
         }
 
         var partial: Array!{HashTable!{Edge, u32}}
         partial.resize(ranges.count)
-        rows.resizeUninitialized(canonical.count)
+        rows.resizeUninitialized(placeCount)
         let output = partial.storage()
         let shared = ref rows
         let masks  = ref ranges.masks
         let built  = ref clusters
         let active = ref frontier
-        let points = ref canonical
+        let points = ref places
         let width  = 1_u64 << ranges.shift
         parallel for |built, active, points, masks, shared, output, width| index in ranges.count
         {
@@ -1023,9 +1183,9 @@ namespace MeshPageCook
     // Splits the frontier into groups of adjacent clusters, in the Morton order of their centers:
     // each group grows from its first free cluster by the free neighbour sharing the most edges
     // with it, the nearest one on a tie. A group left too small joins its best neighbour group.
-    private func groupClusters(clusters: [..] const ClusterBuild, frontier, canonical: [..] const u32, bounds: Bounds, ranges: *const VertexRanges)->Array!{Array!{u32}}
+    private func groupClusters(clusters: [..] const ClusterBuild, frontier, places: [..] const u32, placeCount: u64, bounds: Bounds, ranges: *const VertexRanges)->Array!{Array!{u32}}
     {
-        let pairs = clusterPairs(clusters, frontier, canonical, ranges)
+        let pairs = clusterPairs(clusters, frontier, places, placeCount, ranges)
 
         // Neighbours of each slot, in a deterministic order.
         var keys: Array!{u64}
@@ -1208,6 +1368,31 @@ namespace MeshPageCook
             }
         }
 
+        // Clusters of separate leaves share few edges. Fill groups with those next to each other in space.
+        var open = NoGroup
+        for number in sets.count where sets[number].count and sets[number].count < MinGroupClusters
+        {
+            var separate = true
+            for slot in sets[number]
+            {
+                separate = separate and clusters[frontier[slot]].coverage > 0
+            }
+
+            if not separate
+            {
+                continue
+            }
+
+            if open == NoGroup or sets[open].count + sets[number].count > GroupClusters
+            {
+                open = cast(u32, number)
+                continue
+            }
+
+            let moved = #move sets[number]
+            sets[open].add(moved.toSlice())
+        }
+
         // Back to cluster numbers, without the emptied groups.
         var result: #returntype
         for set in sets where set.count
@@ -1302,7 +1487,7 @@ namespace MeshPageCook
 
     // Returns, for each vertex, the first vertex at the same position, so that a position split by
     // a UV or normal seam is one position for grouping and locking.
-    private func canonicalPositions(primitive: *const Primitive)->Array!{u32}
+    func canonicalPositions(primitive: *const Primitive)->Array!{u32}
         => canonicalLargePagePositions(primitive.positions.toSlice())
 
     // Returns the normal cone of the triangles `indices` over `source`, which the task stage tests

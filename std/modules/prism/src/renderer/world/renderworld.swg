@@ -542,10 +542,27 @@ impl RenderWorld
             .deformNode(scene, node)
         }
         .indexStillBlocks()
+        .releaseStillNodes()
         if .transforms.count
         {
             .notePlacementChange()
         }
+    }
+
+    // Releases the state that only a refresh reads. A still world is never refreshed, and only
+    // the distance blocks of a view or deformed nodes read a node transform again.
+    private mtd releaseStillNodes()
+    {
+        if not .still or not .distanceBlocks.isEmpty() or not .deformedNodes.isEmpty()
+        {
+            return
+        }
+
+        .nodeParents.free()
+        .nodeWorlds.free()
+        .nodeReached.free()
+        .nodeShown.free()
+        .nodeRefreshes.free()
     }
 
     // Refreshes the instances and lights of `nodes` and their descendants.

@@ -247,6 +247,18 @@ impl MeshCook
         return cookLevels(head, streams, primitive.indices.toSlice(), radius, [], context)
     }
 
+    // Cooks `primitive` as [[cook]] does, but releases what its streams already hold first:
+    // only its indices are read afterwards, and a dense source need not sit beside its levels.
+    internal func cookConsuming(primitive: *Primitive, context: maybe *const Streaming.DecodeContext)->CookedMesh
+    {
+        let streams = GeometryStreams.build(primitive)
+        let head    = geometryHead(primitive, streams)
+        let radius  = primitive.bounds().radius()
+        releaseAttributes(primitive)
+        primitive.positions.free()
+        return cookLevels(head, streams, primitive.indices.toSlice(), radius, [], context)
+    }
+
     // Cooks an already prepared set of streams, keeping the positions marked by `locked` fixed.
     func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool)->CookedMesh
         => cookLevels(head, streams, sourceIndices, radius, locked, null)
@@ -614,7 +626,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         return decodePagedMesh(context, ref primitive, cook, cache, publish)
     }
 
-    let cooked = MeshCook.cook(ref primitive, context)
+    let cooked = MeshCook.cookConsuming(ref primitive, context)
     if context.isCancelled()
     {
         return false
@@ -636,12 +648,10 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
 
     // The partitioner still needs positions and indices. The other attributes
     // are already interleaved into the vertex streams used to write the pages.
-    primitive.normals.free()
-    primitive.tangents.free()
-    primitive.texCoordSets.free()
-    primitive.colors.free()
-    let view    = streams.view(primitive.indices.toSlice())
-    let dag     = MeshPageCook.build(primitive, head, view, context, uploadReady: publish and cook.rawPages)
+    releaseAttributes(primitive)
+    let view = streams.view(primitive.indices.toSlice())
+    let dag  = MeshPageCook.build(primitive, head, view, context, uploadReady: publish and cook.rawPages)
+    primitive.positions.free()
     if context.isCancelled()
     {
         return false
@@ -671,6 +681,15 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
 
     appendCookedMesh(ref context.output, cooked, pagedPack)
     return complete
+}
+
+// Releases the attributes of a decoded primitive once its vertex streams interleave them.
+private func releaseAttributes(primitive: *Primitive)
+{
+    primitive.normals.free()
+    primitive.tangents.free()
+    primitive.texCoordSets.free()
+    primitive.colors.free()
 }
 
 // Preserve the decoded source as a single lossless level when a cluster

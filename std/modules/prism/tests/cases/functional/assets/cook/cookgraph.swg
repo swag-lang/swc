@@ -520,6 +520,7 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
             let options = Cook.CacheOptions{tiers: tiers, racyWindow: 0, verifySources: verifySources, localFreeSpaceReserve: 0}
             let input = directory.file("source.txt")
             writeCookText(input, "original")
+            let written = (expect File.info(input)).lastWriteTime
             var assets: TestAssets
             assets.setup()
             assets.inputSize = 8
@@ -546,8 +547,13 @@ func cookAsset(cache: *Cook.Cache, assets: *TestAssets, name: string, options: C
             }
 
             assets.replacement = ""
-            if replacement.count < assets.inputSize
+
+            // The new contents have the size of the first ones and no window of distrust, so only
+            // their time tells them apart: write them until the file system gives them another one.
+            writeCookText(input, "replaced")
+            while (expect File.info(input)).lastWriteTime == written
             {
+                Threading.Thread.sleep(2_ms)
                 writeCookText(input, "replaced")
             }
 

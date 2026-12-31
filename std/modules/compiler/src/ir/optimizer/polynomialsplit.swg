@@ -15,8 +15,6 @@ struct PolynomialSplit
         sum:     u32
         factor:  u64
         product: u32
-        bound:   u32
-        setup:   u32
     }
 }
 
@@ -41,15 +39,7 @@ impl PolynomialSplit
 
             if .matches(function, graph, h, tail.b)
             {
-                if .bound != NoValue
-                {
-                    .splitPrefix(function, h)
-                }
-                else
-                {
-                    .replace(function, h, tail.b)
-                }
-
+                .replace(function, h, tail.b)
                 return true
             }
         }
@@ -109,18 +99,12 @@ private impl PolynomialSplit
             return false
         }
 
-        .bound = NoValue
-        if start.op != .Jump or start.a != h or graph.predecessorsOf(done).count != 1
-        {
-            if not .variableCount(function, graph, defs, h, done)
-            {
-                return false
-            }
-        }
-        else if
-            not .counter.find(function, defs, h, h, 1_u64 << 32) or
-            .counter.limit < 1024 or
-            .counter.limit % .width != 0
+        if start.op != .Jump or
+           start.a != h or
+           graph.predecessorsOf(done).count != 1 or
+           not .counter.find(function, defs, h, h, 1_u64 << 32) or
+           .counter.limit < 1024 or
+           .counter.limit % .width != 0
         {
             return false
         }
@@ -196,147 +180,6 @@ private impl PolynomialSplit
         }
 
         return true
-    }
-
-    // The test for zero iterations initializes the counter. Its only
-    // continuing edge can set up constants or select a fast version.
-    // In the latter case the checked fallback can also write the counter,
-    // but no such write may occur on the path through the fast loop.
-    mtd variableCount(f: *IrFunction, graph: *const FlowGraph, defs: *const Definitions, h, done: u32)->bool
-    {
-        let sources = graph.predecessorsOf(h)
-        .setup = sources[0] == h ? sources[1] : sources[0]
-        if .setup == 0 or .setup >= h or graph.predecessorsOf(.setup).count != 1
-        {
-            return false
-        }
-
-        let choice = f.terminatorOf(.setup)
-        if (choice.op != .Jump and choice.op != .Branch) or choice.a != h
-        {
-            return false
-        }
-
-        let enter  = f.terminatorOf(.setup - 1)
-        let before = f.blocks[.setup - 1]
-        let body   = f.blocks[h]
-        if enter.op != .Branch or enter.a != .setup or enter.b != done or before.count < 3
-        {
-            return false
-        }
-
-        let test  = f.code[body.first + body.count - 2]
-        let first = f.code[before.first + before.count - 2]
-        let zero  = f.code[before.first + before.count - 3]
-        if not isIntegerLess(test.op) or
-           test.type != .I64 or
-           test.dst != f.terminatorOf(h).dst or
-           first.op != test.op or
-           first.b != test.b or
-           first.dst != enter.dst or
-           defs.numberOf(f, first.a, 1) != 0 or
-           zero.op != .Copy or
-           defs.numberOf(f, zero.a, 1) != 0 or
-           defs.constantOf(f, test.b) != null
-        {
-            return false
-        }
-
-        .counter.step = body.first + body.count - 3
-        let copy = f.code[.counter.step]
-        if copy.op == .Copy
-        {
-            if copy.a != test.a or defs.writes[test.a] != 1
-            {
-                return false
-            }
-
-            .counter.step -= 1
-        }
-
-        let add = f.code[.counter.step]
-        if add.op != .Add or
-           add.dst != test.a or
-           add.a != copy.dst or
-           add.a != zero.dst or
-           defs.numberOf(f, add.b, 0) != 1 or
-           defs.writes[add.a] < 2
-        {
-            return false
-        }
-
-        for block in [f.blocks[.setup], body]
-        {
-            for i in block.first until block.first + block.count - 1
-            {
-                let v = f.code[i].dst
-                if writesValue(ref f.code[i]) and (v == test.b or (v == add.a and i != body.first + body.count - 3))
-                {
-                    return false
-                }
-            }
-        }
-
-        // Four chains leave room for the live bound and tail state.
-        .width         = 4
-        .counter.value = add.a
-        .bound         = test.b
-        return true
-    }
-
-    // Retain a nonempty scalar tail, including the last iteration and
-    // all its observable temporaries. The entry guard proves 0 < bound.
-    mtd splitPrefix(f: *IrFunction, h: u32)
-    {
-        let body  = f.blocks[h]
-        let end   = body.first + body.count
-        let last  = f.code[end - 2]
-        let pos   = last.position
-        let gate  = f.addBlock()
-        let chunk = f.addBlock()
-        let fold  = f.addBlock()
-        f.terminatorOf(.setup).a = gate
-        f.beginBlock(gate)
-
-        // Round bound - 1 down, not bound up. Even the largest unsigned
-        // trip count then leaves between one and width scalar iterations.
-        let one     = f.constant(ref f.code, .I64, 1, pos)
-        let mask    = f.constant(ref f.code, .I64, 0_u64 - #wrap .width, pos)
-        let size    = f.compute(ref f.code, IrInst{op: .Sub, type: .I64, a: .bound, b: one, position: pos})
-        let limit   = f.compute(ref f.code, IrInst{op: .And, type: .I64, a: size, b: mask, position: pos})
-        let minimum = f.constant(ref f.code, .I64, 64, pos)
-        let small   = f.compute(ref f.code, IrInst{op: last.op, type: .I64, a: .bound, b: minimum, position: pos})
-        f.code.add(IrInst{op: .Branch, dst: small, a: h, b: chunk, position: pos})
-        f.blocks[gate].count = cast(u32, f.code.count) - f.blocks[gate].first
-
-        // Clone the body immediately before a new single-entry fold.
-        // The fixed-width transform can now handle the prefix unchanged.
-        f.beginBlock(chunk)
-        for at in body.first until end
-        {
-            var inst = f.code[at]
-            if at == end - 2
-            {
-                inst.b = limit
-            }
-
-            if at == end - 1
-            {
-                inst.a = chunk
-                inst.b = fold
-            }
-
-            f.code.add(inst)
-        }
-
-        f.blocks[chunk].count = body.count
-        f.beginBlock(fold)
-        f.code.add(IrInst{op: .Jump, dst: NoValue, a: h, position: pos})
-        f.blocks[fold].count = 1
-        let shift = f.blocks[chunk].first - body.first
-        .product      += shift
-        .counter.step += shift
-        .replace(f, chunk, fold)
     }
 
     mtd replace(function: *IrFunction, h, done: u32)

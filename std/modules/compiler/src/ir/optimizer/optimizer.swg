@@ -1024,7 +1024,7 @@ internal impl Optimizer
             .renumberLoops(module, function)
         }
 
-        if not .safeLoops.run(function, ref .graph, .plan.places.toSlice())
+        if not .safeLoops.run(function, ref .graph)
         {
             return
         }

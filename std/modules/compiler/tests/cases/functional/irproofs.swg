@@ -740,8 +740,8 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
-// Only a private centered operand can shrink with the low product. Keeping a
-// use of the full product also keeps the original arithmetic at full width.
+// The factor that is already narrow gives the low product, on either side. The other one
+// keeps its width, and so does a product whose high half is still read.
 #test
 {
     enum Shared
@@ -771,7 +771,7 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
         var products: ProductNarrower
         Swag.require(products.run(function, ref graph) == (shared != .Product))
         Swag.require(verifyModule(ref module).isValid())
-        Swag.require(function.values[center] == (shared == .None ? IrType.I32 : IrType.I64))
+        Swag.require(function.values[center] == .I64)
         requireSame(274, ref source, ref module)
     }
 }
@@ -1292,9 +1292,8 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     optimizer.graph.build(function)
     discard optimizer.guards.run(function, ref optimizer.graph)
     Swag.require(verifyModule(ref module).isValid())
-    let merged = kind == .WithOffset and width >= 0 and width <= 0x7FFF_FFFC
     let folded = testSign and not usesSign and width >= 0 and not (isSum and width == 0)
-    Swag.require(function.blocks.count == source.functions[0].blocks.count + (merged ? 1 : 0) + (folded ? 1 : 0))
+    Swag.require(function.blocks.count == source.functions[0].blocks.count + (folded ? 1 : 0))
     for x in [0x8000_0000_u64, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_003F, 0x8000_0040, 0x7FFF_FFFF, 0,
               0x8000_0000_0000_0000, 0x8000_0000_0000_0001, 0x7FFF_FFFF_FFFF_FFFF, 1, 2, 3]
     {

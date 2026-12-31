@@ -639,7 +639,7 @@ private impl Inliner
                     chosen = fitsLoop or
                              (isPair and
                               rest <= .asked and
-                              (rest * 3 <= size * 2 or (depth > 0 and hasByteSum(callee))))
+                              rest * 3 <= size * 2)
                     if chosen
                     {
                         let left = fitsLoop ? ref .folded : ref .asked
@@ -1170,20 +1170,4 @@ private func sizeOfSlots(function: *const IrFunction)->u64
     }
 
     return size
-}
-
-// Inlining exposes the allocation behind each row to LoopGuardMover.
-private func hasByteSum(f: *IrFunction)->bool
-{
-    if f.code.count > 128 or makesCalls(f)
-    {
-        return false
-    }
-
-    for block in cast(u32, f.blocks.count) where startsByteSum(f, block)
-    {
-        return true
-    }
-
-    return false
 }

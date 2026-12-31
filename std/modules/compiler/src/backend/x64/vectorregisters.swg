@@ -195,18 +195,6 @@ private impl Vectorizer
                 }
             }
 
-            if op.shape == .Store and op.c != NoValue
-            {
-                op.temp = NoReg
-                // Two masked writes can test their union without changing either mask.
-                if op.from == op.type and not op.imm and op.registers(copies) == 2 and free
-                {
-                    let bit = cast(u8, Math.trailingZeros(free))
-                    op.temp = FirstXmm + bit
-                    used   |= 1_u32 << bit
-                }
-            }
-
             let needsTemp = op.shape == .MulHigh or op.shape == .FromDouble
             if needsTemp
             {

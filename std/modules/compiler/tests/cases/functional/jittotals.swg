@@ -26,7 +26,7 @@ private enum Shape
     LastPosition       // Last smallest element
     SignedSquare       // A signed 32-bit value squared in 64 bits
     UnsignedSquare     // The same bits extended without a sign
-    NarrowSquares      // Both differences and pairs of squares fit
+    NarrowSquares      // Differences of bytes, whose squares fit
     WideSquares        // A difference can be too large for a signed word
     SignedDistance     // A distance can exceed the greatest signed word
     UnsignedDistance   // The same words read without signs
@@ -156,7 +156,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         let isKept = shape >= .FloatSum
         Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
 
-        if shape >= .NarrowSquares and shape <= .BitCount
+        if shape >= .SignedDistance and shape <= .BitCount
         {
             let opcode = shape >= .SignedByteGap ? X64.PairSumBytes : X64.PairSumWords
             var paired: bool
@@ -165,7 +165,7 @@ private func buildShape(module: *IrModule, shape: Shape)
                 paired = paired or (op.shape == .Binary and op.code.opcode == opcode)
             }
 
-            Swag.require(paired == (shape != .WideSquares and shape != .MixedDistance))
+            Swag.require(paired == (shape != .MixedDistance))
         }
 
         var values: [Count] s32

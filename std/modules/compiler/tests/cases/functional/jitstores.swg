@@ -202,7 +202,7 @@ func startFields()->IrBuilder
     }
 }
 
-// Constants, a copy, and an operation on bytes in memory.
+// Constants, and a copy.
 #test
 {
     var b = startFields()
@@ -210,11 +210,10 @@ func startFields()->IrBuilder
     {
         b.store(.I8, 0, b.constant(.I8, i + 1), i)
         b.store(.I8, 0, b.load(.I8, 0, i + 16), i + 8)
-        b.store(.I8, 0, b.binary(.Xor, .I8, b.load(.I8, 0, i + 24), b.load(.I8, 0, i + 32)), i + 24)
     }
 
     b.ret(.I64, 2)
-    Swag.require(countStores(ref b.module, .I32) == 3 and countStores(ref b.module) == 3)
+    Swag.require(countStores(ref b.module, .I32) == 2 and countStores(ref b.module) == 2)
 }
 
 // What the first store writes can be what the second one reads.

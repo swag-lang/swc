@@ -100,8 +100,7 @@ private impl Emitter
             last  = Math.max(last, op.last)
             count += 1
             if count > MaxWork or
-               (op.shape != .Unary and op.shape != .Binary) or
-               (op.shape == .Binary and ops[op.b].isDirect)
+               (op.shape != .Unary and op.shape != .Binary)
             {
                 return NoValue
             }
@@ -128,7 +127,6 @@ private impl Emitter
 
             // What goes to the frame passes through a register that nothing uses yet.
             for i in loop.first until loop.end where .body.vectorOps[i].isPooled and
-                                                     not .body.vectorOps[i].isDirect and
                                                      .body.vectorOps[i].shape == .Broadcast
             {
                 let op  = ref .body.vectorOps[i]
@@ -395,7 +393,7 @@ private impl Emitter
                 isMet = isMet or ops[operand].isPooled or ops[operand].isFolded
             }
 
-            if isMet or (op.shape == .Binary and ops[op.b].isDirect)
+            if isMet
             {
                 continue
             }
@@ -456,26 +454,6 @@ private impl Emitter
         return uses == 1
     }
 
-    // A running minimum or maximum tends to change fewer lanes on each pass. Testing the
-    // mask avoids a memory transaction even when the processor would issue an empty store.
-    mtd updatesExtreme(op: *const VectorOp)->bool
-    {
-        let ops  = .body.vectorOps.storage()
-        let test = ref ops[op.c]
-        if test.shape != .Binary or test.code.opcode != vectorCodeOf(.LtS, op.type).opcode
-        {
-            return false
-        }
-
-        let other = test.a == op.a ? test.b : test.b == op.a ? test.a : NoValue
-        if other == NoValue or ops[other].shape != .Load or ops[other].address == NoValue
-        {
-            return false
-        }
-
-        return .body.addresses[op.address].isSame(ref .body.addresses[ops[other].address])
-    }
-
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -502,32 +480,6 @@ private impl Emitter
         {
             .emitNarrowStore(op, registers, mem)
             return
-        }
-
-        // Skip the pair when neither mask changes any lane.
-        var empty = 0_u32
-        if registers == 2 and
-           op.shape == .Store and
-           op.c != NoValue and
-           not op.imm and
-           .updatesExtreme(op)
-        {
-            let first  = ops[op.c].register(0)
-            let second = ops[op.c].register(1)
-            if isXmm(op.temp)
-            {
-                asm.vex(true, .P66, .Op0F, 0xEB, op.temp, first, regOperand(second))
-                asm.vex(true, .P66, .Op0F38, 0x17, op.temp, NoReg, regOperand(op.temp))
-                empty = asm.skipIf(.Equal)
-            }
-            else
-            {
-                asm.vex(true, .P66, .Op0F38, 0x17, first, NoReg, regOperand(first))
-                let active = asm.skipIf(.NotEqual)
-                asm.vex(true, .P66, .Op0F38, 0x17, second, NoReg, regOperand(second))
-                empty = asm.skipIf(.Equal)
-                asm.bind(active)
-            }
         }
 
         for c in registers
@@ -617,10 +569,6 @@ private impl Emitter
                 {
                     let mask = ops[op.c].register(c)
                     asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
-                    if empty and c == 1
-                    {
-                        asm.bind(empty)
-                    }
                 }
                 else
                 {
@@ -637,18 +585,7 @@ private impl Emitter
                 }
 
             case .Binary:
-                var right: Operand
-                if ops[op.b].isDirect
-                {
-                    .broadcast(dst, ops[op.b].address, ops[op.b].type)
-                    right = regOperand(dst)
-                }
-                else
-                {
-                    right = .vectorOperand(op.b, c)
-                }
-
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, right)
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))
 
             case .MulHigh:
 

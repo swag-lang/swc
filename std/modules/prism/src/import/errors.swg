@@ -1,9 +1,9 @@
 #global #[Swag.StrictSafety]
-#global namespace ThreeMf
+#global internal
 
 using Core
 
-// Builders for the failures the importer reports.
+// The failures the importers report, their message formatted from `values`.
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
     where result from nothing

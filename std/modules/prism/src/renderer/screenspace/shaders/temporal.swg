@@ -532,7 +532,7 @@ private struct Neighborhood
 
 // Reconstructs the signal at a texel, and measures its moments in the same neighborhood.
 //
-// `isPhased` gives the same weight to every phase of the kernel.
+// `phased`, from zero to one, evens out the weights of the phases of the kernel.
 private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalPush, tile: SignalTile, position: F32x2, surface: *const GBufferSample, depth, phased, broadness: f32)->Neighborhood
 {
     const IsColor    = isLight(Signal)

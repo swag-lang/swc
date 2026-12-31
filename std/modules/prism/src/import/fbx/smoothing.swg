@@ -129,8 +129,6 @@ private impl Smoother
             }
         }
 
-        func keyOf(a, b: u32)->u64 => (cast(u64, Math.min(a, b)) << 32) | Math.max(a, b)
-
         var links: HashTable!{u64, SmoothEdge}
         for value, index in smooth where value != 0 and index < edges.count
         {
@@ -140,13 +138,13 @@ private impl Smoother
             }
 
             let corner = cast(u32, edges[index])
-            links.add(keyOf(source.corners[corner], source.corners[nexts[corner]]), {})
+            links.add(edgeKey(source.corners[corner], source.corners[nexts[corner]]), {})
         }
 
         for point, corner in source.corners
         {
             let next = nexts[corner]
-            let link = links.tryFind(keyOf(point, source.corners[next]))
+            let link = links.tryFind(edgeKey(point, source.corners[next]))
             if not link
             {
                 continue

@@ -9,7 +9,7 @@ impl Usd.IAssetSource for EmptyAssetSource
 {
     mtd impl read(path: string)->Array!{u8} fail
     {
-        fail Usd.invalidError("USD test file % does not exist", path)
+        fail invalidError("USD test file % does not exist", path)
     }
 }
 

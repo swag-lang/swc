@@ -15,7 +15,7 @@ using Core, Core.Math
 // the renderer; with the experimental radiance cache, the gathering of their radiance into it;
 // the relocation and classification of the probes; and the blends into the irradiance and
 // distance maps. Shading passes read the volume through [[GlobalIllumination.probeVolumeIndex]]
-// and [[GlobalIllumination.probeDataIndex]], which `shaders/probesforward.swg` reaches from the
+// and [[GlobalIllumination.probeDataIndex]], which the forward shading (`renderer/shaders/shading.swg`) reaches from the
 // push constants of the light grid.
 #[Swag.NoCopy]
 struct GlobalIllumination

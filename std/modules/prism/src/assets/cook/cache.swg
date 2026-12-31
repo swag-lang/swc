@@ -1692,20 +1692,6 @@ internal impl Cache
         return null
     }
 
-    // Returns whether the local pack `path` has a valid index of `producer` and `key`, and the
-    // size its index gives.
-    func acceptsLocal(path: string, producer, key: u64)->bool
-    {
-        let index = catch Streaming.Pack.Index.load(path) orelse Streaming.Pack.Index{}
-        if index.producer != producer or index.key != key
-        {
-            return false
-        }
-
-        let info = catch File.info(path) orelse File.FileInfo{}
-        return info.size == index.fileSize()
-    }
-
     // Checks a pack against the file length and its expected producer and key.
     func matchesLocalPack(path: string, producer, key, length: u64, profile: maybe *StreamingPhases)->bool
     {

@@ -22,14 +22,14 @@ impl AheadSource
             return .files.files[index]
         }
 
-        fail Usd.invalidError("USD file \"%\" is missing", path)
+        fail invalidError("USD file \"%\" is missing", path)
     }
 
     mtd count(size: u64) fail
     {
         if .used + size > .budget
         {
-            fail Usd.limitError("USD input exceeds the limit of %", Format.byteSize(.budget))
+            fail limitError("USD input exceeds the limit of %", Format.byteSize(.budget))
         }
 
         .used += size

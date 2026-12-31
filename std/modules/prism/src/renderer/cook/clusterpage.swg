@@ -512,8 +512,8 @@ impl ClusterGrid
 // at bit zero of the vertices' first word. Each field starts at its low bit and can cross words.
 //
 // - the position on each axis, the grid position less `positionMin`, in the bits of its axis;
-// - the normal, octahedral, two coordinates of `normalBits` each;
-// - with `Tangents`, the direction of the tangent, octahedral, two coordinates of `tangentBits`
+// - the normal, octahedral, two coordinates of `NormalBits` each;
+// - with `Tangents`, the direction of the tangent, octahedral, two coordinates of `TangentBits`
 //   each, then one bit set when its handedness is negative;
 // - the first texture coordinates, the grid coordinate less `texCoordMin`, in their bits;
 // - when their flags are present, float lengths for the normal and then the tangent.

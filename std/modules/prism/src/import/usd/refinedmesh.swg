@@ -401,5 +401,3 @@ impl RefinedMesh
         return not ring.isClosed
     }
 }
-
-private func edgeKey(a, b: u32)->u64 => (cast(u64, Math.min(a, b)) << 32) | Math.max(a, b)

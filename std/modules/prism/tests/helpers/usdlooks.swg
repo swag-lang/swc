@@ -37,7 +37,7 @@ impl Usd.IAssetSource for MemorySource
             return .files[index]
         }
 
-        fail Usd.invalidError("USD file \"%\" is missing", path)
+        fail invalidError("USD file \"%\" is missing", path)
     }
 }
 

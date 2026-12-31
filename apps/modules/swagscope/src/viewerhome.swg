@@ -55,6 +55,7 @@ struct ViewerHomePlace
     pinned:           bool
     group:            ViewerHomePlaceGroup
     available:        bool = true     // Stays true until a probe reports failure.
+    checked:          bool            // Whether a probe has answered for this place.
 }
 
 impl ViewerHomePlace
@@ -68,21 +69,14 @@ impl ViewerHomePlace
             return theme.icon(.StarFilled, size)
         }
 
+        // A list of drives given to the home names them, whatever their paths say.
         if .group == .Drives
         {
-            return window.scopeIcon(.Drive, size)
+            return theme.icon(.Drive, size)
         }
 
-        switch .specialDirectory
-        {
-        case .Desktop:       return window.scopeIcon(.Desktop, size)
-        case .UserDocuments: return theme.icon(.File, size)
-        case .Downloads:     return theme.icon(.Download, size)
-        case .UserPictures:  return theme.icon(.FileImage, size)
-        case .UserVideos:    return theme.icon(.FileVideo, size)
-        case .UserMusic:     return theme.icon(.FileAudio, size)
-        default:             return theme.icon(.Folder, size)
-        }
+        // A known folder says which one it is; any other is read from its path.
+        return .specialDirectory != .Temp ? theme.specialFolderGlyph(.specialDirectory, size) : theme.folderGlyph(.folder, size)
     }
 
     mtd const sameEntry(other: *const ViewerHomePlace)->bool
@@ -273,6 +267,7 @@ impl ViewerHomeFolders
             for ref old in previous where Path.equals(place.folder, old.folder)
             {
                 place.available = old.available
+                place.checked   = old.checked
                 break
             }
         }
@@ -513,6 +508,7 @@ struct ViewerHome
     driveList:        String     // File standing in for the drives of the machine, for tests.
     retiring:         bool
     scrollY:          f32     // How far the page is scrolled down.
+    checkingPhase:    f32     // Position in the cycle of the spinners of the places not answered yet.
 }
 
 impl ViewerHome
@@ -794,6 +790,7 @@ impl ViewerHome
         else
         {
             .folders.found[.folders.nextProbe].available = .folders.available
+            .folders.found[.folders.nextProbe].checked   = true
             .folders.nextProbe += 1
         }
 
@@ -1799,9 +1796,11 @@ impl ViewerHome
         FileTile.paint(me, painter, .pictureRect(index), ref content, options)
     }
 
-    // Paints the places in sections, with a critical glyph for a location that did not answer.
+    // Paints the places in sections, with a spinner for a location that has not answered yet and a
+    // critical glyph for one that did not.
     private mtd paintPlaces(painter: *Painter, place: *const ViewerHomeLayout)
     {
+        var spinning = false
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let font    = .theme().createDefaultFont(FontSize)
@@ -1850,8 +1849,16 @@ impl ViewerHome
                 right -= metrics.control_InspectorHeight
             }
 
-            let detail = item.available and not remove ? .placeDetail(i) : String{}
-            if not item.available
+            // A volume or a share that has not answered yet says that something is going on.
+            let checking = not item.checked and (item.group == .Drives or Directory.isRemote(item.folder))
+            let detail   = item.available and not remove and not checking ? .placeDetail(i) : String{}
+            if checking
+            {
+                Spinner.paintRing(painter, {right - PlaceGlyph, glyphY, PlaceGlyph, PlaceGlyph}, .checkingPhase, colors.spinner_Mark)
+                right -= PlaceGlyph + PlaceTextGap
+                spinning = true
+            }
+            else if not item.available
             {
                 .theme().icon(.Critical, PlaceGlyph).paint(painter, right - PlaceGlyph, glyphY, colors.critical)
                 right -= PlaceGlyph + PlaceTextGap
@@ -1869,6 +1876,12 @@ impl ViewerHome
             {
                 .theme().drawFocusRing(painter, rect, metrics.corner_Control)
             }
+        }
+
+        if spinning
+        {
+            .checkingPhase = Math.fract(.checkingPhase + .paintDeltaSeconds() * metrics.spinner_Speed)
+            .invalidate()
         }
     }
 

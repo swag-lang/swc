@@ -442,6 +442,8 @@ struct Theme
     #[Swag.View]
     images:      maybe *ThemeImages
     ownedImages: maybe *ThemeImages
+
+    placeFolders: Array!{String}     // Where the folders of the system stand, asked once.
 }
 
 impl Theme
@@ -569,6 +571,7 @@ impl Theme
         .initialized = true
         .fonts       = renderer.fontCache()
         .setDark()
+        .findPlaceFolders()
 
         .images = defaultThemeImages()
         if resources.isOverridden(ResImageName) or resources.isOverridden(ResIconsName)

@@ -3,7 +3,7 @@
 
 Each kernel is the same algorithm written once per language in kernels/. The script builds every
 kernel with every compiler available on PATH, runs each binary, and prints the best wall time of
-the runs in milliseconds together with the last line of output. Use --only verify to compare all fields.
+the runs in milliseconds together with the last line of output. The runs of the compilers alternate. Use --only verify to compare all fields.
 It then measures the compile times with compile_time.py.
 Run from a Linux checkout after `python3 tools/tool.py swc`:
 
@@ -69,16 +69,22 @@ def build(tag, kernel, work, swc, env):
     return exe if subprocess.run(command, capture_output=True).returncode == 0 else None
 
 
-def measure(exe, runs, cpu):
-    best, output = None, ''
+def measure(exes, runs, cpu):
+    """Times the executables of one kernel, one run of each in turn, and returns the best time and last line of each.
+
+    The order is reversed every other turn, so that a slow moment of the machine reaches all of them alike.
+    """
+    best, outputs = {}, {}
     prefix = ['taskset', '-c', str(cpu)] if cpu is not None and shutil.which('taskset') else []
-    for _ in range(runs):
-        start = time.perf_counter()
-        process = subprocess.run(prefix + [str(exe)], capture_output=True, text=True)
-        elapsed = time.perf_counter() - start
-        best = elapsed if best is None else min(best, elapsed)
-        output = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
-    return best * 1000, output
+    order = list(exes)
+    for run in range(runs):
+        for tag in order if run % 2 == 0 else order[::-1]:
+            start = time.perf_counter()
+            process = subprocess.run(prefix + [str(exes[tag])], capture_output=True, text=True)
+            elapsed = (time.perf_counter() - start) * 1000
+            best[tag] = min(best.get(tag, elapsed), elapsed)
+            outputs[tag] = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
+    return best, outputs
 
 
 def main():
@@ -145,15 +151,9 @@ def run_kernels(args, compiler, env):
     with tempfile.TemporaryDirectory(prefix='codegen-bench-') as temp:
         work = Path(temp)
         for kernel in args.kernels.split(','):
-            cells, outputs = [], {}
-            for tag in tags:
-                exe = build(tag, kernel, work, compiler, env)
-                if exe is None:
-                    cells.append('build-failed')
-                    continue
-                milliseconds, output = measure(exe, args.runs, args.cpu)
-                outputs[tag] = output
-                cells.append(f'{milliseconds:.0f}')
+            exes = {tag: build(tag, kernel, work, compiler, env) for tag in tags}
+            best, outputs = measure({tag: exe for tag, exe in exes.items() if exe is not None}, args.runs, args.cpu)
+            cells = [f'{best[tag]:.0f}' if tag in best else 'build-failed' for tag in tags]
             print(f'{kernel}\t' + '\t'.join(cells), flush=True)
             print(f'  swag output: {outputs.get("swag", "")}   release-safe output: {outputs.get("release-safe", "")}'
                   f'   reference output: {outputs.get("gcc-O2", "")}', file=sys.stderr)

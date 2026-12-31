@@ -121,6 +121,7 @@ private impl Emitter
         let loop  = ref .body.vectorLoops[inst.a]
         let count = loop.end - loop.first
         .asm.need((count + 2) * 8 * MaxVectors * MaxInstruction)
+        .foldVectorLoads(loop.first, loop.end)
         switch inst.form
         {
         case .Setup:
@@ -360,12 +361,99 @@ private impl Emitter
     mtd vectorOperand(index, c: u32)->Operand
     {
         let op = ref .body.vectorOps[index]
+        if op.isFolded
+        {
+            var mem = .addressOf(op.address)
+            mem.disp += cast(s32, c * VectorBytes)
+            return memOperand(mem)
+        }
+
         if op.isPooled and op.shape == .Broadcast
         {
             return memOperand(Mem{base: Rsp, disp: .homeBase + cast(s32, op.imm) * VectorBytes})
         }
 
         return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
+    }
+
+    // Lets an operation read a loaded vector from memory when nothing else reads it and no store lies
+    // between the load and the operation. Only one operand of an operation can be in memory.
+    mtd foldVectorLoads(first, end: u32)
+    {
+        let ops = .body.vectorOps.storage()
+        for i in first until end
+        {
+            let op = ref ops[i]
+            if op.shape != .Binary and op.shape != .MulAdd
+            {
+                continue
+            }
+
+            var isMet = false
+            for operand in operandsOf(op) where operand != NoValue
+            {
+                isMet = isMet or ops[operand].isPooled or ops[operand].isFolded
+            }
+
+            if isMet or (op.shape == .Binary and ops[op.b].isDirect)
+            {
+                continue
+            }
+
+            if op.shape == .Binary
+            {
+                if .canFold(op.b, i, first, end)
+                {
+                    ops[op.b].isFolded = true
+                }
+                else if isCommutative(op.code, op.type) and .canFold(op.a, i, first, end)
+                {
+                    exchange(ref op.a, ref op.b)
+                    ops[op.b].isFolded = true
+                }
+
+                continue
+            }
+
+            // A factor first: the sum then stays in the register that receives the result.
+            for operand in [op.b, op.a, op.c] where .canFold(operand, i, first, end)
+            {
+                ops[operand].isFolded = true
+                break
+            }
+        }
+    }
+
+    // Tells whether operation `reader` can take the lanes of operation `index` from memory.
+    mtd const canFold(index, reader, first, end: u32)->bool
+    {
+        let ops  = .body.vectorOps.storage()
+        let load = ref ops[index]
+        if load.shape != .Load or
+           load.type != load.from or
+           load.c != NoValue or
+           load.isSplit or
+           load.address == NoValue or
+           load.level != ops[reader].level
+        {
+            return false
+        }
+
+        for i in index + 1 until reader where ops[i].shape == .Store
+        {
+            return false
+        }
+
+        var uses = 0
+        for i in first until end
+        {
+            for operand in operandsOf(ref ops[i]) where operand == index
+            {
+                uses += 1
+            }
+        }
+
+        return uses == 1
     }
 
     // A running minimum or maximum tends to change fewer lanes on each pass. Testing the
@@ -474,7 +562,11 @@ private impl Emitter
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
 
             case .Load:
-                if op.c != NoValue
+                if op.isFolded
+                {
+                    // Its reader takes it from memory.
+                }
+                else if op.c != NoValue
                 {
                     let mask = ops[op.c].register(c)
                     asm.vex(true, .P66, .Op0F38, 0x8C, dst, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
@@ -895,9 +987,9 @@ private impl Emitter
         let ops    = .body.vectorOps.storage()
         let opcode = cast(u8, op.code.opcode)
         let double = op.type == .F64
-        let a      = ops[op.a].isPooled ? NoReg : ops[op.a].register(k)
-        let b      = ops[op.b].isPooled ? NoReg : ops[op.b].register(k)
-        let c      = ops[op.c].isPooled ? NoReg : ops[op.c].register(k)
+        let a      = ops[op.a].isPooled or ops[op.a].isFolded ? NoReg : ops[op.a].register(k)
+        let b      = ops[op.b].isPooled or ops[op.b].isFolded ? NoReg : ops[op.b].register(k)
+        let c      = ops[op.c].isPooled or ops[op.c].isFolded ? NoReg : ops[op.c].register(k)
         let moves  = dst != a and dst != b and dst != c
         if c == NoReg or (dst != c and not moves)
         {
@@ -908,7 +1000,7 @@ private impl Emitter
             }
 
             let other = dst == b ? op.a : op.b
-            if ops[other].isPooled
+            if ops[other].isPooled or ops[other].isFolded
             {
                 asm.vex(not .isHalfStep, .P66, .Op0F38, opcode - 0x10, dst, c, .vectorOperand(other, k), w: double)
                 return

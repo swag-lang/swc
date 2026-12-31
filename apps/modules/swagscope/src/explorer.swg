@@ -1826,9 +1826,9 @@ impl Explorer
         .placesPage?.hide(keepActivities: true)
         var targetPath   = path.count ? (catch Path.absolute(path) orelse String.from(path)) : String{}
         var targetFolder = String.from(folder)
-        // A restored folder was written as the root of its File Store, and the listing looks for one
-        // again off this thread: a share that does not answer must not hold the window meanwhile.
-        let storeRoot = restore and Directory.isRemote(path) ? String{} : (catch findFileStoreRoot(path) orelse String{})
+        // A share that does not answer must not hold the window: its listing looks for a File Store
+        // off this thread, and moves the request to the root of the one it finds.
+        let storeRoot = Directory.isRemote(path) ? String{} : (catch findFileStoreRoot(path) orelse String{})
         if storeRoot.count
         {
             if not Path.equals(path, storeRoot.toString())
@@ -2570,7 +2570,7 @@ impl Explorer
         {
             let target   = .menuPaths[item].toString()
             let selected = index + 1 < breadcrumb.items.count and breadcrumb.items[index + 1].tag == target
-            menu.addItem(child.name, target, .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize), checked: selected)
+            menu.addItem(child.name, target, .theme().folderGlyph(target, .themeMetrics().menuPopup_IconSize), checked: selected)
             item += 1
         }
     }
@@ -3028,7 +3028,7 @@ impl Explorer
         let entry = ref .entries[index]
         if entry.directory
         {
-            return .theme().icon(.Folder, size)
+            return .theme().folderGlyph(entry.path, size)
         }
 
         if entry.archiveLink
@@ -4813,6 +4813,13 @@ impl IWnd for Explorer
             }
 
             .forgetStaleVerification()
+            if .listing.isFileStore and not Path.equals(.requested, .listing.path)
+            {
+                .requested = .listing.path
+                .requestedFolder.clear()
+                .updateBreadcrumb()
+            }
+
             .folder = .requestedFolder
             .listingMatchesRequest = true
             .listingRevision       += 1
@@ -5618,7 +5625,7 @@ impl ExplorerGrid
     {
         let index   = .explorer.shown[row]
         let entry   = ref .explorer.entries[index]
-        let glyph   = entry.archiveLink ? .theme().icon(.Link, 32) : .theme().fileGlyph(entry.name, entry.directory, 32)
+        let glyph   = entry.archiveLink ? .theme().icon(.Link, 32) : .theme().fileGlyph(entry.directory ? entry.path.toString() : entry.name.toString(), entry.directory, 32)
         let name    = safeMediaText(.tileName(entry))
         let facts   = .reading(entry)
         let size    = .sizeText(entry)
@@ -5710,7 +5717,7 @@ impl ExplorerGrid
         options.previewPainter = func|grid = me, index|(_, painter, tile)->bool
         {
             let entry = ref grid.explorer.entries[index]
-            let glyph = grid.theme().fileGlyph(entry.name, entry.directory, 16)
+            let glyph = grid.theme().fileGlyph(entry.directory ? entry.path.toString() : entry.name.toString(), entry.directory, 16)
             if entry.texture.isValid() and
                (entry.texture.width > 1 or
                 entry.texture.height > 1 or

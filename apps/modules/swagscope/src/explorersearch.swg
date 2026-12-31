@@ -743,7 +743,7 @@ impl Explorer
                 page.addAction(relative.count ? relative : place.path.toString(),
                                func|view = me, index|() { view.openSkippedPlace(index) },
                                closesSheet: true,
-                               icon: .theme().icon(.Folder, themeRowIconSize(.themeMetrics())))
+                               icon: .theme().folderGlyph(place.path, themeRowIconSize(.themeMetrics())))
             }
         }
 

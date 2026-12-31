@@ -340,6 +340,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: the `raster` pixel loop retains one index check shared by both image arrays. Asserting the clipped coordinate bounds
   outside the loop makes that check and three integer overflow checks redundant, but does not make the benchmark faster. Color
   conversions and the conditional pixel counter still have checks.
+- Evidence: the machine code of `raster` shows where that time goes. In `release` the pixel loop works on eight lanes with
+  masked loads and stores. In `release-safe` it stays scalar, with the tests of the index, of the two conversions, of the sum
+  of the color and of the counter. `release-safe` takes 1.72 times the time of `release` (193 and 112 ms, best of 15
+  alternated runs, one core, `0adaf96f5f`). Removing a few tests gains nothing while one is left: `vectorizer.swg` has to
+  leave for the scalar loop when a lane fails a test, before the first store of the step.
 - Evidence: in `wrap`, the inner search keeps checks on differences of prefix lengths, the square of the remaining width, and
   the sum with a saved cost. Moving the last-line test outside the search and combining the sign and square tests did not make
   the search faster. The bounds depend on earlier writes to the prefix and cost arrays.

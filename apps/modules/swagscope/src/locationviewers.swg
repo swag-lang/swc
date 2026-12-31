@@ -84,11 +84,6 @@ impl ViewerWindow
 {
     mtd isLocationViewer()->bool => .locationView.view and .locationView.view.isLocallyVisible()
 
-    mtd directoryGlyph(path: string, size: f32)->Icon
-    {
-        return path.count and Path.rootLength(path) == path.count ? .scopeIcon(.Drive, size) : .theme().fileGlyph(path, true, size)
-    }
-
     mtd openLocationViewer(key: string, paths: [..] const String, followExplorer = false)->bool
     {
         if not paths.count or not .index.locationPlugin(key)
@@ -450,7 +445,7 @@ func chooseLocationVolume(owner: *ViewerWindow, volumes: [..] const String, init
     dialog.setMinSize(0, 0)
     surface.setPosition(position)
 
-    let icon = owner.scopeIcon(.Drive)
+    let icon = owner.theme().icon(.Drive, owner.themeMetrics().menuPopup_IconSize)
     var list: maybe *ListCtrl
     if volumes.count == 1
     {

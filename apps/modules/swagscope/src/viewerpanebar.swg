@@ -326,7 +326,7 @@ impl PaneBar
         var icon: Icon
         if card or window.isLocationViewer()
         {
-            icon = window.directoryGlyph(path, size)
+            icon = window.theme().folderGlyph(path, size)
         }
         else if not .choices.isLocallyVisible()
         {

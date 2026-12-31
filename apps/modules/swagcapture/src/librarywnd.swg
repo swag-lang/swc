@@ -2010,7 +2010,7 @@ impl LibraryWnd
 
             with let entry = sectionOf(results, appStrings().ui_BarFolders).addEntry(name)
             {
-                .glyph  = me.theme().icon(.Folder)
+                .glyph  = me.theme().folderGlyph(folder.toString(), me.themeMetrics().menuPopup_IconSize)
                 .id     = ActionLibFolder.Open
                 .target = me
                 .arguments.add(Format.toString("path: %", folder))

@@ -3215,7 +3215,8 @@ private impl Emitter
         }
 
         .storeExits(no)
-        if no != next
+        // A dispatch keeps its own copy after a test too, such as the one of its index.
+        if no != next and not .copyDispatch(no, at)
         {
             .jumpTo(no, at)
         }

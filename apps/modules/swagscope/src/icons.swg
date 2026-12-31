@@ -55,6 +55,14 @@ enum ViewerIcons
     LinkedViewer
     FolderView     // The folder form of a pane: the listing of one folder, never a folder itself.
     PaneMenu       // Commands for the current pane, with a downward chevron.
+
+    // The sections of the 3D settings, whose words come from the renderer. Its picture settings
+    // share the glyph of the picture viewer.
+    SceneCamera
+    SceneEnvironment
+    SceneLighting
+    ScenePerformance
+    SceneOverlay
 }
 
 const ViewerIconValues: [29] ViewerIcons = [

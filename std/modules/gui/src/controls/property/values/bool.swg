@@ -128,8 +128,12 @@ internal impl Properties
             return
         }
 
-        // Panel row: a self-labeled check button
-        if .kind == .Panel
+        // A panel row is a self-labeled check button, and so is a list row with no description to
+        // set beside its box: the name stands there, on the one line.
+        let bare = .kind == .List and
+                   not Reflection.hasAttribute(value, Properties.Description) and
+                   not itemDisplayName(value).isEmpty()
+        if .kind == .Panel or bare
         {
             let itemP = .addItem(value, data, parentItem)
             if itemP.label != null
@@ -141,6 +145,16 @@ internal impl Properties
             {
                 .anchorStyle = .Right
                 .toolTip     = itemP.description
+            }
+
+            if bare
+            {
+                ed.layoutSpec.alignX = .Stretch
+                ed.position.height   = .themeMetrics().btnPush_Height
+                ed.preferredSize.y   = ed.position.height
+                ed.margin.y          = .listNameMarginBefore
+                ed.margin.w          = .listNameMarginAfter
+                ed.style.setFont(.fontName)
             }
 
             itemP.assignCheckBox(ed)

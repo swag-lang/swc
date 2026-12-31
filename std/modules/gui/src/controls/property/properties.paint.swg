@@ -175,8 +175,14 @@ internal impl Properties
         }
 
         let label = item.label
-        let font  = label.font().regular
-        if not font or not label.isLocallyVisible()
+        if not label.isLocallyVisible()
+        {
+            .paintCaptionMatch(painter, item)
+            return
+        }
+
+        let font = label.font().regular
+        if not font
         {
             return
         }
@@ -193,7 +199,34 @@ internal impl Properties
         default:   break
         }
 
-        let textRight = label.position.right() - label.textPadding.z
+        .paintMatchSpans(painter, plain, font, left, top, label.position.right() - label.textPadding.z)
+    }
+
+    // The same ground for a row whose check box carries the name.
+    private mtd paintCaptionMatch(painter: *Painter, item: *PropertiesItem)
+        where .stringFilterMatcher.terms keeps item
+        where ends painter
+    {
+        if item.checkBox == null
+        {
+            return
+        }
+
+        let check = item.checkBox
+        let font  = check.font().regular
+        if not font
+        {
+            return
+        }
+
+        let rect = check.rectRelativeTo(item.line)
+        let top  = font.opticalLineTop(rect.vertCenter())
+        .paintMatchSpans(painter, item.label.text(), font, rect.x + check.markerCaptionInset(), top, rect.right())
+    }
+
+    private mtd paintMatchSpans(painter: *Painter, plain: string, font: *Font, left, top, textRight: f32)
+        where ends painter
+    {
         for span in .stringFilterMatcher.findAll(plain)
         {
             let before = Painter.measureString(plain[until span.start], font).width
@@ -213,7 +246,8 @@ internal impl Properties
     mtd paintNameMark(painter: *Painter, item: *PropertiesItem, modified: bool)
     {
         // A self-labelled control of a panel carries its own words: the mark follows them.
-        if .kind == .Panel and .paintSelfLabelMark(painter, item, modified)
+        if (.kind == .Panel or (item.label != null and not item.label.isLocallyVisible())) and
+           .paintSelfLabelMark(painter, item, modified)
         {
             return
         }
@@ -242,7 +276,9 @@ internal impl Properties
         // The first line of the name: a list name wraps from the top, a grid name is centred.
         let metrics = .themeMetrics()
         let size    = metrics.property_ModifiedMarkSize
-        let width   = Painter.measureString(label.text(), font).width
+        // The width of the glyphs as the screen draws them: measured at another density, the gap
+        // before the mark would change with the length of the name.
+        let width   = .captionWidth(label)
         let right   = label.position.right() - label.textPadding.z
         let left    = label.position.x + label.textPadding.x
         if right <= left
@@ -250,7 +286,7 @@ internal impl Properties
             return
         }
 
-        let x       = Math.min(left + width, right) + 2 * size
+        let x       = Math.min(left + width, right) + 1.5 * size
         var centerY = label.position.vertCenter()
         if not .isGridLike()
         {
@@ -309,7 +345,7 @@ internal impl Properties
             return false
         }
 
-        .paintPropertyMark(painter, right + 2 * size, centerY, modified)
+        .paintPropertyMark(painter, right + 1.5 * size, centerY, modified)
         return true
     }
 

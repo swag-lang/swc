@@ -78,6 +78,29 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     dialog.surface?.destroy()
 }
 
+// Every section one can go to shows a glyph.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1100, 860)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    var media = ScopeMediaOptions{onlineMovies: true, onlineMusic: true,
+                                 movieDetection: Viewers.Film.MovieDetectionSettings.defaults()}
+    let dialog = window.createGeneralOptionsDialog(ref media)
+    defer dialog.surface?.destroy()
+    let grid = unwrap optionsGrid(dialog)
+    for row in grid.list.lineCount()
+    {
+        let line = unwrap grid.list.lineAt(row)
+        if line.userData0 != null and line.userData2 == null
+        {
+            Swag.require(line.items[0]!.icon.isValid(), line.items[0]!.name.text)
+        }
+    }
+}
+
 // The option list grows as the renderer gains settings. Its scroll range must still reach
 // the last row, including when a group above it closes while the reader is at the bottom.
 #test

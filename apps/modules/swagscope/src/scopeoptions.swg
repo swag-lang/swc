@@ -130,6 +130,15 @@ impl ViewerWindow
             grid.setSectionIcon(plugin.displayName(), .pluginIcon(plugin))
         }
 
+        // The sections of a viewer's settings are named by the structure it edits, the renderer's
+        // for a 3D scene: Scope draws them, so that the structure stays free of any glyph.
+        const Sections: [?] string      = ["Camera", "Environment", "Lighting", "Image", "Performance", "Overlay"]
+        const Glyphs:   [?] ViewerIcons = [.SceneCamera, .SceneEnvironment, .SceneLighting, .Image, .ScenePerformance, .SceneOverlay]
+        for name, index in Sections
+        {
+            grid.setSectionIcon(name, .scopeIcon(Glyphs[index], themeRowIconSize(.themeMetrics())))
+        }
+
         // Leave the wider column to the settings and their descriptions.
         dialog.applyLayout()
         grid.splitter.setPaneSize(0, grid.splitter.clientRect().width / 3)

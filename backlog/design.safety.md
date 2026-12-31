@@ -1583,6 +1583,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `'module' shows storage that 'removeUnusedFunctions' ended`, although nothing keeps what `start` returned. Without `start`, or without the removal,
   it is accepted, and so is the compilation when a strict function does it from `*const IrModule`. Not found: which fact of the memory checker the
   discarded result leaves behind. It did not reproduce with a structure of `core` types only.
+- Narrowed the same day: any end after `discard start(ref module)` is enough, `module.data.resize(8)` or a strict function `where ends
+  module.functions`, followed in `#main` by `JitProgram.compile(ref module, {})`. A trace in `MemoryFlow.readRegion` shows that the words of the
+  local `module` show nothing ended: the ended view is three links away, in a region that the graph of `#main` reaches from another local, a word
+  at offset 64 of a structure held at offset 160 of it, and the report names `module`. Next: name the types of these regions in the trace, to find
+  which argument or temporary it is.
 - Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
   step 4 gates on Linux and Windows. Each trusted block has an independent review.
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,

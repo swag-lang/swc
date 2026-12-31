@@ -157,8 +157,7 @@ impl PrimitiveRecipe
         {
             result.tangents.clear()
 
-            // Streaming decodes primitives side by side in background tasks: each keeps to its thread.
-            discard result.makeTangents(.tangentSet, 1)
+            discard result.decodeTangents(.tangentSet)
         }
 
         return result

@@ -200,9 +200,18 @@ enum ClassicPolicyEdit
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
     Swag.require(meshes[0].target == 0 and meshes[1].target == 1)
 
-    // A hierarchy out of view asks for nothing, and one that needs no finer level leaves it free.
+    // A hierarchy that needs no finer level leaves the room free.
     meshes[1].seen = false
     Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) == 60)
+
+    // Without any feedback of the view, resident levels do not take the share of the clusters.
+    for ref mesh in meshes
+    {
+        mesh.seen     = false
+        mesh.resident = 0
+    }
+
+    Swag.require(planner.planMeshes!{MeshPlanEntry}(meshes, active, 140, 0, 1, 1) >= 140 / MeshPlanScratch.ClusterShare)
 }
 
 // The device budget moves at almost every frame of a large load. A plan serves the budgets near

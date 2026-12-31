@@ -1356,6 +1356,42 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     Swag.require(planner.drop == 1 and planner.order.toSlice() == [1, 2])
 }
 
+// The resident root of a mesh out of view stays when the detail in view could fill the pool: the mesh
+// would draw its classic levels when it comes back. A root that takes more than it leaves the view goes.
+#test
+{
+    for heavy in [false, true]
+    {
+        var planner: ClusterPlanner
+        planner.entries.add({load: {mesh: 0, priority: 1}, bytes: 1_600, rank: 0})
+        planner.entries.add({load: {mesh: 1}, bytes: heavy ? 801_u64 : 800_u64, rank: 1, rootPages: 1, needsRoot: true,
+                             resident: true, needsDrop: true})
+        planner.select(1_600)
+        Swag.require(planner.kept == (heavy ? 1 : 0))
+        Swag.require(planner.retired.count == (heavy ? 1 : 0))
+    }
+}
+
+// An abandoned read leaves before the loads of the plan. The resident pages it replaces follow, the
+// least needed first, so that they can go one by one as the new ones arrive.
+#test
+{
+    var planner: ClusterPlanner
+    planner.entries.add({load: {cluster: 0}, bytes: 16, rank: 0})
+    planner.entries.add({load: {cluster: 1}, bytes: 8, rank: 1, resident: true, needsDrop: true})
+    planner.entries.add({load: {cluster: 2}, bytes: 8, rank: 2, resident: true, needsDrop: true})
+    planner.entries.add({load: {cluster: 3}, bytes: 8, rank: 3, needsDrop: true})
+    planner.select(16)
+    var clusters: [4] u32
+    for key, index in planner.order
+    {
+        clusters[index] = planner.entries[key & 0xFFFF_FFFF].load.cluster
+    }
+
+    Swag.require(planner.kept == 1 and planner.urgent == 2 and planner.order.count == 4)
+    Swag.require(clusters == [0, 3, 2, 1], "the drops of a plan are out of order")
+}
+
 // A fitting root can start before thousands of rejected cold pages. Those pages hold no
 // reads, uploads or resident memory for the device thread to retire.
 #test

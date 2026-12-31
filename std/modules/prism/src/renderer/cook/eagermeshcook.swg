@@ -11,6 +11,7 @@ struct EagerMeshCook
     streams: GeometryStreams
     head: StreamedGeometry
     memory: Shared!{Cook.MemoryCharge}
+    workspace: u64     // Bytes still to reserve before the cook starts, or zero once `memory` covers it.
     baseOnly: bool
 }
 
@@ -92,10 +93,19 @@ func canPageMaterials(primitive: *const Primitive, materials: [..] const GpuMate
     return true
 }
 
+// Returns the memory of a classic reduction of decoded geometry, which needs no source ranges,
+// decompression workspace or hierarchy construction.
+private func classicBytes(counts: *const PrimitiveFile)->u64
+{
+    let vertices = Cook.addWorkingBytes(0, counts.vertexCount, 320)
+    return Cook.addWorkingBytes(vertices, Math.max(counts.indexCount, counts.vertexCount), 48)
+}
+
 impl Renderer
 {
-    // Keeps a lookup key for drawable imported geometry. A cold cook keeps its
-    // owned snapshot only after admitting the source and workspace together.
+    // Keeps a lookup key for drawable imported geometry. A cold cook keeps an owned
+    // snapshot of its source, and reserves its workspace when it starts: the meshes of a
+    // scene are all prepared at once, and would refuse each other the budget.
     mtd prepareEagerMesh(sceneMesh: *const Mesh, primitive: *const Primitive, gpu: *const GpuPrimitive, index: u32,
                          materials: [..] const GpuMaterial, streams: *GeometryStreams, texelScales: maybe *const ([4] f32))->StreamedMesh
         where ends streams
@@ -135,22 +145,22 @@ impl Renderer
             }
 
             let counts = PrimitiveFile{vertexCount: primitive.positions.count, indexCount: primitive.indices.count}
-            let workspace = MeshCook.workingBytes(ref counts, true)
-            let owned = Cook.addWorkingBytes(eagerBytes, primitive.positions.count, #sizeof(Vector3))
-            var memory = cache.reserveCookMemory(Cook.addWorkingBytes(workspace, owned, 1))
-            limited = not memory.hasValue()
-            if limited
-            {
-                // The input is decoded. A classic reduction needs no source
-                // ranges, decompression workspace or hierarchy construction.
-                let vertices = Cook.addWorkingBytes(owned, counts.vertexCount, 320)
-                memory = cache.reserveCookMemory(Cook.addWorkingBytes(vertices, Math.max(counts.indexCount, counts.vertexCount), 48))
-            }
-
+            let workspace = MeshCook.hierarchyBytes(counts.vertexCount, Math.max(counts.indexCount, counts.vertexCount))
+            let owned     = Cook.addWorkingBytes(eagerBytes, primitive.positions.count, #sizeof(Vector3))
+            limited       = Cook.addWorkingBytes(workspace, owned, 1) > cache.options.cookMemoryBudget
+            let reserved  = limited ? Cook.addWorkingBytes(owned, classicBytes(ref counts), 1) : owned
+            var memory    = cache.reserveCookMemory(reserved)
+            limited       = limited or not memory.hasValue()
             if memory.hasValue()
             {
                 let source = Memory.new!{EagerMeshCook}()
                 source.baseOnly = limited
+                source.workspace = limited ? 0 : workspace
+                if not limited
+                {
+                    memory.getMutable()!.setIdle(true)
+                }
+
                 source.primitive.positions = primitive.positions
                 source.primitive.indices = primitive.indices
                 source.head = head
@@ -193,9 +203,61 @@ impl MeshStreaming
         .owners.add(mesh.head.id(), index)
     }
 
+    // Reserves the workspace of the cook of `source`, and returns whether it can start.
+    //
+    // A refused cook waits for another one to give its memory back. When nothing but waiting
+    // snapshots holds the budget, it only builds a coarse level, which releases its own.
+    mtd admitEagerMesh(source: *EagerMeshCook)->bool
+    {
+        let cache = unwrap .cache
+        if not source.workspace
+        {
+            return true
+        }
+
+        // The memory a running cook gives back after the refusal can admit this one: look first.
+        let busy   = Cook.holdsProcessCookMemory()
+        var memory = cache.reserveCookMemory(source.workspace)
+        if not memory.hasValue()
+        {
+            if busy
+            {
+                return false
+            }
+
+            source.baseOnly = true
+            let counts = PrimitiveFile{vertexCount: source.primitive.positions.count, indexCount: source.primitive.indices.count}
+            memory = cache.reserveCookMemory(classicBytes(ref counts))
+        }
+
+        source.memory.getMutable()!.setIdle(false)
+        if memory.hasValue()
+        {
+            if let snapshot = source.memory.getMutable()
+            {
+                memory.getMutable()!.absorb(snapshot)
+            }
+
+            source.memory = memory
+        }
+
+        source.workspace = 0
+        return true
+    }
+
     mtd loadEagerMesh(index: u32, cooking: bool)
     {
         let mesh = ref .meshes[index]
+        if let source = mesh.eager where cooking
+        {
+            mesh.stage = .Whole
+            .waitForCook(mesh, not .admitEagerMesh(source))
+            if mesh.waitingCook
+            {
+                return
+            }
+        }
+
         let input = mesh.eager
         mesh.eager = null
         let cook = mesh.cook
@@ -223,11 +285,11 @@ impl MeshStreaming
                 if mesh.eagerBudgetLimited
                 {
                     .cache?.noteLimitedMeshCook()
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "The mesh cook could not reserve its source and workspace.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "Not enough RAM to cook", generation: .cookGeneration)
                 }
                 else
                 {
-                    reportViewMeshLoadFailure(.activity, mesh.profileName, "No cluster result is available.", generation: .cookGeneration)
+                    reportViewMeshLoadFailure(.activity, mesh.profileName, "Cluster cook failed", generation: .cookGeneration)
                 }
             }
             return
@@ -280,6 +342,6 @@ impl MeshStreaming
         mesh.request = {}
         mesh.stage = .Failed
         mesh.limitedCook = true
-        reportViewMeshLoadFailure(.activity, mesh.profileName, "The cluster cook did not produce a base level.", generation: .cookGeneration)
+        reportViewMeshLoadFailure(.activity, mesh.profileName, "Cluster cook: no base level", generation: .cookGeneration)
     }
 }

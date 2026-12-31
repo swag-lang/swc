@@ -1023,8 +1023,20 @@ internal impl MeshStreaming
         }
 
         let cache = .cache
+        let busy  = Cook.holdsProcessCookMemory()
         let limit = cache ? cache.cookMemoryLimit() : Cook.cookHeadroom(.decodeBudget)
         var bytes = cooking ? MeshCook.workingBytes(file, cook.paged) : MeshCook.decodeBytes(file)
+
+        // A simultaneous cook can temporarily lower headroom. Retry through the existing
+        // demand queue when its charge is released, rather than settle for less detail.
+        let configured = cache ? cache.options.cookMemoryBudget : .decodeBudget
+        if bytes > limit and bytes <= configured and busy
+        {
+            streamed.stage = .Whole
+            .waitForCook(streamed, true)
+            return
+        }
+
         var limited = false
         if cooking and bytes > limit and cook.paged
         {
@@ -1039,16 +1051,6 @@ internal impl MeshStreaming
         {
             if not backing and .loadPreview(index, file, limit, cooking)
             {
-                return
-            }
-
-            // A simultaneous cook can temporarily lower headroom. Retry
-            // through the existing demand queue when its charge is released.
-            let configured = cache ? cache.options.cookMemoryBudget : .decodeBudget
-            if bytes <= configured and Cook.holdsProcessCookMemory()
-            {
-                streamed.stage = .Whole
-                .waitForCook(streamed, true)
                 return
             }
 
@@ -1180,7 +1182,7 @@ internal impl MeshStreaming
                 reportViewCook(activity, .Meshes, cooked and not limited ? .Finished : .Failed, generation: generation)
                 if limited
                 {
-                    reportViewMeshLoadFailure(activity, "Mesh cooking", "CPU memory budget allows classic mesh levels only. The hierarchy will be retried on the next load.", generation: generation)
+                    reportViewMeshLoadFailure(activity, "Meshes", "Low RAM: classic LODs until reload", generation: generation)
                 }
             }
         }
@@ -1255,7 +1257,7 @@ internal impl MeshStreaming
             defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
             try decodeMeshPreview(context, file, cooking, grid)
             reportViewCook(activity, .Meshes, .Failed, generation: generation)
-            reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.", generation: generation)
+            reportViewMeshLoadFailure(activity, asset, "Low RAM: coarse until reload", generation: generation)
         }
 
         streamed.request = .loader.request(desc)
@@ -1401,8 +1403,8 @@ internal impl MeshStreaming
             {
                 mesh.awaitingClusters = false
                 reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
-                let message = state == .CacheFull ? "Cook cache is full. Keeping the resident mesh levels." :
-                                                   "Could not write the cooked mesh. Keeping the resident mesh levels."
+                let message = state == .CacheFull ? "Cache full: keeping resident LODs" :
+                                                   "Cook not saved: keeping LODs"
                 reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message, generation: .cookGeneration)
             }
 
@@ -1532,7 +1534,7 @@ internal impl MeshStreaming
         .keepCookedLevels(index)
         .retireLevelPack(streamed)
         reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
-        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels.", generation: .cookGeneration)
+        reportViewMeshLoadFailure(.activity, streamed.profileName, "Cook evicted: keeping LODs", generation: .cookGeneration)
         return true
     }
 
@@ -1693,7 +1695,7 @@ internal impl MeshStreaming
             // The source has no simplified levels to draw in their place, and nothing may cook them.
             .keepCookedLevels(index)
             reportViewCook(.activity, .Meshes, .Unavailable, generation: .cookGeneration)
-            reportViewMeshLoadFailure(.activity, streamed.profileName, "A level of the cooked mesh cannot be read. Keeping its resident levels until the next load.", generation: .cookGeneration)
+            reportViewMeshLoadFailure(.activity, streamed.profileName, "Unreadable LOD: keeping resident", generation: .cookGeneration)
             return
         }
 

@@ -527,7 +527,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(list.count == 3)
     Swag.require(list[0].key == ViewWarnings.ImageKey and
                  list[0].severity == .Warning and
-                 list[0].message == "Image budget full: 1.00 GB")
+                 list[0].message == "Texture budget full: 1.00 GB")
     Swag.require(list[1].key == ViewWarnings.DeviceMemoryKey and list[1].severity == .Error)
     Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MB")
 

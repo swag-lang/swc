@@ -142,7 +142,7 @@ internal impl ViewWarnings
 
         if detail < 1
         {
-            .raise(DetailKey, "Frame time: coarser meshes and mips", .Warning, now)
+            .raise(DetailKey, "Frame time: coarser LODs and mips", .Warning, now)
         }
         else
         {
@@ -185,19 +185,19 @@ internal impl ViewWarnings
 
         if evicting(ref .imageEvicted, memory.imageEvicted) and memory.imageResident * 10 >= memory.imageBudget * 9
         {
-            let message = Format.toString("Image budget full: %", Format.byteSize(memory.imageBudget))
+            let message = Format.toString("Texture budget full: %", Format.byteSize(memory.imageBudget))
             .raise(ImageKey, message, .Warning, now)
         }
 
         if evicting(ref .cookLimited, cook.meshCookLimited)
         {
-            .raise(MeshCookKey, "CPU memory budget limited mesh cooking", .Warning, now)
+            .raise(MeshCookKey, "RAM limit: mesh cooking reduced", .Warning, now)
         }
 
         if evicting(ref .textureLimited, cook.textureCookLimited) or memory.imageWaitingCook
         {
             let message = memory.imageWaitingCook ? Format.toString("Textures waiting for RAM: %", memory.imageWaitingCook) :
-                          String.from("Texture cooking limited by RAM")
+                          String.from("RAM limit: texture cooking")
             .raise(TextureCookKey, message, .Warning, now)
         }
         else
@@ -207,30 +207,30 @@ internal impl ViewWarnings
 
         if evicting(ref .otherLimited, cook.otherCookLimited)
         {
-            .raise(CookMemoryKey, "CPU memory budget limited asset cooking", .Warning, now)
+            .raise(CookMemoryKey, "RAM limit: asset cooking reduced", .Warning, now)
         }
 
         let full = evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
         if full or cook.localPressure and not .localPressure
         {
-            .raise(CookCacheKey, "Cook cache is full. Some assets have temporary detail.", .Warning, now)
+            .raise(CookCacheKey, "Cook cache full: reduced detail", .Warning, now)
         }
 
         .localPressure = cook.localPressure
         let writeErrors = cook.localWriteFailures - Math.min(cook.localWriteFailures, cook.localCacheFull)
         if evicting(ref .cacheWrites, writeErrors)
         {
-            .raise(CookWriteKey, "Cook cache write failed. See the cooking log.", .Warning, now)
+            .raise(CookWriteKey, "Cook cache write failed", .Warning, now)
         }
 
         if evicting(ref .sharedTimeouts, cook.sharedTimeouts)
         {
-            .raise(SharedCookReadKey, "The shared cook cache stopped responding.", .Warning, now)
+            .raise(SharedCookReadKey, "Shared cook cache not responding", .Warning, now)
         }
 
         if evicting(ref .sharedWrites, cook.sharedWriteFailures + cook.sharedWriteSkipped)
         {
-            .raise(SharedCookWriteKey, "Could not publish results to the shared cook cache.", .Warning, now)
+            .raise(SharedCookWriteKey, "Shared cook cache write failed", .Warning, now)
         }
 
         .expire(now)

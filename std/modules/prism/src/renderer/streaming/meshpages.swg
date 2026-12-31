@@ -1220,7 +1220,9 @@ private impl Renderer
                 continue
             }
 
-            let cached = cluster.resident and (mesh.priority <= 0 or (mesh.seen and streaming.retention != 0))
+            // The plan decides which roots out of view stay ([[ClusterPlanner.keepIdleRoots]]).
+            let isRoot = not dag.isEmpty() and cluster.group == dag.root()
+            let cached = cluster.resident and (mesh.priority <= 0 or (streaming.retention != 0 and (mesh.seen or isRoot)))
             if cached or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.keepCluster(load, cluster)

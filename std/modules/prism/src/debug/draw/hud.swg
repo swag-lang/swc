@@ -168,7 +168,8 @@ Add it to a [[Prism.DebugDraw.Overlay]] with [[Prism.DebugDraw.Overlay.addEmitte
 may then change what it shows, the render thread draws it.
 
 Each panel shares the metrics and colors in [[Prism.DebugDraw.HudStyle]]. Panels fit inside the
-view and truncate text that exceeds their width. Each entry expires on its own. The bottom-right
+view. A warning, and a message of the bottom-right log written in one face, wraps between words
+when it exceeds its width; other text is cut with an ellipsis. Each entry expires on its own. The bottom-right
 log favors recently updated entries, up to [[Prism.DebugDraw.Hud.MaxLines]]. Visible entries
 keep their order of arrival, with newer entries nearer the bottom. The footer counts retained
 entries outside the panel. Rows move as the visible set changes, and outgoing rows fade.
@@ -195,8 +196,8 @@ under its heading ([[Prism.DebugDraw.Hud.setHeading]]), each line shows its icon
 left and its value aligned to the right. Set a reading with [[Prism.DebugDraw.Hud.set]] at
 [[Prism.DebugDraw.HudAnchor.TopRight]] and [[Prism.DebugDraw.Hud.Forever]].
 
-Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the top of that panel, one bold line
-in a large band on a red ground each, until [[Prism.DebugDraw.Hud.removeWarning]]: they tell that an
+Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the top of that panel, bold
+in a large band on a ground of its severity each, until [[Prism.DebugDraw.Hud.removeWarning]]: they tell that an
 important budget is exceeded.
 
 Badges, set with [[Prism.DebugDraw.Hud.setBadges]], list at the top left how the picture

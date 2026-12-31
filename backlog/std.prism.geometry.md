@@ -1323,6 +1323,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   on both legs with fixed and adaptive raster sizes.
 - Update: Layout 12 resamples separate leaves by area, which closes most holes of a single
   fern and the largest level switches ([measurements](../bench/render-benchmark/reports/fern.md)).
+- Update: In a forest of 1.75 billion triangles every hierarchy now stays drawn by clusters while the
+  camera moves, and all its meshes cook on a host with 5 GB free.
+- Next: In that forest the shadow rows and the forward pass lead the frame, and the nearest shrub
+  stays coarse for a second or two after a camera jump. Rank the pages by the area they cover on
+  screen, and check how many shadow pages the arriving clusters invalidate.
 - Next: The 768-fern field was unacceptable with layout 11 and has not been captured with
   layout 12. Compare the same plants at 4 to 6 m, still and in motion, before accepting the cook.
 - Next: Most of the fern changes level at a few distances: a step of 2% in distance moves up to

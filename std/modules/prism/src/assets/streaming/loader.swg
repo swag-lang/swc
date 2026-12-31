@@ -179,12 +179,25 @@ internal impl StagingBudget
         return .used ? .limit - Math.min(.limit, .used) : Swag.U64.Max
     }
 
+    // Whether [[reserve]] admits a read of `bytes` now.
+    mtd admits(bytes: u64)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let spare = not .overflowOwner and not .granted
+        return bytes <= .limit - Math.min(.limit, .used) or (spare and (not .used or .isOversized(bytes)))
+    }
+
+    // Whether a read is larger than the whole budget while the budget is not exceeded. Such a read
+    // never fits beside another one. It starts over the budget, one at a time: a scene that keeps
+    // streaming never leaves the budget empty, and the read would wait for as long as it does.
+    private mtd const isOversized(bytes: u64)->bool => bytes > .limit and .used <= .limit
+
     mtd reserve(dispatcher: *ReadDispatcher, owner, bytes: u64, dependency: bool)->bool
     {
         Sync.scopedLock(ref .mutex)
         let available = .limit - Math.min(.limit, .used)
         let spare = not .overflowOwner and not .granted
-        if bytes <= available or (not .used and spare) or .granted == dispatcher or
+        if bytes <= available or (spare and (not .used or .isOversized(bytes))) or .granted == dispatcher or
            (dependency and (spare or .overflowOwner == owner))
         {
             if bytes > available
@@ -1055,14 +1068,16 @@ impl Loader
         defer .unlock()
         let shared = .sharedStaging
         let charged = shared ? StagingArena.capacityFor(bytes) : bytes
-        let used = .statistics.stagingBytes
-        let limit = .options.stagingBudget
-        if used and charged > limit - Math.min(used, limit)
-        {
-            return false
-        }
+        return .hasStagingRoom(charged) and (not shared or shared.admits(charged))
+    }
 
-        return not shared or charged <= shared.room()
+    // Whether the loader's own budget admits a read of `charged` bytes now. One larger than the
+    // whole budget starts over it, as [[StagingBudget.isOversized]] tells.
+    mtd const hasStagingRoom(charged: u64)->bool
+    {
+        let used  = .statistics.stagingBytes
+        let limit = .options.stagingBudget
+        return not used or charged <= limit - Math.min(used, limit) or (charged > limit and used <= limit)
     }
 
     // Leave room for normal reads while lookups await consumption by the renderer.
@@ -2014,7 +2029,7 @@ private impl Loader
             var entry: *LoadEntry = head
             let used  = .statistics.stagingBytes
             let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
-            if used and .readStaging(entry).charged > room
+            if not .hasStagingRoom(.readStaging(entry).charged)
             {
                 // Check the head again after each admission. Limit the search under the loader
                 // lock to nearby heap entries when the head cannot fit.

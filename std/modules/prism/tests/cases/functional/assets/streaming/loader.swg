@@ -781,6 +781,55 @@ impl Streaming.ISource for ObservedReadSource
     Swag.check(loader.stats().stagingBytes == 0)
 }
 
+// A read larger than the whole budget starts beside data that its owner keeps, one at a time.
+// Smaller reads then wait until the budget is respected again.
+#test
+{
+    var source: FakeSource
+    source.add("held", "hh")
+    source.add("huge", "uuuuuuuuuuuu")
+    source.add("second", "ssssssssssss")
+    source.add("small", "m")
+    var loader = Streaming.Loader.create({manual: true, stagingBudget: 10, maxReadsInFlight: 4})
+    let held   = loader.request({source: ref source, resource: "held", size: 2})
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.require(loader.state(held) == .Ready and loader.canStageSource(12))
+
+    let huge   = loader.request({source: ref source, resource: "huge", size: 12, priority: 3})
+    let second = loader.request({source: ref source, resource: "second", size: 12, priority: 2})
+    let small  = loader.request({source: ref source, resource: "small", size: 1, priority: 1})
+    discard pumped(ref loader)
+    Swag.check(loader.state(huge) == .Reading and loader.state(second) == .Queued and loader.state(small) == .Queued)
+    Swag.check(not loader.canStageSource(12) and not loader.canStageSource(1))
+    source.flush()
+    discard pumped(ref loader)
+    Swag.check(loader.state(huge) == .Ready and loader.state(second) == .Queued)
+
+    loader.release(huge)
+    for _ in 3
+    {
+        discard pumped(ref loader)
+        source.flush()
+    }
+
+    discard pumped(ref loader)
+    Swag.check(loader.state(second) == .Ready)
+    loader.release(second)
+    loader.release(held)
+    for _ in 3
+    {
+        discard pumped(ref loader)
+        source.flush()
+    }
+
+    discard pumped(ref loader)
+    Swag.check(loader.state(small) == .Ready)
+    loader.release(small)
+    Swag.check(loader.stats().stagingBytes == 0)
+}
+
 // Lets the test release a handle after admission, with no I/O completion.
 struct ManualWaitSource
 {

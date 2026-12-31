@@ -66,10 +66,12 @@ impl MeshPlanScratch
     //
     // The proxy levels the traced scene has yet to take are bounded first ([[coarsenProxies]]).
     //
-    // With visible cluster hierarchies, their roots, or a share of the bytes when it is more
+    // With cluster hierarchies, the roots of the visible ones, or a share of the bytes when it is more
     // (`ClusterShare`), are set aside before the finer levels, up to half of the bytes: clusters
     // replace those levels, and until a root is resident the camera asks for them. Room for the roots
     // alone would leave the page pool none to spare: each mesh that arrives would evict a root.
+    // The share does not wait for a visible one: a moving view can go a few plans without feedback
+    // of its draws, and a plan without room for clusters would empty the whole pool.
     // Returns the bytes left to the clusters, those of the roots included.
     mtd planMeshes!{T}(meshes: [..] T, active: [..] const u32, budget, wholeBytes: u64, levelError, shadowError: f32)->u64
         where ends .keys
@@ -78,13 +80,15 @@ impl MeshPlanScratch
         var fixed  = wholeBytes
         var detail = 0_u64
         var roots  = 0_u64
-        for index in active where meshes[index].seen
+        var clustered = false
+        for index in active where meshes[index].rootBytes
         {
-            roots += meshes[index].rootBytes
+            clustered = true
+            roots     += meshes[index].seen ? meshes[index].rootBytes : 0
         }
 
         let free   = budget - Math.min(budget, wholeBytes)
-        let aside  = roots ? Math.min(Math.max(roots, free / ClusterShare), free / 2) : 0
+        let aside  = clustered ? Math.min(Math.max(roots, free / ClusterShare), free / 2) : 0
         let levels = budget - aside
         coarsenProxies!{T}(meshes, active, levels - Math.min(levels, wholeBytes))
         .steps.clear()

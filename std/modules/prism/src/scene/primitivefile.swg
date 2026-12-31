@@ -184,8 +184,7 @@ impl PrimitiveFile
             var result = .hlod ? try .decodeHlod(ranges) : try .decodeExternal(ranges, cancelled)
             if .recipe.tangentSet != Gltf.Missing and result.tangents.isEmpty()
             {
-                // Decode jobs already share the available worker threads.
-                discard result.makeTangents(.recipe.tangentSet, 1)
+                discard result.decodeTangents(.recipe.tangentSet)
             }
 
             return #move result

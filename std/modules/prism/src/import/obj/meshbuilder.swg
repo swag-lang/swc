@@ -161,6 +161,14 @@ impl MeshBuilder
             }
         }
 
+        // The triangles are known from the faces: growth would keep up to as much again in the scene.
+        var indexCount = 0_u64
+        for index in faces
+        {
+            indexCount += 3 * (Math.max(.document.faces[index].cornerCount, 2) - 2)
+        }
+
+        result.indices.reserve(indexCount)
         for index in faces
         {
             let face = .document.faces[index]

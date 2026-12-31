@@ -1801,6 +1801,19 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Related: app.scope.model.035, std.prism.208, std.prism.209, std.prism.210,
   std.prism.streaming.168, std.prism.streaming.178, std.prism.streaming.179.
 
+### std.prism.212 — Release host data that loading and streaming no longer read
+
+- Tags: #optim #memory #3d #streaming
+- Evidence: a reading audit of 2026-12-31, not measured. A still draw table builds every record at once
+  (144 bytes a slot) before the upload, then frees it. `RenderWorld` keeps per-slot columns that stay zero in a
+  still world, about 25 bytes a slot. A view keeps the pixels of eagerly uploaded images, and the vertex
+  arrays of a large scene loaded from a format without deferred geometry.
+- Next: measure each block on a two million instance level, then write draw records in bounded chunks, allocate
+  the still columns when first written, and release view data only after listing every later reader: emissive
+  map averages, impostor cooks, a second upload after a device change, and primitive bounds.
+- Done when: each block is reduced, or kept with its reader named, without a slower load or frame.
+- Related: std.prism.208, std.prism.211.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

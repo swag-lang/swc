@@ -58,13 +58,18 @@ private func reportSplines(builder: *SceneBuilder)
     }
 }
 
-// Resolves the arcs of the document `root` and builds its scene, which lists the files that could
-// not be read with the prim types it cannot hold. The composed stage owns its values, so `root` is
-// emptied once it is composed.
-private func importLayer(root: *Layer, source: IAssetSource, options: ImportOptions)->Scene fail
+// Reads the root layer `bytes` and resolves its arcs. The layer goes with this function: the
+// scene is built from the composed stage alone, which would otherwise sit beside it.
+private func composeRoot(bytes: [..] const u8, identifier: string, source: IAssetSource, limits: ReadLimits)->Composition fail
 {
-    let composition = try compose(deref root, source, ReadLimits.ofImport(options))
-    deref root      = {}
+    let root = try readLayer(bytes, identifier, limits)
+    return try compose(root, source, limits)
+}
+
+// Builds the scene of `composition`, which lists the files that could not be read with the prim
+// types it cannot hold.
+private func importStage(composition: Composition, source: IAssetSource, options: ImportOptions)->Scene fail
+{
     var result      = try buildScene(composition.layer, source, options, composition.variants.toSlice())
     for message in composition.missing
     {
@@ -192,13 +197,13 @@ public impl ISceneImporter for Importer
                 fail invalidError("USD package has no root layer")
             }
 
-            var root = try readLayer(member, name, limits)
-            return try importLayer(ref root, ref source, options)
+            let composition = try composeRoot(member, name, ref source, limits)
+            return try importStage(composition, ref source, options)
         }
 
         var source     = FileSource.create(baseDirectory, options.maxInputBytes, bytes.count)
         let identifier = Path.fileName(options.documentPath.count ? options.documentPath : null) orelse "document"
-        var root       = try readLayer(bytes, identifier, limits)
-        return try importLayer(ref root, ref source, options)
+        let composition = try composeRoot(bytes, identifier, ref source, limits)
+        return try importStage(composition, ref source, options)
     }
 }

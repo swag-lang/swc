@@ -56,7 +56,7 @@ impl FolderCard
     // Names `folder` and shows the card over whatever the pane held.
     mtd present(folder: string)
     {
-        .glyph.setIcon(.window.directoryGlyph(folder, FolderCard.GlyphSize))
+        .glyph.setIcon(.window.theme().folderGlyph(folder, FolderCard.GlyphSize))
         .title.setText(Path.fileName(folder) orelse folder)
         .place.setText(folder)
         .place.toolTip = folder

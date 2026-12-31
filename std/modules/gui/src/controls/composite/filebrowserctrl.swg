@@ -78,6 +78,8 @@ struct FileBrowserStop
         path: String             // Folder the stop leads to.
         rect: Math.Rectangle     // Where the words stand, in local coordinates.
     }
+
+    kind: Env.SpecialDirectory     // The folder of the system it stands for, or `Temp` for none.
 }
 
 // The places of a file browser, set as text tabs: preferred locations, built-in folders, then drives.
@@ -185,7 +187,11 @@ impl IWnd for FilePlacesBar
             let stop   = .stops[idx]
             let chosen = idx == current
             let color  = chosen or idx == .hotIdx ? colors.text : colors.softText
-            painter.drawString(stop.rect.x, font.opticalLineTop(stop.rect.vertCenter()), stop.name.toString(), font, color)
+            let side   = .themeMetrics().menuPopup_IconSize
+            let glyph  = .stopIcon(idx, side)
+            glyph.paint(painter, stop.rect.x, Math.round(stop.rect.vertCenter() - side * 0.5), color)
+            let textX = stop.rect.x + side + .themeMetrics().iconText_Margin
+            painter.drawString(textX, font.opticalLineTop(stop.rect.vertCenter()), stop.name.toString(), font, color)
             if chosen
             {
                 painter.fillRect(Math.Rectangle{stop.rect.x, .clientRect().bottom() - 2, stop.rect.width, 2}, colors.arc)
@@ -230,7 +236,7 @@ impl FilePlacesBar
         let menu = MenuCtrl.createPopup(.browser)
         for idx in .visibleCount until .stops.count
         {
-            let icon = .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize)
+            let icon = .stopIcon(idx, .themeMetrics().menuPopup_IconSize)
             discard menu.addItem(.stops[idx].name.toString(), .stops[idx].path.toString(), icon)
         }
 
@@ -280,7 +286,7 @@ impl FilePlacesBar
         for idx in 0 until .primaryCount
         {
             let stop = .stops[idx]
-            totalWidth += Painter.measureString(stop.name.toString(), font).width + .themeMetrics().fileBrowser_PlaceGap
+            totalWidth += .stopWidth(stop.name.toString(), font) + .themeMetrics().fileBrowser_PlaceGap
         }
 
         if totalWidth and .primaryCount
@@ -302,7 +308,7 @@ impl FilePlacesBar
             for idx in 0 until .primaryCount
             {
                 let stop  = .stops[idx]
-                let width = Painter.measureString(stop.name.toString(), font).width
+                let width = .stopWidth(stop.name.toString(), font)
                 if used + width > available
                 {
                     break
@@ -317,13 +323,20 @@ impl FilePlacesBar
         for idx in 0 until .visibleCount
         {
             let stop  = .stops[idx]
-            let width = Painter.measureString(stop.name.toString(), font).width
+            let width = .stopWidth(stop.name.toString(), font)
             .stops[idx].rect = Math.Rectangle{x, 0, width, height - 2}
             x += width + .themeMetrics().fileBrowser_PlaceGap
         }
 
         .updateSelection()
         .invalidate()
+    }
+
+    // The width of a place: its glyph, then its name.
+    private mtd stopWidth(name: string, font: *Font)->f32
+    {
+        let metrics = .themeMetrics()
+        return metrics.menuPopup_IconSize + metrics.iconText_Margin + Painter.measureString(name, font).width
     }
 
     // Marks the overflow control when the current folder belongs to a hidden place.
@@ -333,13 +346,22 @@ impl FilePlacesBar
         .moreButton?.setIconColor(current != Swag.U64.Max and current >= .visibleCount ? .themeColors().arc : Color{})
     }
 
+    // The glyph of a place: the one of the folder of the system it stands for, else the one its
+    // path says.
+    private mtd stopIcon(index: u64, size: f32)->Icon
+        where waits
+    {
+        let stop = ref .stops[index]
+        return stop.kind != .Temp ? .theme().specialFolderGlyph(stop.kind, size) : .theme().folderGlyph(stop.path.toString(), size)
+    }
+
     // Adds a place leading to `path`, named `name`.
-    mtd addPlace(name, path: string)
+    mtd addPlace(name, path: string, kind = Env.SpecialDirectory.Temp)
         where ends .stops
     {
         var normalized = String.from(path)
         Path.normalize(ref normalized)
-        .stops.add({name: String.from(name), path: normalized})
+        .stops.add({name: String.from(name), path: normalized, kind: kind})
     }
 }
 
@@ -423,7 +445,7 @@ private impl FileBrowserCtrl
         {
             let name     = Path.fileName(entry.fullName) orelse entry.fullName.toString()
             let selected = index + 1 < .pathBar.breadcrumb.items.count and .pathBar.breadcrumb.items[index + 1].tag == entry.fullName
-            menu.addItem(name, entry.fullName, .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize), checked: selected)
+            menu.addItem(name, entry.fullName, .theme().folderGlyph(entry.fullName, .themeMetrics().menuPopup_IconSize), checked: selected)
         }
     }
 
@@ -455,7 +477,7 @@ private impl FileBrowserCtrl
                 name = recent.toString()
             }
 
-            let icon = .theme().icon(.Folder, .themeMetrics().menuPopup_IconSize)
+            let icon = .theme().folderGlyph(recent.toString(), .themeMetrics().menuPopup_IconSize)
             discard menu.addItem(name, recent.toString(), icon)
         }
 
@@ -1136,7 +1158,7 @@ impl FileBrowserCtrl
                 for idx in 0 until primaryShortcutCount
                 {
                     let v = fileBrowser.options.shortcuts[idx]
-                    .addPlace(v.name, Env.getSpecialDirectory(v.type).toString())
+                    .addPlace(v.name, Env.getSpecialDirectory(v.type).toString(), v.type)
                 }
 
                 if fileBrowser.options.showDrives
@@ -1174,7 +1196,7 @@ impl FileBrowserCtrl
                 for idx in primaryShortcutCount until fileBrowser.options.shortcuts.count
                 {
                     let v = fileBrowser.options.shortcuts[idx]
-                    .addPlace(v.name, Env.getSpecialDirectory(v.type).toString())
+                    .addPlace(v.name, Env.getSpecialDirectory(v.type).toString(), v.type)
                 }
             }
 
@@ -1463,7 +1485,7 @@ impl FileBrowserCtrl
             // Content. The date and the size are read at a glance and never acted on, so they
             // stand in the faint ink beside the names.
             let faint = .themeColors().faintText
-            var icon  = .theme().fileGlyph(fname, fi.isDirectory())
+            var icon  = .theme().fileGlyph(fi.isDirectory() ? fi.fullName.toString() : fname, fi.isDirectory())
             if not icon.color.a
             {
                 icon.color = .themeColors().softText

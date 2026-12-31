@@ -308,7 +308,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let driveRow     = rowOf(tree, unwrap treeFolder(tree, root))
     let drive        = unwrap tree.list.lineAt(driveRow)
     Swag.require(driveHeading < driveRow and not drive.parent and drive.canExpand())
-    Swag.require(drive.itemAt(0).icon.index == cast(s32, ViewerIcons.Drive))
+    Swag.require(drive.itemAt(0).icon.index == cast(s32, ThemeIcons.Drive))
     window.unpinFolder(missing)
     window.unpinFolder(directory)
     completeTreeSelection(ref host, tree, name)

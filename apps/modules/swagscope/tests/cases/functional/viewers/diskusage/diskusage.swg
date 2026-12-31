@@ -671,7 +671,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let breadcrumb = reader.paneBar.address.breadcrumb
     Swag.require(reader.paneBar.isLocallyVisible() and breadcrumb.items.back().name == "nested")
     let volume = unwrap Path.rootName(nested)
-    Swag.require(reader.directoryGlyph(volume, 16) == reader.scopeIcon(.Drive, 16))
+    Swag.require(reader.theme().folderGlyph(volume, 16) == reader.theme().icon(.Drive, 16))
 }
 
 // A wide directory yields a partial projection before its metadata work is exhausted.

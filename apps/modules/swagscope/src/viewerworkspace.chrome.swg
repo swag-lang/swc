@@ -96,7 +96,7 @@ impl SceneTabs
         let browsed = value.explorerPaneIndex()
         if browsed != Swag.U64.Max
         {
-            return .workspace.activeDocument().directoryGlyph(value.views[browsed].path.toString(), GlyphSize)
+            return .theme().folderGlyph(value.views[browsed].path.toString(), GlyphSize)
         }
 
         if value.layout != .Single
@@ -111,7 +111,7 @@ impl SceneTabs
                         (view.document?.isLocationViewer() orelse false)
         if directory
         {
-            return .workspace.activeDocument().directoryGlyph(path, GlyphSize)
+            return .theme().folderGlyph(path, GlyphSize)
         }
 
         var glyph = .workspace.activeDocument().fileNameIcon(path, GlyphSize)

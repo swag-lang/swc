@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Bare names of the members of an enum, indexes that are members, and the code chosen at compile time.
 
 #test

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Signed words share the same descriptors, but never rely on unsigned bounds.

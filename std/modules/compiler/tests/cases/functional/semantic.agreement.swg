@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks that programs of many kinds give their expected results and messages.
 
 #test

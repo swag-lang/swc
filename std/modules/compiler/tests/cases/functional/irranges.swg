@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Writes a function of a count and a float: calls, then nested loops that add to the float and can end

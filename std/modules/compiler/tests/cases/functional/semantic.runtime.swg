@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A mixin keeps its parameters for its `defer` statements, which run after it.

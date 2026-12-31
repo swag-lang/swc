@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Vectors of the language.

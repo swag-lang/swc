@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // What the code before proves about the pointers that can be null.
 
 #test

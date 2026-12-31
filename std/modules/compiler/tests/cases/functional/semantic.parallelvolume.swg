@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Exercise the volume ABI and error paths without a compute device. The mock

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Rules of the language that cross several constructs.

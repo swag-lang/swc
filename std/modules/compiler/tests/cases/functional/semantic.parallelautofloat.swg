@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // When a strict map wins, skip the CPU closure. A failure retries exactly

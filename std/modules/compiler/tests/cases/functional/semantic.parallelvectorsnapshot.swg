@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // The second initializer mutates the source of the first capture. Even an

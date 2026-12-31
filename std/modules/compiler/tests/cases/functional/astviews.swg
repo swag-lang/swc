@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 func textOfNode(source: *const SourceFile, unit: *const SyntaxUnit, node: NodeId)->string

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global if #os == Swag.TargetOs.Linux
 

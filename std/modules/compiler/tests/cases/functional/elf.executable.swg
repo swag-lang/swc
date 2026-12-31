@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 const Libc: [1] NativeImport = [{library: "libc.so.6"}]

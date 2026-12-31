@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Checks the values that hold a part of an address, the constants that an evaluation allocates, and the array literals

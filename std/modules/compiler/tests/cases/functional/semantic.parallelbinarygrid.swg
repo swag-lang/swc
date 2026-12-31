@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Read-only sources are bound in capture order, independent of their order

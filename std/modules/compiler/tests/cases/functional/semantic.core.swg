@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Programs reduced from the files of the standard module.
 
 #test

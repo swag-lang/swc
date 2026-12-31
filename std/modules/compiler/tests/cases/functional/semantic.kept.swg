@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks programs whose results come from a choice of this compiler, and that nothing else confirms in full.
 
 #test

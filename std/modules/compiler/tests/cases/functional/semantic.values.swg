@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Numbers, booleans and operators.
 
 #test

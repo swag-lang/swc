@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Values, attributes and assertions that the tests of the standard library rely on.
 
 #test

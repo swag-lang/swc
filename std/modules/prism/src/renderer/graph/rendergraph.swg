@@ -2445,16 +2445,7 @@ private impl RenderGraph
                                          pooled.offset == resource.offset and
                                          pooled.kind == resource.kind
         {
-            var same: bool
-            switch resource.kind
-            {
-            case .Target:  same = sameTarget(pooled.desc, resource.desc)
-            case .Texture: same = sameTexture(pooled.textureDesc, resource.textureDesc)
-            case .Buffer:  same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
-            default:       break
-            }
-
-            if same
+            if sameResource(pooled, resource)
             {
                 found = cast(u32, index)
                 break
@@ -2513,6 +2504,18 @@ private impl RenderGraph
         for heap in .heaps where heap.handle.isValid()
         {
             .stats.heapBytes += heap.size
+        }
+    }
+
+    // Reports whether the pooled resource was created from the description of `resource`.
+    func sameResource(pooled: *const PooledResource, resource: *const GraphResourceEntry)->bool
+    {
+        switch resource.kind
+        {
+        case .Target:  return sameTarget(pooled.desc, resource.desc)
+        case .Texture: return sameTexture(pooled.textureDesc, resource.textureDesc)
+        case .Buffer:  return sameBuffer(pooled.bufferDesc, resource.bufferDesc)
+        default:       return false
         }
     }
 
@@ -2576,16 +2579,7 @@ private impl RenderGraph
                                              pooled.state.mainQueue == queue and
                                              (pooled.kind != .Target or pooled.state.depthQueue == queue)
         {
-            var same: bool
-            switch resource.kind
-            {
-            case .Target:  same = sameTarget(pooled.desc, resource.desc)
-            case .Texture: same = sameTexture(pooled.textureDesc, resource.textureDesc)
-            case .Buffer:  same = sameBuffer(pooled.bufferDesc, resource.bufferDesc)
-            default:       break
-            }
-
-            if same
+            if sameResource(pooled, resource)
             {
                 found = cast(u32, index)
                 break

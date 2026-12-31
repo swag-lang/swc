@@ -35,21 +35,15 @@ impl MotionBlur
     {
         if not .boundsPipeline.isValid()
         {
-            .boundsPipeline = try prepareStage(device, adoption, BoundsShaders)
+            .boundsPipeline = try requestComputePipeline(device, adoption, BoundsShaders)
         }
 
         if not .resolvePipeline.isValid()
         {
-            .resolvePipeline = try prepareStage(device, adoption, ResolveShaders)
+            .resolvePipeline = try requestComputePipeline(device, adoption, ResolveShaders)
         }
 
         return .boundsPipeline.isValid() and .resolvePipeline.isValid()
-    }
-
-    private func prepareStage(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources)->PipelineHandle fail
-    {
-        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     mtd release(device: IDevice)

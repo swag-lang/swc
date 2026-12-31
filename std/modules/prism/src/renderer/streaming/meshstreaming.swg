@@ -1642,6 +1642,19 @@ internal impl MeshStreaming
         }
     }
 
+    // Returns whether the streaming still owes work to the render thread or its loader.
+    mtd const hasServiceWork()->bool
+        => .pageUploads.chargedBytes or
+           .loader.needsService() or
+           .pendingPacks or
+           .pendingCooks or
+           .clusterFeedbackPending or
+           .retirementPending or
+           not .ready.isEmpty() or
+           not .retryUploads.isEmpty() or
+           .hasPendingPackRetirement() or
+           not .retiredUploads.isEmpty()
+
     mtd const hasPendingPackRetirement()->bool
     {
         return not .retiredPacks.isEmpty() or (.planner?.retireWork.isPending() orelse false)

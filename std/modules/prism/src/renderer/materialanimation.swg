@@ -46,7 +46,7 @@ func findAnimatedMaterials(scene: *const Scene)->Array!{AnimatedMaterial}
     for ref material in result
     {
         let reach = ref material.reach
-        material.filters = not reach.unlit and (reach.transmission > 0 or reach.diffuseTransmission.factor > 0) or reach.alphaMode == .Blend
+        material.filters = not reach.unlit and (reach.transmission > 0 or filtersDiffuseLight(reach)) or reach.alphaMode == .Blend
     }
 
     return result
@@ -59,6 +59,11 @@ private func reachedNumber(path: AnimationPath, slot: TextureSlot)->f32
     return path == .TextureOffset ? cast(f32, slot) + 1.25 : 0.375
 }
 
+// The foliage lobe describes light scattered toward the eye at an opaque
+// surface. Only a transmitting sheet filters rays continuing past it.
+private func filtersDiffuseLight(material: *const Material)->bool
+    => material.diffuseTransmission.model == .Split and material.diffuseTransmission.factor > 0
+
 // Reports whether shadow maps filter light through a surface of `material` instead of stopping it.
 func filtersLight(material: *const Material)->bool
 {
@@ -70,7 +75,7 @@ func filtersLight(material: *const Material)->bool
     let transparent      = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
     let thinTransmission = not transparent and
                            not material.unlit and
-                           material.diffuseTransmission.factor > 0 and
+                           filtersDiffuseLight(material) and
                            material.diffuseTransmission.color != Vector3{} and
                            (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
     return (material.alphaMode == .Blend and material.baseColor.w > 0) or

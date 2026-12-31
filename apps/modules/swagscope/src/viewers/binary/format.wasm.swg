@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -55,6 +56,8 @@ func wasmKindName(value: u8)->string
 // asks its host for, and what it offers back.
 func reportWasmModule(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     image.bigEndian = false
 

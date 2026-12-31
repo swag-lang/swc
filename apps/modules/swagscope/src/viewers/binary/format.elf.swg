@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -182,6 +183,8 @@ func elfDynamicTagName(value: u64)->string
 // needs at run time.
 func reportElfImage(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     let texts = texts()
     let is64  = image.u8At(4) == 2

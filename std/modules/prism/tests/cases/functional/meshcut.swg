@@ -56,7 +56,7 @@ private impl Renderer
                                      error: 1,
                                      resident: true}
     // A view that sees the entire finest cut still uses the hierarchy.
-    // The projected spacing only limits adaptive cameras, never casters
+    // The estimated spacing only limits adaptive cameras, never solid casters
     // or a request for exact source geometry.
     dag.groups[1].reach = bounds
     dag.measureSpacing(15)
@@ -74,6 +74,10 @@ private impl Renderer
     sample.depth.w = 1
     dag.cut(ref wanted, sample)
     Swag.require(wanted[0] > 0)
+    dag.aggregate = true
+    dag.cut(ref wanted, sample)
+    Swag.require(wanted[0] == 0)
+    dag.aggregate = false
     sample.shadow = false
     sample.error = 0
     dag.cut(ref wanted, sample)

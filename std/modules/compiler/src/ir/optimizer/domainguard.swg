@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -37,6 +38,12 @@ private enum DomainFact: u8
 impl DomainGuard
 {
     mtd run(f: *IrFunction, places: [..] const KeptPlace)->bool
+        where ends .code
+        where ends f.code
+        where ends f.blocks
+        where ends .inputs
+        where ends .facts
+        where ends f.values
     {
         // Only duplicate a bounded straight line ending in a return, with
         // all exceptional edges going to the same domain trap.

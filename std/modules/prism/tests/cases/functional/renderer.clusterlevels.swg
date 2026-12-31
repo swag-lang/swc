@@ -2,6 +2,48 @@
 
 using Core, Core.Math
 
+// One pinned corner must not lock the entire sheet. The remaining rim
+// widens without crossing the primitive bounds or reversing the face.
+#test
+{
+    var points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {3, 0, 0}, {4, 0, 0}, {3, 1, 0}]
+    let indices: [6] u32 = [0, 1, 2, 3, 4, 5]
+    let locked: [6] bool = [false, false, false, true, false, false]
+    let extent = Bounds{min: {0, 0, 0}, max: {4, 3, 0}}
+    let moved = MeshPageCook.preserveArea(points, 5, indices, indices, locked, 0.25, extent)
+    Swag.require(moved > 0 and moved <= 0.25 and points[0] == Vector3.Zero)
+    Swag.require(points[1].x > 1 and points[2].y > 1)
+    Swag.require(points[3] == Vector3{3, 0, 0} and points[4] == Vector3{4, 0, 0} and points[5].y > 1)
+    Swag.require((points[4] - points[3]).cross(points[5] - points[3]).z > 0)
+    Swag.require(MeshPageCook.preserveArea(points, 2, indices, indices, locked, 10, extent) == 0)
+    let tetrahedron: [12] u32 = [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]
+    points[3] = {0, 0, 1}
+    var free: [6] bool
+    Swag.require(MeshPageCook.preserveArea(points, 50, tetrahedron, indices, free, 10, extent) == 0)
+}
+
+// Coincident wedges must move together even when they use different UVs.
+#test
+{
+    var points: [6] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}]
+    let indices: [6] u32 = [0, 1, 2, 3, 4, 5]
+    let canonical: [6] u32 = [0, 1, 2, 1, 4, 2]
+    var locked: [6] bool
+    let extent = Bounds{min: {-1, -1, 0}, max: {2, 2, 0}}
+    let moved = MeshPageCook.preserveArea(points, 4, indices, canonical, locked, 1, extent)
+    Swag.require(moved > 0 and points[1] == points[3] and points[2] == points[5])
+    let area = (points[1] - points[0]).cross(points[2] - points[0]).z
+    Swag.require(Math.abs(area - 2) < 0.0001)
+}
+
+#test
+{
+    var leaf = Material{metallic: 0, alphaMode: .Mask, diffuseTransmission: {factor: 1, model: .TwoSidedFoliage}}
+    Swag.require(not filtersLight(ref leaf) and not castsNoShadow(ref leaf))
+    leaf.diffuseTransmission.model = .Split
+    Swag.require(filtersLight(ref leaf))
+}
+
 // Shared cells choose the outer sample. Discard collapsed faces and cyclic
 // duplicates but preserve an explicitly reversed triangle.
 #test

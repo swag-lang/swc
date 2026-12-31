@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -152,6 +153,7 @@ struct NameList
 impl NameList
 {
     mtd add(name: string)
+        where ends .text
     {
         const Limit = 8
         .count += 1
@@ -169,6 +171,7 @@ impl NameList
 
 // Tells in a note which values an enum has, or which fields a struct has.
 func explainMembers(program: *Program, type: TypeId)
+    where ends program.kept
 {
     var names: NameList
     let kind = program.types.kindOf(type)

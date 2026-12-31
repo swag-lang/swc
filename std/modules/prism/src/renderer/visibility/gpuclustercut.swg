@@ -9,7 +9,7 @@ impl Shading.CutView
     {
         return {planes: planesOf(view.frustum), model: numbersOf(view.transform), depth: numbersOf(view.depth), eye: numbersOf(view.eye),
                 pixels: view.pixels, scale: view.scale, error: view.error, mesh: mesh,
-                flags: (view.shadow ? Shadow : 0) | (view.resident ? Resident : 0) | (view.adaptive and not view.shadow ? Adaptive : 0)}
+                flags: (view.shadow ? Shadow : 0) | (view.resident ? Resident : 0) | (view.adaptive ? Adaptive : 0)}
     }
 }
 
@@ -72,7 +72,7 @@ impl ClusterCutTables
 {
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 8_u32
-    const GroupWords   = 19_u32
+    const GroupWords   = 20_u32
     const ClusterWords = Shading.ClusterWords
 
     // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
@@ -127,9 +127,19 @@ impl ClusterCutTables
         // comes after every cluster of the group that produced it.
         levels.clear()
         levels.resize(groupCount)
+        // The adaptive cut measures the smaller of error and sample spacing.
+        // Unlike error alone this value need not grow toward the root. Carry
+        // the maximum over the subtree so the traversal can safely stop.
+        var reachErrors: Array!{f32}
+        reachErrors.resize(groupCount)
+        for group, index in dag.groups
+        {
+            reachErrors[index] = Math.min(group.error, group.spacing)
+        }
         var levelCount = groupCount ? 1_u32 : 0
         for cluster in dag.clusters where cluster.source != MeshPageCook.NoGroup
         {
+            reachErrors[cluster.group] = Math.max(reachErrors[cluster.group], reachErrors[cluster.source])
             levels[cluster.group] = Math.max(levels[cluster.group], levels[cluster.source] + 1)
             levelCount = Math.max(levelCount, levels[cluster.group] + 1)
         }
@@ -155,7 +165,7 @@ impl ClusterCutTables
                        group.firstChild, group.childCount,
                        cast #bit (u32, reach.min.x), cast #bit (u32, reach.min.y), cast #bit (u32, reach.min.z),
                        cast #bit (u32, reach.max.x), cast #bit (u32, reach.max.y), cast #bit (u32, reach.max.z),
-                       cast #bit (u32, group.spacing)])
+                       cast #bit (u32, group.spacing), cast #bit (u32, reachErrors[index])])
         }
 
         words.add(dag.parents.toSlice())
@@ -2390,6 +2400,7 @@ impl Renderer
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
+                                        adaptive: dag.aggregate and .settings.resolution.dynamic,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
                                         error: .clusterShadowError(view),
@@ -3064,6 +3075,10 @@ impl Renderer
                     if .settings.resolution.dynamic
                     {
                         record.flags |= Shading.CutView.Adaptive
+                        if streaming.meshes[meshIndex].clusters.aggregate
+                        {
+                            record.flags |= Shading.CutView.Aggregate
+                        }
                     }
 
                     visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32 + (entry.groupCount + 31) / 32
@@ -3451,6 +3466,17 @@ impl Renderer
         let castersFull = last.gatedSeeds >= seedLimit or last.casterPoolWords >= poolLimit
         func asked(words: u32, given, limit: u64)->u64 => given >= limit ? Math.min(words, limit) : words
         var shortSeeds, shortCamera, shortShadow = false
+        // A close view can contain far fewer instances than the return
+        // trip. Keep measuring shortages during motion, but only shrink
+        // camera allocations on a run of stable projections.
+        let moving = (.settings.resolution.dynamic and (.dynamicResolution.roomy != 0 or .dynamicResolution.settle != 0)) or
+                     not StreamingOcclusion.sameProjection(culling.demandView.outputProjection, last.demandView.outputProjection)
+        if moving
+        {
+            culling.seedRoom.low = 0
+            culling.cameraPool.low = 0
+        }
+
         if last.seedsFull
         {
             shortSeeds  = culling.seedRoom.observeShare(asked(header[GpuClusterCut.SeedsWord], last.gatedSeeds, seedLimit), last.gatedSeeds, last.seedsFull)
@@ -3481,7 +3507,12 @@ impl Renderer
             {
                 culling.classicCameras  += feedback.classic
                 culling.overflowCameras += feedback.overflow
-                shortCamera = culling.cameraRoom(caster.primitive).observe(feedback.run, caster.room, clusters) or shortCamera
+                let room = culling.cameraRoom(caster.primitive)
+                if moving
+                {
+                    room.low = 0
+                }
+                shortCamera = room.observe(feedback.run, caster.room, clusters) or shortCamera
             }
             else
             {

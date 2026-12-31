@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Xlsx
 
@@ -276,6 +277,8 @@ impl CellLook
     }
 
     mtd const paintBorders(painter: *Painter, rect: Math.Rectangle, mask = 15_u32)
+        where ends painter.commandBuffer
+        where ends painter.vertexBuffer
     {
         for edge, index in .edges where edge.width > 0 and (mask & (1_u32 << index))
         {

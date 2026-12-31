@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -54,6 +55,7 @@ func msiDirectoryAlias(name: string)->struct {name: String, table: bool}
 
 struct CfbDirectory
 {
+    #[Swag.View]
     image:           *BinaryImage
     sectorSize:      u64
     physicalSectors: u64
@@ -257,6 +259,7 @@ impl CfbDirectory
     // Loads the mini allocation table and the sector chain of the mini stream, once.
     mtd prepareMini() fail
         where ends .miniFat
+        where ends .rootChain
     {
         if .miniReady
         {
@@ -304,6 +307,7 @@ impl CfbDirectory
     // inspection never holds more than the amount it asked for.
     mtd readStream(id: u32, limit: u64)->Array!{u8} fail
         where ends .miniFat
+        where ends .rootChain
     {
         if try .streamSize(id) > limit
         {
@@ -316,6 +320,7 @@ impl CfbDirectory
     // Reads at most the first `limit` bytes of a regular or mini stream.
     mtd readStreamHead(id: u32, limit: u64)->Array!{u8} fail
         where ends .miniFat
+        where ends .rootChain
     {
         let length = try .streamSize(id)
         let size   = Math.min(length, limit)
@@ -382,6 +387,7 @@ impl CfbDirectory
     // Collects the entries under a storage in the order of their sibling tree.
     mtd collect(id: u32, depth: u64, result: *Array!{u32}, seen: *HashSet!{u32}) fail
         where ends result
+        where ends seen.table
     {
         if id == CfbNoStream
         {
@@ -420,6 +426,7 @@ impl CfbDirectory
     // across all storages, independently of the ordering or balance of their sibling trees.
     mtd visit(report: *Report, id: u32, depth: u64, msiNames: bool) fail
         where ends report.rows
+        where ends .visited
     {
         if id == CfbNoStream
         {
@@ -482,6 +489,7 @@ impl CfbDirectory
     }
 
     mtd catalog()->Report fail
+        where ends .visited
     {
         let root = try .entryOffset(0)
         if .image.u8At(root + 66) != 5 or
@@ -534,6 +542,8 @@ func openCompoundFile(image: *BinaryImage)->CfbDirectory fail
 func reportCompoundFile(image: *BinaryImage, report: *Report)
     where ends report.attachments
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     let strings = texts()
     image.bigEndian   = false

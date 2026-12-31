@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -61,6 +62,7 @@ private func pointedStruct(body: *const Body, type: TypeId)->TypeId
 // The first argument that a callback receives is the owner, so it can take it as any struct from the one that
 // `type` names to the one of the owner. `value` is the callback when it is known, and tells which one it takes.
 func signalType(body: *Body, type, owner: TypeId, value: Operand)->TypeId
+    where ends any Program.types
 {
     if owner == Native.Invalid
     {
@@ -93,6 +95,7 @@ func signalType(body: *Body, type, owner: TypeId, value: Operand)->TypeId
 
 // Returns whether a function literal can be a callback of a signal of `owner`, as any struct that it starts with.
 func fitsSignal(body: *Body, node: NodeId, type, owner: TypeId)->bool
+    where ends any Program.types
 {
     var item = owner
     while item != Native.Invalid

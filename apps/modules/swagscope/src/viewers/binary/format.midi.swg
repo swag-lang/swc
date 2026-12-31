@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -27,6 +28,8 @@ private struct MidiTrackResult
 // Adds an SMF header and every track event stream.
 func reportMidiFile(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     image.bigEndian = true
 

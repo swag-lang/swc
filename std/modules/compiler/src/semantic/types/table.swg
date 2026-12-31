@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -276,6 +277,13 @@ impl TypeTable
     mtd clear()
         where ends .buckets
         where ends .records
+        where ends .interfaces
+        where ends .named
+        where ends .members
+        where ends .enums
+        where ends .fields
+        where ends .structs
+        where ends .lists
     {
         .records.clear()
         .lists.clear()
@@ -465,6 +473,11 @@ impl TypeTable
     // `starts` holds the offset in the module data of the default value of each field, or `NoValue`, when one has any.
     // Such a type is a new one.
     mtd recordOf(namesAndTypes: [..] const u32, flags: TypeFlags = .Zero, starts: [..] const u32 = [])->TypeId
+        where ends .structs
+        where ends .fields
+        where ends .records
+        where ends .buckets
+        where ends .lists
     {
         let first = cast(u32, .lists.count)
         let count = namesAndTypes.count / 2
@@ -765,6 +778,8 @@ impl TypeTable
     }
 
     private mtd derived(type: TypeId, record: TypeRecord)->TypeId
+        where ends .buckets
+        where ends .records
     {
         if record.flags == .get(type).flags
         {
@@ -880,6 +895,7 @@ impl TypeTable
     //
     // With `owner`, a declared type is named with the scopes that hold it.
     mtd const appendName(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program = null, inReturnType = false)
+        where ends text.buffer
     {
         let record = .get(type)
         if record.flags & .Maybe

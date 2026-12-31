@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Model.Unreal
 
@@ -35,16 +36,20 @@ struct MapSurfaces
 impl MapSurfaces
 {
     mtd addDecal(node, material: u32, source: DecalSource)
+        where ends .decals
     {
         .decals.add({node, material, source.order, source.size})
     }
 
     mtd addWater(node: u32, local: Prism.Bounds, ocean: bool, requireAligned = false)
+        where ends .water
     {
         .water.add({node, local, ocean, requireAligned})
     }
 
     mtd finish(scene: *Prism.Scene)
+        where ends scene.waterSurfaces
+        where ends scene.decals
     {
         if .decals.isEmpty() and .water.isEmpty()
         {

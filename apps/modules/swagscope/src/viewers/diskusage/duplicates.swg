@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.DiskUsage
 
@@ -82,6 +83,11 @@ impl DuplicateScan
     mtd const groupMembers(index: u64)->[..] const u32 => .digests[.groups[index]].members.toSlice()
 
     mtd invalidate(model: *const Model, id: u32)
+        where ends .pending
+        where ends .digests
+        where ends .sizes
+        where ends .freeDigests
+        where ends .groups
     {
         if id >= .cursor
         {
@@ -171,6 +177,12 @@ impl DuplicateScan
     mtd advance(model: *const Model)
         where ends .members
         where ends .pending
+        where ends .buffer
+        where ends .sizes
+        where ends .digests
+        where ends .freeDigests
+        where ends .groups
+        where ends .matches
     {
         let last = Math.min(model.entries.count, .cursor + 2048)
         while .cursor < last and not Swag.isCancelled()

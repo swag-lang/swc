@@ -145,6 +145,7 @@ struct ClusterGroup
     reachLow:    [3] f32     // Box of its children and of every group below it.
     reachHigh:   [3] f32
     spacing:     f32
+    reachError:  f32     // Largest adaptive error at this group or below it.
 }
 
 struct Cluster
@@ -396,7 +397,8 @@ private impl ClusterView
         }
 
         let nearest = .nearestTo(reach) * (1 - ReachMargin)
-        return group.error * .pixels * .scale / Swag.max(nearest, 0.0001) * (1 + ReachMargin) > .error
+        let error = .has(CutView.Adaptive) ? group.reachError : group.error
+        return error * .pixels * .scale / Swag.max(nearest, 0.0001) * (1 + ReachMargin) > .error
     }
 
     // Tells whether every triangle of a cluster faces away from the camera, by its normal cone, from anywhere in the sphere around its
@@ -858,6 +860,10 @@ private impl ClusterCutPush
             view.pixels     = shadow.pixels
             view.error      = shadow.error
             view.flags      = hasRoom ? CutView.Shadow | CutView.Resident | CutView.Draw : CutView.Shadow | IsClassic
+            if (seeding.flags & CutView.Aggregate) != 0
+            {
+                view.flags |= seeding.flags & CutView.Adaptive
+            }
             view.bucket     = seeding.shadow + shadow.bucket
             view.visibility = 0
         }

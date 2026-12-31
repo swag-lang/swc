@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Docx
 
@@ -90,6 +91,7 @@ impl Change
 
     // Adds the text a revision covers, up to a short excerpt.
     mtd addText(value: string)
+        where ends .text
     {
         if .text.count >= ChangeTextLimit
         {

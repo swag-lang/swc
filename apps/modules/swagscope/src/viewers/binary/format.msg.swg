@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -117,7 +118,9 @@ func msgParticipant(name, address: string)->String
 
 private struct OutlookMessage
 {
+    #[Swag.View]
     directory: *CfbDirectory
+    #[Swag.View]
     report:    *Report
     limited:   bool
 }
@@ -390,6 +393,9 @@ func reportOutlookMessage(directory: *CfbDirectory, report: *Report)->bool
     where ends directory.miniFat
     where ends report.attachments
     where ends report.rows
+    where ends directory.rootChain
+    where ends report.summary
+    where ends report.formatName
 {
     var reader = OutlookMessage{directory, report}
     let root   = catch reader.open(0, MsgRootHeader)

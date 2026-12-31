@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -14,6 +15,9 @@ func isSccContainer(image: *BinaryImage)->bool => image.matches(0, SccMagic) and
 // The prefix is read from the loaded bytes and the rest through the container reader, so a file
 // whose header fails validation still shows the envelope that says why.
 func reportSccContainer(image: *BinaryImage, report: *Report, fileName: string)
+    where ends report.summary
+    where ends report.rows
+    where ends report.formatName
 {
     image.bigEndian = false
 

@@ -1316,6 +1316,22 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and leaf coverage against the finest cut. Separate shared page residency from
   per-instance triangle and shadow work. Check whether dropping small components
   during simplification preserves projected area across viewing angles.
+- Evidence: The [fern measurements](../bench/render-benchmark/reports/fern.md)
+  show two camera trips without classic fallback. Check the remaining area dip
+  at 8049 triangles, far-distance primitive increase, shadow overflows and
+  frame spikes during recovery. Compare projected alpha coverage per plant
+  on both legs with fixed and adaptive raster sizes.
+- Update: Layout 11 removed the large triangular spikes in the sampled fern
+  crops. Fine edges still break up on approach and retreat. At 4 m the two
+  passes differed visually even at a fixed 1147 by 609. Capture the selected
+  cluster IDs and the pre-temporal mask alongside the reconstructed image
+  to distinguish geometry changes from coverage and history rejection.
+- Open visual defect: the 768-fern field is still unacceptable. Numerous
+  holes interrupt the fronds, especially at 4 to 6 m, and the density
+  changes on approach and retreat. They remain visible with spatial
+  reconstruction at 1147 by 609, so resetting temporal history on camera
+  jumps cannot close this issue. Compare to the full-detail mask at each
+  distance and check the same plants in motion before accepting the cook.
 - Done when: Account for both paths without double counting transitions. Report area
   above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
   frames after cuts. Separate residency misses from simplification and selection errors.
@@ -1461,3 +1477,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and measure contact and reflection offsets against raster silhouettes through delayed
   proxy replacement, deformation and mirrored placements. Include software traversal.
 - Related: std.prism.geometry.001, std.prism.geometry.105, std.prism.streaming.081
+
+### std.prism.geometry.121 — Keep the frame on lavapipe when the camera cut lacks room
+
+- Tags: #bug #gpu #rendering #3d #streaming
+- Next: Trace why, with one seed, one cluster draw and one value, the instances short of room draw
+  no classic level on lavapipe: check which classic levels are resident and what the indirect
+  draws of that frame hold.
+- Evidence: `python3 tools/tool.py std test prism -bc release --test-file
+  cases/integration/clusterdraws.swg --test-tag integration.renderer.vulkan` on Linux lavapipe
+  fails "the instances short of room go missing": 0 of 4156 covered pixels are kept, with 84 seeds
+  and 14 overflows. The case fails alone at 80b52e6e78 and later; it passes on a Windows GPU. An
+  earlier failing case of the file can hide it.
+- Done when: The case passes on lavapipe.

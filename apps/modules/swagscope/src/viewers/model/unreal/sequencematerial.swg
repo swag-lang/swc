@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Model.Unreal
 
@@ -118,6 +119,9 @@ private func readCollectionCurves(package: *const Package, reader: *Archive, col
 // runs after external actors and sublevels have contributed their materials.
 func applySequenceCollections(scene: *Prism.Scene, clips: *Array!{SequenceCollectionClip},
                               uses: [..] const MaterialCollectionUse, report: *ImportReport) fail
+    where ends scene.animations
+    where ends clips.buffer
+    where ends report.issues
 {
     if clips.isEmpty()
     {

@@ -2,6 +2,12 @@
 
 using Core
 
+struct PrefixWrite
+{
+    value: u32
+    node:  u32
+}
+
 // Scan a row of unsigned costs:
 //   next = min(diagonal + (key != byte), min(above, left) + 1)
 // The original loop remains for the last few elements and for carries
@@ -17,8 +23,15 @@ struct MinPrefix
         corner:       u32
         left:         u32
         limit:        u64
+        start:        u64     // The index of the first element
+        shift:        u64     // What the byte of element `i` is away from `bytes + i`
         dynamicStart: bool
+        keyIsNumber:  bool    // The byte compared with each one is the constant `keyNumber`
+        keyNumber:    u64
+        leftInMemory: bool    // The previous element is read from the row, not carried in a value
         temporary:    Array!{bool}
+        nodes:        Array!{PrefixNode}
+        written:      Array!{PrefixWrite}
     }
 }
 
@@ -28,12 +41,12 @@ impl MinPrefix
     {
         for h in 1 until cast(u32, f.blocks.count)
         {
-            if f.blocks[h].count != 20 or
-               f.terminatorOf(h).op != .Branch or
+            if f.terminatorOf(h).op != .Branch or
                f.terminatorOf(h).a != h or
                f.terminatorOf(h).b == h or
                f.terminatorOf(h - 1).op != .Jump or
-               f.terminatorOf(h - 1).a != h
+               f.terminatorOf(h - 1).a != h or
+               not .looksLikeOne(f, h)
             {
                 continue
             }
@@ -53,6 +66,31 @@ impl MinPrefix
 
 private impl MinPrefix
 {
+    // Tells cheaply whether block `h` has what the recurrence needs: one store, two minimums and a byte.
+    mtd const looksLikeOne(f: *const IrFunction, h: u32)->bool
+    {
+        let block = f.blocks[h]
+        var stores, selects, bytes: u32
+        for k in block.first until block.first + block.count
+        {
+            let inst = f.code[k]
+            if inst.op == .Store
+            {
+                stores += 1
+            }
+            else if inst.op == .Select
+            {
+                selects += 1
+            }
+            else if inst.op == .Load and inst.type == .I8
+            {
+                bytes += 1
+            }
+        }
+
+        return stores == 1 and selects >= 2 and bytes == 1
+    }
+
     mtd vec(f: *IrFunction, pos: u32, op: IrVector, a, b: u32, lane: IrType = .I32, selector: u8 = 0)->u32
     {
         return f.compute(ref f.code, packedInst(packedDetail(op, lane, true, selector), a, b, pos))
@@ -70,7 +108,7 @@ private impl MinPrefix
         let first = f.addBlock()
         let check = f.addBlock()
         let run   = f.addBlock()
-        let last  = 1 + (.limit - 1) / 8 * 8
+        let last  = .start + (.limit - .start) / 8 * 8
         let done  = last == .limit ? f.terminatorOf(h).b : h
         f.terminatorOf(h - 1).a = first
         f.beginBlock(first)
@@ -78,13 +116,26 @@ private impl MinPrefix
         // Above is below 2^31 on the fast path. Hence each result is at
         // most 2^31, including the next carry. Adding up to eight cannot
         // wrap. The initial diagonal retains its original modular add.
+        if .keyIsNumber
+        {
+            .key = f.constant(ref f.code, .I8, .keyNumber, pos)
+        }
+
+        if .leftInMemory
+        {
+            let before = f.constant(ref f.code, .I64, (.start - 1) * 4, pos)
+            let at     = f.compute(ref f.code, IrInst{op: .Add, type: .I64, a: .row, b: before, position: pos})
+            .left = f.addValue(.I32)
+            f.code.add(IrInst{op: .Load, type: .I32, dst: .left, a: at, b: NoValue, position: pos})
+        }
+
         let bound     = f.constant(ref f.code, .I32, 0x80000000, pos)
         var can       = f.compute(ref f.code, IrInst{op: .LeU, type: .I32, a: .left, b: bound, position: pos})
         let zero      = f.constant(ref f.code, .I32, 0, pos)
         let scale     = f.constant(ref f.code, .I64, 2, pos)
         let step      = f.constant(ref f.code, .I64, 8, pos)
         let stop      = f.constant(ref f.code, .I64, last, pos)
-        let back      = f.constant(ref f.code, .I64, Swag.U64.Max, pos)
+        let back      = f.constant(ref f.code, .I64, .shift, pos)
         let wanted    = f.compute(ref f.code, IrInst{op: .ExtendU, type: .I32, a: .key, position: pos})
         let target    = .vec(f, pos, .Splat, wanted, wanted)
         let carry     = .vec(f, pos, .Splat, .left, .left)
@@ -105,7 +156,7 @@ private impl MinPrefix
         // scalar fallback retains the incoming index in every other case.
         if .dynamicStart
         {
-            let one    = f.constant(ref f.code, .I64, 1, pos)
+            let one    = f.constant(ref f.code, .I64, .start, pos)
             let starts = f.compute(ref f.code, IrInst{op: .Eq, type: .I64, a: .index, b: one, position: pos})
             can = f.compute(ref f.code, IrInst{op: .And, type: .I8, a: can, b: starts, position: pos})
         }

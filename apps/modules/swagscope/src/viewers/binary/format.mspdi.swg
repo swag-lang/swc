@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -161,6 +162,8 @@ private func reportProjectTasks(document: *const XmlTree.Document, report: *Repo
 // Reads the saved MSPDI structure from the same snapshot as the Binary byte ranges.
 func reportProjectXml(image: *BinaryImage, report: *Report)->bool
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     let head = image.bytes[until Math.min(image.bytes.count, ProjectProbeLimit)]
     if not Utf8.contains(head, ProjectUri) or image.isBounded()

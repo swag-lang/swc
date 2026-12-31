@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -65,6 +66,17 @@ impl PlaceKeeper
     // Changes the loops, and tells whether there was one. `graph` must know them, and
     // `places` tells where the variables of the module are.
     mtd run(function: *IrFunction, places: [..] const KeptPlace, graph: *FlowGraph)->bool
+        where ends .blocks
+        where ends function.values
+        where ends .landing
+        where ends .change
+        where ends .accesses
+        where ends .code
+        where ends .finder
+        where ends .loopAt
+        where ends .isClosed
+        where ends .newIndex
+        where ends .sizes
     {
         if graph.loops.isEmpty() or not .findAccesses(function, places, graph)
         {

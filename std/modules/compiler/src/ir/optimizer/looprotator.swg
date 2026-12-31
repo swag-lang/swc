@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -35,6 +36,17 @@ impl LoopRotator
     // Rotates the loops of `function`, and tells whether there was one. `graph` must know the loops.
     // `places` tells where the variables of the module are.
     mtd run(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)->bool
+        where ends .blocks
+        where ends .nextOf
+        where ends .followers
+        where ends .code
+        where ends .guards
+        where ends .homes
+        where ends .isFixed
+        where ends .newIndex
+        where ends .stack
+        where ends .stores
+        where ends .writes
     {
         reset(ref .guards, function.blocks.count, NoValue)
         reset(ref .followers, function.blocks.count, NoValue)

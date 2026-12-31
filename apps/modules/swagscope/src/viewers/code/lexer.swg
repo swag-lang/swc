@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Code
 
@@ -398,6 +399,7 @@ private impl GenericLexer
 
     // Selects the `language` to highlight and registers its keywords. XML and HTML register none.
     internal mtd configure(language: SourceLanguage)
+        where ends .keywords
     {
         .language = language
         .keywords.clear()

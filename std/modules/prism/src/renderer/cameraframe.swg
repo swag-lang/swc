@@ -58,6 +58,7 @@ struct CameraFrame
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
     eye, forward, right: Vector3
+    orbit:             OrbitCamera     // Pose used for continuity checks on orbit views.
     nearPlane:         f32
     farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
     clusterScale:      f32 = 1     // Linear fraction of output samples on the adaptive raster grid.
@@ -117,6 +118,7 @@ impl CameraFrame
                 viewNumber = 0_u64) fail
     {
         .explicitCamera = explicitCamera != null
+        .orbit = camera
         if explicitCamera
         {
             try explicitCamera.configure(me, viewNumber)
@@ -281,9 +283,20 @@ impl CameraFrame
 
         if not resized
         {
-            .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
-                                       Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
-            discard .resolution.updateMeasured(frameMs, outputMs, resolution)
+            // The cluster footprint already follows the render size. Do not
+            // apply the same overrun twice while the raster grid can shrink.
+            let resizedGrid = .resolution.updateMeasured(frameMs, outputMs, resolution)
+            if resizedGrid
+            {
+                .resolution.detail.over = 0
+                .resolution.detail.roomy = 0
+                .resolution.detail.settle = DynamicResolution.SettleFrames
+            }
+            else if .resolution.scale <= resolution.minScale or .resolution.detail.scale < 1 and frameMs <= resolution.targetMs
+            {
+                .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
+                                           Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
+            }
         }
         else
         {

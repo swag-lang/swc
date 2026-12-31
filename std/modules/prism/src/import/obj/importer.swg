@@ -27,13 +27,24 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
     // Loading the maps stops early when cancelled, leaving the materials incomplete.
     try checkImportCancellation("OBJ")
-    var builder = MeshBuilder{document: ref document}
-    try builder.build(ref scene)
+    scope
+    {
+        var builder = MeshBuilder{document: ref document}
+        try builder.build(ref scene)
+    }
+
     if scene.meshes.isEmpty()
     {
         fail invalidError("OBJ document has no face with an area, no point and no line")
     }
 
+    // The primitives own their vertices: the faces need not sit beside the tangent generation.
+    document.corners.free()
+    document.faces.free()
+    document.positions.free()
+    document.colors.free()
+    document.texCoords.free()
+    document.normals.free()
     try addTangents(ref scene, options)
     return scene
 }

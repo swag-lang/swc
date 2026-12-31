@@ -135,7 +135,7 @@ impl Shading.DrawConstants
         .object      = object
         let normals = columnsOf(world.normalMatrix(slot))
         .normals      = [normals[0], normals[1], normals[2]]
-        .normals[0].w = world.singular[slot] ? 0 : 1
+        .normals[0].w = world.singular[slot] ? 0 : 1 + world.localDisplacement(world.meshes[slot], world.transforms[slot])
         .normals[1].w = world.mirrored[slot] ? -1 : 1
         .normals[2].w = cast #bit(f32, irradiance)
         return true

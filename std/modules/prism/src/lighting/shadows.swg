@@ -419,6 +419,7 @@ internal struct ShadowMaps
     views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
     viewCount:        u64
     windActive:       bool     // Whether the views drew with an active wind.
+    materialTime:     f32      // Animation time of the retained material vertices.
     windRevision:     u64      // Time and origin of the wind that the retained views drew.
     meshWindRevision: u64      // Mesh responses that the retained views drew.
     retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.

@@ -21,6 +21,8 @@ impl Renderer
     }
 }
 
+func hasMaterialDisplacement(source: string)->bool => Utf8.contains(source, "func displaceMaterial(")
+
 // Adds the codec's function to the stage that the normal pipeline cooker receives.
 func linkMaterialShader(stage: *String, source: string)
 {

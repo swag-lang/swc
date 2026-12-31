@@ -53,7 +53,7 @@ impl SurfaceOptions
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
 
     // Reports whether the pass only draws the depth of opaque surfaces.
-    mtd const isBare(key: SurfaceKey)->bool => .pass() == .Shadow and key.alphaMode() == .Opaque
+    mtd const isBare(key: SurfaceKey)->bool => not HasMaterialDisplacement and .pass() == .Shadow and key.alphaMode() == .Opaque
 
     // Reports whether the pass draws the surfaces that let light through, over the opaque ones.
     mtd const isBlended()->bool => .pass() == .Transparent or .pass() == .AlphaCapture
@@ -198,7 +198,7 @@ struct SurfaceVertex!{Key: u64, Options: u64}
 struct DrawConstants
 {
     model:       Columns4x4
-    normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, the side of the tangent frame, and the bits of the baked irradiance index plus one.
+    normals:     [3] F32x4     // Columns. In W: one plus local displacement (zero for a singular transform), the side of the tangent frame, and the bits of the baked irradiance index plus one.
     deformation: U32x4         // First joint element, joint count, first weight element, weight count.
     wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
     object:      F32x4         // Bounds center in world space, then authored instance random.
@@ -338,9 +338,44 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
     let wind    = frame.wind
     var bend    = windBend(wind, draw.wind, draw.model, input.position)
     var world, clip: F32x4
+    #static if HasMaterialDisplacement
+    {
+        let material = ref bufferAt!{MaterialConstants}(push.materialTable)[push.material]
+        let normal = normalize(draw.normal(input.normal))
+        var vertex = MaterialShaderInput{time: frame.materialTime, geometricNormal: normal,
+                                         shadingNormal: normal, objectNormal: input.normal, cameraPosition: frame.cameraPosition.xyz,
+                                         objectOrigin: draw.model[3].xyz, objectCenter: draw.object.xyz, instanceRandom: draw.object.w,
+                                         objectAxisX: draw.model[0].xyz, objectAxisY: draw.model[1].xyz, objectAxisZ: draw.model[2].xyz,
+                                         parameters: material.shaderParameters, extraParameters: material.extraShaderParameters,
+                                         shaderMapTable: frame.shaderMaps, shaderMapFirst: material.shaderMaps.x,
+                                         shaderMapCount: material.shaderMaps.y, vertexColor: splat4(1)}
+        vertex.tangent = normalize(turn(draw.model, input.tangent.xyz))
+        vertex.bitangent = Swag.vecCross(normal, vertex.tangent) * (draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w)
+        vertex.texCoords[0] = input.texCoord
+        #static if SurfaceKey{Key}.extraSets() != 0
+        {
+            for set in cast(u32, SurfaceKey{Key}.extraSets())
+            {
+                vertex.texCoords[set + 1] = input.texCoords[set]
+            }
+        }
+        #static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+        {
+            vertex.vertexColor = input.color
+        }
+        for index in ShaderTextureCount
+        {
+            vertex.textures[index] = material.maps[FirstShaderTexture + index]
+        }
+    }
     #[Swag.StrictFloat]
     {
         world = strictPlace(draw.model, input.position + bend.offset)
+        #static if HasMaterialDisplacement
+        {
+            vertex.worldPosition = world.xyz
+            world = withAlpha(world.xyz + displaceMaterial(ref vertex), 1)
+        }
         clip  = strictTransform(frame.viewProjection, world)
     }
 
@@ -398,7 +433,18 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
             let bent     = before + windBend(frame.previousWind, draw.wind, previous, before).offset
             result.clusterTag = 0
             result.currentClip  = transform(frame.unjitteredViewProjection, world)
-            result.previousClip = transform(frame.previousViewProjection, withAlpha(transform(previous, withAlpha(bent, 1)).xyz, 1))
+            var prior = transform(previous, withAlpha(bent, 1)).xyz
+            #static if HasMaterialDisplacement
+            {
+                vertex.worldPosition = prior
+                vertex.time = frame.previousMaterialTime
+                vertex.objectOrigin = previous[3].xyz
+                vertex.objectAxisX = previous[0].xyz
+                vertex.objectAxisY = previous[1].xyz
+                vertex.objectAxisZ = previous[2].xyz
+                prior += displaceMaterial(ref vertex)
+            }
+            result.previousClip = transform(frame.previousViewProjection, withAlpha(prior, 1))
         }
     }
 

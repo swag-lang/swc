@@ -1742,7 +1742,8 @@ private impl MaterialBaker
 
         if pin == .Offset
         {
-            result.problems.add(String.from("Prism cannot apply the material's world position offset to vertices."))
+            result.problems.add(String.from("The material's world position offset could not be translated for the vertex stage."))
+            result.blockedProblem[cast(u32, SurfaceInput.Offset)] = cast(u32, result.problems.count)
             return
         }
 

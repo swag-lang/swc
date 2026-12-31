@@ -282,6 +282,7 @@ impl MaterialLibrary
             if bound
             {
                 material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
+                material.displacementExtent = shader.displacementExtent
                 material.materialShaderParameters = shader.parameters
                 material.extraShaderParameters = shader.extraParameters
                 // Only a bound shader supersedes the corresponding bake failures.

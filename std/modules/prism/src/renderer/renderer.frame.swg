@@ -220,7 +220,9 @@ impl Renderer
         try .uploadMaterialTable()
 
         let frame = Shading.FrameConstants{viewProjection: columnsOf(projection), cameraPosition: [eye.x, eye.y, eye.z, capture ? Shading.ImpostorCaptureFlag : 1_f32],
-                                           viewport: [viewWidth, viewHeight, 0, 0], wind: world.windSample().values}
+                                           viewport: [viewWidth, viewHeight, 0, 0], wind: world.windSample().values,
+                                           materialTime: .temporal.materialTime,
+                                           shaderMaps: .shaderMaps.count ? .shaderMapBuffers[.drawTableSlot].descriptor.index : 0}
         var pass = PickingPass{renderer: me, world: world, frame: frame}
         if not .pickingMarks.isEmpty()
         {
@@ -497,6 +499,7 @@ internal impl Renderer
         }
 
         prepared.frame.wind         = world.windSample().values
+        prepared.frame.previousMaterialTime = .temporal.finished ? .temporal.materialTime : prepared.frame.materialTime
         prepared.frame.previousWind = .temporal.finished ? .temporal.wind : prepared.frame.wind
         if not .settings.neutralLighting
         {
@@ -595,6 +598,7 @@ internal impl Renderer
         if keepsTemporal
         {
             .temporal.finish(world)
+            .temporal.materialTime = .viewPreparation.frame.materialTime
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
             .temporal.imagePublication = .viewPreparation.frame.imagePublications.zw

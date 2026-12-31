@@ -294,16 +294,38 @@ internal impl RenderWorld
         return Shading.windReachOf(vectorOf(wind))
     }
 
-    mtd const windBox(box: WorldBox, slot: u64)->WorldBox => .windBoxOf(box, .meshes[slot])
+    // Bound a world-axis offset in mesh coordinates, including nonuniform scales and shear.
+    mtd const localDisplacement(mesh: u32, transform: Matrix4x4)->f32
+    {
+        if not .hasDisplacement or mesh >= .meshDisplacement.count or .meshDisplacement[mesh] <= 0
+        {
+            return 0
+        }
+        let det = transform.determinant()
+        if det == 0
+        {
+            return 0
+        }
+        let inverse = transform.invertedWithDeterminant(det)
+        var scale = 0.0_f32
+        for axis in 3
+        {
+            let sum = Math.abs(inverse.m[0, axis]) + Math.abs(inverse.m[1, axis]) + Math.abs(inverse.m[2, axis])
+            scale = Math.max(scale, sum)
+        }
+        return scale * .meshDisplacement[mesh]
+    }
 
-    mtd const windBoxOf(box: WorldBox, mesh: u32)->WorldBox
+    mtd const windBox(box: WorldBox, slot: u64)->WorldBox => .windBoxOf(box, .meshes[slot], .transforms[slot])
+
+    mtd const windBoxOf(box: WorldBox, mesh: u32, transform: Matrix4x4)->WorldBox
     {
         if box.isEmpty()
         {
             return box
         }
 
-        let reach = Shading.windReachOf(vectorOf(.windOf(mesh)))
+        let reach = Shading.windReachOf(vectorOf(.windOf(mesh))) + .localDisplacement(mesh, transform)
         return {box.center, box.extent + Vector3{reach, reach, reach}}
     }
 }

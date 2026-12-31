@@ -44,6 +44,7 @@ internal struct GpuMaterial
 {
     maps:            [TextureSlotCount] Shading.U32x2     // Table entries of each slot's texture and sampler.
     key:             u64      // Shader key bits of the material.
+    displaced:       bool     // The material supplies a vertex displacement function.
     materialShader:  u32      // One-based index of its custom shader source, or zero.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
     heightRevision:  u64      // Changes to the metallic-roughness binding used for terrain relief.

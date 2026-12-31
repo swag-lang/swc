@@ -523,7 +523,7 @@ private impl InstanceCullPush
             let draws    = bufferAt!{F32x4}(location.x)
             let first    = location.y * DrawRecordVectors
             let response = draws[first + 8]
-            windReach = windReachOf(response)
+            windReach = deformationReach(response, draws[first + 4])
             for i in 4_u32
             {
                 model[i] = draws[first + i]

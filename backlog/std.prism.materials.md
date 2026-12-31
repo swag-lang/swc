@@ -1898,14 +1898,20 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: Electric Dreams SM_KiteBody uses a Panner in MI_KiteShader_Base for both
-  normal animation and World Position Offset. After a cold cook SwagScope animates
-  the surface using independent UVs and Fresnel. The silhouette stays fixed. Prism
-  links generated material code only into the fragment stage. Indexed texture bindings
-  remove the earlier eleven-map restriction but cannot move vertices on their own.
-- Next: Lower the offset graph separately. Supply explicit texture levels, current and
-  previous animation time and consistent resident samples to vertex and mesh paths.
-  Carry displacement bounds into cluster visibility and reuse the deformation in
-  depth, picking, motion and shadow passes.
+  normal animation and World Position Offset. A cold cook now reads 12 textures and
+  lowers the offset to a vertex function. Raster and mesh stages sample the resident
+  level zero. The G-buffer evaluates the previous time too. Conservative bounds follow
+  supported expressions through the graph. Moving casters refresh virtual shadow pages.
+  A CPU fixture moves a square out of the center with an indexed texture and cooks
+  vertex and mesh variants for depth, picking, shadows and the G-buffer.
+- Comparison: The isolated UE 5.9 mesh uses WindSpeed 2, WindScale 0.8 and
+  Displacement Depth -0.1. In 13 offscreen editor frames the upper contour stayed
+  on the same pixel. The UE view looked gray and Prism showed the red logo. Prism
+  showed subtle local motion in close-up. The separate Kite sequence also contains
+  transform, skeletal and Control Rig tracks. Its animation was not evaluated here.
+- Next: Compare both engines with synchronized playback, identical lighting and
+  verified realtime clocks. Check previous normals on rotating objects and history
+  during mip changes. Extend bounds analysis to more graph operations.
 - Done when: Compare matched views and times with the Unreal material. Verify moving
   silhouettes, shadows and motion vectors on the kite and an independent fixture,
   including a camera cut and mip transitions. Keep the import diagnostic until

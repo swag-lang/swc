@@ -102,6 +102,10 @@ func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
 // Returns how far the wind can move a vertex of an instance, in meters, from its response.
 func windReachOf(response: F32x4)->f32 => response.z + response.w
 
+// The first normal column stores one plus the local material margin for an invertible draw.
+func deformationReach(response: F32x4, normalColumn: F32x4)->f32 =>
+    windReachOf(response) + Swag.max(normalColumn.w - 1, 0.0_f32)
+
 // Returns a texel of level `level` of the texture of a descriptor.
 func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Shader.fetch(Swag.Shader.texture2D(TableSet, TextureTable, texture), at, level)
 

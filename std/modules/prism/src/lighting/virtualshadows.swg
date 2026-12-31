@@ -330,6 +330,7 @@ struct VirtualShadowMaps
 
     // The world as the last update saw it.
     cursor:           ChangeCursor
+    materialTime, renderedMaterialTime: f32
     windRevision:     u64
     boxes:            Array!{WorldBox}                // Per instance slot; empty for a still world, whose boxes stay as they are.
     moving:           Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
@@ -1514,6 +1515,16 @@ private impl VirtualShadowMaps
             return false
         }
 
+        // Only moving placements have a retained entry. A material clock tick
+        // does not require scanning all static instances of the world.
+        if world.hasDisplacement and .materialTime != .renderedMaterialTime
+        {
+            for slot, _ in .placed where world.hasDisplacedSurface(slot)
+            {
+                changes.add(slot)
+            }
+        }
+
         if .windRevision != world.windRevision and world.hasWind()
         {
             for mesh, slot in world.meshes where mesh != NoMesh and world.windReach(slot) > 0
@@ -1535,6 +1546,7 @@ private impl VirtualShadowMaps
         let previous = .cursor.serial
         let known    = .changedCasters(world, ref .changes)
         .cursor       = world.changeCursor()
+        .renderedMaterialTime = .materialTime
         .windRevision = world.windRevision
         if not known
         {

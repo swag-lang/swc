@@ -868,7 +868,7 @@ private impl Renderer
         }
 
         let transform = world.transforms[item.instance]
-        let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance)),
+        let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance) + world.localDisplacement(world.meshes[item.instance], transform) + world.localDisplacement(world.meshes[item.instance], transform)),
                                         transform: transform,
                                         depth: clusterLodDepth(viewProjection),
                                         eye: eye,

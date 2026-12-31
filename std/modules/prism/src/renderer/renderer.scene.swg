@@ -939,6 +939,7 @@ private impl Renderer
             if source.count
             {
                 gpu.materialShader = .registerMaterialShader(source)
+                gpu.displaced = hasMaterialDisplacement(source)
             }
         }
 

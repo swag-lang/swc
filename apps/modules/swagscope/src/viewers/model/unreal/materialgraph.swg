@@ -296,7 +296,19 @@ impl MaterialColorGraph
                 }
                 if try materialGraphBool(package, object, "bUsePreviewValueAsDefault")
                 {
-                    return try .lower(frame, try landscapeExpressionProperty(package, object, "Preview"), depth + 1)
+                    let preview = try landscapeExpressionProperty(package, object, "Preview")
+                    if landscapeExpression(package, preview)
+                    {
+                        return try .lower(frame, preview, depth + 1)
+                    }
+                    var lanes: [4] f32
+                    let width = try materialInputDefault(package, object, lanes)
+                    if width
+                    {
+                        let value = width == 1 ? Vector4{lanes[0], lanes[0], lanes[0], lanes[0]} :
+                                    Vector4{lanes[0], lanes[1], width >= 3 ? lanes[2] : 0, width == 4 ? lanes[3] : 0}
+                        return .constant(value, width)
+                    }
                 }
             }
             return {}
@@ -614,7 +626,11 @@ impl MaterialColorGraph
             return {}
         }
 
-        if Utf8.startsWith(path, "/Engine/")
+        // Use the intrinsic forms without requiring an engine installation. Other
+        // engine functions carry ordinary graphs in their mounted packages.
+        if path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components" or
+           path == "/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat3" or
+           path == "/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast"
         {
             if pin != .Unknown
             {
@@ -646,7 +662,6 @@ impl MaterialColorGraph
                 let contrast = try .lower(frame, inputs[1], depth + 1)
                 return .apply("clamp(@0 * (splat4(1) + @1 * 2) - @1, splat4(0), splat4(1))", [base, contrast])
             }
-            return {}
         }
 
         let function = try loadMountedAsset(.mounts, path)
@@ -820,6 +835,29 @@ private func materialGraphMapName(slot: Prism.TextureSlot)->string
     case .ShaderData1:  return "ShaderData1"
     default: return ""
     }
+}
+
+// Disconnected function inputs use the same typed default during baking and shading.
+func materialInputDefault(package: *const Package, object: ObjectExport, lanes: [..] f32)->u32 fail
+{
+    var width = 3_u32
+    let type  = try materialGraphName(package, object, "InputType")
+    switch type.toString()
+    {
+    case "FunctionInput_Scalar", "FunctionInput_StaticBool", "FunctionInput_Bool": width = 1
+    case "FunctionInput_Vector2":            width = 2
+    case "", "FunctionInput_Vector3":        break
+    case "FunctionInput_Vector4":            width = 4
+    default: return 0
+    }
+
+    var stored = Archive{bytes: try landscapeExpressionProperty(package, object, "PreviewValue")}
+    for lane in stored.bytes.count == 16 or stored.bytes.count == 32 ? 4_u32 : 0
+    {
+        lanes[lane] = stored.bytes.count == 16 ? try finiteFloat(ref stored) : cast(f32, try stored.number!{f64}())
+    }
+
+    return width
 }
 
 func materialGraphName(package: *const Package, object: ObjectExport, field: string)->String fail

@@ -708,6 +708,23 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(not direct.values[emissive].present)
 }
 
+#test
+{
+    var package = Package{version: 1012}
+    for name in ["None", "InputType", "NameProperty", "FunctionInput_Vector2", "PreviewValue", "StructProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+    package.data.add(0)
+    graphProperty(ref package.data, 1, 2, [3_u8, 0, 0, 0, 0, 0, 0, 0])
+    graphProperty(ref package.data, 4, 5, [0_u8, 0, 128, 63, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0])
+    package.data.addLittleEndian(0_u64)
+    let input = ObjectExport{offset: 0, size: package.data.count}
+    var lanes: [4] f32
+    let width = expect materialInputDefault(ref package, input, lanes)
+    Swag.require(width == 2 and lanes[0] == 1 and lanes[1] == 2)
+}
+
 private func linkedMaterialGraph(custom: bool)->Package
 {
     var package = Package{version: 1012}

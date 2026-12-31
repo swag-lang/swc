@@ -792,6 +792,14 @@ internal impl Renderer
 
     mtd const hasTracedStreamingWork()->bool
     {
+        // The proxies that neutral lighting holds back are no work until another view needs them.
+        if .settings.neutralLighting
+        {
+            return not .rayScene.materialsDirty.isClean() or
+                   not .rayStructures.proxyBuilds.isEmpty() or
+                   .rayStructures.proxyRecording != null
+        }
+
         return not .rayScene.materialsDirty.isClean() or
                .rayScene.pendingUpload or
                .rayScene.hasProxyGrowth() or
@@ -1040,9 +1048,19 @@ internal impl Renderer
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
         }
 
-        // A missed frame must not multiply the next interactive publication window.
-        // With no new view demand the scheduler can use the longer service slice.
-        let pace = onlyPending ? StreamingFrameBudget.paceOf(.frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().cpuMs : 0, .settings.resolution.targetMs) : 1.0_f64
+        // The slices follow the time that the last frame worked, on either side, and not the time between frames: a view at rest
+        // draws seldom. With no new view demand the scheduler can use the longer service slice. A frame that a view waits for
+        // stretches them less, so that a missed frame does not cause the next, yet enough for a heavy scene to reach the data
+        // that makes it cheaper.
+        var lastMs: f64
+        if .frameProfiler.hasFrameStats()
+        {
+            let last = .frameProfiler.frameStats()
+            lastMs = Math.max(last.cpuMs, last.gpuTimed ? last.gpuMs : 0)
+        }
+
+        let longest = onlyPending ? StreamingFrameBudget.MaxPace : StreamingFrameBudget.MaxFramePace
+        let pace    = Math.min(StreamingFrameBudget.paceOf(lastMs, .settings.resolution.targetMs), longest)
         let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs, pace)
         if let meshes = .meshStreaming
         {
@@ -1106,12 +1124,15 @@ internal impl Renderer
 
         let traced = profiler.beginJob("stream traced scene", streaming)
         try .rayStructures.publishBuiltProxies(.device)
-        if budget.hasRoom()
+
+        // Neutral lighting traces nothing. The proxies wait for another view, so the time of the frame goes to what it shows.
+        let traces = not .settings.neutralLighting
+        if traces and budget.hasRoom()
         {
             try .updateTracedScene(budget)
         }
 
-        if budget.hasRoom()
+        if traces and budget.hasRoom()
         {
             try .rayStructures.submitProxyBuilds(.device, budget, .profileCapture)
         }

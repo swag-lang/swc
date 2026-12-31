@@ -55,7 +55,7 @@ impl Prism.IImageDecoder for TextureProgramDecoder
 impl TextureProgram
 {
     // Change it with the pixels any step produces.
-    private const Version = 1_u64
+    private const Version = 2_u64
 
     func fromSource(stored: *const StoredTexture)->TextureProgram
     {
@@ -127,6 +127,14 @@ impl TextureProgram
         result.put(cast(u8, TextureStep.Texels))
         result.put(cast(u32, usage))
         result.put(cast(u32, inputs.count))
+        for ref image in graph.images
+        {
+            result.put(image.coordinate)
+            result.put(cast(u8, image.clamped ? 1 : 0))
+            result.put(Math.Vector4{image.scale.x, image.scale.y, image.offset.x, image.offset.y})
+            result.put(Math.Vector4{image.rotation, 0, 0, 0})
+        }
+
         result.put(graph.result)
         result.put(cast(u32, graph.nodes.count))
         for ref node in graph.nodes
@@ -147,6 +155,12 @@ impl TextureProgram
             result.height = Math.max(result.height, input.height)
             result.steps.add(input.steps.toSlice())
             result.sources.add(input.sources.toSlice())
+        }
+
+        if not graph.hasOneLayout()
+        {
+            result.width  = composedSide(graph, result.width)
+            result.height = composedSide(graph, result.height)
         }
 
         return #move result
@@ -373,6 +387,18 @@ private impl ProgramRun
         let usage  = try .steps.count(cast(u32, ImageUsage.Normal))
         let images = try .steps.number!{u32}()
         var graph: TexelProgram
+        for _ in images
+        {
+            var image: TexelImage
+            image.coordinate = try .steps.number!{u32}()
+            image.clamped    = (try .steps.number!{u8}()) != 0
+            let place        = try .vector()
+            image.scale      = {place.x, place.y}
+            image.offset     = {place.z, place.w}
+            image.rotation   = (try .vector()).x
+            graph.images.add(#move image)
+        }
+
         graph.result = try .steps.number!{u32}()
         for index in try .steps.number!{u32}()
         {
@@ -429,7 +455,7 @@ private impl ProgramRun
         }
 
         let kind = cast #bit(ImageUsage, usage)
-        return {image: try computeTexels(ref graph, textures.toSlice(), kind), srgb: kind == .Color}
+        return {image: try computeTexels(ref graph, textures.toSlice(), kind, .previewSide), srgb: kind == .Color}
     }
 
     mtd blend()->SourceTexture fail

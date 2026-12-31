@@ -746,7 +746,7 @@ impl Renderer
     // where the device does not upscale.
     mtd const renderSize(width, height: u32)->struct {width: u32, height: u32}
     {
-        let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
+        let scale = .settings.resolution.forTarget(width, height).clampScale(.settings.resolution.still ? 1 : .dynamicResolution.scale)
         return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())
     }
 }

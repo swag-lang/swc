@@ -270,6 +270,8 @@ struct ResolutionSettings
         targetMs:  f32       = 16.6            // Target frame time in milliseconds. High and UltraHigh aim for 30 frames per second.
         upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
         sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
+        #[Gui.Properties.Hidden]
+        still: bool                            // Renders at the largest scale while the picture stands still. Dynamic resolution then resumes from the scale that it had.
     }
 }
 

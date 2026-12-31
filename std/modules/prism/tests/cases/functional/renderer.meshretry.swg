@@ -96,7 +96,7 @@ impl Streaming.ISource for MeshReadSource
         Swag.check(source.attempts == 2)
         let count = ref activity.cooks[cast(u32, ViewCook.Meshes)]
         Swag.check(count.queued == 0 and count.cooking == 0)
-        let warnings = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
+        let warnings = ref hud.warnings
         if failures == 1
         {
             Swag.require(streaming.ready.count == 1 and mesh.stage == .Whole)
@@ -117,7 +117,8 @@ impl Streaming.ISource for MeshReadSource
             Swag.check(mesh.stage == .Failed and streaming.ready.isEmpty())
             Swag.check(count.failed == (cooking ? 1 : 0))
             Swag.require(warnings.count == 1)
-            Swag.check(warnings[0].category == "Sphere" and warnings[0].runs[0].text == "mesh range read interrupted")
+            Swag.check(warnings[0].severity == .Warning and activity.failures.count == 1)
+            Swag.check(activity.failures[0] == "Sphere: mesh range read interrupted")
         }
     }
 }

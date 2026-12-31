@@ -221,6 +221,9 @@ impl ModelView
         case .ResetBadges:
             .sendCommand!{ModelTuningOptions}(ModelTuning, {restore: RestoreAll})
 
+        case .Warning:
+            .view!.closeHudWarning(target.key)
+
         case .Message:
             if target.key == ModelCommands.ToggleProfile
             {

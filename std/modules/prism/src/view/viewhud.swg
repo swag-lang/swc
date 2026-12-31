@@ -88,6 +88,23 @@ impl View
     // Closes the log message `id`, as [[Prism.View.hudTarget]] reports it, from the next frame on.
     mtd dismissHudMessage(id: u64)->void => .hud.dismiss(id)
 
+    // Returns why cooks failed since the scene was set, as `name: reason`. The first ones only.
+    mtd cookFailures()->Array!{String}
+    {
+        Sync.scopedLock(ref .activity.mutex)
+        return .activity.failures
+    }
+
+    // Closes the warning `key`, as [[Prism.View.hudTarget]] reports it, from the next frame on.
+    mtd closeHudWarning(key: string)->void => .hud.closeWarning(key)
+
+    // Shows the owner's `text` as the warning `key` at the top right, until
+    // [[Prism.View.removeHudWarning]]; a warning that the user closed stays closed.
+    mtd setHudWarning(key, text: string, severity = DebugDraw.HudSeverity.Warning)->void => .hud.setWarning(key, text, severity)
+
+    // Removes the owner's warning `key`, if any.
+    mtd removeHudWarning(key: string)->void => .hud.removeWarning(key)
+
     // Shows the owner's `message` in the bottom-right log for `lifetime` milliseconds, unless the
     // log is turned off.
     mtd postHudMessage(message: DebugDraw.HudMessage, lifetime = DebugDraw.Hud.Lifetime)
@@ -212,7 +229,7 @@ internal impl ViewHudState
     // frame rate at the bottom left.
     //
     // A budget whose warning the HUD shows has no reading of its own: the band replaces it.
-    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, rendered: bool)
+    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, rendered: bool, still: bool = false)
     {
         let now        = Time.monotonicMilliseconds()
         let visible    = .settings.visible
@@ -269,7 +286,7 @@ internal impl ViewHudState
 
         if showRate
         {
-            let runs = frameRateRuns(stats, .submissionPeriod(stats))
+            let runs = frameRateRuns(stats, .submissionPeriod(stats), still)
             hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown = true
         }
@@ -361,12 +378,14 @@ internal func resolutionRuns(resolution: ViewResolution)->[1] DebugDraw.HudRun
 }
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-internal func frameRateRuns(stats: *const FrameStats, period: f64)->[2] DebugDraw.HudRun
+//
+// A picture that stands still has no cadence, as frames come only when something changes.
+internal func frameRateRuns(stats: *const FrameStats, period: f64, still: bool = false)->[2] DebugDraw.HudRun
 {
-    let fps    = period > 0 ? Format.toString("%{f1}", 1000 / period) : String.from("--")
+    let rate   = still ? String.from("Still") : period > 0 ? Format.toString("%{f1} fps", 1000 / period) : String.from("-- fps")
     let cpu    = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
     let gpu    = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
-    return [{Format.toString("% fps", fps), .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]
+    return [{rate, .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]
 }
 
 // What the HUD counts the cooking of.
@@ -430,7 +449,10 @@ internal impl ViewPrepareGroup
             for kind in ViewCook
             {
                 hud.remove(.BottomRight, cookKey(kind))
+                hud.removeWarning(cookWarningKey(kind))
             }
+
+            hud.reopenWarnings()
         }
 
         .open = false
@@ -500,8 +522,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         if count.failed > last.failed
         {
             let label = kind == .Pipelines and count.failed == 1 and failedPipeline.count ? failedPipeline : cookName(kind)
-            let runs: [1] DebugDraw.HudRun = [{Format.toString("% failed", count.failed), .Bold}]
-            hud.set(.BottomRight, key, DebugDraw.HudMessage{category: label, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+            hud.setWarning(cookWarningKey(kind), Format.toString("%: % failed", label, count.failed), .Warning)
         }
 
         deref last = deref count
@@ -530,8 +551,23 @@ internal func cookKey(kind: ViewCook)->string
     }
 }
 
+// Key of the warning that tells which cooks of `kind` failed.
+internal func cookWarningKey(kind: ViewCook)->string
+{
+    switch kind
+    {
+    case .Shaders:     return "cook-shaders"
+    case .Environment: return "cook-environment"
+    case .Meshes:      return "cook-meshes"
+    case .Geometry:    return "cook-visible-meshes"
+    case .Images:      return "cook-visible-textures"
+    case .Textures:    return "cook-textures"
+    case .Pipelines:   return "cook-pipelines"
+    }
+}
+
 // Label of the row of a preparation group that counts the cooking of `kind`.
-private func cookName(kind: ViewCook)->string
+internal func cookName(kind: ViewCook)->string
 {
     switch kind
     {

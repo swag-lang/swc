@@ -138,12 +138,16 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let isBlended = options.isBlended()
     let toCamera  = frame.towardCamera(input.place)
     reader.applyParallax(normal, input.tangent, toCamera)
-    let baseColor = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
+    var baseColor = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
     #static if not HasMaterialShader
     {
         if frame.exposure.y > 0
         {
-            let color = reader.hasTerrain() ? withAlpha(reader.terrainSurface(normalize(normal), input.place).color, 1) : baseColor
+            var color = reader.hasTerrain() ? withAlpha(reader.terrainSurface(normalize(normal), input.place).color, 1) : baseColor
+            #static if SurfaceKey{Key}.has(SurfaceKey.SurfaceLayers)
+            {
+                color = withAlpha(reader.decaledColor(color.xyz, normal, input.place), color.w)
+            }
             return neutralMaterialColor(color, normal, toCamera)
         }
     }
@@ -164,6 +168,10 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     let core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
     #static if HasMaterialShader
     {
+        if key.alphaMode() == .Blend and core.shaderOpacity >= 0
+        {
+            baseColor.w = core.shaderOpacity
+        }
         if key.has(SurfaceKey.Unlit)
         {
             return withAlpha(core.baseColor, baseColor.w)

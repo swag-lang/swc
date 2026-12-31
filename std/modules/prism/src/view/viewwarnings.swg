@@ -58,7 +58,6 @@ internal impl ViewWarnings
     const CookMemoryKey      = "cook-memory-budget"
     const ShaderReloadKey    = "shader-reload"
     const ResolutionKey      = "frame-resolution"
-    const DetailKey          = "frame-detail"
 
     // Returns whether the warning `key` is shown.
     mtd const has(key: string)->bool
@@ -127,7 +126,7 @@ internal impl ViewWarnings
     }
 
     // These describe the current quality. Clear them as soon as the target is met.
-    mtd checkQuality(size: ViewResolution, timed: bool, detail: f32, now: u64)
+    mtd checkQuality(size: ViewResolution, timed: bool, now: u64)
         where ends .items
     {
         if timed and size.isUpscaled()
@@ -138,15 +137,6 @@ internal impl ViewWarnings
         else
         {
             .clearKey(ResolutionKey)
-        }
-
-        if detail < 1
-        {
-            .raise(DetailKey, "Frame time: coarser LODs and mips", .Warning, now)
-        }
-        else
-        {
-            .clearKey(DetailKey)
         }
     }
 

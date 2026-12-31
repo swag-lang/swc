@@ -91,6 +91,7 @@ impl ModelView
 
                     if receive
                     {
+                        view.unrealReport.cookFailures = view.view!.cookFailures()
                         try receive(view.unrealReport)
                     }
                 }}

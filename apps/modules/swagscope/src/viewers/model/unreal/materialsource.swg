@@ -29,6 +29,7 @@ struct SurfaceValue
     factor:        Vector4 = {1, 1, 1, 1}
     transform:     Prism.TextureTransform
     coordinate:    u32
+    clamped:       bool     // The texture does not repeat outside one turn.
     channel:       u32
     singleChannel: bool
     heightNormal:  bool
@@ -120,6 +121,7 @@ struct SurfaceSource
     specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
     problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
     blockedProblem:    [ShaderInputCount] u32
+    spatialProblems:   u64     // Bits of the problems that a complete translated shader answers.
     shader:            MaterialShaderSource
     phong:             PhongInputs
     alphaMode:         Prism.AlphaMode
@@ -420,13 +422,20 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         return {}
     }
 
+    // Prism projects the texels and the factors of a decal, and evaluates no shader for it.
+    let domain  = Archive{bytes: try landscapeExpressionProperty(package, object, "MaterialDomain")}
+    let isDecal = domain.bytes.count >= 4 and package.name(Math.readLittleEndian!{u32}(domain.bytes.buffer)) == "MD_DeferredDecal"
     if settings.useMaterialAttributes
     {
         result = try readMaterialAttributes(mounts, package, attributes, parameters)
     }
+    else if isDecal
+    {
+        result.approximate = true
+    }
     else
     {
-        result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit)
+        result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend)
         result.approximate = result.approximate or (inputs.approximate & ~result.shader.outputs) != 0
     }
 
@@ -435,10 +444,10 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         try applyBake(ref result, mounts, package, object, parameters, settings)
         // Spatial inputs cannot be baked into UV textures. Follow the active
         // surface bundle for those outputs, never the disconnected legacy pins.
-        if result.approximate and (inputs.front.count or settings.useMaterialAttributes)
+        if result.approximate and not isDecal and (inputs.front.count or settings.useMaterialAttributes)
         {
             let bundle = inputs.front.count ? inputs.front : attributes
-            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, bundle,
+            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend, bundle,
                                                   result.blockedProblem[cast(u32, SurfaceInput.Specular)] != 0,
                                                   result.blockedProblem[cast(u32, SurfaceInput.Subsurface)] != 0)
         }
@@ -475,6 +484,7 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
 
     result.foliage = #move baked.bake.foliage
     result.blockedProblem = baked.bake.blockedProblem
+    result.spatialProblems = baked.bake.spatialProblems
     let isExact = baked.bake.problems.isEmpty()
     if not isExact and not baked.front
     {

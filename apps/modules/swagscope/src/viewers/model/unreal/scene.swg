@@ -37,6 +37,7 @@ private struct SceneReader
     unavailableBlueprints: HashSet!{String}
     variants:        HashTable!{String, u32}
     shadowlessMaterials: HashTable!{u32, u32}
+    decallessMaterials:  HashTable!{u32, u32}
     materialLibrary: MaterialLibrary
     sequenceCollections: Array!{SequenceCollectionClip}
     lighting:        LightingReader
@@ -57,7 +58,7 @@ private struct SceneReader
 }
 
 #[Swag.EnumFlags]
-enum ComponentProperty: u8
+enum ComponentProperty: u16
 {
     None        = 0
     Mesh        = 1 << 0
@@ -67,6 +68,7 @@ enum ComponentProperty: u8
     Scale       = 1 << 4
     Visibility  = 1 << 5
     CastShadow  = 1 << 6
+    Decals      = 1 << 7
 }
 
 struct Component
@@ -79,6 +81,7 @@ struct Component
     scale:       Vector3 = {1, 1, 1}
     visible:     bool    = true
     castShadow:  bool    = true
+    decals:      bool    = true     // Whether the decals of the level are projected onto it.
     overrides:   Array!{s32}
 }
 
@@ -109,6 +112,11 @@ impl Component
         if not (.written & .CastShadow)
         {
             .castShadow = template.castShadow
+        }
+
+        if not (.written & .Decals)
+        {
+            .decals = template.decals
         }
     }
 }
@@ -879,10 +887,11 @@ private impl SceneReader
                      try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
                      rootNode
         var mesh   = try .placedMesh(package, object, className, ref component)
-        if not component.castShadow and mesh != Prism.NoMesh
+        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals)
         {
-            mesh = try .applyOverrides(package, mesh, [], shadowless: true)
+            mesh = try .applyOverrides(package, mesh, [], shadowless: not component.castShadow, decalless: not component.decals)
         }
+
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
                                 translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
         if .result.scene.nodes.count >= MaximumSceneNodes
@@ -1012,7 +1021,7 @@ private impl SceneReader
                 var template: Component
                 try readComponent(ref blueprint, blueprint.exports[cast(u64, index)], ref template)
                 result.placement = {translation: template.translation, rotation: template.rotation,
-                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow}
+                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow, decals: template.decals}
                 // Mesh and slot references belong to the Blueprint, while attachments belong to the map.
                 result.mesh              = try .componentMesh(ref blueprint, template.mesh)
                 result.meshWithMaterials = try .applyOverrides(ref blueprint, result.mesh, template.overrides.toSlice())
@@ -1148,17 +1157,35 @@ private impl SceneReader
         return cast(u32, meshIndex)
     }
 
-    // CastShadow belongs to the component. Other placements of the same
-    // surface must retain their shadows and collection bindings.
-    mtd withoutShadow(source: u32)->u32
+    // CastShadow and bReceivesDecals belong to the component. Other placements of the same
+    // material keep it, so a copy carries the flags.
+    mtd placedMaterial(source: u32, shadowless, decalless: bool)->u32
+    {
+        var material = source
+        if shadowless
+        {
+            material = .flaggedMaterial(ref .shadowlessMaterials, material,
+                                        func(look: *Prism.Material) { look.shadowless = true }, func(look: *const Prism.Material) => look.shadowless)
+        }
+
+        if decalless
+        {
+            material = .flaggedMaterial(ref .decallessMaterials, material,
+                                        func(look: *Prism.Material) { look.ignoresDecals = true }, func(look: *const Prism.Material) => look.ignoresDecals)
+        }
+
+        return material
+    }
+
+    mtd flaggedMaterial(copies: *HashTable!{u32, u32}, source: u32, flag: func(*Prism.Material), hasFlag: func(*const Prism.Material)->bool)->u32
     {
         let scene = ref .result.scene
-        if source < scene.materials.count and scene.materials[source].shadowless
+        if source < scene.materials.count and hasFlag(ref scene.materials[source])
         {
             return source
         }
 
-        if let found = .shadowlessMaterials.tryFind(source)
+        if let found = copies.tryFind(source)
         {
             return found.value
         }
@@ -1169,10 +1196,10 @@ private impl SceneReader
             copy = scene.materials[source]
         }
 
-        copy.shadowless = true
+        flag(ref copy)
         let index = cast(u32, scene.materials.count)
         scene.materials.add(#move copy)
-        .shadowlessMaterials[source] = index
+        copies[source] = index
         let uses = ref .materialLibrary.collectionUses
         for i in uses.count where uses[i].material == source
         {
@@ -1183,9 +1210,9 @@ private impl SceneReader
         return index
     }
 
-    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false)->u32 fail
+    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false, decalless = false)->u32 fail
     {
-        if mesh == Prism.NoMesh or (not references.count and not shadowless)
+        if mesh == Prism.NoMesh or (not references.count and not shadowless and not decalless)
         {
             return mesh
         }
@@ -1201,7 +1228,7 @@ private impl SceneReader
             let reference     = slot < references.count ? references[slot] : 0_s32
             let overrideIndex = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
             let surface       = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
-            let material      = shadowless ? .withoutShadow(surface) : surface
+            let material      = .placedMaterial(surface, shadowless, decalless)
             changed = changed or material != primitive.material
             materials.add(material)
             key += Format.toString("/%", material)
@@ -1332,6 +1359,10 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         case "CastShadow":
             result.castShadow = property.truth
             result.written |= .CastShadow
+
+        case "bReceivesDecals":
+            result.decals   = property.truth
+            result.written |= .Decals
 
         default:
             break

@@ -130,6 +130,8 @@ private struct MaterialBaker
     cameraFade:      bool
     faceOn:          bool
     translucent:     bool
+    decal:           bool
+    upright:         bool     // The normal of the surface was read as the one of a wall.
     defaultCoordinates: String
     units:           Array!{bool}     // Per node of the program.
     inherited:       Array!{BakeValue}
@@ -339,7 +341,18 @@ private impl MaterialBaker
             case .Blocked:     return deref operand
             case .Missing:     return blocked("an input that is not connected")
             case .Coordinates: isText = true
-            default:           return blocked("a value that is not a number")
+            default:
+                // What another operand depends on tells more.
+                for other in texelOperandCount(operator)
+                {
+                    let beside = other == 0 ? ref a : other == 1 ? ref b : ref c
+                    if beside.kind == .Blocked
+                    {
+                        return deref beside
+                    }
+                }
+
+                return blocked(operand.kind == .VertexNormal ? "the direction of the surface" : "a value that is not a number")
             }
 
             widest = Math.max(widest, operand.width)
@@ -451,6 +464,23 @@ private impl MaterialBaker
             return constantValue({}, Math.max(a.width, b.width))
         }
 
+        if a.kind == .VertexNormal and b.kind == .Constant or a.kind == .Constant and b.kind == .VertexNormal
+        {
+            // A decal turns its direction to compare it with the normal of the surface it faces.
+            if .decal
+            {
+                return {kind: .VertexNormal}
+            }
+
+            // The upward share of a normal lays dust or snow on a surface. A wall has none.
+            let share = a.kind == .Constant ? a.value : b.value
+            if share.x == 0 and share.y == 0 and Math.max(a.width, b.width) >= 3
+            {
+                .upright = true
+                return constantValue({}, 3)
+            }
+        }
+
         if a.kind == .Coordinates and b.kind == .Constant or a.kind == .Constant and b.kind == .Coordinates
         {
             let moved = a.kind == .Coordinates ? ref a : ref b
@@ -468,6 +498,11 @@ private impl MaterialBaker
 
     mtd divide(a, b: BakeValue)->BakeValue
     {
+        if .decal and a.kind == .VertexNormal and b.kind == .Constant
+        {
+            return a
+        }
+
         if b.isEvery(1) and b.width <= a.width
         {
             return a
@@ -523,6 +558,13 @@ private impl MaterialBaker
     {
         if not value.isNumber() and value.kind != .Coordinates
         {
+            // The upward share of a normal lays dust or snow on a surface. A wall has none.
+            if value.kind == .VertexNormal and not .decal and chosen[2] and not chosen[0] and not chosen[1]
+            {
+                .upright = true
+                return scalarValue(0)
+            }
+
             return value.kind == .Missing ? blocked("an input that is not connected") : value
         }
 
@@ -674,6 +716,44 @@ private impl MaterialBaker
         case "RayTracingQualitySwitch", "PathTracingRayTypeSwitch":
             return try .input(frame, object, kind == "RayTracingQualitySwitch" ? "Normal" : "Main", depth)
 
+        // A preview shows the first instant: time is zero unless the graph gives a number.
+        case "Rotator":
+            var place = try .input(frame, object, "Coordinate", depth)
+            let time  = try .input(frame, object, "Time", depth)
+            if time.kind != .Missing and time.kind != .Constant
+            {
+                return blocked("a rotation that changes over the surface")
+            }
+
+            if place.kind == .Missing
+            {
+                let index = try landscapeExpressionProperty(package, object, "ConstCoordinate")
+                place = {kind: .Coordinates, width: 2, set: index.count ? cast(u32, index[0]) : 0, axes: [{1, 0, 0}, {0, 1, 0}]}
+            }
+
+            let angle = time.kind == .Constant ? time.value.x * try graphFloat(package, object, "Speed", 0.25) : 0
+            if angle == 0 or place.kind != .Coordinates
+            {
+                return place
+            }
+
+            let center     = Vector2{try graphFloat(package, object, "CenterX", 0.5), try graphFloat(package, object, "CenterY", 0.5)}
+            let cosine     = Math.cos(angle)
+            let sine       = Math.sin(angle)
+            let u          = place.axes[0] - Vector3{0, 0, center.x}
+            let v          = place.axes[1] - Vector3{0, 0, center.y}
+            place.axes[0]  = u * cosine - v * sine + Vector3{0, 0, center.x}
+            place.axes[1]  = u * sine + v * cosine + Vector3{0, 0, center.y}
+            return place
+
+        // An unpainted mesh has a white vertex color.
+        case "VertexColor":
+            return .colorOutput(constantValue({1, 1, 1, 1}, 4), output)
+
+        // Mesh paint is not read, so the material shows what it does without it.
+        case "MeshPaintTextureReplace":
+            return try .input(frame, object, "Default", depth)
+
         case "NaniteReplace", "ShadowReplace", "LightmassReplace", "GIReplace":
             return try .input(frame, object, kind == "LightmassReplace" ? "Realtime" : "Default", depth)
 
@@ -693,6 +773,20 @@ private impl MaterialBaker
 
         case "VertexNormalWS":
             return {kind: .VertexNormal}
+
+        // A decal fades where the surface under it turns away from its direction. The preview
+        // keeps what it shows on a surface that faces it.
+        case "ObjectOrientation":
+            return .decal ? {kind: .VertexNormal} : blocked(kind)
+
+        case "SceneTexture":
+            let id = Archive{bytes: try landscapeExpressionProperty(package, object, "SceneTextureId")}
+            if .decal and id.bytes.count >= 4 and package.name(Math.readLittleEndian!{u32}(id.bytes.buffer)) == "PPI_WorldNormal"
+            {
+                return {kind: .VertexNormal}
+            }
+
+            return blocked(kind)
 
         case "VertexInterpolator":
             let value = try .input(frame, object, "Input", depth)
@@ -833,6 +927,11 @@ private impl MaterialBaker
         case "DotProduct":
             let a = try .input(frame, object, "A", depth)
             let b = try .input(frame, object, "B", depth)
+            if .decal and a.kind == .VertexNormal and b.kind == .VertexNormal
+            {
+                return scalarValue(1)
+            }
+
             if .translucent and ((a.kind == .ViewDirection and b.kind == .VertexNormal) or
                                  (b.kind == .ViewDirection and a.kind == .VertexNormal))
             {
@@ -1049,11 +1148,6 @@ private impl MaterialBaker
             return blocked("a texture read at a chosen level")
         }
 
-        if source == "SSM_Clamp_WorldGroupSettings"
-        {
-            return blocked("a texture that does not repeat")
-        }
-
         let given = try .input(frame, object, "TextureObject", depth)
         if given.kind != .Missing and given.kind != .Texture
         {
@@ -1085,10 +1179,18 @@ private impl MaterialBaker
             place = {kind: .Coordinates, width: 2, set: index.count ? cast(u32, index[0]) : 0, axes: [{1, 0, 0}, {0, 1, 0}]}
         }
 
-        if place.kind != .Coordinates or
-           place.width != 2 or
-           place.axes[0].y != 0 or
-           place.axes[1].x != 0
+        if place.kind != .Coordinates or place.width != 2
+        {
+            return blocked("transformed texture coordinates")
+        }
+
+        // A turn and a scale of the axes. A shear has no texture transform here.
+        let rotation = Math.atan2(-place.axes[1].x, place.axes[0].x)
+        let cosine   = Math.cos(rotation)
+        let sine     = Math.sin(rotation)
+        let across   = place.axes[0].x * cosine - place.axes[1].x * sine
+        let down     = place.axes[0].y * sine + place.axes[1].y * cosine
+        if Math.abs(place.axes[0].y - sine * down) > 1e-4 or Math.abs(place.axes[1].y - cosine * down) > 1e-4
         {
             return blocked("transformed texture coordinates")
         }
@@ -1111,10 +1213,17 @@ private impl MaterialBaker
         }
 
         image.coordinate = place.set
-        image.scale      = {place.axes[0].x, place.axes[1].y}
+        image.scale      = {across, down}
+        image.rotation   = Math.abs(rotation) > 1e-5 ? rotation : 0
+
+        image.clamped = source == "SSM_Clamp_WorldGroupSettings"
+        image.offset  = {place.axes[0].z, place.axes[1].z}
 
         // Whole turns of a repeating texture change nothing.
-        image.offset = {place.axes[0].z - Math.floor(place.axes[0].z), place.axes[1].z - Math.floor(place.axes[1].z)}
+        if not image.clamped
+        {
+            image.offset -= {Math.floor(image.offset.x), Math.floor(image.offset.y)}
+        }
         return .colorOutput(.sampled(image, decoding), output)
     }
 
@@ -1127,8 +1236,10 @@ private impl MaterialBaker
             let known = ref .program.images[node.a]
             if known.path == image.path and
                known.color == image.color and
+               known.clamped == image.clamped and
                known.coordinate == image.coordinate and
                known.scale == image.scale and
+               known.rotation == image.rotation and
                known.offset == image.offset
             {
                 return {kind: .Texels, width: 4, node: cast(u32, index), unit: unit}
@@ -1529,11 +1640,24 @@ struct MaterialBake
 {
     values:   [SurfaceInputCount] SurfaceValue
     blockedProblem: [ShaderInputCount] u32     // One-based problem index superseded by a translated shader output.
+    spatialProblems: u64     // One bit per problem about the place of a pixel or the way to the eye, which a shader knows.
     known:    u32     // One bit per input of `values` the graph gives.
     foliage:  SurfaceValue     // Backlit color of a two-sided leaf.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
     problems: Array!{String}     // What keeps an input approximate, one sentence each.
+}
+
+private impl MaterialBake
+{
+    // Marks the problem that comes next.
+    mtd addSpatialMark()
+    {
+        if .problems.count < 64
+        {
+            .spatialProblems |= 1_u64 << .problems.count
+        }
+    }
 }
 
 // What the settings of a material say about its graph.
@@ -1559,6 +1683,13 @@ func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: Objec
 {
     var baker = MaterialBaker{mounts: mounts, parameters: parameters, translucent: settings.alphaMode == .Blend}
     let frame = ref baker.scopes.addBack({source: package}).value
+
+    // The editor data can come before the material that states its domain.
+    let stated = Archive{bytes: try landscapeExpressionProperty(package, object, "MaterialDomain")}
+    if stated.bytes.count >= 4
+    {
+        baker.decal = package.name(Math.readLittleEndian!{u32}(stated.bytes.buffer)) == "MD_DeferredDecal"
+    }
 
     var root:  PinBundle
     var front: BakeValue
@@ -1637,16 +1768,25 @@ func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: Objec
 
     if not baker.defaultCoordinates.isEmpty()
     {
+        bake.addSpatialMark()
         bake.problems.add(Format.toString("Texture samples use the default UVs because their coordinates need %.", baker.defaultCoordinates))
     }
 
     if baker.cameraFade
     {
+        bake.addSpatialMark()
         bake.problems.add("The static preview evaluates camera depth fade beyond its fade distance.")
+    }
+
+    if baker.upright
+    {
+        bake.addSpatialMark()
+        bake.problems.add("What the upward faces show is missing.")
     }
 
     if baker.faceOn
     {
+        bake.addSpatialMark()
         bake.problems.add("The static preview evaluates the viewing angle at normal incidence.")
     }
 
@@ -1866,16 +2006,29 @@ private impl MaterialBaker
         }
 
         var program = .program.extracted(node)
+
+        // Textures that read one set of coordinates in different ways are composed over the set
+        // itself: the image then covers one turn of the coordinates of the mesh.
         if not program.hasOneLayout()
         {
-            return false
+            if not program.hasOneSet()
+            {
+                return false
+            }
+
+            result.texture    = program.images[0].path
+            result.coordinate = program.images[0].coordinate
+            result.texels     = #move program
+            return true
         }
 
         let image = ref program.images[0]
         result.texture          = image.path
         result.coordinate       = image.coordinate
+        result.clamped          = image.clamped
         result.transform.scale  = image.scale
         result.transform.offset = image.offset
+        result.transform.rotation = Angle.fromRadians(image.rotation)
         if program.nodes.count == 2 and program.nodes[1].operator == .Swizzle
         {
             let lanes  = program.nodes[1].lanes

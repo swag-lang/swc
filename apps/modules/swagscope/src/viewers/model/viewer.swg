@@ -793,6 +793,7 @@ struct ModelView
     commandProvider:            Prism.ViewCommands
     summary:                    Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
     sceneStarted:               u64     // Origin of the water and material shader clock.
+    stillness:                  Stillness     // Whether neutral lighting has a new picture to draw.
     commandPlayers:             Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
     view:                       maybe *Prism.View
     settings:                   ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
@@ -1287,13 +1288,12 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, shortCount(.triangleCount), shortCount(.meshCount), shortCount(.nodeCount))
-        let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [6] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
                                                      {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
-                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
-                                                     {.approximateUnrealMaterials, texts().ui_ApproximateUnrealMaterials}]
+                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials}]
         for part in parts where part.count
         {
             result += ", "
@@ -1383,9 +1383,21 @@ impl ModelView
         .showInspection()
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
-        .view.setRenderSettings(.frameSettings())
+        if .approximateUnrealMaterials
+        {
+            // The HUD of the renderer speaks English only: its font has no accents.
+            .view.setHudWarning("approximated-materials", Format.toString("% approximated materials", .approximateUnrealMaterials))
+        }
+        else
+        {
+            .view.removeHudWarning("approximated-materials")
+        }
+
+        var settings = .frameSettings()
+        settings.resolution.still = .stillness.detailed
+        .view.setRenderSettings(settings)
         let camera    = .frameCamera()
-        let sceneTime = cast(f64, Time.monotonicMilliseconds() - .sceneStarted) * 0.001
+        let sceneTime = cast(f64, .stillness.clock(Time.monotonicMilliseconds()) - .sceneStarted) * 0.001
         // The requested target is brought near the eye; the panes keep turning around the orbit's.
         .view.setPanePivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, sceneTime)
@@ -1429,6 +1441,7 @@ impl ModelView
             .preparing       = .preparing and not first
             .inFlight        = .collectedFrame != .requestedFrame
             .framesShown     += 1
+            .stillness.frames += 1
             .collectedCamera = .frameCameras[.collectedFrame % .frameCameras.count]
             .invalidate()
 
@@ -1454,6 +1467,11 @@ impl ModelView
                 .reportFailure()
                 return
             }
+        }
+
+        if not .needsFrame()
+        {
+            return
         }
 
         let playing = .isAnimationPlaying()
@@ -2744,6 +2762,7 @@ impl IWnd for ModelView
     {
         if .stale
         {
+            .wake()
             .requestFrame()
         }
 

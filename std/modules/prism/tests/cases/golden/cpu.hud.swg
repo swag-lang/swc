@@ -39,13 +39,13 @@ using Core, Core.Math, Gpu.Vulkan
     memory.meshEvicted = 0
     state.updateWarnings(ref hud, memory, 1000)
     memory.meshEvicted = 4
-    state.budgets.checkQuality(size, true, 0.5, 1100)
+    state.budgets.checkQuality(size, true, 1100)
     state.updateWarnings(ref hud, memory, 1100)
     state.updateReadings(ref hud, ref stats, memory, true)
 
     // The memory warnings replace the readings of the device memory and of the geometry: the panel
     // reads the images under the memory and frame time warnings.
-    Swag.require(hud.warningCount() == 4 and hud.lineCount(.TopRight) == 1)
+    Swag.require(hud.warningCount() == 3 and hud.lineCount(.TopRight) == 1)
 
     let overlays: [1] IRenderOverlay = [drawn]
     var image = expect rig.twice(ref world, camera, 840, 400, overlays)

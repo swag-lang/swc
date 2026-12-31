@@ -19,6 +19,9 @@ enum MaterialGraphFormat
     Unsigned
 }
 
+// Distance to the nearest surface where no distance field gives it, in Unreal units.
+private const FarthestSurface = 100000_f32
+
 struct MaterialGraphValue
 {
     id:        u32
@@ -28,6 +31,7 @@ struct MaterialGraphValue
     limit:     f32 = -1     // Absolute component bound for vertex culling, negative when unknown.
     scalar:    f32
     fixed:     bool
+    gradient:  u32          // Projected coordinates that a texture moves, zero for none.
 }
 
 impl MaterialGraphValue
@@ -69,6 +73,7 @@ struct MaterialColorGraph
     visits:     u32
     specialized: bool
     missingDistanceField: bool
+    displaced: bool     // The material moves its vertices, so positions with and without the offset differ.
 }
 
 private func materialGraphExpression(pattern: string, inputs: [..] const MaterialGraphValue, component: string)->String
@@ -137,7 +142,15 @@ impl MaterialColorGraph
             return .emitProjected(center, x, y, width, format)
         }
 
-        return .emit(center, variation, width, format)
+        var result = .emit(center, variation, width, format)
+        if variation == .Fragment
+        {
+            for input in inputs where not result.gradient
+            {
+                result.gradient = input.variation == .Projected and input.components == 2 ? input.id : input.gradient
+            }
+        }
+        return result
     }
 
     mtd constant(value: Vector4, components = 1_u32)->MaterialGraphValue => .emit(materialConstant(value), components: components).known(value)
@@ -489,7 +502,7 @@ impl MaterialColorGraph
 
         case "MaterialExpressionWorldPosition":
             let mode = try materialGraphName(package, object, "WorldPositionShaderOffset")
-            if not mode.isEmpty() and mode != "WPT_Default"
+            if not mode.isEmpty() and mode != "WPT_Default" and (mode != "WPT_ExcludeAllShaderOffsets" or .displaced)
             {
                 return {}
             }
@@ -498,6 +511,26 @@ impl MaterialColorGraph
             return .emitProjected("withAlpha(input.worldPosition.xzy * 100, 0)",
                                   "withAlpha((input.worldPosition + input.worldPositionDx).xzy * 100, 0)",
                                   "withAlpha((input.worldPosition + input.worldPositionDy).xzy * 100, 0)", 3)
+
+        case "MaterialExpressionPixelDepth":
+            .specialized = true
+            return .emit("splat4(input.pixelDepth * 100)", .Fragment, 1)
+
+        case "MaterialExpressionSphereMask":
+            let place = try .lower(frame, try landscapeExpressionProperty(package, object, "A"), depth + 1)
+            let center = try .lower(frame, try landscapeExpressionProperty(package, object, "B"), depth + 1)
+            let radius = try .operand(frame, object, "Radius", "AttenuationRadius", 256, depth)
+            let percent = try materialGraphFloat(package, object, "HardnessPercent", 100)
+            let linked = try landscapeExpressionProperty(package, object, "Hardness")
+            let hardness = landscapeExpression(package, linked) ? try .lower(frame, linked, depth + 1) :
+                           .constant({percent * 0.01, percent * 0.01, percent * 0.01, percent * 0.01})
+            let width = Math.max(place.components, center.components)
+            let channels = width == 1 ? "x" : width == 2 ? "xy" : width == 3 ? "xyz" : "xyzw"
+            let square = width == 1 ? String.from("splat4((@0.x - @1.x) * (@0.x - @1.x))") :
+                         Format.toString("splat4(Swag.vecDot(@0.% - @1.%, @0.% - @1.%))", channels, channels, channels, channels)
+            let reach = .apply(square, [place, center], 1)
+            return .apply("splat4(clamp((1 - Swag.sqrt(@0.x) / Swag.max(@1.x, 1e-5)) / Swag.max(1 - @2.x, 1e-5), 0.0_f32, 1.0_f32))",
+                          [reach, radius, hardness], 1).bounded(1)
 
         case "MaterialExpressionPixelNormalWS":
             .specialized = true
@@ -510,6 +543,11 @@ impl MaterialColorGraph
             // clipmaps. Prism currently has no scene distance field.
             .missingDistanceField = true
             return .constant({1, 1, 1, 1})
+
+        case "MaterialExpressionDistanceToNearestSurface":
+            // The same missing field reads as far from every surface.
+            .missingDistanceField = true
+            return .constant({FarthestSurface, FarthestSurface, FarthestSurface, FarthestSurface})
 
         case "MaterialExpressionCameraVectorWS":
             .specialized = true
@@ -738,6 +776,14 @@ impl MaterialColorGraph
         switch package.className(object)
         {
         case "MaterialExpressionStaticBool": return (try materialGraphBool(package, object, "Value")) ? 1 : 0
+        case "MaterialExpressionStaticBoolParameter":
+            let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
+            if let override = findParameter(.parameters.switches.toSlice(), name)
+            {
+                return override.value.factor.x != 0 ? 1 : 0
+            }
+            return (try materialGraphBool(package, object, "DefaultValue")) ? 1 : 0
+
         case "MaterialExpressionFunctionInput":
             if frame.parent
             {
@@ -896,7 +942,8 @@ impl MaterialColorGraph
         let path = try .textureSource(frame, source ? package.exports[source - 1] : object, depth, ref sampler)
         let normal = sampler == "SAMPLERTYPE_Normal" or sampler == "SAMPLERTYPE_VirtualNormal"
         let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color" or sampler == "SAMPLERTYPE_VirtualColor"
-        let grayscale = sampler == "SAMPLERTYPE_LinearGrayscale" or sampler == "SAMPLERTYPE_VirtualLinearGrayscale"
+        let grayscale = sampler == "SAMPLERTYPE_LinearGrayscale" or sampler == "SAMPLERTYPE_VirtualLinearGrayscale" or
+                        sampler == "SAMPLERTYPE_Alpha" or sampler == "SAMPLERTYPE_VirtualAlpha"
         if not color and not normal and not grayscale and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
            sampler != "SAMPLERTYPE_VirtualMasks" and sampler != "SAMPLERTYPE_VirtualLinearColor"
         {
@@ -917,7 +964,7 @@ impl MaterialColorGraph
             return {}
         }
         let uv = connected ? try .lower(frame, coords, depth + 1) : .texCoord(index)
-        if not uv.id or uv.variation == .Fragment
+        if not uv.id or (uv.variation == .Fragment and not uv.gradient)
         {
             return {}
         }
@@ -951,8 +998,10 @@ impl MaterialColorGraph
 
     mtd sampleTexture(map: string, uv: MaterialGraphValue, output: u32)->MaterialGraphValue
     {
-        let dx = uv.variation == .Projected ? Format.toString("x%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
-        let dy = uv.variation == .Projected ? Format.toString("y%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
+        // Coordinates that a texture warps keep the footprint of those that it moves.
+        let from = uv.variation == .Projected ? uv.id : uv.gradient
+        let dx = from ? Format.toString("x%.xy - v%.xy", from, from) : String.from("splat2(0)")
+        let dy = from ? Format.toString("y%.xy - v%.xy", from, from) : String.from("splat2(0)")
         let text = map[0] >= '0' and map[0] <= '9' ?
                    Format.toString("sampleMaterialTextureAt(input, %, v%.xy, %, %)", map, uv.id, dx, dy) :
                    Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
@@ -1081,26 +1130,27 @@ private func materialGraphBool(package: *const Package, object: ObjectExport, fi
 // A material shader is shared by all of its supported outputs. Each input can
 // still take the regular texture and parameter path if its branch cannot cook.
 func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: *const MaterialInputLinks,
-                       parameters: *MaterialParameters, tangentNormal, unlit: bool, bundle: [..] const u8 = [],
+                       parameters: *MaterialParameters, tangentNormal, unlit, blended: bool, bundle: [..] const u8 = [],
                        specular = false, subsurface = false)->MaterialShaderSource fail
 {
-    var graph = MaterialColorGraph{mounts: mounts, parameters: parameters}
+    var graph = MaterialColorGraph{mounts: mounts, parameters: parameters, displaced: landscapeExpression(package, inputs.offset) != 0}
     var result: MaterialShaderSource
     var writes: String
-    let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface]
-    let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface]
-    let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal", "Specular", "Subsurface color"]
+    let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface, .Opacity]
+    let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface, .Opacity]
+    let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal", "Specular", "Subsurface color", "Opacity"]
     let fields = ["baseColor", "roughness", "metallic", "occlusion", unlit ? "baseColor" : "emission",
-                  tangentNormal ? "tangentNormal" : "normal", "specularTint", "scatterTint"]
+                  tangentNormal ? "tangentNormal" : "normal", "specularTint", "scatterTint", "opacity"]
     for slot, i in pins
     {
         if (slot == .Specular and (not bundle.count or not specular)) or
-           (slot == .Subsurface and (not bundle.count or not subsurface))
+           (slot == .Subsurface and (not bundle.count or not subsurface)) or
+           (slot == .Opacity and not blended)
         {
             continue
         }
         let input = bundle.count ? bundle : inputs.pin[cast(u32, slot)]
-        if (unlit and slot != .Emissive) or (not bundle.count and not landscapeExpression(package, input))
+        if (unlit and slot != .Emissive and slot != .Opacity) or (not bundle.count and not landscapeExpression(package, input))
         {
             continue
         }
@@ -1124,6 +1174,10 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         {
             try checkCancellation()
             graph.blockedNode = String.from(Errors.message(error))
+        }
+        if value.id and slot == .Normal and value.components != 3
+        {
+            graph.blockedNode = "a normal of another size"
         }
         if not value.id or not graph.specialized or (slot == .Normal and value.components != 3)
         {

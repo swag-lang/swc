@@ -114,6 +114,8 @@ func packTexture(path: string, width, height: u32, color: [4] u8)->StoredTexture
     second.srgb = false
 
     var graph: TexelProgram
+    graph.images.add({})
+    graph.images.add({})
     graph.nodes.add({operator: .Sample, width: 4, a: 0})
     graph.nodes.add({operator: .Sample, width: 4, a: 1})
     graph.nodes.add({operator: .Add, width: 3, a: 0, b: 1})

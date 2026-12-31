@@ -544,3 +544,64 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     let expected = Pixel.linearToSrgbByte(0.2)
     Swag.require(image.pixels[0] == expected and image.pixels[1] == expected and image.pixels[2] == expected)
 }
+
+// Textures read in different ways compose over the coordinates they share. Rows run bottom
+// first, while V runs from the top.
+#test
+{
+    var program: TexelProgram
+    program.images.add({})
+    program.images.add({scale: {1, -1}, offset: {0, 1}})
+    program.nodes.add({operator: .Sample, width: 4, a: 0})
+    program.nodes.add({operator: .Sample, width: 4, a: 1})
+    program.nodes.add({operator: .Coordinate, value: {0, 1, 0, 0}})
+    Swag.require(program.hasOneSet() and not program.hasOneLayout())
+
+    var sources: Array!{SourceTexture}
+    for _ in 2
+    {
+        var texture = solidTexture([0, 0, 0, 255])
+        for index in 8_u64 until 16
+        {
+            texture.image.pixels[index] = 255     // The top row.
+        }
+
+        sources.add(#move texture)
+    }
+
+    program.result = 0
+    let straight = expect computeTexels(ref program, sources.toSlice(), .Data)
+    Swag.require(straight.pixels[0] == 0 and straight.pixels[8] == 255)
+    program.result = 1
+    let mirrored = expect computeTexels(ref program, sources.toSlice(), .Data)
+    Swag.require(mirrored.pixels[0] == 255 and mirrored.pixels[8] == 0)
+    program.result = 2
+    let height = expect computeTexels(ref program, sources.toSlice(), .Data)
+    Swag.require(height.pixels[0] == 191 and height.pixels[8] == 64)
+
+    // A repeated texture gets a larger image, within the size of a preview.
+    program.images[1].scale = {3, 3}
+    Swag.require((expect computeTexels(ref program, sources.toSlice(), .Data)).width == 6)
+    Swag.require((expect computeTexels(ref program, sources.toSlice(), .Data, 4)).width == 4)
+}
+
+// A decal keeps the opacity of a surface that faces it.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    let normal = graph.end("MaterialExpressionVertexNormalWS")
+    graph.begin()
+    let direction = graph.end("MaterialExpressionObjectOrientation")
+    let turned    = graph.binary("MaterialExpressionMultiply", direction, graph.constant(-1))
+    let facing    = graph.binary("MaterialExpressionDotProduct", normal, turned)
+    let mask      = graph.texture("/Game/Mask", "SAMPLERTYPE_Masks")
+    let opacity   = graph.binary("MaterialExpressionMultiply", mask, facing, 1)
+    graph.begin()
+    graph.link("Opacity", opacity)
+    graph.named("MaterialDomain", "MD_DeferredDecal")
+    discard graph.end("Material")
+
+    let bake = graph.bake({alphaMode: .Blend, tangentNormal: true})
+    Swag.require(bake.problems.isEmpty() and pinValue(ref bake, .Opacity).texture == "/Game/Mask")
+}

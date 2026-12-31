@@ -199,13 +199,16 @@ func decodeTextureSource(source: *const TextureSource, bytes: [..] const u8, pre
     }
 
     let delta = source.compression == "TSCF_UEDELTA"
-    if delta and format != .BGRA8
+    var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
+    if delta
     {
-        fail UnsupportedFormatError{"Unsupported Unreal delta texture source format."}
+        copyUnrealDeltaRows(bytes, image.pixels.toSlice(), stride, source.height, format.bitsPerPixel() / 8, deltaSampleBytes(format))
+    }
+    else
+    {
+        copyUnrealTextureRows(bytes, image.pixels.toSlice(), stride, source.height)
     }
 
-    var image = Pixel.Image.create(cast(s32, source.width), cast(s32, source.height), format)
-    copyUnrealTextureRows(bytes, image.pixels.toSlice(), stride, source.height, delta)
     if previewSide and Math.max(image.width, image.height) > previewSide
     {
         image.resize(image.width >= image.height ? previewSide : 0, image.width >= image.height ? 0 : previewSide, .Area)
@@ -246,57 +249,91 @@ func decodeBgreTexture(width, height: u32, bytes: [..] const u8)->Pixel.Image fa
     return #move image
 }
 
-// UE5 ImageCoreDelta splits byte-channel images into strips and independent row bands.
-// Pixel stores the resulting rows from the opposite origin.
-func copyUnrealTextureRows(source: [..] const u8, target: [..] u8, stride: u64, height: u32, delta: bool)
+// Pixel stores the rows of an image from the opposite origin.
+func copyUnrealTextureRows(source: [..] const u8, target: [..] u8, stride: u64, height: u32)
+{
+    for row in cast(u64, height)
+    {
+        let decoded = (cast(u64, height) - 1 - row) * stride
+        Memory.copy(target[decoded until decoded + stride].buffer, source[row * stride until (row + 1) * stride].buffer, stride)
+    }
+}
+
+// Bytes of the samples whose differences a delta image stores.
+private func deltaSampleBytes(format: Pixel.PixelFormat)->u64
+{
+    switch format
+    {
+    case .Gray16, .RGBA16, .RGBAF16: return 2
+    case .RGBAF32:                   return 4
+    default:                         return 1
+    }
+}
+
+// UE5 stores each row of an image as its difference with the row above. It first cuts a large
+// image into vertical strips and independent row bands, whose first row is stored as it is.
+// The rows written run from the opposite origin.
+func copyUnrealDeltaRows(source: [..] const u8, target: [..] u8, stride: u64, height: u32, pixelBytes, sampleBytes: u64)
 {
     const PixelsPerBand = 32768_u64
     const MaximumBands = 512_u64
     const MaximumStripBytes = 4096_u64
+    const StripAlignment = 64_u64
     const MinimumSplitPixels = 136 * 136_u64
-    const BytesPerPixel = 4_u64
 
-    if not delta
+    let width = stride / pixelBytes
+    let split = width * height > MinimumSplitPixels
+    var stripPixels = width
+    if split and stride > MaximumStripBytes
     {
-        copyUnrealTextureStrip(source, target, stride, height, 0, stride, 1)
-        return
+        let strips = (stride + MaximumStripBytes - 1) / MaximumStripBytes
+        let bytes  = (stride + strips / 2) / strips
+        stripPixels = (bytes + StripAlignment - 1) / StripAlignment * StripAlignment / pixelBytes
     }
 
-    let width = stride / BytesPerPixel
-    let split = width * height > MinimumSplitPixels
-    let strips = split ? (stride + MaximumStripBytes - 1) / MaximumStripBytes : 1_u64
-    let stripPixels = (stride + strips / 2) / strips / BytesPerPixel
     for strip in (width + stripPixels - 1) / stripPixels
     {
-        let start = strip * stripPixels
+        let start  = strip * stripPixels
         let pixels = Math.min(stripPixels, width - start)
-        var bands = Math.max(1_u64, (pixels * height) / PixelsPerBand)
+        var bands  = split ? Math.max(1_u64, (pixels * height) / PixelsPerBand) : 1_u64
         while bands > MaximumBands
         {
             bands >>= 1
         }
 
-        let rows = (cast(u64, height) + bands - 1) / bands
-        copyUnrealTextureStrip(source, target, stride, height, start * BytesPerPixel, pixels * BytesPerPixel, rows)
+        let rows   = (cast(u64, height) + bands - 1) / bands
+        let offset = start * pixelBytes
+        let bytes  = pixels * pixelBytes
+        for row in cast(u64, height)
+        {
+            let encoded = source[row * stride + offset until row * stride + offset + bytes]
+            let decoded = (cast(u64, height) - 1 - row) * stride + offset
+            if row % rows == 0
+            {
+                Memory.copy(target[decoded until decoded + bytes].buffer, encoded.buffer, bytes)
+                continue
+            }
+
+            // Samples wider than a byte carry a bias.
+            let above  = target[decoded + stride until decoded + stride + bytes]
+            let output = target[decoded until decoded + bytes]
+            switch sampleBytes
+            {
+            case 2: addDeltaRow!{u16}(output, encoded, above, 0x8080)
+            case 4: addDeltaRow!{u32}(output, encoded, above, 0x80808080)
+            default: addDeltaRow!{u8}(output, encoded, above, 0)
+            }
+        }
     }
 }
 
-private func copyUnrealTextureStrip(source: [..] const u8, target: [..] u8, stride: u64, height: u32, offset, width, rows: u64)
+private func addDeltaRow!{T}(output: [..] u8, encoded, above: [..] const u8, bias: T)
 {
-    for row in height
+    let target = Swag.makeSlice(cast([*] T, output.buffer), output.count / #sizeof(T))
+    let delta  = Swag.makeSlice(cast([*] const T, encoded.buffer), target.count)
+    let before = Swag.makeSlice(cast([*] const T, above.buffer), target.count)
+    for index in target.count
     {
-        let encoded = row * stride + offset
-        let decoded = (cast(u64, height) - 1 - row) * stride + offset
-        if row % rows == 0
-        {
-            Memory.copy(target[decoded until decoded + width].buffer, source[encoded until encoded + width].buffer, width)
-            continue
-        }
-
-        for i in width
-        {
-            let sum = cast(u32, source[encoded + i]) + target[decoded + stride + i]
-            target[decoded + i] = cast(u8, sum & 255)
-        }
+        target[index] = delta[index] + #wrap before[index] - #wrap bias
     }
 }

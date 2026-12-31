@@ -968,7 +968,7 @@ private impl Renderer
                 gpu.key |= ShaderKey.SurfaceLayersBit
             }
 
-            if .decalGrid.count
+            if .decalGrid.count and not material.ignoresDecals
             {
                 record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
             }

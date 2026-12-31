@@ -137,6 +137,13 @@ func captureCluster(load: MeshClusterLoad, mesh: *const StreamedMesh, cluster: *
             rank: eligible ? ~orderedBits(load.priority) : Swag.U32.Max, rootPages: rootPages}
 }
 
+// A page on its way to the pool, published once the device reaches `sequence`.
+struct ClusterUpload
+{
+    load:     MeshClusterLoad
+    sequence: u64
+}
+
 #[Swag.NoCopy]
 struct ClusterPlanner
 {
@@ -158,6 +165,7 @@ struct ClusterPlanner
     drop:     u64
     urgent:   u64     // End in `order` of the drops that precede every load of the plan.
     raise:    u64
+    uploads:  Deque!{ClusterUpload}     // Pages whose copy was recorded, oldest first.
 
     // Capture belongs to the device thread. Rollover gives an unfinished capture
     // ownership of its old demand before the next frame can alter it.
@@ -175,12 +183,22 @@ impl ClusterPlanner
     const CapturePages      = 8192_u64
     const SmallCapturePages = 1024_u64
 
+    // Time a frame gives to the loads of a plan, in microseconds of a target frame. Above `BacklogPages` pages the view still
+    // shows shapes far from the asset, so the frame gives more to complete it.
+    const LoadMicros    = 750_u64
+    const BacklogMicros = 3000_u64
+    const BacklogPages  = 1024_u64
+
     mtd pending(activity: u64)->bool
     {
         return .captureCount != 0 or
                (.running and .captureActivity == activity and
                 (.work.isPending() or .drop != .order.count or .raise < .kept))
     }
+
+    // Returns whether the last plan still has pages to read or publish. A settled plan is captured again for as long as frames
+    // come, so the capture alone tells nothing.
+    mtd const hasLoads()->bool => .kept != 0 or not .uploads.isEmpty()
 
     mtd freezeDemand(demand: *Array!{MeshClusterLoad}, batch: u32)
         where ends demand
@@ -463,6 +481,31 @@ impl Renderer
     mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
                         frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
+        // Publish what arrived without waiting for a pass over the plan to reach it again.
+        var published: Time.Stopwatch
+        if not streaming.untimed
+        {
+            published.start()
+        }
+
+        while not planner.uploads.isEmpty()
+        {
+            let entry = planner.uploads.front()
+            let dag   = ref streaming.meshes[entry.load.mesh].clusters
+            if entry.load.cluster < dag.clusters.count and dag.clusters[entry.load.cluster].uploadSequence == entry.sequence
+            {
+                if published.elapsedMicroseconds() >= streaming.slice(ClusterPlanner.LoadMicros) or
+                   not (expect cast(*VulkanDevice, .device)).streamDone(entry.sequence)
+                {
+                    break
+                }
+
+                try .writeMeshCluster(streaming, entry.load.mesh, entry.load.cluster, poolBudget)
+            }
+
+            discard planner.uploads.popFront()
+        }
+
         if planner.work.isPending()
         {
             return
@@ -532,9 +575,11 @@ impl Renderer
                 return
             }
 
+            let backlog = planner.kept > ClusterPlanner.BacklogPages
+            let slice   = streaming.slice(backlog ? ClusterPlanner.BacklogMicros : ClusterPlanner.LoadMicros)
             while planner.raise < planner.kept
             {
-                if clock.elapsedMicroseconds() >= streaming.slice(750)
+                if clock.elapsedMicroseconds() >= slice
                 {
                     break
                 }

@@ -261,6 +261,22 @@ WORK IN FOCUSED ROUNDS
      prefix and the evidence in the commit body.
      Continue with another credible gap if the current mechanism does not help.
 
+EVERY OPTIMIZATION SERVES EVERY PROGRAM
+
+An optimization that only reaches benchmark programs is forbidden, whatever its gain and however
+correct its proof. Before committing an optimization, build with the compiler of before and with
+the new one, in release and in release-safe, swc itself, the applications and the examples, and
+compare the code. When none of these programs changes, drop the optimization. A counter in the
+new pass, printed by a throwaway build of the compiler, names the functions that it changed.
+Then write the same computation again as another ordinary program: other names, types, sizes and
+order of the operands, local data in place of global data. The optimization must reach it too.
+
+A pass that lists the exact instructions, counts or blocks of one loop, or that writes another
+algorithm in place of the one that it recognizes, fails this rule. Find the smaller property that
+the loop shares with other code, or leave the gap and report it. The commit body names the real
+functions that changed. "Only one benchmark binary changes" is the reason to drop a batch, not
+evidence of its safety. The same rule removes an optimization that is already in the compiler.
+
 MEASURE AT USEFUL BOUNDARIES
 
 Static evidence and correctness can justify landing a batch on a busy machine. Label that

@@ -1310,6 +1310,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   before temporal filtering and measure the final silhouette at output resolution.
 - Evidence: The [motion report](../bench/render-benchmark/reports/lavapipe-clusters.md)
   counts classic fallback errors. It cannot certify the detail of GPU-selected clusters.
+- Next: Include disconnected foliage and repeated placements. On Electric Dreams'
+  BeechFern 05 at 1976 by 1049, G-buffer input primitives fell from 584,736 at
+  0.68 m to 90,638 at 3 m, 27,400 at 6 m and 8,145 at 48 m. Inspect root cost
+  and leaf coverage against the finest cut. Separate shared page residency from
+  per-instance triangle and shadow work. Check whether dropping small components
+  during simplification preserves projected area across viewing angles.
 - Done when: Account for both paths without double counting transitions. Report area
   above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
   frames after cuts. Separate residency misses from simplification and selection errors.

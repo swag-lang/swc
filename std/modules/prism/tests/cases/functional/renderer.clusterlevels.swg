@@ -304,7 +304,7 @@ func levelsSettled(renderer: *Renderer)->bool
 
             // Without error allowed, the finest level, read from its pack on the second run.
             renderer.setMeshLevelError(0)
-            drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+            drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
             expect renderer.render(ref world, near, target, {0, 0, 0, 1})
             let finest = renderer.meshStreamingStats()
             Swag.require(finest.failed == 0 and finest.drawnTriangles == triangles)
@@ -366,8 +366,7 @@ func requireDetailUpClose(sharedOnly: bool)
         let cache = unwrap renderer.cookCache
         let before = cache.stats()
         renderer.setMeshLevelError(0)
-        drawMeshesUntil(ref renderer, ref world, near, target,
-                        func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.failed == 0 and stats.drawnTriangles == 48 * 48 * 2)
         if not sharedOnly
@@ -461,7 +460,7 @@ func requireDetailUpClose(sharedOnly: bool)
         Swag.require(index.key == key and index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource, "the damaged pack stays")
 
         renderer.setMeshLevelError(0)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
         for _ in 8
         {
             expect renderer.render(ref world, near, target, {0, 0, 0, 1})
@@ -707,7 +706,7 @@ private impl Renderer
     cache.remove(MeshCook.cooker(), key)
 
     renderer.setMeshLevelError(0)
-    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
     Swag.require(mesh.packless and not mesh.limitedCook and not File.exists(pack))
     Swag.require(renderer.meshStreamingStats().drawnTriangles == 48 * 48 * 2)
     Swag.require(cache.stats().published == published and cooks.failed == 1)
@@ -715,7 +714,7 @@ private impl Renderer
 
     renderer.setMeshStreamingActive(0, false)
     renderer.setMeshStreamingActive(0, true)
-    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
     Swag.require(not mesh.limitedCook and File.exists(pack))
     Swag.require(cache.stats().published == published + 1 and cooks.cooked == cooked + 1)
 
@@ -724,7 +723,7 @@ private impl Renderer
     cache.remove(MeshCook.cooker(), key)
     renderer.setMeshStreamingActive(0, true)
     Swag.require(not mesh.pack and mesh.stage == .Header)
-    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
     Swag.require(mesh.pack != null and not mesh.limitedCook and File.exists(pack))
     Swag.require(cache.stats().published == published + 2 and cooks.cooked == cooked + 2)
 }

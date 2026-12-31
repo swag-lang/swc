@@ -122,7 +122,7 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
         Swag.require(renderer.meshStreamingStats().drawnTriangles > coarsest)
         renderer.setMeshLevelError(0)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref finestMeshReady)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
         Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
     }
@@ -171,9 +171,9 @@ func checkCookedLevels(subdivisions: u32, rawPages = false)
         previous = stats.drawnTriangles
     }
 
-    Swag.require(stats.residentLevels > 1)
+    Swag.require(paged ? stats.drawnRegions > 0 and stats.drawnTriangles > coarsest : stats.residentLevels > 1)
     renderer.setMeshLevelError(0)
-    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+    drawMeshesUntil(ref renderer, ref world, far, target, ref finestMeshReady)
     expect renderer.render(ref world, far, target, {0, 0, 0, 1})
     Swag.require(renderer.meshStreamingStats().drawnTriangles == fullTriangles)
 

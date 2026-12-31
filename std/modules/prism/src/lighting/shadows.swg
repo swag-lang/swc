@@ -239,6 +239,7 @@ internal struct ShadowView
     group:          u32 = VirtualShadowMaps.NoGroup     // For a paged view, its group of page slots ([[VirtualShadowMaps.groups]]).
     key:            u64                  // What the view draws, steadier than its index ([[ShadowView.pageKey]]); never zero.
     texelLimit:     f32                  // Texels a world unit needs at most, the pixels the screen gives a unit at the nearest receiver the view can shadow; zero for no limit.
+    casterScale:    f32 = 1              // For the pages of a virtual shadow map, how many times coarser than its texel its casters are cut.
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -943,6 +944,7 @@ private impl ShadowMaps
     // the level's texel, and each slot of the group draws them into the page the GPU gives it.
     mtd addPageViews()
     {
+        let casterScale = .virtual.casterScale
         for ref group, index in .virtual.groups
         {
             let page = .virtual.groupView(group)
@@ -961,6 +963,7 @@ private impl ShadowMaps
                 .planes         = CullPlanes.from(page.viewProjection)
                 .tile           = {0, 0, page.texels}
                 .texelLimit     = 0
+                .casterScale    = casterScale
                 .key            = ShadowView.pageKey(group.light, group.level, 0, 0)
             }
 

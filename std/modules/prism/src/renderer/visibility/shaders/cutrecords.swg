@@ -133,7 +133,8 @@ struct CutFeedback
     texels:        u32     // the largest texels that its classic casters measured, as the bits of a float,
     level:         u32     // and its levels less the finest one that they drew, zero for none.
     lacksClusters: u32     // Levels of the virtual shadow maps that miss clusters,
-    lacksLevels:   u32     // and those that miss a classic level.
+    lacksLevels:   u32     // those that miss a classic level,
+    lacksRoom:     u32     // and those where an instance overflowed.
 }
 
 // The indirect draws of a bucket, as words of the cut buffer.

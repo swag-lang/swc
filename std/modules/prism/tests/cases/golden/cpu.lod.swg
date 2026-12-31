@@ -31,8 +31,18 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
 {
     func whenFull(renderer: *Prism.Renderer)->bool
     {
-        let stats = renderer.meshStreamingStats()
-        return stats.residentLevels == stats.levels
+        // A mesh cut into clusters draws its leaves from pages and never loads its classic
+        // levels, so the settled stream is what says that it is ready. The others are ready when
+        // every level is resident.
+        for ref mesh in (unwrap renderer.meshStreaming).meshes where not mesh.cuts or mesh.packless
+        {
+            if mesh.resident != 0
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     func always(_: *Prism.Renderer)->bool => true
@@ -91,9 +101,21 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
     }
 
     renderer.setMeshLevelError(0)
-    for camera in cameras
+    var finest = 0_u64
+    for ref mesh in (unwrap renderer.meshStreaming).meshes
+    {
+        finest += mesh.levels[0].indexCount / 3
+    }
+
+    for camera, step in cameras
     {
         reference.add(settledFrame(ref rig, renderer, ref world, camera, target, true))
+
+        // The three pieces are whole in the view at the farthest step.
+        if not step
+        {
+            Swag.require(renderer.meshStreamingStats().drawnTriangles == finest, "the reference is not drawn from the finest level")
+        }
     }
 
     var changes = 0_u32

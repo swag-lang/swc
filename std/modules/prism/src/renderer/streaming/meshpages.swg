@@ -1541,7 +1541,8 @@ private impl Renderer
             mesh.clusterFailures = 0
         }
 
-        dag.residency             += 1
+        // A cut refines a group once it holds every child: a page alone draws nothing new.
+        dag.residency             += dag.isGroupResident(cluster.group) ? 1 : 0
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1
         .clusterTables.markPageResidency(streaming, meshIndex)

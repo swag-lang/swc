@@ -216,6 +216,15 @@ internal impl Renderer
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
         virtual.streamedParts.clear()
+
+        // The pages drawn coarser than now needed stay until they are drawn again.
+        let casterScale = .meshStreaming ? .meshStreaming.shadowScale.scale : 1
+        if casterScale < virtual.casterScale
+        {
+            virtual.redrawDrawn()
+        }
+
+        virtual.casterScale = casterScale
         let changed = ref virtual.fallbackCasters
         defer changed.clear()
         if .meshStreaming

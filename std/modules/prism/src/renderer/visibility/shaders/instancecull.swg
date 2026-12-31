@@ -420,7 +420,10 @@ private impl InstanceCullPush
         if view != 0 and not waiting
         {
             // Mark the primitive even when its draw does not fit, so that the CPU drops only the pages that it covers.
-            discard Swag.Shader.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
+            let feedback = recordTo!{CutFeedback}(output, gate.feedback)
+            let shadow   = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
+            discard Swag.Shader.atomicAdd(ref feedback.overflow, 1)
+            discard Swag.Shader.atomicOr(ref feedback.lacksRoom, shadow.levelBit)
             discard Swag.Shader.atomicOr(ref output[Unseeded], 0x80000000)
         }
 

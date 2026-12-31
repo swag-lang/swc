@@ -21,6 +21,31 @@ using Core, Core.Math
     Swag.require(maps.fullQuota == 0)
 }
 
+// Pages that took longer than their share of a frame let the next frames rest, unless a page has
+// no depth at all to show meanwhile.
+#test
+{
+    var maps: VirtualShadowMaps
+    maps.streamWorld = 2000000
+    maps.pacePages(2000000, 64, 0, 16)
+    maps.stats       = {drawingSlots: 1, waiting: 5, stale: 5}
+    maps.statsSerial = 1
+    maps.pacePages(2000000, 64, 4, 16)
+    Swag.require(not maps.restsPages(), "a page within its share let the next one wait")
+
+    maps.statsSerial += 1
+    maps.pacePages(2000000, 64, 12, 16)
+    Swag.require(maps.fullQuota == 1 and maps.restsPages())
+    maps.stats.stale = 4
+    Swag.require(not maps.restsPages(), "a page without depth waited")
+    maps.stats.stale = 5
+
+    maps.pacePages(2000000, 64, 0, 16)
+    Swag.require(maps.restsPages())
+    maps.pacePages(2000000, 64, 0, 16)
+    Swag.require(not maps.restsPages())
+}
+
 // Failing to allocate a replacement must leave the warm pool and its page records usable.
 #test
 {

@@ -179,5 +179,27 @@ GPU times are the sum of the passes, one run each. Runs of one build differ by u
 - A plan drops the pages of the previous view as the new ones need their room. Dropping them first
   emptied the pool, or blocked every load for hundreds of frames when paced.
 
-The virtual shadow rows (9 to 15 ms) and the forward pass (8 to 11 ms) now lead the frame. For a
-second or two after a camera jump the nearest shrub still shows a coarse cut.
+The virtual shadow rows (9 to 15 ms) and the forward pass (8 to 11 ms) then led the frame.
+
+### Shadows that ask for more than the pool holds
+
+Same fixture and host, commit 1a08c862a6 against the same tree with the changes below. The camera rests 45 s,
+walks 50 m in 5 s, then rests 12 s. Means of about 40 samples a line, one run each.
+
+| | Before | After |
+|---|---:|---:|
+| Virtual shadow rows at rest, three periods of 15 s (ms) | 7.7, 9.7, 14.5 | 4.3, 4.9, 5.7 |
+| Virtual shadow rows, walk then rest (ms) | 9.8, 10.3 | 5.0, 6.7 |
+| Forward pass, walk then rest (ms) | 8.0, 8.5 | 11.0, 11.9 |
+| All passes, walk then rest (ms) | 35.4, 35.2 | 34.9, 38.2 |
+| Requested pages up to date, last rest | 9 of 233 | 41 of 236 |
+| Trunks and leaves 12 s after the walk | coarse pieces | full detail |
+
+- One level of the shadow maps asked for 285 MB of clusters, with 180 MB of room for all the views. Its pages
+  never completed, each arrival made them stale, and the clusters of the camera lost their room.
+  The pages now cut their casters coarser, by powers of two, until the measured demand fits. It took
+  a factor of four here, for 90 MB.
+- Casters also streamed the classic levels of meshes whose clusters were resident, about 500 MB
+  that evicted each other. A caster now takes a classic level only when it is already resident.
+- A page can take 60 ms. Pages that only refine a shadow wait until the frames gave that time back.
+- The total does not fall: the camera now shades the detail it lacked. The pages still do not settle at rest.

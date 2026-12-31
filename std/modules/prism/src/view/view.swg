@@ -1654,12 +1654,7 @@ internal impl View
                 }
 
                 requested = view.requested
-                output.hudState.settings = view.hudSettings
-                if output.hudState.ownerRevision != view.badgesRevision
-                {
-                    output.hudState.owner         = view.badges
-                    output.hudState.ownerRevision = view.badgesRevision
-                }
+                output.takeHudSettings(view)
 
                 pipelineStatistics = view.pipelineStatistics
                 profiling = view.profiling or
@@ -1834,10 +1829,7 @@ internal impl View
             if newScene
             {
                 output.published.forgetReadbacks()
-                for ref rendered in output.published.recent
-                {
-                    rendered.request.serial = 0
-                }
+                output.published.forgetRecent()
 
                 reportViewActivity(activity, .Upload)
                 if replacingScene
@@ -2009,8 +2001,6 @@ internal impl View
     }
 }
 
-// Reports whether the shader cooks of `vulkan` may have replaced a fallback pipeline since the
-// last call, which keeps the count of pipelines it swapped in `swapped`.
 internal impl View
 {
     mtd recordDeviceProfile(device: *const VulkanDevice, validation: #move Gpu.VulkanValidationReport = {})
@@ -2043,6 +2033,8 @@ private func moduleFolder()->String
     return folder
 }
 
+// Reports whether the shader cooks of `vulkan` may have replaced a fallback pipeline since the
+// last call, which keeps the count of pipelines it swapped in `swapped`.
 internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 {
     let shaders = vulkan.stats()

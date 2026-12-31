@@ -391,9 +391,7 @@ impl ProfileSnapshot
 
         let time = Gpu.monotonicTicksToNanoseconds(ticks)
         Sync.scopedLock(ref .mutex)
-        if .collecting.load() != session or
-           time < session or
-           time >= session + cast(u64, .durationMs) * 1_000_000
+        if not .inSession(session, time)
         {
             return
         }
@@ -408,6 +406,14 @@ impl ProfileSnapshot
         }
     }
 
+    // Reports whether `time` falls in the window of `session`, which is still collecting.
+    private mtd const inSession(session, time: u64)->bool
+    {
+        return .collecting.load() == session and
+               time >= session and
+               time < session + cast(u64, .durationMs) * 1_000_000
+    }
+
     // Records when a new host request replaces one that has not started rendering.
     mtd recordReplacement(request, replacement, ticks, requestedAt: u64)
     {
@@ -419,9 +425,7 @@ impl ProfileSnapshot
 
         let time = Gpu.monotonicTicksToNanoseconds(ticks)
         Sync.scopedLock(ref .mutex)
-        if .collecting.load() != session or
-           time < session or
-           time >= session + cast(u64, .durationMs) * 1_000_000
+        if not .inSession(session, time)
         {
             return
         }
@@ -449,9 +453,7 @@ impl ProfileSnapshot
 
         let time = Gpu.monotonicTicksToNanoseconds(retired.ticks)
         Sync.scopedLock(ref .mutex)
-        if .collecting.load() != session or
-           time < session or
-           time >= session + cast(u64, .durationMs) * 1_000_000
+        if not .inSession(session, time)
         {
             return
         }

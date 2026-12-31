@@ -135,6 +135,15 @@ internal impl ViewPublisher
         }
     }
 
+    // Suppresses the results already published for the requests of an old scene.
+    mtd forgetRecent()
+    {
+        for ref rendered in .recent
+        {
+            rendered.request.serial = 0
+        }
+    }
+
     // Copies the captured frame into a reserved buffer. A failed copy publishes the failure.
     mtd startReadback(view: *View, device: IDevice, target: TargetHandle)
     {
@@ -411,6 +420,18 @@ internal struct ViewOutput
 
 internal impl ViewOutput
 {
+    // Takes the HUD settings of `view`, and its badges when they changed. The caller holds
+    // `view.mutex`.
+    mtd takeHudSettings(view: *const View)
+    {
+        .hudState.settings = view.hudSettings
+        if .hudState.ownerRevision != view.badgesRevision
+        {
+            .hudState.owner         = view.badges
+            .hudState.ownerRevision = view.badgesRevision
+        }
+    }
+
     // Retires an owned view's pick copy when its wait finishes.
     mtd publishReadyPick(view: *View, renderer: *Renderer, pickCopy: *ViewPickCopy, signaled: u64)
     {

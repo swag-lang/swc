@@ -538,6 +538,7 @@ impl IRenderOverlay for Overlay
 
         for batch in .removed
         {
+            batch.release(device)
             Memory.delete(batch)
         }
 

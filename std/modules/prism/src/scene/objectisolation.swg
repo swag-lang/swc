@@ -263,7 +263,7 @@ private impl ObjectIsolation
                 let target = .targetOf(channel)
                 if target != NotKept
                 {
-                    clip.channels.add({target, channel.path, samplers.keep(channel.sampler), channel.slot})
+                    clip.channels.add({target, channel.path, samplers.keep(channel.sampler), channel.slot, channel.parameterIndex})
                 }
             }
 

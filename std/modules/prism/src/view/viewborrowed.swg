@@ -235,12 +235,7 @@ internal impl BorrowedView
             view.requested        = false
             statistics            = view.pipelineStatistics
             profiling             = view.profiling or (view.hudSettings.visible and view.hudSettings.frameRate)
-            .output.hudState.settings = view.hudSettings
-            if .output.hudState.ownerRevision != view.badgesRevision
-            {
-                .output.hudState.owner         = view.badges
-                .output.hudState.ownerRevision = view.badgesRevision
-            }
+            .output.takeHudSettings(view)
 
             if let scene = view.scene
             {
@@ -248,10 +243,7 @@ internal impl BorrowedView
                 .scene     = #move deref scene
                 Memory.delete(scene)
                 .exchange.discardReady()
-                for ref rendered in .output.published.recent
-                {
-                    rendered.request.serial = 0
-                }
+                .output.published.forgetRecent()
 
                 reportViewActivity(ref view.activity, .Upload)
                 .sceneNeedsUpload = true

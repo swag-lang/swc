@@ -58,6 +58,8 @@ impl EagerMeshCook
         }
 
         let dag = MeshPageCook.build(ref .primitive, .head, geometry, context, uploadReady: cook.rawPages)
+        // The hierarchy and its cuts read the streams and the indices, not this owned copy.
+        .primitive.positions.free()
         var checked: CookedMesh
         if not cookMeshHierarchy(ref checked, dag, .head, geometry, context, baseOnly: true) or context.isCancelled()
         {

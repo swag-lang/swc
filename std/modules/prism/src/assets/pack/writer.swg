@@ -27,6 +27,10 @@ struct ResourceInput
         name:       String     // Unique name within the pack.
         parts:      [..] const ([..] const u8) = []     // Ordered payload slices.
         descriptor: [..] const u8 = []     // Optional bytes stored in the index.
+
+        // The writer reads the single part where the caller holds it instead of copying it. The
+        // caller then keeps the part unchanged until the pack is finished.
+        borrow: bool = false
     }
 }
 
@@ -38,6 +42,7 @@ struct WriterResource
     descriptor:     Array!{u8}
     parts:          Array!{u64}     // Size of each part.
     bytes:          Array!{u8}      // The parts, one after the other.
+    borrowed:       [..] const u8 = [] // The one part of a resource whose bytes stay with the caller.
     rawPrefixParts: u64             // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
 }
 
@@ -93,6 +98,16 @@ impl Writer
         .storeResource(ref resource)
     }
 
+    // As [[addRaw]] for one part that stays with the caller, unchanged until the pack is finished.
+    // A dense cooked hierarchy is then not held a second time by its writer.
+    internal mtd addRawBorrowed(kind: u32, name: string, part: [..] const u8, descriptor: [..] const u8)
+    {
+        var resource = WriterResource{kind: kind, name: String.from(name), borrowed: part, rawPrefixParts: 1}
+        resource.descriptor.add(descriptor)
+        resource.parts.add(part.count)
+        .storeResource(ref resource)
+    }
+
     // Copies the resources of `inputs` in parallel and registers them in input
     // order. As with repeated calls to [[Prism.Streaming.Pack.Writer.add]],
     // the last occurrence of a name replaces its earlier content.
@@ -104,6 +119,16 @@ impl Writer
         parallel for |inputs, output| index in inputs.count
         {
             let input = ref inputs[index]
+            if input.borrow
+            {
+                Swag.assert(input.parts.count == 1)
+                var resource = WriterResource{kind: input.kind, name: String.from(input.name.toString()), borrowed: input.parts[0]}
+                resource.descriptor.add(input.descriptor)
+                resource.parts.add(input.parts[0].count)
+                output[index] = #move resource
+                continue
+            }
+
             output[index] = prepare(input.kind, input.name.toString(), input.parts, input.descriptor, false)
         }
 
@@ -233,6 +258,7 @@ impl Writer
         for index in .resources.count
         {
             let resource = ref .resources[ordered ? index : order[index]]
+            let data     = resource.borrowed.count ? resource.borrowed : resource.bytes.toSlice()
             if sections.isEmpty() or sections.backPtr().kind != resource.kind
             {
                 sections.add({kind: resource.kind, firstResource: cast(u32, entries.count)})
@@ -246,7 +272,7 @@ impl Writer
                                       firstPart: cast(u32, parts.count),
                                       partCount: cast(u32, resource.parts.count),
                                       firstChunk: cast(u32, inputs.count),
-                                      size: resource.bytes.count}
+                                      size: data.count}
             strings.add(resource.name.toSlice())
             strings.add(resource.descriptor.toSlice())
 
@@ -261,21 +287,21 @@ impl Writer
                 let newRange = raw ? partIndex >= resource.rawPrefixParts : offset - chunkStart + size > ChunkSize
                 if newRange and offset > chunkStart
                 {
-                    inputs.add({resource.bytes.toSlice()[chunkStart until offset], raw})
+                    inputs.add({data[chunkStart until offset], raw})
                     chunkStart = offset
                 }
 
                 offset += size
                 while offset - chunkStart > ChunkSize
                 {
-                    inputs.add({resource.bytes.toSlice()[chunkStart until chunkStart + ChunkSize], raw})
+                    inputs.add({data[chunkStart until chunkStart + ChunkSize], raw})
                     chunkStart += ChunkSize
                 }
             }
 
             if offset > chunkStart
             {
-                inputs.add({resource.bytes.toSlice()[chunkStart until offset], raw})
+                inputs.add({data[chunkStart until offset], raw})
             }
 
             entry.chunkCount = cast(u32, inputs.count) - entry.firstChunk

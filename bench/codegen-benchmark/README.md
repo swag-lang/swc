@@ -126,8 +126,8 @@ build. Tools missing from `PATH` are skipped.
 writes, two small kernels, and the start of a script. `--runs` and `--cpu` only apply to the kernels:
 a compile time is the best of three runs on all the cores, except the line with `-j 1`.
 
-The argument of `fib` is only known when the program runs. With a constant one, `swc` computes the
-result while it compiles, and the row would not measure calls.
+The argument of `fib` is only known when the program runs, so no compiler can compute the result while it compiles.
+`swc` rewrites the recursion into a short computation, so its row no longer measures calls.
 
 The [75-program report](reports/swag-75.html) compares Release and Release-safe with the fastest reference for each program.
 

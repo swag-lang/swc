@@ -73,6 +73,7 @@ struct CameraFrame
     jitter:            Vector2
     jitterPhases:      u32
     screenSpace:       bool
+    inspectSurface:    bool
     motionBlur:        bool
     temporalUpscaling: bool
     antiAliasing:      bool
@@ -200,18 +201,22 @@ impl CameraFrame
         let dynamicResolve = resolution.dynamic and
                              resolution.clampScale(0) < 1 and
                              settings.screenSpace.antiAliasing.enabled
-        .temporalUpscaling = .screenSpace and
+        // These views display raw surface samples without temporal reconstruction.
+        let debug = settings.screenSpace.debugView
+        .inspectSurface = .screenSpace and .probeDebug == .None and
+                          (debug == .Normals or debug == .Roughness or debug == .Clusters)
+        .temporalUpscaling = .screenSpace and not .inspectSurface and
                              (upscaling or dynamicResolve) and
                              .probeDebug == .None and
                              settings.resolution.upscaling == .Temporal
-        .antiAliasing = .screenSpace and
+        .antiAliasing = .screenSpace and not .inspectSurface and
                         .probeDebug == .None and
                         settings.screenSpace.antiAliasing.enabled and
                         not .temporalUpscaling
         if .screenSpace
         {
             .jitterPhases = TemporalState.jitterPhasesOf(.width, .height, .outputWidth, .outputHeight)
-            let jitter = .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
+            let jitter = not .inspectSurface and .probeDebug == .None and (settings.screenSpace.temporal.jitter or .antiAliasing or .temporalUpscaling)
             .jitter         = jitter ? TemporalState.jitterOf(.temporalFrame + 1, .width, .height, .jitterPhases) : Vector2{}
             .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
         }

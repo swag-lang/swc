@@ -25,6 +25,7 @@ enum ScreenSpaceDebugView
     MotionVectors        // Motion since the previous frame, X in red and Y in green, one half for none.
     Normals              // Shading normals of the G-buffer, in world space, mapped from -1..1 to 0..1.
     Roughness            // Perceptual roughness of the G-buffer.
+    Clusters             // Packed geometry clusters in stable colors, conventional geometry in gray.
 }
 
 // Ground-truth ambient occlusion: how much of the hemisphere of each visible surface point the

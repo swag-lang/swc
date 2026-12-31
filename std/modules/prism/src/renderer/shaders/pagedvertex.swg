@@ -46,6 +46,20 @@ func pagedInput!{Key: u64, Options: u64}(page: *const ClusterPageView, vertex: u
     return result
 }
 
+// A page can move between chunks when evicted. Hash the stored origin
+// and layout instead of the allocation address or the indirect draw order.
+func clusterSignature(page: *const ClusterPageView)->u32
+{
+    let head = page.head()
+    var tag = head.counts
+    for axis in 3_u32
+    {
+        tag = (tag ^ cast #bit (u32, head.positionMin[axis])) * #wrap 16777619_u32
+    }
+
+    return (tag ^ (tag >> 16)) | 1_u32
+}
+
 // Places the vertices of a page of clusters. The index of a vertex holds its page, then its place in the page.
 #[Swag.Shader.Vertex]
 func placePagedSurface!{Key: u64, Options: u64}(given: PagedPush)->SurfaceVertex!{Key, Options}
@@ -54,5 +68,11 @@ func placePagedSurface!{Key: u64, Options: u64}(given: PagedPush)->SurfaceVertex
     let index = Swag.Shader.vertexIndex()
     let page  = pageOf(push.pages.x, index)
     let input = pagedInput!{Key, Options}(ref page, index & ClusterPageCornerMask)
-    return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, SurfaceDraw.of!{Key, Options}(ref push.forward))
+    var result = surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, SurfaceDraw.of!{Key, Options}(ref push.forward))
+    #static if SurfaceOptions{Options}.hasMotion()
+    {
+        result.clusterTag = clusterSignature(ref page)
+    }
+
+    return result
 }

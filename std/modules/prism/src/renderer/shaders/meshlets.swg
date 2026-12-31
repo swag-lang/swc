@@ -458,7 +458,13 @@ impl Meshlet
         {
             let page  = pageOf(.cluster.vertices, .cluster.firstIndex)
             let input = pagedInput!{Key, Options}(ref page, index)
-            return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, .draw)
+            var result = surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, .draw)
+            #static if SurfaceOptions{Options}.hasMotion()
+            {
+                result.clusterTag = clusterSignature(ref page)
+            }
+
+            return result
         }
         else
         {

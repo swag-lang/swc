@@ -89,6 +89,7 @@ struct Texts
     ui_ReflectionHits:             string = "Reflection Coverage"
     ui_ShadingNormals:             string = "Shading Normals"
     ui_BentNormals:                string = "Bent Normals"
+    ui_Clusters:                   string = "Mesh clusters"
     ui_Roughness:                  string = "Roughness"
     ui_MotionVectors:              string = "Motion Vectors"
     ui_GraphicsUnavailable:        string = "Unavailable on this graphics device."

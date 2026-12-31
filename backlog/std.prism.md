@@ -1720,6 +1720,19 @@ window samples the scene texture directly. Headless callers can request CPU read
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these
     repeated draws. Slice the remaining full traced placement rebuild and compare complete
     fixed views before resuming the route.
+  - Scope now exposes `scope.model.renderView.clusters`. Colors identify packed
+    cluster pages, gray marks conventional levels. At a fixed 3 m on one isolated
+    SM_MassiveSandstoneCliff_03, the old inspection path shaded the whole scene
+    before replacing it. The debug draw itself took 0.11 ms. Median GPU time
+    for clusters and normals fell from 29.28 and 28.02 ms (1561 x 829) to
+    5.64 and 5.75 ms (1976 x 1049), same 2769 x 1470 output, dynamic resolution.
+    The lit path still took 32.01 ms (1699 x 902). These are isolated samples,
+    not a full scene run. Raw surface views now skip temporal jitter.
+  - Audit the cluster versus classic choice. At 23 m a candidate with 2,071,935
+    triangles exceeded the savings threshold, so the renderer submitted the
+    entire 2,499,999 triangle level. Compare projected error, visible coverage
+    and measured cost against coarser resident cuts, including while pages
+    are missing. Keep CPU, GPU and streaming decisions consistent.
 - Done when: proposed gate on this PC, three cold and three warm runs, default lighting,
   same output and recorded internal resolution. Show the preview within 3 s and a controllable
   full view within 10 s. Over a 60 s route from handoff, target p95 displayed intervals

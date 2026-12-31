@@ -419,7 +419,7 @@ internal impl Renderer
         frame.lightDirection        = [toLight.x, toLight.y, toLight.z, 0]
         frame.lightColor            = [.settings.headlight, .settings.headlight, .settings.headlight, 1]
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
-        frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0]
+        frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, .settings.screenSpace.debugView == .Clusters ? 1_f32 : 0_f32]
 
         prepared.lightingBounds = bounds ? deref bounds : Bounds{}
         prepared.lightView = {view: cameraFrame.view, projection: cameraFrame.projection, nearPlane: cameraFrame.nearPlane,

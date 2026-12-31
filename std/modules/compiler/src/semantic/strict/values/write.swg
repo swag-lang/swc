@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -11,8 +12,11 @@ struct WriteReader
 {
     private
     {
+        #[Swag.View]
         code:       maybe *IrFunction
+        #[Swag.View]
         program:    maybe *const Program
+        #[Swag.View]
         signatures: maybe *const StrictSignatures
         addresses:  AddressReader
         error:      IrValue               // Parameter that shows where an error goes, or `NoValue`
@@ -81,6 +85,14 @@ impl WriteReader
 {
     // Tells for each instruction of the function `target` that stores something who can see it. The others stay unknown.
     mtd read(program: *const Program, signatures: *const StrictSignatures, target: u32, code: *IrFunction, seen: *Array!{WriteState})
+        where ends .captured
+        where ends seen.buffer
+        where .addresses.code keeps code
+        where .signatures keeps signatures
+        where ends .addresses.firsts
+        where .program keeps program
+        where .code keeps code
+        where ends .addresses.nexts
     {
         let isClosure = target < program.owners.count and program.functions[program.owners[target]].isClosure and code.paramCount != 0
         .code       = code

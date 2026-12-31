@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Table
 
@@ -20,6 +21,7 @@ impl ColumnLayout
         where ends .hidden
         where ends .order
         where ends .widths
+        where ends me
     {
         if count < .order.count
         {
@@ -145,6 +147,8 @@ impl ColumnLayout
 
     // Gives every column back its place and its fitted width.
     mtd reset()
+        where ends .hidden
+        where ends me
     {
         let count = .order.count
         deref me = {}

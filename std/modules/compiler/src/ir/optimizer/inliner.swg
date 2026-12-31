@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -32,6 +33,16 @@ impl CallOrder
     // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
     // find that it is a call: the cycles hold all the functions that reach each other.
     mtd build(module: *const IrModule, names: *const ModuleNames, hasAddresses = false, addresses: maybe *const ConstantAddresses = null)
+        where ends .cycles
+        where ends .walk
+        where ends .callsItself
+        where ends .isLate
+        where ends .isRecursive
+        where ends .cycleOf
+        where ends .order
+        where ends .calls
+        where ends .isKept
+        where ends .callers
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
@@ -204,6 +215,16 @@ impl Inliner
     //
     // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
     mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
+        where ends .blocks
+        where .chosen keeps copies.functions
+        where ends .code
+        where .chosen keeps module.functions
+        where ends module.functions
+        where ends .constants
+        where ends .isKnown
+        where ends .loopEdges
+        where ends .variables
+        where ends reads.buffer
     {
         let function = ref module.functions[index]
         if calls.firstCall[index] == calls.firstCall[index + 1]
@@ -235,6 +256,11 @@ impl Inliner
 
     // Replaces every call of function `index` to one that does not reach it, for a device. Tells whether there was one.
     mtd runAll(module: *IrModule, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
+        where ends .blocks
+        where ends reads.buffer
+        where .chosen keeps module.functions
+        where ends .code
+        where ends module.functions
     {
         let function = ref module.functions[index]
         .newIndex.clear()
@@ -281,6 +307,14 @@ impl Inliner
         where module.functions keeps me
         where ends .blocks
         where ends .code
+        where ends module.functions
+        where .chosen keeps copies.functions
+        where .chosen keeps module.functions
+        where ends .constants
+        where ends .isKnown
+        where ends .loopEdges
+        where ends .variables
+        where ends reads.buffer
     {
         let function = ref module.functions[index]
         .startBudgets(function)
@@ -347,6 +381,19 @@ impl Inliner
     // Each level keeps its values during the calls of the next ones, so their number stops at what
     // the registers can hold: writing them to memory costs as much as the calls.
     mtd unfold(function: *IrFunction, index: u32, graph: *FlowGraph)->bool
+        where ends .blocks
+        where ends .original.arguments
+        where ends graph.loopOf
+        where ends .total
+        where ends .original
+        where ends .liveness
+        where ends .code
+        where ends .quick
+        where ends graph.loops
+        where ends function.arguments
+        where ends graph.stack
+        where ends function.slots
+        where ends function.values
     {
         var calls = 0_u64
         for ref inst in function.code where isCallTo(inst, index)

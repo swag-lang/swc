@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Viewer
 
@@ -6,6 +7,7 @@ using Core, Gui
 // Owns the presentation and optional operations of one location viewer.
 struct LocationView
 {
+    #[Swag.View]
     view:          maybe *Wnd              // Content window, parented to the factory's parent.
     retire:        maybe Retire            // Releases pending work before the host destroys the view.
     lensSource:    maybe LensSource        // Actions available while the view is visible.

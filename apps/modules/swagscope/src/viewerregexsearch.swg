@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -42,6 +43,7 @@ impl ViewerRegexSearch
     private const MatchStackLimit  = 8 * 1024_u64
 
     mtd prepare(query: string, options: Viewer.SearchOptions)
+        where ends .expression
     {
         .wholeWord = options.wholeWord
         .budget    = Parser.RegExpSearchBudget{MatchWorkLimit, MatchStackLimit}

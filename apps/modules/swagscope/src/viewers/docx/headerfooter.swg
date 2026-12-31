@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Docx
 
@@ -20,6 +21,7 @@ struct HeaderFooterReader
     marginRight:           u64 = Swag.U64.Max
     paragraphFormat:       ParagraphFormat
     runFormat:             RunFormat
+    #[Swag.View]
     styles:                *const StyleCatalog
     inParagraph:           bool
     inParagraphProperties: bool
@@ -74,6 +76,7 @@ private func pageFieldMarker(instruction: string)->string
 impl HeaderFooterReader
 {
     mtd finishField()
+        where ends .paragraph
     {
         let marker = pageFieldMarker(Latin1.trim(.fieldInstruction.toString()))
         if marker.count
@@ -93,6 +96,7 @@ impl HeaderFooterReader
     }
 
     mtd appendField(value: string)
+        where ends .paragraph
     {
         if .inRun
         {
@@ -144,6 +148,8 @@ impl HeaderFooterReader
     }
 
     mtd finishParagraph()
+        where ends .html
+        where ends .paragraph
     {
         if not .inParagraph
         {

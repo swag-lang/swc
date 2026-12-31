@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -9,6 +10,7 @@ private func textOf(source: *const SourceFile, unit: *const SyntaxUnit, token: T
 
 // Writes a node as `(Kind child child)`, a name or a literal as its source.
 private func write(out: *String, source: *const SourceFile, unit: *const SyntaxUnit, node: NodeId)
+    where ends out.buffer
 {
     let item = unit.tree.node(node)
     if item.kind == .Identifier or

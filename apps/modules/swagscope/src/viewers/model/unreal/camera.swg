@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Model.Unreal
 
@@ -168,6 +169,8 @@ func readMapCamera(package: *const Package, object: ObjectExport, extendedExposu
 }
 
 func attachMapCamera(scene: *Prism.Scene, component: u32, camera: #move Prism.Camera)
+    where ends scene.cameras
+    where ends scene.nodes
 {
     // Unreal cameras face +X. Use a child to adapt the axes without rotating attached components.
     var node = Prism.Node{name: camera.name, camera: cast(u32, scene.cameras.count),

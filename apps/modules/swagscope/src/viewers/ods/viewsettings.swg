@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Ods
 
@@ -202,6 +203,7 @@ func activeTableName(source: string)->String
 }
 
 func readViewSettings(workbook: *Xlsx.Workbook, source: string)
+    where ends workbook.sheets
 {
     var scan        = Package.Scanner.create(source)
     var token:       Package.Token

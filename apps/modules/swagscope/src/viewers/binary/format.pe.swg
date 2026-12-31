@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -358,6 +359,12 @@ private struct PeFileHeaderInfo
 
 // Adds everything a PE image says about itself, from its DOS header to its last data directory.
 func reportPeImage(image: *BinaryImage, report: *Report)
+    where ends report.overview.sections
+    where ends report.overview.identity
+    where ends report.summary
+    where ends report.formatName
+    where ends report.rows
+    where ends report.overview.libraries
 {
     image.bigEndian = false
 
@@ -425,6 +432,8 @@ func reportPeImage(image: *BinaryImage, report: *Report)
 // Adds the sections and symbols of a COFF object, which carries no image header of its own.
 func reportCoffObject(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     image.bigEndian = false
 
@@ -1133,6 +1142,7 @@ private func reportPeResources(image: *BinaryImage, report: *Report, layout: *Pe
 
 // Walks one level of the resource tree: types, then names, then languages.
 private func reportPeResourceLevel(image: *BinaryImage, report: *Report, layout: *PeLayout, base, at: u64, depth: u32)
+    where ends report.rows
 {
     if depth > 2 or not image.has(at, 16)
     {
@@ -1217,6 +1227,7 @@ func peResources(image: *BinaryImage, limit: u64)->Array!{PeResource}
 
 // Walks the three levels of the tree: type, name, then language.
 private func collectPeResources(image: *BinaryImage, layout: *PeLayout, base, at: u64, depth: u32, parent: PeResource, limit: u64, result: *Array!{PeResource})
+    where ends result.buffer
 {
     if depth > 2 or not image.has(at, 16)
     {

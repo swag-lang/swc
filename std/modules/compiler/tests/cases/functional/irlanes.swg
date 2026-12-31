@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -117,6 +118,7 @@ impl TreeWriter
     }
 
     mtd tree(depth: u32)->u32
+        where ends .plan
     {
         if depth == 0
         {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Typeface
 
@@ -137,6 +138,8 @@ impl GlyphDetails
     func read(face: *Face, index: u32, firstCharacter: rune, coverage: *const Coverage)->GlyphDetails
         where ends face.familyName
         where ends face.glyph.bitmap.pitch
+        where ends face.glyph
+        where ends face
     {
         var result: #returntype
         result.index = index
@@ -273,6 +276,14 @@ impl GlyphDrawing
 
     // Paints the drawing with its frame at `(x, y)`.
     mtd paint(painter: *Painter, x, y: f32, ink, body, guide, mark: Color)
+        where ends painter.commandBuffer
+        where ends .paths
+        where ends painter.stackTransform
+        where ends painter.sharedLinePath
+        where ends painter.gradientStops
+        where ends painter.scanContourEnds
+        where ends painter.vertexBuffer
+        where ends painter.scanPoints
     {
         if not .shown
         {

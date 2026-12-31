@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Doc
 
@@ -22,6 +23,7 @@ impl SearchIndex
 
     // Adds the declaration of complete name `name`. `kind` is the letter that the script knows it by.
     mtd addSymbol(kind, name: string, summary: string = "", isNamespace: bool = false)
+        where ends .rows
     {
         .open(kind, name)
         .rows.append(isNamespace ? "namespace_" : "")
@@ -37,6 +39,7 @@ impl SearchIndex
 
     // Adds a heading of the page.
     mtd addHeading(title, anchor: string)
+        where ends .rows
     {
         .open("h", title)
         appendQuoted(ref .rows, anchor)
@@ -58,6 +61,7 @@ impl SearchIndex
     // It reads the written page: the anchors are then those of the page, for the headings that a text writes in
     // HTML too.
     mtd addHeadings(html: string)
+        where ends .rows
     {
         const Attribute = " id=\""
 
@@ -97,6 +101,7 @@ impl SearchIndex
 
     // Appends the script of the search box, unless the page is too small for one.
     mtd const appendScript(html: *String, settings: *const Swag.Build.GenDoc)
+        where ends html.buffer
     {
         if not settings.hasSearch or .count < MinCount
         {

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Model.Unreal
 
@@ -77,6 +78,7 @@ impl ProjectMounts
     }
 
     mtd engineContent()->string
+        where ends .engine
     {
         if not .engineScanned
         {
@@ -95,6 +97,8 @@ impl ProjectMounts
     }
 
     mtd readPlugins() fail
+        where ends .plugins
+        where ends .engine
     {
         if .scanned
         {
@@ -195,6 +199,8 @@ func isContentReference(path: string)->bool
 
 // Maps a long package name to the project's Content or to a local content mount.
 func projectAsset(mounts: *ProjectMounts, asset: string, extension = "uasset")->String fail
+    where ends mounts.plugins
+    where ends mounts.engine
 {
     let separator = Utf8.indexOf(asset, '/'_rune, 1)
     if not isContentReference(asset) or separator == Swag.U64.Max or separator <= 1 or separator + 1 == asset.count
@@ -258,11 +264,15 @@ func projectAsset(mounts: *ProjectMounts, asset: string, extension = "uasset")->
 }
 
 func loadMountedAsset(mounts: *ProjectMounts, asset: string)->Package fail
+    where ends mounts.engine
+    where ends mounts.plugins
 {
     return try loadAssetFile(mounts, try projectAsset(mounts, asset))
 }
 
 func loadAssetFile(mounts: *ProjectMounts, file: string)->Package fail
+    where ends mounts.engine
+    where ends mounts.plugins
 {
     var package = try Package.load(file)
     var visited: Array!{String}
@@ -297,6 +307,8 @@ private func isMountCharacter(char: u8)->bool
 // Prefer the map the editor opens, then the playable default. Only resolve
 // mounted package references, never arbitrary file names from the project.
 func projectStartupMap(mounts: *ProjectMounts)->String fail
+    where ends mounts.engine
+    where ends mounts.plugins
 {
     let parent = Path.directoryName(mounts.game) orelse ""
     let config = Path.combine(parent, "Config/DefaultEngine.ini")

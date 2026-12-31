@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Rtf
 
@@ -101,6 +102,7 @@ impl Page
     // Lays the page out as a sheet: the running texts keep their authored distance to the edges and give way to nothing,
     // and the body takes the room between them.
     mtd const append(output: *String, texts: [..] const String, notes: string, even: bool)
+        where ends output.buffer
     {
         let section = ref .section
         let header  = section.running(false, .first, even)

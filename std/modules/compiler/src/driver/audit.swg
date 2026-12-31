@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -30,6 +31,7 @@ impl SafetyAudit
     //
     // An allocator of a source that is not strict has a line too: nothing checks that it takes only locks above all the others.
     mtd read(set: *SourceSet, writer: *RecordWriter, moduleDirectory: string)
+        where ends set.files
     {
         let testDirectory = Path.combine(moduleDirectory, "tests")
         var strict: Array!{bool}

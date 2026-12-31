@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -300,6 +301,33 @@ impl FunctionMarks
 {
     mtd clear()
         where ends .scopes
+        where ends .encoded
+        where ends .strict
+        where ends .expansions
+        where ends .numbers
+        where ends .counts
+        where ends .failures
+        where ends .allocators
+        where ends .raws
+        where ends .digits
+        where ends .syncMoves
+        where ends .conditions
+        where ends .methods
+        where ends .fields
+        where ends .requests
+        where ends .ends
+        where ends .renewals
+        where ends .takes
+        where ends .elements
+        where ends .contexts
+        where ends .leaves
+        where ends .owned
+        where ends .places
+        where ends .unasked
+        where ends .views
+        where ends .moves
+        where ends .values
+        where ends .ranges
     {
         .ranges.clear()
         .values.clear()
@@ -339,6 +367,31 @@ impl FunctionMarks
 
     // Forgets what follows `count` instructions, and the values from number `values` on.
     mtd rewind(count, values: u64)
+        where ends .strict
+        where ends .moves
+        where ends .values
+        where ends .ranges
+        where ends .contexts
+        where ends .expansions
+        where ends .takes
+        where ends .failures
+        where ends .digits
+        where ends .raws
+        where ends .allocators
+        where ends .conditions
+        where ends .syncMoves
+        where ends .methods
+        where ends .fields
+        where ends .requests
+        where ends .ends
+        where ends .renewals
+        where ends .encoded
+        where ends .numbers
+        where ends .counts
+        where ends .elements
+        where ends .leaves
+        where ends .owned
+        where ends .places
     {
         while .places.count != 0 and .places.back().value >= values
         {

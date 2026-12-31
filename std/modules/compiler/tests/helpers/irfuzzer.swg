@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
 using Core
@@ -29,6 +30,8 @@ impl IrFuzzer
 {
     // Builds a program whose last function takes four `I64` and returns an `I64`.
     mtd build(seed: u64)
+        where ends .temps
+        where ends .variables
     {
         .dice.state = seed * #wrap 0x9E37_79B9_7F4A_7C15 + #wrap 0x1234_5678_9ABC_DEF1
         for _ in .dice.below(3)
@@ -225,6 +228,7 @@ impl IrFuzzer
     }
 
     private mtd statements()
+        where ends .temps
     {
         let known = .temps.count
         for _ in 1 + .dice.below(12)

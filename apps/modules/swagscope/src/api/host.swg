@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Viewer
 
@@ -224,8 +225,10 @@ struct SidePanel
 {
     public
     {
+        #[Swag.View]
         late content: *Wnd     // Parent in which the plugin builds the panel contents.
 
+        #[Swag.View]
         late toggle: *IconButton     // Toggle placed by the host at the edge controlled by the panel.
     }
 }

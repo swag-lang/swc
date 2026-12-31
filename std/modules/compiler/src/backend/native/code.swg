@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Native
 
@@ -71,6 +72,9 @@ struct CodeMap
 impl CodeMap
 {
     mtd clear()
+        where ends .shownPlaces
+        where ends .lines
+        where ends .frames
     {
         .frames.clear()
         .lines.clear()
@@ -80,6 +84,8 @@ impl CodeMap
 
     // Forgets the rows of the function being written.
     mtd truncate(frameCount, lineCount: u64)
+        where ends .lines
+        where ends .frames
     {
         .frames.truncate(frameCount)
         .lines.truncate(lineCount)
@@ -94,6 +100,8 @@ impl CodeMap
 
     // Forgets the rows at `end`, the end of a function: the next one can start there.
     mtd endFunction(end: u32)
+        where ends .lines
+        where ends .frames
     {
         while .frames.count and .frames.back().at == end
         {
@@ -173,12 +181,14 @@ struct Export
 // Holds everything a writer of one file format needs. The text belongs to the caller.
 struct Program
 {
+    #[Swag.View]
     module:        *const IrModule
     code:          Code
     imports:       Array!{Import}     // Only the ones that the code uses
     exports:       Array!{Export}
     libraries:     Array!{string}     // The library of each import, once each
     added:         Array!{Import}     // Imports that the linked objects need, which come after the others
+    #[Swag.View]
     linked:        maybe *const Linked = null     // Objects of other languages
     constantSize:  u64                // Bytes at the start of the module data that nothing writes
     loader:        string             // Path of the dynamic loader
@@ -191,9 +201,11 @@ struct Program
     sources:       [..] const NativeSource        // Where the lines of the debug information are; none for no information
     runPath:       string              = ""       // Where the loader looks first for the libraries
     debugName:     string              = ""       // Name of the file with this information, for Windows
+    #[Swag.View]
     debugFile:     maybe *Array!{u8}   = null     // Receives this file, or nothing
     hasSymbols:    bool                           // Name the functions that are not exported too
     hasWindow:     bool                           // The system gives no console to the process
+    #[Swag.View]
     resources:     maybe *const NativeResources = null     // What Windows shows about the file
 }
 

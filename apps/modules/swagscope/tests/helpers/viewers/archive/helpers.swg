@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -13,12 +14,14 @@ struct ZipFixtureEntry
 }
 
 func zipFixtureU16(bytes: *Array!{u8}, value: u16)
+    where ends bytes.buffer
 {
     bytes.add(cast #bit (u8, value))
     bytes.add(cast #bit (u8, (value >> 8)))
 }
 
 func zipFixtureU32(bytes: *Array!{u8}, value: u32)
+    where ends bytes.buffer
 {
     zipFixtureU16(bytes, cast #bit (u16, value))
     zipFixtureU16(bytes, cast #bit (u16, (value >> 16)))

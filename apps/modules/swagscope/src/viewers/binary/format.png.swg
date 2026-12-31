@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Binary
 
@@ -18,6 +19,8 @@ func isPngImage(image: *BinaryImage)->bool => image.matches(0, PngSignature)
 // chunks: a reader looks for IHDR the way they look for the header of an executable.
 func reportPngImage(image: *BinaryImage, report: *Report)
     where ends report.rows
+    where ends report.summary
+    where ends report.formatName
 {
     image.bigEndian = true
 

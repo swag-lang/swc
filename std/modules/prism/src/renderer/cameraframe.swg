@@ -72,6 +72,7 @@ struct CameraFrame
     measured:          FrameMeasure     // The last frame published as this one starts.
     requestedScale:    f32
     temporalFrame:     u64     // Temporal frames begun before this one.
+    materialTime:      f32
     jitter:            Vector2
     jitterPhases:      u32
     screenSpace:       bool

@@ -43,6 +43,8 @@ struct FrameConstants
     imagePublications:        U32x4     // Previous and current material image revisions, low word first.
     virtualTextureFeedback:  u32       // Storage of this view's virtual texture page requests, zero for none.
     paneDepthOrigin:         u32       // Packed pane depth origin plus one, zero for a full image.
+    shaderMaps:              u32       // Additional texture and sampler descriptors.
+    materialTime:            f32       // Host-supplied scene animation time in seconds.
 }
 
 // The push constants of a forward draw. The constants of the variants come after them.

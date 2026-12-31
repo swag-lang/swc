@@ -2088,6 +2088,24 @@ internal impl Renderer
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
             let entry    = .slotEntry(replacements[pass].entry, slot, ShaderKey{.materials[material].key}.alphaMode())
+            if slot >= TextureSlotCount
+            {
+                let owner = ref .materialTable[material]
+                let indexInTable = owner.shaderMaps.x + (slot - TextureSlotCount)
+                if .shaderMaps[indexInTable].x != entry
+                {
+                    .shaderMaps[indexInTable].x = entry
+                    for ref dirty in .shaderMapsDirty
+                    {
+                        dirty.mark(indexInTable)
+                    }
+                    .imagePublication = publication
+                    owner.imagePublication = imagePublicationWords(publication)
+                    .markMaterial(material)
+                }
+                continue
+            }
+
             if slot == cast(u32, TextureSlot.MetallicRoughness) and .materials[material].maps[slot].x != entry
             {
                 .materials[material].heightRevision += 1

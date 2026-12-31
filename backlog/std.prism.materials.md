@@ -1893,3 +1893,20 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   decay under pause and variable frame rate. Four views advance no field twice. Measure sampled
   fields per pixel and frame cost.
 - Related: std.prism.materials.055, std.prism.frame.040
+
+### std.prism.materials.057 — Evaluate material displacement on vertices and mesh clusters
+
+- Tags: #feature #conformance #rendering #3d
+- Evidence: Electric Dreams SM_KiteBody uses a Panner in MI_KiteShader_Base for both
+  normal animation and World Position Offset. After a cold cook SwagScope animates
+  the surface using independent UVs and Fresnel. The silhouette stays fixed. Prism
+  links generated material code only into the fragment stage. Indexed texture bindings
+  remove the earlier eleven-map restriction but cannot move vertices on their own.
+- Next: Lower the offset graph separately. Supply explicit texture levels, current and
+  previous animation time and consistent resident samples to vertex and mesh paths.
+  Carry displacement bounds into cluster visibility and reuse the deformation in
+  depth, picking, motion and shadow passes.
+- Done when: Compare matched views and times with the Unreal material. Verify moving
+  silhouettes, shadows and motion vectors on the kite and an independent fixture,
+  including a camera cut and mip transitions. Keep the import diagnostic until
+  every required input is represented.

@@ -9,7 +9,9 @@ const PaintedMaterial = """
         let uv: F32x2 = [input.parameters.x + input.extraParameters.x + input.objectOrigin.x * 2 + input.cameraPosition.x * 4, 0.5]
         let sample = sampleMaterialTexture(input, .ShaderColor3, uv, splat2(0), splat2(0))
         let mask = sampleMaterialTexture(input, .ShaderData6, uv, splat2(0), splat2(0))
-        surface.baseColor = sample.xyz * mask.r
+        let detail = sampleMaterialTextureAt(input, 39, uv, splat2(0), splat2(0))
+        let absent = sampleMaterialTextureAt(input, 40, uv, splat2(0), splat2(0))
+        surface.baseColor = sample.xyz * mask.r * (1 - detail.g) * absent.xyz
         surface.emission = [0, 4, 0]
         surface.tangentNormal = [0.25, 0, 1]
     }
@@ -28,6 +30,9 @@ const PaintedMaterial = """
     var material = Material{materialShader: shader, materialShaderParameters: {0.75, 0, 0, 0}, metallic: 0}
     material.setTexture(.ShaderColor3, {texture: 0})
     material.setTexture(.ShaderData6, {texture: 1})
+    // The indexed table extends beyond the fixed map mask. Missing entries read white.
+    material.shaderTextures.resize(39)
+    material.shaderTextures.add({texture: 1})
     scene.materials.add(#move material)
     addSquare(ref scene, 1, 0, 0)
     scene.nodes[0].translation = {-0.25, 0, 0}

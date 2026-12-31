@@ -210,7 +210,8 @@ impl MaterialColorGraph
         switch kind
         {
         case "MaterialExpressionStrataLegacyConversion", "MaterialExpressionSubstrateLegacyConversion", "MaterialExpressionMakeMaterialAttributes":
-            return try .lower(frame, try landscapeExpressionProperty(package, object, rule.field), depth + 1)
+            let field = pin == .Subsurface and kind != "MaterialExpressionMakeMaterialAttributes" ? "SubSurfaceColor" : rule.field
+            return try .lower(frame, try landscapeExpressionProperty(package, object, field), depth + 1)
 
         case "MaterialExpressionMaterialFunctionCall":
             return try .lowerCall(frame, object, output, depth, pin)
@@ -367,6 +368,58 @@ impl MaterialColorGraph
         case "MaterialExpressionObjectPositionWS":
             .specialized = true
             return .emit("withAlpha(input.objectCenter.xzy * 100, 0)", .Object, 3)
+
+        case "MaterialExpressionTime":
+            .specialized = true
+            let clock = .emit("splat4(input.time)", .Uniform, 1)
+            if try materialGraphBool(package, object, "bOverride_Period")
+            {
+                let period = try materialGraphFloat(package, object, "Period", 0)
+                if period <= 0
+                {
+                    return .constant({})
+                }
+                return .apply("(@0 - Swag.floor(@0 / @1) * @1)", [clock, .constant({period, period, period, period})], 1)
+            }
+            return clock
+
+        case "MaterialExpressionPanner":
+            .specialized = true
+            let coordinate = try landscapeExpressionProperty(package, object, "Coordinate")
+            let index = try landscapeExpressionProperty(package, object, "ConstCoordinate")
+            let channel = index.count == 4 ? Math.readLittleEndian!{u32}(index, 0) : 0
+            if channel >= 4 and not landscapeExpression(package, coordinate)
+            {
+                return {}
+            }
+            let uv = landscapeExpression(package, coordinate) ? try .lower(frame, coordinate, depth + 1) : .texCoord(channel)
+            let time = try landscapeExpressionProperty(package, object, "Time")
+            let clock = landscapeExpression(package, time) ? try .lower(frame, time, depth + 1) : .emit("splat4(input.time)", .Uniform, 1)
+            let speed = try landscapeExpressionProperty(package, object, "Speed")
+            let x = try materialGraphFloat(package, object, "SpeedX", 0)
+            let y = try materialGraphFloat(package, object, "SpeedY", 0)
+            let rate = landscapeExpression(package, speed) ? try .lower(frame, speed, depth + 1) : .constant({x, y, 0, 0}, 2)
+            var offset = .apply("(@0 * splat4(@1.x))", [rate, clock], 2)
+            if try materialGraphBool(package, object, "bFractionalPart")
+            {
+                offset = .apply("(@0 - Swag.floor(@0))", [offset], 2)
+            }
+            return .apply("(@0 + @1)", [uv, offset], 2)
+
+        case "MaterialExpressionFresnel":
+            .specialized = true
+            let exponent = try .operand(frame, object, "ExponentIn", "Exponent", 5, depth)
+            let base = try .operand(frame, object, "BaseReflectFractionIn", "BaseReflectFraction", 0.04, depth)
+            let source = try landscapeExpressionProperty(package, object, "Normal")
+            let normal = landscapeExpression(package, source) ? try .lower(frame, source, depth + 1) :
+                         .emit("withAlpha(input.shadingNormal.xzy, 0)", .Fragment, 3)
+            let eye = .emit("withAlpha((input.cameraPosition - input.worldPosition).xzy, 0)", .Fragment, 3)
+            let cosine = .apply("splat4(Swag.vecDot(@0.xyz, @1.xyz) / Swag.max(Swag.sqrt(Swag.vecDot(@1.xyz, @1.xyz)), 1e-10))", [normal, eye], 1)
+            return .apply("splat4(@0.x + (1 - @0.x) * Swag.pow(Swag.max(1.0_f32 - Swag.max(@1.x, 0.0_f32), 0.0_f32), @2.x))", [base, cosine, exponent], 1)
+
+        case "MaterialExpressionFloor":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            return .apply("Swag.floor(@0)", [value])
 
         case "MaterialExpressionFrac":
             let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
@@ -813,7 +866,8 @@ impl MaterialColorGraph
         let path = try .textureSource(frame, source ? package.exports[source - 1] : object, depth, ref sampler)
         let normal = sampler == "SAMPLERTYPE_Normal" or sampler == "SAMPLERTYPE_VirtualNormal"
         let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color" or sampler == "SAMPLERTYPE_VirtualColor"
-        if not color and not normal and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
+        let grayscale = sampler == "SAMPLERTYPE_LinearGrayscale" or sampler == "SAMPLERTYPE_VirtualLinearGrayscale"
+        if not color and not normal and not grayscale and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
            sampler != "SAMPLERTYPE_VirtualMasks" and sampler != "SAMPLERTYPE_VirtualLinearColor"
         {
             return {}
@@ -826,7 +880,13 @@ impl MaterialColorGraph
 
         let coords = try landscapeExpressionProperty(package, object, "Coordinates")
         let connected = landscapeExpression(package, coords) != 0
-        let uv = connected ? try .lower(frame, coords, depth + 1) : .texCoord(0)
+        let channel = try landscapeExpressionProperty(package, object, "ConstCoordinate")
+        let index = channel.count == 4 ? Math.readLittleEndian!{u32}(channel, 0) : 0
+        if not connected and index >= 4
+        {
+            return {}
+        }
+        let uv = connected ? try .lower(frame, coords, depth + 1) : .texCoord(index)
         if not uv.id or uv.variation == .Fragment
         {
             return {}
@@ -842,7 +902,11 @@ impl MaterialColorGraph
             return {}
         }
 
-        .specialized = .specialized or connected
+        .specialized = .specialized or connected or index != 0
+        if grayscale
+        {
+            return .sampleTexture(map, uv, 1)
+        }
         if normal
         {
             // The normal cooker already converted Y to Prism's tangent frame.
@@ -859,7 +923,9 @@ impl MaterialColorGraph
     {
         let dx = uv.variation == .Projected ? Format.toString("x%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
         let dy = uv.variation == .Projected ? Format.toString("y%.xy - v%.xy", uv.id, uv.id) : String.from("splat2(0)")
-        let text = Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
+        let text = map[0] >= '0' and map[0] <= '9' ?
+                   Format.toString("sampleMaterialTextureAt(input, %, v%.xy, %, %)", map, uv.id, dx, dy) :
+                   Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
         if output >= 1 and output <= 4
         {
             return .emit(Format.toString("splat4(%[%])", text, output - 1), .Fragment, 1)
@@ -875,11 +941,20 @@ impl MaterialColorGraph
     mtd textureMap(path: string, color: bool, normal = false)->string
     {
         var used = 0_u32
+        var extra = 0_u32
         for ref binding in .textures
         {
-            let slot = cast(u32, binding.slot)
-            used |= 1_u32 << slot
-            if binding.value.texture == path and materialGraphColor(binding.slot) == color and binding.normal == normal
+            if not binding.indexName.isEmpty()
+            {
+                extra += 1
+                if binding.value.texture == path and binding.linearColor == color and binding.normal == normal
+                {
+                    return binding.indexName.toString()
+                }
+                continue
+            }
+            used |= 1_u32 << cast(u32, binding.slot)
+            if binding.value.texture == path and (materialGraphColor(binding.slot) or binding.linearColor) == color and binding.normal == normal
             {
                 return materialGraphMapName(binding.slot)
             }
@@ -887,13 +962,16 @@ impl MaterialColorGraph
 
         for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderColor2, .ShaderColor3,
                      .ShaderData0, .ShaderData1, .ShaderData2, .ShaderData3, .ShaderData4, .ShaderData5, .ShaderData6]
-            where materialGraphColor(slot) == color and not (used & (1_u32 << cast(u32, slot)))
+            where color == materialGraphColor(slot) and not (used & (1_u32 << cast(u32, slot)))
         {
             .textures.add({value: {texture: String.from(path), present: true}, slot: slot, normal: normal})
             return materialGraphMapName(slot)
         }
 
-        return ""
+        // The indexed table reads linear data. Decode sRGB before filtering and mip generation.
+        .textures.add({value: {texture: String.from(path), present: true}, normal: normal,
+                       linearColor: color, indexName: Format.toString("%", extra)})
+        return .textures.backPtr().indexName.toString()
     }
 }
 
@@ -973,17 +1051,24 @@ private func materialGraphBool(package: *const Package, object: ObjectExport, fi
 // A material shader is shared by all of its supported outputs. Each input can
 // still take the regular texture and parameter path if its branch cannot cook.
 func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: *const MaterialInputLinks,
-                       parameters: *MaterialParameters, tangentNormal, unlit: bool, bundle: [..] const u8 = [])->MaterialShaderSource fail
+                       parameters: *MaterialParameters, tangentNormal, unlit: bool, bundle: [..] const u8 = [],
+                       specular = false, subsurface = false)->MaterialShaderSource fail
 {
     var graph = MaterialColorGraph{mounts: mounts, parameters: parameters}
     var result: MaterialShaderSource
     var writes: String
-    let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal]
-    let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal]
-    let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal"]
-    let fields = ["baseColor", "roughness", "metallic", "occlusion", unlit ? "baseColor" : "emission", tangentNormal ? "tangentNormal" : "normal"]
+    let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface]
+    let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface]
+    let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal", "Specular", "Subsurface color"]
+    let fields = ["baseColor", "roughness", "metallic", "occlusion", unlit ? "baseColor" : "emission",
+                  tangentNormal ? "tangentNormal" : "normal", "specularTint", "scatterTint"]
     for slot, i in pins
     {
+        if (slot == .Specular and (not bundle.count or not specular)) or
+           (slot == .Subsurface and (not bundle.count or not subsurface))
+        {
+            continue
+        }
         let input = bundle.count ? bundle : inputs.pin[cast(u32, slot)]
         if (unlit and slot != .Emissive) or (not bundle.count and not landscapeExpression(package, input))
         {
@@ -1025,7 +1110,12 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         }
 
         let lanes = slot == .Normal and not tangentNormal ? "xzy" :
-                    slot == .BaseColor or slot == .Emissive or slot == .Normal ? "xyz" : "x"
+                    slot == .BaseColor or slot == .Emissive or slot == .Normal or slot == .Subsurface or slot == .Specular ? "xyz" : "x"
+        if slot == .Specular
+        {
+            // Unreal's unit specular level reflects 8% at normal incidence.
+            value = graph.apply("splat4(@0.x * 2)", [value], 3)
+        }
         if slot == .Normal and tangentNormal
         {
             value = graph.apply("[@0.x, -@0.y, @0.z, 0]", [value], 3)

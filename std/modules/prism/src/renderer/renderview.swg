@@ -102,7 +102,7 @@ struct RenderView
         gpuParticleCoveragePixels: u32            // Sum of projected GPU sprite rectangles in internal pixels. Zero leaves coverage unlimited.
         particleTrails: [..] const ParticleTrailStrip = [] // Ribbon paths borrowed for this draw.
         particleVolumes: [..] const ParticleVolume = [] // Volumetric particles borrowed for this draw.
-        waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
+        waterTime:   f64                               // Animation time in seconds, shared by water and material shaders and finite at shader precision.
         wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
         explicitCamera: maybe *const RenderCamera         // Host camera borrowed for this draw. Null uses `camera`.
         timing:      maybe *const RenderViewTiming         // Borrowed clocks for this draw. Null follows [[Prism.FramePacing]].

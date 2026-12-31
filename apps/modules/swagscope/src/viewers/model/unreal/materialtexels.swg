@@ -506,7 +506,7 @@ private func encodeTexel(value: Vector4, usage: ImageUsage, shades: [..] const u
     case .Color:
         return [shade(value.x, shades), shade(value.y, shades), shade(value.z, shades)]
 
-    case .Data:
+    case .Data, .LinearColor:
         return [texelByte(value.x), texelByte(value.y), texelByte(value.z)]
 
     case .Normal:

@@ -260,7 +260,8 @@ impl MaterialLibrary
             var bound = true
             for ref binding in shader.textures
             {
-                let usage = materialGraphColor(binding.slot) ? ImageUsage.Color : binding.normal ? ImageUsage.Normal : ImageUsage.Data
+                let usage = materialGraphColor(binding.slot) ? ImageUsage.Color :
+                            binding.linearColor ? ImageUsage.LinearColor : binding.normal ? ImageUsage.Normal : ImageUsage.Data
                 let texture = .texture(scene, mounts, ref binding.value, usage)
                 if not texture.isPresent()
                 {
@@ -268,7 +269,14 @@ impl MaterialLibrary
                     break
                 }
 
-                material.setTexture(binding.slot, texture)
+                if binding.indexName.isEmpty()
+                {
+                    material.setTexture(binding.slot, texture)
+                }
+                else
+                {
+                    material.shaderTextures.add(texture)
+                }
             }
 
             if bound
@@ -296,7 +304,8 @@ impl MaterialLibrary
             }
             else
             {
-                for ref binding in shader.textures
+                material.shaderTextures.clear()
+                for ref binding in shader.textures where binding.indexName.isEmpty()
                 {
                     material.setTexture(binding.slot, {})
                 }
@@ -334,7 +343,11 @@ impl MaterialLibrary
             material.setTexture(.BaseColor, .texture(scene, mounts, albedo, .Color))
         }
 
-        if input.foliage.present and not material.unlit
+        if boundGraph and (shader.outputs & (1_u32 << cast(u32, SurfaceInput.Subsurface)))
+        {
+            material.diffuseTransmission = {factor: 1, color: {1, 1, 1}, model: .TwoSidedFoliage}
+        }
+        else if input.foliage.present and not material.unlit
         {
             let tint = input.foliage.factor
             material.diffuseTransmission = {factor: 1, color: {tint.x, tint.y, tint.z}, model: .TwoSidedFoliage}
@@ -342,7 +355,7 @@ impl MaterialLibrary
         }
 
         let level = ref input.specular
-        if level.present and not material.unlit
+        if level.present and not material.unlit and not (boundGraph and (shader.outputs & (1_u32 << cast(u32, SurfaceInput.Specular))))
         {
             // Unreal reflects 0.08 of the light at a level of one, and Prism 0.04 with a white tint.
             material.specular.color = Vector3{level.factor.x, level.factor.y, level.factor.z} * 2
@@ -733,7 +746,7 @@ func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const Su
     {
         let code   = cast(u8, index)
         let sample = code / 255.0
-        var value  = usage == .Color and texture.srgb ? Pixel.Color{r: code, g: code, b: code, a: code}.toLinear() :
+        var value  = (usage == .Color or usage == .LinearColor) and texture.srgb ? Pixel.Color{r: code, g: code, b: code, a: code}.toLinear() :
                      Vector4{sample, sample, sample, sample}
         for operation in input.operations
         {

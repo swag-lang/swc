@@ -142,6 +142,10 @@ impl MaterialReader
             result.scatter      = .diffuseTransmission()
             result.scatterDirectionality = .material.clearcoat.w
             result.scatterColor = .material.diffuseTransmission.xyz
+            #static if HasMaterialShader
+            {
+                result.scatterColor *= core.shaderScatter
+            }
             if .key.hasMap(.DiffuseTransmissionColor)
             {
                 result.scatterColor *= .read(.key.has(SurfaceKey.SharedTransmissionColor) ? .BaseColor : .DiffuseTransmissionColor).xyz

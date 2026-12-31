@@ -204,6 +204,11 @@ private impl ObjectIsolation
                 reference.texture = textures.keep(reference.texture)
             }
 
+            for ref reference in material.shaderTextures where reference.isPresent()
+            {
+                reference.texture = textures.keep(reference.texture)
+            }
+
             .result.materials.add(#move material)
         }
 

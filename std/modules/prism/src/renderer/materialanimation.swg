@@ -132,6 +132,7 @@ impl Renderer
             // streamed normals, whatever the values of the material are.
             let record = ref .materialTable[material.index]
             var next   = Shading.MaterialConstants.from(material.current)
+            next.shaderMaps        = record.shaderMaps
             next.maps              = record.maps
             next.terrainLayers     = record.terrainLayers
             next.terrainParameters = record.terrainParameters

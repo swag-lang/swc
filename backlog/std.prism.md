@@ -1816,6 +1816,23 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Done when: each block is reduced, or kept with its reader named, without a slower load or frame.
 - Related: std.prism.208, std.prism.211.
 
+### std.prism.213 — Pass the Vulkan suite on the Linux software device
+
+- Tags: #bug #3d #test
+- Evidence: 2026-12-31, Linux, Release, lavapipe under Xvfb, at 542c351cf7, with
+  `python tools/tool.py std test prism -bc release --test-tag integration.renderer.vulkan`. The run stops at the
+  first failure, so most of the suite had not run there before. Passing each failure in turn: `clusterdraws.swg`
+  lines 1308 and 1400 (instances short of room lose pixels), `clustershadows.swg` lines 151, 256 and 429 (GPU and
+  CPU cuts shadow other pixels), `drawtable.pages.swg:136`, `geometry.admission.swg:387` (an abandoned trim retired
+  a visible page), 60 s hangs at `gpustreaming.swg` lines 204 and 289 and on a streamed view settling,
+  `meshstreaming.swg` lines 42 and 712, and `asset cooking exceeds the CPU memory budget` at `probeocclusion.swg:880`
+  and `profiler.swg:118`, late in one long process. At 7deb81749d `clustershadows.swg` also fails at line 338
+  (retained shadows differ) and line 147 replaces line 151. The files after `profiler.swg` have not been run.
+- Next: run each failing file alone, and on a hardware device, to separate the software device from defects.
+  Run the files after `profiler.swg`.
+- Done when: the suite passes on lavapipe, or each test that needs a hardware device says so.
+- Related: std.prism.geometry.121.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

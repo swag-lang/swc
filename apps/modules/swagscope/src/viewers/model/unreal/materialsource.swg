@@ -65,6 +65,7 @@ struct MaterialShaderTexture
 {
     value: SurfaceValue
     slot:  Prism.TextureSlot
+    normal: bool
 }
 
 struct MaterialInputLinks
@@ -100,6 +101,7 @@ struct MaterialShaderSource
     parameters:   Vector4
     extraParameters: Vector4
     collections:  Array!{MaterialCollectionBinding}
+    missingDistanceField: bool
     collectionDefaults: bool
 }
 
@@ -108,6 +110,7 @@ struct SurfaceSource
     values:            [SurfaceInputCount] SurfaceValue
     specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
     problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
+    blockedProblem:    [SurfaceInputCount] u32
     shader:            MaterialShaderSource
     phong:             PhongInputs
     alphaMode:         Prism.AlphaMode
@@ -459,6 +462,7 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
         return
     }
 
+    result.blockedProblem = baked.bake.blockedProblem
     let isExact = baked.bake.problems.isEmpty()
     if not isExact and not baked.front
     {

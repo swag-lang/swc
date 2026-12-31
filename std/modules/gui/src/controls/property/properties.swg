@@ -158,6 +158,7 @@ struct Properties
     {
         sigValueChanged:    SigArray!{func||(*Wnd, maybe *PropertiesItem)}     // Emitted after an edited value changes; item is null for detached undo/redo.
         sigExpandedChanged: SigArray!{func||(*Properties)}     // Emitted after rows were opened or folded.
+        groupsStartFolded:  bool                               // Whether a group with no remembered state is built folded.
 
         // What the grid currently shows. Rows are produced by 'addStruct' and friends and the
         // selection moves with the keyboard and the mouse; a host reads both to follow the grid.
@@ -182,6 +183,7 @@ struct Properties
     sections:     Array!{struct { item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
     #[Swag.View]
     lastCategory: maybe *PropertiesItem     // The top-level category opened last, which a category of the same name goes on.
+    buildHolds:   u32             // Pending [[Gui.Properties.beginBuild]] calls; no layout while any.
     sectionRules: bool = true     // Whether a section label of a panel is followed by a hairline.
     rowGrounds:   bool = true     // Whether the focused and the hovered rows stand on a ground.
 
@@ -831,6 +833,26 @@ impl Properties
         .updateStates()
     }
 
+    // Holds the layout back while several structures are added, so that the rows are laid out once.
+    //
+    // Each call must be matched by one [[Gui.Properties.endBuild]].
+    mtd beginBuild()
+    {
+        .buildHolds += 1
+    }
+
+    // Lays out the rows added since [[Gui.Properties.beginBuild]].
+    mtd endBuild()
+    {
+        Swag.assert(.buildHolds > 0)
+        .buildHolds -= 1
+        if not .buildHolds
+        {
+            .updateStates()
+            .edView.sendResizeEvent()
+        }
+    }
+
     // Appends a row for each field of the structure `val` holds, under an optional `section` heading.
     //
     // The grid edits the structure in place, so it must outlive the rows.
@@ -920,7 +942,10 @@ impl Properties
         }
 
         .updateStates()
-        .edView.sendResizeEvent()
+        if not .buildHolds
+        {
+            .edView.sendResizeEvent()
+        }
     }
 
     // Fill in the per-instance field addresses of every item created since 'fromIdx'.
@@ -1402,6 +1427,11 @@ impl Properties
     // Update the show/hide state of all content
     internal mtd updateStates()
     {
+        if .buildHolds
+        {
+            return
+        }
+
         // Refresh which depths reserve a triangle slot before the layout below re-syncs the label
         // paddings (syncColumnLabels, via applyLayout -> resize) that depend on it.
         .computeLevelMarks()

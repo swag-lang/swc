@@ -33,7 +33,8 @@ internal impl IWnd for PropertiesView
     mtd impl onResizeEvent(evt: *ResizeEvent)
     {
         .stackWnd.IWnd.onResizeEvent(evt)
-        if .ed == null or not .ed.items.count
+        // Nothing is laid out while structures are still being added.
+        if .ed == null or not .ed.items.count or .ed.buildHolds
         {
             return
         }
@@ -71,7 +72,14 @@ internal impl IWnd for PropertiesView
         var lastItem: maybe *PropertiesItem
         for itemIt in .ed.items
         {
+            // A row folded or filtered away is laid out when it is shown again: showing it goes
+            // through a resize of the view.
             let item = unwrap itemIt
+            if not item.line.isLocallyVisible()
+            {
+                continue
+            }
+
             if item.label != null
             {
                 item.label.updateAutomaticHeight()
@@ -101,10 +109,7 @@ internal impl IWnd for PropertiesView
             }
 
             item.line.sendResizeEvent()
-            if item.line.isVisible()
-            {
-                lastItem = item
-            }
+            lastItem = item
         }
 
         .computeLayout()

@@ -66,7 +66,7 @@ impl PropertiesCtrl
             .splitter.dockStyle = .Center
 
             .list = ListCtrl.createSimple(.splitter)
-            .list.updateFlags(.ReserveExpandMargin)
+            .list.updateFlags(.Ellipsis)
             .list.setFirstColumnIconMargin(false)
             .list.sigSelectionChanged += func|ed|(list)
             {
@@ -76,7 +76,6 @@ impl PropertiesCtrl
                     return
                 }
 
-                list.toggleExpand(sel)
                 let item = cast(*PropertiesItem, unwrap sel.userData0)
                 let pos  = item.label.rectRelativeTo(ed.properties.edView)
                 ed.properties.scrollWnd.setScrollPos(0, pos.y)
@@ -173,6 +172,7 @@ impl PropertiesCtrl
             tabItem.userData0 = cast(maybe *void, .properties.sections.count)
         }
 
+        var afterHeading = false
         for ref it, idx in .properties.sections
         {
             let item = unwrap it.item
@@ -205,40 +205,68 @@ impl PropertiesCtrl
                 tabItem.userData0 = cast(maybe *void, idx)
             }
 
-            // In the left pane, under the section that holds it.
-            var parentLine: maybe *ListLine
-            var scan = item.parent
-            while scan and not parentLine
+            // In the left pane, a section that holds others is a heading over them, and a plain
+            // row is a section one can go to.
+            var holds = false
+            for ref other in .properties.sections
             {
-                for line in .sectionLines where cast(maybe *PropertiesItem, line.userData0) == scan
+                var scan = other.item!.parent
+                while scan and not holds
                 {
-                    parentLine = line
+                    holds = scan == item
+                    scan  = scan.parent
+                }
+            }
+
+            // A rule keeps a section that follows the rows of a heading from reading as one of them.
+            var under = false
+            var above = item.parent
+            while above and not under
+            {
+                for other in .sectionLines where cast(maybe *PropertiesItem, other.userData0) == above
+                {
+                    under = true
                     break
                 }
 
-                scan = scan.parent
+                above = above.parent
             }
 
-            let line = .list.createLine(naked, parentLine: parentLine)
-            line.userData0 = it.item
-            if icon.isValid()
+            if not holds and not under and afterHeading
             {
-                line.setItem(0, naked, icon)
+                .list.createLine("").separator = true
+                afterHeading = false
             }
 
-            .sectionLines.add(line)
-        }
+            var line: *ListLine
+            if holds
+            {
+                line           = .list.createSectionHeading(naked)
+                line.userData2 = it.item
+                afterHeading   = true
+            }
+            else
+            {
+                line = .list.createLine(naked, icon)
+            }
 
-        // Every section is listed.
-        for line in .sectionLines where not line.lines.isEmpty()
-        {
-            .list.expand(line)
+            line.userData0 = it.item
+            .sectionLines.add(line)
         }
 
         .refreshSectionCounts()
         if .flags.has(.SectionNavigation) and .list.lineCount() > 0
         {
-            .list.selectLine(0)
+            // The first row one can go to: a heading takes no selection.
+            for row in .list.lineCount()
+            {
+                let line = unwrap .list.lineAt(row)
+                if line.userData0 != null and line.userData2 == null
+                {
+                    .list.selectLine(cast(u32, row))
+                    break
+                }
+            }
         }
     }
 
@@ -343,6 +371,19 @@ impl PropertiesCtrl
                 .setKind(PropertiesKindValues[index])
             }
         }
+    }
+
+    // Holds the layout back while several structures are added. See [[Gui.Properties.beginBuild]].
+    mtd beginBuild()
+    {
+        .properties.beginBuild()
+    }
+
+    // Lays out the structures added since [[Gui.PropertiesCtrl.beginBuild]] and counts their fields.
+    mtd endBuild()
+    {
+        .properties.endBuild()
+        .refreshSectionCounts()
     }
 
     // Appends one reflected structure and rebuilds section navigation.

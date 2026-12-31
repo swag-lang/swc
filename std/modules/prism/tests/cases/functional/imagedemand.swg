@@ -1,6 +1,20 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
+
+// Only reads on the way to the decoder still need a projected reservation.
+#test
+{
+    for state in [Streaming.RequestState.Queued, .Reading, .Waiting]
+    {
+        Swag.require(ImageStreaming.plannedRetryBytes(state, 1024) == 1024)
+    }
+    for state in [Streaming.RequestState.Decoding, .Ready, .Released, .Failed]
+    {
+        Swag.require(ImageStreaming.plannedRetryBytes(state, 1024) == 0)
+    }
+}
 
 // An unseen mask gets no special treatment. Its visible base must precede competing
 // surface maps, and the advantage ends when its first level is available.
@@ -24,6 +38,10 @@ using Core
     mask.residentBytes = 16
     Swag.require(streaming.headPriority(mask) == streaming.headPriority(color))
     mask.retryBytes = 1024
+    mask.stage = .WaitingCook
+    Swag.require(streaming.imageStatus(mask).waitingCook)
+    mask.stage = .Whole
+    Swag.require(not streaming.imageStatus(mask).waitingCook)
     mask.demand = MaxDemand
     color.retryBytes = 512
     color.demand = MinDemand

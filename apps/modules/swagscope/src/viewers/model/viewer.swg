@@ -581,6 +581,13 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     result.background = sky ? .Environment : .Color
     result.exposure   = Prism.Exposure{}.compensated(settings.exposureStops)
 
+    // In a model preview the bundled panorama lights the asset. Its visible
+    // background can fill most of the window and overwhelm the subject.
+    if sky and not settings.solarSky and not hasSceneLights and not customSky
+    {
+        result.autoExposure.meterSurfaces = true
+    }
+
     result.environmentIntensity = sky ? 1 : 0
     if sky and not settings.solarSky and hasSceneLights and not customSky
     {

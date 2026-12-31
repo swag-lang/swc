@@ -501,7 +501,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Runtime translation can now follow individual channels through that path. A blocked
   override can preview its inherited color, normal or roughness while staying approximate.
   The cliff still needs the world-aligned functions and DistanceFieldApproxAO for the
-  full layered result. Check per-output texture requirements and compare to Unreal.
+  full layered result. See std.prism.gi.177 for the scene query. Check per-output
+  texture requirements and compare to Unreal.
   In an isolated test remove projected decals together with their materials. Leaving
   the projectors alive with default white materials painted the rock white and set
   roughness to one. This was a fixture error. Recheck with the actual decal materials

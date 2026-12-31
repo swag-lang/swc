@@ -98,11 +98,16 @@ impl ViewerWindow
             .dockStyle = .Center
         }
 
-        // The page opens its groups as they were left, and remembers each one the reader opens or
-        // folds, whether the options are then saved or not.
-        grid.properties.setGroupStates(.optionGroups)
-        grid.properties.sigExpandedChanged += func|me|(prop) { me.optionGroups = prop.groupStates() }
+        // The page starts with its groups folded, then opens them as they were left: the window
+        // that saves the settings remembers each one the reader opens or folds, whether the
+        // options are then saved or not.
+        let owner = .workspace?.primary orelse me
+        grid.properties.groupsStartFolded = true
+        grid.properties.setGroupStates(owner.optionGroups)
+        grid.properties.sigExpandedChanged += func|owner|(prop) { owner.optionGroups = prop.groupStates() }
 
+        // The rows are laid out once, after the last section and at their final width.
+        grid.beginBuild()
         let active = .activeViewOptions()
         if active.plugin and active.plugin.viewOptions
         {
@@ -128,6 +133,7 @@ impl ViewerWindow
         // Leave the wider column to the settings and their descriptions.
         dialog.applyLayout()
         grid.splitter.setPaneSize(0, grid.splitter.clientRect().width / 3)
+        grid.endBuild()
         return dialog
     }
 

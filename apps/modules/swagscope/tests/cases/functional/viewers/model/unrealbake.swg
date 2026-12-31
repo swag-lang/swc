@@ -256,7 +256,11 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     let result = expect readSurface(ref mounts, ref graph.package, graph.package.exports[material - 1])
     let expected = (1_u32 << cast(u32, SurfaceInput.BaseColor)) | (1_u32 << cast(u32, SurfaceInput.Roughness))
     Swag.require(result.shader.outputs == expected)
-    Swag.require(not result.shader.source.isEmpty())
+    Swag.require(Utf8.contains(result.shader.source, "input.worldPosition.xzy"))
+    var scene: Prism.Scene
+    var library: MaterialLibrary
+    discard library.material(ref scene, ref mounts, ref graph.package, cast(s32, material))
+    Swag.require(scene.materialShaders.count == 1 and library.report.issues.isEmpty())
 }
 
 // An unavailable override keeps the authored roughness of its input bundle

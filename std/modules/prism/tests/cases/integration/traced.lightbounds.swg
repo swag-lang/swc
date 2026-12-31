@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Compare the spatial and exhaustive evaluations of 10,000 local lights on a Vulkan device.

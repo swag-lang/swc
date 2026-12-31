@@ -260,7 +260,7 @@ impl MaterialLibrary
             var bound = true
             for ref binding in shader.textures
             {
-                let usage = binding.slot < .ShaderData0 ? ImageUsage.Color : ImageUsage.Data
+                let usage = materialGraphColor(binding.slot) ? ImageUsage.Color : binding.normal ? ImageUsage.Normal : ImageUsage.Data
                 let texture = .texture(scene, mounts, ref binding.value, usage)
                 if not texture.isPresent()
                 {
@@ -276,7 +276,22 @@ impl MaterialLibrary
                 material.materialShader = scene.addMaterialShader(material.name.toString(), shader.source.toString())
                 material.materialShaderParameters = shader.parameters
                 material.extraShaderParameters = shader.extraParameters
-                approximate = approximate or shader.collectionDefaults
+                // Only a bound shader supersedes the corresponding bake failures.
+                // Keep all other diagnostics, including failures on unrelated pins.
+                let hadProblems = not input.problems.isEmpty()
+                for index in reversed(input.problems.count)
+                {
+                    for blocked, slot in input.blockedProblem where blocked == index + 1 and (shader.outputs & (1_u32 << cast(u32, slot)))
+                    {
+                        input.problems.removeAtOrdered(index)
+                        break
+                    }
+                }
+                if hadProblems and input.problems.isEmpty() and input.unavailableParent.isEmpty()
+                {
+                    approximate = false
+                }
+                approximate = approximate or shader.collectionDefaults or shader.missingDistanceField
                 boundGraph = true
             }
             else
@@ -400,7 +415,11 @@ impl MaterialLibrary
                 detail += Format.toString(" %", problem)
             }
 
-            if input.problems.isEmpty() and not shader.blockedNode.isEmpty()
+            if boundGraph and shader.missingDistanceField
+            {
+                detail += " DistanceFieldApproxAO uses full visibility because no scene distance field is available."
+            }
+            if not boundGraph and not shader.blockedNode.isEmpty()
             {
                 detail += Format.toString(" % shader translation stopped at '%'.", shader.blockedInput, shader.blockedNode)
             }

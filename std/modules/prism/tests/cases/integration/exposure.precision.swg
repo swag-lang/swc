@@ -49,6 +49,44 @@ using Core, Core.Math
     }
 }
 
+// A small dark subject keeps the same lighting under a bright background.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.occlusion.enabled = true
+    renderer.settings.background = .Environment
+    renderer.settings.environmentIntensity = 1
+    expect renderer.setEnvironment(uniformEnvironment(1), {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16, sheenSize: 16})
+    renderer.settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
+    var scene = texturedSquares(1, {})
+    scene.materials[0] = {baseColor: {0, 0, 0, 1}, emissive: {0.1, 0.1, 0.1}, visibleEmissionOnly: true}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 257, height: 193})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{distance: 6, sceneRadius: 2}
+
+    expect renderer.render(ref world, camera, target, {1, 1, 1, 1})
+    let whole = readFloats(gpu, renderer.post.exposure, 0, 4)
+    renderer.settings.autoExposure.meterSurfaces = true
+    expect renderer.render(ref world, camera, target, {1, 1, 1, 1})
+    let subject = readFloats(gpu, renderer.post.exposure, 0, 4)
+    Swag.check(subject[0] < whole[0] - 1, "the preview background still dominates surface metering")
+}
+
 // A coordinate shift keeps exposure adapting in the continuous view. A view with
 // a camera cut and a rebase with default options both restart the meter.
 #[Swag.TestTag("integration.renderer.vulkan")]

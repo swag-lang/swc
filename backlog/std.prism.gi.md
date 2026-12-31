@@ -3626,3 +3626,24 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   Check a support-weighted reconstruction against full scene tracing without losing intentional
   rough-lobe filtering.
 - Related: std.prism.gi.139, std.prism.gi.159
+
+### std.prism.gi.177 — Evaluate a shared distance field for sky occlusion and materials
+
+- Tags: #research #gpu #rendering #3d
+- Question: Can a bounded field retain off-screen sky occluders at a lower total cost
+  than traced AO and also serve world-space material queries? Keep this optional.
+- Evidence: Electric Dreams enables mesh distance fields. The sandstone cliff 03
+  instance sets the base distance to 5 cm and the radius to 1.5 m. Its moss mask uses
+  DistanceFieldApproxAO with intensity 0.5 and crevice intensity 0.3. It queries nearest
+  surfaces at successive offsets along the normal. A filtered screen AO value cannot
+  answer those queries. Earlier GI work flagged the memory cost of field tracing.
+- Next: Cook a reusable local field for one static mesh. Test thin and open surfaces,
+  instancing and nonuniform scales. Compare sky visibility under an overhang with GTAO
+  and traced AO. Compare the material mask separately against Unreal at 23 m.
+  Only if justified, evaluate sparse camera-centered levels shared by both consumers.
+  Update dirty regions near the camera first, slicing work by measured frame time and
+  available memory. Track coverage and report missing material inputs during streaming.
+- Done when: Decide whether to ship from measured quality, cold cook time, peak RAM,
+  resident VRAM, GPU cost and p95/p99 frame times including updates. Check stationary
+  convergence, off-screen occluders and teleports. Keep existing paths when cheaper.
+- Related: app.scope.model.026

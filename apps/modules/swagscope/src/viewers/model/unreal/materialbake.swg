@@ -1163,25 +1163,17 @@ private impl MaterialBaker
             return preview
         }
 
-        var width = 3_u32
-        let type  = try materialGraphName(frame.package(), object, "InputType")
-        switch type.toString()
+        if try materialGraphName(frame.package(), object, "InputType") == "FunctionInput_MaterialAttributes"
         {
-        case "FunctionInput_Scalar", "FunctionInput_StaticBool", "FunctionInput_Bool": width = 1
-        case "FunctionInput_Vector2":            width = 2
-        case "", "FunctionInput_Vector3":        break
-        case "FunctionInput_Vector4":            width = 4
-        case "FunctionInput_MaterialAttributes": return .bundleOf({})
-        default: return {}
+            return .bundleOf({})
         }
 
-        var stored = Archive{bytes: try landscapeExpressionProperty(frame.package(), object, "PreviewValue")}
         var lanes: [4] f32
-        for lane in stored.bytes.count == 16 or stored.bytes.count == 32 ? 4_u32 : 0
+        let width = try materialInputDefault(frame.package(), object, lanes)
+        if not width
         {
-            lanes[lane] = stored.bytes.count == 16 ? try finiteFloat(ref stored) : cast(f32, try stored.number!{f64}())
+            return {}
         }
-
         return width == 1 ? scalarValue(lanes[0]) :
                constantValue({lanes[0], lanes[1], width >= 3 ? lanes[2] : 0, width == 4 ? lanes[3] : 0}, width)
     }
@@ -1536,6 +1528,7 @@ private func addCoordinates(value, other: *const BakeValue, share: f32)->BakeVal
 struct MaterialBake
 {
     values:   [SurfaceInputCount] SurfaceValue
+    blockedProblem: [SurfaceInputCount] u32     // One-based problem index superseded by a translated shader output.
     known:    u32     // One bit per input of `values` the graph gives.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
@@ -1758,6 +1751,10 @@ private impl MaterialBaker
         if value.kind == .Blocked
         {
             result.problems.add(Format.toString("% needs %.", label, value.text))
+            if slot != .Unknown
+            {
+                result.blockedProblem[cast(u32, slot)] = cast(u32, result.problems.count)
+            }
             if not value.inherited
             {
                 return

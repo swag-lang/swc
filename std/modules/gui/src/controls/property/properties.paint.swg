@@ -250,7 +250,7 @@ internal impl Properties
             return
         }
 
-        let x       = Math.min(left + width, right) + size
+        let x       = Math.min(left + width, right) + 2 * size
         var centerY = label.position.vertCenter()
         if not .isGridLike()
         {
@@ -309,7 +309,7 @@ internal impl Properties
             return false
         }
 
-        .paintPropertyMark(painter, right + size, centerY, modified)
+        .paintPropertyMark(painter, right + 2 * size, centerY, modified)
         return true
     }
 

@@ -26,6 +26,8 @@ struct MinPrefix
         start:        u64     // The index of the first element
         shift:        u64     // What the byte of element `i` is away from `bytes + i`
         dynamicStart: bool
+        keyIsNumber:  bool    // The byte compared with each one is the constant `keyNumber`
+        keyNumber:    u64
         leftInMemory: bool    // The previous element is read from the row, not carried in a value
         temporary:    Array!{bool}
         nodes:        Array!{PrefixNode}
@@ -114,6 +116,11 @@ private impl MinPrefix
         // Above is below 2^31 on the fast path. Hence each result is at
         // most 2^31, including the next carry. Adding up to eight cannot
         // wrap. The initial diagonal retains its original modular add.
+        if .keyIsNumber
+        {
+            .key = f.constant(ref f.code, .I8, .keyNumber, pos)
+        }
+
         if .leftInMemory
         {
             let before = f.constant(ref f.code, .I64, (.start - 1) * 4, pos)

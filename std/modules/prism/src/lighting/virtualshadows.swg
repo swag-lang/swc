@@ -305,6 +305,7 @@ struct VirtualShadowMaps
     stats:         VirtualShadowStats
     statsSerial:   u64     // Serial of the frame the stats count.
     pacedSerial:   u64
+    owedMs:        f64     // GPU time that the pages took past their share of the frames, which the next frames give back.
     fullQuota:     u32
     binPeak:       u64     // Largest page list needed by a shadow view of this world, in words.
     grantCursor:   u32
@@ -313,6 +314,7 @@ struct VirtualShadowMaps
     slots:         u32
     invalidations: Array!{VirtualInvalidation}
     staleAll:      bool                   // Whether the next frame makes every drawn page stale.
+    casterScale:   f32 = 1                // How many times coarser than their texel the pages cut their casters ([[ClusterShadowScale]]).
     redrawAll:     bool                   // Whether the next frame draws every drawn page again, which serves the frames meanwhile.
     hardCuts:      bool                   // Whether the last update used the tighter hard-shadow cluster tolerance.
     clearState:    bool                   // Whether the next frame starts the state of the GPU over: every page free.
@@ -1059,7 +1061,7 @@ impl VirtualShadowMaps
         }
 
         let full = settings.virtual.fullPagesPerFrame
-        .planSlots(camera, slotLimit(settings.virtual), .fullQuota ? Math.min(full, .fullQuota) : full)
+        .planSlots(camera, slotLimit(settings.virtual), .fullQuota ? Math.min(full, .restsPages() ? 0 : .fullQuota) : full)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         .current.changedCasters   = cast(u32, streamed.count)
         .current.repeatedFeedback = .repeatedFeedback
@@ -1853,6 +1855,7 @@ private impl VirtualShadowMaps
         {
             .binPeak = 0
             .fullQuota = Math.min(1_u32, limit)
+            .owedMs = 0
             .pacedSerial = .statsSerial
             .grantCursor = 0
             .nearTurn = false
@@ -1860,6 +1863,7 @@ private impl VirtualShadowMaps
         }
 
         .fullQuota = Math.min(.fullQuota, limit)
+        .owedMs    = Math.max(.owedMs - targetMs / 4, 0)
         if not limit or .pacedSerial == .statsSerial
         {
             return
@@ -1872,6 +1876,7 @@ private impl VirtualShadowMaps
             return
         }
 
+        .owedMs += Math.max(elapsedMs - targetMs / 4, 0)
         var next = Math.min(limit, .fullQuota * 2)
         if elapsedMs > 0 and targetMs > 0
         {
@@ -1881,6 +1886,11 @@ private impl VirtualShadowMaps
 
         .fullQuota = Math.min(limit, Math.max(1_u32, next))
     }
+
+    // Reports whether the frame draws no full page. One page can take many times its share of a
+    // frame. When every waiting page still has its former depth, drawing it only refines the
+    // shadows: it waits until the frames have given back what the last pages took.
+    internal mtd const restsPages()->bool => .owedMs > 0 and .stats.waiting == .stats.stale and not .clearState
 
     // Gives the levels of the lights the page slots of the frame, at most `limit`, the coarsest
     // level first, as the GPU draws them.

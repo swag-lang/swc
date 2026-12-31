@@ -502,6 +502,7 @@ internal struct MeshStreaming
     wholeBytes:      u64             // Bytes of the buffers of the primitives written whole, without levels.
     levelError:      f32 = 1         // Screen pixels a level's error may cover where it is drawn.
     shadowError:     f32 = 1         // Shadow texels a caster's level error may cover.
+    shadowScale:     ClusterShadowScale     // How much coarser the pages of the virtual shadow maps cut their casters.
     planner:         maybe *MeshPlanner
     planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
@@ -749,6 +750,7 @@ internal impl MeshStreaming
         .retiredUploads.clear()
         .hasClusters     = false
         .clusterFeedbackPending = false
+        .shadowScale     = {changed: .plans}
         .clusterRevision += 1
         .newClusterHeaders.clear()
         .clusterActivity += 1
@@ -3393,6 +3395,11 @@ internal impl Renderer
         if view.texelLimit > 0
         {
             pixels = Math.min(pixels, view.texelLimit)
+        }
+
+        if view.paged
+        {
+            pixels /= view.casterScale
         }
 
         return {pixels, {m[0, 3], m[1, 3], m[2, 3], m[3, 3]}}

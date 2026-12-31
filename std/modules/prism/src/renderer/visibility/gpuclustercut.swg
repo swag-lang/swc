@@ -708,7 +708,7 @@ struct ClusterCutFrame
     casterPoolFull:   u64     // then what the casters' pool and the gated ones would have been with room for every instance slot of every seeded view.
     poolFull:         u64
     seedsFull:        u64
-    retainsShadows:   bool     // Whether some shadow views of that frame were not drawn: its casters do not measure the rooms of a whole frame.
+    retainsShadows:   bool     // Whether some shadow views or pages of that frame were not drawn: its casters do not measure the rooms of a whole frame.
 }
 
 // A view of a frame that decides, once its wanted indices are read back, whether its instance
@@ -3239,7 +3239,7 @@ impl Renderer
         swap(ref cut.frames[slot].casters, ref feedback)
         cut.frames[slot].demandActivity = streaming.clusterActivity
         cut.frames[slot].demandView     = culling.demandView
-        cut.frames[slot].retainsShadows = .shadows.retainsViews()
+        cut.frames[slot].retainsShadows = .shadows.retainsViews() or .shadows.virtual.stats.waiting != 0
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
         // the identifiers of their draws in the visibility buffer, one per cluster it may hold.
@@ -3547,7 +3547,7 @@ impl Renderer
                 if feedback.overflow and (feedback.run > caster.room or not castersFull)
                 {
                     culling.overflowCasters += feedback.overflow
-                    discard .shadows.virtual.fallbackCasters.add(caster.primitive)
+                    .redrawOverflow(caster, feedback.lacksRoom)
                 }
 
                 if not last.retainsShadows or feedback.run > caster.room
@@ -3619,6 +3619,24 @@ impl Renderer
         {
             .shadows.virtual.redrawDrawn()
         }
+    }
+
+    // Draws again the pages where instances of `caster` found no room for their clusters: those of
+    // `levels`, or every page of a primitive that names none.
+    private mtd redrawOverflow(caster: ClusterCasterFeedback, levels: u32)
+    {
+        let virtual = ref .shadows.virtual
+        if let streaming = .meshStreaming where levels and caster.primitive < streaming.byPrimitive.count
+        {
+            let mesh = streaming.byPrimitive[caster.primitive]
+            if mesh < virtual.geometry.count
+            {
+                virtual.geometry[mesh].dirty |= levels
+                return
+            }
+        }
+
+        discard virtual.fallbackCasters.add(caster.primitive)
     }
 
     // The cluster cut and its occlusion pass run on the graphics queue. Service can

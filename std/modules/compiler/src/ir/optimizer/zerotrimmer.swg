@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -11,6 +12,7 @@ struct ZeroTrimmer
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         places:      Array!{SlotPlace}
         isExposed:   Array!{bool}     // The address of the slot goes elsewhere: anything can access it

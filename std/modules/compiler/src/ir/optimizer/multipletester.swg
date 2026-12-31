@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -30,6 +31,10 @@ impl MultipleTester
     // Changes the tests of `function`, and tells whether there were some.
     mtd run(function: *IrFunction)->bool
         where ends .code
+        where ends function.values
+        where ends .reads
+        where ends .writes.counts
+        where ends .writes.last
     {
         var isFound = false
         for ref inst in function.code

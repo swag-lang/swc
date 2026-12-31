@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace X64
 
@@ -17,6 +18,7 @@ struct StoreUpdater
 {
     private
     {
+        #[Swag.View]
         target: maybe *Body
         first:  u32     // First instruction of the block
         at:     u32     // The store

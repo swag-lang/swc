@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -13,6 +14,7 @@ struct SlotMerger
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         places:      Array!{MergedPlace}     // Where each value points
         states:      Array!{MergedSlot}      // The slots, then the memory of the result

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -84,6 +85,7 @@ impl StoreSinker
         where ends .newIndex
         where ends .sizes
         where ends .sunk
+        where ends .finder
     {
         if graph.loops.isEmpty() or not .findAccesses(function, places, graph)
         {

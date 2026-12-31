@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // The first call visits n - 1. Its return means all smaller arguments down to the
@@ -7,6 +8,9 @@
 impl CallEvaluator
 {
     mtd rollRecursion(function: *IrFunction, bits: u64, calls: s32)
+        where ends function.blocks
+        where ends function.code
+        where ends function.values
     {
         let start = function.blocks[0]
         if start.count != 3 or .definition[0] != NoValue

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -40,6 +41,7 @@ struct NativeArchive
 // Gives a source of the module to [[Compiler.buildNative]], for the debug information.
 struct NativeSource
 {
+    #[Swag.View]
     public file: *const SourceFile     // Text; its path is the one that a debugger looks for
 }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -21,6 +22,7 @@ struct DifferenceTester
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         moves:       Array!{DifferenceMove}
         isGone:      Array!{bool}     // Instructions that moved

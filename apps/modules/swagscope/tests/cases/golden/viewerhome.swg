@@ -32,15 +32,15 @@ using Core, Pixel, Gui
     Swag.require(place.hero.x == place.column.x and place.recentLabel.x == place.column.x)
     Swag.require(home.pictureRect(1).x == place.column.x and home.placeRect(0).x + ViewerHome.PlaceInset == place.places.x)
     Swag.require(home.clearButton.position.right() == place.recentLabel.right())
-    Swag.require(place.sideActions and place.places.x == place.column.right() + ViewerHome.PlacesGap)
+    Swag.require(place.rowActions and place.places.x == place.column.right() + ViewerHome.PlacesGap)
     Swag.require(home.resumeButton.position.x == place.heroText.x)
 
     // The direct actions head the places as rows of the list, under a label level with the card's,
-    // and the invitation to drop is their foot.
+    // and the next section follows them.
     let openRow = home.actionRect(0)
     Swag.require(openRow.y == place.actions and place.actions == place.heroLabel.bottom() + ViewerHome.LabelGap)
     Swag.require(openRow.x == home.placeRect(0).x and home.actionRect(1).y == openRow.bottom())
-    Swag.require(place.line > home.actionRect(1).bottom() and place.places.y > place.line)
+    Swag.require(place.places.y > home.actionRect(1).bottom())
     Swag.require(host.mouseTargetAt(home.localToSurface(openRow.center())) == home)
     for index in 1 until home.rows.count
     {

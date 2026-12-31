@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -410,6 +411,7 @@ func glueText()->String
 
 // Writes the code of `Swag.__threadWord`, which no source can spell.
 func writeThreadWord(function: *IrFunction)
+    where ends function
 {
     var code = IrFunction{name: #copy function.name, returnType: .I64, paramCount: 1, isInlined: true}
     discard code.addValue(.I64)
@@ -424,6 +426,7 @@ func writeThreadWord(function: *IrFunction)
 // Returns the first function of the runtime that does what an intrinsic asks for, or zero when the compiler
 // writes the operation itself.
 func runtimeFunction(program: *Program, kind: IntrinsicKind, name: string)->SymbolId
+    where ends program.names
 {
     switch kind
     {

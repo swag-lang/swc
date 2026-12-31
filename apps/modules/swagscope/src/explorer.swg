@@ -262,6 +262,7 @@ struct Explorer
     listingMatchesRequest: bool                  = true     // The current rows belong to the requested location.
     load:                  ExplorerListingLoad
     details:               ExplorerListingDetails
+    durations:             ExplorerDurations
     replaced:              ExplorerReplacedListing
     search:                ExplorerSearch
     late loadingSpinner:   *Spinner
@@ -2094,6 +2095,7 @@ impl Explorer
         for ref entry in .entries
         {
             entry.duration  = 0
+            entry.timed     = false
             entry.technical = {}
         }
 
@@ -2118,6 +2120,7 @@ impl Explorer
     private mtd startListing()
     {
         .details.task.cancel()
+        .durations.task.cancel()
         .watchRefreshAt = 0
         .watchReload    = false
         .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews, ref .window.index)
@@ -2135,6 +2138,29 @@ impl Explorer
         {
             .details.start(me)
         }
+    }
+
+    // Reads the next durations the Details column lacks, when it is on screen.
+    mtd requestDurations()
+    {
+        if .mode == .Details and
+           .columns.has(.Duration) and
+           not .showingPlaces() and
+           not .load.started and
+           not .durations.started and
+           .listingMatchesRequest and
+           not .listing.isArchive and
+           not .listing.isFileStore and
+           .entries.count
+        {
+            .durations.start(me)
+        }
+    }
+
+    mtd isVideoFile(file: string)->bool
+    {
+        var plugin: u64
+        return .window.index.namePlugin(file, ref plugin) and .window.index.plugins[plugin].key == "video"
     }
 
     private mtd visit(location: string)
@@ -2848,6 +2874,7 @@ impl Explorer
             entry.children       = old.children
             entry.albumTrack     = #move old.albumTrack
             entry.duration       = old.duration
+            entry.timed          = old.timed
             entry.technical      = #move old.technical
             entry.attempted      = old.attempted
             entry.onlinePending  = old.onlinePending
@@ -3450,6 +3477,7 @@ impl Explorer
         }
 
         .list.listView.invalidate()
+        .requestDurations()
     }
 
     // Shows the columns of `columns` in the Details listing, ordered as they always are.
@@ -3971,6 +3999,7 @@ impl Explorer
            (.placesPage?.hasPendingWork() orelse false) or
            (.load.started and not .load.isDone()) or
            (.details.started and not .details.isDone()) or
+           (.durations.started and not .durations.isDone()) or
            (.search.traversal.started and not .search.traversal.isDone()) or
            (.extraction.started and not .extraction.isDone()) or
            (.verification.started and not .verification.isDone()) or
@@ -4948,8 +4977,20 @@ impl IWnd for Explorer
             .warmListingIndex()
             .updateFolderSpinner(Time.monotonicMicroseconds())
             .requestListingDetails()
+            .requestDurations()
             .releasePreviews()
             .continueSource()
+        }
+        else if .durations.claim(evt)
+        {
+            // The lines of the listing are written as they are painted.
+            if .durations.finish(me)
+            {
+                .list.listView.invalidate()
+                .showMediaInfo()
+            }
+
+            .requestDurations()
         }
         else if .details.claim(evt)
         {
@@ -5106,7 +5147,8 @@ impl IWnd for Explorer
                         }
 
                         let duration = thumbnailDuration(ref preview.image)
-                        if duration or not preview.online
+                        // A preview that could not tell keeps what the column already read.
+                        if duration
                         {
                             .entries[preview.index].duration = duration
                         }
@@ -5178,6 +5220,7 @@ impl IWnd for Explorer
         .load.wait()
         .replaced.wait()
         .details.wait()
+        .durations.wait()
         .search.traversal.wait()
         .extraction.wait()
         .verification.wait()

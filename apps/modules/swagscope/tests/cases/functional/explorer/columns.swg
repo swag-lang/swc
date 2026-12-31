@@ -269,3 +269,38 @@ func shownNames(explorer: *Explorer)->Array!{String}
     damaged.mask = 0
     Swag.require(damaged.normalized().shown().count == 1)
 }
+
+// Details decodes no preview for a line, so the durations are read beside the listing.
+#test
+{
+    let root = Testing.tempFilePath("scope-columns-duration-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let bytes = expect File.readAllBytes(scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4"))
+    for index in 30
+    {
+        let name = Format.toString("film %{02}.mp4", index)
+        discard expect File.writeAllBytes(Path.combine(root, name), bytes.toSlice())
+    }
+
+    var host: Testing.HeadlessHost
+    let window = openColumnsExplorer(ref host, root)
+    defer host.shutdown()
+    let explorer = unwrap window.explorer
+    Swag.require(explorer.durations.started, "Details reads the durations it lacks")
+
+    // More films than one batch holds: each finished batch starts the next.
+    for _ in 4
+    {
+        if explorer.durations.started
+        {
+            explorer.durations.task.wait()
+            host.pump()
+        }
+    }
+
+    for ref entry in explorer.entries where (Path.extension(entry.name) orelse "") == ".mp4"
+    {
+        Swag.require(entry.timed and entry.duration != 0, "every film has its duration")
+    }
+}

@@ -446,6 +446,8 @@ explore_SectionShown Contenu affiché
 explore_SectionFolder Ce dossier
 explore_FitColumns Ajuster à la largeur
 explore_ResetColumns Rétablir les colonnes
+explore_MoveColumn Déplacer la colonne
+help_ExploreMoveColumn Déplacer une colonne de la liste détaillée.
 explore_Created Création
 explore_Accessed Accès
 explore_Attributes Attributs

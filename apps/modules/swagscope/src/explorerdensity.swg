@@ -137,7 +137,7 @@ impl Explorer
         where ends any Header.items
     {
         let room = .list.listView.paddedClientRect().width
-        if .mode != .Details or .grid.rows or room <= 0 or room == .columnsRoom
+        if .mode != .Details or .grid.rows or room <= 0 or room == .columnsRoom or .list.header.isResizing()
         {
             return
         }

@@ -229,6 +229,7 @@ struct Explorer
     storeMark:             maybe *IconButton     // Says the folder is a File Store.
     readButton:            maybe *IconButton     // Goes back to reading the document listed here.
     detailNameWidth:       f32
+    buildingColumns:       bool     // The header is being filled: it must not be filled again from inside.
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
     narrowedNameWidth:     f32     // The width the name was narrowed to for want of room, or zero.
@@ -545,6 +546,15 @@ impl Explorer
             }
 
             return false
+        }
+
+        result.list.header.updateFlags(.Movable)
+        result.list.header.sigColumnMoved += func|result|(_, position, place)
+        {
+            if position < result.shownColumns.count
+            {
+                result.moveColumn(ExplorerColumnValues[result.shownColumns[position]], place)
+            }
         }
 
         result.list.header.sigColumnClicked += func|result|(_, position)
@@ -3395,6 +3405,16 @@ impl Explorer
     mtd buildColumns(keepWidths = true, everyColumn = false)
         where ends any Header.items
     {
+        // Emptying the header lays the listing out, which can show or hide its scroll bar and ask
+        // for the columns again: a nested fill would leave every column twice.
+        if .buildingColumns
+        {
+            return
+        }
+
+        .buildingColumns = true
+        defer .buildingColumns = false
+
         let header = .list.header
 
         // In the list of names the name column stands for the page; its own width waits in
@@ -3457,6 +3477,32 @@ impl Explorer
         var columns = .columns
         columns.set(column, shown)
         .setColumns(columns)
+    }
+
+    // Puts `column` at display position `place` of the Details listing, counted from the name at
+    // zero. The name, and the location of search results, stay first.
+    mtd moveColumn(column: ExplorerColumn, place: u32)
+        where ends any Header.items
+    {
+        if column == .Name or column == .Location
+        {
+            return
+        }
+
+        var others: Array!{u32}
+        for shown in .shownColumns where shown != cast(u32, column)
+        {
+            others.add(shown)
+        }
+
+        let first = .search.active ? 2_u64 : 1_u64
+        let at    = Math.clamp(cast(u64, place), Math.min(first, others.count), others.count)
+        var columns = .columns
+        columns.move(column, at < others.count ? ExplorerColumnValues[others[at]] : .Name)
+        .columns = columns
+        .buildColumns()
+        .updateSortIndicators()
+        .rememberView()
     }
 
     // Gives the Details listing the columns, and their widths, it starts with.

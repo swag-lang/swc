@@ -1091,8 +1091,9 @@ impl IconButton
 
     // Returns the air between the content and a side chevron: one measure for every button, so a
     // word, a glyph and a value are all followed at the same distance.
-    // A split button keeps that air on both sides of its cut.
-    internal mtd arrowGap()->f32 => .themeMetrics().btnIcon_SpacingArrowH * (.flags.has(.Split) ? 2 : 1)
+    // A split button is two cells: its cut stands one padding away from the words and from the
+    // chevron, so that each stands centered in its own.
+    internal mtd arrowGap()->f32 => .flags.has(.Split) ? .padding.x + .padding.z : .themeMetrics().btnIcon_SpacingArrowH
 
     // Reports whether the content and its chevron stand together as one centered group, whatever
     // the width of the button. Only a painter that declares no size fills its button instead, and

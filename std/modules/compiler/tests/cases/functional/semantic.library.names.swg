@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Names, facts and conversions that the standard library relies on.
 
 #test

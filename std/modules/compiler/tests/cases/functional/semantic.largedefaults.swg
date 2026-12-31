@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Default values of large structs and arrays, which the compiler does not store whole.
 
 #test

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Comparisons of the order of two values, `(y < x) - (x < y)`, with a constant.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Attributes of declarations and statements.
 
 #test

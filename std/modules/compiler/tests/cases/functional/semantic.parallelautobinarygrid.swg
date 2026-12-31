@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Each probe sees a complete two-source manifest. Successful publication

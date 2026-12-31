@@ -179,6 +179,8 @@ struct SurfaceVertex!{Key: u64, Options: u64}
             #[Swag.Shader.Smooth(8)]
             currentClip:  F32x4     // Without jitter, in this frame then in the previous one.
             previousClip: F32x4
+            #[Swag.Shader.Flat(13)]
+            clusterTag: u32     // Stable page signature, zero for conventional geometry.
         }
 
         #static if SurfaceOptions{Options}.hasIdentity({Key})
@@ -393,6 +395,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
             }
 
             let bent     = before + windBend(frame.previousWind, draw.wind, previous, before).offset
+            result.clusterTag = 0
             result.currentClip  = transform(frame.unjitteredViewProjection, world)
             result.previousClip = transform(frame.previousViewProjection, withAlpha(transform(previous, withAlpha(bent, 1)).xyz, 1))
         }

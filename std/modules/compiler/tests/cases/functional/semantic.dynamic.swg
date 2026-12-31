@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Structs whose values tell the whole they are in, and what `is` tells about types and values.
 
 #test

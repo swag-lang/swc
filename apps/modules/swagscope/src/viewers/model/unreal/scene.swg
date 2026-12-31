@@ -36,6 +36,7 @@ private struct SceneReader
     blueprintMeshes: HashTable!{String, BlueprintMesh}
     unavailableBlueprints: HashSet!{String}
     variants:        HashTable!{String, u32}
+    shadowlessMaterials: HashTable!{u32, u32}
     materialLibrary: MaterialLibrary
     sequenceCollections: Array!{SequenceCollectionClip}
     lighting:        LightingReader
@@ -65,6 +66,7 @@ enum ComponentProperty: u8
     Rotation    = 1 << 3
     Scale       = 1 << 4
     Visibility  = 1 << 5
+    CastShadow  = 1 << 6
 }
 
 struct Component
@@ -76,6 +78,7 @@ struct Component
     rotation:    Vector3
     scale:       Vector3 = {1, 1, 1}
     visible:     bool    = true
+    castShadow:  bool    = true
     overrides:   Array!{s32}
 }
 
@@ -101,6 +104,11 @@ impl Component
         if not (.written & .Visibility)
         {
             .visible = template.visible
+        }
+
+        if not (.written & .CastShadow)
+        {
+            .castShadow = template.castShadow
         }
     }
 }
@@ -868,7 +876,11 @@ private impl SceneReader
         let parent = component.parent > 0 ?
                      try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
                      rootNode
-        let mesh   = try .placedMesh(package, object, className, ref component)
+        var mesh   = try .placedMesh(package, object, className, ref component)
+        if not component.castShadow and mesh != Prism.NoMesh
+        {
+            mesh = try .applyOverrides(package, mesh, [], shadowless: true)
+        }
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
                                 translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
         if .result.scene.nodes.count >= MaximumSceneNodes
@@ -998,7 +1010,7 @@ private impl SceneReader
                 var template: Component
                 try readComponent(ref blueprint, blueprint.exports[cast(u64, index)], ref template)
                 result.placement = {translation: template.translation, rotation: template.rotation,
-                                    scale: template.scale, visible: template.visible}
+                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow}
                 // Mesh and slot references belong to the Blueprint, while attachments belong to the map.
                 result.mesh              = try .componentMesh(ref blueprint, template.mesh)
                 result.meshWithMaterials = try .applyOverrides(ref blueprint, result.mesh, template.overrides.toSlice())
@@ -1134,9 +1146,44 @@ private impl SceneReader
         return cast(u32, meshIndex)
     }
 
-    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32)->u32 fail
+    // CastShadow belongs to the component. Other placements of the same
+    // surface must retain their shadows and collection bindings.
+    mtd withoutShadow(source: u32)->u32
     {
-        if mesh == Prism.NoMesh or not references.count
+        let scene = ref .result.scene
+        if source < scene.materials.count and scene.materials[source].shadowless
+        {
+            return source
+        }
+
+        if let found = .shadowlessMaterials.tryFind(source)
+        {
+            return found.value
+        }
+
+        var copy: Prism.Material
+        if source < scene.materials.count
+        {
+            copy = scene.materials[source]
+        }
+
+        copy.shadowless = true
+        let index = cast(u32, scene.materials.count)
+        scene.materials.add(#move copy)
+        .shadowlessMaterials[source] = index
+        let uses = ref .materialLibrary.collectionUses
+        for i in uses.count where uses[i].material == source
+        {
+            let binding = uses[i].binding
+            uses.add({material: index, binding: binding})
+        }
+
+        return index
+    }
+
+    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false)->u32 fail
+    {
+        if mesh == Prism.NoMesh or (not references.count and not shadowless)
         {
             return mesh
         }
@@ -1148,10 +1195,11 @@ private impl SceneReader
         var changed  = false
         for primitive, index in original.primitives
         {
-            let slot          = slots[index]
+            let slot          = references.count ? slots[index] : 0_u32
             let reference     = slot < references.count ? references[slot] : 0_s32
             let overrideIndex = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
-            let material      = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
+            let surface       = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
+            let material      = shadowless ? .withoutShadow(surface) : surface
             changed = changed or material != primitive.material
             materials.add(material)
             key += Format.toString("/%", material)
@@ -1278,6 +1326,10 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         case "bVisible":
             result.visible  = property.truth
             result.written |= .Visibility
+
+        case "CastShadow":
+            result.castShadow = property.truth
+            result.written |= .CastShadow
 
         default:
             break

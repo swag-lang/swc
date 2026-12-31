@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Checks that a random program does the same thing once optimized, in the interpreter and in the

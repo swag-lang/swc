@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Messages of programs that are wrong, or that use what is not supported yet.
 
 #test

@@ -277,6 +277,7 @@ struct FunctionMarks
     fields:         Array!{FieldMark}         // In the order of the instructions, for a strict source only
     methods:        Array!{MethodMark}        // The same
     conditions:     Array!{ConditionMark}     // The same
+    unasked:        Array!{u32}               // Tests that only the proof asks for, by the index of their branch or trap
     syncMoves:      Array!{SyncMoveMark}      // In the order of the instructions, for a strict source only
     failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
@@ -304,6 +305,7 @@ impl FunctionMarks
         .values.clear()
         .moves.clear()
         .views.clear()
+        .unasked.clear()
         .places.clear()
         .owned.clear()
         .leaves.clear()

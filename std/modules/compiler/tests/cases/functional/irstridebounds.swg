@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // The inner loop reads two columns. One stride varies with the input,

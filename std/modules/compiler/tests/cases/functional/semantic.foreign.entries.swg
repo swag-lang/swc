@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // C calls a Swag function that takes or returns a structure through an entry, which receives it in registers. These

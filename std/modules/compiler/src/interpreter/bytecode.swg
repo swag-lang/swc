@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Names the operations of the decoded form the interpreter runs.

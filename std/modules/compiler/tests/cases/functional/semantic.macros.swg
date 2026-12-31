@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks macros, mixins, and the code they receive.
 
 #test

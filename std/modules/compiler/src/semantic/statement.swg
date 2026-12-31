@@ -430,13 +430,20 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let read   = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
     body.checks   = read.checks
     body.warnings = read.warnings
-    if body.builder.isStrict and
-       not (read.flags & .Trusted) and
-       body.function < body.program.functions.count and
-       provesTests(body.program, ref body.program.functions[body.function])
+    let unasked = body.builder.unasked
+    let isProven = body.builder.isStrict and
+                   body.function < body.program.functions.count and
+                   provesTests(body.program, ref body.program.functions[body.function])
+    if isProven
     {
-        // Without its test, a mistake would only be silent.
-        body.checks |= checks & ProvenChecks
+        // The proof reads each test. Those that the configuration and the attributes do not ask for leave the program after it.
+        let asked = readAttributes(body.program, body.unit, node, target, {checks: checks & ~unasked, warnings: warnings}, body.parent).checks
+        if not (read.flags & .Trusted)
+        {
+            body.checks |= checks & ProvenChecks
+        }
+
+        body.builder.unasked = body.checks & ~asked
     }
 
     let isRounded = read.flags & .StrictFloat != .Zero and body.program.machine.isDevice
@@ -470,8 +477,9 @@ private func lowerAttributed(body: *Body, node: NodeId)
         body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), cast(u32, marks), 0})
     }
 
-    body.checks        = checks
-    body.warnings      = warnings
+    body.checks          = checks
+    body.builder.unasked = unasked
+    body.warnings        = warnings
     body.isStrictFloat = isStrict
 }
 
@@ -511,7 +519,7 @@ private func lowerDeclaration(body: *Body, node: NodeId)
     }
 
     let flags = body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero
-    collectAll(program, body.unit, parent, [node], body.before, {attributes: {flags: flags, checks: body.checks, warnings: body.warnings}})
+    collectAll(program, body.unit, parent, [node], body.before, {attributes: {flags: flags, checks: body.checks & ~body.builder.unasked, warnings: body.warnings}})
     flushPostponed(program)
     for i in first until program.symbols.count
     {
@@ -566,7 +574,7 @@ private func collectRun(body: *Body, node: NodeId)
         node: node,
         before: firstNode(body.tree(), node) - 1,
         returnType: Native.Void,
-        attributes: {checks: body.checks, warnings: body.warnings}})
+        attributes: {checks: body.checks & ~body.builder.unasked, warnings: body.warnings}})
 }
 
 private func lowerStaticIf(body: *Body, node: NodeId)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the parameters of a function whose code its instances share, and what a signal, an enum and a 'with' need.
 
 #test

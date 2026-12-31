@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
 using Core

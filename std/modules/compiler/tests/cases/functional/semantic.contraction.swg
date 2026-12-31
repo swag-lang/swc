@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // A product and the sum that uses it are rounded once, by the rules of the source, but for a product

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Structs, arrays, slices, strings, pointers and enums.
 
 #test

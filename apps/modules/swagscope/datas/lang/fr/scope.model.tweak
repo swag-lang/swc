@@ -89,6 +89,7 @@ ui_Reflections    Reflets en espace écran
 ui_ReflectionHits Couverture des reflets
 ui_ShadingNormals Normales de surface
 ui_BentNormals    Normales d’occlusion
+ui_Clusters       Clusters de maillage
 ui_Roughness      Rugosité
 ui_MotionVectors  Vecteurs de mouvement
 ui_GraphicsUnavailable Indisponible sur ce périphérique.

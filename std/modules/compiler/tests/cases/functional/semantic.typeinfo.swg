@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Checks the values that describe types, those of type `any`, and the functions with any number of arguments.

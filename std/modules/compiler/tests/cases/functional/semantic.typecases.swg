@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Cases of a `switch` that compare types or declare a variable.

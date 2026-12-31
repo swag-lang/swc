@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Which of several functions a call chooses when more than two of them accept its arguments.
 
 #test

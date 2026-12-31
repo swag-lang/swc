@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks how values are copied, moved and ended by the functions of their types.
 
 #test

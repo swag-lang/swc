@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the closures: what they capture, how they are stored, and what they refuse.
 
 // What a closure captures by value and by address.

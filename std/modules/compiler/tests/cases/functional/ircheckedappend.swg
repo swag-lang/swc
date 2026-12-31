@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // The first byte is ready before the loop. Each following byte is

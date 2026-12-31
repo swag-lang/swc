@@ -446,6 +446,32 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(renderer.renderScale() == 1 and size.width == 64 and size.height == 48)
 }
 
+// Raw surface views display the G-buffer directly. Do not shift its samples or
+// reuse an obsolete lit history when returning to the shaded view.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    var world: RenderWorld
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.antiAliasing.enabled = true
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
+    for view in [ScreenSpaceDebugView.Clusters, ScreenSpaceDebugView.Normals, ScreenSpaceDebugView.Roughness]
+    {
+        renderer.settings.screenSpace.debugView = view
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
+        Swag.require(renderer.temporal.jitter.x == 0 and renderer.temporal.jitter.y == 0)
+        Swag.require(livePasses(ref renderer, "screen-space debug view") == 1)
+        Swag.require(livePasses(ref renderer, "forward") == 0 and livePasses(ref renderer, "temporal upscale") == 0)
+    }
+
+    renderer.settings.screenSpace.debugView = .None
+    renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
+    Swag.require(livePasses(ref renderer, "temporal upscale") == 1 and not renderer.temporal.outputValid)
+}
+
 // A frame rendered at half the target's size draws its scene passes at that size, jittered over
 // the phases of the upscale; the temporal upscaler resolves the jitter in place of the
 // anti-aliasing, into a history at the output size, and the sharpening draws the result into the

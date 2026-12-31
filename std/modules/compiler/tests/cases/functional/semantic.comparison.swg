@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Comparisons of pointers, and the values that conditions accept.
 
 #global private

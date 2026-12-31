@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Simulate placement with no device. A marker distinguishes publication from

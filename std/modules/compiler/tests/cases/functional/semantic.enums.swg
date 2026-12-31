@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Enums of any storage, and what their descriptions and those of generic functions tell.
 
 #test

@@ -2,6 +2,13 @@
 
 using Core, Core.Math
 
+// Creates a compute pipeline, or asks `adoption` for it when one is given.
+internal func requestComputePipeline(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources, pushBytes: u32 = ScreenDispatch.PushConstantBytes)->PipelineHandle fail
+{
+    let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: pushBytes}
+    return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
+}
+
 impl Renderer
 {
     // Starts building common fixed pipelines on the device's background pipeline lanes.

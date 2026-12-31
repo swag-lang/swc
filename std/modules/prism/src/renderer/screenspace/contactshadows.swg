@@ -30,8 +30,7 @@ impl ScreenContactShadows
         let handle = ref .pipelines[cast(u32, refined)]
         if not handle.isValid()
         {
-            let desc = ComputePipelineDesc{shaders: ScreenContactShadows.shaders(refined), pushConstantBytes: ScreenDispatch.PushConstantBytes}
-            deref handle = adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
+            deref handle = try requestComputePipeline(device, adoption, ScreenContactShadows.shaders(refined))
         }
     }
 

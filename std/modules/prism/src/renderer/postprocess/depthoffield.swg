@@ -81,28 +81,22 @@ impl DepthOfField
         let variant = samples > 1 ? 1 : 0
         if not .prefilterPipelines[variant].id
         {
-            .prefilterPipelines[variant] = try prepareStage(device, adoption, .Prefilter, samples > 1)
+            .prefilterPipelines[variant] = try requestComputePipeline(device, adoption, shaders(.Prefilter, samples > 1))
         }
 
         if not .gatherPipeline.id
         {
-            .gatherPipeline = try prepareStage(device, adoption, .Gather, false)
+            .gatherPipeline = try requestComputePipeline(device, adoption, shaders(.Gather, false))
         }
 
         if not .composePipeline.id
         {
-            .composePipeline = try prepareStage(device, adoption, .Compose, false)
+            .composePipeline = try requestComputePipeline(device, adoption, shaders(.Compose, false))
         }
 
         return .prefilterPipelines[variant].id != 0 and
                .gatherPipeline.id != 0 and
                .composePipeline.id != 0
-    }
-
-    private func prepareStage(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, stage: DepthOfFieldStage, multisampled: bool)->PipelineHandle fail
-    {
-        let desc = ComputePipelineDesc{shaders: shaders(stage, multisampled), pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
     }
 
     mtd release(device: IDevice)

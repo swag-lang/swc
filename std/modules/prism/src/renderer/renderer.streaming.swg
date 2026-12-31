@@ -85,16 +85,7 @@ impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.pageUploads.chargedBytes or meshes.loader.needsService() or
-               meshes.pendingPacks or
-               meshes.pendingCooks or
-               meshes.clusterFeedbackPending or
-               meshes.retirementPending or
-               not meshes.ready.isEmpty() or
-               not meshes.retryUploads.isEmpty() or
-               meshes.hasPendingPackRetirement() or
-               not meshes.retiredUploads.isEmpty() or
-               .levelFades.fading
+            if meshes.hasServiceWork() or .levelFades.fading
             {
                 return false
             }
@@ -878,15 +869,7 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.pageUploads.chargedBytes or meshes.loader.needsService() or
-               meshes.pendingPacks or
-               meshes.pendingCooks or
-               meshes.clusterFeedbackPending or
-               meshes.retirementPending or
-               not meshes.ready.isEmpty() or
-               not meshes.retryUploads.isEmpty() or
-               meshes.hasPendingPackRetirement() or
-               not meshes.retiredUploads.isEmpty()
+            if meshes.hasServiceWork()
             {
                 return true
             }

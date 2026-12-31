@@ -1245,8 +1245,10 @@ impl VirtualShadowMaps
         let toDistance = ShadowMaps.depthToDistance(ortho, false)
         let widest     = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
 
-        var record: Array!{u32}
-        record.resize(cast(u64, RecordTexels + light.levels) * 4)
+        // Written in place at the end of `words`, which the caller reuses from frame to frame.
+        let start = words.count
+        words.resize(start + cast(u64, RecordTexels + light.levels) * 4)
+        let record = words.toSlice()[start until words.count]
         for row in 4
         {
             record[row]     = LightGrid.bits(light.rotation.m[row, 0])
@@ -1291,7 +1293,6 @@ impl VirtualShadowMaps
             record[base + 2] = tables + level * TableTexels - first
         }
 
-        words.add(record.toSlice())
         return first
     }
 }

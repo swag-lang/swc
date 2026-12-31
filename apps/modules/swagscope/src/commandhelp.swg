@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // What each command of Swag Scope is for, in the language of the application.

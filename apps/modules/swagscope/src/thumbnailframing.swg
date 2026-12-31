@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel, Gui
 
 // The nominal tile aspect chooses a cached placement independently of layout rounding.

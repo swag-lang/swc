@@ -74,6 +74,7 @@ struct ExplorerEntry
     media:         ExplorerMedia     // Film, music and folder picture, for the entries that have them.
     technical:     MediaInfoData     // Readings carried by a decoded thumbnail, when available.
     attempted:     bool
+    timed:         bool                    // The Details column read the duration, found or not.
     onlinePending: bool
 }
 

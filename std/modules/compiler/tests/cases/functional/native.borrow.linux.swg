@@ -600,3 +600,252 @@ func requireApart(source, expected: string, loc = #callerlocation)
         Swag.require(process.exitCode() == 0 and process.standardOutput() == (cached ? "true" : "false"), process.standardOutput())
     }
 }
+
+// Builds `sources` and returns the number of values that its code tells the runtime a call holds. `expected` is what the
+// program prints, or is empty when a write has to stop it.
+func heldValues(sources: [..] const string, expected: string, isDebugged = false, loc = #callerlocation)->u32
+{
+    let parsed  = ParsedSources.from(sources)
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}, showsVariables: isDebugged})
+    Swag.require(lowered.errorCount == 0, "", loc)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {hasDebugInfo: isDebugged})
+    let process = runCompiled(ref program)
+    if expected.count == 0
+    {
+        Swag.require(process.exitCode() != 0, "the write did not stop the program", loc)
+        requirePart(process.standardError(), "conflicts with the")
+    }
+    else
+    {
+        Swag.require(process.exitCode() == 0 and process.standardOutput() == expected, process.standardOutput(), loc)
+    }
+
+    var held      = 0_u32
+    let functions = lowered.module.functions.toSlice()
+    for ref code in functions where code.name != "Swag.__openBorrow"
+    {
+        for ref inst in code.code where inst.op == .Call
+        {
+            let name = functions[inst.a].name
+            held += name == "Swag.__openBorrow" or name == "Swag.__valueBorrowEnter" ? 1 : 0
+        }
+    }
+
+    return held
+}
+
+// Each function reads its parameter after the write of the last one, so only what can write there matters.
+const Chain = """
+
+    struct Item { first, second: u64 }
+    var item = Item{7, 5}
+    var log:   [8] u64
+    var saved: u64
+    #[Swag.NoInline]
+    func last(value: Item)->u64
+    {
+        change()
+        return value.second
+    }
+    #[Swag.NoInline]
+    func fifth(value: Item)->u64 => last(value) + value.first
+    #[Swag.NoInline]
+    func fourth(value: Item)->u64 => fifth(value) + value.first
+    #[Swag.NoInline]
+    func third(value: Item)->u64 => fourth(value) + value.first
+    #[Swag.NoInline]
+    func second(value: Item)->u64 => third(value) + value.first
+    #[Swag.NoInline]
+    func start(value: Item)->u64 => second(value) + value.first
+
+    """
+
+const ChangesLog   = "#[Swag.NoInline] func change() { log[item.first & 7] = 3 }"
+const ChangesItem  = "#[Swag.NoInline] func change() { item.first = 3 }"
+const ChangesSaved = "#[Swag.NoInline] func change() { if saved != 0 { deref cast(*u64, saved) = 3 } }"
+
+// However far a private variable is given, nobody can write in it. Its address in a variable of the module changes that.
+#test
+{
+    const Private = """
+
+        #[Swag.NoInline]
+        func update(i: u64)->u64
+        {
+            let own = Item{i, 5}
+            return start(own)
+        }
+        #main { Swag.print(update(7)) }
+
+        """
+    const Shown   = """
+
+        #[Swag.NoInline]
+        func save(target: *Item) { saved = cast(u64, target) }
+        #[Swag.NoInline]
+        func update(i: u64)->u64
+        {
+            var own = Item{i, 5}
+            save(ref own)
+            return start(own)
+        }
+        #main { Swag.print(update(7)) }
+
+        """
+    Swag.require(heldValues([Chain, ChangesLog, Private], "40") == 0)
+    Swag.require(heldValues([Chain, ChangesSaved, Private], "40") == 0)
+    Swag.require(heldValues([Chain, ChangesSaved, Shown], "") != 0)
+}
+
+// The value of the first call stays held during all the others.
+#test
+{
+    const Direct = "#main { Swag.print(start(item)) }"
+    Swag.require(heldValues([Chain, ChangesLog, Direct], "40") == 1)
+    Swag.require(heldValues([Chain, ChangesItem, Direct], "") == 1)
+
+    // A call that does not hold it, or that is not known, leaves the work to the next ones.
+    const Loose = """
+
+        #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
+        func loose()->u64 => start(item)
+        #main { Swag.print(loose()) }
+
+        """
+    const Named = """
+
+        var target: func(Item)->u64 = ref start
+        #main { Swag.print(target(item)) }
+
+        """
+    Swag.require(heldValues([Chain, ChangesItem, Loose], "") == 1)
+    Swag.require(heldValues([Chain, ChangesItem, Named], "") != 0)
+
+    // One such call among others is enough.
+    const Both = """
+
+        #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
+        func loose()->u64 => start(item)
+        #main
+        {
+            let own = Item{1, 2}
+            Swag.print(start(own))
+            Swag.print(loose())
+        }
+
+        """
+    Swag.require(heldValues([Chain, ChangesItem, Both], "") != 0)
+}
+
+// A field of a held value is held with it, as long as the first call holds all of it.
+#test
+{
+    const Fields = """
+
+        struct Pair { a, b: Item }
+        var pair = Pair{Item{1, 2}, Item{3, 4}}
+        #[Swag.NoInline]
+        func inner(value: Item, target: *u64)->u64
+        {
+            deref target = 9
+            return value.second
+        }
+        #[Swag.NoInline]
+        func outer(value: Pair, target: *u64)->u64 => inner(value.b, target) + value.a.first
+
+        """
+    Swag.require(heldValues([Chain, ChangesLog, Fields, "#main { Swag.print(outer(pair, ref log[0])) }"], "5") == 1)
+    Swag.require(heldValues([Chain, ChangesLog, Fields, "#main { Swag.print(outer(pair, ref pair.b.second)) }"], "") == 1)
+}
+
+// The first call reads its parameter before any write, so nothing holds it. The text that it gives stays held by the second one.
+#test
+{
+    const Source = """
+
+        struct Named { name: string }
+        var item  = Named{"abc"}
+        var other = Named{"abc"}
+        #[Swag.NoInline]
+        func change(target: *Named) { target.name = "a" }
+        #[Swag.NoInline]
+        func inner(name: string, target: *Named)->u64
+        {
+            change(target)
+            return name.count
+        }
+        #[Swag.NoInline]
+        func outer(value: Named, target: *Named)->u64 => inner(value.name, target)
+        #main { Swag.print(outer(item, ref %)) }
+
+        """
+    Swag.require(heldValues([Format.toString(Source, "other").toString()], "3") == 1)
+    Swag.require(heldValues([Format.toString(Source, "item").toString()], "") == 1)
+}
+
+// An argument that comes after the value can write in it before the call starts.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        var log: u64
+        #[Swag.NoInline]
+        func read(value: Item, extra: u64)->u64
+        {
+            log = extra
+            return value.first + extra
+        }
+        #[Swag.NoInline]
+        func fill(target: *Item)->u64
+        {
+            target.first = 1
+            return 2
+        }
+        #main
+        {
+            var own, other: Item
+            Swag.print(read(own, fill(ref %)))
+        }
+
+        """
+    Swag.require(heldValues([Format.toString(Source, "other").toString()], "2") == 0)
+    Swag.require(heldValues([Format.toString(Source, "own").toString()], "") != 0)
+}
+
+// A debugger shows the variables themselves, so an address stored in one of them is still used by the program.
+#test
+{
+    const Source = """
+
+        struct Item { first, second: u64 }
+        #[Swag.NoInline]
+        func read(value: Item, place: **u64)->u64
+        {
+            deref deref place = 3
+            return value.first
+        }
+        #[Swag.NoInline]
+        func show(view: **const u64)->u64 => deref deref view
+        #[Swag.NoInline]
+        func keep(value: Item, target: *Item)->u64
+        {
+            var view: *const u64 = ref value.first
+            target.first = 3
+            return show(ref view)
+        }
+        #main
+        {
+            var own = Item{1, 2}
+            %
+        }
+
+        """
+    for isDebugged in [false, true]
+    {
+        let direct = Format.toString(Source, "var place: *u64 = ref own.first\nSwag.print(read(own, ref place))")
+        Swag.require(heldValues([direct.toString()], "", isDebugged) != 0)
+        let stored = Format.toString(Source, "Swag.print(keep(own, ref own))")
+        Swag.require(heldValues([stored.toString()], "", isDebugged) != 0)
+    }
+}

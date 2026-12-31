@@ -64,6 +64,39 @@ func writeLarge(value: Large, target: *Large)->u8
     }
 }
 
+var shared: [512] Small
+
+// Values of several threads share the same pages, and even the same block of 64 bytes. What one thread gives back leaves
+// those of the others held, and a stopped write inside a held value leaves the outer one held.
+#test
+{
+    let previous = Swag.workerCount()
+    Swag.setWorkerCount(4)
+    defer Swag.setWorkerCount(previous)
+
+    parallel for i in shared.count
+    {
+        for round in 16
+        {
+            let own    = ref shared[i]
+            let caught = Swag.catchPanic(func|own|() { discard writeTwice(deref own, own) })
+            Swag.require(caught.raised and own.bytes[95] == 0)
+            own.bytes[0] = cast(u8, round)
+            Swag.require(own.bytes[0] == round)
+        }
+    }
+}
+
+// Both writes must stop: the first one inside its own 'catchPanic', the second one after it.
+#[Swag.NoInline]
+func writeTwice(value: Small, target: *Small)->u8
+{
+    let caught = Swag.catchPanic(func|target|() { discard writeSmall(deref target, target) })
+    Swag.require(caught.raised and target.bytes[95] == 0)
+    target.bytes[95] = 9
+    return value.bytes[95]
+}
+
 struct SharedBorrow
 {
     small:   Small

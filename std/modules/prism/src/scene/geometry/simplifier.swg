@@ -38,6 +38,7 @@ struct MeshSimplifier
     wedges:    Array!{u32}      // The other vertex of a position two vertices hold, `NoWedge` otherwise.
     locked:    Array!{bool}     // Whether each canonical vertex may not move.
     pinned:    Array!{bool}     // Those the caller locked, which stay locked once relaxed; empty for none.
+    internal preserveOutline: bool
     relaxed:   bool             // Whether borders move and pieces of the surface can vanish ([[relax]]).
     quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
     largest:   f64              // Largest error of a collapse made, squared.
@@ -1329,6 +1330,37 @@ private impl MeshSimplifier
         }
     }
 
+    // The change of oriented area measures the projected silhouette lost
+    // by moving an open boundary. Interior edges cancel around the vertex.
+    mtd const outlineChange(from, onto: u32)->f64
+    {
+        var rim: Vector3
+        for triangle in .around(from)
+        {
+            for corner in 3_u32
+            {
+                let first = triangle * 3
+                let id = .indices[first + corner]
+                if (.sharedPositions ? .canonical[id] : id) == from
+                {
+                    rim += .positions[.indices[first + (corner + 1) % 3]] - .positions[.indices[first + (corner + 2) % 3]]
+                    break
+                }
+            }
+        }
+
+        let edge = .positions[onto] - .positions[from]
+        let target = .sharedPositions ? .canonical[onto] : onto
+        if .around(from).count == 1 and .around(target).count == 1
+        {
+            // Collapsing the tip of an isolated sliver erases its entire
+            // span even if its area is small.
+            return cast(f64, Math.max(edge.lengthSquared(), rim.lengthSquared()))
+        }
+
+        return cast(f64, edge.cross(rim).length()) * 0.5
+    }
+
     // Keep eligible keys in candidate order within the assigned range.
     mtd const writeKeys(first, end: u64, limit: f64, output: [*] u64)->u64
     {
@@ -1338,7 +1370,11 @@ private impl MeshSimplifier
             let candidate = .candidates[index]
             let from      = cast(u32, candidate >> 32)
             let onto      = cast(u32, candidate & 0xFFFF_FFFF)
-            let error     = .quadrics[from].error(.positions[onto], .quadricOrigin)
+            var error     = .quadrics[from].error(.positions[onto], .quadricOrigin)
+            if .preserveOutline and error <= limit
+            {
+                error = Math.max(error, .outlineChange(from, onto))
+            }
             if error <= limit
             {
                 let bits = cast #bit (u32, cast(f32, error))

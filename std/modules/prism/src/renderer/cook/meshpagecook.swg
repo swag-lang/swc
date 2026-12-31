@@ -82,7 +82,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 10_u32          // Open aggregate surfaces redistribute area lost during reduction.
+    const LayoutVersion    = 11_u32          // Aggregate cuts preserve projected boundaries and widen free edges.
     const UploadReadyPages = 1_u32           // All cluster resources use raw chunks and 16-bit indices.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
@@ -439,148 +439,131 @@ namespace MeshPageCook
         return result
     }
 
-    private struct Piece
+    private func twiceArea(points: [..] const Vector3, indices: [..] const u32, first: u64)->f32
     {
-        parent: u32
-        border: u32
-        pinned: bool
-        open:   bool
-        box:    Bounds
-        area:   f32
-        growth: f32
-        shift: Vector3
+        let a = points[indices[first]]
+        return (points[indices[first + 1]] - a).cross(points[indices[first + 2]] - a).length()
     }
 
-    private func representative(pieces: [..] Piece, index: u32)->u32
-    {
-        var at = index
-        while pieces[at].parent != at
-        {
-            pieces[at].parent = pieces[pieces[at].parent].parent
-            at = pieces[at].parent
-        }
-        return at
-    }
-
-    // Redistribute lost area across disconnected open pieces. A uniform
-    // dilation about each piece's center preserves its winding and UVs.
-    // Pieces touching another group and closed surfaces keep their shape.
+    // Recover lost surface at open borders. A pinned seam stays fixed
+    // without preventing the rest of the same leaf from widening.
     func preserveArea(points: [..] Vector3, before: f32, reduced, canonical: [..] const u32, locked: [..] const bool, room: f32, bounds: Bounds)->f32
     {
-        func twiceArea(points: [..] const Vector3, indices: [..] const u32, first: u64)->f32
-        {
-            let a = points[indices[first]]
-            return (points[indices[first + 1]] - a).cross(points[indices[first + 2]] - a).length()
-        }
-
         var after = 0_f32
         for triangle in reduced.count / 3
         {
             after += twiceArea(points, reduced, triangle * 3)
         }
 
-        if before <= after or room <= 0 or not Math.isFinite(before)
+        if after <= 0 or before <= after or room <= 0 or not Math.isFinite(before)
         {
             return 0
-        }
-
-        var storage: Array!{Piece}
-        storage.resize(points.count)
-        let pieces = storage.toSlice()
-        for ref piece, index in pieces
-        {
-            piece.parent = cast(u32, index)
         }
 
         // Interior edges cancel at both ends, including UV seams.
-        for triangle in reduced.count / 3
+        var border: Array!{u32}
+        border.resize(points.count)
+        for t in reduced.count / 3
         {
-            for corner in 3_u64
+            for j in 3_u64
             {
-                let a = canonical[reduced[triangle * 3 + corner]]
-                let b = canonical[reduced[triangle * 3 + (corner + 1) % 3]]
-                pieces[a].border ^= b
-                pieces[b].border ^= a
-                let first = representative(pieces, a)
-                pieces[representative(pieces, b)].parent = first
+                let a = canonical[reduced[t * 3 + j]]
+                let b = canonical[reduced[t * 3 + (j + 1) % 3]]
+                border[a] ^= b
+                border[b] ^= a
             }
         }
 
-        for index in reduced
+        // Move only free rim vertices. The area gradient is perpendicular
+        // to the opposite edge and points away from it in the face plane.
+        var offsets: Array!{Vector3}
+        offsets.resize(points.count)
+        for t in reduced.count / 3
         {
-            let id = canonical[index]
-            let piece = ref pieces[representative(pieces, id)]
-            piece.box.add(points[index])
-            piece.pinned = piece.pinned or locked[index]
-            piece.open = piece.open or pieces[id].border != 0
-        }
-
-        var eligible = 0_f32
-        for triangle in reduced.count / 3
-        {
-            let piece = ref pieces[representative(pieces, canonical[reduced[triangle * 3]])]
-            if piece.open and not piece.pinned
+            let start = t * 3
+            let a = points[reduced[start]]
+            let b = points[reduced[start + 1]]
+            let c = points[reduced[start + 2]]
+            let face = (b - a).cross(c - a)
+            let size = face.length()
+            if size <= 0
             {
-                let area = twiceArea(points, reduced, triangle * 3)
-                piece.area += area
-                eligible += area
+                continue
+            }
+            let normal = face / size
+            for j in 3_u64
+            {
+                let v = reduced[start + j]
+                let id = canonical[v]
+                if not locked[v] and border[id] != 0
+                {
+                    let edge = points[reduced[start + (j + 1) % 3]] - points[reduced[start + (j + 2) % 3]]
+                    offsets[id] += edge.cross(normal)
+                }
             }
         }
-        if not (eligible > 0)
+
+        var slope = 0_f32
+        for offset in offsets
+        {
+            slope += offset.lengthSquared()
+        }
+        if not (slope > 0)
         {
             return 0
         }
 
-        let growth = Math.sqrt(1 + (before - after) / eligible) - 1
-        var largest = 0_f32
-        // If a piece reaches the primitive boundary, move its center just
-        // enough to fit the expansion inside the original bounds.
-        func fit(low, high, size, growth: f32)->f32
+        // Surface scales quadratically under uniform expansion.
+        let factor = 2 * (before - after) / (slope * (1 + Math.sqrt(before / after)))
+        for ref offset, index in offsets
         {
-            let half = size * growth * 0.5
-            return Math.max(half - low, 0) - Math.max(half - high, 0)
-        }
-
-        for ref piece in pieces where piece.area > 0
-        {
-            let radius = piece.box.radius()
-            if radius > 0
+            let size = offset.length()
+            if size > 0
             {
-                let size = piece.box.size()
-                let low = piece.box.min - bounds.min
-                let high = bounds.max - piece.box.max
-                piece.growth = Math.min(growth, room / radius)
-                if size.x > 0
-                {
-                    piece.growth = Math.min(piece.growth, (low.x + high.x) / size.x)
-                }
-                if size.y > 0
-                {
-                    piece.growth = Math.min(piece.growth, (low.y + high.y) / size.y)
-                }
-                if size.z > 0
-                {
-                    piece.growth = Math.min(piece.growth, (low.z + high.z) / size.z)
-                }
-
-                piece.shift = {fit(low.x, high.x, size.x, piece.growth), fit(low.y, high.y, size.y, piece.growth), fit(low.z, high.z, size.z, piece.growth)}
-                let travel = piece.growth * radius + piece.shift.length()
-                if travel > room
-                {
-                    piece.shift *= room / travel
-                    piece.growth *= room / travel
-                }
-                largest = Math.max(largest, Math.min(travel, room))
+                let p = points[index]
+                deref offset *= Math.min(factor, room / size)
+                offset.x = Math.clamp(offset.x, bounds.min.x - p.x, bounds.max.x - p.x)
+                offset.y = Math.clamp(offset.y, bounds.min.y - p.y, bounds.max.y - p.y)
+                offset.z = Math.clamp(offset.z, bounds.min.z - p.z, bounds.max.z - p.z)
             }
         }
 
+        // Cancel only the moves affecting an inverted face. Each retry
+        // removes at least one move and rechecks its neighbours.
+        var changed = true
+        while changed
+        {
+            changed = false
+            for t in reduced.count / 3
+            {
+                let i = reduced[t * 3]
+                let j = reduced[t * 3 + 1]
+                let k = reduced[t * 3 + 2]
+                let u = ref offsets[canonical[i]]
+                let v = ref offsets[canonical[j]]
+                let w = ref offsets[canonical[k]]
+                if deref u == Vector3.Zero and deref v == Vector3.Zero and deref w == Vector3.Zero
+                {
+                    continue
+                }
+                let ab = points[j] - points[i]
+                let ac = points[k] - points[i]
+                if ab.cross(ac).dot((ab + deref v - deref u).cross(ac + deref w - deref u)) <= 0
+                {
+                    deref u = Vector3.Zero
+                    deref v = Vector3.Zero
+                    deref w = Vector3.Zero
+                    changed = true
+                }
+            }
+        }
+
+        var largest = 0_f32
         for ref point, index in points
         {
-            let piece = ref pieces[representative(pieces, canonical[index])]
-            if piece.growth > 0
-            {
-                deref point += (deref point - piece.box.center()) * piece.growth + piece.shift
-            }
+            let delta = offsets[canonical[index]]
+            deref point += delta
+            largest = Math.max(largest, delta.length())
         }
         return largest
     }
@@ -660,6 +643,7 @@ namespace MeshPageCook
         {
             // Leaves and grass are pieces that are all border: moving it, then dropping the smallest
             // pieces, is all that reduces them.
+            simplifier.preserveOutline = true
             simplifier.relax()
             discard simplifier.reduce(target, maxError)
         }
@@ -673,8 +657,6 @@ namespace MeshPageCook
         result.error = simplifier.error()
         if aggregate or coverage > 0
         {
-            // Carry forward the share that locked boundaries could not
-            // restore. The next group can have more free components.
             var start = 0_u64
             for cluster in set
             {
@@ -683,30 +665,18 @@ namespace MeshPageCook
                 {
                     for triangle in page.indices.count / 3
                     {
-                        let corner = start + triangle * 3
-                        let a = positions[indices[corner]]
-                        coverage += (positions[indices[corner + 1]] - a).cross(positions[indices[corner + 2]] - a).length()
+                        coverage += twiceArea(positions.toSlice(), indices.toSlice(), start + triangle * 3)
                     }
                 }
                 start += page.indices.count
             }
 
-            // The mean absolute cosine for a two-sided triangle is one half.
-            result.spacing = Math.sqrt(coverage * 0.25 / cast(f32, indices.count / 3))
-            result.expansion = preserveArea(positions.toSlice(), coverage, reduced, simplifier.canonical.toSlice(), locked.toSlice(), maxError - result.error, bounds)
+            // Evaluate the triangles that would actually replace the children.
+            // Coverage stores twice their area. Mean absolute cosine is 1/2.
+            let reach = Math.sqrt(coverage / cast(f32, reduced.count / 3))
+            result.spacing = reach * 0.5
+            result.expansion = preserveArea(positions.toSlice(), coverage, reduced, simplifier.canonical.toSlice(), locked.toSlice(), Math.min(reach, maxError - result.error), bounds)
             result.error += result.expansion
-            var restored = 0_f32
-            for triangle in reduced.count / 3
-            {
-                let corner = triangle * 3
-                let a = positions[reduced[corner]]
-                restored += (positions[reduced[corner + 1]] - a).cross(positions[reduced[corner + 2]] - a).length()
-            }
-            // Do not lose more surface than the fraction of triangles saved.
-            if restored * cast(f32, indices.count) < coverage * cast(f32, reduced.count)
-            {
-                return {}
-            }
         }
 
         // Cut the result in Morton order into clusters of balanced sizes.

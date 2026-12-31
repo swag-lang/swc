@@ -357,6 +357,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   Measure the pixel loop after each proof and keep the checks where an input can fail. Check which bounds on the prefix and cost
   arrays in `wrap` can follow from their initialization and updates. Read which guards stay in `mpeg2`, `h265` and `zstd`.
   For arrays whose sums can overflow, look at computing a group with vectors and using the original loop to report any failure.
+- Evidence: in `swc` itself, nearly all the cost is the guard of borrowed values. `sema` of `core`, user time, one thread, best and
+  median of 9 alternated runs: `release` 0.78 and 0.81 s, `release-safe` 1.65 and 1.70 s, and 0.80 s for `release-safe` without this
+  guard. With cheaper records, the proof on the variables of the stack and `dropRelays`, `release-safe` takes 1.26 and 1.31 s.
+  `sema` of `truetype` opens 0.97 million borrows in place of 3.16. Half of those left are the allocator that `Array` gives to `Memory`.
+- Next: `__guardWrite` is now the largest cost, with 35 million calls in that run. Look at the writes that follow each other in one object.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067

@@ -9,7 +9,7 @@ private struct ValueBorrowRecord
     address:  *void
     size:     u64
     threadId: u64
-    sequence: u64
+    epoch:    u64
     location: maybe *const SourceCodeLocation     // The borrower, named by the function name, and where it starts
 }
 
@@ -33,12 +33,12 @@ private struct ValueBorrowShard
 #[Swag.Inline]
 private func valueBorrowLast(start, size: u64)->u64 => size - 1_u64 > ~start ? ~0_u64 : start + (size - 1_u64)
 
-// Independent threads can order their records for panic cleanup without sharing a
-// sequence counter in the usual case. Collisions leave the per-thread order intact.
+// A panic catch starts a new epoch, which tells the records of its caller from the later ones.
+// Borrows only read it. Threads that share one start more epochs, which leaves the order intact.
 #[Swag.Align(64)]
-private struct ValueBorrowSequence
+private struct ValueBorrowEpoch
 {
-    next: u64
+    current: u64
 }
 
 private struct ValueBorrowRegistry
@@ -46,7 +46,7 @@ private struct ValueBorrowRegistry
     extentLock: u64
     published:  u64
     shards:     [ValueBorrowShardCount + 1] ValueBorrowShard
-    sequences:  [ValueBorrowShardCount] ValueBorrowSequence
+    epochs:     [ValueBorrowShardCount] ValueBorrowEpoch
 }
 
 // A conservative address range covering every open borrow.
@@ -68,6 +68,7 @@ private struct ValueBorrowExtent
 
     // Counts, by hashed 64-byte block, the open borrows touching the block or the one after it.
     // A zero count excludes borrows in both blocks when no wide borrow is open.
+    // The cells of an address page follow each other, and only change under the lock of its shard.
     blocks: [ValueBorrowBlockCells] u64
 }
 
@@ -143,8 +144,9 @@ private func valueBorrowLock(lock: *u64)
     }
 }
 
+// The shard of a page is also the high part of the cells of its blocks, see 'valueBorrowBlockCell'.
 #[Swag.Inline]
-private func valueBorrowPageIndex(page: u64)->u64 => (page ^ (page >> 6) ^ (page >> 12)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
+private func valueBorrowPageIndex(page: u64)->u64 => (page ^ (page >> 16)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
 
 #[Swag.Inline]
 private func valueBorrowShardIndex(start, last: u64)->u64
@@ -154,10 +156,10 @@ private func valueBorrowShardIndex(start, last: u64)->u64
 }
 
 #[Swag.Inline]
-private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*u64
+private func valueBorrowEpoch(registry: *ValueBorrowRegistry, thread: u64)->*u64
 {
     let index = (thread ^ (thread >> 2) ^ (thread >> 8)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
-    return ref registry.sequences[index].next
+    return ref registry.epochs[index].current
 }
 
 // Published ranges only widen. Publishing a new shard or a wider range takes the shared
@@ -193,9 +195,32 @@ private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, en
 #[Swag.Inline]
 private func valueBorrowBlockCell(block: u64)->u64 => (block ^ (block >> 16)) & (cast(u64, ValueBorrowBlockCells) - 1_u64)
 
-// The blocks a borrow marks: its own, and the one before the first, so a write ending in the
-// first block of the borrow is seen from the write's own first block.
-private func valueBorrowBlocksChange(address: *void, size, delta: u64)
+// Returns whether the lock of its own shard protects every block that a borrow marks: its own, and the
+// one before the first, so a write ending in the first block of the borrow is seen from the write's own first block.
+#[Swag.Inline]
+private func valueBorrowIsPaged(start, last: u64)->bool
+{
+    #assert(ValueBorrowBlockCells >> (ValueBorrowPageShift - ValueBorrowBlockShift) == ValueBorrowShardCount)
+    let before = start - #wrap (1_u64 << ValueBorrowBlockShift)
+    return before >> ValueBorrowPageShift == last >> ValueBorrowPageShift and
+           (last >> ValueBorrowBlockShift) - #wrap (start >> ValueBorrowBlockShift) < cast(u64, ValueBorrowBlockSpan)
+}
+
+// Marks or clears the blocks of a borrow for which 'valueBorrowIsPaged' holds, under the lock of its shard.
+#[Swag.Inline]
+private func valueBorrowMark(start, last, delta: u64)
+{
+    let extent = valueBorrowExtent()
+    for var block = (start >> ValueBorrowBlockShift) - #wrap 1_u64; block <= last >> ValueBorrowBlockShift; block += 1_u64
+    {
+        let cell = ref extent.blocks[valueBorrowBlockCell(block)]
+        Swag.atomicStore(cell, Swag.atomicLoad(cell) + #wrap delta)
+    }
+}
+
+// Does it for the other ones, whose blocks can belong to two shards. No shard can be locked.
+#[Swag.NoInline]
+private func valueBorrowMarkApart(registry: *ValueBorrowRegistry, start, size, delta: u64)
 {
     if size == 0
     {
@@ -203,11 +228,9 @@ private func valueBorrowBlocksChange(address: *void, size, delta: u64)
     }
 
     let extent = valueBorrowExtent()
-    let start  = cast(u64, address)
-    let wraps  = size - 1_u64 > ~start
     let first  = start >> ValueBorrowBlockShift
     let last   = valueBorrowLast(start, size) >> ValueBorrowBlockShift
-    if wraps or last - first >= cast(u64, ValueBorrowBlockSpan)
+    if size - 1_u64 > ~start or last - first >= cast(u64, ValueBorrowBlockSpan)
     {
         discard Swag.atomicAdd(ref extent.wide, delta)
         return
@@ -215,12 +238,18 @@ private func valueBorrowBlocksChange(address: *void, size, delta: u64)
 
     for var block = first == 0 ? 0_u64 : first - 1_u64; block <= last; block += 1_u64
     {
-        discard Swag.atomicAdd(ref extent.blocks[valueBorrowBlockCell(block)], delta)
+        let page  = block >> (ValueBorrowPageShift - ValueBorrowBlockShift)
+        let shard = ref registry.shards[valueBorrowPageIndex(page)]
+        let cell  = ref extent.blocks[valueBorrowBlockCell(block)]
+        valueBorrowLock(ref shard.lock)
+        Swag.atomicStore(cell, Swag.atomicLoad(cell) + #wrap delta)
+        Swag.atomicStore(ref shard.lock, 0)
     }
 }
 
-#[Swag.NoInline]
-private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRecord)
+// Takes a record out of its shard, which is locked. The marks of its blocks stay.
+#[Swag.Inline]
+private func valueBorrowUnlink(shard: *ValueBorrowShard, record: *ValueBorrowRecord)
 {
     if record.previous
     {
@@ -236,7 +265,6 @@ private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRec
         record.next.previous = record.previous
     }
 
-    valueBorrowBlocksChange(record.address, record.size, ~0_u64)
     record.size = 0
 }
 
@@ -259,14 +287,23 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *co
     record.size     = size
     record.location = location
     record.threadId = thread
-    record.sequence = Swag.atomicAdd(valueBorrowSequence(registry, thread), 1) + 1
+    record.epoch    = Swag.atomicLoad(valueBorrowEpoch(registry, thread)) + 1
 
-    let start = cast(u64, address)
-    let last  = valueBorrowLast(start, size)
-    let index = valueBorrowShardIndex(start, last)
-    let shard = ref registry.shards[index]
+    let start   = cast(u64, address)
+    let last    = valueBorrowLast(start, size)
+    let index   = valueBorrowShardIndex(start, last)
+    let shard   = ref registry.shards[index]
+    let isPaged = valueBorrowIsPaged(start, last)
+    if not isPaged
+    {
+        valueBorrowMarkApart(registry, start, size, 1)
+    }
+
     valueBorrowLock(ref shard.lock)
-    valueBorrowBlocksChange(address, size, 1)
+    if isPaged
+    {
+        valueBorrowMark(start, last, 1)
+    }
 
     let low  = Swag.atomicLoad(ref shard.low)
     let high = Swag.atomicLoad(ref shard.high)
@@ -303,15 +340,26 @@ func __valueBorrowLeave(storage: *void)
 
     let registry = valueBorrowRegistry()
     let start    = cast(u64, record.address)
-    let last     = valueBorrowLast(start, record.size)
+    let size     = record.size
+    let last     = valueBorrowLast(start, size)
     let shard    = ref registry.shards[valueBorrowShardIndex(start, last)]
+    let isPaged  = valueBorrowIsPaged(start, last)
     valueBorrowLock(ref shard.lock)
-    valueBorrowRemove(shard, record)
+    valueBorrowUnlink(shard, record)
+    if isPaged
+    {
+        valueBorrowMark(start, last, ~0_u64)
+    }
+
     Swag.atomicStore(ref shard.lock, 0)
+    if not isPaged
+    {
+        valueBorrowMarkApart(registry, start, size, ~0_u64)
+    }
 }
 
 #[Swag.NoInline]
-private func valueBorrowResetShard(shard: *ValueBorrowShard, thread, checkpoint: u64)
+private func valueBorrowResetShard(registry: *ValueBorrowRegistry, shard: *ValueBorrowShard, thread, checkpoint: u64)
 {
     if Swag.atomicLoad(cast(*u64, ref shard.head)) == 0
     {
@@ -323,13 +371,21 @@ private func valueBorrowResetShard(shard: *ValueBorrowShard, thread, checkpoint:
     var current = shard.head
     while current
     {
-        let next = current.next
-        if current.threadId == thread and current.sequence > checkpoint
+        if current.threadId != thread or current.epoch <= checkpoint
         {
-            valueBorrowRemove(shard, current)
+            current = current.next
+            continue
         }
 
-        current = next
+        // Clearing the marks can need the locks of other shards. Other threads can change the
+        // list meanwhile, so read it again from its start.
+        let start = cast(u64, current.address)
+        let size  = current.size
+        valueBorrowUnlink(shard, current)
+        Swag.atomicStore(ref shard.lock, 0)
+        valueBorrowMarkApart(registry, start, size, ~0_u64)
+        valueBorrowLock(ref shard.lock)
+        current = shard.head
     }
 }
 
@@ -343,11 +399,11 @@ func __valueBorrowReset(checkpoint: u64 = 0)
     while shards != 0
     {
         let index = Swag.trailingZeros(shards)
-        valueBorrowResetShard(ref registry.shards[index], thread, checkpoint)
+        valueBorrowResetShard(registry, ref registry.shards[index], thread, checkpoint)
         shards &= shards - 1
     }
 
-    valueBorrowResetShard(ref registry.shards[ValueBorrowWideShard], thread, checkpoint)
+    valueBorrowResetShard(registry, ref registry.shards[ValueBorrowWideShard], thread, checkpoint)
 }
 
 private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64, found: *ValueBorrowConflict)->bool
@@ -598,5 +654,5 @@ func __valueBorrowCheckpoint()->u64
 {
     let registry = valueBorrowRegistry()
     let thread   = __hostCurrentThreadId()
-    return Swag.atomicLoad(valueBorrowSequence(registry, thread))
+    return Swag.atomicAdd(valueBorrowEpoch(registry, thread), 1) + 1
 }

@@ -321,7 +321,8 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     names.readMore(module)
     dropInterpreter(module, ref names)
-    dropUnused(module, ref names, ref native, ref exports, ordersData: true, writers: writers)
+    let relays = options.level != .None ? ref program.borrowRelays : null
+    dropUnused(module, ref names, ref native, ref exports, ordersData: true, writers: writers, relays: relays)
 
     // Any instruction can fault, and a debugger shows them all.
     let comparesPlaces = options.hasDebugInfo or native.fault != NoValue
@@ -448,6 +449,89 @@ private func dropPrivateWrites(module: *IrModule, names: *ModuleNames, moved: [.
     }
 }
 
+// Removes the borrows of `borrows` in the functions whose calls all have a loan. `moved` gives the new index of each
+// function, and `names` is up to date.
+private func dropRelays(module: *IrModule, names: *ModuleNames, moved: [..] const u32, borrows: *const Semantic.BorrowRelays)
+{
+    if borrows.relays.isEmpty() or moved[borrows.enter] == NoValue
+    {
+        return
+    }
+
+    var calls: Array!{u32}
+    calls.resize(module.functions.count)
+    for list in names.lists
+    {
+        for ref it in list.names where it.op == .Call
+        {
+            calls[it.index] += 1
+        }
+    }
+
+    // What the calls of a function protect in each parameter that it gives to others.
+    struct Cover { calls: u32, bytes: u64 }
+    var covers: HashTable!{u64, Cover}
+    for loan in borrows.loans where moved[loan.caller] != NoValue and moved[loan.target] != NoValue
+    {
+        let target = moved[loan.target]
+        let code   = ref module.functions[moved[loan.caller]].code
+        if loan.at < code.count and code[loan.at].op == .Call and code[loan.at].a == target
+        {
+            let entry = ref covers.findOrAdd((cast(u64, target) << 32) | loan.param).value
+            entry.bytes = entry.calls == 0 ? loan.bytes : Swag.min(entry.bytes, loan.bytes)
+            entry.calls += 1
+        }
+    }
+
+    var changed: Array!{u32}
+    for relay in borrows.relays where moved[relay.function] != NoValue
+    {
+        let index = moved[relay.function]
+        let cover = covers.tryFind((cast(u64, index) << 32) | relay.param)
+        if not cover or
+           not module.functions[index].isLocal or
+           cover.value.calls != calls[index] or
+           cover.value.bytes < relay.bytes
+        {
+            continue
+        }
+
+        // The code is the one that was judged, or nothing changes.
+        let code   = ref module.functions[index].code
+        let ends   = borrows.ends.toSlice()[relay.firstEnd until relay.firstEnd + relay.endCount]
+        var isSame = isCallOf(code.toSlice(), relay.at, moved[borrows.enter])
+        for at in ends
+        {
+            isSame = isSame and isCallOf(code.toSlice(), at, moved[borrows.leave])
+        }
+
+        if not isSame
+        {
+            continue
+        }
+
+        code[relay.at] = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: code[relay.at].position}
+        for at in ends
+        {
+            code[at] = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: code[at].position}
+        }
+
+        // The borrows of a function follow each other.
+        if changed.isEmpty() or changed.back() != index
+        {
+            changed.add(index)
+        }
+    }
+
+    for index in changed
+    {
+        names.readAgain(module, index)
+    }
+}
+
+// Tells whether the instruction `at` calls `target`.
+private func isCallOf(code: [..] const IrInst, at, target: u32)->bool => at < code.count and code[at].op == .Call and code[at].a == target
+
 // An allocator can call the registry directly before releasing memory.
 // Its optional cache is an observable output even when no borrow is open.
 private func noBorrowCache(code: *const IrFunction, call: *const IrInst)->bool
@@ -558,7 +642,7 @@ private func namesValue(names: [..] const ModuleName, value: u32)->bool
 
 // Removes the functions that the program cannot reach, and translates the indices of the others. With `ordersData`, it
 // removes the data too, and puts everything in order.
-private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeOptions, exports: *Array!{NativeExport}, ordersData = false, writers: [..] const Semantic.PrivateWriter = [])
+private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeOptions, exports: *Array!{NativeExport}, ordersData = false, writers: [..] const Semantic.PrivateWriter = [], relays: maybe *const Semantic.BorrowRelays = null)
 {
     let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap, ref native.fault]
     var kept: Array!{u32}
@@ -577,6 +661,11 @@ private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeO
     if writers.count != 0
     {
         dropPrivateWrites(module, names, moved.toSlice(), writers)
+    }
+
+    if relays
+    {
+        dropRelays(module, names, moved.toSlice(), relays)
     }
 
     for entry in entries where deref entry != NoValue

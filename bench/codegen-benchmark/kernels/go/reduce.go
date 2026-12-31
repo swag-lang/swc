@@ -17,8 +17,10 @@ func main() {
 		var sum uint32
 		lo, hi := a[0], a[0]
 		var top uint32
+		k := int32(s & 0xFFFF)
+		ku := uint32(s>>16) & 0xFFFF
 		for i := 0; i < N; i++ {
-			v := a[i]
+			v := a[i] ^ k
 			sum += uint32(v)
 			if v < lo {
 				lo = v
@@ -26,7 +28,7 @@ func main() {
 			if v > hi {
 				hi = v
 			}
-			u := b[i]
+			u := b[i] ^ ku
 			if u > top {
 				top = u
 			}

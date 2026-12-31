@@ -43,6 +43,9 @@ digits. Only the final output is scaled. Divide the printed integer by 100 for `
 | `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
+Each turn of a repeated loop must depend on the turns before it, and each call of `fib` has its own
+arguments, so that no compiler can skip the work or reuse a result.
+
 A kernel is one loop that shows one part of the compiler. A program does a small job from end to end, as an
 application would, and mixes calls, branches, tables and structs:
 

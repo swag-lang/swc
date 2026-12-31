@@ -18,7 +18,7 @@ var g_C: [N] u8
         let k = cast #wrap(u8, r)
         for i in N
         {
-            g_C[i] = ((g_A[i] ^ k) + #wrap g_B[i]) - #wrap 0x21
+            g_C[i] = (((g_C[i] + #wrap g_A[i]) ^ k) + #wrap g_B[i]) - #wrap 0x21
         }
 
         s      += cast(u64, g_C[7]) + cast(u64, g_C[N - 1])

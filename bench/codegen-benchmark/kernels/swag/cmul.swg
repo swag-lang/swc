@@ -18,8 +18,8 @@ var g_Im:  [N] f32
     {
         for i in N
         {
-            g_Re[i] = g_Re0[i]
-            g_Im[i] = g_Im0[i]
+            g_Re[i] += g_Re0[i]
+            g_Im[i] += g_Im0[i]
         }
 
         for _ in 8

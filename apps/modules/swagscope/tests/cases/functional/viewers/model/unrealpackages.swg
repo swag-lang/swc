@@ -4,6 +4,27 @@ using Core, Core.Math, Gui, Viewers.Model.Unreal
 
 #test
 {
+    let root = Testing.tempFilePath("scope-unreal-engine-", "")
+    let game = Path.combine(root, "Room", "Content")
+    let engine = Path.combine(root, "Epic Games", "UE_5.9", "Engine")
+    let content = Path.combine(engine, "Content")
+    expect Directory.create(game, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    expect Directory.create(content, recurse: true)
+    expect Directory.create(Path.combine(engine, "Build"))
+    let project = Path.combine(root, "Room", "Room.uproject")
+    let version = Path.combine(engine, "Build", "Build.version")
+    discard expect File.writeAllText(project, "{\"EngineAssociation\":\"5.9\",\"Modules\":[]}")
+    discard expect File.writeAllText(version, "{\"MajorVersion\":5,\"MinorVersion\":8}")
+    Swag.require((expect installedEngineContent(game, root)).isEmpty())
+    discard expect File.writeAllText(version, "{\"MajorVersion\":5,\"MinorVersion\":9,\"PatchVersion\":1}")
+    Swag.require((expect installedEngineContent(game, root)) == content)
+    discard expect File.writeAllText(Path.combine(root, "Room", "Other.uproject"), "{}")
+    Swag.require((expect installedEngineContent(game, root)).isEmpty())
+}
+
+#test
+{
     let root = Testing.tempFilePath("scope-unreal-mounts-", "")
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)

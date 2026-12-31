@@ -550,7 +550,7 @@ impl TextureCook
 
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, levelCount}
         var writer     = Streaming.Pack.Writer.create(producer, key.value64())
-        writer.addRaw(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: group)
+        writer.addRawBorrowed(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: group)
         return #move writer
     }
 }

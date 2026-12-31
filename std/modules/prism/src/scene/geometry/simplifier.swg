@@ -39,9 +39,9 @@ struct MeshSimplifier
     locked:    Array!{bool}     // Whether each canonical vertex may not move.
     pinned:    Array!{bool}     // Those the caller locked, which stay locked once relaxed; empty for none.
     internal preserveOutline: bool
-    relaxed:   bool             // Whether borders move and pieces of the surface can vanish ([[relax]]).
+    relaxed:   bool     // Whether borders move and pieces of the surface can vanish ([[relax]]).
     quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
-    largest:   f64              // Largest error of a collapse made, squared.
+    largest:   f64      // Largest error of a collapse made, squared.
 
     // A reference point of the accepted surface for building and evaluating quadrics.
     private quadricOrigin: Vector3
@@ -269,13 +269,13 @@ internal impl MeshSimplifier
                 if not used[at]
                 {
                     used[at] = true
-                    pieces += 1
+                    pieces   += 1
                 }
 
                 while parents[at] != at
                 {
                     parents[at] = parents[parents[at]]
-                    at          = parents[at]
+                    at = parents[at]
                 }
 
                 if root == MeshSimplifier.NoWedge
@@ -291,6 +291,39 @@ internal impl MeshSimplifier
         }
 
         return pieces >= MinPieces and .indices.count / 3 <= pieces * PieceTriangles
+    }
+
+    // Reports whether half the triangles or more have an open edge, as a frond of many leaflets on
+    // one stem does. A tile of a surface only opens along its outline.
+    mtd const isMostlyBorder()->bool
+    {
+        var edges: Array!{u64}
+        edges.reserve(.indices.count)
+        for triangle in .indices.count / 3
+        {
+            for corner in 3_u64
+            {
+                let a = .indices[triangle * 3 + corner]
+                let b = .indices[triangle * 3 + (corner + 1) % 3]
+                let p = .canonical.isEmpty() ? a : .canonical[a]
+                let q = .canonical.isEmpty() ? b : .canonical[b]
+                edges.add((cast(u64, Math.min(p, q)) << 32) | Math.max(p, q))
+            }
+        }
+
+        Slice.sort(edges.toSlice())
+        var open = 0_u64
+        for edge, at in edges
+        {
+            let before = at > 0 and edges[at - 1] == edge
+            let after  = at + 1 < edges.count and edges[at + 1] == edge
+            if not before and not after
+            {
+                open += 1
+            }
+        }
+
+        return open * 6 >= .indices.count
     }
 
     // Lets the next reductions move borders and seams and join or drop pieces of the surface, for
@@ -582,7 +615,7 @@ internal func canonicalLargePagePositions(positions: [..] const Vector3)->Array!
     result.resizeUninitialized(positions.count)
     let output = result.storage()
     let sorted = keys.toSlice()
-    const Buckets = 32_u64
+    const Buckets     = 32_u64
     const BucketShift = 59
     parallel for |positions, sorted, output| bucket in Buckets
     {
@@ -1340,7 +1373,7 @@ private impl MeshSimplifier
             for corner in 3_u32
             {
                 let first = triangle * 3
-                let id = .indices[first + corner]
+                let id    = .indices[first + corner]
                 if (.sharedPositions ? .canonical[id] : id) == from
                 {
                     rim += .positions[.indices[first + (corner + 1) % 3]] - .positions[.indices[first + (corner + 2) % 3]]
@@ -1349,7 +1382,7 @@ private impl MeshSimplifier
             }
         }
 
-        let edge = .positions[onto] - .positions[from]
+        let edge   = .positions[onto] - .positions[from]
         let target = .sharedPositions ? .canonical[onto] : onto
         if .around(from).count == 1 and .around(target).count == 1
         {
@@ -1375,6 +1408,7 @@ private impl MeshSimplifier
             {
                 error = Math.max(error, .outlineChange(from, onto))
             }
+
             if error <= limit
             {
                 let bits = cast #bit (u32, cast(f32, error))

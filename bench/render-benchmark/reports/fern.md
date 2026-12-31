@@ -80,3 +80,75 @@ the approach and return measured 7.366 and 7.365 million G-buffer input
 primitives. The crops still differed. Matching counts do not prove an
 identical cut. Compare cluster IDs, alpha coverage before reconstruction
 and temporal history at the same camera pose in std.prism.geometry.112.
+
+## Resampled leaves, cluster layout 12
+
+Collapsing edges erased thin leaflets, and clusters that share no edge were never grouped, so
+the root stalled. Layout 12 replaces compact sets of leaf triangles by rectangles of the same
+visible area, centroid, orientation and spread, and groups separate clusters by position.
+
+These figures come from a CPU rasterizer, not from the renderer. It draws the full mesh and the
+adaptive cut at a 1 px target with 16 samples per pixel, a focal length of 1000 px and a 1024 by
+768 view, without the alpha mask except for the fern. Holes and spill are the coverage lost and
+added, as a share of the coverage of the full mesh.
+
+### The fern
+
+The orbit is the one above.
+
+| Distance (m) | Layout 11 holes / spill | Triangles | Layout 12 holes / spill | Triangles |
+|---:|---:|---:|---:|---:|
+| 0.68 | 0.6% / 1.2% | 341k | 2% / 0.6% | 342k |
+| 1.5 | 10.5% / 6% | 116k | 9.7% / 4.2% | 81k |
+| 3 | 33% / 10.4% | 39.8k | 12.4% / 7.7% | 20.9k |
+| 4.5 | 47.8% / 13.4% | 22.9k | 12.7% / 9.4% | 10.2k |
+| 6 | 55.3% / 12.9% | 20.2k | 13.8% / 11.4% | 5.2k |
+| 12 | 72.8% / 18.9% | 8.5k | 14.8% / 14.1% | 1.3k |
+| 24 | 72.6% / 16.4% | 8.4k | 13.6% / 15% | 0.3k |
+
+Close up, layout 12 loses slightly more than layout 11. The root fell from 8397 to 160 triangles.
+
+To isolate level switches, draw from one camera the cut of that place and the cut of a place 2%
+farther, and compare coverage over blocks of 4 by 4 pixels. From 14 to 1.2 m in 122 steps, the
+largest change fell from 82% to 7.8% of the covered area, and the sum of all changes from 386% to
+58%. Temporal reconstruction is not part of this measure.
+
+### Other meshes of the scene
+
+The camera looks at the centre of the bounds, yaw 30 and pitch 25 degrees, from 6 and 54 times
+their radius. Times are one run each on 20 threads and vary by about 15%. Peak is the memory the
+cook adds to its input, sampled every 2 ms.
+
+| Mesh | Triangles | Cook (ms) 11 / 12 | Peak (MB) 11 / 12 | Root 11 / 12 |
+|---|---:|---:|---:|---:|
+| QuarryCliff 01 | 7.42M | 5866 / 2694 | 591 / 416 | 1495 / 112 |
+| CliffVine 04 | 5.54M | 6094 / 2440 | 449 / 298 | 191 / 166 |
+| IvyForTrees 01 | 4.89M | 6232 / 2200 | 680 / 626 | 53789 / 146 |
+| BirchTreeStump 01 | 4.00M | 3340 / 1606 | 206 / 235 | 797 / 122 |
+| MossyTree 01 | 2.50M | 1930 / 907 | 200 / 181 | 1868 / 150 |
+| EuropeanHornbeam 02, twigs | 2.04M | 1610 / 952 | 138 / 210 | 1804 / 122 |
+| Elderberry 09 | 0.94M | 1362 / 775 | 122 / 68 | 18 / 114 |
+| CloverVarieties 05 | 0.32M | 327 / 269 | 178 / 59 | 280 / 154 |
+
+| Mesh | 6 radii, holes / spill 11 | 12 | 54 radii, holes / spill 11 | 12 |
+|---|---:|---:|---:|---:|
+| QuarryCliff 01 | 1.9% / 0% | 1% / 0.2% | 6.1% / 3.3% | 3.2% / 1.6% |
+| CliffVine 04 | 53.7% / 24.8% | 11.9% / 48.5% | 24.5% / 81.6% | 23.6% / 44.6% |
+| IvyForTrees 01 | 46.6% / 8.6% | 8.2% / 30.5% | 96.6% / 0% | 15% / 43.8% |
+| BirchTreeStump 01 | 1.1% / 0.9% | 3.9% / 0.6% | 10.2% / 5.2% | 3.4% / 2.3% |
+| MossyTree 01 | 3.4% / 0.9% | 3.1% / 0.6% | 9.5% / 4.4% | 5.2% / 4.8% |
+| EuropeanHornbeam 02, twigs | 24.7% / 23.3% | 9.4% / 35.6% | 97.6% / 0% | 13.9% / 53.8% |
+| EuropeanHornbeam 02, leaves | 5.6% / 5.1% | 6.7% / 6% | 19.3% / 8.7% | 10.4% / 14.2% |
+| Elderberry 09 | 2.3% / 5.3% | 7.3% / 5.2% | 13.4% / 15% | 16.1% / 8.5% |
+| CloverVarieties 05 | 20.6% / 25.4% | 17.8% / 18% | 21% / 47.4% | 9.8% / 39.6% |
+
+Much of the time saved comes from the grouping of clusters: these files number their vertices in
+no spatial order, so the ranges that split this work between jobs were given up. Numbering
+positions by first use took the grouping of the cliff from 2480 to 630 ms with the same result.
+
+Tubes stay too wide: ivy, vines and twigs spill 30 to 55% at the distances above. A flat rectangle
+does not look like a tube from every side, and layout 11 lost most of these meshes instead.
+
+In Swag Scope on Windows Vulkan, fern fronds that were broken up at 3 m, 6 m and during a dolly
+from 4.5 to 2.6 m stayed whole with an early build of layout 12. Only one plant was reviewed, not
+the repeated placements.

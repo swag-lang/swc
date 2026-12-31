@@ -1321,17 +1321,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   at 8049 triangles, far-distance primitive increase, shadow overflows and
   frame spikes during recovery. Compare projected alpha coverage per plant
   on both legs with fixed and adaptive raster sizes.
-- Update: Layout 11 removed the large triangular spikes in the sampled fern
-  crops. Fine edges still break up on approach and retreat. At 4 m the two
-  passes differed visually even at a fixed 1147 by 609. Capture the selected
-  cluster IDs and the pre-temporal mask alongside the reconstructed image
-  to distinguish geometry changes from coverage and history rejection.
-- Open visual defect: the 768-fern field is still unacceptable. Numerous
-  holes interrupt the fronds, especially at 4 to 6 m, and the density
-  changes on approach and retreat. They remain visible with spatial
-  reconstruction at 1147 by 609, so resetting temporal history on camera
-  jumps cannot close this issue. Compare to the full-detail mask at each
-  distance and check the same plants in motion before accepting the cook.
+- Update: Layout 12 resamples separate leaves by area, which closes most holes of a single
+  fern and the largest level switches ([measurements](../bench/render-benchmark/reports/fern.md)).
+- Next: The 768-fern field was unacceptable with layout 11 and has not been captured with
+  layout 12. Compare the same plants at 4 to 6 m, still and in motion, before accepting the cook.
+- Next: Most of the fern changes level at a few distances: a step of 2% in distance moves up to
+  8% of the covered area near 13 m. Spread the switches over more distances.
+- Next: Ivy, vines and twigs are closed tubes, and their rectangles cover 30 to 55% too much
+  from afar. Try an axis of the tube with the width it shows on average.
 - Done when: Account for both paths without double counting transitions. Report area
   above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
   frames after cuts. Separate residency misses from simplification and selection errors.

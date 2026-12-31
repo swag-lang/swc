@@ -1826,7 +1826,9 @@ impl Explorer
         .placesPage?.hide(keepActivities: true)
         var targetPath   = path.count ? (catch Path.absolute(path) orelse String.from(path)) : String{}
         var targetFolder = String.from(folder)
-        let storeRoot    = catch findFileStoreRoot(path) orelse ""
+        // A restored folder was written as the root of its File Store, and the listing looks for one
+        // again off this thread: a share that does not answer must not hold the window meanwhile.
+        let storeRoot = restore and Directory.isRemote(path) ? String{} : (catch findFileStoreRoot(path) orelse String{})
         if storeRoot.count
         {
             if not Path.equals(path, storeRoot.toString())

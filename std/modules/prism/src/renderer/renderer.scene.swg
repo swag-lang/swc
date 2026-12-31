@@ -262,7 +262,7 @@ impl Renderer
             var deferred = false
             if let streaming = .meshStreaming
             {
-                for mesh in streaming.meshes where mesh.file
+                for mesh in streaming.meshes where mesh.file or mesh.eagerIndices
                 {
                     deferred = true
                     break
@@ -1019,7 +1019,8 @@ private impl Renderer
         defer #fail .releasePreparedSceneGeometry(ref result)
         result.meshBoxes.reserve(scene.meshes.count)
         result.meshFirst.reserve(scene.meshes.count + 1)
-        for mesh in scene.meshes
+        var placements: Array!{u64}
+        for mesh, meshIndex in scene.meshes
         {
             var box: Bounds
             result.meshFirst.add(cast(u32, result.primitives.count))
@@ -1043,17 +1044,33 @@ private impl Renderer
                 }
 
                 var streams = GeometryStreams.build(primitive)
-                let view    = streams.view(primitive.indices.toSlice())
-                let buffers = try .createGeometry(view)
-                .attachGeometry(gpu, view, buffers, ref materials[material])
-                result.bytes += buffers.bytes
-
                 let scales = shareScales ? ref result.texelScales[index] : null
                 var eager  = .prepareEagerMesh(mesh, primitive, gpu, index, materials.toSlice(), ref streams, scales)
                 if eager.eagerIndices
                 {
+                    // A decoded source is not a resident level. Publish its
+                    // base through the same queue as a file-backed mesh.
+                    let source = eager.eager ? ref eager.eager.streams : ref streams
+                    setStreamLayout(gpu, materials[material].key, source.extraSets, source.hasColors, source.flatNormals, withLevels: true)
+                    if placements.isEmpty()
+                    {
+                        // Count each node's instances without reading its transforms.
+                        placements.resize(scene.meshes.count)
+                        for node in scene.nodes where node.mesh < placements.count
+                        {
+                            placements[node.mesh] += node.placementCount()
+                        }
+                    }
+
+                    eager.eagerPlacements = placements[meshIndex]
                     result.eagerMeshes.add(#move eager)
+                    continue
                 }
+
+                let view    = streams.view(primitive.indices.toSlice())
+                let buffers = try .createGeometry(view)
+                .attachGeometry(gpu, view, buffers, ref materials[material])
+                result.bytes += buffers.bytes
             }
 
             result.meshBoxes.add(box)

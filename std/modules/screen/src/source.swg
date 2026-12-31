@@ -479,3 +479,55 @@ impl Source
         }
     }
 }
+
+internal struct MappedRowLayout
+{
+    destinationStride: u32
+    sourceStride:      u32
+    rowBytes:          u32
+    rowCount:          u32
+}
+
+// Copies pitched top-down rows to bottom-up storage. The slices start at their lowest byte.
+#[Swag.Inline]
+internal func copyMappedBgraRows(destination: [..] u8, source: [..] const u8, layout: MappedRowLayout)
+    where lends destination
+    where lends source
+{
+    let rowBytes = cast(u64, layout.rowBytes)
+    let rowCount = cast(u64, layout.rowCount)
+    if not rowBytes or not rowCount
+    {
+        return
+    }
+
+    if rowBytes * rowCount < 8 * 1_048_576
+    {
+        for row in rowCount
+        {
+            let from   = row * layout.sourceStride
+            let target = (rowCount - 1 - row) * layout.destinationStride
+            Slice.copy(destination[target until target + rowBytes], source[from until from + rowBytes])
+        }
+
+        return
+    }
+
+    let rowsPerChunk = Math.max(1_u64, 1_048_576 / rowBytes)
+    let chunkCount   = (rowCount + rowsPerChunk - 1) / rowsPerChunk
+    var lanes        = Swag.lanesOf(destination, rowsPerChunk * layout.destinationStride, chunkCount)
+    parallel for |lanes, source, layout| chunk in lanes.count()
+    {
+        let part         = lanes[chunk]
+        let bytes        = cast(u64, layout.rowBytes)
+        let rowsPerChunk = Math.max(1_u64, 1_048_576 / bytes)
+        let first        = chunk * rowsPerChunk
+        let rows         = Math.min(rowsPerChunk, cast(u64, layout.rowCount) - first)
+        for row in reversed(rows)
+        {
+            let from   = (cast(u64, layout.rowCount) - 1 - first - row) * layout.sourceStride
+            let target = row * layout.destinationStride
+            Slice.copy(part[target until target + bytes], source[from until from + bytes])
+        }
+    }
+}

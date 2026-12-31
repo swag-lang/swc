@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -123,10 +124,15 @@ struct SpirvMemory
 
     private
     {
+        #[Swag.View]
         module:     maybe *const IrModule
+        #[Swag.View]
         function:   maybe *IrFunction
+        #[Swag.View]
         shader:     maybe *const IrShader
+        #[Swag.View]
         words:      maybe *SpirvWords
+        #[Swag.View]
         stage:      maybe *SpirvStage
         layouts:    Array!{IrLayout}     // Those of the module, then those of the variables themselves
         types:      Array!{u32}          // Id of each layout, or zero
@@ -190,6 +196,14 @@ impl SpirvMemory
         where .function keeps function
         where .stage keeps stage
         where .words keeps words
+        where ends .failure
+        where ends .choices
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .slotIds
+        where ends .slotTypes
+        where ends .groupIds
     {
         .module       = module
         .shader       = shader
@@ -232,6 +246,7 @@ impl SpirvMemory
 
     // Returns the variable that holds a ray, or zero when `place` is not the one of such a variable.
     mtd rayOf(place: SpirvPlace)->u32
+        where ends .failure
     {
         let isRay = place.root == .Slot and
                     not place.isUnknown and
@@ -253,6 +268,11 @@ impl SpirvMemory
     // `size` is the number of bytes that they read. A device splits such a read as it wants, and one that runs on a
     // processor finds the buffer once.
     mtd loadRecord(place: SpirvPlace, size: u64)
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         const MaxUnused = 4_u32     // Bytes read for each one that is used
         if place.root != .Resource or place.isUnknown
@@ -291,6 +311,10 @@ impl SpirvMemory
 
     // Declares the stack variables that are used, at the start of the function.
     mtd declareSlots(isUsed: [..] const bool)
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .words.code
     {
         for ref slot, i in .function!.slots where isUsed[i]
         {
@@ -303,6 +327,7 @@ impl SpirvMemory
 
     // Says which memories the shader never writes, and in which each invocation sees what the others write, once it is whole.
     mtd finish()
+        where ends .failure
     {
         for view in .views
         {
@@ -327,6 +352,7 @@ impl SpirvMemory
 
     // Returns the id of a type of the IR. A number narrower than 32 bits is in one of 32 bits.
     mtd typeOfIr(type: IrType)->u32
+        where ends .failure
     {
         let words = unwrap .words
         if hasLanes(type)
@@ -357,6 +383,7 @@ impl SpirvMemory
 
     // Returns the variable of what a task gives to its meshes, or zero when the shader has none.
     mtd payloadId()->u32
+        where ends .failure
     {
         let layout = .shader!.layoutOf(.Payload)
         if .payload == 0 and layout != NoValue
@@ -369,6 +396,11 @@ impl SpirvMemory
 
     // Reads a value of type `type`, and returns its id.
     mtd load(place: SpirvPlace, type: IrType)->u32
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         if .refuses(place)
         {
@@ -442,6 +474,11 @@ impl SpirvMemory
 
     // Writes the value `id` of type `type`.
     mtd store(place: SpirvPlace, type: IrType, id: u32)
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         if .refuses(place)
         {
@@ -515,6 +552,11 @@ impl SpirvMemory
     //
     // `given` holds what follows the memory in the instruction `op`.
     mtd change(op: SpvOp, place: SpirvPlace, type: IrType, isCompared: bool, given: [..] const u32)->u32
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         let words = unwrap .words
         if .refuses(place) or place.root != .Resource and place.root != .Workgroup
@@ -550,6 +592,11 @@ impl SpirvMemory
 
     // Clears bytes, as words.
     mtd clear(place: SpirvPlace, size: u64)
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         if .refuses(place)
         {
@@ -575,6 +622,11 @@ impl SpirvMemory
 
     // Copies bytes, as words.
     mtd copy(target, source: SpirvPlace, size: u64)
+        where ends .failure
+        where ends .types
+        where ends .plains
+        where ends .views
+        where ends .words.code
     {
         for i in size / 4
         {
@@ -588,6 +640,7 @@ impl SpirvMemory
 
     // Returns the constant of type `type` that has these words.
     mtd constant(type: IrType, bits: [4] u32)->u32
+        where ends .failure
     {
         let words = unwrap .words
         let id    = .typeOfIr(type)
@@ -616,6 +669,7 @@ impl SpirvMemory
     }
 
     mtd refuse(what: string)
+        where ends .failure
     {
         if .failure.count == 0
         {
@@ -668,7 +722,7 @@ private impl SpirvMemory
             return .canDeclare(layout)
         }
 
-        for i in it.count where not .isWhole(.module!.device.members[it.first + i].layout)
+        for ref member in .module!.device.membersOf(ref it) where not .isWhole(member.layout)
         {
             return false
         }
@@ -719,6 +773,7 @@ private impl SpirvMemory
 
     // Returns the type of a layout. `isPlain` leaves out the places of the members and of the elements.
     mtd typeOf(layout: u32, isPlain = false)->u32
+        where ends .failure
     {
         let known = isPlain ? .plains[layout] : .types[layout]
         if known != 0
@@ -753,9 +808,8 @@ private impl SpirvMemory
 
         case .Structure:
             var members: Array!{u32}
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if isPlain or .canDeclare(member.layout)
                 {
                     members.add(.typeOf(member.layout, isPlain))
@@ -764,9 +818,8 @@ private impl SpirvMemory
 
             id = words.newType(.TypeStruct, members.toSlice())
             var place = 0_u32
-            for i in it.count
+            for ref member in .module.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if not isPlain and .canDeclare(member.layout)
                 {
                     words.decorateMember(id, place, .Offset, [member.offset])
@@ -886,9 +939,8 @@ private impl SpirvMemory
                 return false
             }
 
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if .canDeclare(member.layout) and not .validBlockLayout(member.layout, at + member.offset)
                 {
                     return false
@@ -913,9 +965,8 @@ private impl SpirvMemory
             return .blockAlignment(it.element)
         case .Structure:
             var alignment = 4_u32
-            for i in it.count
+            for ref member in .module!.device.membersOf(ref it)
             {
-                let member = .module!.device.members[it.first + i]
                 if .canDeclare(member.layout)
                 {
                     alignment = Math.max(alignment, .blockAlignment(member.layout))
@@ -1021,9 +1072,8 @@ private impl SpirvMemory
                 var found    = NoValue
                 var index    = 0_u32
                 var isHidden = false
-                for i in layout.count
+                for ref member in .module!.device.membersOf(ref layout)
                 {
-                    let member     = .module!.device.members[layout.first + i]
                     let isDeclared = isPlain or .canDeclare(member.layout)
                     let isThere    = offset >= member.offset and offset < member.offset + .layouts[member.layout].size
                     isHidden = isHidden or isThere
@@ -1231,6 +1281,7 @@ private impl SpirvMemory
 
     // Returns the id of an index, computed once in a block.
     mtd indexOf(step: AccessStep)->u32
+        where ends .words.code
     {
         let words = unwrap .words
         if step.count == 0
@@ -1386,20 +1437,25 @@ private impl SpirvMemory
 
     // Reads the data of the module, which is known unless an index is not.
     mtd loadData(place: SpirvPlace, type: IrType)->u32
+        where ends .failure
+        where ends .words.code
     {
         let words = unwrap .words
         let data  = ref .module!.data
         if place.termCount == 0
         {
-            var bytes: [16] u8
+            var bits: [4] u32
             if place.offset < 0 or cast(u64, place.offset) + sizeOf(type) > data.count
             {
                 .refuse("a read out of the constants")
                 return words.uint(0)
             }
 
-            Swag.memcpy(ref bytes, data.storage() + cast(u64, place.offset), sizeOf(type))
-            return .constant(type, deref cast(*[4] u32, ref bytes))
+            let offset = cast(u64, place.offset)
+            let bytes  = Slice.asMutableBytes(bits)
+            let count  = Math.min(bytes.count, sizeOf(type))
+            Slice.copy(bytes[until count], data.toSlice()[offset until offset + count])
+            return .constant(type, bits)
         }
 
         if hasLanes(type)
@@ -1452,8 +1508,7 @@ private impl SpirvMemory
             var values: Array!{u32}
             for i in count
             {
-                var bits = 0_u32
-                Swag.memcpy(cast(*u8, ref bits), .module.data.storage() + variable.offset + i * 4, 4)
+                let bits = Math.readLittleEndian!{u32}(.module.data.toSlice(), variable.offset + i * 4)
                 values.add(words.constantOf(.Constant, type, [bits]))
             }
 

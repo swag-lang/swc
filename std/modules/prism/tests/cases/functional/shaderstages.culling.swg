@@ -169,6 +169,8 @@ private struct CullCase
     hasHistory: bool
     seeds:      u32     // Room of the gated seeds.
     hasSeeds:   bool
+    centers:    bool
+    waitingRoot: bool
 }
 
 private func wordsOf(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice(cast([*] const u32, bytes.toSlice().buffer), bytes.count / 4)
@@ -185,7 +187,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     let isShadow = run.phase == .ShadowViews
     var push     = Shading.InstanceCullPush{
         slotCount: CullScene.Slots, bucketCount: CullScene.Buckets, phase: run.phase,
-        history: run.hasHistory ? 1 : 0, viewCount: isShadow ? Views : 0,
+        history: (run.hasHistory ? 1 : 0) | (run.centers ? Shading.CullSampleCenters : 0), viewCount: isShadow ? Views : 0,
         levels: 6, viewSize: [ScreenScene.Width, ScreenScene.Height], pyramidSize: [ScreenScene.PyramidWidth, ScreenScene.PyramidHeight]}
     let blocks  = push.blocks()
     let demand  = blocks * 5
@@ -231,6 +233,10 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     frame.primitives = primitiveAt
     frame.buckets    = bucketAt
     frame.gatedSeeds = run.seeds
+    frame.pixels = 1
+    frame.error = 1
+    frame.lodEye = [0, 0, 1000]
+    frame.toClip[11] = -1
     func addWords!{T}(words: *Array!{u32}, value: T) => words.add(Swag.makeSlice(cast([*] const u32, cast(*const void, ref value)), #sizeof(T) / 4))
     addWords(ref cut, frame)
     for view in Views
@@ -241,7 +247,7 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
     for primitive in CullScene.Primitives
     {
         let isGated = primitive == 3
-        addWords(ref cut, Shading.CutPrimitive{mesh: 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, Levels]})
+        addWords(ref cut, Shading.CutPrimitive{mesh: isGated and run.waitingRoot ? Shading.CutNone : 0, shadow: 0, gates: isGated ? [gateAt, gateAt] : [Shading.CutNone, Shading.CutNone], classic: [0, Levels]})
     }
 
     const HeaderWords = 12_u32
@@ -259,8 +265,16 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
 
     for bucket in ClassicBuckets
     {
+        // One command draws all the casters of a bucket of the last view, and counts them as its instances.
         let start = drawsAt + bucket * DrawRoom * 7
-        addWords(ref cut, Shading.CutBucket{countsAt + bucket, start, start + DrawRoom * 5, DrawRoom})
+        if bucket >= CameraClassicBuckets + (Views - 1) * Levels
+        {
+            addWords(ref cut, Shading.CutBucket{start + 1, start, start + 5, DrawRoom})
+        }
+        else
+        {
+            addWords(ref cut, Shading.CutBucket{countsAt + bucket, start, start + DrawRoom * 5, DrawRoom})
+        }
     }
 
     push.seedBase     = HeaderWords
@@ -336,11 +350,26 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
 
     for bucket in ClassicBuckets
     {
-        classic += seeded[countsAt + bucket]
+        let isInstanced = bucket >= CameraClassicBuckets + (Views - 1) * Levels
+        classic += seeded[isInstanced ? drawsAt + bucket * DrawRoom * 7 + 1 : countsAt + bucket]
+    }
+
+    if not isShadow and classic
+    {
+        // With no camera seeds left, a distant instance still takes level two.
+        for bucket in CameraClassicBuckets where bucket % Levels != Levels - 1
+        {
+            Swag.require(seeded[countsAt + bucket] == 0)
+        }
     }
 
     if isShadow
     {
+        if run.waitingRoot
+        {
+            Swag.require(seeded[9] == 0)
+        }
+
         // A regular shadow uses the finest resident level. The virtual view's
         // error also admits the coarsest level, in that view's own buckets.
         for view in Views
@@ -349,16 +378,18 @@ private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run:
             let expected = 1 + view
             for level in Levels
             {
-                let bucket = first + level
-                let draws  = seeded[countsAt + bucket]
+                let bucket      = first + level
+                let isInstanced = view == Views - 1
+                let commands    = drawsAt + bucket * DrawRoom * 7
+                let draws       = seeded[isInstanced ? commands + 1 : countsAt + bucket]
                 if level == expected
                 {
                     Swag.require(draws > 0, Format.toString("no classic casters for shadow view % at level %", view, level))
-                    let commands = drawsAt + bucket * DrawRoom * 7
-                    for draw in draws
+                    for draw in isInstanced ? 1_u32 : draws
                     {
                         Swag.require(seeded[commands + draw * 5] == 300 - level * 90 and
-                                     seeded[commands + draw * 5 + 2] == level * 1000)
+                                     seeded[commands + draw * 5 + 2] == level * 1000 and
+                                     seeded[commands + draw * 5 + 4] == draw)
                     }
                 }
                 else
@@ -409,6 +440,37 @@ private func sortRecords(words: [*] u32, count, stride: u32)
     }
 }
 
+// Subpixel boxes on the boundary of four pixels have no sample. The same
+// boxes shifted by half a pixel must all survive, also through the tree.
+#test
+{
+    let screen = ScreenScene.create()
+    var scene = CullScene.create(ref screen)
+    for i in 16
+    {
+        scene.clip[i] = i % 5 == 0 ? 1 : 0
+    }
+
+    for slot in CullScene.Slots
+    {
+        scene.slots[2 * slot] = [0, 0, 0, 0]
+        scene.slots[2 * slot + 1] = [0.0001, 0.0001, 0.0001, 0]
+    }
+
+    for tree in [false, true]
+    {
+        let run = CullCase{phase: .FrustumOnly, hasTree: tree, centers: true}
+        scene.clip[12] = 0
+        scene.clip[13] = 0
+        let empty = cullScene(ref scene, ref screen, run, [0])
+        Swag.require(not empty.kept)
+        scene.clip[12] = 1_f32 / ScreenScene.Width
+        scene.clip[13] = 1_f32 / ScreenScene.Height
+        let full = cullScene(ref scene, ref screen, run, [0])
+        Swag.require(full.kept == CullScene.Slots)
+    }
+}
+
 // The culling against the frustum, in the two phases of occlusion, and for shadow views, over the slots and through the tree.
 #test
 {
@@ -436,6 +498,8 @@ private func sortRecords(words: [*] u32, count, stride: u32)
         let start  = cullScene(ref scene, ref screen, {phase: .First, hasTree: hasTree}, before.toSlice())
         let second = cullScene(ref scene, ref screen, {phase: .Second, hasTree: hasTree, hasHistory: true, hasDemand: true}, before.toSlice())
         let shadow = cullScene(ref scene, ref screen, {phase: .ShadowViews, hasTree: hasTree, hasSeeds: true}, before.toSlice())
+        let waiting = cullScene(ref scene, ref screen, {phase: .ShadowViews, hasTree: hasTree, hasSeeds: true, seeds: 600, waitingRoot: true}, before.toSlice())
+        Swag.require(waiting.classic == shadow.classic and waiting.seeds == shadow.seeds)
         let counts = Format.toString("%, %, %, % and % instances, % and % seeds, % and % classic", all.kept, first.kept, start.kept, second.kept, shadow.kept, all.seeds, first.seeds, first.classic, shadow.classic)
         Swag.require(all.kept > 60 and start.kept == all.kept and first.kept > 10 and first.kept < all.kept, counts)
         Swag.require(second.kept > 10 and second.kept / 2 < all.kept - first.kept and shadow.kept > 30, counts)

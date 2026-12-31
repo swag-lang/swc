@@ -3,13 +3,104 @@
 
 using Core
 
+private const ShiftBytes = 64_u32
+
 // Copies, clears and compares ranges of bytes.
 private impl Emitter
 {
+    // The first copy reads exactly what the second overwrites. Moving a block
+    // of each in turn is safe when all three regions are disjoint.
+    mtd const canShiftBlocks(at: u32)->bool
+    {
+        let block = .body.blocks[.codeBlock]
+        let code  = .body.insts.toSlice()
+        let a     = code[at]
+        let b     = code[at + 1]
+
+        // Only pair the first two copies of a run. In particular a third
+        // copy must not see the second as the start of another pair.
+        if a.op != .MemCopy or
+           b.op != .MemCopy or
+           a.imm != b.imm or
+           (at > block.first and code[at - 1].op == .MemCopy)
+        {
+            return false
+        }
+
+        let x    = .body.addresses[a.c]
+        let y    = .body.addresses[a.a]
+        let z    = .body.addresses[b.a]
+        let size = cast(s64, a.imm)
+        let end  = cast(s64, .module.data.count) - size
+        return x.kind == .Data and
+               y.kind == .Data and
+               z.kind == .Data and
+               x.index == NoValue and
+               y.index == NoValue and
+               z.index == NoValue and
+               y.isSame(ref .body.addresses[b.c]) and
+               x.disp >= 0 and
+               y.disp >= 0 and
+               z.disp >= 0 and
+               x.disp <= end and
+               y.disp <= end and
+               z.disp <= end and
+               fits32(x.disp) and
+               fits32(y.disp) and
+               fits32(z.disp) and
+               (x.disp + size <= y.disp or y.disp + size <= x.disp) and
+               (x.disp + size <= z.disp or z.disp + size <= x.disp) and
+               (y.disp + size <= z.disp or z.disp + size <= y.disp)
+    }
+
+    // Read and write each block of the middle region together. Both
+    // copies already reserve the string registers and the high vector halves.
+    mtd shiftBlocks(first, second: *const Inst)
+    {
+        let asm     = ref .asm
+        let scratch = .abi.floatScratch
+        asm.lea(true, Rdi, .addressOf(first.c))
+        asm.lea(true, Rsi, .addressOf(first.a))
+        asm.lea(true, Rcx, .addressOf(second.a))
+        asm.movImm(R10, 0)
+        let start = asm.size()
+        for i in ShiftBytes / VectorBytes
+        {
+            let disp = cast(s32, i * VectorBytes)
+            asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rsi, index: R10, disp: disp}))
+            asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rdi, index: R10, disp: disp}))
+            asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rcx, index: R10, disp: disp}))
+            asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rsi, index: R10, disp: disp}))
+        }
+
+        asm.aluImm(.Add, true, regOperand(R10), cast(s32, ShiftBytes))
+        asm.aluImm(.Cmp, true, regOperand(R10), cast(s32, first.imm))
+        asm.repeatIf(.Below, start)
+        asm.clearHighVectors()
+    }
+
     mtd emitMemCopy(inst: *const Inst)
     {
         if inst.imm > MaxInlineBytes
         {
+            if not .isCopying and
+               inst.imm > MaxVectorBytes and
+               inst.imm <= 0x7FFF_FFFF and
+               not (inst.imm & (ShiftBytes - 1))
+            {
+                let block = .body.blocks[.codeBlock]
+                if .current > block.first and .canShiftBlocks(.current - 1)
+                {
+                    return
+                }
+
+                if .current + 1 < block.end and .canShiftBlocks(.current)
+                {
+                    .shiftBlocks(inst, ref .body.insts[.current + 1])
+                    return
+                }
+            }
+
             .emitLargeCopy(inst)
             return
         }

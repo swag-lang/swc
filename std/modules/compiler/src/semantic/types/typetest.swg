@@ -102,7 +102,7 @@ func isCompatible(body: *Body, type, goal: TypeId, node: NodeId)->bool
         return true
     }
 
-    let isLink = from.kind == .Pointer or from.kind == .BlockPointer
+    let isLink = TypeTable.isPointer(from.kind)
     let isRead = from.flags & .Const != .Zero and not (result.flags & .Const)
     if from.strict != 0 or result.strict != 0 or from.flags & .Maybe and not (result.flags & .Maybe)
     {

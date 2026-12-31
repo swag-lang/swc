@@ -289,7 +289,7 @@ func lowerInit(body: *Body, node: NodeId)
         let field = isStruct and not isRaw ? fieldTypeOf(body, type, 0) : type
         values.add(evaluateGiven(body, list[0], field))
         let found = body.kindOf(values[0].type)
-        isWhole = not isStruct or values[0].type == type or found == .Struct or found == .Record
+        isWhole = not isStruct or values[0].type == type or TypeTable.hasFields(found)
     }
 
     let limit = isWhole ? 1_u64 : cast(u64, program.types.structOf(type).fieldCount)

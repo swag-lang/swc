@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 #global namespace Formatting
 
 using Core
@@ -88,6 +89,7 @@ private struct CaseRow
 // With a column limit, a long line breaks at the highest place of its expression that fits.
 private struct Wrapper
 {
+    #[Swag.View]
     model:      *Model
     lists:      Array!{ItemList}
     items:      Array!{u32}
@@ -112,6 +114,9 @@ private struct Wrapper
 }
 
 func arrangeWraps(model: *Model)
+    where ends model.hangingLines
+    where ends model.lineStarts
+    where ends model.text
 {
     let options = ref model.options
     var wrapper = Wrapper{model}
@@ -1246,9 +1251,13 @@ private impl Wrapper
         }
 
         .model.collectLineStarts()
-        for line in .model.lineStarts where .model.lineColumns(line) > limit
+        for i in .model.lineStarts.count
         {
-            .wrapLine(line)
+            let line = .model.lineStarts[i]
+            if .model.lineColumns(line) > limit
+            {
+                .wrapLine(line)
+            }
         }
     }
 

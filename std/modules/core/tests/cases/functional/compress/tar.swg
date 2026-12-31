@@ -13,6 +13,23 @@ func octal(result: [..] u8, value: u64)
     }
 }
 
+// Writes the checksum of a header, which reads its own field as spaces.
+func sign(header: [..] u8)
+{
+    for index in 148 until 156
+    {
+        header[index] = ' '
+    }
+
+    var checksum: u64
+    for value in header
+    {
+        checksum += value
+    }
+
+    octal(header[148 until 155], checksum)
+}
+
 // Appends one header and its payload, padded to whole blocks.
 func append(archive: *Array!{u8},
             name,
@@ -32,19 +49,7 @@ func append(archive: *Array!{u8},
     Slice.copy(header[257 until 257 + magic.count], magic)
     Slice.copy(header[345 until 345 + prefix.count], prefix)
 
-    for index in 148 until 156
-    {
-        header[index] = ' '
-    }
-
-    var checksum: u64
-    for value in header
-    {
-        checksum += value
-    }
-
-    octal(header[148 until 155], checksum)
-
+    sign(header)
     archive.add(header)
     archive.add(cast([..] const u8, content))
     for _ in (512 - content.count % 512) % 512
@@ -278,4 +283,79 @@ func appendModified(archive: *Array!{u8}, value: string, type: u8 = 'x')
         Swag.require(expect reader.next(ref entry))
         Swag.require(entry.modified == (time.year ? time.toLocal() : time))
     }
+}
+
+// The headers `L` and `K` of GNU carry what does not fit in the header of the next member.
+#test
+{
+    const LongPath   = "a/path/that/needs/more/than/the/hundred/bytes/of/a/header/because/its/folders/are/deep/and/it/goes/on/file.txt"
+    const LongTarget = "../target"
+
+    // The mode covers its hundred-and-first byte, in the middle of a character.
+    const CutPath = "a/path/that/needs/more/than/the/hundred/bytes/of/a/header/because/its/folders/are/deep/and/it/goes/é"
+    var archive: Array!{u8}
+    append(ref archive, "././@LongLink", "../target\0", 'K', magic: "ustar  ")
+    append(ref archive, "././@LongLink", Format.toString("%\0", LongPath), 'L', magic: "ustar  ")
+    append(ref archive, CutPath, "", '2', "cut", magic: "ustar  ")
+    append(ref archive, "contiguous", "payload", '7', magic: "ustar  ")
+    terminate(ref archive)
+
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry: Tar.Entry
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.path == LongPath and entry.kind == .SymbolicLink and entry.linkTarget == LongTarget)
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.path == "contiguous" and
+                 entry.kind == .File and
+                 entry.size == 7 and
+                 entry.linkTarget.isEmpty())
+    Swag.require(not expect reader.next(ref entry))
+}
+
+// GNU stores the numbers that need too many octal digits as big-endian integers.
+#test
+{
+    var archive: Array!{u8}
+    append(ref archive, "file", "payload")
+    append(ref archive, "next", "")
+    terminate(ref archive)
+
+    let header = archive[until 512]
+    const Before1970: [12] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+    const Seven:      [12] u8 = [0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]
+    const TooLarge:   [12] u8 = [0x80, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    Slice.copy(header[124 until 136], Seven)
+    Slice.copy(header[136 until 148], Before1970)
+    sign(header)
+
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry: Tar.Entry
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.size == 7 and entry.modified == Time.DateTime{1969, 12, 31, 23, 59, 59}.toLocal())
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.path == "next")
+
+    for value in [TooLarge, Before1970]
+    {
+        Slice.copy(header[124 until 136], value)
+        sign(header)
+        reader = Tar.Reader.create(archive.toSlice())
+        var failure: Swag.Error
+        discard catch reader.next(ref entry) into failure
+        Swag.require((assume cast(*Tar.TarError, failure.value())).fault == .Number)
+    }
+}
+
+// The payload of a sparse file is not its content, so nobody may take it for that.
+#test
+{
+    var archive: Array!{u8}
+    append(ref archive, "record", "22 GNU.sparse.major=1\n", 'x')
+    append(ref archive, "GNUSparseFile.0/file", "1\n0\n7\n")
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry:   Tar.Entry
+    var failure: Swag.Error
+    discard catch reader.next(ref entry) into failure
+    let error = assume cast(*Tar.TarError, failure.value())
+    Swag.require(error.fault == .Type and error.isUnsupported())
 }

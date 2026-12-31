@@ -176,7 +176,7 @@ func isInvalid(bytes: [..] const u8)->bool
     var line: Array!{u8}
     line.resize(1100 * 1024)
     line.fill(' ')
-    requireFailure!{Errors.OverflowError}(cast(string, line.toSlice()), "1048576 bytes")
+    requireFailure!{Errors.OverflowError}(cast(string, line.toSlice()), "1.00 MB")
 }
 
 // Counts and indices of a hostile file fail before they size anything.
@@ -211,7 +211,7 @@ func isInvalid(bytes: [..] const u8)->bool
     requireFailure!{Errors.OverflowError}(quad, "3 vertices", {maxVertices: 3})
     requireFailure!{Errors.OverflowError}(quad, "5 triangle indices", {maxIndices: 5})
     requireFailure!{Errors.OverflowError}(quad, "0 nodes", {maxNodes: 0})
-    requireFailure!{Errors.OverflowError}(quad, "64 bytes", {maxInputBytes: 64})
+    requireFailure!{Errors.OverflowError}(quad, "64 B", {maxInputBytes: 64})
 
     for big in [false, true]
     {

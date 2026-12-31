@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Only the dense static opaque mesh enters the existing page-cook path. All
-// originals draw immediately, and a warm upload opens the same hierarchy.
+// single-level meshes draw immediately. A streamed one waits for the base.
 func checkEagerClusterCook(rawPages: bool)
 {
     let dense = clusterPageShape(16)
@@ -95,7 +95,7 @@ func checkEagerClusterCook(rawPages: bool)
         for mesh, index in scene.meshes
         {
             Swag.require(mesh.primitives[0].deferred.isEmpty())
-            Swag.require(renderer.primitives[index].indexCount == mesh.primitives[0].indices.count)
+            Swag.require(renderer.primitives[index].indexCount == (index ? mesh.primitives[0].indices.count : 0))
         }
 
         Swag.require(renderer.meshStreamingStats().primitives == 1)
@@ -105,12 +105,15 @@ func checkEagerClusterCook(rawPages: bool)
         let cache = unwrap renderer.cookCache
         if not pass
         {
-            drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.cookStats().meshCookLimited == 1)
-            Swag.require(renderer.primitives[0].indexCount == dense.indices.count and cache.stats().published == 0)
+            drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0)
+            Swag.require(renderer.cookStats().meshCookLimited == 1)
+            Swag.require(renderer.primitives[0].indexCount < dense.indices.count and cache.stats().published == 0)
             Swag.require(renderer.meshStreamingStats().resident == 1 and renderer.meshStreamingStats().failed == 0)
             continue
         }
 
+        drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0)
+        Swag.require(renderer.primitives[0].indexCount < dense.indices.count)
         drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().regions > 0)
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.failed == 0 and stats.primitives == 1 and stats.drawnTriangles > 0)

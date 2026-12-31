@@ -295,7 +295,7 @@ private impl ValueAnalyzer
             // The next block needs no copy when it only comes from this one.
             carried = NoValue
             let following = i + 1 < .graph.order.count ? .graph.order[i + 1] : NoValue
-            for target in [next.first, next.second] where target != NoValue
+            for target in next
             {
                 if function.code[function.blocks[target].first].op == .Trap
                 {

@@ -39,8 +39,9 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
 
 // The traced scene takes the coarsest level whose error is below the bound, level zero when
 // none is, and the coarsest when nothing is traced. The memory plan holds every level from the
-// proxy to the coarsest whatever the budget and the view, and streams them right after the
-// coarsest one; the finer levels compete for what is left, as before.
+// proxy to the coarsest whatever the view, while the proxies stay within their share of the budget,
+// and streams them right after the coarsest one; the finer levels compete for what is left. Past
+// that share the proxy becomes coarser, for good.
 #test
 {
     let bytes: [4] u64 = [800, 400, 200, 100]
@@ -62,22 +63,25 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     let traced = ref streaming.meshes[0]
     let near   = ref streaming.meshes[1]
 
-    // Unseen, the traced primitive keeps its proxy under any budget.
-    streaming.plan(0)
-    Swag.require(traced.target == 1 and near.target == 3, "the proxy is not a fixed cost of the plan")
-
-    // 700 bytes for the proxy and its coarser levels, 100 for the other coarsest level: what is
-    // left goes to the finer levels the screen needs.
-    streaming.plan(1000)
-    Swag.require(traced.target == 1 and near.target == 2)
+    // Unseen, the traced primitive keeps its proxy: 700 bytes with its coarser levels, and 100 for
+    // the other coarsest level. What is left goes to the finer levels the screen needs.
+    streaming.plan(1400)
+    Swag.require(traced.target == 1 and near.target == 1, "the proxy is not a fixed cost of the plan")
 
     // Every level of the traced primitive resident and unseen: its level zero goes first, the
     // proxy never.
     traced.resident = 0
-    streaming.plan(1000)
-    Swag.require(traced.target == 1 and near.target == 2, "the plan evicted a proxy level")
+    streaming.plan(1400)
+    Swag.require(traced.target == 1 and near.target == 1, "the plan evicted a proxy level")
     streaming.plan(Swag.U64.Max)
     Swag.require(traced.target == 0 and near.target == 0)
+
+    // Once the traced scene holds its own copy, the level goes with the others of an unseen mesh.
+    traced.traced = true
+    streaming.plan(0)
+    Swag.require(traced.target == 3 and near.target == 3)
+    Swag.require(streaming.levelPriority(traced, 3) - streaming.levelPriority(traced, 1) > MeshStreaming.ProxyLag)
+    traced.traced = false
 
     // The levels down to the proxy come right after the coarsest one, the finer ones after.
     traced.seen  = true
@@ -87,6 +91,13 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(streaming.levelPriority(traced, 1) == coarse - MeshStreaming.ProxyLag)
     Swag.require(streaming.levelPriority(traced, 0) < coarse - MeshStreaming.ProxyLag)
     Swag.require(streaming.stats().proxyBytes == 600)
+
+    // 800 bytes past the coarsest levels leave 400 to the proxies: the proxy of 600 becomes the one
+    // of 200, and stays so once there is room again.
+    streaming.plan(1000)
+    Swag.require(traced.proxy == 2 and streaming.stats().proxyBytes == 200, "a proxy past the share did not become coarser")
+    streaming.plan(Swag.U64.Max)
+    Swag.require(traced.proxy == 2)
 }
 
 // A withdrawn proxy keeps its storage until its worker ends, without joining the worker.
@@ -160,6 +171,8 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
         streaming.owners.add(request.id(), 0)
         streaming.loader.waitFor(request)
 
+        // Another cook would bring another proxy, which replaces the first.
+        mesh.traced = false
         var spent = 0_u64
         expect renderer.writeDelivery(streaming, {0, 0, request}, ref spent, baseOnly: true)
         Swag.require(not mesh.levels[0].request.isValid() and traced.staged.count == 1)
@@ -296,10 +309,17 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     Swag.require(traced.errors[0] == 0.1 and traced.errors[1] == 0.2 and traced.revision == 1)
     Swag.require(traced.stats().proxies == 2 and traced.stats().updates == 1)
 
-    // Without an asynchronous service window, publish the ready geometry straight away.
+    // A replacement with a costly placement pass groups more than one
+    // frame of arrivals, but must flush immediately when no more are due.
+    traced.placementNs = FrameNs
     traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
     traced.awaitStaged()
-    Swag.require(expect traced.update(gpu), "a full batch waited")
+    Swag.require(not expect traced.update(gpu, budget: window))
+    window.startNs += FrameNs
+    Swag.require(not expect traced.update(gpu, budget: window))
+    Swag.require(expect traced.update(gpu, func||()->bool => false, budget: window))
+    traced.placementNs = 0
+
     Swag.require(traced.entered.count == 1 and
                  traced.entered[0] == 2 and
                  traced.primitives[2].triangleCount == largeTriangles)
@@ -450,8 +470,8 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
 }
 
 // Streamed primitives enter the traced scene through the proxy level the probe spacing gives
-// them, scaled by their placement, whatever the camera: from afar, the proxy and the levels
-// coarser than it stay resident, the instances carry the proxy's error in world units, and
+// them, scaled by their placement, whatever the camera: once it holds them, the
+// views alone decide which levels stay resident, the instances carry the proxy's error in world units, and
 // once every proxy entered the traced scene does not change as the camera turns and the drawn
 // levels follow it. Without a traced scene, nothing of this runs.
 #test
@@ -492,11 +512,11 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
         let coarsest = cast(u32, streamed.levels.count - 1)
         let proxy    = proxyLevelOf(streamed.levels.toSlice(), 0.5 * Spacing / scales[index])
         Swag.require(streamed.proxy == proxy, "the proxy is not the level the probe spacing gives")
-        Swag.require(streamed.resident <= proxy, "a proxy is not resident from afar")
+        Swag.require(streamed.traced and streamed.base() == coarsest, "the traced scene did not take over a proxy")
         Swag.require(renderer.rayScene.primitives[streamed.primitive].triangleCount == streamed.levels[proxy].indexCount / 3)
         Swag.require(renderer.rayScene.errors[streamed.primitive] == streamed.levels[proxy].error)
         anyFiner = anyFiner or proxy < coarsest
-        for instance in renderer.rayScene.instances where instance.primitive == streamed.primitive
+        for instance in renderer.rayScene.ordered where instance.primitive == streamed.primitive
         {
             Swag.require(Math.abs(instance.offset - streamed.levels[proxy].error * scales[index]) <= 1e-6 * scales[index])
         }

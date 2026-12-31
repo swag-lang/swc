@@ -30,8 +30,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
-    Swag.require(view.views.bounds.id != 0 and view.views.counts.boxes >= 2)
-    Swag.require(view.views.counts.wires != 0)
+    Swag.require(view.views.bounds.id == 0 and view.views.normals.id == 0)
     Swag.require(not view.gridSettings().visible)
 
     let strings = Viewers.Model.texts()
@@ -56,8 +55,14 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(not view.settings.boundsVisible)
 
     discard runModelLensRow(ref host, view, strings.cmd_ShowNormals)
-    discard runModelLensRow(ref host, view, strings.cmd_ShowWireframe)
-    Swag.require(view.settings.normalsVisible and view.settings.wireframeVisible)
+    Swag.require(view.settings.normalsVisible)
+    Threading.waitUntil("the inspection drawings asked for", func|host = ref host, view|()->bool
+    {
+        host.runFrames(1)
+        return view.views.normals.id != 0
+    })
+
+    Swag.require(view.views.counts.normals != 0)
 
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowGrid))
     Swag.require(view.gridSettings().visible and view.settings.gridVisible)
@@ -71,7 +76,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var page: OptionSheet.Page
     view.describeOptions(ref page)
     let rows = page.rows.toSlice()
-    Swag.require(rows.count == 7)
+    Swag.require(rows.count == 6)
     Swag.require(rows[0].kind == .Link and
                  rows[0].label.text == strings.ui_Light and
                  rows[0].value.text == Format.toString("% · %", strings.ui_NaturalLighting, strings.ui_BuiltInSky))
@@ -79,16 +84,15 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  rows[1].label.text == strings.ui_Inspect and
                  rows[1].value.text == strings.ui_Normals)
     Swag.require(rows[2].kind == .Toggle and rows[2].label.text == strings.ui_Grid and rows[2].checked)
-    Swag.require(rows[3].kind == .Toggle and rows[3].label.text == strings.ui_Wireframe and rows[3].checked)
-    Swag.require(rows[4].kind == .Link and
-                 rows[4].label.text == strings.ui_RenderQuality and
-                 rows[4].value.text == strings.ui_QualityHigh)
+    Swag.require(rows[3].kind == .Link and
+                 rows[3].label.text == strings.ui_RenderQuality and
+                 rows[3].value.text == strings.ui_QualityHigh)
+    Swag.require(rows[4].kind == .Action and
+                 rows[4].label.text == strings.ui_RendererOptions and
+                 rows[4].closesSheet)
     Swag.require(rows[5].kind == .Action and
-                 rows[5].label.text == strings.ui_RendererOptions and
+                 rows[5].label.text == strings.cmd_ResetModelOptions and
                  rows[5].closesSheet)
-    Swag.require(rows[6].kind == .Action and
-                 rows[6].label.text == strings.cmd_ResetModelOptions and
-                 rows[6].closesSheet)
 
     var inspect: OptionSheet.Page
     rows[1].buildLink(ref inspect)
@@ -132,7 +136,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  lightRows[8].label.text == strings.ui_Exposure)
 
     var quality: OptionSheet.Page
-    rows[4].buildLink(ref quality)
+    rows[3].buildLink(ref quality)
     let qualityRows = quality.rows.toSlice()
     Swag.require(quality.isChoiceList() and qualityRows.count == 4)
     Swag.require(qualityRows[2].label.text == strings.ui_QualityHigh and qualityRows[2].checked)
@@ -260,8 +264,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                view.settings.exposureStops == 0 and
                view.settings.environmentBackground)
     Swag.check(not view.settings.gridVisible and
-               not view.settings.normalsVisible and
-               not view.settings.wireframeVisible)
+               not view.settings.normalsVisible)
     Swag.check(Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing == 1 and
                Viewers.Model.g_ModelMemory.settings.exposureStops == 2 and
                Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")
@@ -337,8 +340,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(view.gridSettings().visible and view.grid!.get().visible)
     host.keyPress(.B)
     host.keyPress(.N)
-    discard runModelLensRow(ref host, view, Viewers.Model.texts().cmd_ShowWireframe)
-    Swag.require(view.settings.boundsVisible and view.settings.normalsVisible and view.settings.wireframeVisible)
+    Swag.require(view.settings.boundsVisible and view.settings.normalsVisible)
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())

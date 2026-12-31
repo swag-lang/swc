@@ -83,7 +83,7 @@ impl MemoryChecker
     {
         .laterGiven.start(.graph.regions.count)
         let program = unwrap .program
-        for ref inst, at in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst, at in .code!.code where isCall(inst.op)
         {
             let callee = .callees[at]
             if callee == NoValue or .isEnd[at]
@@ -117,7 +117,7 @@ impl MemoryChecker
         }
 
         let kind = program.types.kindOf(item.type)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return false
         }

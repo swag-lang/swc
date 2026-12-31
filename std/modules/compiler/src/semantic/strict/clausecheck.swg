@@ -38,7 +38,6 @@ func isTrustedWhole(info: *const FunctionInfo)->bool => info.attributes.flags & 
 // Tells whether a function runs its own code, that a call from another module can reach.
 func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     if info.kind != .Normal or
        info.isLambda or
        info.symbol == 0 or
@@ -201,7 +200,7 @@ private impl ClauseCheck
         while item != Native.Invalid and step.first != AnyOffset and step.size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or not isOwn and types.sizeOf(item) == step.size and rest == 0
+            if not TypeTable.hasFields(kind) or not isOwn and types.sizeOf(item) == step.size and rest == 0
             {
                 break
             }
@@ -821,9 +820,9 @@ private impl ClauseCheck
         {
             let instance = ref program.instances[number - 1]
             let generic  = ref program.generics[instance.generic]
-            for i in generic.paramCount where program.genericArgs[instance.firstArg + i].type == type
+            for ref argument, i in program.argumentsOf(instance) where argument.type == type
             {
-                return String.from(program.names.get(program.genericParams[generic.firstParam + i].name))
+                return String.from(program.names.get(program.paramsOf(generic)[i].name))
             }
         }
 

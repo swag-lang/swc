@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // The high-level memory encoder mirrors `Image.decode` without touching the file system.
@@ -13,7 +15,7 @@ using Swag, Core
 
     let decoded = expect Image.decode("memory.png", bytes)
     assertImage(decoded, 2, 1, .RGBA8)
-    Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.byteCount) == 0)
+    Swag.require(Slice.equals(source.pixels.toSlice(), decoded.pixels.toSlice()))
 }
 
 // The direct PNG encoder preserves the bytes produced by extension-based encoding.
@@ -29,7 +31,7 @@ using Swag, Core
     direct.makeLinear()
     let bytes = nnBytes(direct.toSlice())
     Swag.require(bytes.count == generic.count)
-    Swag.require(Memory.compare(bytes.buffer, generic.storage(), bytes.count) == 0)
+    Swag.require(Slice.equals(bytes, generic.toSlice()))
 
     requireError(try Png.encode(Image{}), Core.Errors.InvalidFormatError)
 }
@@ -42,7 +44,7 @@ using Swag, Core
     requireError(try released.encodeToBytes("released.png"))
 
     var truncated = Image.create(1, 1, .RGBA8)
-    truncated.pixels.count = 0
+    truncated.pixels.truncate(0)
     requireError(try truncated.encodeToBytes("truncated.png"))
 }
 
@@ -54,6 +56,7 @@ func assertPngPixelAt(img: Image, x, yFromBottom: s32, r, g, b, a: u8)
 }
 
 func assertLoadedPng(fileName: string, width, height: s32, pf: PixelFormat, r, g, b, a: u8)
+    where waits
 {
     let img = expect Image.load(getTestFixturePath(fileName))
     Swag.require(img.isValid())
@@ -87,6 +90,7 @@ func assertPngHasChunk(bytes: [..] const u8, c0, c1, c2, c3: u8)
 }
 
 func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: maybe any = null)
+    where waits
 {
     let cb    = expect src.encode("memory.png", options)
     let bytes = nnBytes(cb.toSlice())
@@ -101,7 +105,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
     Swag.require(img.height == src.height)
     Swag.require(img.pixelFormat == expectedPf)
     Swag.require(img.pixels.count == src.pixels.count)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
 }
 
 #test
@@ -132,7 +136,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
                 expected[3 + i] = cast(u8, (value & 0xFF))
             }
 
-            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(ref source[1], count), Swag.makeSlice(ref actual[3], count), bytesPerPixel)
+            PackedPixel.restoreHorizontalDeltas(source[1 until 1 + count], actual[3 until 3 + count], bytesPerPixel)
             for i in Capacity
             {
                 Swag.require(actual[i] == expected[i])
@@ -140,7 +144,7 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
 
             if count % bytesPerPixel == 0
             {
-                Memory.copy(ref actual[3], ref source[1], count)
+                Slice.copy(actual[3 until 3 + count], source[1 until 1 + count])
                 Swag.require(PackedPixel.restoreHorizontalDeltasInPlace(actual[3 until 3 + count], bytesPerPixel))
                 for i in Capacity
                 {
@@ -749,11 +753,14 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
     }
 }
 
-func addPngU16Be(result: *ConcatBuffer, value: u16) => result.addBigEndian(value)
+func addPngU16Be(result: *ConcatBuffer, value: u16)
+    where ends result.firstBucket => result.addBigEndian(value)
 
-func addPngU32Be(result: *ConcatBuffer, value: u32) => result.addBigEndian(value)
+func addPngU32Be(result: *ConcatBuffer, value: u32)
+    where ends result.firstBucket => result.addBigEndian(value)
 
 func addPngChunk(result: *ConcatBuffer, chunkType: string, data: [..] const u8)
+    where ends result.firstBucket
 {
     Swag.require(chunkType.count == 4)
     addPngU32Be(result, cast(u32, data.count))
@@ -767,12 +774,14 @@ func addPngChunk(result: *ConcatBuffer, chunkType: string, data: [..] const u8)
 }
 
 func addPngSignature(result: *ConcatBuffer)
+    where ends result.firstBucket
 {
     const signature: [8] u8 = [137, 80, 78, 71, 13, 10, 26, 10]
     result.addBytes(signature)
 }
 
 func addPngHeader(result: *ConcatBuffer, width, height: u32, bitDepth, colorType: u8, interlaced = false)
+    where ends result.firstBucket
 {
     var ihdr: ConcatBuffer
     addPngU32Be(ref ihdr, width)
@@ -786,6 +795,7 @@ func addPngHeader(result: *ConcatBuffer, width, height: u32, bitDepth, colorType
 }
 
 func addPngImageData(result: *ConcatBuffer, raw: [..] const u8)
+    where ends result.firstBucket
 {
     var zlib: Compress.ZLib
     let compressed = expect zlib.compress(raw, .Default)
@@ -827,7 +837,8 @@ func buildCgbiPng(width, height: u32, colorType: u8, scanlines: [..] const u8, d
     {
         for x in Width
         {
-            let pixel = scanlines.buffer + y * Stride + 1 + x * 4
+            let offset = y * Stride + 1 + x * 4
+            let pixel  = scanlines[offset until offset + 4]
             pixel[0] = cast(u8, 16 + x)
             pixel[1] = cast(u8, 32 + y)
             pixel[2] = 96
@@ -1153,6 +1164,7 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
 }
 
 func assertPngDecodeFails(fileName: string, encoded: *ConcatBuffer)
+    where waits
 {
     let bytes = encoded.toArray()
     requireError(try Image.decode(fileName, nnBytes(bytes.toSlice()), {}))
@@ -1730,8 +1742,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let rgbaImg = expect Image.decode("rgba16.png", nnBytes(rgbaPng.toSlice()), {})
     Swag.require(rgbaImg.pixelFormat == .RGBA16)
     assertPngPixelAt(rgbaImg, 0, 0, 18_u8, 128_u8, 255_u8, 1_u8)
-    let rgbaRaw = cast([*] const u16, rgbaImg.pixels.storage())
-    Swag.require(rgbaRaw[0] == 0x1234 and rgbaRaw[1] == 0x8080 and rgbaRaw[2] == 0xFFFF and rgbaRaw[3] == 0x0101)
+    let rgbaRaw   = rgbaImg.pixels.toSlice()
+    let rgbaPixel = Slice.loadAt!{#type [4] u16}(rgbaRaw)
+    Swag.require(rgbaPixel == [0x1234_u16, 0x8080, 0xFFFF, 0x0101])
 }
 
 // Gray transparency compares both bytes with disjoint and overlapping storage.
@@ -1795,14 +1808,14 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     samples[0] = Key
     samples[samples.count - 1] = Key
     let transparent: [1] u16 = [Key]
-    let source = Swag.makeSlice(ref samples[0], samples.count)
-    let key    = Swag.makeSlice(ref transparent[0], transparent.count)
+    let source = samples[until samples.count]
+    let key    = transparent[until transparent.count]
     for interlace in [false, true]
     {
         let png   = buildPng16(Width, Height, 0, interlace, source, key)
         let image = expect Image.decode("gray16-alpha.png", nnBytes(png.toSlice()))
         Swag.require(image.pixelFormat == .GrayAlpha16 and image.width == Width and image.height == Height)
-        let pixels = cast([*] const u16, image.pixels.storage())
+        let pixels = image.pixels.toSlice()
         let width  = cast(u64, Width)
         let height = cast(u64, Height)
         for y in height
@@ -1811,8 +1824,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
             {
                 let gray  = samples[y * width + x]
                 let index = 2 * ((height - y - 1) * width + x)
-                Swag.require(pixels[index] == gray)
-                Swag.require(pixels[index + 1] == (gray == Key ? 0_u16 : 0xFFFF_u16))
+                let pixel = Slice.loadAt!{#type [2] u16}(pixels, index * 2)
+                Swag.require(pixel[0] == gray)
+                Swag.require(pixel[1] == (gray == Key ? 0_u16 : 0xFFFF_u16))
             }
         }
     }
@@ -1881,10 +1895,10 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let alphaPng   = buildPng16(9, 1, 4, false, alphaSamples.toSlice())
     let alphaImage = expect Image.decode("gray-alpha16.png", nnBytes(alphaPng.toSlice()), {})
     Swag.require(alphaImage.pixelFormat == .GrayAlpha16)
-    let alphaRaw = cast([*] const u16, alphaImage.pixels.storage())
+    let alphaRaw = alphaImage.pixels.toSlice()
     for i in 18
     {
-        Swag.require(alphaRaw[i] == alphaSamples[i])
+        Swag.require(Slice.loadAt!{u16}(alphaRaw, i * 2) == alphaSamples[i])
     }
 
     var graySamples: Array!{u16}
@@ -1895,9 +1909,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let grayPng   = buildPng16(2, 1, 0, false, graySamples.toSlice(), key.toSlice())
     let grayImage = expect Image.decode("gray16-trns.png", nnBytes(grayPng.toSlice()), {})
     Swag.require(grayImage.pixelFormat == .GrayAlpha16)
-    let grayRaw = cast([*] const u16, grayImage.pixels.storage())
-    Swag.require(grayRaw[0] == 0x1234 and grayRaw[1] == 0)
-    Swag.require(grayRaw[2] == 0x1235 and grayRaw[3] == 0xFFFF)
+    let grayRaw = grayImage.pixels.toSlice()
+    let gray    = Slice.loadAt!{#type [4] u16}(grayRaw)
+    Swag.require(gray == [0x1234_u16, 0, 0x1235, 0xFFFF])
 }
 
 // A 16-bit tRNS key compares the original samples before reduction to 8 bits.
@@ -1920,9 +1934,9 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let img = expect Image.decode("rgb16-trns.png", nnBytes(png.toSlice()), {})
     Swag.require(img.pixelFormat == .RGBA16)
     Swag.require(img.pixels.buffer != null)
-    let raw = cast([*] const u16, img.pixels.storage())
-    Swag.require(raw[3] == 0_u16)
-    Swag.require(raw[7] == 0xFFFF_u16)
+    let raw = img.pixels.toSlice()
+    Swag.require(Slice.loadAt!{u16}(raw, 6) == 0_u16)
+    Swag.require(Slice.loadAt!{u16}(raw, 14) == 0xFFFF_u16)
 }
 
 // Gray8 expansion uses the same keyed sample for both its vector and scalar output.
@@ -2013,19 +2027,20 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
         let png   = buildPng16(Width, Height, 2, interlace, samples.toSlice(), key.toSlice())
         let image = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()))
         Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGBA16)
-        let raw = cast([*] const u16, image.pixels.storage())
+        let raw = image.pixels.toSlice()
         for y in height
         {
             for x in width
             {
                 let source = y * width + x
                 let target = (height - y - 1) * width + x
+                let pixel  = Slice.loadAt!{#type [4] u16}(raw, 8 * target)
                 for channel in 3_u64
                 {
-                    Swag.require(raw[4 * target + channel] == samples[3 * source + channel])
+                    Swag.require(pixel[channel] == samples[3 * source + channel])
                 }
 
-                Swag.require(raw[4 * target + 3] == ((source & 1) != 0 ? 0xFFFF_u16 : 0_u16))
+                Swag.require(pixel[3] == ((source & 1) != 0 ? 0xFFFF_u16 : 0_u16))
             }
         }
     }
@@ -2098,7 +2113,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     addPngChunk(ref validGray, "IEND", "")
     let image = expect Image.decode("gray-key-limit.png", nnBytes(validGray.toSlice()), {})
     Swag.require(image.pixelFormat == .GrayAlpha8)
-    let pixel = cast([*] const u8, image.pixels.storage())
+    let pixel = image.pixels.toSlice()
     Swag.require(pixel[0] == 255 and pixel[1] == 0)
 }
 
@@ -2242,11 +2257,17 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     Swag.require(cast(string, img.metadata[0].toSlice()) == "drawing.editor")
 }
 
+private func pngTextImage(metadata: ImageMetadata)->Image
+{
+    var image = Image.create(1, 1, .RGB8)
+    image.metadata.add(metadata)
+    return #move image
+}
+
 // PNG tEXt keywords outside the format's byte and spacing rules are rejected, while valid text
 // metadata still round-trips.
 #test
 {
-    var image = Image.create(1, 1, .RGB8)
     var longTag: ImageMetadata
     longTag.tag.resize(80)
     for index in longTag.tag.count
@@ -2255,41 +2276,34 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     }
 
     longTag.value = "value"
-    image.metadata.add(longTag)
-    var encoded:      ConcatBuffer
-    var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("long-keyword.png") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    let longImage = pngTextImage(longTag)
+    requireError(try longImage.encode("long-keyword.png"))
 
     var nulTag: ImageMetadata
     const TagWithNul: [3] u8 = ['A', 0, 'B']
-    nulTag.tag   = cast(string, Swag.makeSlice(ref TagWithNul[0], TagWithNul.count))
+    nulTag.tag   = cast(string, TagWithNul[until TagWithNul.count])
     nulTag.value = "value"
-    image.metadata.clear()
-    image.metadata.add(nulTag)
-    errorOutcome = {}
-    catch { encoded = try image.encode("nul-keyword.png") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    let nulImage = pngTextImage(nulTag)
+    requireError(try nulImage.encode("nul-keyword.png"))
 
     var controlTag: ImageMetadata
     const TagWithControl: [3] u8 = ['A', 1, 'B']
-    controlTag.tag   = cast(string, Swag.makeSlice(ref TagWithControl[0], TagWithControl.count))
+    controlTag.tag   = cast(string, TagWithControl[until TagWithControl.count])
     controlTag.value = "value"
-    image.metadata.clear()
-    image.metadata.add(controlTag)
-    errorOutcome = {}
-    catch { encoded = try image.encode("control-keyword.png") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    let controlImage = pngTextImage(controlTag)
+    requireError(try controlImage.encode("control-keyword.png"))
 
-    var validTag: ImageMetadata
-    validTag.tag   = "Editor.SourceFile"
-    validTag.value = "drawing.editor"
-    image.metadata.clear()
-    image.metadata.add(validTag)
-    encoded = expect image.encode("valid-keyword.png")
-    let decoded = expect Image.decode("valid-keyword.png", encoded.toSlice())
-    Swag.require(decoded.metadata.count == 1 and decoded.metadata[0].isTag("Editor.SourceFile"))
-    Swag.require(cast(string, decoded.metadata[0].toSlice()) == "drawing.editor")
+    scope
+    {
+        var validTag: ImageMetadata
+        validTag.tag   = "Editor.SourceFile"
+        validTag.value = "drawing.editor"
+        let validImage = pngTextImage(validTag)
+        let encoded    = expect validImage.encode("valid-keyword.png")
+        let decoded    = expect Image.decode("valid-keyword.png", encoded.toSlice())
+        Swag.require(decoded.metadata.count == 1 and decoded.metadata[0].isTag("Editor.SourceFile"))
+        Swag.require(cast(string, decoded.metadata[0].toSlice()) == "drawing.editor")
+    }
 
     var boundaryTag: ImageMetadata
     boundaryTag.tag.resize(79)
@@ -2299,21 +2313,18 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     }
 
     boundaryTag.value = "boundary"
-    image.metadata.clear()
-    image.metadata.add(boundaryTag)
-    encoded = expect image.encode("boundary-keyword.png")
-    let boundaryDecoded = expect Image.decode("boundary-keyword.png", encoded.toSlice())
+    let boundaryImage   = pngTextImage(boundaryTag)
+    let boundaryEncoded = expect boundaryImage.encode("boundary-keyword.png")
+    let boundaryDecoded = expect Image.decode("boundary-keyword.png", boundaryEncoded.toSlice())
     Swag.require(boundaryDecoded.metadata.count == 1 and boundaryDecoded.metadata[0].tag.count == 79)
     Swag.require(cast(string, boundaryDecoded.metadata[0].toSlice()) == "boundary")
 }
 
 #test
 {
-    var image = Image.create(1, 1, .RGB8)
     var metadata: ImageMetadata
     metadata.tag = "EmptyText"
-    image.metadata.add(metadata)
-
+    let image   = pngTextImage(metadata)
     let encoded = expect image.encode("empty-text.png")
     let decoded = expect Image.decode("empty-text.png", encoded.toSlice())
     Swag.require(decoded.metadata.count == 1)
@@ -2327,13 +2338,13 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let bad: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     var img: Image
     var err11Outcome: Swag.Error
-    catch { img = try Image.decode("bad.png", Swag.makeSlice(ref bad[0], bad.count), {}) } into err11Outcome
+    catch { img = try Image.decode("bad.png", bad, {}) } into err11Outcome
     let err11 = err11Outcome.value()
     Swag.require(err11 != null)
 
     let bytes = expect File.readAllBytes(getTestFixturePath("rgb.png"))
     var err13Outcome: Swag.Error
-    catch { img = try Image.decode("truncated.png", Swag.makeSlice(bytes.buffer, 32), {}) } into err13Outcome
+    catch { img = try Image.decode("truncated.png", bytes.toSlice()[until 32], {}) } into err13Outcome
     let err13 = err13Outcome.value()
     Swag.require(err13 != null)
 }
@@ -2344,7 +2355,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     var gray = Image.create(3, 2, .Gray8)
     for i in gray.byteCount
     {
-        gray.pixels.storage()[i] = cast(u8, (i * 41))
+        gray.pixels[i] = cast(u8, (i * 41))
     }
 
     assertEncodedPngRoundtrip(gray, .Gray8)
@@ -2352,7 +2363,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     var grayAlpha = Image.create(3, 2, .GrayAlpha8)
     for i in grayAlpha.byteCount
     {
-        grayAlpha.pixels.storage()[i] = cast(u8, (i * 19))
+        grayAlpha.pixels[i] = cast(u8, (i * 19))
     }
 
     assertEncodedPngRoundtrip(grayAlpha, .GrayAlpha8)
@@ -2360,7 +2371,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     var gray16 = Image.create(3, 2, .Gray16)
     for i in gray16.byteCount
     {
-        gray16.pixels.storage()[i] = cast(u8, (i * 23))
+        gray16.pixels[i] = cast(u8, (i * 23))
     }
 
     assertEncodedPngRoundtrip(gray16, .Gray16)
@@ -2368,14 +2379,14 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     var grayAlpha16 = Image.create(3, 2, .GrayAlpha16)
     for i in grayAlpha16.byteCount
     {
-        grayAlpha16.pixels.storage()[i] = cast(u8, (i * 11))
+        grayAlpha16.pixels[i] = cast(u8, (i * 11))
     }
 
     assertEncodedPngRoundtrip(grayAlpha16, .GrayAlpha16)
 
     var rgb = Image.create(2, 2, .RGB8)
     rgb.clear()
-    let rgbBuf = rgb.pixels.storage()
+    let rgbBuf = rgb.pixels.toSlice()
     rgbBuf[0]  = 10_u8
     rgbBuf[1]  = 20_u8
     rgbBuf[2]  = 30_u8
@@ -2386,7 +2397,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 
     var rgba = Image.create(2, 2, .RGBA8)
     rgba.clear()
-    let rgbaBuf = rgba.pixels.storage()
+    let rgbaBuf = rgba.pixels.toSlice()
     rgbaBuf[0]  = 1_u8
     rgbaBuf[1]  = 2_u8
     rgbaBuf[2]  = 3_u8
@@ -2398,19 +2409,19 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     assertEncodedPngRoundtrip(rgba, .RGBA8)
 
     var rgb16    = Image.create(2, 2, .RGB16)
-    let rgb16Buf = cast([*] u16, rgb16.pixels.storage())
+    let rgb16Buf = rgb16.pixels.toSlice()
     for i in 12
     {
-        rgb16Buf[i] = cast(u16, (i * 5003))
+        Slice.storeAt(rgb16Buf, i * 2, cast(u16, (i * 5003)))
     }
 
     assertEncodedPngRoundtrip(rgb16, .RGB16)
 
     var rgba16    = Image.create(2, 2, .RGBA16)
-    let rgba16Buf = cast([*] u16, rgba16.pixels.storage())
+    let rgba16Buf = rgba16.pixels.toSlice()
     for i in 16
     {
-        rgba16Buf[i] = cast(u16, (i * 4001))
+        Slice.storeAt(rgba16Buf, i * 2, cast(u16, (i * 4001)))
     }
 
     assertEncodedPngRoundtrip(rgba16, .RGBA16)
@@ -2420,7 +2431,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 #test
 {
     var bgr    = Image.create(1, 1, .BGR8)
-    let bgrBuf = bgr.pixels.storage()
+    let bgrBuf = bgr.pixels.toSlice()
     bgrBuf[0] = 30_u8
     bgrBuf[1] = 20_u8
     bgrBuf[2] = 10_u8
@@ -2431,7 +2442,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     assertPngPixelAt(bgrDecoded, 0, 0, 10_u8, 20_u8, 30_u8, 255_u8)
 
     var bgra    = Image.create(1, 1, .BGRA8)
-    let bgraBuf = bgra.pixels.storage()
+    let bgraBuf = bgra.pixels.toSlice()
     bgraBuf[0] = 7_u8
     bgraBuf[1] = 8_u8
     bgraBuf[2] = 9_u8
@@ -2461,7 +2472,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     discard expect File.writeAllBytes(path.toString(), cb)
     let img = expect Image.load(path.toString())
     Swag.require(img.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
 }
 
 // Default options enable filtering and Deflate compression, unlike an explicit
@@ -2483,7 +2494,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 
     compressed.makeLinear()
     let decoded = expect Image.decode("default-options.png", nnBytes(compressed.toSlice()), {})
-    Swag.require(Memory.compare(src.pixels.storage(), decoded.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), decoded.pixels.toSlice()))
 }
 
 // Encode Adam7-interlaced RGB and BGRA images, including odd dimensions that
@@ -2494,7 +2505,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     options.interlace = true
 
     var rgb    = Image.create(9, 7, .RGB8)
-    let rgbBuf = rgb.pixels.storage()
+    let rgbBuf = rgb.pixels.toSlice()
     for y in rgb.height
     {
         for x in rgb.width
@@ -2512,10 +2523,10 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 
     let decoded = expect Image.decode("adam7-rgb.png", rgbBytes, {})
     Swag.require(decoded.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(rgb.pixels.storage(), decoded.pixels.storage(), rgb.pixels.count) == 0)
+    Swag.require(Slice.equals(rgb.pixels.toSlice(), decoded.pixels.toSlice()))
 
     var bgra    = Image.create(9, 7, .BGRA8)
-    let bgraBuf = bgra.pixels.storage()
+    let bgraBuf = bgra.pixels.toSlice()
     for y in bgra.height
     {
         for x in bgra.width
@@ -2534,7 +2545,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 
     let bgraDecoded = expect Image.decode("adam7-bgra.png", bgraBytes, {})
     Swag.require(bgraDecoded.pixelFormat == .RGBA8)
-    let decodedBuf = bgraDecoded.pixels.storage()
+    let decodedBuf = bgraDecoded.pixels.toSlice()
     for i in cast(u64, bgra.width) * cast(u64, bgra.height)
     {
         let offset = i * 4

@@ -11,6 +11,7 @@ struct ImageDemand
 
 struct PublishedImageStatus
 {
+    waitingCook:    bool
     drawable:       bool
     complete:       bool
     failed:         bool
@@ -146,14 +147,15 @@ impl ImageStreaming
     {
         let settled  = .isSettled(image)
         let visible  = image.demand != UnseenDemand
-        let drawable = image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
+        let drawable = image.retryBytes ? image.residentBytes != 0 :
+                       image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
         let coarse   = visible and
                        drawable and
                        image.resident > 0 and
                        image.resident < image.levels.levelCount and
                        .levelPriority(image, image.resident - 1, 1) >= -1
-        return {drawable: drawable, coarse: coarse,
-                complete: image.stage == .Complete, failed: image.stage == .Failed, settled: settled, visible: visible,
+        return {drawable: drawable, coarse: coarse, waitingCook: visible and image.retryBytes != 0,
+                complete: image.stage == .Complete and not image.retryBytes, failed: image.stage == .Failed, settled: settled, visible: visible,
                 visibleSettled: visible and settled, format: image.residentBytes ? image.format : .Rgba8}
     }
 
@@ -174,6 +176,7 @@ impl ImageStreaming
 
         let after = .imageStatus(image)
         let stats = ref planner.stats
+        update(ref stats.waitingCook, before.waitingCook, after.waitingCook)
         update(ref stats.drawable, before.drawable, after.drawable)
         update(ref stats.complete, before.complete, after.complete)
         update(ref stats.failed, before.failed, after.failed)
@@ -336,7 +339,8 @@ impl ImageStreaming
         let first = deref resume % count
         let refusals = .requestAttempts - .requestsMade
         var visited = 0_u64
-        for offset in Math.min(count, cast(u64, ImageRequestAttemptsPerFrame))
+        let visits = .untimed ? Math.min(count, cast(u64, ImageRequestAttemptsPerFrame)) : count
+        for offset in visits
         {
             if not .canRequestImages()
             {

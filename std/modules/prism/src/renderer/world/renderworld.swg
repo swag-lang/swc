@@ -2,6 +2,18 @@
 
 using Core, Core.Math, Core.Math.Geometry
 
+// Compact references into the source instance array. An inactive block owns
+// no transforms in the render world and contributes no casters or ray instances.
+internal struct DistanceBlock
+{
+    node: u32
+    first: u32
+    count: u32
+    centers: Bounds
+    active: bool
+    full: bool
+}
+
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
 private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
@@ -91,10 +103,9 @@ internal const StreamGridParallelMin = 32_768_u64
 // The transform and culling data of a static placement, computed before assigning a live slot.
 internal struct PreparedStreamPlacement
 {
-    normalMatrix: Matrix4x4
-    box:          WorldBox
-    mirrored:     bool
-    singular:     bool
+    box:      WorldBox
+    mirrored: bool
+    singular: bool
 }
 
 internal impl WorldBox
@@ -335,7 +346,6 @@ struct RenderWorld
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:        Array!{Matrix4x4}
     placementRevision: u64                   // Identifies the current placements and model transforms.
-    normalMatrices:    Array!{Matrix4x4}     // Inverse transpose, or the cofactors of a singular transform.
     boxes:             Array!{WorldBox}      // World box of each instance.
     meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
     mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
@@ -348,7 +358,7 @@ struct RenderWorld
     irradianceBindingRevision: u64           // Changes when the slots are assigned different baked irradiance.
     liveCount:         u64
     depthRevision:     u64     // Changes when placements, deformation or wind can change scene depth.
-    localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
+    ownBoxes:          HashTable!{u32, WorldBox}     // Box in its own space of each instance that can leave the box of its mesh ([[localBox]]).
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
     deformFirst:    Array!{u32}     // First element of the slot's range.
@@ -430,7 +440,14 @@ struct RenderWorld
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
+    distanceBlocks: Array!{DistanceBlock}
+    distanceOrder: Array!{u32}
+    distanceEye: Vector3
+    distanceAll: bool
+    distanceView: bool
+    raySelection: RaySelection
     extracting:   bool     // Whether `extract` fills the world, which logs nothing until done.
+    still:        bool     // Whether nothing edits the world until it is cleared: it has no ring, and its readers keep no copy of what they read.
 }
 
 impl RenderWorld
@@ -439,9 +456,22 @@ impl RenderWorld
     //
     // Every node that a root reaches and that places a mesh becomes one instance per placement,
     // whose handles [[Prism.RenderWorld.instancesOf]] returns.
-    mtd extract(scene: *const Scene)
+    mtd extract(scene: *const Scene)->void => .extractScene(scene, still: false)
+
+    // Extracts a scene whose placements never change: the owner makes no edit before the next
+    // extraction. The world then keeps no change log, and its readers no copy of its instances.
+    internal mtd extractStill(scene: *const Scene)->void => .extractScene(scene, still: true)
+
+    internal mtd extractCameraScene(scene: *const Scene, eye: Vector3, all: bool)
+    {
+        .extractScene(scene, still: true, distanceView: true, eye: eye, all: all)
+    }
+
+    private mtd extractScene(scene: *const Scene, still: bool, distanceView = false, eye: Vector3 = {}, all = false)
     {
         .clear()
+        .still          = still
+        .distanceView   = distanceView
         .drawAtmosphere = scene.drawAtmosphere
         .environmentIntensity = scene.environmentIntensity
 
@@ -454,6 +484,7 @@ impl RenderWorld
         }
 
         .appendMeshCatalog(scene)
+        .reservePlacements(scene)
 
         // Walk the hierarchy from the roots, parents before children.
         let nodeCount = scene.nodes.count
@@ -493,6 +524,11 @@ impl RenderWorld
                 .hasNodeHierarchy   = true
                 pending.add(child)
             }
+        }
+
+        if distanceView
+        {
+            .updateDistanceBlocks(scene, eye, all)
         }
 
         // Skins read the world transforms of joints anywhere in the hierarchy.
@@ -619,14 +655,12 @@ impl RenderWorld
         {
             slot = cast(u32, .meshes.count)
             .transforms.add(transform)
-            .normalMatrices.add({})
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
             .singular.add(false)
             .moving.add(false)
             .cellFades.add(0)
-            .localBoxes.add({})
             .jointCounts.add(0)
             .jointSkins.add(NoSkin)
             .weightCounts.add(0)
@@ -654,7 +688,6 @@ impl RenderWorld
             .moving[slot] = false
         }
 
-        .localBoxes[slot] = .meshBoxes[mesh]
         .reserveDeformation(slot, jointCount, weightCount)
 
         .generations[slot] += 1
@@ -801,6 +834,11 @@ impl RenderWorld
             .deformationSerials.remove(slot)
         }
 
+        if not .ownBoxes.isEmpty()
+        {
+            .ownBoxes.remove(slot)
+        }
+
         .instancesRevision += 1
         .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
@@ -924,7 +962,6 @@ impl RenderWorld
         .transforms.clear()
         .placementRevision = 0
         .originRevision = 0
-        .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()
         .irradianceSlots = {}
@@ -936,7 +973,7 @@ impl RenderWorld
         .generations.clear()
         .freeSlots.clear()
         .liveCount = 0
-        .localBoxes.clear()
+        .ownBoxes.clear()
         .deformationSerials.clear()
         .deformFirst.clear()
         .deformCapacity.clear()
@@ -963,6 +1000,11 @@ impl RenderWorld
         .meshFirst.clear()
         .primitiveBoxes.clear()
         .placements.clear()
+        .distanceBlocks.clear()
+        .raySelection = {}
+        .distanceOrder.clear()
+        .distanceView = false
+        .distanceAll = false
         .placementNodes.clear()
         .placementSources.clear()
         .nodePlacements.clear()
@@ -989,6 +1031,7 @@ impl RenderWorld
         .castersQueued     = false
         .instancesRevision += 1
         .changeRing.clear()
+        .still = false
         .restartChanges(newLifetime: true)
     }
 
@@ -1286,7 +1329,7 @@ internal impl RenderWorld
         let determinant = transform.determinant()
         let box         = .meshBoxes[placement.mesh]
         let local       = .windBoxOf(box, placement.mesh)
-        return {rasterNormalMatrix(transform, determinant), local.transformed(transform), determinant < 0, determinant == 0}
+        return {local.transformed(transform), determinant < 0, determinant == 0}
     }
 
     // Writes the complete cell at once. The only work here is claiming slots and copying
@@ -1332,9 +1375,7 @@ internal impl RenderWorld
                 let mesh      = placement.mesh
                 world.meshes[slot]         = mesh
                 world.transforms[slot]     = placement.translated(input.offset)
-                world.normalMatrices[slot] = pose.normalMatrix
                 world.boxes[slot]          = pose.box
-                world.localBoxes[slot]     = world.meshBoxes[mesh]
                 world.mirrored[slot]       = pose.mirrored
                 world.singular[slot]       = pose.singular
                 world.moving[slot]         = false
@@ -1474,6 +1515,7 @@ internal impl RenderWorld
     {
         if not .changeRing.count
         {
+            Swag.assert(not .still or .extracting, "a still world is edited")
             return
         }
 
@@ -1516,6 +1558,11 @@ internal impl RenderWorld
     mtd reserveChanges()
         where ends .changeRing
     {
+        if .still
+        {
+            return
+        }
+
         let oldSize = .changeRing.count
         let needed  = Math.max(.meshes.count * 4, 1024)
         if oldSize >= needed
@@ -1620,6 +1667,34 @@ internal impl RenderWorld
         return result
     }
 
+    // Sizes the per-slot arrays for every placement of `scene`: growing them one instance at a
+    // time copies them again and again, and leaves room that nothing uses.
+    mtd reservePlacements(scene: *const Scene)
+    {
+        var count = 0_u64
+        for ref node in scene.nodes where node.mesh < .meshBoxes.count
+        {
+            count += node.placementCount()
+        }
+
+        .placements.reserve(count)
+        .placementNodes.reserve(count)
+        .placementSources.reserve(count)
+        .transforms.reserve(count)
+        .boxes.reserve(count)
+        .meshes.reserve(count)
+        .mirrored.reserve(count)
+        .singular.reserve(count)
+        .moving.reserve(count)
+        .cellFades.reserve(count)
+        .jointCounts.reserve(count)
+        .jointSkins.reserve(count)
+        .weightCounts.reserve(count)
+        .deformFirst.reserve(count)
+        .deformCapacity.reserve(count)
+        .generations.reserve(count)
+    }
+
     // Drops the free slots at the end of the per-slot arrays. Generations and palette
     // reservations stay available when those slots are used again.
     mtd dropFreeTail()
@@ -1636,14 +1711,12 @@ internal impl RenderWorld
         }
 
         .transforms.resize(count)
-        .normalMatrices.resize(count)
         .boxes.resize(count)
         .meshes.resize(count)
         .mirrored.resize(count)
         .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
-        .localBoxes.resize(count)
         .jointCounts.resize(count)
         .jointSkins.resize(count)
         .weightCounts.resize(count)
@@ -1687,6 +1760,14 @@ internal impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Returns what maps the normals of slot `slot` to the world: the inverse transpose of its
+    // transform, or the cofactors of a singular one.
+    mtd const normalMatrix(slot: u64)->Matrix4x4
+    {
+        let transform = .transforms[slot]
+        return rasterNormalMatrix(transform, transform.determinant())
+    }
+
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
 
@@ -2043,6 +2124,47 @@ private impl RenderWorld
             .queueDeformation(index)
         }
 
+        if .distanceView and .extracting and shown and node.instanceEndDistance > 0 and not node.instances.isEmpty()
+        {
+            let local = .meshBoxes[node.mesh].center
+            // The file can interleave distant regions. Group nearby centers before
+            // allocating render slots, keeping the source order for placement handles.
+            const Leaf = InstanceTree.Fanout
+            var points: Array!{Vector3}
+            var bounds: Bounds
+            points.reserve(count)
+            for instance in node.instances
+            {
+                let center = instance.toMatrix4x4().multiplied(world).transformPoint(local)
+                points.add(center)
+                bounds.add(center)
+            }
+
+            var order: Array!{u64}
+            if count > Leaf
+            {
+                order = MeshPageCook.mortonOrder(points.toSlice(), [], bounds)
+            }
+
+            for block in (count + Leaf - 1) / Leaf
+            {
+                let first = block * Leaf
+                let end   = Math.min(first + Leaf, count)
+                let start = cast(u32, .distanceOrder.count)
+                var centers: Bounds
+                for item in first until end
+                {
+                    let source = cast(u32, order.isEmpty() ? item : order[item] & 0xFFFF_FFFF)
+                    .distanceOrder.add(source)
+                    centers.add(points[source])
+                }
+
+                .distanceBlocks.add({index, start, cast(u32, end - first), centers})
+            }
+
+            return count
+        }
+
         let first = .nodePlacements[index]
         let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
         for placement in count
@@ -2075,6 +2197,93 @@ private impl RenderWorld
         }
 
         return count
+    }
+
+    internal mtd const needsDistanceUpdate(eye: Vector3, all: bool)->bool
+        => (.raySelection.configured or not .distanceBlocks.isEmpty()) and
+           (all != .distanceAll or (not all and (.distanceEye - eye).lengthSquared() > 0))
+
+    // Only the blocks crossing the authored radius need per-instance tests.
+    // Keep source placement indices stable for picking and baked lighting.
+    internal mtd updateDistanceBlocks(scene: *const Scene, eye: Vector3, all: bool)
+    {
+        .distanceEye = eye
+        .distanceAll = all
+        var changed = false
+        for ref block in .distanceBlocks
+        {
+            let node = ref scene.nodes[block.node]
+            let radius2 = node.instanceEndDistance * node.instanceEndDistance
+            let closest = Vector3.max(block.centers.min, Vector3.min(eye, block.centers.max))
+            let touches = all or (closest - eye).lengthSquared() <= radius2
+            if not touches and not block.active
+            {
+                continue
+            }
+
+            let far = Vector3.max(eye - block.centers.min, block.centers.max - eye)
+            let inside = all or far.lengthSquared() <= radius2
+            if inside and block.full
+            {
+                continue
+            }
+
+            let world = .nodeWorlds[block.node]
+            let center = .meshBoxes[node.mesh].center
+            let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
+            block.active = false
+            block.full = inside
+            for i in .distanceOrder.toSlice()[block.first until block.first + block.count]
+            {
+                let entry  = .nodePlacements[block.node] + i
+                let handle = .placements[entry]
+                var transform: Matrix4x4
+                if touches
+                {
+                    transform = node.instances[i].toMatrix4x4().multiplied(world)
+                }
+
+                let visible = inside or (touches and (transform.transformPoint(center) - eye).lengthSquared() <= radius2)
+                block.active = block.active or visible
+                if visible == .contains(handle)
+                {
+                    continue
+                }
+
+                // Up to the first actual boundary crossing the world is static.
+                // Readers can omit their motion history and CPU draw mirrors.
+                if .still and not .extracting
+                {
+                    .still = false
+                    .restartChanges(newLifetime: true)
+                    .reserveChanges()
+                }
+
+                changed = true
+                if visible
+                {
+                    let added = .appendInstance(node.mesh, transform, 0, 0)
+                    .placements[entry] = added
+                    if baked
+                    {
+                        discard .updateBakedIrradiance(added.slot, baked)
+                    }
+                }
+                else
+                {
+                    .removeInstance(handle)
+                    .placements[entry] = {}
+                }
+            }
+        }
+
+        if changed and not .extracting
+        {
+            .dropFreeTail()
+            .notePlacementChange()
+        }
+
+        .raySelection.update(me, scene.rayVisibility, eye, all)
     }
 
     // Moves a live slot only when its placement changes, leaving batch revisions to the caller.
@@ -2111,10 +2320,9 @@ private impl RenderWorld
     {
         let determinant = transform.determinant()
         .transforms[slot]     = transform
-        .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
-        .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
+        .boxes[slot]          = .windBox(.localBox(slot), slot).transformed(transform)
     }
 }
 

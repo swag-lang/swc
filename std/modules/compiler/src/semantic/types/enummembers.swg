@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -31,6 +32,7 @@ impl TypeTable
     // Adds a value to an enum, after [[gatherMembers]].
     mtd addMember(index: u32, member: EnumMember)
         where ends .members
+        where ends .named
     {
         let layout = ref .enums[index]
         .members.add(member)
@@ -58,9 +60,9 @@ impl TypeTable
             return known ? known.value : NoValue
         }
 
-        for i in layout.memberCount where .members[layout.firstMember + i].name == name
+        for ref member, i in .membersOf(layout) where member.name == name
         {
-            return i
+            return cast(u32, i)
         }
 
         return NoValue

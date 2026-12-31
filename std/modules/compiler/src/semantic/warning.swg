@@ -192,7 +192,7 @@ private func hasStandaloneMethod(body: *Body, subject: TypeId, name: NameId)->bo
     let method = program.function(symbol.index)
     if method.kind != .Normal or method.node == 0 or not method.isMethod or method.receiver != pointer.element or
        method.generic != 0 or method.hasConstraints or
-       method.attributes.flags & (AttributeFlags.Macro | .Mixin | .Compiler)
+       method.attributes.flags & (Expanded | .Compiler)
     {
         return false
     }
@@ -496,7 +496,7 @@ private func continues(body: *Body, block: NodeId)->bool
 private func isTrueLiteral(body: *Body, node: NodeId)->bool
 {
     let tree = body.tree()
-    return tree.kindOf(node) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(node).token) == "true"
+    return tree.kindOf(node) == .BoolLiteral and body.textOf(node) == "true"
 }
 
 // Returns whether a callee is the name of a function that never comes back.
@@ -578,7 +578,7 @@ private func stopsFlow(body: *Body, node: NodeId)->bool
         return true
 
     // The other ones come back.
-    case .IntrinsicCall, .IntrinsicCallExpr: return IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token)) == .Panic
+    case .IntrinsicCall, .IntrinsicCallExpr: return IntrinsicKind.fromName(body.textOf(node)) == .Panic
     case .IfStmt:        return tree.child(node, Slot.IfStmt.Else) != 0
     case .IfVarDecl:     return tree.child(node, Slot.IfVarDecl.Else) != 0
     case .AttributeList: return stopsFlow(body, tree.child(node, Slot.AttributeList.Body))

@@ -14,6 +14,12 @@ struct Found
     isMany:   bool         // The name stands for different things
 }
 
+impl Found
+{
+    // Returns whether the name refers to something.
+    mtd const isKnown()->bool => .symbol != 0 or .owner != Native.Invalid
+}
+
 // Finds what a name refers to in the scopes around the code.
 //
 // A scope is searched before those that lend it their names, and both before the scope around. A lent name that
@@ -51,7 +57,7 @@ func findName(body: *Body, name: NameId)->Found
                 continue
             }
 
-            if own == 0 and (lent.symbol != 0 or lent.owner != Native.Invalid)
+            if own == 0 and lent.isKnown()
             {
                 let near = ownNamespace(program, body.unit, lent.symbol, name)
                 if near == 0 or isVain(program, body.unit, near)
@@ -124,7 +130,7 @@ func findLending(body: *Body, type: TypeId, name: NameId, declares: func(*Body, 
 
         let inner     = lentType(program, field.type)
         let kind      = program.types.kindOf(inner)
-        let isStruct  = kind == .Struct or kind == .Record
+        let isStruct  = TypeTable.hasFields(kind)
         let isRunning = isStruct and program.types.structOf(inner).state == .Running
         if isStruct and not isRunning
         {
@@ -480,7 +486,7 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
             continue
         }
 
-        if result.symbol == 0 and result.owner == Native.Invalid
+        if not result.isKnown()
         {
             result.symbol = hasValue ? 0_u32 : found
             result.owner  = hasValue ? type : Native.Invalid

@@ -336,7 +336,7 @@ private impl WayChecker
             return not isConstView(program, info.returnType)
         }
 
-        if kind != .Struct and kind != .Record and kind != .Array
+        if not TypeTable.hasFields(kind) and kind != .Array
         {
             return false
         }
@@ -387,7 +387,7 @@ private impl WayChecker
         {
             let type   = program.params[info.firstParam + i].type
             let record = program.types.get(program.types.plainOf(type))
-            if record.kind != .Pointer and record.kind != .BlockPointer and record.kind != .Slice or record.flags & .Const != .Zero or function.effects.isShareable(program, record.element)
+            if not TypeTable.isPointer(record.kind) and record.kind != .Slice or record.flags & .Const != .Zero or function.effects.isShareable(program, record.element)
             {
                 continue
             }
@@ -652,7 +652,7 @@ private func hasWay(program: *const Program, signatures: *const StrictSignatures
             // The address of something that never ends, or of what the value owns.
             let use     = signatures.structs.useOf(i)
             let item    = types.get(types.plainOf(field.type))
-            let isShown = item.kind == .Pointer or item.kind == .BlockPointer or item.kind == .Slice
+            let isShown = TypeTable.isPointer(item.kind) or item.kind == .Slice
             if isShown and use == .None
             {
                 continue
@@ -695,7 +695,7 @@ impl StructFacts
         let types = ref program.types
         let plain = types.plainOf(mark.owner)
         let kind  = types.kindOf(plain)
-        if kind != .Struct and kind != .Record
+        if not TypeTable.hasFields(kind)
         {
             return .Unknown
         }
@@ -723,8 +723,7 @@ private func receivesConstView(program: *const Program, info: *const FunctionInf
 // Returns whether an attribute says who can use a field at a time: a lock or an executor.
 func isOfLock(program: *const Program, uses: u32)->bool
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = ref program.attributeUses[item - 1]
         if use.known != 0
@@ -735,8 +734,6 @@ func isOfLock(program: *const Program, uses: u32)->bool
                 return true
             }
         }
-
-        item = use.previous
     }
 
     return false

@@ -1246,7 +1246,7 @@ private impl ThreadChecker
             }
             else
             {
-                .uses.add({place.at(mark.place), program.types.sizeOf(mark.type), at, .scopeOf(place.at(lock.offset)), mark.name})
+                .uses.add({place.at(mark.place), program.types.sizeOf(mark.type), .scopeOf(place.at(lock.offset)), mark.name})
             }
 
             if lock != null and
@@ -1286,7 +1286,7 @@ private impl ThreadChecker
         }
         else
         {
-            .uses.add({{.Global, 0, known.offset}, known.size, .at, .scopeOf(place), symbol.name})
+            .uses.add({{.Global, 0, known.offset}, known.size, .scopeOf(place), symbol.name})
         }
 
         if .holds(place, false) and not .holds(place, true)
@@ -1439,7 +1439,7 @@ private impl ThreadChecker
 
         var isExact = true
         let place   = .places.originOf(address, ref isExact).at(offset)
-        for ref item in .shared where .isShared(item) and item.place.root == place.root and item.place.index == place.index
+        for ref item in .shared where .isShared(item) and item.place.sharesRoot(place)
         {
             if not isExact or place.offset >= item.place.offset and place.offset - item.place.offset < item.size
             {
@@ -1459,7 +1459,7 @@ private impl ThreadChecker
         .origins.find(function.program, function.signatures, address, ref .found)
         for ref origin in .found where not origin.isExact and origin.root != .Unknown
         {
-            for ref item in .shared where .isShared(item) and item.place.root == origin.root and item.place.index == origin.index
+            for ref item in .shared where .isShared(item) and item.place.sharesRoot(origin.place)
             {
                 if origin.offset >= item.place.offset and origin.offset - item.place.offset < item.size
                 {

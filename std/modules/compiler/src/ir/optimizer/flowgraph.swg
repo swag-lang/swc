@@ -53,9 +53,35 @@ struct FlowLoop
     parent: u32     // The loop around it, or `NoValue`
 }
 
+// The blocks that a block can go to.
+struct Successors
+{
+    count:  u32     // The two sides of a test that go to one block count once
+    first:  u32     // Or `NoValue`
+    second: u32     // Or `NoValue`
+}
+
+impl Successors
+{
+    // Visits each side: a block to which both sides of a test go comes twice.
+    #[Swag.Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(block: u32))
+        when not ptr
+    {
+        scope(Up)
+        {
+            for side in [.first, .second] where side != NoValue
+            {
+                #inject(stmt, block = side, break = break to Up)
+            }
+        }
+    }
+}
+
 // Lists the blocks that `inst`, the last instruction of a block, can go to.
 #[Swag.Inline]
-func successorsOf(inst: *const IrInst)->struct {count: u32, first: u32, second: u32}
+func successorsOf(inst: *const IrInst)->Successors
+    where never writes
 {
     switch inst.op
     {
@@ -70,12 +96,20 @@ impl IrFunction
     // Returns the last instruction of `block`.
     #[Swag.Inline]
     internal mtd terminatorOf(block: u32)->*IrInst
+        where result from .code.buffer
+        where never writes
     {
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
     }
 
+    // Returns the last instruction of a block that this function has.
+    #[Swag.Inline]
+    internal mtd const lastOf(block: *const IrBlock)->*const IrInst => ref .code[block.first + block.count - 1]
+
     internal mtd const terminatorOf(block: u32)->*const IrInst
+        where result from .code.buffer
+        where never writes
     {
         let it = .blocks[block]
         return ref .code[it.first + it.count - 1]
@@ -94,7 +128,8 @@ impl FlowGraph
 
     // Tells whether every path to `other` goes through `block`.
     #[Swag.Inline]
-    mtd const dominates(block, other: u32)->bool => .enter[block] <= .enter[other] and .leave[other] <= .leave[block]
+    mtd const dominates(block, other: u32)->bool
+        where never writes => .enter[block] <= .enter[other] and .leave[other] <= .leave[block]
 
     // Tells whether `block` is in `loop` or in a loop inside of it.
     mtd const isInLoop(block, loop: u32)->bool

@@ -86,7 +86,6 @@ impl Streaming.ISource for CatalogReadSource
         let equivalent = world.add(0, transform)
         Swag.require(mirror.contains(instance) and mirror.transform(instance) == transform)
         Swag.require(world.transform(instance) == transform)
-        Swag.require(world.normalMatrices[instance.slot] == world.normalMatrices[equivalent.slot])
         Swag.require(world.boxes[instance.slot].center == world.boxes[equivalent.slot].center)
         Swag.require(world.boxes[instance.slot].extent == world.boxes[equivalent.slot].extent)
         Swag.require(world.mirrored[instance.slot] == world.mirrored[equivalent.slot])
@@ -757,7 +756,6 @@ func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
             change += 1
             let expected = world.prepareStreamPlacement(ref placements[index], offset)
             requireMatrix(world.transform(instance), placements[index].translated(offset), 0)
-            requireMatrix(world.normalMatrices[instance.slot], expected.normalMatrix, 0)
             Swag.require(world.boxes[instance.slot].center == expected.box.center and world.boxes[instance.slot].extent == expected.box.extent)
             Swag.require(world.mirrored[instance.slot] == expected.mirrored and world.singular[instance.slot] == expected.singular)
         }

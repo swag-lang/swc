@@ -1,4 +1,5 @@
 #global namespace SoftGpu.Spirv
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -93,46 +94,6 @@ func widthMask(bits: u32)->u32 => bits >= 32 ? 0xFFFF_FFFF : (1_u32 << bits) - 1
 // Returns the value of the lowest `bits` bits of a word, as a signed integer.
 #[Swag.Inline]
 func signExtend(value, bits: u32)->s32 => (cast #bit (s32, value) << (32 - bits)) >> (32 - bits)
-
-// Copies `count` components of 8 or 16 bits from a buffer to the register layout.
-func loadComponents(dst: [*] u32, src: [*] const u8, count, bytes: u32)
-{
-    for i in count
-    {
-        dst[i] = bytes == 1 ? cast(u32, src[i]) : Math.make16(src[i * 2 + 1], src[i * 2])
-    }
-}
-
-// Copies `count` components of 8 or 16 bits from the register layout to a buffer.
-func storeComponents(dst: [*] u8, src: [*] const u32, count, bytes: u32)
-{
-    for i in count
-    {
-        dst[i * bytes] = cast(u8, src[i] & 0xFF)
-        if bytes == 2
-        {
-            dst[i * 2 + 1] = cast(u8, (src[i] >> 8) & 0xFF)
-        }
-    }
-}
-
-// Reads a column of a row-major matrix, whose components are `stride` bytes apart.
-func loadRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, dst: [*] u32, count: u32)
-{
-    for r in count
-    {
-        loadExplicit(mod, type, 0, base, size, offset + r * stride, dst + r * mod.types[type].words)
-    }
-}
-
-// Writes a column of a row-major matrix, whose components are `stride` bytes apart.
-func storeRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, src: [*] u32, count: u32)
-{
-    for r in count
-    {
-        storeExplicit(mod, type, 0, base, size, offset + r * stride, src + r * mod.types[type].words)
-    }
-}
 
 // Returns whether a type is a single component.
 func isComponent(kind: TypeKind)->bool => kind == .Bool or kind == .Int or kind == .Float
@@ -470,7 +431,7 @@ impl Decoder
 }
 
 // Moves `srcLanes` components of `srcBits` bits to components of `dstBits` bits, the lowest first.
-func repack(mem: [*] u32, d, a, srcBits, srcLanes, dstBits, dstLanes: u32)
+func repack(mem: [..] u32, d, a, srcBits, srcLanes, dstBits, dstLanes: u32)
 {
     for i in dstLanes
     {
@@ -487,11 +448,10 @@ func repack(mem: [*] u32, d, a, srcBits, srcLanes, dstBits, dstLanes: u32)
 }
 
 // Executes an `Ins.Typed` instruction.
-#[Swag.Safety(.All, false)]
-func execTyped(mem: [*] u32, rec: [*] u32)
+func execTyped(mem: [..] u32, rec: TypedInstruction)
 {
-    let args = rec + TypedArgs
-    switch cast(TypedFamily, rec[2])
+    let args = rec.operands
+    switch rec.family
     {
     case TypedFamily.Narrow:
         execNarrow(mem, args)
@@ -504,22 +464,29 @@ func execTyped(mem: [*] u32, rec: [*] u32)
 
     case TypedFamily.ExtractWide:
         let index = mem[args[2]]
-        set64(mem, args[0], index < args[3] ? get64(mem, args[1] + index * 2) : 0)
+        let value = index < args[3] ? readScalar(mem, args[1], .U64, index) : 0
+        writeScalar(mem, args[0], .U64, 0, value)
 
     case TypedFamily.InsertWide:
         let index = mem[args[3]]
-        Memory.copy(mem + args[0], mem + args[1], args[4] * 8)
+        let d     = args[0]
+        let a     = args[1]
+        let words = args[4] * 2
+        Slice.copy(mem[d until d + words], mem[a until a + words])
         if index < args[4]
         {
-            set64(mem, args[0] + index * 2, get64(mem, args[2]))
+            writeScalar(mem, d, .U64, index, readScalar(mem, args[2], .U64, 0))
         }
 
     case TypedFamily.LoopCount:
-        mem[args[0]] += 1
-        Memory.clear(mem + args[0] + 1, args[1] * 4)
+        let slot  = args[0]
+        let first = slot + 1
+        mem[slot] = mem[slot] + #wrap 1
+        Slice.clear(mem[first until first + args[1]])
 
     case TypedFamily.LoopReset:
-        Memory.clear(mem + args[0], args[1] * 4)
+        let first = args[0]
+        Slice.clear(mem[first until first + args[1]])
 
     case TypedFamily.HalfFma:
         execHalfFma(mem, args)
@@ -528,7 +495,7 @@ func execTyped(mem: [*] u32, rec: [*] u32)
         execDouble(mem, args)
 
     case TypedFamily.DoubleDot:
-        setDouble(mem, args[0], 0, dotDouble(mem, args[1], args[2], args[3]))
+        execDoubleDot(mem, args)
 
     case TypedFamily.DoubleFunction:
         execDoubleFunction(mem, args)
@@ -541,14 +508,14 @@ func execTyped(mem: [*] u32, rec: [*] u32)
 impl Machine
 {
     // Checks an `Ins.Typed` instruction, and writes the masks of its result.
-    #[Swag.Safety(.All, false)]
-    mtd checkTyped(mod: *const Module, lane: *Lane, rec: [*] u32)
+    mtd checkTyped(mod: *const Module, lane: *Lane, at: u32)
         where ends .faults
     {
-        let args  = rec + TypedArgs
-        let mem   = lane.mem.storage()
-        let unset = lane.unset.storage()
-        switch cast(TypedFamily, rec[2])
+        let rec   = mod.typedInstruction(at)
+        let args  = rec.operands
+        let mem   = lane.mem.toSlice()
+        let unset = lane.unset.toSlice()
+        switch rec.family
         {
         case TypedFamily.Narrow:
             .checkNarrow(mod, lane, args)
@@ -564,15 +531,19 @@ impl Machine
             .checkIndex(mod, lane, lane.site, index, args[3])
             if unset[index] != 0
             {
-                fillUnset(unset + args[0], 2, NoValue)
+                fillUnset(unset, args[0], 2, NoValue)
+            }
+            else if mem[index] < args[3]
+            {
+                let source = args[1] + mem[index] * 2
+                for i in 2
+                {
+                    unset[args[0] + i] = unset[source + i]
+                }
             }
             else
             {
-                let at = args[1] + mem[index] * 2
-                for i in 2
-                {
-                    unset[args[0] + i] = mem[index] < args[3] ? unset[at + i] : 0
-                }
+                fillUnset(unset, args[0], 2, 0)
             }
 
         case TypedFamily.InsertWide:
@@ -584,16 +555,13 @@ impl Machine
             }
 
         case TypedFamily.HalfFma:
-            for i in args[4]
-            {
-                unset[args[0] + i] = spread(unset[args[1] + i] | unset[args[2] + i] | unset[args[3] + i])
-            }
+            checkHalfFma(unset, args)
 
         case TypedFamily.Double:
             .checkDouble(lane, args)
 
         case TypedFamily.DoubleDot:
-            fillUnset(unset + args[0], 2, spread(anyUnset(unset, args[1], args[3] * 2) | anyUnset(unset, args[2], args[3] * 2)))
+            checkDoubleDot(unset, args)
 
         case TypedFamily.DoubleFunction:
             .checkDoubleFunction(mod, lane, args)
@@ -607,8 +575,8 @@ impl Machine
     mtd checkConvert(mod: *const Module, lane: *Lane, source, target: ScalarKind, d, a, lanes: u32)
         where ends .faults
     {
-        let unset = lane.unset.storage()
-        let mem   = lane.mem.storage()
+        let unset = lane.unset.toSlice()
+        let mem   = lane.mem.toSlice()
         if isIntegerKind(source) and isIntegerKind(target)
         {
             // The bits of an extended sign depend on the bit that they repeat.
@@ -625,7 +593,7 @@ impl Machine
         {
             let step = scalarWords(source)
             let mask = anyUnset(unset, a + i * step, step)
-            fillUnset(unset + d + i * scalarWords(target), scalarWords(target), spread(mask))
+            fillUnset(unset, d + i * scalarWords(target), scalarWords(target), spread(mask))
             if mask != 0 or not isIntegerKind(target)
             {
                 continue
@@ -635,10 +603,8 @@ impl Machine
             let value = readFloat(mem, a, source, i)
             if not fitsInteger(value, target)
             {
-                if let fault = .report(mod, lane, .Domain)
-                {
-                    fault.detail = Format.toString("converts % to a%signed %-bit integer", value, isSignedKind(target) ? " " : "n un", scalarBits(target))
-                }
+                discard .report(mod, lane, .Domain, "converts % to a%signed %-bit integer", value,
+                                isSignedKind(target) ? " " : "n un", scalarBits(target))
             }
         }
     }

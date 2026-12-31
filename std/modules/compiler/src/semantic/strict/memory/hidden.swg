@@ -245,10 +245,6 @@ impl HiddenViews
     // Returns whether a function ends silently something that a field hides.
     mtd const isSilent(types: *const TypeTable, hider: *const SelfPlace)->bool => .silent.contains(keyOf(types, hider))
 
-    // Returns whether a function ends silently what a place owns, because a field hides it.
-    mtd const endsPlace(types: *const TypeTable, place, hider: *const SelfPlace)->bool =>
-        .silent.contains(mixed(keyOf(types, place), keyOf(types, hider)))
-
     private func placesAt(table: *const HashTable!{u64, Array!{SelfPlace}}, key: u64)->[..] const SelfPlace
     {
         let found = table.tryFind(key)
@@ -393,7 +389,6 @@ private func isMixin(program: *const Program, symbol: *const Symbol)->bool
 // Tells whether another module can write the code of a function: a macro, a mixin or a generic.
 private func isExpanded(program: *const Program, id: SymbolId)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     let symbol = ref program.symbols[id]
     return program.functions[symbol.index].attributes.flags & Expanded != .Zero or
            program.treeOf(symbol.unit).kindOf(symbol.node) == .FunctionDecl and
@@ -417,7 +412,7 @@ private func isInPattern(program: *const Program, unit: u32, node: NodeId)->bool
     }
 
     for ref info in program.functions where info.unit == unit and
-                                            info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero and
+                                            info.attributes.flags & Expanded != .Zero and
                                             node > info.before and
                                             node <= info.node
     {
@@ -523,7 +518,7 @@ impl MemoryChecker
             step.offset = size == 0 ? 0_u64 : step.offset % size
         }
 
-        return types.kindOf(step.type) == .Struct or types.kindOf(step.type) == .Record
+        return TypeTable.hasFields(types.kindOf(step.type))
     }
 
     // Returns whether nobody else can have a view of what a part of a region owns: each way to it goes through a hidden field.
@@ -563,8 +558,7 @@ impl MemoryChecker
             }
 
             var isInside: bool
-            var at = item.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = .graph.links[at]
                 .graph.steps += 1
@@ -581,8 +575,6 @@ impl MemoryChecker
                         .hiddenWays.add(HiddenWay{.graph.find(link.region), link.first, link.size})
                     }
                 }
-
-                at = link.next
             }
 
             if not isInside
@@ -661,11 +653,9 @@ impl MemoryChecker
         }
 
         .addEnded(type, place.first, place.size, hiders)
-        var at = event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue
-        while at != NoValue
+        for at in .graph.linksFrom(event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue)
         {
             let link = .graph.links[at]
-            at = link.next
             if link.kind == .Inside
             {
                 .addEnded(.graph.regions[.graph.find(link.region)].type, link.first, link.size, hiders)
@@ -757,12 +747,10 @@ impl MemoryChecker
             return true
         }
 
-        var at = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
             .addPart(known.type, offset, size)
-            at = known.next
         }
 
         return item.firstType != NoValue
@@ -814,13 +802,12 @@ impl MemoryChecker
                 return false
             }
 
-            var at = .graph.regions[.hiddenWays[next].region].firstLink
+            let region = .hiddenWays[next].region
             next += 1
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link   = .graph.links[at]
                 let holder = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind == .Same and .hiddenVisits.add(holder)
                 {
@@ -995,7 +982,7 @@ impl MemoryChecker
                     let inner = deref types.get(types.plainOf(field.type))
                     let use   = .signatures!.structs.useOf(i)
                     .graph.steps += 1
-                    if inner.kind == .Pointer or inner.kind == .BlockPointer
+                    if TypeTable.isPointer(inner.kind)
                     {
                         if use == .View or use == .None
                         {
@@ -1088,7 +1075,7 @@ impl MemoryChecker
         }
 
         let first = .shiftOf[value] == AnyOffset ? AnyOffset : .shiftOf[value] - #wrap shift
-        let found = .closuresOf(.regionOf[value], first, ClosureCaptureSize + 8)
+        let found = .closuresOf(.regionOf[value], first, ClosureSize)
         for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
         {
             let target = .codeOf(closure)
@@ -1385,12 +1372,10 @@ impl MemoryChecker
 
             // Nobody else has seen yet what a variable has, nor what is in new storage.
             let isOwn = item.flags == .Local or item.flags == .Zero and not .graph.hasPlace(region)
-            var at    = isOwn or owner != NoValue ? item.firstWord : NoValue
-            while at != NoValue
+            for at in .graph.wordsFrom(isOwn or owner != NoValue ? item.firstWord : NoValue)
             {
                 let word = .graph.words[at]
                 let next = .graph.find(word.target)
-                at = word.next
                 let from = word.use == .Owned ? region : NoValue
                 if word.use != .None and .shownFrom.add(.shownKeyOf(shownKey(next, from)), 1)
                 {
@@ -1433,12 +1418,10 @@ impl MemoryChecker
 
         while not .queue.isEmpty()
         {
-            var at = .graph.regions[.queue.popBack()].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(.queue.popBack())
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Same or next == owner
                 {

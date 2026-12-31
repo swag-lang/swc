@@ -9,6 +9,9 @@ using Core, Core.Math
 internal struct ViewSceneWork
 {
     scene:       maybe *const Scene     // The scene to extract and upload, or null.
+    cameraScene: maybe *const Scene
+    eye: Vector3
+    allViews: bool
     settings:    RenderSettings         // The settings `scene` uploads with.
     cookGeneration: u64                 // The view cook counters this upload reports to.
     environment: Pixel.Image            // The environment to bake, when `relight`.
@@ -29,21 +32,55 @@ internal impl ViewSceneWork
     // Reports whether everything asked has run.
     mtd const isDone()->bool => not .asksDevice() and (.scene == null or .extracted)
 
+    // Reports whether clips, skins or morph targets can place `scene` apart from its extraction.
+    func needsPose(scene: *const Scene)->bool
+    {
+        if not scene.animations.isEmpty() or not scene.skins.isEmpty()
+        {
+            return true
+        }
+
+        for ref mesh in scene.meshes where mesh.targetCount()
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Extracts the new scene, if any, into the world `worlds` poses.
     mtd extract(worlds: *ViewWorlds, profiler: *FrameProfiler)
     {
         let scene = .scene
         if not scene or .extracted
         {
+            if .cameraScene and worlds.extracted.needsDistanceUpdate(.eye, .allViews)
+            {
+                worlds.extracted.updateDistanceBlocks(.cameraScene, .eye, .allViews)
+            }
+
             return
         }
 
         let extracting = profiler.beginJob("extract")
         defer profiler.endJob(extracting)
-        worlds.extracted.extract(scene)
-        worlds.rig  = AnimationRig.create(scene)
-        worlds.pose = AnimationInstance.create(ref worlds.rig)
-        worlds.pose.bind(ref worlds.extracted)
+        worlds.rig  = {}
+        worlds.pose = {}
+
+        // The extraction already places everything at rest. A rig copies each placement, which a
+        // scene without anything to pose never reads.
+        if not needsPose(scene)
+        {
+            worlds.extracted.extractCameraScene(scene, .eye, .allViews)
+        }
+        else
+        {
+            worlds.extracted.extract(scene)
+            worlds.rig  = AnimationRig.create(scene)
+            worlds.pose = AnimationInstance.create(ref worlds.rig)
+            worlds.pose.bind(ref worlds.extracted)
+        }
+
         worlds.posed = false
         .extracted   = true
     }
@@ -105,6 +142,7 @@ private struct ViewWorldSlot
     world:  RenderWorld
     serial: u64
     relay:  WorldHandoff     // Carries the changes of the producer's world since the slot's last frame.
+    relayed: bool            // Whether `world` and `relay` hold anything.
 }
 
 // The worlds the thread of a [[Prism.View]] draws, and what fills them.
@@ -115,6 +153,9 @@ private struct ViewWorldSlot
 // last frame, so that a frame may still read its world while the next frame's slot takes the
 // producer's changes. The slot worlds continue the producer's change log, so the renderer follows
 // the changes from one slot to the next instead of comparing every instance.
+//
+// Nothing changes the extracted world of a scene without anything to pose: every frame draws it
+// directly, and the slots hold nothing.
 #[Swag.NoCopy]
 internal struct ViewWorlds
 {
@@ -128,6 +169,7 @@ internal struct ViewWorlds
     pose:      AnimationInstance
     players:   Array!{AnimationPlayer}
     posed:     bool     // Whether `extracted` holds the pose of `players`.
+    still:     bool     // Whether nothing can pose the scene of `extracted`.
     received:  u64      // Hand-offs applied to `mirror`.
 }
 
@@ -137,18 +179,46 @@ internal impl ViewWorlds
     // extracted world.
     mtd world(mirrored: bool)->*RenderWorld => mirrored ? ref .mirror : ref .extracted
 
-    // Returns the slot of the next frame.
-    mtd nextSlot()->u32
+    // Moves to the slot of the next frame, which extracts the scene that `work` names, if any, and
+    // returns the world that this frame draws.
+    //
+    // A frame in flight may still read the world that an extraction replaces, or the slots that a
+    // still scene leaves without use: `renderer` finishes it first.
+    mtd nextWorld(renderer: *Renderer, mirrored: bool, work: *const ViewSceneWork)->*RenderWorld
     {
+        if let scene = work.scene where not work.extracted
+        {
+            renderer.finishFrames()
+            .still = not ViewSceneWork.needsPose(scene)
+        }
+        else if work.cameraScene and .extracted.needsDistanceUpdate(work.eye, work.allViews)
+        {
+            // The previous submission can still read this view's direct world.
+            renderer.finishFrames()
+        }
+
         .slot = (.slot + 1) % cast(u32, .slots.count)
-        return .slot
+        if mirrored or not .still
+        {
+            return ref .slots[.slot].world
+        }
+
+        for ref slot in .slots where slot.relayed
+        {
+            renderer.finishFrames()
+            slot.world   = {}
+            slot.relay   = {}
+            slot.relayed = false
+        }
+
+        return ref .extracted
     }
 
-    // Brings the world of frame slot `slot` up to date, as the first job of the frame's graph:
+    // Brings the world of the frame's slot up to date, as the first job of the frame's graph:
     // applies to `mirror` what the hand-off attached to `view` carried since the frame before, or
     // poses `extracted` with the players when they changed, then relays that world into the
-    // slot's. The optional output receives the published tick associated with the prepared world.
-    mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32, simulationTick: maybe *SimulationTick = null)
+    // slot's, unless the frame draws it directly. The optional output receives the published tick associated with the prepared world.
+    mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, simulationTick: maybe *SimulationTick = null)
         where .source keeps view
         where ends .mirror.casters
         where ends .mirror.materials
@@ -185,11 +255,16 @@ internal impl ViewWorlds
         }
 
         // The slot takes what the producer changed since the slot's last frame.
-        let relaying = profiler.beginJob("relay")
-        let target   = ref .slots[slot]
-        discard target.relay.publish(.world(mirrored))
-        discard target.relay.receive(ref target.world)
-        profiler.endJob(relaying)
+        if mirrored or not .still
+        {
+            let relaying = profiler.beginJob("relay")
+            let target   = ref .slots[.slot]
+            discard target.relay.publish(.world(mirrored))
+            discard target.relay.receive(ref target.world)
+            target.relayed = true
+            profiler.endJob(relaying)
+        }
+
         if simulationTick
         {
             deref simulationTick = mirrored ? .mirrorTick : SimulationTick{}

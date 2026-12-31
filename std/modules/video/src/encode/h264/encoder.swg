@@ -56,7 +56,7 @@ private const EncoderZigzagInverse: [16] u8 = [0, 1, 5, 6, 2, 4, 7, 12,
 // precision, only the quantized difference is written, and block edges are smoothed in the loop,
 // so a decoder rebuilds the exact picture the encoder predicts from. The quantizer is fixed for
 // the encoder's lifetime; the size of a picture follows its content. The result borrows the
-// encoder's packet storage until the next call to encode. The AVC configuration remains valid
+// encoder's packet storage until the next call to encode or repeat. The AVC configuration remains valid
 // for the encoder's lifetime and uses four-byte NAL lengths.
 //
 // ```swag
@@ -161,7 +161,9 @@ impl Encoder
     }
 
     // Borrows the AVC decoder configuration until this encoder is destroyed.
-    mtd const decoderConfig()->[..] const u8 => .config.toSlice()
+    mtd const decoderConfig()->[..] const u8
+        where result from .config
+        where never writes => .config.toSlice()
 
     // Reports whether the next picture starts a new independently decodable GOP.
     internal mtd const willEncodeKeyFrame()->bool => not .hasFrame or .framesSinceKey >= .keyInterval
@@ -176,13 +178,17 @@ impl Encoder
     //
     // The input must have the dimensions supplied to create and exactly one tightly packed
     // NV12 picture. Decode times may have gaps but cannot overlap; durations are positive.
-    // The packet payload is borrowed until the next encode call. Validation failure leaves
+    // The packet payload is borrowed until the next encode or repeat call. Validation failure leaves
     // the previously encoded picture and packet intact. A quantized macroblock that would take
     // more bits than its samples is stored instead, so no quantized packet outgrows one and a half
     // times the picture by more than its headers, escape bytes included.
     mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
+        where result from .packet
+        where ends .packet.buffer
+        where ends .previous.buffer
+        where ends .previousInput.buffer
         where ends .sliceScratch
-        where ends me
+        where ends .lossy
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2
         if frame.width != .width or frame.height != .height or frame.bytes.count != expected
@@ -273,7 +279,12 @@ impl Encoder
     // Encodes one picture with the supplied base quantizer for the next picture only.
     // This is used by the software rate controller; fixed-QP callers use `encode`.
     internal mtd encodeAtQp(frame: *const Nv12Frame, decodeTime: u64, duration, qp: u32)->EncodedPacket fail
+        where result from .packet
+        where ends .packet.buffer
+        where ends .previous.buffer
+        where ends .previousInput.buffer
         where ends .sliceScratch
+        where ends .lossy
     {
         if not .quantizationQp or qp < 1 or qp > 51
         {
@@ -305,8 +316,12 @@ impl Encoder
     // picture is encoded normally, preserving the configured clean-point interval. The packet
     // borrows its bytes until the next encode or repeat call.
     mtd repeatPrevious(decodeTime: u64, duration: u32)->EncodedPacket fail
+        where result from .packet
+        where ends .packet.buffer
+        where ends .previous.buffer
+        where ends .previousInput.buffer
         where ends .sliceScratch
-        where ends me
+        where ends .lossy
     {
         if not .hasFrame
         {

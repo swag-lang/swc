@@ -2,52 +2,113 @@
 
 using Core, Core.Math, Viewers.Model.Unreal
 
-#test
+// Writes raw BGRA pixels in the middle of a file, as a package holds them, and returns the
+// texture found there. Every pixel has the same color.
+func packTexture(path: string, width, height: u32, color: [4] u8)->StoredTexture
 {
-    var path: String
-    scope
+    const Start = 24_u64
+    var bytes: Array!{u8}
+    bytes.resize(Start + cast(u64, width) * height * 4 + 8)
+    for index in cast(u64, width) * height
     {
-        var scene: Prism.Scene
-        var library: MaterialLibrary
-        var image = Pixel.Image.create(4096, 2, .RGBA8)
-        image.pixels[0] = 123
-        image.pixels[32767] = 32
-        scene.images.add(Pixel.Image.create(8, 8, .RGBA8))
-        let index = expect library.recordTexture(ref scene, #move image, "Leaves")
-        Swag.require(scene.imageFiles.count == 2 and scene.imageFiles[0].path.isEmpty())
-        Swag.require(scene.images[0].width == 8 and scene.images[1].pixels.isEmpty())
-        path = scene.imageFiles[1].path
-        var storage: Pixel.Image
-        let restored = expect materialPixels(ref scene, {texture: index}, ref storage)
-        Swag.require(restored.width == 4096 and restored.height == 2)
-        Swag.require(restored.pixels[0] == 123 and restored.pixels[32767] == 32)
+        for channel in 4_u64
+        {
+            bytes[Start + index * 4 + channel] = color[channel]
+        }
     }
 
-    Swag.require(not File.exists(path))
+    expect File.writeAllBytes(path, bytes.toSlice())
+    var result: #returntype
+    result.source  = {width: width, height: height, format: String.from("TSF_BGRA8"), compression: String.from("TSCF_None")}
+    result.payload = {path: String.from(path), offset: Start, size: bytes.count - Start - 8, rawSize: bytes.count - Start - 8}
+    return result
 }
 
+// A large texture stays in its package: the scene names its bytes there, and no other file is made.
 #test
 {
-    var path: String
-    scope
-    {
-        var files: SceneFiles
-        var part = Prism.Primitive{material: 7}
-        part.positions.add([Vector3{}, {1, 0, 0}, {0, 1, 0}])
-        part.indices.add([0_u32, 1, 2])
-        part.texCoordSets.resize(1)
-        part.texCoordSets[0].add([Vector2{}, {1, 0}, {0, 1}])
-        expect files.storeGeometry(ref part)
-        Swag.require(part.positions.isEmpty() and part.material == 7)
-        Swag.require(part.deferred.vertexCount == 3 and part.deferred.indexCount == 3)
-        path = part.deferred.ranges[0].path
-        let data = expect File.readAllBytes(path)
-        let decoded = expect part.deferred.decode([data.toSlice()])
-        Swag.require(decoded.triangleCount() == 1 and decoded.bounds().max == Vector3{1, 1, 0})
-        Swag.require(decoded.texCoords()[2] == Vector2{0, 1})
-    }
+    let root = Gui.Testing.tempFilePath("scope-ue-textures-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let path = Path.combine(root, "Leaves.uasset")
+    let stored = packTexture(path, 512, 256, [10, 20, 30, 255])
 
-    Swag.require(not File.exists(path))
+    var scene: Prism.Scene
+    var library: MaterialLibrary
+    scene.images.add(Pixel.Image.create(8, 8, .RGBA8))
+    let source = TextureProgram.fromSource(ref stored)
+    let value  = SurfaceValue{singleChannel: true, channel: 1}
+    let index  = expect library.recordProgram(ref scene, TextureProgram.prepared(ref source, .Color, ref value), "Leaves")
+    Swag.require(scene.imageFiles.count == 2 and scene.imageFiles[0].path.isEmpty())
+    Swag.require(scene.images[0].width == 8 and scene.images[1].pixels.isEmpty())
+    Swag.require(scene.textures[index].image == 1)
+    let file = ref scene.imageFiles[1]
+    Swag.require(file.path == path and file.offset == 24 and file.size == 512 * 256 * 4)
+    Swag.require((expect Directory.enumerate(root, {})).count == 1)
+
+    let bytes = expect File.readAllBytes(path)
+    let preview = expect file.decoder.preview(bytes[file.offset until file.offset + file.size], 128)
+    Swag.require(preview.width == 128 and preview.height == 64 and preview.pixels[0] == 20)
+    let image = expect file.decoder.decode(bytes[file.offset until file.offset + file.size])
+    Swag.require(image.width == 512 and image.height == 256)
+    Swag.require(image.pixels[0] == 20 and image.pixels[1] == 20 and image.pixels[2] == 20)
+}
+
+// A combination of two textures reads the first from the range Prism hands it, the second from
+// its own package.
+#test
+{
+    let root = Gui.Testing.tempFilePath("scope-ue-textures-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let roughPath = Path.combine(root, "Rough.uasset")
+    let first  = packTexture(roughPath, 512, 256, [10, 20, 30, 255])
+    let second = packTexture(Path.combine(root, "Metal.uasset"), 256, 256, [40, 50, 60, 255])
+    let plain: SurfaceValue
+    let roughSource = TextureProgram.fromSource(ref first)
+    let metalSource = TextureProgram.fromSource(ref second)
+    let rough  = TextureProgram.prepared(ref roughSource, .Data, ref plain)
+    let metal  = TextureProgram.prepared(ref metalSource, .Data, ref plain)
+    let bytes  = expect File.readAllBytes(roughPath)
+    let range  = bytes[24 until 24 + first.payload.size]
+
+    let packed = TextureProgram.roughMetal(ref rough, ref metal, 0, 2)
+    let image  = expect (expect packed.toImageFile("ORM")).decoder.decode(range)
+    Swag.require(image.width == 512 and image.height == 256)
+    Swag.require(image.pixels[1] == 30 and image.pixels[2] == 40)
+
+    // Two channels of one texture.
+    let same = expect (expect TextureProgram.roughMetal(ref rough, ref rough, 0, 2).toImageFile("ORM")).decoder.decode(range)
+    Swag.require(same.pixels[1] == 30 and same.pixels[2] == 10)
+
+    // Roughness alone.
+    let alone = expect (expect TextureProgram.roughMetal(ref rough, null, 1, 0).toImageFile("ORM")).decoder.decode(range)
+    Swag.require(alone.pixels[1] == 20 and alone.pixels[2] == 255)
+}
+
+// The graph and its two textures stay in the packages until the image is cooked.
+#test
+{
+    let root = Gui.Testing.tempFilePath("scope-ue-textures-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let firstPath = Path.combine(root, "First.uasset")
+    var first     = packTexture(firstPath, 512, 256, [0, 0, 51, 255])
+    var second    = packTexture(Path.combine(root, "Second.uasset"), 256, 256, [0, 0, 102, 255])
+    first.srgb  = false
+    second.srgb = false
+
+    var graph: TexelProgram
+    graph.nodes.add({operator: .Sample, width: 4, a: 0})
+    graph.nodes.add({operator: .Sample, width: 4, a: 1})
+    graph.nodes.add({operator: .Add, width: 3, a: 0, b: 1})
+    graph.result = 2
+    let program = TextureProgram.texels([TextureProgram.fromSource(ref first), TextureProgram.fromSource(ref second)], ref graph, .Data)
+    let bytes   = expect File.readAllBytes(firstPath)
+    let file    = expect program.toImageFile("Sum")
+    let image   = expect file.decoder.decode(bytes[24 until 24 + first.payload.size])
+    Swag.require(image.width == 512 and image.height == 256)
+    Swag.require(image.pixels[0] == 153 and image.pixels[1] == 0)
 }
 
 #test
@@ -81,24 +142,6 @@ using Core, Core.Math, Viewers.Model.Unreal
     var reader = Archive{bytes: Swag.makeSlice(cast([*] const u8, ref words), #sizeof(words))}
     let payload = expect readLegacyPayload(ref package, ref reader)
     Swag.require(Slice.equals(payload.toSlice(), cast([..] const u8, "EFGH")))
-}
-
-#[Swag.TestTag("stress")]
-#test
-{
-    var scene: Prism.Scene
-    var library: MaterialLibrary
-    var image = Pixel.Image.create(8192, 8192, .RGBA8)
-    image.pixels[image.pixels.count - 4] = 217
-    let index = expect library.recordTexture(ref scene, #move image, "Rock")
-    Swag.require(scene.images[0].pixels.isEmpty())
-    let data = expect File.readAllBytes(scene.imageFiles[0].path)
-    let header = expect Pixel.ImageReader.probe("", data.toSlice())
-    Swag.require(header.frames[0].width == 8192 and header.frames[0].height == 8192)
-    var storage: Pixel.Image
-    let full = expect materialPixels(ref scene, {texture: index}, ref storage)
-    Swag.require(full.width == 8192 and full.height == 8192)
-    Swag.require(full.pixels[full.pixels.count - 4] == 217)
 }
 
 // A UE5 compressed buffer with one independent Kraken block and a short

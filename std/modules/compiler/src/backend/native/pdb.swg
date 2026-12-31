@@ -110,14 +110,6 @@ func pathOf(file: *const SourceFile)->String
     return path
 }
 
-private func align(bytes: *Array!{u8}, size: u64)
-{
-    while bytes.count & (size - 1)
-    {
-        bytes.add(0_u8)
-    }
-}
-
 // Returns the number of a name, as the tables of the file compute it.
 func hashOf(name: string)->u32
 {
@@ -376,7 +368,6 @@ private impl PdbWriter
         const ContribVersion  = 0xEFFE_0000_u32 + 19_970_605
         const ToolVersion     = 0x8E32_u16
         const LibraryVersion  = 35_726_u16
-        const Machine         = 0x8664_u16
         const SectionHeaderAt = 5_u32     // Place in the list of the optional parts
 
         // Tells which part of a section the only object holds.
@@ -407,7 +398,7 @@ private impl PdbWriter
         modules.addLittleEndian(0_u64)
         addText(ref modules, program.debugName)
         addText(ref modules, program.debugName)
-        align(ref modules, 4)
+        Native.alignBytes(ref modules, 4)
 
         var parts: Array!{u8}
         parts.addLittleEndian(ContribVersion)
@@ -448,7 +439,7 @@ private impl PdbWriter
             addText(ref files, path.toString())
         }
 
-        align(ref files, 4)
+        Native.alignBytes(ref files, 4)
 
         // An empty table of names, for a function of Visual Studio that this program does not use.
         var edits: Array!{u8}
@@ -480,7 +471,7 @@ private impl PdbWriter
         }
 
         bytes.addLittleEndian(0_u16)
-        bytes.addLittleEndian(Machine)
+        bytes.addLittleEndian(MachineX64)
         bytes.addLittleEndian(0_u32)
         for list in [modules.toSlice(), parts.toSlice(), map.toSlice(), files.toSlice(), edits.toSlice(), others.toSlice()]
         {

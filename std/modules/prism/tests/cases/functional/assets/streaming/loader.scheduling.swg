@@ -246,9 +246,11 @@ using Core, Swag
 
     for size in [8192_u64, 12288]
     {
+        Swag.require(first.canStageSource(size))
         let held = first.request({source: ref source, resource: "payload", size: size})
         first.waitFor(held)
         Swag.require(first.stats().stagingBytes == size)
+        Swag.require(not second.canStageSource(4096))
         let other = second.request({source: ref source, resource: "payload", size: 4096})
         Swag.require(second.state(other) == .Queued and second.stats().stagingBytes == 0)
         first.release(held)
@@ -258,6 +260,7 @@ using Core, Swag
             return second.state(other) == .Ready
         })
         Swag.require(second.data(other)[0] == 62 and second.stats().stagingBytes == 4096)
+        Swag.require(first.canStageSource(4096) and not first.canStageSource(4097))
         Swag.require(first.stats().stagingCapacity == 0)
         second.release(other)
         Swag.require(first.stats().stagingBytes == 0 and second.stats().stagingBytes == 0)

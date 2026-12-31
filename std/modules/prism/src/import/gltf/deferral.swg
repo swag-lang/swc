@@ -74,7 +74,7 @@ impl ViewEncoding
         let size = .byteStride * .count
         if result.count != size or size < .byteLength
         {
-            fail invalidError("glTF buffer view % decompresses to % bytes instead of %", .view, result.count, size)
+            fail invalidError("glTF buffer view % decompresses to % instead of %", .view, Format.byteSize(result.count), Format.byteSize(size))
         }
 
         result.resize(.byteLength)

@@ -74,13 +74,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #ui #rendering #3d
 - Evidence: shading alone hides broken normals, UV seams, and stray geometry.
 - Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
-  vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
-  are drawn through `Prism.DebugDraw` (std.prism.027) as retained batches written when the scene
-  shows (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
+  vertex out of every so many past 65536) are drawn through `Prism.DebugDraw` (std.prism.027) as
+  retained batches, each written by a worker the first time it is asked for
+  (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
   changes, as a material inspector of a 3D viewer does: Light (normal or neutral, then
   the sky, solar time, rotation and exposure that apply), Inspect
   (shaded, shading normals, roughness or ambient occlusion, then the bounds and normals), the
-  Grid and Wireframe toggles on the first page, Camera, Materials and Animation when the scene has
+  Grid toggle on the first page, Camera, Materials and Animation when the scene has
   some, Quality and Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens
   command (G, B and N for the grid, bounds and normals); no master switch gates them. The renderer's
   own buffers (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the
@@ -92,11 +92,15 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Options. Settings the viewer drives from its light and inspection controls are hidden there,
   and a setting read on upload waits for the next model instead of reloading the scene. The
   Vulkan tests of the viewer run on Linux under lavapipe.
-  The render modes show the wireframe over the surfaces (`wireframe`) or alone on a plain dark
-  ground (`wireframe-only`), through `Prism.RenderMode.Overlays` and `RenderSettings.hideSurfaces`.
+  The wireframe was removed: the viewer built an edge table of every inline primitive on the CPU
+  before the first frame, shown or not. On the Electric Dreams map that is 33 million triangles, and
+  the first 4 million were not done after a minute. The `study` layout and the `wireframe` flag of
+  `Prism.ViewPane` existed only for it and went with it.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
-  the normals and wireframe follow a playing animation, build the batches on the import worker
-  for very large scenes, and add unlit base color, normals as colors and a UV checker.
+  the normals follow a playing animation, and add unlit base color, normals as colors and a UV checker.
+  Redesign the wireframe in Prism, drawn from the geometry already streamed to the GPU, for example
+  from the barycentrics the visibility resolve computes (`visibilityresolve.swg`): no edge table, no
+  copy of the geometry, and no cost while it is hidden.
 - Done when: each mode is a lens command, modes combine where it makes sense, and goldens cover
   them with one theme per scenario.
 - Related: app.scope.model.001, std.prism.008
@@ -355,6 +359,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.022 — Preserve World Partition placement and selected Data Layers
 
 - Tags: #feature #conformance #3d #streaming
+- Electric Dreams checkpoint. The six external actor packages mentioning
+  `InstanceEndCullDistance` contribute 409,045 placements with a positive end distance.
+  Preserve the field in meters on instanced nodes. A fixed-camera run went from
+  2,006,063 active placements (including ordinary nodes) to 1,717,761. A zero or absent
+  distance on 1,585,233 instances gives no authority to discard them. No external
+  actor file contained the string `WorldPartitionHLOD`. Check for other proxy sources
+  and build missing representations in Prism. See std.prism.210.
 - Evidence: Scope scans the map's `__ExternalActors__` directory and follows saved
   LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
   visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance
@@ -458,8 +469,33 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader
   evaluation.
+  Electric Dreams describes its surfaces with Substrate. The reader now evaluates the whole graph
+  of an approximated material, through functions, static switches, static component masks,
+  material attributes, Substrate legacy conversions, slabs and decals. Each input becomes a
+  constant, a texture with a factor, or an image computed from its textures when it is cooked.
+  On `ElectricDreams_Env`, 297 of the 368 materials remain approximate, down from 361. The
+  report names every blocked input with the expression that stops it. The first obstacles of
+  the remaining ones are:
+  world-aligned layers and distance-field occlusion for 117 `M_MS_Default_Material_VT` variants;
+  the atmosphere, time and scene depth for 74 mist cards;
+  the two-sided foliage model for 68 plants, 48 of which also need more, mostly wind or a
+  random value per instance; material attribute layers for 18 cliffs.
+  Images grow from 393 to 796, 153 of them for a specular level read from the albedo,
+  and 79 of them only inputs of a packed map that no material binds.
+  Measured by importing the map without a renderer: no image of the scene was compared.
   [Material translation](../apps/modules/swagscope/src/viewers/model/unreal/material.swg)
   · [Graph reader](../apps/modules/swagscope/src/viewers/model/unreal/materialsource.swg)
+- Fixed-camera follow-up on Electric Dreams. The projected bounds of translucent mist cards
+  match the rectangular occluders across the trees. Preserve recoverable coverage in a partial
+  material bake and evaluate affine UV expressions at texel centers. The mask now reveals the
+  fallen trunk and trees once streamed. The static preview assumes normal incidence and full
+  distance from intersections and the camera. It uses default coordinates when a runtime
+  offset cannot be evaluated. These limitations are reported. Still needed are actual view
+  and depth inputs, sky illumination and coverage before the first translucent draw.
+  The first trial stopped at 31 s with 789 MiB free and many missing meshes and textures.
+- Earlier evidence: the computed images were not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
+  evaluation, without the specular maps, had one frame of 18 s and frames of 3 to 5 s. Two without it stayed at 1 to
+  2.9 s. That is too few to name a cause; the compilation of the pipelines took only 0.2 s of a whole trial.
 - Next: trace one material instance through its parent, function outputs and texture parameters.
   Use Treatment Station's layered material and a two-UV roughness/metallic fixture to identify
   the first unsupported expression feeding each visible input. Check masked and blended variants.
@@ -614,20 +650,58 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.035 — Bound Unreal map import and hand admitted resources to cooking
 
 - Tags: #optim #test #robustness #memory #3d #streaming
-- Evidence: the reader maps packages and stages large static primitives and full-resolution
-  images in temporary files for Prism. Inline budgets are one million vertices and 128 MiB of
-  texture pixels. Images over 2,048 pixels on either side go straight to file storage. Admission
-  allows 524,288 nodes, four million instances and 2,048 levels with depth 16. The initial
-  decode and staging still precede first display. The UE5.4
+- Evidence: static mesh payloads over 1 MiB and package images over 65,536 pixels stay in their
+  package. Prism receives their file ranges with a decoder and reads them on demand, so
+  the import writes no temporary file. Counts are bounded by the bytes that hold them, and
+  Prism's cook budget decides what is too large. The full UE5 Electric Dreams map, with 15,174
+  external actors, 1,852 meshes, 1,994,278 instances and 393 images, imports without a missing
+  dependency in about 2 s from a warm file cache, and in about 5 s when no file of the map is
+  cached, on a 20-thread laptop without the renderer. Three of its meshes,
+  near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
+  budget. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
+  import. A map of at least 2,048 external actors first shows the scene of its first 512, without the
+  lights and sky that later actors bring, and the complete scene replaces it once. Workers read the actor packages and the
+  meshes they place in windows of 512, one window ahead of the scene (`unreal/prefetch.swg`). A mesh
+  over the inline limit is only scanned for its counts, slots and saved box. Of the warm import,
+  listing 10,520 folders takes 0.2 s, reading the first window 0.5 s, waiting for later windows
+  0.5 s and placing the actors 0.7 s. Placing spends about 0.3 s on 368 materials and 0.17 s
+  opening 1,148 packages. Cold, opening the small actor packages
+  takes over 2 s. After the import, the scene summary takes 0.05 s, the extraction of the world
+  0.25 s, and the upload 0.3 s of processor time beside it. In Swag Scope,
+  the partial scene is displayed 0.9 to 1 s after the viewer opens from a warm file cache, and the
+  complete one after 4 to 4.5 s. With the files of the map evicted, two openings showed the partial
+  scene after 1.1 and 2.4 s and the complete one after 6.5 and 10.2 s, on a laptop shared with other
+  work. Without the partial scene, seven such openings took 4.6 to 15.9 s, 6.3 s in the median. About 0.3 s of it separates the import from the upload, 0.25 s is the
+  upload and 0.9 to 1.6 s the first frame, which costs about as much as the next ones. In the
+  displayed scene the process holds about 10 GB, and
+  half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
+  frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The UE5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
   with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
   and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.
   The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
   images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
-- Next: run a scaled actor and texture corpus across the limits, starting with Asian Village's
-  4.7 million placed triangles. Record eager decode memory, time to first useful scene, cook
-  publication and texture residency separately. Cancel during decode and cook, then reopen.
+- Reproduce shutdown separately. With the full Electric Dreams map open over
+  native Release MCP, close stdin after 75–105 s of fixed-camera statistics.
+  Repeated runs ended with `error: value is null` and exit code 0xffffffff,
+  even when the main surface was destroyed and pumped before returning from
+  the server. That experiment was removed. Two devmode runs exited cleanly
+  at 52 and 107 s, the latter still missing 793 visible meshes. Locate the failing drop with source positions enabled
+  under equivalent residency and cover closing both during and after cooking.
+- Next: measure with more cold openings whether the meshes of the partial scene, which cook during
+  the import, delay the complete scene. Use the Electric Dreams route in [std.prism.210](std.prism.md#stdprism210--keep-electric-dreams-navigable-from-the-first-preview-through-streaming)
+  and the memory limits in [std.prism.211](std.prism.md#stdprism211--admit-large-worlds-against-host-and-device-memory-together).
+  Time the first displayed response to motion across the scene swap separately from the first
+  preview. Bring the lights and the sky of the map into the partial
+  scene, which needs a way to find their actors without opening every package. A cache of
+  mesh descriptions, keyed by path, size and modification time, would spare most of the 10 s of
+  processor time that a warm import still uses. Opening the materials and textures ahead, as the
+  meshes are, would mostly help a cold import. Reading the instance transforms ahead does not:
+  the time moves from placing to waiting. Cook a mesh larger than the budget in parts, then run a
+  scaled actor and texture corpus, starting with Asian Village's 4.7 million placed triangles. Record eager decode memory, time to
+  first useful scene, cook publication and texture residency separately. Cancel during decode and
+  cook, then reopen.
 - Done when: limits give named partial results or located refusals with no broken scene references,
   and cancellation reclaims temporary import and cook state. Reopening the same map yields the
   same counts and valid cache entries under the documented budgets.

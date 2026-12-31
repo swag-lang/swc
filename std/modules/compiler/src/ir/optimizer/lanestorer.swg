@@ -101,14 +101,7 @@ private impl LaneStorer
     mtd prepare(function: *IrFunction)
     {
         .finder.prepare(function)
-        reset(ref .reads, function.values.count, 0_u32)
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                .reads[deref operand] += 1
-            }
-        }
+        countReads(function, ref .reads)
     }
 
     mtd runBlock(function: *IrFunction, places: [..] const KeptPlace, number: u32)->bool

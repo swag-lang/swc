@@ -120,7 +120,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     Swag.require(g_RendererDefaults.globalIllumination.probeSpacing == previous.globalIllumination.probeSpacing)
     Swag.require(g_RendererDefaults.shadows.normalOffset == previous.shadows.normalOffset)
 
-    var settings = ViewerSettings{exposureStops: -6, wireframeVisible: true}
+    var settings = ViewerSettings{exposureStops: -6, boundsVisible: true}
     var sky      = String.from("C:/skies/old.hdr")
     var fields: Serialization.Value
     var writer: Serialization.Serializer
@@ -132,7 +132,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     expect writer.end()
     let wire = encodeTestState(fields)
     loadViewerState(window, cast(string, wire.toSlice()))
-    Swag.require(not g_ModelMemory.settings.wireframeVisible and g_ModelMemory.settings.exposureStops == 0)
+    Swag.require(not g_ModelMemory.settings.boundsVisible and g_ModelMemory.settings.exposureStops == 0)
     Swag.require(g_ModelMemory.sky.isEmpty())
 
     g_RendererDefaults.globalIllumination.probeSpacing = 0.75
@@ -143,7 +143,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     g_ModelMemory = {}
     loadViewerState(window, saved.toSlice())
     Swag.require(g_RendererDefaults.globalIllumination.probeSpacing == previous.globalIllumination.probeSpacing)
-    Swag.require(not g_ModelMemory.settings.wireframeVisible and g_ModelMemory.sky.isEmpty())
+    Swag.require(not g_ModelMemory.settings.boundsVisible and g_ModelMemory.sky.isEmpty())
 }
 
 // The Markdown scale round-trips with the window preferences and rejects out-of-range state.
@@ -1550,6 +1550,15 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.setFullScreen(false)
     Swag.require(not window.fullScreen and not window.sendComputeCommandStateEvent(ViewerCommands.FullScreen).checked)
     Swag.require(host.surface.flags == flags and host.surface.position == position)
+    Swag.require(not window.readingLine.isLocallyVisible())
+
+    // A document with readings gets its line back.
+    window.openFile(scopeTestFixturePath("md/comprehensive.md"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.readingLine.isLocallyVisible())
+    window.setFullScreen(true)
+    Swag.require(not window.readingLine.isLocallyVisible())
+    window.setFullScreen(false)
     Swag.require(window.readingLine.isLocallyVisible())
 }
 

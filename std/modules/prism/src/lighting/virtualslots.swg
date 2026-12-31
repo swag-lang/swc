@@ -2,6 +2,36 @@
 
 using Core, Core.Math
 
+// Clip to the address space of the indirect lists even when the device
+// does not report its heap size.
+func shadowBinRoom(memory: DeviceMemory)->u64
+    => Math.min(GpuClusterCut.gatedPoolLimit(memory), cast(u64, Swag.U32.Max / 2))
+
+func shadowBinPages(room, peak: u64, limit: u32)->u32
+    => peak ? cast(u32, Math.min(cast(u64, limit), Math.max(1_u64, room / peak))) : limit
+
+// Records past which a table reserves an eighth more than it needs, and no longer twice as much.
+const DoubledTableRecords = 65536_u64
+const TableHeadroom       = 8_u64
+
+// Returns the records to reserve for a table of `needed` records that now holds `reserved`, at
+// least `minimum`. A small table doubles; a large one, of tens of megabytes, keeps a small margin.
+func reservedTableRecords(reserved, needed, minimum: u64)->u64
+{
+    if needed > DoubledTableRecords
+    {
+        return needed + needed / TableHeadroom
+    }
+
+    var size = Math.max(reserved, minimum)
+    while size < needed
+    {
+        size *= 2
+    }
+
+    return size
+}
+
 // Where the draws of one page slot of the virtual shadow maps sit in the output of the culling of
 // the slots ([[Renderer.planVirtualSlotDraws]]); empty when the slot does not draw through it.
 struct VirtualSlotGate
@@ -77,11 +107,7 @@ impl VirtualShadowMaps
             return
         }
 
-        var size = Math.max(.slotDrawWords, 4096)
-        while size < needed
-        {
-            size *= 2
-        }
+        let size = reservedTableRecords(.slotDrawWords, needed, 4096)
 
         device.destroyDescriptor(.slotDrawsEntry)
         device.destroyBuffer(.slotDraws)
@@ -154,25 +180,43 @@ impl Renderer
         var templates: Array!{u32}
         var counts:    Array!{u32}
         var jobs:      Array!{u32}
-        const MaxWords = 4_u32 * 1024 * 1024
-        var room     = cast(u64, MaxWords)     // At most 16 MiB of compact lists a frame.
+        // Share the cut's device-scaled scratch limit across the full pages.
+        // Large runs need filtering most, as the unbinned path draws the whole run.
+        var room = shadowBinRoom(.deviceMemory)
+        var fullPages = 0_u64
+        for group in virtual.groups
+        {
+            fullPages += group.count
+        }
+
+        let perPage = room / Math.max(1_u64, fullPages)
         var lastView = NoLevel
         var position = 0_u32
+        var demand = 0_u64
         for ref bucket in .gpuCulling.shadowBuckets
         {
             if bucket.view != lastView
             {
                 position = 0
+                demand = 0
                 lastView = bucket.view
             }
 
             bucket.pageBin = NoLevel
             let indexed = bucket.meshPipeline == PipelineCache.Missing
             let canBin  = not indexed or (bucket.capacity > 1 and .drawTable().cullRecords.count == d.world.slotCount())
-            if canBin and bucket.capacity <= 8192 and position + bucket.capacity * 5 + 4 <= MaxWords
+            let size = bucket.binWords()
+            if not canBin
+            {
+                continue
+            }
+
+            demand += size
+            virtual.binPeak = Math.max(virtual.binPeak, demand)
+            if position + size <= perPage
             {
                 bucket.pageBin = position
-                position       += bucket.capacity * (indexed ? 5_u32 : 1_u32) + 4
+                position       += cast(u32, size)
             }
         }
 
@@ -207,7 +251,7 @@ impl Renderer
             var binWords = 0_u32
             for bucket in clusters where bucket.pageBin != NoLevel
             {
-                binWords = bucket.pageBin + bucket.capacity * (bucket.meshPipeline == PipelineCache.Missing ? 5_u32 : 1_u32) + 4
+                binWords = bucket.pageBin + cast(u32, bucket.binWords())
             }
 
             let needed = cast(u64, binWords) * group.count
@@ -228,7 +272,7 @@ impl Renderer
                 counts.add(bucket.position)
                 let bin = binWords and bucket.pageBin != NoLevel
                 counts.add(bin ? 1_u32 : 0_u32)
-                counts.add(bucket.meshPipeline == PipelineCache.Missing and bucket.capacity == 1 ? bucket.arguments : NoLevel)
+                counts.add(bucket.meshPipeline == PipelineCache.Missing and (bucket.capacity == 1 or bucket.isInstanced()) ? bucket.arguments : NoLevel)
                 if bin
                 {
                     let job: [8] u32 = [group.first, group.count, bucket.count, bucket.capacity, bucket.position, bucket.arguments, bucket.meshPipeline == PipelineCache.Missing ? NoLevel : bucket.meshBuffers[0], bucket.pageBin]
@@ -290,6 +334,12 @@ impl Renderer
             }
         }
 
+        let total = words.count + templates.count + counts.count + jobs.count
+        if words.capacity < total
+        {
+            words.reserve(total + total / TableHeadroom)
+        }
+
         words[0] = virtual.slots
         words[1] = buckets
         words[2] = output
@@ -325,7 +375,8 @@ impl Renderer
         {
             let index = key & Renderer.DrawIndexMask
             let item  = .drawItems[index]
-            let range = DrawRange.of(me, ref .primitives[item.primitive], .drawPipelines[index])
+            let level = .casterDraws[index - .drawPipelines.count].level
+            let range = DrawRange.of(me, ref .primitives[item.primitive], level)
             let box   = item.instance < world.boxes.count ? world.boxes[item.instance] : WorldBox{{}, {-1, -1, -1}}
             templates.add(range.indexCount)
             templates.add(1)

@@ -243,6 +243,7 @@ struct Renderer
     streamReserveNext:                   u64            // Next visible base for an expired window after a stalled attempt.
     streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
+    streamMeasures:                      Array!{DrawMeasure}  // What the camera shows of each of its draws, for the demand of a frame.
     streamDepth:                         PipelineHandle
     meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.
     imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.
@@ -277,7 +278,8 @@ struct Renderer
     lodPixels:                           f32                          // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
-    drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
+    drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw of the camera, the first of `drawItems`.
+    casterDraws:     Array!{CasterDraw}        // State of each caster of the shadow views, the draws of `drawItems` that follow them.
     pickingTarget:   TargetHandle
     pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
     pickingSize:     struct {width: u32, height: u32}
@@ -285,6 +287,8 @@ struct Renderer
     opaqueRuns:     Array!{u32}     // Starts of compatible opaque runs and their final end, when planned.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
+    shadowCasters:                          Array!{ShadowCaster}     // The casters of the shadow view being listed, before [[listShadowCasters]] orders them.
+    shadowCasterKeys, shadowCasterScratch:  Array!{u64}
     drawOccluders:   Array!{DrawOccluder}
 }
 
@@ -827,7 +831,7 @@ internal impl Renderer
     mtd const capturedDraws()->FrameDraws
     {
         let previousPose = .deformation.arrays[.deformation.previous].serial
-        return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), keys: .drawKeys.toSlice(),
+        return {items: .drawItems.toSlice(), pipelines: .drawPipelines.toSlice(), casters: .casterDraws.toSlice(), keys: .drawKeys.toSlice(),
                 opaqueRuns: .opaqueRuns.toSlice(), transparentKeys: .transparentKeys.toSlice(), constants: .forwardConstants(), drawSlots: .drawSlots.entry,
                 deformation: .deformation.captured(previousPose == .previousPoseUpload), culled: .gpuCulling.captured(),
                 visibilityDraws: .visibilityFrame ? .visibilityDraws.descriptor.index : 0, visibilityGroups: .visibilityGroups.toSlice(),

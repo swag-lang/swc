@@ -60,7 +60,7 @@ func readLandscapeCollision(package: *const Package, object: ObjectExport, tile:
     let side = cast(u64, quads + 1)
     let simpleSide = cast(u64, simpleQuads ? simpleQuads + 1 : 0)
     let sampleCount = side * side + simpleSide * simpleSide
-    let bytes = try readLegacyPayload(package, ref reader, sampleCount * 2, elementSize: 2)
+    let bytes = try readLegacyPayload(package, ref reader, elementSize: 2)
     if bytes.count != sampleCount * 2
     {
         fail InvalidFormatError{"Unreal landscape collision data does not match its saved dimensions."}
@@ -70,7 +70,7 @@ func readLandscapeCollision(package: *const Package, object: ObjectExport, tile:
     result.heights = #move bytes
     if result.layers.count
     {
-        let dominant = catch readLegacyPayload(package, ref reader, sampleCount) orelse Array!{u8}{}
+        let dominant = catch readLegacyPayload(package, ref reader) orelse Array!{u8}{}
         if dominant.count == sampleCount
         {
             result.dominant = #move dominant

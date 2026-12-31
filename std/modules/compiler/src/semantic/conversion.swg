@@ -162,7 +162,7 @@ private func planErased(program: *Program, value: Operand, target: TypeId, conte
     let explicit = context.role == .Explicit
     let kind     = program.types.kindOf(value.type)
     var opened   = value
-    opened.type = explicit or kind == .Pointer or kind == .BlockPointer ? openErased(program, value.type) : value.type
+    opened.type = explicit or TypeTable.isPointer(kind) ? openErased(program, value.type) : value.type
     let goal = explicit ? openErased(program, target) : target
     if opened.type == value.type and goal == target
     {
@@ -179,7 +179,7 @@ private func openErased(program: *Program, type: TypeId)->TypeId
 {
     let types  = ref program.types
     let record = deref types.get(type)
-    if record.kind == .Pointer or record.kind == .BlockPointer
+    if TypeTable.isPointer(record.kind)
     {
         let strict = types.get(record.element).strict
         return strict != 0 and program.erased.contains(strict) ? types.pointingAt(type, types.plainOf(record.element)) : type
@@ -304,7 +304,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         return types.allowsNull(target) ? plan(.Null) : refuse()
     }
 
-    let isAddress = source.kind == .Pointer or source.kind == .BlockPointer
+    let isAddress = TypeTable.isPointer(source.kind)
     if isVector(program, target) and not isAddress or isVector(program, value.type)
     {
         return planVector(program, value, target, context)
@@ -316,9 +316,9 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
     }
 
     // A pointer to a struct or to an array gives what it points at.
-    let isOpened = result.kind == .Struct or result.kind == .Record or result.kind == .Array
+    let isOpened = TypeTable.hasFields(result.kind) or result.kind == .Array
     if isOpened and
-       (source.kind == .Pointer or source.kind == .BlockPointer) and
+       TypeTable.isPointer(source.kind) and
        source.element == target and
        (not (source.flags & .Maybe) or value.flags & .Checked or value.kind == .Data)
     {
@@ -391,7 +391,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         return planToCString(program, value, target, context)
 
     case .Function:
-        let isOpaque = (source.kind == .Pointer or source.kind == .BlockPointer) and source.element == Native.Void
+        let isOpaque = TypeTable.isPointer(source.kind) and source.element == Native.Void
         return isOpaque and explicit ? plan(.Retype) : planToFunction(program, value.type, target)
 
     case .Closure:
@@ -497,7 +497,7 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
     let isOpen = source.kind == .Record or result.kind == .Record or isCast
-    if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
+    if result.kind == .Struct and not TypeTable.hasFields(source.kind)
     {
         // A pointer is never taken for a value here: it would hide a missing `deref`.
         let layout = types.structOf(target)
@@ -650,7 +650,7 @@ private func planToFloat(program: *Program, value: Operand, target: TypeId, cont
 
     if isIntegerLike(source)
     {
-        let isInteger = TypeTable.isInteger(source) or source == .IntegerLiteral
+        let isInteger = TypeTable.isAnyInteger(source)
         let isExact   = target == Native.F64 or
                         source == .IntegerLiteral or
                         program.types.bitsOf(value.type) <= 32
@@ -838,7 +838,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
     let result     = program.types.get(target)
     let explicit   = context.role == .Explicit
     let isWritable = not (result.flags & .Const) and not context.unconst
-    if source.kind == .Pointer or source.kind == .BlockPointer
+    if TypeTable.isPointer(source.kind)
     {
         let isView   = result.element == Native.Void or source.element == Native.Void
         let isLocked = source.flags & .Const and not (value.flags & .Unlocked)
@@ -942,7 +942,7 @@ func pointsAlike(program: *Program, source, target: TypeId)->bool
 {
     let left      = program.types.get(source)
     let right     = program.types.get(target)
-    let isPointer = left.kind == .Pointer or left.kind == .BlockPointer
+    let isPointer = TypeTable.isPointer(left.kind)
     if not isPointer or
        right.kind != .Pointer and
        right.kind != .BlockPointer or
@@ -966,7 +966,7 @@ private func pointsAsNative(program: *Program, source, target: TypeId)->bool
 {
     let left  = program.types.get(source)
     let right = program.types.get(target)
-    if left.kind != .Pointer and left.kind != .BlockPointer or right.kind != .Pointer and right.kind != .BlockPointer
+    if not TypeTable.isPointer(left.kind) or not TypeTable.isPointer(right.kind)
     {
         return false
     }
@@ -1524,7 +1524,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     }
 
     let goalKind  = program.types.kindOf(target)
-    let isStructs = given == .Struct and goalKind == .Record or (given == .Struct or given == .Record) and goalKind == .Struct
+    let isStructs = given == .Struct and goalKind == .Record or TypeTable.hasFields(given) and goalKind == .Struct
     if problem == .SemaErrCannotCast and
        isStructs and
        reportFields(body, value.type, target, node, context)
@@ -1751,7 +1751,7 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
     if not wide.fits(kind) and
        not context.wraps and
        not isAsked and
-       not (isAddressKind(store) and wide.fits(.S64))
+       not (TypeTable.isPointer(store) and wide.fits(.S64))
     {
         return rejectOverflow(body, value, target, node, context)
     }
@@ -1764,9 +1764,6 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
 
     return result
 }
-
-// Returns whether the values of a kind are addresses, which any 64 bits can stand for.
-func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 
 // Returns whether `cast #bit` can make a value that its target type does not have.
 private func forgesValue(program: *Program, value: Operand, target: TypeId)->bool

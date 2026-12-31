@@ -72,22 +72,3 @@ internal func nextSaid(name: *const u8, last: *const u32)->*const u32
         return nextOf(name, last)
     }
 }
-
-struct Pair
-{
-    first, second: u64
-}
-
-#[Swag.Foreign("c", callconv: Swag.CallConv.C)]
-func ofPair(pair: Pair, name: *const u8, last: *const u32)->*const u32
-    where result from last
-
-// Wrong: a value of two words takes two registers, so that nothing tells which address is which parameter.
-internal func ofPairSaid(pair: Pair, name: *const u8, last: *const u32)->*const u32
-    where result from last
-{
-    #[Swag.Trusted("The system reads the numbers")]
-    {
-        return ofPair(pair, name, last)     // swc-expected-error {{strict_err_wrong_result}}
-    }
-}

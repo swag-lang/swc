@@ -18,7 +18,6 @@ const PreviewPlaces = 160_u64
 private
 {
     const NoPlace             = Swag.U64.Max
-    const UnknownFrame        = Swag.U64.Max
     const PreviewReaderIdleMs = 5_000_u64     // An unused reader is closed after this long.
     const PreviewPicture      = Math.Point{160, 90}
     const PreviewPadding      = 6.0
@@ -31,7 +30,6 @@ private
 struct PreviewTile
 {
     place:   u64
-    frame:   u64 = UnknownFrame     // Frame shown, when the container can tell it.
     image:   Image     // Empty when the place could not be decoded.
     cost:    u64       // Milliseconds spent on it.
     lastUse: u64
@@ -95,9 +93,10 @@ struct TimelinePreview
 
     time:    String
     chapter: String
-    label:   String     // Says how close the picture is to the time.
     texture: Texture
-    picture: Math.Point     // Room held for the picture, zero when the tip has none.
+    under:   Texture           // The picture `texture` dissolves over.
+    blend:   f32 = 1           // How far `texture` has covered `under`.
+    picture: Math.Point        // Room held for the picture, zero when the film is not previewed.
     place:   u64 = NoPlace
 }
 
@@ -116,26 +115,46 @@ impl TimelinePreview
         return result
     }
 
-    // Uploads the picture of a place once, replacing the one shown before.
+    // Uploads the picture of a place once, and dissolves it over the one shown before. A place
+    // without a picture keeps the previous one, so a sweep never blinks through an empty frame.
     mtd setPicture(tile: maybe *const PreviewTile)
     {
-        let place = tile and tile.image.isValid() ? tile.place : NoPlace
-        if place == .place
+        if not tile or not tile.image.isValid() or tile.place == .place
         {
             return
         }
 
-        .place = place
-        if .texture.isValid()
+        .dropTexture(ref .under)
+        .under   = .texture
+        .texture = .app().renderer.addImage(tile.image)
+        .place   = tile.place
+        .blend   = 0
+
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Video.Preview"), 0, 1, func(tip, value)
         {
-            .app().renderer.removeTexture(ref .texture)
+            tip.blend = value
+            tip.invalidate()
+        }, options)
+    }
+
+    // Forgets the pictures of the last visit, which say nothing of the place now pointed at.
+    mtd dropPictures()
+    {
+        .dropTexture(ref .under)
+        .dropTexture(ref .texture)
+        .place = NoPlace
+    }
+
+    private mtd dropTexture(texture: *Texture)
+    {
+        if texture.isValid()
+        {
+            .app().renderer.removeTexture(texture)
         }
 
-        .texture = {}
-        if tile and place != NoPlace
-        {
-            .texture = .app().renderer.addImage(tile.image)
-        }
+        deref texture = {}
     }
 
     private mtd timeFont()->*Font => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
@@ -179,18 +198,15 @@ private impl IWnd for TimelinePreview
         if .picture.y > 0
         {
             let frame = Math.Rectangle{Math.round(room.horzCenter() - .picture.x * 0.5), room.y + PreviewPadding, .picture.x, .picture.y}
-            if .texture.isValid()
+            if .under.isValid() and .blend < 1
             {
-                painter.drawTexture(frame, .texture)
+                painter.drawTexture(frame, .under)
             }
 
-            if not .label.isEmpty()
+            if .texture.isValid()
             {
-                let small  = .theme().createDefaultFont(metrics.defaultFontSize - 2)
-                let width  = Painter.measureString(.label, small).width + 8
-                let height = small.height + 2
-                painter.fillRect({frame.x, frame.bottom() - height, Math.min(width, frame.width), height}, VeilTipBk)
-                painter.drawString(frame.x + 4, small.opticalLineTop(frame.bottom() - height * 0.5), .label, small, VeilInk)
+                let opacity = cast(u8, Math.round(Math.clamp(.blend, 0, 1) * 255))
+                painter.drawTexture(frame, .texture, Color.fromArgb(opacity, 255, 255, 255))
             }
         }
 
@@ -210,30 +226,17 @@ private impl IWnd for TimelinePreview
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        if .texture.isValid()
-        {
-            .app().renderer.removeTexture(ref .texture)
-        }
+        .dropPictures()
     }
 }
 
 // Decodes the picture of a place at the least cost and reduces it to its kept size.
-//
-// The result names its frame only when the place falls on a frame that decodes on its own: any
-// other picture is a neighbour, whose frame the container does not have to tell.
 func decodePreview(reader: *Reader, place: u64, seconds: f64)->PreviewTile fail
     where ends reader
 {
     var clock: Time.Stopwatch
     clock.restart()
     var tile = PreviewTile{place: place, image: try reader.decodeKeyPicture(seconds)}
-
-    let count = reader.frameCount()
-    let frame = reader.frameAtTime(seconds)
-    if frame < count and reader.syncFrameAt(frame) == frame and reader.frameTimestamp(frame) <= seconds
-    {
-        tile.frame = frame
-    }
 
     let image = ref tile.image
     let shown = shownPictureSize(reader, image.width, image.height)
@@ -303,6 +306,12 @@ impl Panel
         return duration > 0 ? Math.min(cast(u64, Math.max(seconds, 0) * PreviewPlaces / duration), PreviewPlaces - 1) : NoPlace
     }
 
+    private mtd canPreviewPictures()->bool
+    {
+        let pixels = cast(u64, Math.max(.video.width(), 0)) * cast(u64, Math.max(.video.height(), 0))
+        return pixels <= PreviewSourcePixelsMax
+    }
+
     // Reports whether the film can spare the processor for a preview.
     //
     // While it plays, its run-ahead has to be full enough to start again after a jump; a paused
@@ -355,22 +364,20 @@ impl Panel
         let tile = .previewTiles.find(place)
         tip.time    = Viewer.timeText(seconds)
         tip.chapter = .chapters.titleAt(seconds)
-        tip.label   = {}
         tip.picture = {}
-        tip.setPicture(tile)
-        if not tile and .previewDecoding
+        if not tip.isLocallyVisible()
+        {
+            tip.dropPictures()
+        }
+
+        // The room of the picture is the film's, held before any picture: the tip keeps one size.
+        if .canPreviewPictures()
         {
             let shown = presentedVideoSize(ref .video)
             tip.picture = previewSize(cast(f32, shown.width), cast(f32, shown.height), PreviewPicture)
         }
 
-        if tile and tile.image.isValid()
-        {
-            tip.picture = previewSize(cast(f32, tile.image.width), cast(f32, tile.image.height), PreviewPicture)
-            let exact = tile.frame != UnknownFrame and .video.frameAtTime(seconds) == tile.frame
-            tip.label = exact ? texts().ui_PreviewExact : texts().ui_PreviewNearby
-        }
-
+        tip.setPicture(tile)
         let x = .surfaceToLocal(.timeline.localToSurface(Math.Point{.timeline.positionOf(cast(f32, seconds)), 0})).x
         tip.standAt(x, .clientRect().bottom() - .transportInset)
     }
@@ -410,10 +417,9 @@ impl Panel
             .previewReader.close()
         }
 
-        let pixels = cast(u64, Math.max(.video.width(), 0)) * cast(u64, Math.max(.video.height(), 0))
         if place == NoPlace or
            .previewDecoding or
-           pixels > PreviewSourcePixelsMax or
+           not .canPreviewPictures() or
            .previewTiles.find(place) or
            not .canDecodePreview()
         {

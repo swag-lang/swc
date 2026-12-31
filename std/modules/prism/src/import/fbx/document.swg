@@ -271,7 +271,7 @@ impl Document
 
         if not first.packed and first.data.count != total
         {
-            fail invalidError("FBX % declares % numbers but holds % bytes", name, count, first.data.count)
+            fail invalidError("FBX % declares % numbers but holds %", name, count, Format.byteSize(first.data.count))
         }
 
         if first.packed and count and isStoredAs!{T}(first.element, .swapped)
@@ -321,7 +321,7 @@ private func inflate(output: [..] u8, packed: [..] const u8, name: string, count
 
     if size != output.count
     {
-        fail invalidError("FBX % declares % numbers but holds % bytes", name, count, size)
+        fail invalidError("FBX % declares % numbers but holds %", name, count, Format.byteSize(size))
     }
 }
 

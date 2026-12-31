@@ -384,7 +384,7 @@ private impl IfConverter
         }
 
         let range = function.code[tests.first]
-        if range.type != .I64 or range.op != .LtS and range.op != .LtU or range.dst != check.dst
+        if range.type != .I64 or not isIntegerLess(range.op) or range.dst != check.dst
         {
             return false
         }
@@ -466,7 +466,7 @@ private impl IfConverter
 
         let count = function.code[from]
         if count.type != .I64 or
-           (count.op != .LtS and count.op != .LtU) or
+           not isIntegerLess(count.op) or
            facts.isVariable[count.b] or
            facts.numberOf(function, count.a, 1) != 0
         {
@@ -571,7 +571,8 @@ private impl IfConverter
                 .writeResults(function, choice)
                 let bit     = function.compute(ref .code, IrInst{.ExtendU, .I32, NoValue, choice.dst, NoValue, pos})
                 let shifted = function.compute(ref .code, IrInst{.Shl, .I32, NoValue, history, one, pos})
-                .code.add(IrInst{.Or, .I32, history, shifted, bit, pos})
+                // The low bit is free. Adding it can share the shift in one address calculation.
+                .code.add(IrInst{.Add, .I32, history, shifted, bit, pos})
                 target = IrInst{op: .Jump, a: next, dst: NoValue, position: pos}
             }
             else if index == block

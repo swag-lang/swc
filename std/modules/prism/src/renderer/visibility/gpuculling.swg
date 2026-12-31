@@ -212,7 +212,7 @@ struct CullBucket
     software:         bool                              // Whether the software rasterization draws its first list instead of the visibility pass ([[VisibilityRaster]]),
     secondSoftware:   bool                              // and its second list instead of the second phase of the visibility pass.
     level:            u32 = NoLevel                     // Entry of `Renderer.meshLevels` when this bucket draws a classic level.
-    seededClassic:    bool                              // Seeded instances with one counted draw each, in the first phase alone.
+    seededClassic:    bool                              // Seeded instances drawn by one instanced command per phase.
 }
 
 // The draws a frame culls on the GPU, as its passes record them ([[FrameDraws]]).
@@ -328,6 +328,7 @@ struct GpuCulling
     cutOcclusion:       ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
     clusterViews:       Array!{Shading.CutView}              // The views the current frame cuts,
     clusterItems:       Array!{ClusterCutItem}               // and the draw of each.
+    clusterViewWords:   u64                                  // The words those views take in the cut buffer ([[reserveClusterView]]).
     classicCameraPages: Array!{u8}                           // Mirroring bits for the seeded draws kept classic while their paged passes cook.
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     forceResidentClusters: bool   // Keep drawable pages when a bind limit forces this view onto the CPU.
@@ -335,6 +336,7 @@ struct GpuCulling
     shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
     gate:               ClusterGates                     // Whether each draw cut before draws clusters rather than its classic level.
     demanding:          HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    nextMeasure:        u64                                 // Next draw to refine in the view's rolling demand sample.
 
     // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
     // for ([[MeasuredRoom]]): the draws each cluster bucket of a primitive holds in a shadow view,
@@ -346,7 +348,7 @@ struct GpuCulling
     // frame read back drew `classicCasters` seeded casters at their classic level,
     // `overflowCasters` of them for lack of room, and `classicCameras` of the camera's seeded
     // instances at their classic level, `overflowCameras` of them for lack of room;
-    // `overflowSeeds` instances found no seed and drew their finest resident classic level.
+    // `overflowSeeds` instances found no seed and selected a resident classic level.
     // `overflows` counts the frames read back that lacked room.
     casterRooms:     Array!{MeasuredRoom}
     casterPool:      MeasuredRoom
@@ -642,6 +644,25 @@ impl GpuCulling
         return primitive < .casterRooms.count ? .casterRooms[primitive].of(start) : start
     }
 
+    // Reports whether one more queued view of a mesh of `groups` groups and `clusters` clusters
+    // keeps the queued views within `limit` words of the cut buffer, and counts it when it does.
+    mtd reserveClusterView(groups, clusters, limit: u64)->bool
+    {
+        if .clusterViews.isEmpty()
+        {
+            .clusterViewWords = 0
+        }
+
+        let words = GpuClusterCut.queuedViewWords(groups, clusters)
+        if words > limit - Math.min(.clusterViewWords, limit)
+        {
+            return false
+        }
+
+        .clusterViewWords += words
+        return true
+    }
+
     // Returns the draws each cluster bucket of primitive `primitive` holds for the camera's seeded
     // instances: what earlier frames asked for, or `start`, every cluster of every instance slot
     // that places it, before any did.
@@ -876,7 +897,11 @@ impl GpuCullBuffer
         return bytes ? Math.min(bytes / #sizeof(u32), cast(u64, Swag.U32.Max)) : Swag.U32.Max
     }
 
-    // Leaves room for a later frame within the range one descriptor names.
+    // Most words of the room that a large buffer leaves, unless a sixteenth of it is more.
+    const GrowthWords = 4_u64 * 1024 * 1024
+
+    // Leaves room for a later frame within the range one descriptor names: half of the words, or
+    // less for a large buffer, whose half would take hundreds of megabytes.
     func grownWords(words, limit: u64)->u64 fail
     {
         if Math.max(words, 1) > limit
@@ -884,7 +909,8 @@ impl GpuCullBuffer
             fail Errors.OverflowError{Errors.mkString(Format.toString("the draw buffer needs % words and the storage binding fits %", words, limit))}
         }
 
-        return Math.min(Math.max(words + words / 2, 1024), limit)
+        let room = Math.min(words / 2, Math.max(words / 16, GrowthWords))
+        return Math.min(Math.max(words + room, 1024), limit)
     }
 
     // Makes the slot's readback buffer hold the dense or compact demand.
@@ -1156,7 +1182,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 continue
             }
 
-            if second and bucket.seededClassic
+            if second and bucket.seededClassic and (pass != .GBuffer or not bucket.secondArguments)
             {
                 continue
             }
@@ -1196,9 +1222,9 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 pipeline = drawn
             }
 
-            // The classic level of the camera's seeded instances that draw it: one draw of its
-            // indices each, whose first instance is its place in the slots of the bucket. They draw
-            // in the first phase of occlusion alone.
+            // The classic level of the camera's seeded instances that draw it: one instanced draw of
+            // its indices, whose instances are places in the slots of the bucket. They draw in the
+            // first phase and, in the G-buffer, again for newly exposed instances.
             let gpu = ref renderer.primitives[bucket.primitive]
             if bucket.seededClassic
             {
@@ -1210,11 +1236,11 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
                 }
 
                 commands.setIndexBuffer(level.indices, .U32)
-                constants.draw           = bucket.position
+                constants.draw           = second ? bucket.secondPosition : bucket.position
                 constants.material       = gpu.material
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
                 commands.setPushConstants(constants)
-                commands.drawIndexedIndirectCount(draws.culled.buffer, cast(u64, bucket.arguments) * #sizeof(u32), draws.culled.buffer, cast(u64, bucket.count) * #sizeof(u32), bucket.capacity)
+                commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
                 continue
             }
 
@@ -1750,6 +1776,12 @@ impl Renderer
                                                   demandWords: cast(u32, demandWords),
                                                   tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
                                                   scratch: cast(u32, base + outputWords + (sample ? 1 : 0))}
+            if frame.samples == 1 and frame.width and frame.height and me.device is VulkanDevice
+            {
+                .constants.history |= Shading.CullSampleCenters
+                .constants.viewSize = [frame.width, frame.height]
+            }
+
             if seeding
             {
                 .constants.seedBase     = culling.cut.constants.seedBase

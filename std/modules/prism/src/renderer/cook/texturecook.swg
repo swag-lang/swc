@@ -27,6 +27,7 @@ struct TextureCook
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
     maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
     maxDecodedBytes: u64               // Additional import limit, zero for the decoder's defaults.
+    decoder:         maybe *const ImageDecoder     // Source decoder owned by the image streaming, which outlives the decodes.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -105,11 +106,38 @@ impl TextureCook
         try options.checkImage(width, height, .RGBA8)
     }
 
+    mtd const decodeSource(input: [..] const u8)->Pixel.Image fail
+    {
+        if let decoder = .decoder
+        {
+            return try decoder.decode(input, .decodeOptions())
+        }
+
+        return try Pixel.Image.decode(input, .decodeOptions())
+    }
+
+    // Returns the size of the source image without decoding its pixels.
+    mtd const sourceExtent(input: [..] const u8)->(s32, s32) fail
+    {
+        if let decoder = .decoder
+        {
+            if not decoder.width or not decoder.height or
+               decoder.width > cast(u32, Swag.S32.Max) or decoder.height > cast(u32, Swag.S32.Max)
+            {
+                fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
+            }
+
+            return (cast(s32, decoder.width), cast(s32, decoder.height))
+        }
+
+        return try textureSourceExtent(input)
+    }
+
     // Complete two-channel normals before any mip averages their slopes. Blue zero
     // also tells the shader that a normal texel only stores XY.
-    mtd const decodePixels(input: [..] const u8)->Pixel.Image fail
+    mtd const decodePixels(input: [..] const u8, previewSide = 0_s32)->Pixel.Image fail
     {
-        var image = try Pixel.Image.decode(input, .decodeOptions())
+        var image = previewSide and .decoder ? try .decoder.preview(input, previewSide, .decodeOptions()) : try .decodeSource(input)
         try .checkOutput(image.width, image.height)
         if .candidate == .Bc5 and image.pixelFormat == .RGBA8
         {
@@ -143,6 +171,11 @@ impl TextureCook
             result.addNumber("splitColorMips", 1)
         }
 
+        if let decoder = .decoder
+        {
+            decoder.addTo(ref result)
+        }
+
         if .maxPixels
         {
             result.addNumber("maxPixels", .maxPixels)
@@ -172,7 +205,7 @@ impl TextureCook
 
         if vulkanBc7
         {
-            result.addNumber("vulkanBc7Opaque", VulkanBc7Encoder.identity())
+            result.addNumber("vulkanBc7Opaque", Pixel.GpuTextureEncoder.identity())
         }
 
         let build = buildIdentity()
@@ -219,7 +252,7 @@ impl TextureCook
     // to their format keeps them, which adds no error, and filters the smaller levels from the
     // decoded texels. A cook whose `context` is cancelled stops before its next level and returns
     // none.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null, reducedColor: maybe *const Pixel.Image = null)->CookedLevels fail
+    mtd const cook(image: Pixel.Image, encoder: maybe *TextureCookDevice = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null, baseFormat: maybe *const TextureFormat = null, reducedMask: maybe *const MaskCoverage = null, reducedColor: maybe *const Pixel.Image = null)->CookedLevels fail
     {
         if context and context.isCancelled()
         {
@@ -313,7 +346,7 @@ impl TextureCook
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
     // returns no levels, so even the coarsest level uses the fallback. A cancelled cook returns none
     // either.
-    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false, mask: maybe *const MaskCoverage = null, reduced = false)->CookedLevels fail
+    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *TextureCookDevice, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource, baseOnly = false, mask: maybe *const MaskCoverage = null, reduced = false)->CookedLevels fail
     {
         var result: #returntype
         result.format = format
@@ -803,23 +836,32 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
     }
 }
 
-// Decodes a whole image file and cooks its levels, which it delivers largest first, as a
-// streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
-func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
+// Publish the full chain when possible. A temporary tail never enters the full pack.
+func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *TextureCookDevice, verifiedDigest: maybe *const Hash.Md5.Digest = null)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
-    if cook.enabled
+    var admission: TextureAdmission
+    if cook.enabled and not try reserveTextureCook(context, cache, ref cook, ref admission)
     {
-        try reserveTextureCook(context, cache, ref cook)
+        if admission.retryBytes
+        {
+            // The decoder itself did not fit. Tell the planner when another
+            // read can succeed without claiming that any pixels arrived.
+            let wait = StreamedLevels{retryBytes: admission.retryBytes}
+            context.output.resize(#sizeof(wait))
+            Memory.copy(unwrap context.output.buffer, ref wait, #sizeof(wait))
+        }
+
+        return {cook.format, false}
     }
 
-    var image = try cook.decodePixels(context.input)
+    var image = try cook.decodePixels(context.input, admission.previewSide)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     let adjustsMask = not cook.maskCutoffs.isEmpty()
     var partial = false
     var reducedMask: MaskCoverage
     var reducedColor: Pixel.Image
-    if limit
+    if limit or admission.reduce
     {
         let smallest = adjustsMask ? TextureFormat.Rgba8 :
                        cook.candidate == .Bc1 ? TextureFormat.Bc1 :
@@ -834,7 +876,8 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             let width = Math.max(cast(u32, image.width) >> shift, 1)
             let height = Math.max(cast(u32, image.height) >> shift, 1)
             let required = streamedLevelBytes(smallest, width, height, smallest == .Bc5) * (cook.splitColor ? 2 : 1)
-            if required <= limit and (partial or Streaming.Pack.Alignment < limit - required)
+            let fitsDisk = not limit or (required <= limit and (partial or Streaming.Pack.Alignment < limit - required))
+            if fitsDisk and not admission.reduce
             {
                 break
             }
@@ -860,19 +903,20 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
                 reducedColor = halve(color, ref g_SrgbTransfer)
             }
 
+            admission.reduce -= Math.min(admission.reduce, 1)
             image = halve(ref image, curve)
             partial = true
         }
     }
 
-    if partial
+    if partial and not admission.retryBytes
     {
         cache.noteLimitedTextureCook(cacheSpace: true)
     }
 
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if not partial and Utf8.startsWith(context.input, "DDS ")
+    if not partial and not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         // A file of plain texels, or of a block format Pixel does not expose, is encoded from its image.
         catch
@@ -890,14 +934,14 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         context.releaseSourceRanges()
     }
 
-    let cooked = try cook.cook(image, partial ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
+    let cooked = try cook.cook(image, partial or admission.previewSide ? null : encoder, context, blocks, reducedMask: partial and adjustsMask ? ref reducedMask : null,
                                reducedColor: partial and cook.splitColor ? ref reducedColor : null)
+    partial = partial or admission.previewSide != 0
     if context.isCancelled()
     {
         return {cooked.format, partial}
     }
 
-    deliverCookedTexture(ref context.output, cooked)
     if not partial and cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
         // A source replaced after lookup can still be displayed from the decoded bytes.
@@ -920,11 +964,16 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         }
     }
 
+    // The writer owns the complete chain. Stage only the tail, then mount
+    // the same pack for demand-driven detail, as on a warm cache hit.
+    let tail = cooked.levels.count > 1 and context.publication.state() != .Unqueued ?
+               ImageStreaming.tailLevel(cooked.width, cooked.height, cast(u32, cooked.levels.count)) : 0
+    deliverCookedTexture(ref context.output, cooked, tail, admission.retryBytes)
     return {cooked.format, partial}
 }
 
 // Rebuild only the missing optional mip. The tail stays resident and keeps its original pack.
-private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *VulkanBc7Encoder) fail
+private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, format: TextureFormat, encoder: maybe *TextureCookDevice) fail
     where ends cache
 {
     let recipe = cook.recipe("", 0, 0, vulkanBc7: encoder != null)
@@ -934,11 +983,15 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
         return
     }
 
-    try reserveTextureCook(context, cache, ref cook)
+    if not try reserveTextureCook(context, cache, ref cook)
+    {
+        return
+    }
+
     let image = try cook.decodePixels(context.input)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
-    if Utf8.startsWith(context.input, "DDS ")
+    if not cook.decoder and Utf8.startsWith(context.input, "DDS ")
     {
         catch
         {
@@ -976,50 +1029,117 @@ internal func textureSourceExtent(input: [..] const u8)->(s32, s32) fail
 }
 
 // A header read precedes the full pixel decode. The bound covers conversion,
-// mip filtering and copies held by publication. This worker never blocks on a cook.
-private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook) fail
+// mip filtering and copies held by publication. This worker never blocks on a cook: when others
+// hold the memory, it returns false and the request waits for one of them to end.
+private struct TextureAdmission
 {
-    let limit = cache.cookMemoryLimit()
-    if not limit or context.input.count > limit / 2
+    reduce: u32
+    previewSide: s32
+    retryBytes: u64
+}
+
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook, admission: maybe *TextureAdmission = null)->bool fail
+{
+    let budget = cache.options.cookMemoryBudget
+    if not budget or context.input.count > budget / 2
     {
         cache.noteLimitedTextureCook(cacheSpace: false)
         fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
     }
 
-    let (width, height) = try textureSourceExtent(context.input)
+    let (width, height) = try cook.sourceExtent(context.input)
     try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2
     let workspacePerPixel = cook.splitColor ? 48_u64 : 32_u64
-    if pixels > (limit - input) / workspacePerPixel
+    let full = Cook.addWorkingBytes(input, pixels, workspacePerPixel)
+    let revision = Cook.processCookMemoryVersion()
+    context.cookMemory = cache.reserveCookMemory(full)
+    if context.cookMemory.hasValue()
     {
-        cache.noteLimitedTextureCook(cacheSpace: false)
-        fail Errors.BadParameterError{"decoded texture exceeds the CPU cook memory budget"}
+        return true
     }
 
-    context.cookMemory = cache.reserveCookMemory(input + pixels * workspacePerPixel)
-    if not context.cookMemory.hasValue()
+    // A streamed image can return its source staging before the next
+    // admission. Keeping that input while waiting for a cook charge can
+    // block the very mesh reads that must complete to release the charge.
+    if not admission and not cache.options.devicePrerequisite and Cook.holdsProcessCookMemory()
     {
-        cache.noteLimitedTextureCook(cacheSpace: false)
-        fail Errors.BadParameterError{"CPU memory is busy with other cooks. The texture will be retried on the next load."}
+        context.retryAfterCookMemory(revision)
+        return false
     }
+
+    cache.noteLimitedTextureCook(cacheSpace: false)
+    if admission
+    {
+        // Decode and filter before encoding. The source and conversion scratch
+        // overlap the first reduction, but not the encoder or publication.
+        let w = cast(u32, width)
+        let h = cast(u32, height)
+        let tail = ImageStreaming.tailLevel(w, h, TextureCook.levelCountOf(w, h))
+        let shift = Math.max(tail, 1_u32)
+        let reduced = cast(u64, Math.max(w >> shift, 1)) * Math.max(h >> shift, 1)
+        let decode = Cook.addWorkingBytes(input, pixels, cook.splitColor ? 32 : 24)
+        let preview = Math.max(decode, Cook.addWorkingBytes(input, reduced, workspacePerPixel))
+        if let decoder = cook.decoder where decoder.previewBytes and tail
+        {
+            let side = Math.max(w, h) >> shift
+            let workspace = Cook.addWorkingBytes(input, decoder.previewBytes, 1)
+            let native = Cook.addWorkingBytes(workspace, cast(u64, side) * side, workspacePerPixel)
+            if native < preview
+            {
+                context.cookMemory = cache.reserveCookMemory(native)
+                if context.cookMemory.hasValue()
+                {
+                    admission.previewSide = cast(s32, side)
+                    admission.retryBytes = full
+                    return true
+                }
+
+                admission.retryBytes = native
+                return false
+            }
+        }
+
+        if preview < full
+        {
+            context.cookMemory = cache.reserveCookMemory(preview)
+            if context.cookMemory.hasValue()
+            {
+                admission.reduce = shift
+                admission.retryBytes = full
+                return true
+            }
+
+            admission.retryBytes = preview
+            return false
+        }
+
+        admission.retryBytes = full
+        return false
+    }
+
+    fail Errors.BadParameterError{"the host has too little free memory to cook the texture"}
 }
 
 // Reserve the entire chain before adding level zero. Even a tiny second
 // level can otherwise force the largest one to be copied again.
-func deliverCookedTexture(output: *Array!{u8}, cooked: CookedLevels)
+func deliverCookedTexture(output: *Array!{u8}, cooked: CookedLevels, first = 0_u32, retryBytes = 0_u64)
 {
+    let levels = cooked.levels.toSlice()[first to]
     var size = cast(u64, #sizeof(StreamedLevels))
-    for level in cooked.levels
+    for level in levels
     {
         size += level.count
     }
 
     output.reserve(size)
-    let head = StreamedLevels{cooked.format, cooked.width, cooked.height, cast(u32, cooked.levels.count), cooked.format == .Bc5, cooked.colorFirst}
+    let color = cooked.colorFirst == Swag.U32.Max ? cooked.colorFirst : cooked.colorFirst - Math.min(first, cooked.colorFirst)
+    let head = StreamedLevels{cooked.format, Math.max(cooked.width >> first, 1), Math.max(cooked.height >> first, 1),
+                              cast(u32, levels.count), cooked.format == .Bc5, color, first, retryBytes}
     output.resize(#sizeof(StreamedLevels))
     Memory.copy(unwrap output.buffer, ref head, #sizeof(StreamedLevels))
-    for level in cooked.levels
+    for level in levels
     {
         appendCookedBytes(output, level.toSlice())
     }
@@ -1477,9 +1597,11 @@ internal impl ImageStreaming
         let index  = try Streaming.Pack.Index.parse(prefix)
         let key    = image.repairPublication.key
         let levels = try cookedTextureLevels(ref index, ref image.cook, key)
-        if not lookup.isHit() or levels.width != image.wholeWidth or levels.height != image.wholeHeight or
+        let resident = image.publishedTail
+        if not lookup.isHit() or resident >= levels.levelCount or
+           Math.max(levels.width >> resident, 1) != image.wholeWidth or Math.max(levels.height >> resident, 1) != image.wholeHeight or
            levels.format != image.format or levels.normalZ != image.normalZ.texture.isValid() or
-           levels.levelCount != TextureCook.levelCountOf(image.wholeWidth, image.wholeHeight)
+           levels.levelCount != TextureCook.levelCountOf(levels.width, levels.height)
         {
             fail Errors.InvalidFormatError{"the repaired pack does not match the resident image"}
         }
@@ -1504,8 +1626,14 @@ internal impl ImageStreaming
         let first = levels.levelCount > 1 ? 1_u32 : 0_u32
         image.tailFirst   = Math.max(first, tailLevel(levels.width, levels.height, levels.levelCount))
         image.levels      = levels
-        image.resident    = 0
-        image.target      = 0
+        image.resident    = resident
+        image.target      = resident
+        image.publishedTail = 0
+        if resident
+        {
+            .openLevelRequests(image)
+            image.stage = .Levels
+        }
         image.mip0Retried = false
         .account(image)
         if first

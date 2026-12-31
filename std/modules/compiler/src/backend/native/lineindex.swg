@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Math
@@ -8,7 +9,7 @@ func indexLines(file: *const SourceFile)->Array!{u32}
     const VectorSize = #sizeof(Simd.U8x16)
 
     var result: #returntype
-    let bytes = file.start()
+    let bytes = file.bytes.toSlice()
     let count = file.count()
     result.reserve(count / 32 + 1)
     result.add(0)
@@ -17,7 +18,7 @@ func indexLines(file: *const SourceFile)->Array!{u32}
     var offset = 0_u64
     while offset < count
     {
-        let values = Simd.load(bytes + offset)
+        let values = Slice.loadAt!{Simd.U8x16}(bytes, offset)
         var mask   = Simd.bitmask(values == Simd.splat('\n'_u8)) | Simd.bitmask(values == Simd.splat('\r'_u8))
         while mask
         {

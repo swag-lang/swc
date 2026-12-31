@@ -242,6 +242,7 @@ enum RawKind: u8
     Overwrite   // An assignment over a lock or an atomic
     Forged      // A number read as an enum, which holds only the values that its type gives it
     CopyLock    // The copy of a lock, which stays held when a task holds it
+    BlockExtent // The length a trusted function assumes for a block
 }
 
 // Tells where a strict source has such an operation.

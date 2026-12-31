@@ -1066,6 +1066,45 @@ private impl Layout
         return false
     }
 
+    // Reports whether the cluster position a cue names holds a cluster, reading only that cluster's
+    // header and the identifier that follows it. A cue table is the index of its own file, so it
+    // needs no walk from the first cluster: across a network share that walk costs seconds, and it
+    // grows with the position asked. A candidate found by scanning bytes has no such origin, and
+    // goes through [[hasTopLevelClusterAt]].
+    internal mtd isCueCluster(bytes: [..] const u8, offset: u64)->bool
+    {
+        if offset < .segment.data or offset >= .segment.end
+        {
+            return false
+        }
+
+        var cursor = .openCursor(bytes)
+        catch cursor.seek(offset) { return false }
+        let cluster = catch .readSegmentElement(ref cursor, .segment) { return false }
+        if cluster.id != ClusterId
+        {
+            return false
+        }
+
+        discard catch .clusterTimestamp(ref cursor, cluster) { return false }
+
+        // The last cluster, or the one a truncated file stops in, has nothing behind it.
+        if cluster.end >= Math.min(.segment.end, bytes.count)
+        {
+            return true
+        }
+
+        catch cursor.seek(cluster.end) { return false }
+        let next = catch cursor.readElement(.segment.end) { return false }
+        switch next.id
+        {
+        case ClusterId, CuesId, TagsId, ChaptersId, AttachmentsId, SeekHeadId, InfoId, TracksId, VoidId:
+            return true
+
+        default: return false
+        }
+    }
+
     // Returns the latest verified cluster whose timestamp does not exceed the target.
     mtd verifiedClusterBefore(bytes: [..] const u8, timestampNanoseconds: u64)->u64 fail
     {
@@ -3983,7 +4022,7 @@ impl IKeyPictureDecoder for Decoder
                 return false
             }
 
-            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, ref fileIndex.cancel))
+            if not layout.isCueCluster(bytes, cue.clusterOffset)
             {
                 return false
             }

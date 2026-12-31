@@ -77,7 +77,7 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
 func countOfNumber(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let kind = body.kindOf(value.type)
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         return body.reject(.SemaErrInvalidCountofType, node, {"type", body.program.typeName(value.type)})
     }
@@ -498,7 +498,7 @@ private func roomOf(record: TypeRecord, value: Operand)->u64
 func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let kind = body.kindOf(value.type)
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         return body.reject(.SemaErrIndexNotInt, node, {"type", body.program.typeName(value.type)})
     }
@@ -541,7 +541,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let types     = ref program.types
     let tree      = body.tree()
     let record    = deref types.get(value.type)
-    let isPointer = record.kind == .BlockPointer or record.kind == .Pointer
+    let isPointer = TypeTable.isPointer(record.kind)
     if isPointer and types.plainOf(record.element) == Native.Void
     {
         return rejectVoid(body, value, node)

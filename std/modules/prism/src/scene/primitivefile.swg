@@ -57,16 +57,17 @@ struct PrimitiveFile
     public
     {
         bounds:      Bounds     // Box of the positions in the node's local space.
-        vertexCount: u64        // Vertices the decoded primitive holds, before any split of generated tangents.
-        indexCount:  u64        // Triangle indices the decoded primitive holds.
+        vertexCount: u64        // Vertices the decoded primitive holds, before any split of generated tangents; an estimate with an external decoder.
+        indexCount:  u64        // Triangle indices the decoded primitive holds; an estimate with an external decoder.
         ranges:      Array!{GeometryRange}     // Byte ranges read to build it; empty when the primitive is not deferred.
     }
 
     recipe:     Gltf.PrimitiveRecipe
+    decoder:    PrimitiveDecoder     // Empty for the geometry of glTF and HLOD files.
     hlod:       bool
     terrain:    bool     // A terrain page owns its detail level and may be compressed.
-    hlodFlags:  u32
-    hlodSets:   u32
+    hlodFlags:  u32      // Streams present, also with an external decoder.
+    hlodSets:   u32      // Coordinate sets, also with an external decoder.
     hlodDigest: u64
 }
 
@@ -112,6 +113,41 @@ impl PrimitiveFile
         return #move result
     }
 
+    // Describes geometry that `decoder` builds from `ranges`, which stay in their source files.
+    //
+    // `layout` states exactly the streams the decoder delivers. `bounds` holds every position and
+    // may be larger. The counts size the memory of the cook and choose how the geometry is
+    // cooked, so estimates are enough when the exact ones would need the whole source.
+    // Fails for empty ranges, counts or bounds, and for more texture coordinate sets
+    // than [[Prism.PrimitiveDecoder.MaxTexCoordSets]].
+    func external(decoder: PrimitiveDecoder, ranges: #move Array!{GeometryRange}, layout: PrimitiveLayout, bounds: Bounds, vertexCount, indexCount: u64)->PrimitiveFile fail
+    {
+        if decoder.isEmpty() or
+           ranges.isEmpty() or
+           bounds.isEmpty() or
+           not bounds.min.isFinite() or
+           not bounds.max.isFinite() or
+           not vertexCount or
+           not indexCount or
+           layout.texCoordSets > PrimitiveDecoder.MaxTexCoordSets
+        {
+            fail Errors.BadParameterError{"invalid external primitive description"}
+        }
+
+        for range in ranges where not range.size
+        {
+            fail Errors.BadParameterError{"empty external primitive range"}
+        }
+
+        var flags = 0_u32
+        flags |= layout.hasNormals ? 1 : 0
+        flags |= layout.hasTangents ? 2 : 0
+        flags |= layout.hasColors ? 4 : 0
+        flags |= ((1_u32 << layout.texCoordSets) - 1) << 3
+        return {bounds: bounds, vertexCount: vertexCount, indexCount: indexCount, ranges: #move ranges,
+                decoder: decoder, hlodFlags: flags, hlodSets: layout.texCoordSets}
+    }
+
     // Returns whether the deferred primitive stores texture coordinate set
     // `set`, without reading its geometry. An empty descriptor has no sets.
     mtd const hasTexCoords(set: u32)->bool
@@ -121,7 +157,7 @@ impl PrimitiveFile
             return false
         }
 
-        if .hlod
+        if .flagsStreams()
         {
             return set < .hlodSets and (.hlodFlags & (8_u32 << set)) != 0
         }
@@ -139,11 +175,13 @@ impl PrimitiveFile
     // The result holds the vertex arrays and the indices, and the tangents the importer would have
     // generated; its material is left to the deferred primitive. Safe to call from any thread.
     // Fails when the bytes do not hold the geometry the file describes.
-    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail
+    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail => try .decodeRanges(ranges, null)
+
+    internal mtd const decodeRanges(ranges: [..] const ([..] const u8), cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
     {
-        if .hlod
+        if .flagsStreams()
         {
-            var result = try .decodeHlod(ranges)
+            var result = .hlod ? try .decodeHlod(ranges) : try .decodeExternal(ranges, cancelled)
             if .recipe.tangentSet != Gltf.Missing and result.tangents.isEmpty()
             {
                 // Decode jobs already share the available worker threads.
@@ -155,20 +193,98 @@ impl PrimitiveFile
 
         return try .recipe.decode(ranges)
     }
+
+    // Decodes a temporary clustered surface from the single range of a primitive whose
+    // importer implements [[Prism.IPrimitivePreviewDecoder]]. Each axis of its box is
+    // divided into `side` cells. The total cell count must fit in a 16-bit index.
+    // Fails if `cancelled` is raised, the input is unsupported, the geometry is invalid
+    // or its stream layout differs from the source.
+    mtd const decodePreview(source: [..] const u8, side: u32, cancelled: maybe *const Swag.AtomicFlag = null)->Primitive fail
+    {
+        if .decoder.isEmpty() or .ranges.count != 1 or source.count != .ranges[0].size or
+           side < 2 or side > Swag.U16.Max or cast(u64, side) * side * side > Swag.U16.Max
+        {
+            fail Errors.BadParameterError{"invalid external mesh preview request"}
+        }
+
+        let decoder = Swag.makeInterface(null, unwrap .decoder.selection.type, IPrimitivePreviewDecoder)
+        if not decoder
+        {
+            fail Errors.UnsupportedFormatError{"the primitive decoder has no reduced decode"}
+        }
+
+        if cancelled and cancelled.isRaised()
+        {
+            fail Swag.SystemError{"the coarse geometry read was cancelled"}
+        }
+
+        var result = try decoder.decodePrimitivePreview(source, .decoder.parameters.toSlice(), .bounds, side, cancelled)
+        let cells = cast(u64, side) * side * side
+        if result.positions.count > cells or result.indices.count > 12 * cells
+        {
+            fail Errors.InvalidFormatError{"invalid mesh preview size"}
+        }
+
+        try .validateExternal(ref result)
+        if .generatesTangents()
+        {
+            discard result.makeTangents(.recipe.tangentSet, 1)
+        }
+
+        return #move result
+    }
 }
 
 internal impl PrimitiveFile
 {
+    // Returns whether `hlodFlags` and `hlodSets` state the vertex streams, rather than a glTF recipe.
+    mtd const flagsStreams()->bool => .hlod or not .decoder.isEmpty()
+
+    // Checks that an external decoder delivers the streams its description promised: the renderer
+    // has already chosen its shaders from them.
+    mtd const decodeExternal(ranges: [..] const ([..] const u8), cancelled: maybe *const Swag.AtomicFlag)->Primitive fail
+    {
+        var result = try .decoder.decode(ranges, cancelled)
+        try .validateExternal(ref result)
+        return #move result
+    }
+
+    private mtd const validateExternal(result: *const Primitive) fail
+    {
+        let count = result.positions.count
+        if not count or
+           count > Swag.U32.Max or
+           result.indices.isEmpty() or
+           result.indices.count % 3 or
+           result.texCoordSets.count != .hlodSets or
+           result.normals.count != (.hlodFlags & 1 ? count : 0) or
+           result.tangents.count != (.hlodFlags & 2 ? count : 0) or
+           result.colors.count != (.hlodFlags & 4 ? count : 0)
+        {
+            fail Errors.InvalidFormatError{"an external decoder delivered other vertex streams than described"}
+        }
+
+        for ref set in result.texCoordSets where set.count != count
+        {
+            fail Errors.InvalidFormatError{"an external decoder delivered incomplete texture coordinates"}
+        }
+
+        for index in result.indices where index >= count
+        {
+            fail Errors.InvalidFormatError{"an external decoder delivered an index beyond its vertices"}
+        }
+    }
+
     // Reports whether decode can split vertices while making tangents.
     mtd const generatesTangents()->bool
-        => .recipe.tangentSet != Gltf.Missing and (not .hlod or (.hlodFlags & 2) == 0)
+        => .recipe.tangentSet != Gltf.Missing and (not .flagsStreams() or (.hlodFlags & 2) == 0)
 
     // The vertex layout is known before any range or cooked page arrives. Coordinate sets
     // after the first form a contiguous stream, as the decoded primitive packs them.
     mtd const streamLayout()->struct {extraSets: u32, hasColors: bool, flatNormals: bool}
     {
         var extraSets = 0_u32
-        if .hlod
+        if .flagsStreams()
         {
             while extraSets < 3 and extraSets + 1 < .hlodSets and (.hlodFlags & (16_u32 << extraSets))
             {
@@ -191,10 +307,10 @@ internal impl PrimitiveFile
 
     mtd const decodeIdentity(seed: u64)->u64
     {
-        if .hlod
+        if .flagsStreams()
         {
             let layout: [4] u64 = [0x31444F4C484D5350, .hlodFlags, .hlodSets, .hlodDigest]
-            let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), seed)
+            let key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, layout.buffer), #sizeof(layout)), .decoder.isEmpty() ? seed : .decoder.identity(seed))
             if .generatesTangents()
             {
                 let set: [1] u64 = [.recipe.tangentSet]

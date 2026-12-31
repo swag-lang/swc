@@ -319,12 +319,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let type = value.type
     let kind = program.types.storageKind(type)
-    let word = program.tokenText(body.unit, body.tree().node(node).token)
+    let word = body.textOf(node)
     switch operator
     {
     case .KwdDeref:
         let record = body.typeOf(type)
-        if record.kind != .Pointer and record.kind != .BlockPointer or record.element == Native.Void
+        if not TypeTable.isPointer(record.kind) or record.element == Native.Void
         {
             return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
@@ -369,7 +369,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.reject(.SemaErrInvalidOpEnum, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
-        if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
+        if not isFlags and not TypeTable.isAnyInteger(kind) and kind != .Rune
         {
             return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
@@ -787,14 +787,14 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
     let rightKind = body.kindOf(right.type)
     let isBitwise = operator == .SymAmpersand or operator == .SymPipe or operator == .SymCircumflex
     let isShift   = operator == .SymLowerLower or operator == .SymGreaterGreater
-    if (leftKind == .BlockPointer or leftKind == .Pointer) and (operator == .SymPlus or operator == .SymMinus)
+    if TypeTable.isPointer(leftKind) and (operator == .SymPlus or operator == .SymMinus)
     {
         return offsetPointer(body, operator, left, right, node, leftNode, rightNode)
     }
 
-    if (rightKind == .BlockPointer or rightKind == .Pointer) and
+    if TypeTable.isPointer(rightKind) and
        operator == .SymPlus and
-       (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral)
+       TypeTable.isAnyInteger(leftKind)
     {
         return offsetPointer(body, operator, right, left, node, rightNode, leftNode)
     }
@@ -1231,7 +1231,7 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
     let program     = body.program
     let leftKind    = body.kindOf(left.type)
     let rightKind   = body.kindOf(right.type)
-    let isCount     = TypeTable.isInteger(rightKind) or rightKind == .IntegerLiteral
+    let isCount     = TypeTable.isAnyInteger(rightKind)
     let isShiftable = TypeTable.isInteger(leftKind) or
                       leftKind == .IntegerLiteral or
                       leftKind == .Rune or
@@ -1358,7 +1358,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         return Operand.value(Native.S64, size == 1 ? distance : builder.compute(.DivS, .I64, distance, builder.constant(.I64, size)))
     }
 
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         return rejectOperands(body, left, right, node, leftNode, rightNode)
     }
@@ -1396,12 +1396,13 @@ private func testsZero(body: *Body, call, other: NodeId)->NodeId
     let form    = tree.kindOf(literal)
     var number: WideInteger
     return (form == .IntegerLiteral or form == .HexaLiteral or form == .BinaryLiteral) and
-           parseInteger(body.program.tokenText(body.unit, tree.node(literal).token), ref number) and number.isZero() ? call : 0
+           parseInteger(body.textOf(literal), ref number) and
+           number.isZero() ? call : 0
 }
 
 func evaluateRelational(body: *Body, node: NodeId)->Operand
 {
-    let tree      = body.tree()
+    let tree = body.tree()
     let {left: leftNode, right: rightNode} = tree.relationalExpr(node)
 
     // A side without a type of its own takes it from the other one, which `null` does not have.
@@ -1473,7 +1474,7 @@ private func holdsLike(body: *Body, type: TypeId, kind: TypeKind)->bool
 
     let stored = body.kindOf(body.typeOf(type).element)
     return TypeTable.isInteger(stored)
-           ? TypeTable.isInteger(kind) or kind == .IntegerLiteral
+           ? TypeTable.isAnyInteger(kind)
            : TypeTable.isFloat(stored)
            ? TypeTable.isFloat(kind) or TypeTable.isLiteral(kind)
            : stored == kind and (kind == .Bool or kind == .String or kind == .Rune) or stored == .Rune and kind == .CharacterLiteral
@@ -1615,7 +1616,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
         // Any two pointers can be compared, but the signatures of functions must agree.
-        let isLink  = isAddressKind(leftKind) and isAddressKind(rightKind)
+        let isLink  = TypeTable.isPointer(leftKind) and TypeTable.isPointer(rightKind)
         let isAlike = isLink or left.type == right.type
         if not isAlike and
            not accepts(program, left, right.type, {}) and
@@ -1724,8 +1725,8 @@ private func canCompareContent(body: *Body, left, right: TypeId)->bool
 {
     let a        = body.typeOf(left)
     let b        = body.typeOf(right)
-    let isFirst  = a.kind == .Record or a.kind == .Struct
-    let isSecond = b.kind == .Record or b.kind == .Struct
+    let isFirst  = TypeTable.hasFields(a.kind)
+    let isSecond = TypeTable.hasFields(b.kind)
     if isFirst and isSecond
     {
         return hasSameFields(body, left, right)
@@ -1757,7 +1758,7 @@ private func hasSameFields(body: *Body, left, right: TypeId)->bool
 
     let a = types.kindOf(left)
     let b = types.kindOf(right)
-    if (a != .Struct and a != .Record) or (b != .Struct and b != .Record)
+    if not TypeTable.hasFields(a) or not TypeTable.hasFields(b)
     {
         return false
     }
@@ -1988,7 +1989,7 @@ private func equalityOf(program: *Program, type: TypeId)->u32
 func lowerEquality(program: *Program, index: u32)
 {
     let info = deref program.function(index)
-    var body = Body.forConstants(program, info.unit, info.container)
+    var body = Body.forConstants(program, ref info)
     let name = Format.toString("%.==", program.typeName(info.receiver).toString())
     body.builder.start(name.toString(), .I8)
     let left  = body.builder.newValue(.I64)
@@ -2266,7 +2267,7 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
             return body.reject(.SemaErrBoolTestLateSlot, node, {"type", name})
         }
 
-        if isAddressKind(kind) and not isInfoPointer(program, value.type)
+        if TypeTable.isPointer(kind) and not isInfoPointer(program, value.type)
         {
             return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})
         }
@@ -2458,7 +2459,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
            first.type != Native.Invalid and
            second.type != Native.Invalid
         {
-            let word = body.program.tokenText(body.unit, tree.node(node).token)
+            let word = body.textOf(node)
             body.program.reportToken(body.unit, .SemaErrBinaryOperandType, tree.node(node).token, {"tok", word}, {"left", body.program.typeName(first.type)}, {"right", body.program.typeName(second.type)})
         }
 

@@ -134,8 +134,9 @@ func halfPixel(samples: u32, vertical: bool)->u32
 
     // The mask reports the coverage of the primitive, not the shader's own output.
     var full = false
-    for quad in runner.recorded
+    for i in runner.recordedCount()
     {
+        let quad = runner.recordedQuad(i)
         for lane in 4
         {
             full = full or quad.lanes[lane].sampleMaskIn == 0b1111
@@ -161,8 +162,9 @@ func halfPixel(samples: u32, vertical: bool)->u32
     }
 
     var perSample = 0
-    for quad in runner.recorded
+    for i in runner.recordedCount()
     {
+        let quad = runner.recordedQuad(i)
         if quad.x == 0 and quad.y == 0
         {
             perSample += 1

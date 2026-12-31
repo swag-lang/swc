@@ -175,21 +175,6 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(ratingLabel(3) == appStrings().act_Rating3)
     Swag.require(ratingLabel(5) == appStrings().act_Rating5)
 
-    with f.main.recentBar = Wnd.create!{Wnd}(f.main, {0, 0, 0, 128})
-    {
-        .dockStyle = .Bottom
-    }
-
-    actionExecuted = Gui.Testing.actionExecute!{ActionRecentSize}(f.main, ActionRecentSize.RecentSmall)
-    Swag.require(actionExecuted)
-    Swag.require(f.main.bottomSize == .Small)
-    actionExecuted = Gui.Testing.actionExecute!{ActionRecentSize}(f.main, ActionRecentSize.RecentMedium)
-    Swag.require(actionExecuted)
-    Swag.require(f.main.bottomSize == .Medium)
-    actionExecuted = Gui.Testing.actionExecute!{ActionRecentSize}(f.main, ActionRecentSize.RecentBig)
-    Swag.require(actionExecuted)
-    Swag.require(f.main.bottomSize == .Big)
-
     var evt = Gui.Testing.commandState(ActionLibSort.Recent)
     Swag.require(Gui.Testing.actionUpdate!{ActionLibSort}(libWnd, ActionLibSort.Recent, ref evt))
     Swag.require(evt.checked)

@@ -104,7 +104,7 @@ const Plain = #raw """{"attributes": {"POSITION": 0}}"""
     let budget = twice.count + 36000
     let scene = expect Scene.decode(once, "", null, {maxInputBytes: budget})
     Swag.require(scene.meshes[0].primitives[0].positions.count == 3000)
-    Swag.require(exceedsLimit(twice, {maxInputBytes: budget}) == Format.toString("glTF decoded data exceeds the limit of % bytes", budget))
+    Swag.require(exceedsLimit(twice, {maxInputBytes: budget}) == Format.toString("glTF decoded data exceeds the limit of %", Format.byteSize(budget)))
 }
 
 // Returns a document whose only buffer view is compressed, of `count` elements of 12 bytes.
@@ -160,7 +160,7 @@ func compressedDocument(count: u64, bytes: u64)->String
     var path = files.write("short.gltf", cast([..] const u8, document.toString()))
     var error: Swag.Error
     discard catch Scene.load(path, {deferMeshBuffers: true}) into error
-    Swag.require(Errors.message(error.value()) == "glTF buffer 0 declares 1200000000 bytes but holds 36")
+    Swag.require(Errors.message(error.value()) == "glTF buffer 0 declares 1.12 GB but holds 36 B")
 
     var compressed = compressedDocument(1_000_000_000, 12_000_000_000)
     compressed.replace("data:application/octet-stream;base64,oAAAAAA=", "stream.bin")

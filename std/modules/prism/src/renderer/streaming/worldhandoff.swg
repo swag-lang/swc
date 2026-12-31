@@ -27,7 +27,6 @@ private const NoDeformationPayload = Swag.U32.Max
 internal struct SlotRecord
 {
     transform:      Matrix4x4
-    normalMatrix:   Matrix4x4
     box:            WorldBox
     localBox:       WorldBox
     slot:           u32
@@ -139,8 +138,8 @@ internal impl WorldChanges
     #[Swag.Inline]
     func readSlot(source: *const RenderWorld, slot: u32)->SlotRecord
     {
-        return SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
-                          localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
+        return SlotRecord{transform: source.transforms[slot], box: source.boxes[slot],
+                          localBox: source.localBox(slot), slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
                           deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                           jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
                           mirrored: source.mirrored[slot], singular: source.singular[slot],
@@ -316,13 +315,14 @@ internal impl WorldChanges
             target.applySlot(record, .deformation.toSlice())
         }
 
-        if .slotCount < target.slotCount() and (not target.irradianceSlots.isEmpty() or not target.deformationSerials.isEmpty())
+        if .slotCount < target.slotCount() and (not target.irradianceSlots.isEmpty() or not target.deformationSerials.isEmpty() or not target.ownBoxes.isEmpty())
         {
             // The producer omits slot records for the removed suffix, but its log still names the slots.
             for slot in .log where slot >= .slotCount
             {
                 target.updateBakedIrradiance(slot, 0)
                 target.deformationSerials.remove(slot)
+                target.ownBoxes.remove(slot)
             }
         }
 
@@ -431,13 +431,11 @@ internal impl RenderWorld
         }
 
         resizeColumn(ref .transforms, count, writeNewSlots)
-        resizeColumn(ref .normalMatrices, count, writeNewSlots)
         resizeColumn(ref .boxes, count, writeNewSlots)
         .mirrored.resize(count)
         .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
-        resizeColumn(ref .localBoxes, count, writeNewSlots)
         if .deformFirst.count < count
         {
             .deformFirst.resize(count)
@@ -462,9 +460,7 @@ internal impl RenderWorld
         Swag.assert(slot < .meshes.count)
 
         .transforms[slot]     = record.transform
-        .normalMatrices[slot] = record.normalMatrix
         .boxes[slot]          = record.box
-        .localBoxes[slot]     = record.localBox
         .meshes[slot]         = record.mesh
         .generations[slot]    = record.generation
         .mirrored[slot]       = record.mirrored
@@ -477,6 +473,18 @@ internal impl RenderWorld
         .jointSkins[slot]     = record.jointSkin
         .weightCounts[slot]   = record.weightCount
         .updateBakedIrradiance(slot, record.bakedIrradiance)
+
+        // The mirror compares with its own copy of the mesh box, which can be older than the source's.
+        let deforms = record.jointCount != 0 or record.weightCount != 0
+        if record.mesh != NoMesh and (deforms or record.localBox != .meshBoxes[record.mesh])
+        {
+            .ownBoxes[slot] = record.localBox
+        }
+        else if not .ownBoxes.isEmpty()
+        {
+            .ownBoxes.remove(slot)
+        }
+
         if record.deformOffset != NoDeformationPayload
         {
             let elements = record.jointCount * 3 + (record.weightCount + 3) / 4

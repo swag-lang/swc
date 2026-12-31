@@ -179,7 +179,20 @@ internal impl Renderer
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device, .profileCapture)
-        .streamedCasterChanges(world)
+        if .streamScheduler and not .fixedFrameSeconds
+        {
+            let rows = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow row") : 0
+            let allocation = .frameProfiler.hasFrameStats() ? .frameProfiler.frameStats().passMs("virtual shadow allocation") : 0
+            // Enough room to filter each page even when every grant goes to
+            // the densest view. Time feedback alone reacts after a spike.
+            let pages = shadowBinPages(shadowBinRoom(.deviceMemory), maps.binPeak, settings.fullPagesPerFrame)
+            maps.pacePages(world.lifetime, pages, rows + allocation, .settings.resolution.targetMs)
+        }
+        else
+        {
+            maps.fullQuota = 0
+        }
+        .streamedCasterChanges(world, StreamingFrameBudget.start(maps.fullQuota != 0, .settings.resolution.targetMs))
         .movedShadowFilters(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
@@ -197,7 +210,7 @@ internal impl Renderer
 
     // A replacement mask or filter changes every shadow level of the
     // primitive, even when its geometry was resident from the start.
-    mtd streamedCasterChanges(world: *const RenderWorld)
+    mtd streamedCasterChanges(world: *const RenderWorld, slice: StreamingFrameBudget = {})
     {
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
@@ -209,45 +222,98 @@ internal impl Renderer
             .streamedGeometryChanges()
         }
 
-        if not changed.count and not virtual.retextured.count
+        if virtual.streamWorld != world.lifetime
+        {
+            virtual.streamWorld = world.lifetime
+            virtual.streamPartUs = 0
+            virtual.streamSlot = 0
+            virtual.streamPrimitive = 0
+            virtual.streamLevels.clear()
+            virtual.repeatLevels.clear()
+        }
+
+        // Coalesce arrivals by primitive. A second sweep covers placements
+        // already visited when another level arrived. Never queue transforms.
+        if changed.count or virtual.retextured.count
+        {
+            let levels = virtual.streamLevels.count ? ref virtual.repeatLevels : ref virtual.streamLevels
+            levels.resize(.primitives.count)
+            for primitive, index in .primitives
+            {
+                if virtual.retextured.contains(primitive.material)
+                {
+                    levels[index] = Swag.U32.Max
+                }
+                else if .meshStreaming and changed.contains(cast(u32, index))
+                {
+                    let mesh = .meshStreaming.byPrimitive[index]
+                    levels[index] |= mesh < virtual.geometry.count ? virtual.geometry[mesh].dirty : Swag.U32.Max
+                }
+            }
+
+            virtual.retextured.clear()
+            for ref entry in virtual.geometry
+            {
+                entry.dirty = 0
+            }
+        }
+
+        if not virtual.streamLevels.count
         {
             return
         }
 
-        defer virtual.retextured.clear()
-        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
+        let initial = virtual.streamSlot
+        while virtual.streamSlot < world.meshes.count
         {
-            let first = virtual.streamedParts.count
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
+            if virtual.streamSlot != initial and not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
             {
-                var levels = Swag.U32.Max
-                if not virtual.retextured.contains(.primitives[primitive].material)
-                {
-                    if not .meshStreaming or not changed.contains(primitive)
-                    {
-                        continue
-                    }
+                return
+            }
 
-                    let index = .meshStreaming.byPrimitive[primitive]
-                    if index < virtual.geometry.count
-                    {
-                        levels = virtual.geometry[index].dirty
-                    }
+            let slot = virtual.streamSlot
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh or mesh + 1 >= world.meshFirst.count
+            {
+                virtual.streamSlot += 1
+                virtual.streamPrimitive = 0
+                continue
+            }
+
+            let first = virtual.streamedParts.count
+            let start = Math.max(virtual.streamPrimitive, world.meshFirst[mesh])
+            for primitive in start until world.meshFirst[mesh + 1] where primitive < virtual.streamLevels.count
+            {
+                let levels = virtual.streamLevels[primitive]
+                if not levels
+                {
+                    continue
                 }
 
                 let box = world.primitiveBoxes[primitive]
-                virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBoxes[slot] : box, slot), world.transforms[slot], levels})
+                virtual.streamedParts.add({world.windBox(box.isEmpty() ? world.localBox(slot) : box, slot), world.transforms[slot], levels})
+                if not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
+                {
+                    virtual.streamed.add(cast(u32, slot))
+                    virtual.streamPrimitive = primitive + 1
+                    return
+                }
             }
 
             if virtual.streamedParts.count != first
             {
                 virtual.streamed.add(cast(u32, slot))
             }
+
+            virtual.streamPrimitive = 0
+            virtual.streamSlot += 1
         }
 
-        for ref entry in virtual.geometry
+        if virtual.streamSlot >= world.meshes.count
         {
-            entry.dirty = 0
+            virtual.streamSlot = 0
+            virtual.streamPrimitive = 0
+            virtual.streamLevels = #move virtual.repeatLevels
         }
     }
 
@@ -406,6 +472,21 @@ internal impl Renderer
             return
         }
 
+        // Virtual pages track changes independently. Only existing atlas draws can
+        // be invalidated here, and once the last one is gone the sweep is done.
+        defer changed.clear()
+        defer retextured.clear()
+        var remaining = 0_u64
+        for ref view in views where view.draws and not view.paged
+        {
+            remaining += 1
+        }
+
+        if not remaining
+        {
+            return
+        }
+
         for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
         {
             let bent  = windChanged and world.windReach(slot) > 0
@@ -428,12 +509,14 @@ internal impl Renderer
                 if view.planes.classify(world.boxes[slot]) != .Outside
                 {
                     view.draws = 0
+                    remaining -= 1
+                    if not remaining
+                    {
+                        return
+                    }
                 }
             }
         }
-
-        changed.clear()
-        retextured.clear()
     }
 
     mtd uploadLights(world: *const RenderWorld, views: u64) fail
@@ -697,6 +780,31 @@ internal impl Renderer
     }
 }
 
+// One caster of a shadow view, as [[Renderer.addShadowDraws]] finds it.
+struct ShadowCaster
+{
+    item:     DrawItem
+    pipeline: u32
+    level:    u32     // Entry of `Renderer.meshLevels`, or `NoLevel`.
+    offset:   f32     // Distance it moves away from the light, a value of [[casterOffsetStep]].
+    filters:  bool
+    moving:   bool
+}
+
+// The bits of an offset below those that [[casterOffsetStep]] keeps: two of its mantissa.
+private const CasterOffsetShift = 21_u32
+
+// Returns the distance a caster moves away from the light for an error of `offset`: the next of
+// four steps an octave, at most a quarter farther.
+//
+// The error follows the scale of the instance. Without the steps, the instances of one level
+// scaled at random would each need a draw of their own.
+func casterOffsetStep(offset: f32)->f32
+{
+    let below = (1_u32 << CasterOffsetShift) - 1
+    return offset > 0 ? cast #bit (f32, (LightGrid.bits(offset) + below) & ~below) : 0
+}
+
 private impl Renderer
 {
     // Adds the depth and filter casters culled against `view`, shadow view `index`, to the draw
@@ -716,6 +824,8 @@ private impl Renderer
         }
 
         view.filtered = false
+        .shadowCasters.clear()
+        defer .listShadowCasters(view)
         for item in view.items where item.primitive < .primitives.count
         {
             let gpu      = ref .primitives[item.primitive]
@@ -787,29 +897,58 @@ private impl Renderer
     }
 
     // Adds a caster of `item` drawing level `level`, moved by `offset` away from the light, to
-    // the draw lists of the frame and to the keys of shadow view `view`: its filter keys for a
-    // light-filtering caster, its dynamic keys for the caster of a moving instance of a page.
+    // those of shadow view `view`: a light-filtering caster with `filters`, the caster of a moving
+    // instance of a page with `moving`. [[listShadowCasters]] gives them their draws.
     mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool, moving = false)
     {
-        let index = cast(u64, .drawItems.count)
-        .drawItems.add(item)
-        .drawPipelines.add(DrawPipelines{pipeline, PipelineCache.Missing, PipelineCache.Missing, level, 0, offset})
-        .shadowTriangles += (level == NoLevel ? .primitives[item.primitive].indexCount : .meshLevels[level].indexCount) / 3
-        let key = ((cast(u64, pipeline) & PipelineMask) << PipelineShift) |
-                  ((cast(u64, item.primitive) & PrimitiveMask) << PrimitiveShift) |
-                  index
-        if filters
+        .shadowCasters.add({item, pipeline, level, casterOffsetStep(offset), filters, moving})
+        view.filtered = view.filtered or filters
+    }
+
+    // Lists the casters added for shadow view `view` in the draws of the frame and in the keys of
+    // the view: its filter keys for a light-filtering caster, its dynamic keys for the caster of a
+    // moving instance of a page.
+    //
+    // The keys order the draws of a primitive by their index, so the casters are listed by level
+    // and offset: those that differ only by their instance follow each other, and record as one
+    // draw ([[recordDraws]]).
+    mtd listShadowCasters(view: *ShadowView)
+        where ends .drawItems
+        where ends .casterDraws
+    {
+        Swag.assert(.drawItems.count == .drawPipelines.count + .casterDraws.count, "the casters follow the draws of the camera")
+        .shadowCasterKeys.clear()
+        .shadowCasterKeys.reserve(.shadowCasters.count)
+        for ref caster, index in .shadowCasters
         {
-            view.filterKeys.add(key)
-            view.filtered = true
+            let level = cast(u64, caster.level & ((1_u32 << 21) - 1))
+            let step  = cast(u64, LightGrid.bits(caster.offset) >> CasterOffsetShift)
+            .shadowCasterKeys.add((level << 43) | (step << 32) | index)
         }
-        else if moving
+
+        sortDrawKeys(ref .shadowCasterKeys, ref .shadowCasterScratch)
+        for order in .shadowCasterKeys
         {
-            view.dynamicKeys.add(key)
-        }
-        else
-        {
-            view.keys.add(key)
+            let caster = .shadowCasters[order & Renderer.DrawIndexMask]
+            let index  = cast(u64, .drawItems.count)
+            .drawItems.add(caster.item)
+            .casterDraws.add({caster.pipeline, caster.level, caster.offset})
+            .shadowTriangles += (caster.level == NoLevel ? .primitives[caster.item.primitive].indexCount : .meshLevels[caster.level].indexCount) / 3
+            let key = ((cast(u64, caster.pipeline) & PipelineMask) << PipelineShift) |
+                      ((cast(u64, caster.item.primitive) & PrimitiveMask) << PrimitiveShift) |
+                      index
+            if caster.filters
+            {
+                view.filterKeys.add(key)
+            }
+            else if caster.moving
+            {
+                view.dynamicKeys.add(key)
+            }
+            else
+            {
+                view.keys.add(key)
+            }
         }
     }
 

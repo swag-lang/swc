@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -6,11 +7,9 @@ using Core
 // Matches the standard library attribute at its declaration.
 private func checksFormat(program: *const Program, uses: u32)->bool
 {
-    var item = uses
-    while item != 0
+    for item in usesFrom(program, uses)
     {
         let use = ref program.attributeUses[item - 1]
-        item    = use.previous
         if use.symbol == 0 or program.simpleName(use.symbol) != "CheckedArguments"
         {
             continue

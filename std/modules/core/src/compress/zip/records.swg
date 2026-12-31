@@ -16,8 +16,12 @@ const FlagEncrypted  = 1_u16
 const FlagDescriptor = 1_u16 << 3      // The sizes and the checksum follow the payload.
 const FlagUtf8       = 1_u16 << 11     // The name and the comment are UTF-8.
 
-const MethodStored  = 0_u16     // The payload is the content.
-const MethodDeflate = 8_u16     // The payload is a raw Deflate stream.
+const MethodStored  = 0_u16      // The payload is the content.
+const MethodDeflate = 8_u16      // The payload is a raw Deflate stream.
+const MethodBzip2   = 12_u16     // The payload is a bzip2 stream.
+const MethodLzma    = 14_u16     // The payload is the properties of an LZMA stream, then the stream.
+const MethodZstd    = 93_u16     // The payload is a Zstandard frame.
+const MethodXz      = 95_u16     // The payload is an xz stream.
 
 // Where the central directory of an archive lies, as its end records describe it.
 //
@@ -26,12 +30,13 @@ struct Directory
 {
     public
     {
-        offset:        u64     // First byte of the central directory.
+        offset:        u64     // First byte of the central directory, `prefix` included.
         size:          u64     // Bytes of the central directory.
         count:         u64     // Entries it lists.
         end:           u64     // Offset of the first end record, which the directory precedes.
         commentOffset: u64     // Offset of the archive comment.
         commentLength: u64     // Bytes of the archive comment.
+        prefix:        u64     // Bytes before the archive, such as a program that unpacks it, when its offsets leave them out.
     }
 }
 
@@ -106,6 +111,9 @@ func dosDateTime(time, date: u16)->Time.DateTime
 // `tail` holds the last bytes of the archive, at least [[Core.Compress.Zip.EndSearch]] of them or
 // the whole archive. `read` reaches the ZIP64 records, which can lie before the tail. The end
 // record must close the archive exactly, and multi-disk archives fail.
+//
+// An archive appended to other bytes can keep offsets that count from its own start. The directory is then the
+// one that ends where the end records start, and `prefix` tells what to add to the offsets of its entries.
 func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory fail
 {
     if tail.count < 22
@@ -149,6 +157,7 @@ func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory 
     let offsetsSaturated = result.size == Value32Overflow or result.offset == Value32Overflow
     if not offsetsSaturated and result.count != Value16Overflow
     {
+        try findPrefix(ref result, read)
         return result
     }
 
@@ -163,6 +172,7 @@ func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory 
             fail ZipError.from(.Zip64Locator)
         }
 
+        try findPrefix(ref result, read)
         return result
     }
 
@@ -171,11 +181,21 @@ func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory 
         fail ZipError.from(.Zip64MultiDisk)
     }
 
-    let recordOffset = try readU64(locator, 8)
+    var recordOffset = try readU64(locator, 8)
     var record: [56] u8
     if recordOffset > fileSize or 56 > fileSize - recordOffset or not (try read(recordOffset, record))
     {
         fail ZipError.from(.Zip64EndOutside)
+    }
+
+    // The record stands right before its locator, where a prefix moved it too.
+    if try readU32(record, 0) != Zip64EndSignature and result.end >= 20 + 56
+    {
+        recordOffset = result.end - 20 - 56
+        if not (try read(recordOffset, record))
+        {
+            fail ZipError.from(.Zip64EndOutside)
+        }
     }
 
     if try readU32(record, 0) != Zip64EndSignature
@@ -194,13 +214,40 @@ func findDirectory(tail: [..] const u8, fileSize: u64, read: ReadAt)->Directory 
     result.size   = try readU64(record, 40)
     result.offset = try readU64(record, 48)
     result.end    = recordOffset
+    try findPrefix(ref result, read)
     return result
+}
+
+// Moves `directory` to the place right before its end record, when it is there and not where it is stated.
+private func findPrefix(directory: *Directory, read: ReadAt) fail
+{
+    func isDirectory(offset: u64, read: ReadAt)->bool fail
+    {
+        var signature: [4] u8
+        return (try read(offset, signature)) and try readU32(signature, 0) == DirectorySignature
+    }
+
+    if not directory.count or
+       directory.offset > directory.end or
+       directory.size >= directory.end - directory.offset or
+       try isDirectory(directory.offset, read)
+    {
+        return
+    }
+
+    let found = directory.end - directory.size
+    if try isDirectory(found, read)
+    {
+        directory.prefix = found - directory.offset
+        directory.offset = found
+    }
 }
 
 // Decodes the record at `at` of the central directory held in `data`, and returns its length.
 //
-// The name of the entry borrows `data`.
-func readEntry(data: [..] const u8, at: u64, directoryOffset: u64)->struct {entry: Entry, length: u64} fail
+// The name of the entry borrows `data`. `directoryOffset` and `prefix` are those of the
+// [[Core.Compress.Zip.Directory]].
+func readEntry(data: [..] const u8, at: u64, directoryOffset: u64, prefix = 0_u64)->struct {entry: Entry, length: u64} fail
 {
     var result: #returntype
     if at > data.count or 46 > data.count - at
@@ -247,6 +294,25 @@ func readEntry(data: [..] const u8, at: u64, directoryOffset: u64)->struct {entr
         fail ZipError.from(.MultiDiskEntry)
     }
 
+    if entry.localOffset > Swag.U64.Max - prefix
+    {
+        fail ZipError.from(.LocalOutside)
+    }
+
+    entry.localOffset += prefix
+
     entry.nameDigest = Hash.Sha256.compute(entry.name)
     return result
+}
+
+// Copies only complete ranges from the borrowed archive.
+internal func readMemoryRange(bytes: [..] const u8, offset: u64, buffer: [..] u8)->bool
+{
+    if offset > bytes.count or buffer.count > bytes.count - offset
+    {
+        return false
+    }
+
+    Slice.copy(buffer, bytes[offset until offset + buffer.count])
+    return true
 }

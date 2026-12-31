@@ -1,10 +1,12 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
 
 struct Chunk
 {
-    type: string = ""
+    type: String
     data: Array!{u8}
 }
 
@@ -14,7 +16,7 @@ func readChunks(file: [..] const u8)->Array!{Chunk}
     var offset = 8_u64
     while offset < file.count
     {
-        let length = cast(u64, Math.readBigEndian!{u32}(file.buffer + offset))
+        let length = cast(u64, Math.readBigEndian!{u32}(file, offset))
         var chunk: Chunk
         chunk.type = cast(string, file[offset + 4 until offset + 8])
         chunk.data.add(file[offset + 8 until offset + 8 + length])
@@ -33,7 +35,7 @@ func writeChunks(chunks: Array!{Chunk})->Array!{u8}
     {
         result.addBigEndian(cast(u32, chunk.data.count))
         let start = result.count
-        result.add(cast([..] const u8, chunk.type))
+        result.add(cast([..] const u8, chunk.type.toString()))
         result.add(chunk.data.toSlice())
         result.addBigEndian(Hash.Crc32.compute(result.toSlice()[start to]))
     }
@@ -44,7 +46,7 @@ func writeChunks(chunks: Array!{Chunk})->Array!{u8}
 func findChunk(chunks: Array!{Chunk}, type: string, skip = 0_u64)->u64
 {
     var remaining = skip
-    for chunk, index in chunks where chunk.type == type
+    for chunk, index in chunks where chunk.type.toString() == type
     {
         if not remaining
         {
@@ -81,7 +83,8 @@ func requireStillPicture(file: [..] const u8, expected: Image)
     for count in [0_u8, frames - 1, frames + 1, 255]
     {
         var chunks = readChunks(source.toSlice())
-        let data   = chunks[findChunk(chunks, "acTL")].data.storage()
+        let index  = findChunk(chunks, "acTL")
+        let data   = chunks[index].data.toSlice()
         data[0] = count == 255 ? 255 : 0
         data[3] = count
         let file = writeChunks(chunks)
@@ -101,7 +104,8 @@ func requireStillPicture(file: [..] const u8, expected: Image)
     for type in ["fcTL", "fdAT"]
     {
         var chunks = readChunks(source.toSlice())
-        chunks[findChunk(chunks, type)].data[3] += 5
+        let index  = findChunk(chunks, type)
+        chunks[index].data[3] += 5
         let file = writeChunks(chunks)
         requireStillPicture(file.toSlice(), expected)
     }
@@ -109,7 +113,8 @@ func requireStillPicture(file: [..] const u8, expected: Image)
     scope
     {
         var chunks = readChunks(source.toSlice())
-        chunks[findChunk(chunks, "fcTL", 1)].data[12] = 1
+        let index  = findChunk(chunks, "fcTL", 1)
+        chunks[index].data[12] = 1
         let file = writeChunks(chunks)
         requireStillPicture(file.toSlice(), expected)
     }

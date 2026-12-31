@@ -390,7 +390,7 @@ impl Slice
             }
 
             .initDefaultWeights()
-            try .parseWeights(hasChroma)
+            try .parseWeights(ref .bits, ref .header, hasChroma)
         }
         else if .header.type == SliceTypeB and pps.weightedBipredIdc == 2
         {
@@ -752,21 +752,21 @@ impl Slice
     }
 
     // Parses the explicit prediction weights of both lists.
-    internal mtd parseWeights(hasChroma: bool) fail
+    internal mtd parseWeights(bits: *BitReader, header: *const SliceHeader, hasChroma: bool) fail
     {
-        let listCount     = .header.type == SliceTypeB ? 2 : 1
+        let listCount     = header.type == SliceTypeB ? 2 : 1
         let defaultLuma   = 1_s32 << .lumaLog2Denom
         let defaultChroma = 1_s32 << .chromaLog2Denom
         var hasNonDefault: bool
         for list in listCount
         {
-            for index in .header.refCount[list]
+            for index in header.refCount[list]
             {
                 let entry = ref .refs[list, index]
-                if .bits.bit()
+                if bits.bit()
                 {
-                    entry.lumaWeight = .bits.se()
-                    entry.lumaOffset = .bits.se()
+                    entry.lumaWeight = bits.se()
+                    entry.lumaOffset = bits.se()
                     if entry.lumaWeight < -128 or
                        entry.lumaWeight > 127 or
                        entry.lumaOffset < -128 or
@@ -781,12 +781,12 @@ impl Slice
                     }
                 }
 
-                if hasChroma and .bits.bit()
+                if hasChroma and bits.bit()
                 {
-                    entry.cbWeight = .bits.se()
-                    entry.cbOffset = .bits.se()
-                    entry.crWeight = .bits.se()
-                    entry.crOffset = .bits.se()
+                    entry.cbWeight = bits.se()
+                    entry.cbOffset = bits.se()
+                    entry.crWeight = bits.se()
+                    entry.crOffset = bits.se()
                     if entry.cbWeight < -128 or
                        entry.cbWeight > 127 or
                        entry.crWeight < -128 or
@@ -810,7 +810,7 @@ impl Slice
             }
         }
 
-        if .bits.overran
+        if bits.overran
         {
             fail InvalidFormatError{"H.264 slice header is truncated"}
         }

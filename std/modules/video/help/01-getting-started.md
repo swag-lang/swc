@@ -11,9 +11,10 @@ pictures, and bounded decoding and audio buffers; they do not retain every decod
 ```swag
 var reader = try Video.Reader.open("clip.y4m")
 var frame: Pixel.Image
-for index in reader.frameCount() {
-    try reader.decodeFrameInto(ref frame, index)}
-
+for index in reader.frameCount()
+{
+    try reader.decodeFrameInto(ref frame, index)
+}
 ```
 
 [[Video.Reader.decodeFrameInto]] reuses the caller's output image when its geometry and format
@@ -35,12 +36,13 @@ while index < reader.frameCount()
     var problem: Swag.Error
     catch reader.decodeFrameInto(ref frame, index) into problem
     let missing = reader.missingFramesAt(index)
-    if missing.isEmpty() {
-        try problem.raise()}
+    if missing.isEmpty()
+    {
+        try problem.raise()
+    }
 
     index = Math.max(missing.end, index + 1)
 }
-
 ```
 
 A long transport stream has no index of its own: the reader opens its beginning and indexes the
@@ -50,10 +52,12 @@ reads a few megabytes around it. The rank it returns is provisional until the in
 
 ```swag
 var position = try reader.decodeFrameNear(ref frame, seconds)
-// Later, for example each time a frame is drawn.
-if position.isProvisional {
-    position = try reader.resolvePosition(position)}
 
+// Later, for example each time a frame is drawn.
+if position.isProvisional
+{
+    position = try reader.resolvePosition(position)
+}
 ```
 
 The file stays open until the reader is closed, so it must remain available and unchanged.

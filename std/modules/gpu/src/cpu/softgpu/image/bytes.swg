@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Image
 #global internal
 
@@ -6,16 +7,15 @@ using Core
 // Little-endian access to texel bytes and the float to integer conversions of stored texels.
 
 #[Swag.Inline]
-func readU16(source: [*] const u8)->u32 => cast(u32, source[0]) | (cast(u32, source[1]) << 8)
+func readU16(source: [..] const u8, offset: u64)->u32 => cast(u32, Math.readLittleEndian!{u16}(source, offset))
 
 #[Swag.Inline]
-func readF32(source: [*] const u8)->f32 => cast #bit (f32, Math.readLittleEndian!{u32}(source))
+func readF32(source: [..] const u8, offset: u64)->f32 => cast #bit (f32, Math.readLittleEndian!{u32}(source, offset))
 
 #[Swag.Inline]
-func writeU16(destination: [*] u8, value: u32)
+func writeU16(destination: [..] u8, offset: u64, value: u32)
 {
-    destination[0] = cast #wrap (u8, value & 0xFF)
-    destination[1] = cast #wrap (u8, (value >> 8) & 0xFF)
+    Math.writeLittleEndian!{u16}(destination, offset, cast #wrap (u16, value))
 }
 
 // Converts a float to a texture integer: negative and NaN values become zero and large ones saturate.

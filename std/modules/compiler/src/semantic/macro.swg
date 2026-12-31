@@ -70,7 +70,6 @@ struct Capture
     unit:       u32          // Source of the declaration
     node:       NodeId       // Declaration
     container:  SymbolId     // Scope that holds it
-    expansion:  u32          // Macro that holds the declaration, or zero
     number:     u32          // Number of its expansion
     view:       u32          // Names it could see
     locals:     Array!{Local}
@@ -92,7 +91,6 @@ struct ExpansionCall
 // Names a macro or a mixin, whose code can change the variables of its caller.
 struct MixinName
 {
-    name:     NameId
     function: u32
     next:     u64 = Swag.U64.Max     // Place of the next one with this name, or `U64.Max`
 }
@@ -102,7 +100,7 @@ func addMixin(program: *Program, name: NameId, function: u32)
     where ends program.mixins
 {
     let place = program.mixins.count
-    program.mixins.add({name, function})
+    program.mixins.add({function})
     let first = program.firstMixins.tryFind(name)
     if first == null
     {
@@ -1081,7 +1079,7 @@ func evaluateOutside(body: *Body, node: NodeId)->Operand
     else
     {
         let found = findName(body, name)
-        if found.symbol != 0 or found.owner != Native.Invalid
+        if found.isKnown()
         {
             result = foundOperand(body, found, node)
         }
@@ -1210,7 +1208,6 @@ func captureNames(body: *Body, node: NodeId, container: SymbolId)
         unit: body.unit,
         node: node,
         container: container,
-        expansion: body.expansion,
         number: program.expansion,
         view: body.view}
     if body.locals.isEmpty()

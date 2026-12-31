@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // The recording's monotonic timeline, shared by every track captured in one session. Video frames
 // and audio samples can use elapsedAt with the same `now`, so pauses leave no gap between them.
 struct RecordingClock

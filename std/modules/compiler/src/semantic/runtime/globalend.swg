@@ -198,10 +198,9 @@ private func argumentsAround(program: *const Program, function: u32)->String
         let symbol = ref program.symbols[place]
         if symbol.index != 0 and (symbol.kind == .Block or symbol.kind == .Struct)
         {
-            let instance = ref program.instances[symbol.index - 1]
-            for i in program.generics[instance.generic].paramCount
+            for argument in program.argumentsOf(ref program.instances[symbol.index - 1])
             {
-                result.append(argumentText(program, program.genericArgs[instance.firstArg + i], isFull: true))
+                result.append(argumentText(program, argument, isFull: true))
                 result.append(",")
             }
         }

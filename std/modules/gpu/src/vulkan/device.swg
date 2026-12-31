@@ -406,7 +406,7 @@ struct VulkanDevice
     identity:                   String
     counters:                   VulkanDeviceStats
     validationLog:              VulkanValidationLog
-    options:                    VulkanDeviceOptions
+    options:                    VulkanDeviceSettings
     cacheDirectory:             String
     sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
     targetFormatLimits:         Array!{VulkanTargetFormatLimits}
@@ -453,6 +453,7 @@ struct VulkanDevice
 
     shaderCache:       maybe IShaderStore
     pipelineCache:     VkPipelineCache
+    #[Swag.Owns]
     pipelineStore:     maybe IPipelineStore
     pipelineCacheKey:  PipelineCacheKey
     driverCache:       DriverShaderCache     // The cache of the driver that slowed the opening.
@@ -540,24 +541,6 @@ impl VulkanDevice
 {
     // Returns the optional source of text shaders associated with the device.
     public mtd const shaderStore()->maybe IShaderStore => .shaderCache
-
-    // Returns the capabilities of the open device.
-    mtd const features()->DeviceFeatures => .caps
-
-    // Returns the Vulkan UUID of the physical adapter selected for this device.
-    mtd const adapterId()->Guid128 => .selectedAdapterId
-
-    // Returns the names passed as device extensions when creating this logical device.
-    //
-    // Compare with [[Gpu.VulkanAdapter.deviceExtensions]] for the physical adapter's advertised list.
-    // [[Gpu.VulkanDevice.features]] reports usable capabilities, including promoted core features.
-    // The returned slice is valid until the device is closed.
-    mtd const enabledDeviceExtensions()->[..] const string
-        where result from me
-            => .enabledExtensionNames.toSlice()
-
-    // Returns the extension feature bits enabled when opening this device.
-    mtd const enabledExtensionFeatures()->VulkanExtensionFeatures => .extensionFeatureBits
 
     // Returns the Vulkan queue family used for this kind of submission.
     //
@@ -700,19 +683,6 @@ impl VulkanDevice
         }
     }
 
-    // Opens a device as [[Gpu.VulkanDevice.open]] does, through `loader` in place of the loader of
-    // the process when it is given: the tests lend devices to one another through theirs.
-    // The device takes ownership of the supplied stores.
-    func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
-        => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore)
-
-    // Opens a device with the specified stores, observer and loader and copies its startup validation report.
-    // The report is available after both a successful and a failed initialization.
-    func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, startupValidation: *VulkanValidationReport,
-                      directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null,
-                      pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
-        => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore, startupValidation: startupValidation)
-
     private func allocate()->*VulkanDevice
     {
         // Entry points and native handles start clear. The work unit needs its own identity.
@@ -726,6 +696,12 @@ impl VulkanDevice
                                        profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null,
                                        pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null,
                                        startupValidation: maybe *VulkanValidationReport = null)->*VulkanDevice fail
+        where waits
+        where ends startupValidation
+        where result keeps shaderCache
+        where result keeps profile
+        where result keeps loader
+        where result keeps pipelineStore
     {
         let result = allocate()
         defer #fail VulkanDevice.close(result)
@@ -738,7 +714,7 @@ impl VulkanDevice
             }
         }
 
-        result.options          = options
+        result.options          = VulkanDeviceSettings.from(options)
         result.shaderCache      = shaderCache
         result.pipelineStore    = pipelineStore
         result.pipelineProfile  = profile
@@ -823,13 +799,6 @@ impl VulkanDevice
 
     // Returns the shader cache of the driver that slowed the opening of this device, or an invalid value.
     mtd const slowDriverCache()->DriverShaderCache => .driverCache
-
-    // Waits for the device, then releases every resource, the device and the instance.
-    func close(device: *VulkanDevice)
-        where ends device
-    {
-        Memory.delete(device)
-    }
 
     // Polls the queues and releases their completed native resources.
     //
@@ -2078,18 +2047,6 @@ impl VulkanDevice
 
         return result
     }
-
-    // Opens a Vulkan device using shader code compiled with the program.
-    func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
-        => try openObserved(options, null, pipelineStore: pipelineStore)
-
-    // Opens a headless Vulkan device and copies the diagnostics received through initialization.
-    //
-    // Set [[Gpu.VulkanDeviceOptions.validation]] to enable diagnostics. The supplied snapshot is
-    // replaced on each attempt and remains available if opening the device raises a startup error.
-    func open(options: VulkanDeviceOptions, startupValidation: *VulkanValidationReport,
-              pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
-        => try openObserved(options, null, startupValidation, pipelineStore: pipelineStore)
 }
 
 // The driver must identify the adapter as a physical GPU to satisfy a strict compute request.

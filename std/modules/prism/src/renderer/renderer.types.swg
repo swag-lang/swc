@@ -61,7 +61,7 @@ internal struct DrawPipelines
     gbuffer:        u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
     level:          u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
     fade:           f32                             // Its share of a crossfade between two levels, as `Shading.ForwardPush.levelFade` takes it.
-    casterOffset:   f32                             // How far a caster moves away from the light, as `Shading.ForwardPush.casterOffset` takes it.
+    casterOffset:   f32                             // How far a caster moves away from the light, zero for a draw of the camera, as `Shading.ForwardPush.casterOffset` takes it.
     picking:        u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:     u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:        u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
@@ -70,6 +70,16 @@ internal struct DrawPipelines
     meshShading:    u32 = PipelineCache.Missing     // In `Renderer.meshPipelines`, in the opaque forward pass, with `meshDepth`,
     meshGBuffer:    u32 = PipelineCache.Missing     // in the G-buffer pass, when the frame has one,
     meshVisibility: u32 = PipelineCache.Missing     // and in the visibility pass, when the frame has one.
+}
+
+// What one draw of a shadow caster needs beyond its item, which [[FrameDraws.stateOf]] completes.
+//
+// A large scene lists several hundred thousand of them, kept for each frame in flight.
+internal struct CasterDraw
+{
+    pipeline: u32     // In the shadow view, as `DrawPipelines.depth`.
+    level:    u32     // As `DrawPipelines.level`.
+    offset:   f32     // As `DrawPipelines.casterOffset`.
 }
 
 // The second draw of a draw in a crossfade, added once the camera's draws are compacted.
@@ -454,6 +464,7 @@ internal struct FrameSlot
     // The draw lists of the frame while its passes record ([[Prism.Renderer.holdDraws]]).
     items:           Array!{DrawItem}
     pipelines:       Array!{DrawPipelines}
+    casterDraws:     Array!{CasterDraw}
     keys:            Array!{u64}
     opaqueRuns:  Array!{u32}          // Starts of the opaque runs while the passes record.
     transparentKeys: Array!{u64}

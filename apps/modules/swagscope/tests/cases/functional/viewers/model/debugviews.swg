@@ -45,41 +45,49 @@ func debugViewScene()->Prism.Scene
 }
 
 // The views place a box on each mesh the scene draws and one on the whole scene, a normal on
-// each of their vertices and a wire shape on each of their primitives, registering a mesh once;
-// what a hidden node places is left out.
+// each of their vertices; what a hidden node places is left out. Each is written on demand.
 #test
 {
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
     defer Memory.delete(overlay)
-    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
-    defer Memory.delete(wires)
     var views: Viewers.Model.DebugViews
-    views.attach(overlay, wires)
+    views.attach(overlay)
 
     var scene = debugViewScene()
-
-    // A primitive with no geometry available should not allocate a retained wire shape.
-    scene.meshes[0].primitives.add(Prism.Primitive{})
     let placed = Viewers.Model.placements(scene)
     Swag.require(placed.count == 4 and placed[0].transform.transformPoint({0, 0, 0}) == Vector3{4, 0, 0})
     Swag.require(placed[3].transform.transformPoint({0, 0, 0}) == Vector3{0, 4, 0})
 
+    // A drawing nobody asked for is not written.
+    let radius = scene.bounds().radius()
     var settings: Viewers.Model.ViewerSettings
-    views.build(scene, scene.bounds().radius(), settings)
-    Swag.require(views.bounds.id == 1 and views.normals.id == 2 and views.wireframe.id == 1)
+    Swag.require(not views.isMissing(settings))
+    views.build(scene, radius, settings)
+    Swag.require(views.bounds.id == 0 and views.normals.id == 0)
+
+    settings.setOn(.Bounds, true)
+    Swag.require(views.isMissing(settings))
+    views.build(scene, radius, settings)
+    Swag.require(views.bounds.id == 1 and views.normals.id == 0 and not views.isMissing(settings))
+    Swag.require(views.counts.boxes == 5)
+
+    // What a worker writes joins the drawings the viewer already has.
+    var written: Viewers.Model.DebugViews
+    written.attach(overlay)
+    written.build(scene, radius, {normalsVisible: true})
+    views.adopt(ref written)
+    settings.setOn(.Normals, true)
+    Swag.require(not views.isMissing(settings))
+    Swag.require(views.bounds.id == 1 and views.normals.id == 2)
     Swag.require(views.counts.boxes == 5 and views.counts.normals == 12 and views.counts.normalStride == 1)
-    Swag.require(views.counts.wires == 4 and views.counts.shapes == 1 and views.shapes.count == 1)
     Swag.require(views.counts.dropped == 0)
-    Swag.require(views.shapes[0].id >= Prism.DebugDraw.Shape.Plane.id + 1)
 
-    // A new scene replaces the batches and the shapes of the previous one.
-    let first = views.shapes[0]
-    views.build(scene, scene.bounds().radius(), settings)
-    Swag.require(views.bounds.id == 3 and views.wireframe.id == 2 and views.shapes[0].id == first.id + 1)
-
+    // Released drawings can be written again.
     views.release()
-    Swag.require(views.bounds.id == 0 and views.normals.id == 0 and views.wireframe.id == 0)
-    Swag.require(views.shapes.isEmpty() and views.counts.boxes == 0)
+    Swag.require(views.bounds.id == 0 and views.normals.id == 0 and views.counts.boxes == 0)
+    views.build(scene, radius, settings)
+    Swag.require(views.bounds.id == 3 and views.normals.id == 4)
+    views.release()
     views.release()
 }
 
@@ -89,10 +97,8 @@ func debugViewScene()->Prism.Scene
 {
     let overlay = Memory.new!{Prism.DebugDraw.Overlay}()
     defer Memory.delete(overlay)
-    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
-    defer Memory.delete(wires)
     var views: Viewers.Model.DebugViews
-    views.attach(overlay, wires)
+    views.attach(overlay)
 
     const Vertices = 200000
     var cloud: Prism.Primitive
@@ -111,7 +117,7 @@ func debugViewScene()->Prism.Scene
     scene.nodes.add(Prism.Node{mesh: 0})
     scene.roots.add(0)
 
-    views.build(scene, scene.bounds().radius(), {})
+    views.build(scene, scene.bounds().radius(), {normalsVisible: true})
     Swag.require(views.counts.normalStride == 4 and views.counts.normals == Vertices / 4)
     Swag.require(views.counts.normals <= Viewers.Model.DebugViews.MaxNormals and views.counts.dropped == 0)
 }
@@ -120,7 +126,7 @@ func debugViewScene()->Prism.Scene
 // label, lens commands and binding.
 #test
 {
-    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
+    let switches: [?] Viewers.Model.ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals]
     var bindings: Array!{String}
     for option in switches
     {
@@ -143,14 +149,13 @@ func debugViewScene()->Prism.Scene
         bindings.add(wording.bindId)
     }
 
-    // The lens lists the drawings in the order of the options: the grid and the wireframe of the
-    // first page, then the bounds and the normals of the Inspect page.
-    Swag.require(Viewers.Model.DisplaySwitches.count == 4 and
-                 Viewers.Model.DisplaySwitches[0] == .Grid and
-                 Viewers.Model.DisplaySwitches[1] == .Wireframe)
+    // The lens lists the drawings in the order of the options: the grid of the first page,
+    // then the bounds and the normals of the Inspect page.
+    Swag.require(Viewers.Model.DisplaySwitches.count == 3 and
+                 Viewers.Model.DisplaySwitches[0] == .Grid)
     for option, index in Viewers.Model.InspectionSwitches
     {
-        Swag.require(Viewers.Model.DisplaySwitches[index + 2] == option)
+        Swag.require(Viewers.Model.DisplaySwitches[index + 1] == option)
     }
 }
 
@@ -164,7 +169,7 @@ func debugViewScene()->Prism.Scene
     }
 
     settings.setOn(.Grid, true)
-    Swag.require(settings.isOn(.Grid) and not settings.isOn(.Wireframe))
+    Swag.require(settings.isOn(.Grid) and not settings.isOn(.Bounds))
 }
 
 // Each diagnostic of the renderer has one name, and the first shows the shaded model.

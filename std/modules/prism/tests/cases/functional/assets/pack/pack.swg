@@ -66,6 +66,34 @@ func testPack()->TestPack
     return result
 }
 
+// Name lookup follows collisions across the last slot and still stops on a miss.
+#test
+{
+    var names: Array!{String}
+    for number in 256_u32
+    {
+        var name = Format.toString("page-%", number)
+        if (Hash.hash32(name.toString()) & 3) == 3
+        {
+            names.add(#move name)
+            if names.count == 3
+            {
+                break
+            }
+        }
+    }
+
+    Swag.require(names.count == 3)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.add(BufferKind, names[0].toString(), [])
+    writer.add(BufferKind, names[1].toString(), [])
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    Swag.require(index.find(index.resourceName(0)) == 0)
+    Swag.require(index.find(index.resourceName(1)) == 1)
+    Swag.require(index.find(names[2].toString()) == Streaming.Pack.NoResource)
+}
+
 // Reads `size` bytes of `resource` from `offset` through a manual loader.
 func loadRange(source: *Streaming.Pack.Source, resource: string, offset, size: u64)->struct {ok: bool, bytes: Array!{u8}}
 {

@@ -165,7 +165,7 @@ func showsAddress(program: *const Program, type: TypeId)->bool
         return showsAddress(program, record.element)
     }
 
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return TypeTable.isAddress(kind) or TypeTable.isPair(kind) or kind == .Closure
     }

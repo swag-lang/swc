@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -10,23 +11,30 @@ struct PipelineCacheKey
     public driver: u32
 }
 
-// Holds any storage reservation until the cache bytes are consumed.
+// Holds a storage reservation independently of the cache bytes.
 interface IPipelineCacheLease
 {
+    // Releases the storage reservation and consumes the lease.
     mtd release()
+        where ends me
+        where drops IPipelineCacheLease
 }
 
-// Owns a cache blob and any associated storage reservation.
+// Owns a cache blob and releases its optional reservation after freeing the blob.
 #[Swag.NoCopy]
 struct PipelineCacheData
 {
     public bytes: Array!{u8}
-    public lease: maybe IPipelineCacheLease
+    #[Swag.Owns]
+    public lease: maybe IPipelineCacheLease     // Optional reservation held until the blob is dropped.
 }
 
 impl PipelineCacheData
 {
     mtd opDrop()
+        where ends .bytes
+        where ends .lease
+        where drops IPipelineCacheLease
     {
         .bytes.free()
         .lease?.release()
@@ -46,6 +54,8 @@ interface IPipelineStore
     // and may borrow its captures only for the duration of this call.
     mtd const save(key: PipelineCacheKey, capacity: u64, fill: func||([..] u8)->u64 fail) fail
 
-    // Releases the storage owned by this store.
+    // Releases the store and the storage that it owns.
     mtd release()
+        where ends me
+        where drops IPipelineStore
 }

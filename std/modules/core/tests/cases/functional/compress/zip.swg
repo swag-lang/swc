@@ -12,6 +12,8 @@ struct Member
     content:    string
     deflate:    bool
     descriptor: bool
+    method:     u16     // Of `packed`, which another compressor wrote.
+    packed:     [..] const u8 = []
 }
 
 func put16(result: *Array!{u8}, value: u64)
@@ -29,6 +31,12 @@ func put32(result: *Array!{u8}, value: u64)
 func pack(member: Member)->Array!{u8}
 {
     var result: #returntype
+    if member.method
+    {
+        result.add(member.packed)
+        return result
+    }
+
     if not member.deflate
     {
         result.add(cast([..] const u8, member.content))
@@ -51,7 +59,7 @@ func build(members: [..] const Member)->Array!{u8}
         let packed = pack(member)
         let crc    = Hash.Crc32.compute(cast([..] const u8, member.content))
         let flags  = member.descriptor ? 8_u64 : 0_u64
-        let method = member.deflate ? 8_u64 : 0_u64
+        let method = member.deflate ? 8_u64 : cast(u64, member.method)
         let offset = result.count
 
         put32(ref result, 0x04034B50)
@@ -428,4 +436,118 @@ func build64(name, content: string)->Array!{u8}
     }
 
     Swag.require(Zip.dosDateTime(0xFFFF, packed(2024, 2, 29)) == Time.DateTime{2024, 2, 29, 23, 59, 59})
+}
+
+// Each method decodes with the module that owns it, within the declared size. The bzip2, LZMA and xz payloads
+// are those that Python writes.
+#test
+{
+    const Bzip2Payload: [?] u8 = [
+        0x42, 0x5A, 0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0xC7, 0xF8, 0x96, 0x21, 0x00, 0x00,
+        0x06, 0x97, 0x80, 0x40, 0x01, 0x20, 0x20, 0x40, 0x10, 0x16, 0x45, 0x9C, 0x20, 0x20, 0x00, 0x40,
+        0x55, 0x53, 0x6A, 0x62, 0x68, 0xD3, 0x4D, 0xA8, 0x50, 0xD3, 0x4C, 0x00, 0x52, 0x18, 0x59, 0x2D,
+        0x96, 0xBE, 0x18, 0x41, 0xEA, 0xC8, 0x4B, 0x4A, 0x21, 0xB6, 0x55, 0x55, 0xF3, 0x93, 0x2B, 0xB6,
+        0x94, 0xBF, 0x17, 0x72, 0x45, 0x38, 0x50, 0x90, 0xC7, 0xF8, 0x96, 0x21]
+    const LzmaPayload: [?] u8 = [
+        0x09, 0x04, 0x05, 0x00, 0x5D, 0x00, 0x00, 0x80, 0x00, 0x00, 0x20, 0x88, 0x07, 0x44, 0xD3, 0xA0,
+        0xF4, 0xE1, 0x4B, 0xCF, 0x8E, 0x29, 0xFF, 0x2E, 0x3D, 0xE3, 0x79, 0x5B, 0x07, 0xCC, 0xFC, 0xBB,
+        0xA7, 0x7C, 0x18, 0x91, 0xDB, 0xE1, 0xC3, 0x8E, 0xAF, 0x41, 0xF5, 0x17, 0x29, 0x74, 0xCB, 0xFF,
+        0xFF, 0xFA, 0xF8, 0xC0, 0x00]
+    const XzPayload: [?] u8 = [
+        0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00, 0x04, 0xE6, 0xD6, 0xB4, 0x46, 0x02, 0x00, 0x21, 0x01,
+        0x16, 0x00, 0x00, 0x00, 0x74, 0x2F, 0xE5, 0xA3, 0xE0, 0x00, 0x3C, 0x00, 0x26, 0x5D, 0x00, 0x20,
+        0x88, 0x07, 0x44, 0xD3, 0xA0, 0xF4, 0xE1, 0x4B, 0xCF, 0x8E, 0x29, 0xFF, 0x2E, 0x3D, 0xE3, 0x79,
+        0x5B, 0x07, 0xCC, 0xFC, 0xBB, 0xA7, 0x7C, 0x18, 0x91, 0xDB, 0xE1, 0xC3, 0x8E, 0xAF, 0x41, 0xF5,
+        0x17, 0x1E, 0xBD, 0x80, 0x00, 0x00, 0x00, 0x00, 0x85, 0x02, 0x04, 0xC5, 0x74, 0xB7, 0xD0, 0x7F,
+        0x00, 0x01, 0x42, 0x3D, 0xBD, 0xD4, 0xA1, 0xBA, 0x1F, 0xB6, 0xF3, 0x7D, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x04, 0x59, 0x5A]
+    let zstdPayload         = Zstd.compress(cast([..] const u8, Text))
+    let members: [4] Member = [
+        {"a.bz2",  Text, false, false, Zip.MethodBzip2, Bzip2Payload},
+        {"b.lzma", Text, false, true,  Zip.MethodLzma,  LzmaPayload},
+        {"c.xz",   Text, false, false, Zip.MethodXz,    XzPayload},
+        {"d.zst",  Text, false, false, Zip.MethodZstd,  zstdPayload.toSlice()}]
+    let archive = build(members)
+    var reader  = expect Zip.Reader.openMemory(archive.toSlice())
+    for index in members.count
+    {
+        let bytes = expect reader.unpack(index, 1024)
+        Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, Text)))
+    }
+
+    var short = members
+    for ref member in short
+    {
+        member.content = Text[until Text.count - 1]
+    }
+
+    let shortArchive = build(short)
+    var shortReader  = expect Zip.Reader.openMemory(shortArchive.toSlice())
+    for index in short.count
+    {
+        var failure: Swag.Error
+        discard catch shortReader.unpack(index, 1024) into failure
+
+        // The LZMA decoder knows the size, and refuses the match that passes it.
+        if short[index].method == Zip.MethodLzma
+        {
+            Swag.require(failure.value() is Errors.InvalidFormatError)
+            continue
+        }
+
+        Swag.require((assume cast(*Zip.ZipError, failure.value())).fault == .SizeMismatch)
+    }
+}
+
+#test
+{
+    const Payload: [4] u8     = [1, 2, 3, 4]
+    const Unknown: [1] Member = [{"a", Text, false, false, 98, Payload}]
+    let archive = build(Unknown)
+    var reader  = expect Zip.Reader.openMemory(archive.toSlice())
+    requireFault(ref reader, 0, .Method)
+}
+
+// Returns `archive` after a program, with its offsets unchanged.
+func appendToProgram(archive: [..] const u8)->Array!{u8}
+{
+    var result: #returntype
+    result.add(cast([..] const u8, "#!/bin/sh\nexit\n"))
+    result.add(archive)
+    return result
+}
+
+// The offsets of an archive appended to a program can count from its own start.
+#test
+{
+    let archive = build(Members)
+    let joined  = appendToProgram(archive.toSlice())
+    var reader  = expect Zip.Reader.openMemory(joined.toSlice())
+    Swag.require(reader.entries.count == Members.count)
+    for index in Members.count
+    {
+        let bytes = expect reader.unpack(index, 1024)
+        Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, Text)))
+    }
+
+    // Neither place holds a directory.
+    var damaged = joined
+    damaged[Slice.findSubslice(joined.toSlice(), "PK\x01\x02")] ^= 1
+    var failure: Swag.Error
+    discard catch Zip.Reader.openMemory(damaged.toSlice()) into failure
+    Swag.require((assume cast(*Zip.ZipError, failure.value())).fault == .EntrySignature)
+}
+
+// A read at the end succeeds only for an empty range. Refused ranges leave the output alone.
+#test
+{
+    const Archive = [1_u8, 2, 3]
+    var output: [2] u8
+
+    Swag.require(Zip.readMemoryRange(Archive, 1, output))
+    Swag.require(Slice.equals(output, [2_u8, 3]))
+    Swag.require(Zip.readMemoryRange(Archive, 3, output[until 0]))
+    Swag.require(not (Zip.readMemoryRange(Archive, 3, output)))
+    Swag.require(not (Zip.readMemoryRange(Archive, 4, output[until 0])))
+    Swag.require(Slice.equals(output, [2_u8, 3]))
 }

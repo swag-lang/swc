@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -221,9 +222,8 @@ private func hashOfLayout(module: *const IrModule, layout: u32)->u64
     result = mixHash(result, shape.count)
     if shape.kind == .Structure
     {
-        for i in shape.count
+        for ref member in module.device.membersOf(shape)
         {
-            let member = ref module.device.members[shape.first + i]
             result = mixHash(result, Hash.xxHash64(cast([..] const u8, member.name.toString()), member.offset))
             result = mixHash(result, hashOfLayout(module, member.layout))
         }

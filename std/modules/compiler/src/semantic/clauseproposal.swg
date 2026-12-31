@@ -502,7 +502,7 @@ private impl ClauseWriter
             return false
         }
 
-        var body = Body.forConstants(program, info.unit, info.container)
+        var body = Body.forConstants(program, ref info)
         if names(ref body, symbol.name, layout.symbol)
         {
             text.append(program.names.get(symbol.name))
@@ -623,7 +623,6 @@ private impl ClauseWriter
 // Returns whether other sources can call a function by its declaration.
 private func hasCallers(program: *const Program, info: *const FunctionInfo)->bool
 {
-    const Expanded = AttributeFlags.Macro | .Mixin
     return info.node != 0 and
            not program.units[info.unit].isLazy and
            not program.units[info.unit].isOwn and
@@ -695,7 +694,7 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
             continue
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             place.target   = rest == 0 ? shownType(program, item) : Native.Invalid
             place.isNumber = not hasAddress(program, item)
@@ -799,9 +798,7 @@ func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId
 {
     for instance in [info.bindings, instanceAround(program, info)] where instance != 0
     {
-        let item  = ref program.instances[instance - 1]
-        let count = program.generics[item.generic].paramCount
-        for i in count where program.genericArgs[item.firstArg + i].type == type
+        for ref argument in program.argumentsOf(ref program.instances[instance - 1]) where argument.type == type
         {
             return true
         }
@@ -825,7 +822,7 @@ private func hasAddress(program: *const Program, type: TypeId, depth = 0_u32)->b
         return hasAddress(program, record.element, depth)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return TypeTable.isAddress(record.kind) or TypeTable.isPair(record.kind) or record.kind == .Closure
     }
@@ -912,7 +909,7 @@ private func hasValue(program: *Program, type, goal: TypeId, depth = 0_u32)->boo
         return hasValue(program, record.element, goal, depth + 1)
     }
 
-    if record.kind != .Struct and record.kind != .Record
+    if not TypeTable.hasFields(record.kind)
     {
         return false
     }

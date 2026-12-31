@@ -75,7 +75,7 @@ private func countDivisions(module: *const IrModule)->u32
         Swag.require(verifyModule(ref module).isValid())
         var merged = module
         optimizeModule(ref merged, .Full)
-        Swag.require(checkModule(ref merged, ref module), Format.toString("seed %", seed).toString())
+        requireAlike(ref merged, ref module, seed)
         before += countDivisions(ref module)
         after  += countDivisions(ref merged)
     }
@@ -176,7 +176,7 @@ private func addKnownDividends(module: *IrModule, seed: u64)
             known    += inst.detail != 0 ? 1 : 0
         }
 
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
     }
 
     Swag.require(known > 100 and unsigned > known)

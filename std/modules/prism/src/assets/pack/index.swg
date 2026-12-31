@@ -24,7 +24,7 @@ struct Index
     compact:     bool           // Local compact files store consecutive chunks without device padding.
     chunkStarts: Array!{u64}     // Offset of each chunk in its resource.
     strings:     Array!{u8}
-    byName:      HashTable!{String, u32}
+    byName:      Array!{u32}     // One-based resource indices. Names stay in the immutable string table.
 }
 
 impl Index
@@ -88,6 +88,11 @@ impl Index
         result.producer = header.producer
         result.key      = header.key
         result.compact  = header.reserved == CompactPackMarker
+        // The validated table sizes are exact. These arrays live as long as the mounted pack.
+        result.sections.reserve(header.sectionCount)
+        result.resources.reserve(header.resourceCount)
+        result.parts.reserve(header.partCount)
+        result.chunks.reserve(header.chunkCount)
         var offset = 0_u64
         for _ in header.sectionCount
         {
@@ -170,8 +175,25 @@ impl Index
     // Returns the index of resource `name`, or [[Prism.Streaming.Pack.NoResource]] when absent.
     mtd const find(name: string)->u32
     {
-        let found = .byName.tryFind(name)
-        return found ? found.value : NoResource
+        if .byName.isEmpty()
+        {
+            return NoResource
+        }
+
+        let found = .byName[.nameSlot(name)]
+        return found ? found - 1 : NoResource
+    }
+
+    private mtd const nameSlot(name: string)->u64
+    {
+        let mask = .byName.count - 1
+        var slot = cast(u64, Hash.hash32(name)) & mask
+        while .byName[slot] and .resourceName(.byName[slot] - 1) != name
+        {
+            slot = (slot + 1) & mask
+        }
+
+        return slot
     }
 
     // Returns the name of resource `resource`.
@@ -315,6 +337,15 @@ private impl Index
             fail Errors.InvalidFormatError{"a pack resource belongs to no section"}
         }
 
+        // The entire resource count is known. Keep an empty slot even if all names collide.
+        var slots = 1_u64
+        while slots < .resources.count * 2
+        {
+            slots *= 2
+        }
+
+        .byName.resize(slots)
+        .chunkStarts.reserve(.chunks.count)
         var nextChunk = 0_u32
         var nextFile  = indexSize
         for entry, index in .resources
@@ -361,7 +392,8 @@ private impl Index
             }
 
             nextChunk += entry.chunkCount
-            .byName.add(String.from(.resourceName(cast(u32, index))), cast(u32, index))
+            let slot = .nameSlot(.resourceName(cast(u32, index)))
+            .byName[slot] = cast(u32, index + 1)
         }
 
         if nextChunk != .chunks.count

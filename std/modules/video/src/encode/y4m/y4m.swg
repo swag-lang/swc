@@ -4,6 +4,7 @@
 //! Role: This file owns stream headers, frame markers, RGB-to-planar conversion, and top-level encoding.
 //
 #global namespace Y4m
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math, Pixel
 
@@ -403,9 +404,7 @@ impl IEncoder for Encoder
             var payload = #move .payload
             payload.resize(pixelBytes)
             .convert(ref image, payload.toSlice())
-            try sink.writeText(FrameMarker)
-            try sink.writeText("\n")
-            try sink.write(payload.toSlice())
+            try sink.write(FrameMarker, "\n", payload.toSlice())
             .payload = #move payload
         }
 

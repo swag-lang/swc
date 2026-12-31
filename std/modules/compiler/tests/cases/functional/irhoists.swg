@@ -174,9 +174,8 @@ impl SideWriter
         var hoister: BranchHoister
         changed += hoister.run(ref module.functions[0]) ? 1 : 0
         requireValid(ref module)
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
+        requireOptimized(ref module, ref source, seed)
     }
 
     Swag.require(changed > seeds / 2, Format.toString("%", changed).toString())

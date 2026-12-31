@@ -490,3 +490,27 @@ using Core, Core.Math, Pixel, Pdf
     let emptyBytes = expect empty.encode()
     Swag.require(Utf8.indexOf(cast(string, emptyBytes.toSlice()), "/Font") == Swag.U64.Max)
 }
+
+// A text rendering mode that does not exist leaves the one in force.
+#test
+{
+    const Content = "BT /F1 12 Tf 20 40 Td 2 Tr (a) Tj 9 Tr (b) Tj -1 Tr (c) Tj 3 Tr (d) Tj ET"
+    let document = expect Document.decode(singlePagePdf("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", cast([..] const u8, Content), []).toSlice())
+    var modes: String
+    for item in document.pages[0].items where item.kind == .Text
+    {
+        modes += Format.toString("%", item.textRenderMode)
+    }
+
+    Swag.require(modes == "2223")
+}
+
+// A page draws text of a size that no font can have.
+#test
+{
+    const Content = "BT /F1 4294967296 Tf 20 40 Td (huge) Tj /F1 0 Tf (none) Tj /F1 12 Tf (text) Tj ET"
+    let bytes    = singlePagePdf("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", cast([..] const u8, Content), [])
+    var document = expect Document.decode(bytes.toSlice())
+    let image    = expect document.editPage(0).render({scale: 1})
+    Swag.require(image.width == 200 and image.height == 100)
+}

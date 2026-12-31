@@ -225,7 +225,7 @@ impl ClusterLevel
     // attributes and second stream, as the vertices on the border of two clusters are, is shared
     // rather than repeated: the clusters quantize to the grid of the primitive, so such vertices
     // decode to the same bits, and the merge is as watertight as the cut.
-    func merge(output: *Array!{u8}, parts: [..] const ([..] const u8)) fail
+    func merge(output: *Array!{u8}, parts: [..] const ([..] const u8), distant = false) fail
     {
         var head:     StreamedGeometry
         var box:      Bounds
@@ -298,5 +298,14 @@ impl ClusterLevel
                                 hasColors: head.hasColors,
                                 flatNormals: head.flatNormals}
         encodeGeometry(output, head, view)
+        if distant
+        {
+            let proxy = DistantMesh.build(view, head.center)
+            if proxy.indices.count and proxy.indices.count * 2 < view.indices.count
+            {
+                output.add(Swag.makeSlice(cast([*] const u8, proxy.indices.toSlice().buffer), proxy.indices.count * #sizeof(u32)))
+                output.add(Swag.makeSlice(cast([*] const u8, ref proxy.error), #sizeof(f32)))
+            }
+        }
     }
 }

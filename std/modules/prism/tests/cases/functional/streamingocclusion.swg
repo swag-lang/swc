@@ -26,6 +26,34 @@ using Core, Core.Math
     occlusion.poll(gpu, ref world, ref frame, camera)
     Swag.require(occlusion.usable and occlusion.occludes(box))
 
+    // Alternate hidden and exposed boxes across worker batches. The next
+    // measure without a depth snapshot must also reset every hidden flag.
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    world.transforms.add(Matrix4x4.createIdentity())
+    world.boxes.add(box)
+    world.meshes.add(0)
+    world.jointCounts.add(0)
+    world.weightCounts.add(0)
+    world.primitiveBoxes.add(box)
+    world.primitiveBoxes.add(WorldBox{{}, {5, 5, 5}})
+    var draws: Array!{DrawItem}
+    for number in 8193_u32
+    {
+        draws.add({0, number % 2})
+    }
+
+    renderer.measureDraws(ref world, draws.toSlice(), view.multiplied(lens), {0, 0, 4}, 64, 4096, ref occlusion)
+    for measure, number in renderer.streamMeasures
+    {
+        Swag.require(measure.hidden == (number % 2 == 0) and measure.seen != measure.hidden)
+    }
+
+    renderer.measureDraws(ref world, draws.toSlice(), view.multiplied(lens), {0, 0, 4}, 64, 4096, null)
+    for measure in renderer.streamMeasures
+    {
+        Swag.require(not measure.hidden and measure.seen)
+    }
+
     var moved = camera
     moved.target.x = 0.04
     occlusion.poll(gpu, ref world, ref frame, moved)

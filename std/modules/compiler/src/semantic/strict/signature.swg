@@ -57,7 +57,6 @@ struct StrictGlobal
 {
     first:  u64
     size:   u64
-    type:   TypeId
     symbol: SymbolId
 }
 
@@ -91,7 +90,6 @@ struct StrictSignature
     clauses:     [..] const Clause = []      // The others say more: they are the ones of its declaration
     never:       Effects                     // What it never does, with the ends that `drops` names
     hidden:      TypeId = Native.Invalid     // Type of an argument that it keeps, whose end writes when the one of its result does not tell
-    isKnown:     bool                        // Something can call it, and this is what it says
     isRuntime:   bool                        // The compiler writes its calls, which use nothing of the program
     context:     ContextRole                 // What it does with the context of the thread
     needsResult: bool                        // It has several views, and does not say which ones its result shows
@@ -329,7 +327,6 @@ impl StrictSignatures
             let info = ref program.functions[i]
             let item = .items.opIndexPtr(i)
             item.never     = info.never
-            item.isKnown   = true
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
                              Utf8.startsWith(program.simpleName(info.symbol), "__")
@@ -519,12 +516,9 @@ impl StrictSignatures
             .hosts[known.host] = known.function
         }
 
-        for ref symbol, i in program.symbols where symbol.kind == .Global and
-                                                   symbol.state == .Done and
-                                                   symbol.value.type != Native.Invalid and
-                                                   symbol.value.count == 0
+        for ref symbol, i in program.symbols where symbol.isPlaced()
         {
-            .globals.add(StrictGlobal{symbol.value.bits, program.types.sizeOf(symbol.type), symbol.type, cast(u32, i)})
+            .globals.add(StrictGlobal{symbol.value.bits, program.types.sizeOf(symbol.type), cast(u32, i)})
         }
 
         .globals.sort(func(left, right) => left.first <=> right.first)
@@ -699,7 +693,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
             }
         }
 
-        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        if not TypeTable.hasFields(types.kindOf(item))
         {
             return result
         }

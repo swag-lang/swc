@@ -134,14 +134,12 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
 #test
 {
-    var scene: Prism.Scene
-    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255]))
-    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 255]))
-    scene.textures.add([Prism.Texture{image: 0}, {image: 1}])
+    let dark  = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255])
+    let light = Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 255])
     var value = SurfaceValue{blendWeight: {0.5, 0.5, 0.5, 0.5}}
     value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
     value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
-    let mixed    = expect blendColorImages(ref scene, {texture: 0}, {texture: 1}, ref value)
+    let mixed    = expect blendColorImages(ref dark, ref light, ref value)
     let expected = Pixel.linearToSrgbByte(0.5)
     Swag.require(mixed.pixels[0] == expected and mixed.pixels[1] == expected and mixed.pixels[2] == expected)
 }

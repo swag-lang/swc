@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Checks what an error tells beside its place: the chain of a dependency, the names of the types as the source writes

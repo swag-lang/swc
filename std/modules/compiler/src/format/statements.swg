@@ -6,6 +6,7 @@ using Core
 
 // Puts each statement, field and value on its own line and drops the tokens that nothing needs.
 func arrangeStatements(model: *Model)
+    where ends model.text
 {
     if model.options.removeConditionParentheses == .Yes
     {

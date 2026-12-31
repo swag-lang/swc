@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace SoftGpu.Spirv
 
 using Swag, Core
@@ -95,75 +96,6 @@ impl Decoder
         return index
     }
 
-    // Emits the code of one function.
-    mtd emitFunction(at, index: u32) fail
-    {
-        .curFunction = index
-        .analyzeFunction(at, index)
-        .curOrd = 0
-        .mod.functions[index].entryPc = cast(u32, .mod.code.count)
-        .mergeStack.clear()
-        .patches.clear()
-        .beginLoops(at)
-
-        var pos = at + (.words[at] >> 16)
-        for
-        {
-            let first  = .words[pos]
-            let len    = first >> 16
-            let opcode = cast(SpvOp, first & 0xFFFF)
-            if opcode == SpvOp.FunctionEnd
-            {
-                break
-            }
-
-            .curAt   = pos
-            .curSite = NoValue
-            let start = cast(u32, .mod.code.count)
-            if .physical
-            {
-                try .emitAddressed(pos, len, opcode)
-            }
-            else
-            {
-                try .emitInstruction(pos, len, opcode)
-            }
-
-            if producesValue(opcode) and .mod.code.count > start
-            {
-                let first   = cast(Ins, .mod.code[start])
-                let defined = ref .ids[.word(pos, 2)]
-                if writesDestinationFirst(first)
-                {
-                    defined.defPos    = start
-                    defined.defAt     = pos
-                    defined.defCopies = false
-                }
-                else if first == Ins.Copy1 or first == Ins.Copy
-                {
-                    defined.defPos    = start
-                    defined.defEnd    = cast(u32, .mod.code.count)
-                    defined.defAt     = pos
-                    defined.defCopies = true
-                }
-            }
-
-            if opcode != SpvOp.Label
-            {
-                .curOrd += 1
-            }
-
-            pos += len
-        }
-
-        for patch in .patches
-        {
-            .mod.code[patch.at] = .ids[patch.label].index
-        }
-
-        try .endLoops()
-    }
-
     // Emits the position of a label, and the moves of the edge to it.
     mtd emitTarget(label: u32)
         where ends .patches
@@ -177,6 +109,7 @@ impl Decoder
 
     // Starts the block at `at`.
     mtd enterBlock(at: u32)
+        where ends .mergeStack
         where ends any Module.code
         where ends any Module.loops
         where ends any Module.sites

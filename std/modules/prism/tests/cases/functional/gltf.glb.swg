@@ -84,9 +84,9 @@ func trianglePositions()->Array!{u8}
     let size = 12 + json.count
     Swag.require(decodeBytesFailure(container(json.toSlice(), version: 1).toSlice()) == "GLB version 1 is not supported")
     Swag.require(decodeBytesFailure(container(json.toSlice(), declared: 4000).toSlice()) ==
-                 Format.toString("GLB header declares 4000 bytes but the file holds %", size))
+                 Format.toString("GLB header declares 3.91 KB but the file holds %", Format.byteSize(size)))
     Swag.require(decodeBytesFailure(container(json.toSlice(), declared: 16).toSlice()) ==
-                 Format.toString("GLB header declares 16 bytes but the file holds %", size))
+                 Format.toString("GLB header declares 16 B but the file holds %", Format.byteSize(size)))
 
     // The JSON chunk is the only one, so buffer 0 has no data.
     Swag.require(decodeBytesFailure(container(json.toSlice()).toSlice()) == "glTF buffer 0 has no URI and no GLB binary chunk")

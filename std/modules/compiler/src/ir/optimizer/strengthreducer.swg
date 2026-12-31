@@ -32,7 +32,6 @@ private const MaxOtherWrite = 3_u32
 // Holds a variable that is always `counter * factor`.
 private struct CounterProduct
 {
-    counter: u32
     factor:  u64
     loop:    u32
     value:   u32     // The variable, or `NoValue` when the counter does not suit
@@ -150,7 +149,7 @@ private impl StrengthReducer
                    .productOf(counter, factor, loop) == NoValue and
                    .products.count < MaxProducts
                 {
-                    .products.add(CounterProduct{counter: counter, factor: factor, loop: loop, value: 0, next: .firstOf[counter]})
+                    .products.add(CounterProduct{factor: factor, loop: loop, value: 0, next: .firstOf[counter]})
                     .firstOf[counter] = cast(u32, .products.count - 1)
                 }
             }
@@ -281,8 +280,6 @@ private impl StrengthReducer
 
     mtd rebuild(function: *IrFunction)
     {
-        .code.clear()
-        .blocks.clear()
         rebuildBlocks(function, ref .code, ref .blocks)
         {
             for at in block.first until block.first + block.count

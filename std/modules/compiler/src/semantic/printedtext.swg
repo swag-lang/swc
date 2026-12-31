@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -5,6 +6,7 @@ using Core
 
 // Adds a float to a text as `Swag.print` writes it: a single zero after a whole number, or eight decimals.
 func appendPrinted(text: *String, value: f64)
+    where ends text.buffer
 {
     if not Math.isFinite(value)
     {
@@ -12,7 +14,7 @@ func appendPrinted(text: *String, value: f64)
         return
     }
 
-    // Use the signed range and rounding steps of __ftoa in runtime/print.swg.
+    // Use the signed range and rounding steps of __writeFloatText in runtime/floattext.swg.
     if value >= cast(f64, Swag.S64.Max) or value < cast(f64, Swag.S64.Min)
     {
         appendScientific(text, value)
@@ -59,6 +61,7 @@ func appendPrinted(text: *String, value: f64)
 
 // Adds a float that is too large for its whole part to be an integer.
 private func appendScientific(text: *String, value: f64)
+    where ends text.buffer
 {
     var mantissa = Math.abs(value)
     var exponent = 0_u64
@@ -82,6 +85,7 @@ private func appendScientific(text: *String, value: f64)
 
 // Adds the value that a call of the running program would print, whose last argument is `bits`.
 func appendPrinted(text: *String, call: RuntimeCall, bits: u64)
+    where ends text.buffer
 {
     switch call
     {

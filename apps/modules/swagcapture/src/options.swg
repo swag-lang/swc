@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Gui, Pixel
 
 // Recording cadences offered by the capture options.

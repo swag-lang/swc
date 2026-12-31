@@ -239,7 +239,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
         return
     }
 
-    if record.kind == .Struct or record.kind == .Record
+    if TypeTable.hasFields(record.kind)
     {
         let source = defaultOf(body, type)
         if source != NoValue
@@ -253,7 +253,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     if record.kind == .Array
     {
         let kind = program.types.kindOf(record.element)
-        if kind == .Struct or kind == .Record or kind == .Array or holdsDefaults(body, record.element)
+        if TypeTable.hasFields(kind) or kind == .Array or holdsDefaults(body, record.element)
         {
             let size = program.types.sizeOf(record.element)
             for i in record.count

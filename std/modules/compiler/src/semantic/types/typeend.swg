@@ -10,12 +10,6 @@ struct TypeEnd
     never: Effects            // What none of these functions does, as their signatures say
 }
 
-impl TypeEnd
-{
-    // Returns whether a value of `type` can end.
-    mtd const contains(type: TypeId)->bool => Slice.contains(.types.toSlice(), type)
-}
-
 // Returns what the end of a value of a type does.
 //
 // This comes from its own `opDrop`, from its fields and from what they own: the elements of a collection, what a field
@@ -40,7 +34,9 @@ func endOf(program: *Program, type: TypeId)->TypeEnd
             continue
         }
 
-        if kind != .Struct and kind != .Record or not (lifetimeOf(program, item) & .Drop) or seen.contains(item)
+        if not TypeTable.hasFields(kind) or
+           not (lifetimeOf(program, item) & .Drop) or
+           seen.contains(item)
         {
             continue
         }

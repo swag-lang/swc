@@ -310,16 +310,18 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 ### std.audio.041 — Make the rest of `audio` strict
 
 - Tags: #refactor #safety #audio
-- Evidence: 8 sources are not strict: `audio.swg`, `bus.swg`, `voice.swg`, `voice.decode.swg` and the drivers
+- Evidence: Seven sources are not strict: `audio.swg`, `voice.swg`, `voice.decode.swg` and the drivers
   `driver.swg`, `faudio.linux.swg`, `nosound.swg` and `xaudio2.swg`. Every task writes the global `g_Driver`, `Bus`
   and `Voice` keep views of each other, the drivers cast handles without a type, and `ICodec` and `IPacketCodec`
-  have no release method. The remaining 24 test files lack the file attribute. The open test work includes views
+  have no release method. The remaining 22 test files lack the file attribute. The open test work includes views
   without a proven count (`Swag.makeSlice`), byte operations on addresses and views ended by helpers without
   clauses. The Windows test bodies still need native validation as described in design.safety.033.
 - Evidence: `Voice.readBuffer` reaches codec storage again after decode has ended the receiver view.
   The codec interfaces need explicit release and drop effects before they can carry owned codecs.
-  `IBackend.createBus` also needs to express what it keeps. Even with that contract, storing a bus
-  that borrows its parent into `g_Driver.buses` needs a global lifetime rule or a different owner.
+  `IBackend.createBus` also needs to express what it keeps. Storing a bus that borrows its parent
+  into `Driver.buses` needs a registry lifetime rule or a different owner. The opaque `Bus.handle`
+  still needs a field ownership proof: treating it as owned currently makes releasing it end the
+  registry's view of the `Bus` itself.
 - Next: take the owner decisions recorded in design.safety.md (release method of the codecs, ownership of `Voice`
   and `Bus`), then the helpers of the tests, then the tests file by file.
 - Done when: every source and test of `std/modules/audio` has `#[Swag.StrictSafety]`.

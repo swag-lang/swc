@@ -1754,7 +1754,6 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
 
     Swag.require(large.stage == .Whole and large.baseUploadRetryFrame != 0)
     Swag.require(renderer.imageStreamingStats().resident == TailUpload)
-    requireLevels(gpu, ref renderer, 1, 1, 0)
 
     let firstPlan = images.frame
     let before = device.stats().budgetDenials
@@ -1774,6 +1773,9 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
 
     gpu.destroyBuffer(filler)
     filler = {}
+
+    // The read back needs room of its own, and no service has run since the heap was full.
+    requireLevels(gpu, ref renderer, 1, 1, 0)
     Threading.waitUntil("the whole texture publishes when Vulkan has room", func|renderer = ref renderer, large|()->bool
     {
         discard expect renderer.serviceStreaming()

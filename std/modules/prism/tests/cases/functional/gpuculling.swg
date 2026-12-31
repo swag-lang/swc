@@ -723,6 +723,121 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.meshStreaming = null
 }
 
+// The pools of the gated values stay within a share of the device, and a pool at that limit has no
+// shortage to repair: the shadow cache stays, and the frames do not count as short.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    Swag.require(GpuClusterCut.gatedPoolLimit({}) == Swag.U64.Max)
+
+    renderer.deviceMemory = {}
+    renderer.deviceMemory.heapCount = 1
+    renderer.deviceMemory.heaps[0]  = {size: 2_u64 << 30, budget: 2_u64 << 30, deviceLocal: true}
+    let limit = GpuClusterCut.gatedPoolLimit(renderer.deviceMemory)
+    Swag.require(limit == 4 * 1024 * 1024)
+
+    // Two million slots of a hundred words would take more than a third of this device.
+    let visibility = GpuClusterCut.visibilityLimit(renderer.deviceMemory)
+    Swag.require(visibility == 32 * 1024 * 1024 and GpuClusterCut.visibilityLimit({}) == Swag.U64.Max)
+    Swag.require(not GpuClusterCut.visibilityFits(0, 2_000_000, 98, visibility))
+    Swag.require(GpuClusterCut.visibilityFits(visibility, 2_000_000, 0, visibility))
+    Swag.require(GpuClusterCut.visibilityFits(visibility - 1000, 10, 100, visibility))
+    Swag.require(not GpuClusterCut.visibilityFits(visibility - 999, 10, 100, visibility))
+    Swag.require(not GpuClusterCut.visibilityFits(visibility + 1, 0, 0, visibility))
+
+    // The views the CPU queues stay within the same limit, whatever the number of casters: a mesh
+    // too large for what is left lets a smaller one in, and the next frame starts over.
+    let culling = ref renderer.gpuCulling
+    var queued  = 0_u64
+    while culling.reserveClusterView(100, 1000, limit)
+    {
+        culling.clusterViews.add({})
+        queued += 1
+    }
+
+    Swag.require(queued == limit / GpuClusterCut.queuedViewWords(100, 1000) and culling.clusterViewWords <= limit)
+    Swag.require(culling.reserveClusterView(1, 1, limit))
+    culling.clusterViews.clear()
+    Swag.require(culling.reserveClusterView(100, 1000, limit))
+
+    var frame = ClusterCutFrame{casterPoolWords: limit, casterPoolFull: limit * 32}
+    var header: [GpuClusterCut.HeaderWords] u32
+    header[GpuClusterCut.CasterPoolWord] = cast(u32, limit * 8)
+    renderer.readSeedFeedback(ref frame, header, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 0 and not renderer.shadows.virtual.redrawAll)
+
+    frame.casterPoolWords = limit / 2
+    renderer.readSeedFeedback(ref frame, header, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 1 and renderer.shadows.virtual.redrawAll)
+
+    // The seeds have a limit of their own. The instances past it draw classic levels, shadows
+    // included, without a repair at each frame; below it, the same report is a shortage.
+    let seeds = GpuClusterCut.gatedSeedLimit(renderer.deviceMemory)
+    Swag.require(seeds * GpuClusterCut.ResolvedWords <= limit * 2 and GpuClusterCut.gatedSeedLimit({}) == Swag.U64.Max)
+    renderer.shadows.virtual.redrawAll = false
+    var seeded = ClusterCutFrame{gatedSeeds: seeds, seedsFull: seeds * 32}
+    var short: [GpuClusterCut.HeaderWords] u32
+    short[GpuClusterCut.SeedsWord]    = cast(u32, seeds * 8)
+    short[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
+    renderer.readSeedFeedback(ref seeded, short, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 1 and not renderer.shadows.virtual.redrawAll)
+
+    // Nor are the pages of a caster drawn again, unless its buckets lacked room, which can grow.
+    let virtual = ref renderer.shadows.virtual
+    renderer.shadows.castersShort = false
+    seeded.casters.add({primitive: 5, room: 2, camera: false})
+    renderer.readSeedFeedback(ref seeded, short, [3, 7, 1, 0, 0, 0, 0])
+    Swag.require(not virtual.fallbackCasters.contains(5) and not virtual.redrawAll and not renderer.shadows.castersShort)
+    renderer.readSeedFeedback(ref seeded, short, [3, 7, 4, 0, 0, 0, 0])
+    Swag.require(virtual.fallbackCasters.contains(5) and renderer.shadows.castersShort)
+
+    virtual.redrawAll = false
+    renderer.viewState.gpuCulling.overflows = 1
+    seeded.casters.clear()
+    seeded.gatedSeeds = seeds / 2
+    renderer.readSeedFeedback(ref seeded, short, [])
+    Swag.require(renderer.viewState.gpuCulling.overflows == 2 and renderer.shadows.virtual.redrawAll)
+}
+
+// A small buffer grows by half, a large one by a bounded room. The cut buffer of a slot gives a large
+// room back once enough frames in a row used less than half of it, their tail included.
+#test
+{
+    const Large = GpuCullBuffer.GrowthWords
+    Swag.require(expect GpuCullBuffer.grownWords(10_000, Swag.U32.Max) == 15_000)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 10, Swag.U32.Max) == Large * 11)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 32, Swag.U32.Max) == Large * 34)
+    Swag.require(expect GpuCullBuffer.grownWords(Large * 10, Large * 10) == Large * 10)
+
+    var frame = ClusterCutFrame{outputCapacity: Large * 10}
+    for _ in ClusterCutFrame.SpareFrames - 1
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    Swag.require(not frame.sparesOutput(Large * 6) and not frame.sparesOutput(Large), "a frame that uses the room did not start over")
+    for _ in ClusterCutFrame.SpareFrames - 2
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    Swag.require(frame.sparesOutput(Large))
+    frame.tailWords   = Large * 5
+    frame.outputSpare = 0
+    for _ in ClusterCutFrame.SpareFrames * 2
+    {
+        Swag.require(not frame.sparesOutput(Large))
+    }
+
+    frame = {outputCapacity: Large}
+    for _ in ClusterCutFrame.SpareFrames * 2
+    {
+        Swag.require(not frame.sparesOutput(1))
+    }
+}
+
 // The culling feedback grows rooms for both kinds of view. A camera shortage leaves the
 // virtual shadow cache ready to use even when the camera and shadow views share seed room.
 #test
@@ -910,6 +1025,40 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     expect cut.prepare(gpu, ref tables, 0, [], phases, occlusion, seeding)
     Swag.require(cut.constants.occlusion == 0 and not cut.visibility.isValid())
     Swag.require(cut.output() == output and device.bufferDescs.count == created)
+}
+
+// The instance pass can retest classic levels without retaining a full cluster history.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var phases: [2] ClusterCutBucket = [{draws: {capacity: 2}, instanced: true}, {draws: {capacity: 2}, instanced: true}]
+    Swag.require(phases[0].entryWords() == 2)
+    phases[0].cameraInstances = true
+    phases[1].cameraInstances = true
+    Swag.require(phases[0].entryWords() == 1)
+    let occlusion = ClusterOcclusion{occludes: true, lateClassic: true, buckets: 1, width: 64, height: 64}
+    let primitives: [1] Shading.CutPrimitive = [{}]
+    let seeding = ClusterSeeding{primitives: primitives, slots: 2, slotWords: 120, visibilityLimit: 160, tests: 250}
+    expect cut.prepare(gpu, ref tables, 0, [], phases, occlusion, seeding)
+    Swag.require(cut.constants.occlusion != 0 and not cut.hides and not cut.constants.testCapacity)
+    let frame = cast(*const Shading.CutFrame, cut.frames[0].viewData.buffer + cut.constants.frameTable)
+    Swag.require(frame.seedSlot == 0 and frame.lateClassic == 1)
+    Swag.require(phases[0].commands != phases[1].commands and phases[0].slots != phases[1].slots)
+    Swag.require(cut.visibilityCapacity <= seeding.visibilityLimit)
+}
+
+// A slot may keep the first primitive but lack room for the second one's group bits.
+#test
+{
+    Swag.require(GpuClusterCut.keepsHistory(0, 32, 32, 5))
+    Swag.require(GpuClusterCut.keepsHistory(5, 33, 32, 11))
+    Swag.require(not GpuClusterCut.keepsHistory(5, 33, 33, 11))
+    Swag.require(not GpuClusterCut.keepsHistory(Swag.U32.Max, 1, 1, Swag.U32.Max))
 }
 
 // The chunk counts used by the camera follow page publication, relocation and retirement.

@@ -4,6 +4,16 @@ using Core, Vulkan
 
 // Size of the host-visible chunks that stage uploads and readbacks.
 const VulkanChunkSize = 4_u64 * 1024 * 1024
+
+// Quiet time after which a larger chunk, made for one transfer, is released. A transfer of the
+// same size within it takes the chunk again.
+const VulkanChunkIdleMs = 1000_u64
+
+// Commands of a list too short for the memory of its command buffer to matter.
+const LightCommands = 256_u64
+
+// Submissions of a queue without a command buffer after which it gives its memory back.
+const IdleCommandSubmissions = 128_u64
 const BufferUploadAlignment = 16_u64
 
 // A waiter on one queue checks for loss reported by work on any queue.
@@ -28,9 +38,10 @@ struct VulkanQueue
     completed:     u64     // Last timeline value known to be reached.
     graphics:      bool
     timestampMask: u64     // Bits of the timestamps the queue writes; zero when it writes none.
-    idle:          Array!{VkCommandBuffer}        // Command buffers of `pool` ready for recording.
+    idle:          Array!{VulkanIdleCommands}     // Command buffers of `pool` ready for recording.
     busy:          Array!{VulkanBusyCommands}     // Command buffers of submissions not known complete.
     lanes:         Array!{VulkanLane}             // Pools of the lists after the first of a parallel submission.
+    trimmed:       u64                            // Last submission after which `trimCommands` ran.
 }
 
 // A command pool that one encoding job uses at a time, and its command buffers ready for
@@ -38,8 +49,39 @@ struct VulkanQueue
 struct VulkanLane
 {
     pool: VkCommandPool
-    idle: Array!{VkCommandBuffer}
+    idle: Array!{VulkanIdleCommands}
 }
+
+// A command buffer ready for recording. A driver keeps the memory of the longest list a buffer
+// held through its resets, so `weight` tells what the buffer holds.
+struct VulkanIdleCommands
+{
+    commands: VkCommandBuffer
+    weight:   u64     // Commands of the longest list recorded since the buffer last released its memory.
+    value:    u64     // Timeline value of the last submission that ran it.
+}
+
+// Returns the buffer of `idle` to record a list of `count` commands into: the lightest that held
+// as many, or else the heaviest, so that short lists do not all grow buffers to the longest one.
+// `idle` holds at least one buffer.
+func idleCommandsFor(idle: [..] const VulkanIdleCommands, count: u64)->u64
+{
+    var result = 0_u64
+    for candidate, index in idle
+    {
+        let best = idle[result].weight
+        if best >= count ? candidate.weight >= count and candidate.weight < best : candidate.weight > best
+        {
+            result = index
+        }
+    }
+
+    return result
+}
+
+// Reports whether a buffer that held `weight` commands gives its memory back before it records
+// `count` of them: keeping it saves an allocation, but not at several times what the list needs.
+func outgrowsCommands(weight, count: u64)->bool => weight > Math.max(LightCommands, count * 4)
 
 // A command buffer, the lane whose pool allocated it, and the timeline value of the submission
 // that runs it.
@@ -48,6 +90,7 @@ struct VulkanBusyCommands
     commands: VkCommandBuffer
     value:    u64
     lane:     u32
+    weight:   u64     // Commands of the longest list it holds the memory of.
 }
 
 // The values every queue had reached when something stopped being used; it may be reused or
@@ -351,6 +394,7 @@ struct VulkanChunk
     used:       u64
     active:     bool     // Whether the next submission uses it.
     retirement: VulkanRetirement
+    releaseAt:  u64      // Millisecond from which an unused chunk larger than `VulkanChunkSize` goes.
 }
 
 // Objects destroyed by the program, released once the GPU stops using them.
@@ -465,6 +509,7 @@ impl VulkanDevice
     }
 
     mtd heap(handle: HeapHandle, kind: HeapKind)->*VulkanHeap fail
+        where result from .heaps
     {
         if let record = findResource(ref .heaps, handle.id) where record.kind == kind
         {
@@ -772,9 +817,11 @@ impl VulkanDevice
                     continue
                 }
 
-                .recycle(queue, queue.busy[busy].commands, queue.busy[busy].lane)
+                .recycle(queue, queue.busy[busy].commands, queue.busy[busy].lane, queue.busy[busy].weight, queue.busy[busy].value)
                 queue.busy.removeAt(busy)
             }
+
+            .trimCommands(queue)
         }
 
         .collectImageRetirements(all)
@@ -816,10 +863,48 @@ impl VulkanDevice
             .garbage.removeAt(index)
         }
 
+        .retireChunks()
+    }
+
+    // Makes the staging chunks whose submission completed ready for new transfers.
+    mtd retireChunks()
+    {
         for ref chunk in .chunks where not chunk.active and chunk.used and .isRetired(chunk.retirement, false)
         {
             chunk.used = 0
+            if chunk.size > VulkanChunkSize
+            {
+                chunk.releaseAt = Time.monotonicMilliseconds() + VulkanChunkIdleMs
+            }
         }
+
+        .releaseIdleChunks()
+    }
+
+    // Releases the unused chunks that one large transfer needed and nothing took since.
+    private mtd releaseIdleChunks()
+    {
+        var index = 0_u64
+        while index < .chunks.count
+        {
+            let chunk = ref .chunks[index]
+            if chunk.size <= VulkanChunkSize or chunk.active or chunk.used or Time.monotonicMilliseconds() < chunk.releaseAt
+            {
+                index += 1
+                continue
+            }
+
+            .releaseChunk(index)
+        }
+    }
+
+    // Destroys chunk `index`, which no submission uses.
+    private mtd releaseChunk(index: u64)
+    {
+        let chunk = ref .chunks[index]
+        .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
+        .memory.free(chunk.allocation)
+        .chunks.removeAt(index)
     }
 
     mtd destroyGarbage(garbage: *VulkanGarbage)
@@ -897,15 +982,23 @@ impl VulkanDevice
             try .flushUploads()
         }
 
+        // Take the smallest chunk with room, so that small transfers leave the large ones idle.
+        var chosen: maybe *VulkanChunk
         for ref chunk in .chunks where chunk.active or not chunk.used
         {
             let offset = (chunk.used + alignment - 1) & ~(alignment - 1)
-            if offset + size <= chunk.size
+            if offset + size <= chunk.size and (not chosen or chunk.size < chosen.size)
             {
-                chunk.used   = offset + size
-                chunk.active = true
-                return {chunk.buffer, offset, unwrap chunk.allocation.mapped + offset}
+                chosen = chunk
             }
+        }
+
+        if let chunk = chosen
+        {
+            let offset = (chunk.used + alignment - 1) & ~(alignment - 1)
+            chunk.used   = offset + size
+            chunk.active = true
+            return {chunk.buffer, offset, unwrap chunk.allocation.mapped + offset}
         }
 
         let preferred = Math.min(VulkanChunkSize, .memory.available())
@@ -968,9 +1061,7 @@ impl VulkanDevice
                     continue
                 }
 
-                .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
-                .memory.free(chunk.allocation)
-                .chunks.removeAt(index)
+                .releaseChunk(index)
             }
         }
 
@@ -1015,16 +1106,30 @@ impl VulkanDevice
     // Returns a command buffer of `queue` from the pool of `lane`, begun for one submission. The
     // pool of a lane is created on first use; jobs that begin buffers of distinct lanes at the
     // same time find their pools created by [[VulkanDevice.createLanes]].
-    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0)->VkCommandBuffer fail
+    //
+    // `count` is the length of the list to record, or zero when it is not known. The optional
+    // output receives the weight of the buffer, for its submission.
+    mtd beginCommands(queue: *VulkanQueue, lane: u32 = 0, count: u64 = 0, weight: maybe *u64 = null)->VkCommandBuffer fail
     {
         try .createLanes(queue, lane + 1)
         let idle = lane ? ref queue.lanes[lane - 1].idle : ref queue.idle
         let pool = lane ? queue.lanes[lane - 1].pool : queue.pool
         var result: VkCommandBuffer
+        var held = count
         if idle.count
         {
-            result = idle.popBack()
-            try check(.vkd.vkResetCommandBuffer(result, cast(VkCommandBufferResetFlags, 0)), "vkResetCommandBuffer")
+            let index   = idleCommandsFor(idle.toSlice(), count)
+            let taken   = idle[index]
+            let release = count != 0 and outgrowsCommands(taken.weight, count)
+            idle.removeAt(index)
+            result = taken.commands
+            if not release
+            {
+                held = Math.max(held, taken.weight)
+            }
+
+            let flags = release ? VkCommandBufferResetFlagBits.VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT : cast(VkCommandBufferResetFlags, 0)
+            try check(.vkd.vkResetCommandBuffer(result, flags), "vkResetCommandBuffer")
         }
         else
         {
@@ -1034,20 +1139,55 @@ impl VulkanDevice
 
         var begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
         try check(.vkd.vkBeginCommandBuffer(result, ref begin), "vkBeginCommandBuffer")
+        if weight
+        {
+            deref weight = held
+        }
+
         return result
     }
 
     // Returns a command buffer of `queue` to the buffers of `lane` ready for recording.
-    mtd recycle(queue: *VulkanQueue, commands: VkCommandBuffer, lane: u32)
+    mtd recycle(queue: *VulkanQueue, commands: VkCommandBuffer, lane: u32, weight, value: u64)
         where ends queue.idle
     {
+        let idle = VulkanIdleCommands{commands, weight, value}
         if lane
         {
-            queue.lanes[lane - 1].idle.add(commands)
+            queue.lanes[lane - 1].idle.add(idle)
         }
         else
         {
-            queue.idle.add(commands)
+            queue.idle.add(idle)
+        }
+    }
+
+    // Releases the memory of the buffers of `queue` that no recent submission needed, as those of
+    // the long lists of a scene that is gone, or that the GPU came to cull. No job records.
+    mtd trimCommands(queue: *VulkanQueue)
+    {
+        if queue.submitted - queue.trimmed < IdleCommandSubmissions
+        {
+            return
+        }
+
+        queue.trimmed = queue.submitted
+        .trimIdleCommands(queue, ref queue.idle)
+        for ref lane in queue.lanes
+        {
+            .trimIdleCommands(queue, ref lane.idle)
+        }
+    }
+
+    private mtd trimIdleCommands(queue: *const VulkanQueue, idle: *Array!{VulkanIdleCommands})
+    {
+        for ref entry in idle where entry.weight > LightCommands and queue.submitted - entry.value >= IdleCommandSubmissions
+        {
+            // A refused reset leaves the buffer as it was, and its next use reports the failure.
+            if .vkd.vkResetCommandBuffer(entry.commands, .VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT) == .VK_SUCCESS
+            {
+                entry.weight = 0
+            }
         }
     }
 
@@ -1119,7 +1259,7 @@ impl VulkanDevice
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
     // A window frame can wait for its swapchain image and signal its presentation semaphore.
     mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket,
-                       lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0),
+                       lanes: [..] const u32 = [], weights: [..] const u64 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0),
                        lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false,
                        commandsEnded: bool = false, trace: SubmitTraceContext = {})->u64 fail
     {
@@ -1210,7 +1350,7 @@ impl VulkanDevice
 
         for buffer, index in commands
         {
-            queue.busy.add(VulkanBusyCommands{buffer, submitted, index < lanes.count ? lanes[index] : 0})
+            queue.busy.add(VulkanBusyCommands{buffer, submitted, index < lanes.count ? lanes[index] : 0, index < weights.count ? weights[index] : 0})
         }
 
         return submitted

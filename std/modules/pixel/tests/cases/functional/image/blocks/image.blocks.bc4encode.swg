@@ -74,7 +74,7 @@ using Core
                     }
                 }
 
-                let fit = inner ? TextureBlocks.Bc4InnerFits[slot] : TextureBlocks.Bc4Fits[slot]
+                let fit = inner ? TextureBlocks.bc4Fits().inner[slot] : TextureBlocks.bc4Fits().whole[slot]
                 Swag.require((fit & 7) == bestIndex and (fit >> 3) == bestError)
                 slot += 1
             }

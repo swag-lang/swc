@@ -132,6 +132,9 @@ internal impl Renderer
         let readyImages    = images and images.planAvailable() ? images : null
         if let ready = readyImages
         {
+            // The previous planner is finished. Split the target streaming interval
+            // across headers, requests and updates before starting the next one.
+            ready.sliceMicros = cast(u64, budget.gpuNs * budget.pace / 3000)
             var published = false
             if let planner = ready.planner
             {
@@ -155,7 +158,8 @@ internal impl Renderer
 
             if let planner = ready.planner
             {
-                .streamUploads.add(planner.uploads.toSlice()[0 until Math.min(planner.uploads.count, 64)])
+                let available = ready.untimed ? Math.min(planner.uploads.count, 64) : planner.uploads.count
+                .streamUploads.add(planner.uploads.toSlice()[0 until available])
                 imageBaseReady = planner.baseReady
             }
             else
@@ -426,14 +430,22 @@ internal impl Renderer
             }
 
             let trimClusters = trimming or blockedBase
-            let clusterRoomKnown = not meshes.planner or meshes.active.items.isEmpty() or
-                                   meshes.planner.appliedPolicy.matches(MeshPlanPolicy.capture(meshes, .meshPlanBudget()))
+            let policy = MeshPlanPolicy.capture(meshes, .meshPlanBudget())
+            var clusterRoomKnown = true
+            var clusterRoom = trimClusters ? 0 : meshes.clusterBudget
+            if let planner = meshes.planner where not meshes.active.items.isEmpty()
+            {
+                clusterRoomKnown = planner.appliedPolicy.serves(policy)
+                clusterRoom      = planner.appliedPolicy.remaining(clusterRoom, policy)
+            }
+
             // Keep the resident cut while the classic plan recalculates how much room it leaves.
             if meshes.hasClusters and budget.hasRoom() and (trimClusters or clusterRoomKnown)
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
-                catch .pumpMeshClusters(meshes, trimClusters ? 0 : meshes.clusterBudget, ref meshUploaded, budget) as error
+                var pagesUploaded = .meshPageSpent(meshUploaded)
+                catch .pumpMeshClusters(meshes, clusterRoom, ref pagesUploaded, budget) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {

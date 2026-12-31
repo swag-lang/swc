@@ -176,7 +176,7 @@ public impl ISceneImporter for Importer
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("USD input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("USD input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
         let limits = ReadLimits.ofImport(options)

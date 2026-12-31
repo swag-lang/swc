@@ -111,3 +111,54 @@ func symbolizationFixture()->u32 => 7
     let truncated = Swag.readCompressedDebugTable(ref packed[0], packed.count)
     Swag.require(not truncated.decodedSize)
 }
+
+// A match can copy an earlier span or repeat bytes it is writing now.
+#test
+{
+    let payload: [20] u8 = [
+        0x80, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 8, 0,
+        0x03, 2, 0,
+        0x50, '1', '2', '3', '4', '5']
+    var packed: [36] u8
+    writeDebugU32(packed, 0, 0x4244_5753)
+    writeDebugU32(packed, 4, 4)
+    writeDebugU32(packed, 8, 24)
+    writeDebugU32(packed, 12, payload.count)
+    for byte, index in payload
+    {
+        packed[16 + index] = byte
+    }
+
+    var decoded: [24] u8
+    let block = Swag.readCompressedDebugTable(ref packed[0], packed.count)
+    Swag.require(block.decodedSize == decoded.count)
+    let success = block.decode(ref packed[0], ref decoded[0])
+    Swag.require(success)
+    Swag.require(cast(string, decoded[until decoded.count]) == "abcdefghabcdcdcdcdc12345")
+}
+
+// A lookup borrows the table's strings and treats the end address as exclusive.
+#test
+{
+    var bytes = validDebugTable()
+    let symbol = Swag.findDebugSymbol(bytes, 1, 0x1000)
+    Swag.require(symbol.found and symbol.hasLine and symbol.line == 12)
+    Swag.require(symbol.name == "name" and symbol.file == "file.swg")
+    Swag.require(symbol.name.buffer == ref bytes[36] and symbol.file.buffer == ref bytes[41])
+
+    Swag.require(Swag.findDebugSymbol(bytes, 1, 0x100F).found)
+    Swag.require(not Swag.findDebugSymbol(bytes, 1, 0x1010).found)
+    Swag.require(not Swag.findDebugSymbol(bytes[until 16], 1, 0x1000).found)
+
+    writeDebugU32(bytes, 28, 0)
+    let noLine = Swag.findDebugSymbol(bytes, 1, 0x1000)
+    Swag.require(noLine.found and noLine.name == "name")
+    Swag.require(not noLine.hasLine and noLine.file == "" and noLine.line == 0)
+
+    var text = "previous"
+    let empty = Swag.readDebugString(ref bytes[0], bytes.count, 36, 40, ref text)
+    Swag.require(empty and text == "")
+    text = "previous"
+    let missing = Swag.readDebugString(ref bytes[0], 0, 0, 1, ref text)
+    Swag.require(not missing and text == "previous")
+}

@@ -113,7 +113,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     warnings.check(memory, 2000)
     Swag.require(warnings.items.count == 1 and warnings.has(ViewWarnings.DeviceMemoryKey))
     Swag.require(warnings.items[0].warning.severity == .Error)
-    Swag.require(warnings.items[0].warning.message == "VRAM over budget: 5.00 GiB of 4.00 GiB")
+    Swag.require(warnings.items[0].warning.message == "VRAM over budget: 5.00 GB of 4.00 GB")
 
     // Under the budget, but within its margin, it holds; under the margin, it waits to go.
     memory.device = localMemory(8 * GiB, 4 * GiB, 4 * GiB - 64 * MiB)
@@ -181,9 +181,9 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     let memory = RendererMemory{device: localMemory(8 * GiB, 6 * GiB, 1536 * MiB), meshBudget: 512 * MiB,
                                 meshResident: 100 * MiB, imageBudget: 2 * GiB, imageResident: 300 * MiB}
     let runs = memoryRuns(memory)
-    Swag.require(runs.device[0].text == "1.50 GiB / 6.00 GiB")
-    Swag.require(runs.geometry[0].text == "100 MiB / 512 MiB")
-    Swag.require(runs.images[0].text == "300 MiB / 2.00 GiB")
+    Swag.require(runs.device[0].text == "1.50 GB / 6.00 GB")
+    Swag.require(runs.geometry[0].text == "100 MB / 512 MB")
+    Swag.require(runs.images[0].text == "300 MB / 2.00 GB")
 }
 
 // The resolution reading gives the render size and the final size, or one size without upscaling.
@@ -205,17 +205,23 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     let size   = ViewResolution{renderWidth: 960, renderHeight: 540, outputWidth: 1920, outputHeight: 1080}
     var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 1 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}
     state.updateWarnings(ref hud, memory, 1000)
-    state.updateReadings(ref hud, ref stats, memory, size, true)
-    Swag.require(hud.lineCount(.TopRight) == 4 and hud.lineCount(.BottomLeft) == 1)
+    state.updateReadings(ref hud, ref stats, memory, true)
+    Swag.require(hud.lineCount(.TopRight) == 3 and hud.lineCount(.BottomLeft) == 1)
+    state.budgets.checkQuality(size, false, 1, 1000)
+    Swag.require(state.budgets.items.isEmpty())
+    state.budgets.checkQuality(size, true, 0.5, 1100)
+    state.updateWarnings(ref hud, memory, 1100)
+    Swag.require(hud.warningCount() == 2)
+    state.budgets.checkQuality(size, false, 1, 1200)
 
     memory.device = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
     state.updateWarnings(ref hud, memory, 2000)
-    state.updateReadings(ref hud, ref stats, memory, size, true)
-    Swag.require(hud.warningCount() == 1 and hud.lineCount(.TopRight) == 3)
+    state.updateReadings(ref hud, ref stats, memory, true)
+    Swag.require(hud.warningCount() == 1 and hud.lineCount(.TopRight) == 2)
 
     state.settings.resolution = false
     state.settings.memory     = false
-    state.updateReadings(ref hud, ref stats, memory, size, true)
+    state.updateReadings(ref hud, ref stats, memory, true)
     Swag.require(hud.lineCount(.TopRight) == 0)
 
     state.settings.resolution = true
@@ -223,8 +229,8 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     memory.device             = localMemory(8 * GiB, 4 * GiB, 1 * GiB)
     state.updateWarnings(ref hud, memory, 2100 + ViewWarnings.HoldMs)
     state.nextRateAt = 0
-    state.updateReadings(ref hud, ref stats, memory, size, true)
-    Swag.require(hud.warningCount() == 0 and hud.lineCount(.TopRight) == 4)
+    state.updateReadings(ref hud, ref stats, memory, true)
+    Swag.require(hud.warningCount() == 0 and hud.lineCount(.TopRight) == 3)
 }
 
 // Even below the preferred minimums or after allocations from other users, both
@@ -345,6 +351,19 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     report = renderer.memoryReport()
     Swag.require(report.meshBudget == 100 * MiB and report.meshBudgetSet)
     Swag.require(report.imageBudget == larger.image and not report.imageBudgetSet)
+}
+
+// The geometry grows past its third only for the bytes it cannot drop, up to two thirds.
+#test
+{
+    let share = 3 * GiB
+    let usual = StreamingBudgets.splitShare(share)
+    Swag.require(usual.mesh == 1 * GiB and usual.image == 2 * GiB)
+    Swag.require(StreamingBudgets.splitShare(share, 512 * MiB) == usual)
+    let larger = StreamingBudgets.splitShare(share, 1536 * MiB)
+    Swag.require(larger.mesh == 1536 * MiB and larger.image == 1536 * MiB)
+    let most = StreamingBudgets.splitShare(share, 8 * GiB)
+    Swag.require(most.mesh == 2 * GiB and most.image == 1 * GiB)
 }
 
 // A manual target leaves only the remaining share to the other stream.
@@ -500,9 +519,9 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(list.count == 3)
     Swag.require(list[0].key == ViewWarnings.ImageKey and
                  list[0].severity == .Warning and
-                 list[0].message == "Image budget full: 1.00 GiB")
+                 list[0].message == "Image budget full: 1.00 GB")
     Swag.require(list[1].key == ViewWarnings.DeviceMemoryKey and list[1].severity == .Error)
-    Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MiB")
+    Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MB")
 
     // The same frame again changes nothing that shows; a moved usage changes the message.
     let revision = warnings.revision
@@ -512,7 +531,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(warnings.revision == revision)
     memory.device = localMemory(8 * GiB, 4 * GiB, 6 * GiB)
     warnings.check(memory, 1400)
-    Swag.require(warnings.revision == revision + 1 and warnings.items[1].warning.message == "VRAM over budget: 6.00 GiB of 4.00 GiB")
+    Swag.require(warnings.revision == revision + 1 and warnings.items[1].warning.message == "VRAM over budget: 6.00 GB of 4.00 GB")
 
     // A count of evictions that went down belongs to a new upload: no warning from it.
     memory.device       = localMemory(8 * GiB, 4 * GiB, 1 * GiB)
@@ -560,17 +579,17 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(hud.warningCount() == 2 and hud.warnings[0].key == ViewWarnings.GeometryKey)
 }
 
-// Sizes read in mebibytes until they round to a gibibyte.
+// The HUD uses the same compact units as the loading log.
 #test
 {
-    Swag.require(formatBytes(0) == "0 MiB")
-    Swag.require(formatBytes(4) == "4 B")
-    Swag.require(formatBytes(64 * 1024) == "64.0 KiB")
-    Swag.require(formatBytes(MiB / 2) == "1 MiB")
-    Swag.require(formatBytes(1023 * MiB) == "1023 MiB")
-    Swag.require(formatBytes(GiB - 1) == "1.00 GiB")
-    Swag.require(formatBytes(GiB) == "1.00 GiB")
-    Swag.require(formatBytes(1536 * MiB) == "1.50 GiB")
+    Swag.require(Format.byteSize(0) == "0 B")
+    Swag.require(Format.byteSize(4) == "4 B")
+    Swag.require(Format.byteSize(64 * 1024) == "64.0 KB")
+    Swag.require(Format.byteSize(MiB / 2) == "512 KB")
+    Swag.require(Format.byteSize(1023 * MiB) == "1023 MB")
+    Swag.require(Format.byteSize(GiB - 1) == "1.00 GB")
+    Swag.require(Format.byteSize(GiB) == "1.00 GB")
+    Swag.require(Format.byteSize(1536 * MiB) == "1.50 GB")
 }
 
 // The memory command's result, as a tool reads it in JSON: the heaps of the device, the budgets
@@ -579,12 +598,12 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 {
     var report = ViewMemoryReport{memory: {device: localMemory(8 * GiB, 4 * GiB, 5 * GiB), meshBudget: 512 * MiB, meshResident: 100 * MiB,
                                            imageBudget: GiB, imageResident: 300 * MiB, meshBudgetSet: true}}
-    report.warnings.add(ViewWarning{key: ViewWarnings.DeviceMemoryKey, message: "VRAM over budget: 5.00 GiB of 4.00 GiB"})
+    report.warnings.add(ViewWarning{key: ViewWarnings.DeviceMemoryKey, message: "VRAM over budget: 5.00 GB of 4.00 GB"})
     let json = expect Mcp.encodeResult(report)
     for field in ["\"memory\"", "\"device\"", "\"heaps\"", "\"heapCount\":2", "\"measured\":true", "\"deviceLocal\":true",
                   "\"meshBudget\":536870912", "\"meshResident\":104857600", "\"meshBudgetSet\":true",
                   "\"imageBudget\":1073741824", "\"imageResident\":314572800", "\"imageBudgetSet\":false",
-                  "\"warnings\":[{", "\"key\":\"device-memory\"", "\"message\":\"VRAM over budget: 5.00 GiB of 4.00 GiB\"", "\"severity\""]
+                  "\"warnings\":[{", "\"key\":\"device-memory\"", "\"message\":\"VRAM over budget: 5.00 GB of 4.00 GB\"", "\"severity\""]
     {
         Swag.require(Utf8.contains(json, field), field)
     }

@@ -183,7 +183,7 @@ func createPaneToolButton(parent: *Wnd, window: *ViewerWindow, command: WndId, i
     with let button = IconButton.createQuiet(parent, menu: false, id: id)
     {
         .resize(Explorer.ControlSize, Explorer.ControlSize)
-        .updateFlags(add: .IconOnly | .Toggle)
+        .updateFlags(add: .IconOnly | .Checkable)
         .setCheckIndicator(.Frame)
         .focusPolicy = .None
         .sigPressed  += func|window, command|(_) { discard window.runCommand(command) }

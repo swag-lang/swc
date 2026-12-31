@@ -15,11 +15,12 @@ func isInstancedMesh(kind: string)->bool
            kind == "FoliageInstancedStaticMeshComponent"
 }
 
-func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32)->Array!{Transform3} fail
+func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32, endDistance: maybe *f32 = null)->Array!{Transform3} fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
     var property: Property
+    var inlineInstances: Array!{Transform3}
     var savesBounds = false
     while try package.readProperty(ref reader, ref property)
     {
@@ -27,6 +28,11 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
         if name == "bComputeBoundsOnceForGame"
         {
             savesBounds = property.truth
+        }
+        else if name == "InstanceEndCullDistance" and endDistance
+        {
+            var field = Archive{bytes: property.data}
+            deref endDistance = cast(f32, Math.max(try field.number!{s32}(), 0)) * 0.01
         }
         else if name == "PerInstanceSMData"
         {
@@ -40,9 +46,14 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
             let size = (field.bytes.count - field.offset) / count
             if (size == 64 or size == 128) and field.offset + size * count == field.bytes.count
             {
-                return try readInstanceMatrices(ref field, count, size == 128)
+                inlineInstances = try readInstanceMatrices(ref field, count, size == 128)
             }
         }
+    }
+
+    if not inlineInstances.isEmpty()
+    {
+        return #move inlineInstances
     }
 
     try package.readSceneComponentHeader(ref reader, savesBounds)

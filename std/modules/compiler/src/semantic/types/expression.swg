@@ -211,7 +211,7 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         // The type that a strict alias stands for changes, and it is no longer this alias.
-        let isPlain = types.get(inner).strict != 0 and (not isConst or kind == .Array or kind == .Pointer or kind == .BlockPointer or kind == .Slice)
+        let isPlain = types.get(inner).strict != 0 and (not isConst or kind == .Array or TypeTable.isPointer(kind) or kind == .Slice)
         return types.withFlags(isPlain ? types.plainOf(inner) : inner, isConst ? .Const : .Maybe)
     }
 
@@ -295,7 +295,7 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     let program = outer.program
     if isTooLarge(outer, node)
     {
-        let text = program.tokenText(outer.unit, outer.tree().node(node).token)
+        let text = outer.textOf(node)
         outer.report(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
         return 0
     }
@@ -317,13 +317,9 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
         // The members can be written in any order.
         var known: Array!{bool}
         known.resize(layout.memberCount)
-        for i in layout.memberCount
+        for ref member in program.types.membersOf(layout) where member.bits < layout.memberCount
         {
-            let bits = program.types.members[layout.firstMember + i].bits
-            if bits < layout.memberCount
-            {
-                known[bits] = true
-            }
+            known[member.bits] = true
         }
 
         for isFound in known
@@ -347,7 +343,7 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     }
 
     let kind = program.types.kindOf(known.type)
-    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    if not TypeTable.isAnyInteger(kind)
     {
         body.report(.SemaErrArrayDimNotInt, node, {"type", program.typeName(known.type)})
         return 0

@@ -206,6 +206,7 @@ impl PdfParser
             .encryptionMethod    = authenticated.encryptionMethod
             .stringEncryption    = authenticated.stringEncryption
             .encryptMetadata     = authenticated.encryptMetadata
+            .isUnlocked          = true
             return
         }
 
@@ -268,6 +269,7 @@ impl PdfParser
 
             try .initializeAes256(dictionary, password)
             .stringEncryption = stringMethod
+            .isUnlocked       = true
             return
         }
 
@@ -276,6 +278,8 @@ impl PdfParser
         {
             .stringEncryption = stringMethod
         }
+
+        .isUnlocked = true
     }
 
     mtd encryptionPermissionMask(dictionary: u32)->u32 fail
@@ -467,11 +471,11 @@ impl PdfParser
         let generation = .nodes[nodeId].objectGeneration
         for i in 3
         {
-            objectKeyInput.add(cast(u8, number >> (i * 8)))
+            objectKeyInput.add(Math.byteAt(number, i))
         }
 
-        objectKeyInput.add(cast(u8, generation))
-        objectKeyInput.add(cast(u8, generation >> 8))
+        objectKeyInput.add(Math.byteAt(generation, 0))
+        objectKeyInput.add(Math.byteAt(generation, 1))
         if method == "AESV2"
         {
             objectKeyInput.add("sAlT")
@@ -560,15 +564,11 @@ impl PdfParser
         }
     }
 
-    mtd startsWith(text: string)->bool
-    {
-        if .pos + text.count > .bytes.count
-        {
-            return false
-        }
+    mtd const startsWith(text: string)->bool => .hasText(.pos, text)
 
-        return not Memory.compare(.bytes.buffer + .pos, text.buffer, text.count)
-    }
+    private mtd const hasText(position: u64, text: string)->bool
+        => position + text.count <= .bytes.count and
+           not Memory.compare(.bytes.buffer + position, text.buffer, text.count)
 
     mtd consumeWord(text: string)->bool
     {
@@ -742,6 +742,12 @@ impl PdfParser
         node.kind = .String
         while .pos < .bytes.count and depth
         {
+            // After one string without an end, a repair keeps the next ones inside their object.
+            if .hasUnclosedString and .bytes[.pos] == 'e' and .startsWith("endobj")
+            {
+                break
+            }
+
             var c = .bytes[.pos]
             .pos += 1
             if c == '\\'
@@ -825,6 +831,7 @@ impl PdfParser
 
         if depth
         {
+            .hasUnclosedString = .isRepairing
             fail InvalidFormatError{"PDF literal string is not closed"}
         }
 
@@ -850,6 +857,13 @@ impl PdfParser
 
             if not isHex(c)
             {
+                // A repair ends the string before what can only follow it.
+                if .isRepairing and isDelimiter(c)
+                {
+                    .pos -= 1
+                    return .addNode(#move node)
+                }
+
                 fail InvalidFormatError{"PDF hexadecimal string contains a non-hexadecimal byte"}
             }
 
@@ -891,6 +905,12 @@ impl PdfParser
             .skip()
             if .pos >= .bytes.count
             {
+                // Ending here keeps a repair linear: a failure would make each container read the rest again.
+                if .isRepairing
+                {
+                    break
+                }
+
                 fail InvalidFormatError{"PDF array is not closed"}
             }
 
@@ -898,6 +918,24 @@ impl PdfParser
             {
                 .pos += 1
                 break
+            }
+
+            if .isRepairing
+            {
+                if .startsWith(">>") or .atObjectEnd()
+                {
+                    break
+                }
+
+                let start = .pos
+                let value = catch .parseValue()
+                {
+                    .skipDamagedToken(start)
+                    continue
+                }
+
+                node.values.add(value)
+                continue
             }
 
             node.values.add(try .parseValue())
@@ -922,21 +960,94 @@ impl PdfParser
                 break
             }
 
+            if .isRepairing and (.pos >= .bytes.count or .atObjectEnd())
+            {
+                break
+            }
+
             if .pos >= .bytes.count or .bytes[.pos] != '/'
             {
+                if .isRepairing
+                {
+                    .skipDamagedToken(.pos)
+                    continue
+                }
+
                 fail InvalidFormatError{"PDF dictionary needs a name key"}
             }
 
             let key = #move .readNameText()
+            if .isRepairing
+            {
+                .skip()
+                if .atObjectEnd()
+                {
+                    break
+                }
+
+                let start = .pos
+                let value = catch .parseValue()
+                {
+                    .pos = start
+                    if start < .bytes.count and .bytes[start] != '>'
+                    {
+                        .skipDamagedToken(start)
+                    }
+
+                    continue
+                }
+
+                node.entries[key] = value
+                continue
+            }
+
             node.entries[key] = try .parseValue()
         }
 
         return .addNode(#move node)
     }
 
+    // Returns whether the parser is where an object can only end, whatever its containers still wait for.
+    private mtd atObjectEnd()->bool
+    {
+        if .startsWith("endobj") or .startsWith("stream") or .startsWith("endstream")
+        {
+            return true
+        }
+
+        // The next object starts, and this one has lost its end.
+        let start = .pos
+        defer .pos = start
+        var number, generation: u64
+        return .parseUnsigned(ref number) and .parseUnsigned(ref generation) and .consumeWord("obj")
+    }
+
+    // Continues after the token at `start`, which no value could be read from.
+    private mtd skipDamagedToken(start: u64)
+    {
+        .pos = start
+        while .pos < .bytes.count and not isDelimiter(.bytes[.pos])
+        {
+            .pos += 1
+        }
+
+        if .pos == start and start < .bytes.count
+        {
+            .pos += 1
+        }
+    }
+
     mtd parseValue()->u32 fail
         where ends .nodes
     {
+        const MaxValueDepth = 256
+        if .valueDepth == MaxValueDepth
+        {
+            fail UnsupportedFormatError{"PDF value nesting exceeds the supported depth"}
+        }
+
+        .valueDepth += 1
+        defer .valueDepth -= 1
         .skip()
         if .pos >= .bytes.count
         {
@@ -997,8 +1108,11 @@ impl PdfParser
     // `endstream` cannot distinguish a delimiter newline from a final data byte with value 10.
     mtd findForwardIntegerObject(objectNumber: u32)->s64
     {
+        // The object is normally the next one. Many streams with a damaged length would each cost the whole file.
+        const MaxSearches = 4
         var probe = PdfParser{bytes: .bytes, pos: .pos}
-        while probe.pos < probe.bytes.count
+        defer .searchedLengthBytes += probe.pos - .pos
+        while probe.pos < probe.bytes.count and .searchedLengthBytes < MaxSearches * .bytes.count
         {
             let start = probe.pos
             var number, generation: u64
@@ -1041,7 +1155,10 @@ impl PdfParser
         return -1
     }
 
-    mtd attachStream(nodeId: u32) fail
+    // Gives a dictionary the stream that follows it, if there is one.
+    //
+    // A length that does not lead to the end of the stream is wrong, and the marker then tells the end.
+    mtd attachStream(nodeId: u32)
         where ends .nodes
     {
         let saved = .pos
@@ -1063,38 +1180,48 @@ impl PdfParser
 
         let start = .pos
         let declaredLength = .declaredStreamLength(nodeId)
-        if declaredLength >= 0
+        if declaredLength >= 0 and cast(u64, declaredLength) <= .bytes.count - start
         {
             let length = cast(u64, declaredLength)
-            if length > .bytes.count - start
-            {
-                fail InvalidFormatError{"PDF stream exceeds its declared length"}
-            }
-
-            .nodes[nodeId].stream = Swag.makeSlice(.bytes.buffer + start, length)
             .pos = start + length
-            if not .consumeWord("endstream")
+            if .consumeWord("endstream")
             {
-                fail InvalidFormatError{"PDF stream length does not end at endstream"}
+                .nodes[nodeId].stream = .bytes[start until start + length]
+                return
             }
-
-            return
         }
 
-        let end = Utf8.indexOf(.bytes, "endstream", start)
-        if end == Swag.U64.Max
-        {
-            fail InvalidFormatError{"PDF stream has no endstream marker"}
-        }
-
+        let end    = .findStreamEnd(start)
         var length = end - start
         while length and (.bytes[start + length - 1] == '\n' or .bytes[start + length - 1] == '\r')
         {
             length -= 1
         }
 
-        .nodes[nodeId].stream = Swag.makeSlice(.bytes.buffer + start, length)
-        .pos = end + ("endstream").count
+        .nodes[nodeId].stream = .bytes[start until start + length]
+        .pos = end
+        discard .consumeWord("endstream")
+    }
+
+    // Returns where the marker after a stream is, or the end of the object or of the file when it is missing.
+    private mtd const findStreamEnd(start: u64)->u64
+    {
+        var result = start
+        for
+        {
+            result = Utf8.indexOf(.bytes, "end", result)
+            if result == Swag.U64.Max
+            {
+                return .bytes.count
+            }
+
+            if .hasText(result, "endstream") or .hasText(result, "endobj")
+            {
+                return result
+            }
+
+            result += 3
+        }
     }
 
     // Positions the file on its header and drops anything written before it.
@@ -1135,8 +1262,15 @@ impl PdfParser
     // This is the repair path, not the primary one: it costs the whole file and cannot tell
     // `5 0 obj` from `5 1 obj`. It runs once, when the cross-reference chain is missing,
     // damaged, or points somewhere an object is not.
+    //
+    // Damage never stops the scan: it costs the value it is in. Only a cancellation fails.
     mtd scanObjects(cancellable = false) fail
     {
+        if .hasScanned
+        {
+            return
+        }
+
         // An object the index already produced is the one the file's own trailer chose. Every
         // other number keeps the last definition the scan meets, which is the only ordering a
         // file with no usable index offers.
@@ -1146,8 +1280,15 @@ impl PdfParser
             indexed[number] = true
         }
 
-        .hasScanned = true
-        .pos        = 0
+        .hasScanned  = true
+        .isRepairing = true
+        .pos         = 0
+        defer
+        {
+            .isRepairing       = false
+            .hasUnclosedString = false
+        }
+
         var nextCancellationCheck = 0_u64
         while .pos < .bytes.count
         {
@@ -1162,33 +1303,50 @@ impl PdfParser
             var generation   = 0_u64
             if not .parseUnsigned(ref objectNumber) or
                not .parseUnsigned(ref generation) or
-               not .consumeWord("obj")
+               not .consumeWord("obj") or
+               objectNumber > Swag.U32.Max
             {
                 .pos = start + 1
                 continue
             }
 
-            if objectNumber > Swag.U32.Max
+            let number = cast(u32, objectNumber)
+            let body   = .pos
+            if .atObjectEnd()
             {
-                fail UnsupportedFormatError{"PDF object number exceeds 32 bits"}
+                continue
             }
 
-            let nodeId = try .parseValue()
+            let nodeId = catch .parseValue()
+            {
+                .pos = body
+                continue
+            }
+
+            .identifyObject(nodeId, number, generation)
             if .nodes[nodeId].kind == .Dictionary
             {
-                try .attachStream(nodeId)
+                .attachStream(nodeId)
             }
 
-            if not indexed.tryFind(cast(u32, objectNumber))
+            if not indexed.tryFind(number)
             {
-                .objects[cast(u32, objectNumber)] = nodeId
+                .objects[number]       = nodeId
+                .objectOffsets[number] = start
             }
 
             discard .consumeWord("endobj")
         }
 
-        try .expandObjectStreams()
         .scanTrailers()
+    }
+
+    // Records the indirect object a node was read from, which its decryption key derives from.
+    private mtd identifyObject(nodeId, number: u32, generation: u64)
+    {
+        .nodes[nodeId].objectNumber     = number
+        .nodes[nodeId].objectGeneration = cast(u16, Math.min(generation, Swag.U16.Max))
+        .nodes[nodeId].hasObjectNumber  = true
     }
 
     // Runs the repair scan once, and only once.
@@ -1200,7 +1358,7 @@ impl PdfParser
         }
 
         catch .scanObjects(cancellable)
-        .hasScanned = true
+        .expandObjectStreams()
     }
 
     // Follows `startxref` and the `/Prev` chain, newest section first.
@@ -1448,7 +1606,7 @@ impl PdfParser
             return result
         }
 
-        catch .attachStream(nodeId) { return result }
+        .attachStream(nodeId)
         if .name(.dict(nodeId, "Type")) != "XRef"
         {
             return result
@@ -1643,71 +1801,48 @@ impl PdfParser
         return result
     }
 
-    mtd expandObjectStreams() fail
+    // Adds what the object streams found by the repair scan hold, once their content can be decrypted.
+    //
+    // Of two definitions of an object, the one written later in the file wins.
+    mtd expandObjectStreams()
+        where ends .nodes
     {
-        // Resolving reaches back into the object table, which may parse an object and insert
-        // it, so the walk works from a snapshot rather than from the table itself.
-        var scanned: Array!{u32}
-        for _, nodeId in .objects
+        if .hasExpandedStreams or (.isEncrypted and not .isUnlocked)
         {
-            scanned.add(nodeId)
+            return
         }
 
-        var streams: Array!{u32}
-        for nodeId in scanned
+        .hasExpandedStreams = true
+        var containers: Array!{struct { number: u32, offset: u64 }}
+        for number, offset in .objectOffsets
         {
-            let id = .resolve(nodeId)
-            if id != InvalidNode and .name(.dict(id, "Type")) == "ObjStm"
-            {
-                streams.add(id)
-            }
+            containers.add({number, offset})
         }
 
-        for streamId in streams
+        Slice.sort(containers.toSlice(), func(left, right) => left.offset <=> right.offset)
+        for container in containers
         {
-            let count = .integer(.dict(streamId, "N"))
-            let first = .integer(.dict(streamId, "First"))
-            if count < 0 or first < 0
+            if Swag.isCancelled()
             {
-                fail InvalidFormatError{"PDF object stream has invalid bounds"}
+                return
             }
 
-            let decoded = #move try .decodeStream(streamId)
-            if cast(u64, first) > decoded.count
+            let stream = .objectStream(container.number) orelse continue
+            for number, index in stream.numbers
             {
-                fail InvalidFormatError{"PDF object stream header exceeds its data"}
-            }
-
-            var embedded = PdfParser{bytes: decoded.toSlice()}
-            var numbers: Array!{u32}
-            var offsets: Array!{u64}
-            for _ in cast(u64, count)
-            {
-                var number = 0_u64
-                var offset = 0_u64
-                if not embedded.parseUnsigned(ref number) or
-                   not embedded.parseUnsigned(ref offset) or
-                   number > Swag.U32.Max
+                let known    = .objects.tryFind(number)
+                let position = .objectOffsets.tryFind(number)
+                if known and (not position or position.value > container.offset)
                 {
-                    fail InvalidFormatError{"PDF object stream header is malformed"}
+                    continue
                 }
 
-                numbers.add(cast(u32, number))
-                offsets.add(offset)
-            }
-
-            for number, index in numbers
-            {
-                let position = cast(u64, first) + offsets[index]
-                if position >= decoded.count
+                let nodeId = .parseObjectInStream(container.number, cast(u32, index))
+                if nodeId != InvalidNode
                 {
-                    fail InvalidFormatError{"PDF object stream entry exceeds its data"}
+                    .objects[number]       = nodeId
+                    .objectOffsets[number] = container.offset
                 }
-
-                embedded.pos = position
-                let sourceId = try embedded.parseValue()
-                var imported: HashTable!{u32, u32}
-                .objects[number] = .importNode(ref embedded, sourceId, ref imported)
             }
         }
     }
@@ -1911,12 +2046,10 @@ impl PdfParser
         }
 
         let nodeId = catch .parseValue() { return InvalidNode }
-        .nodes[nodeId].objectNumber     = cast(u32, found)
-        .nodes[nodeId].objectGeneration = cast(u16, Math.min(generation, Swag.U16.Max))
-        .nodes[nodeId].hasObjectNumber  = true
+        .identifyObject(nodeId, number, generation)
         if .nodes[nodeId].kind == .Dictionary
         {
-            catch .attachStream(nodeId)
+            .attachStream(nodeId)
         }
 
         return nodeId
@@ -1944,12 +2077,15 @@ impl PdfParser
 
         let savedBytes = .bytes
         let savedPos   = .pos
+        let repairing  = .isRepairing
         .objectDepth += 1
+        .isRepairing = .hasScanned
         defer
         {
             .objectDepth -= 1
             .bytes       = savedBytes
             .pos         = savedPos
+            .isRepairing = repairing
         }
 
         .bytes = stream.data.toSlice()
@@ -1983,14 +2119,10 @@ impl PdfParser
             return null
         }
 
-        var decodeErrorOutcome: Swag.Error
-        var decoded: #decltype(expect .decodeStream(streamId))
-
         // Object resolution must finish independently of cancellation. Otherwise a valid
         // compressed object may look missing and trigger repair of the shared parser state.
-        catch { decoded = try .decodeStream(streamId, cancellable: false) } into decodeErrorOutcome
-        let decodeError = decodeErrorOutcome.value()
-        if decodeError != null or cast(u64, first) > decoded.count
+        let decoded = catch .decodeStream(streamId, cancellable: false) orelse .decodeStreamPrefix(streamId)
+        if cast(u64, first) > decoded.count
         {
             return null
         }
@@ -2501,6 +2633,37 @@ impl PdfParser
 
         try checkDecodeCancellation(cancellable)
         return input
+    }
+
+    // Returns what can still be read of a stream that [[decodeStreamView]] fails on.
+    //
+    // Only a stream of one Flate filter without a predictor has such a start.
+    mtd decodeStreamPrefix(nodeId: u32)->Array!{u8}
+        where ends .nodes
+    {
+        const MaxPrefixBytes = 64 * 1024 * 1024
+        let id = .resolve(nodeId)
+        if id == InvalidNode or .nodes[id].kind != .Dictionary
+        {
+            return {}
+        }
+
+        let chain = .readStreamFilters(id)
+        if chain.count != 1 or chain.first != .Flate or .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) > 1
+        {
+            return {}
+        }
+
+        var input = .nodes[id].stream
+        var plain: Array!{u8}
+        if .isEncrypted and .nodes[id].hasObjectNumber
+        {
+            plain = #move catch .decryptStream(id) { return {} }
+            input = plain.toSlice()
+        }
+
+        var zlib: Compress.ZLib
+        return zlib.decompressPrefix(input, MaxPrefixBytes)
     }
 
     mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail

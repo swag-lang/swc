@@ -98,7 +98,7 @@ private func requireSame(seed: u64, source, module: *const IrModule)
 }
 
 // Optimizes a source, and returns its module with the function `run`.
-private func optimized(source: string, caller: Swag.SourceCodeLocation)->struct {module: IrModule, run: u32}
+private func optimized(source: string, caller: Swag.SourceCodeLocation, marksConstants = false)->struct {module: IrModule, run: u32}
 {
     let file = SourceFile.fromText("proofs.swg", source)
     var unit: SyntaxUnit
@@ -118,6 +118,11 @@ private func optimized(source: string, caller: Swag.SourceCodeLocation)->struct 
     }
 
     Swag.require(run != NoValue)
+    if marksConstants
+    {
+        markConstants(ref program.module, 1)
+    }
+
     optimizeModule(ref program.module, .Full)
     return {#move program.module, run}
 }
@@ -735,6 +740,42 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
     }
 }
 
+// Only a private centered operand can shrink with the low product. Keeping a
+// use of the full product also keeps the original arithmetic at full width.
+#test
+{
+    enum Shared
+    {
+        None
+        Offset
+        Product
+    }
+
+    for shared in Shared
+    {
+        var source: IrModule
+        var b       = IrWriter.start(ref source, "centered", .I64, [.I64, .I64, .I64, .I64])
+        let pixel   = b.op(.ExtendU, .I64, b.op(.Truncate, .I8, 0))
+        let center  = b.op(.Add, .I64, pixel, b.integer(.I64, -128))
+        let weight  = b.op(.ExtendS, .I64, b.op(.Truncate, .I32, 1))
+        let wide    = b.op(.Mul, .I64, center, weight)
+        let low     = b.op(.ExtendU, .I64, b.op(.Truncate, .I32, wide))
+        let other   = shared == .Offset ? center : shared == .Product ? wide : 2
+        b.ret(b.op(.Xor, .I64, low, other))
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        var products: ProductNarrower
+        Swag.require(products.run(function, ref graph) == (shared != .Product))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(function.values[center] == (shared == .None ? IrType.I32 : IrType.I64))
+        requireSame(274, ref source, ref module)
+    }
+}
+
 // For x <= 10 and y <= 3 the highest common bit can be supplied by
 // either side. Eleven is attainable even though neither side reaches it.
 #test
@@ -1079,6 +1120,59 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
             Swag.require(countOf(ref module, 0, .ExtendU) == (limit == 0x8000_0000 ? 1 : 0))
             Swag.require(countOf(ref module, 0, .Branch) == 1)
             requireSame(237, ref source, ref module)
+        }
+    }
+}
+
+// A bounds check on a narrowed index can send signed underflow to the cold path
+// only when the smallest wrapped result already lies outside the collection.
+#test
+{
+    const LastBound = 0x7FFF_FFFD_s64
+    for width in [10_s64, LastBound, LastBound + 1]
+    {
+        var source: IrModule
+        var b        = IrWriter.start(ref source, "index", .I64, [.I64, .I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let range    = b.addBlock()
+        let bounds   = b.addBlock()
+        let done     = b.addBlock()
+        let old      = b.op(.Truncate, .I32, 0)
+        let index    = b.op(.Add, .I32, old, b.integer(.I32, -3))
+        b.branch(b.op(.LtS, .I32, old, index), overflow, range)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(range)
+        let wide  = b.op(.ExtendS, .I64, index)
+        let count = b.integer(.I64, width)
+        b.branch(b.op(.LeU, .I64, count, wide), bounds, done)
+        b.begin(bounds)
+        b.trap(.Bounds)
+        b.begin(done)
+        b.ret(wide)
+        Swag.require(verifyModule(ref source).isValid())
+
+        var module   = source
+        let function = ref module.functions[0]
+        var optimizer: Optimizer
+        optimizer.graph.build(function)
+        discard optimizer.guards.run(function, ref optimizer.graph)
+        discard optimizer.cfg.run(function)
+        Swag.require(verifyModule(ref module).isValid())
+        var narrowed = false
+        for ref inst in function.code where inst.op == .LeU and inst.type == .I32
+        {
+            narrowed = true
+        }
+
+        Swag.require(narrowed == (width <= LastBound))
+        for value in [0_u64, 2, 3, 12, 13, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0001, 0x8000_0002, 0x8000_0003, 0xFFFF_FFFF]
+        {
+            var before = IrInterpreter{module: ref source, steps: 100}
+            var after  = IrInterpreter{module: ref module, steps: 100}
+            let args = [value, 0, 0, 0]
+            let expected = before.run(0, args)
+            Swag.require(after.run(0, args) == expected and before.trap == after.trap)
         }
     }
 }
@@ -1609,6 +1703,35 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectTrap(Format.toString("%\n#main { for i in 10 { bytes[i] = 128 }\n Swag.print(run(11)) }", source), .BadShift, 15, 34)
 }
 
+// A selector can identify one field value when the records in its arm agree.
+// A different value or an unbounded index still needs the actual load.
+#test
+{
+    const Pick = """
+        struct Entry { tag, value: s32 }
+        const Entries: [4] Entry = [{1, 29}, {2, 91}, {1, %}, {3, 73}]
+        func run(index: u64)->s32
+        {
+            if Entries[index].tag == 1
+            {
+                return Entries[index].value
+            }
+
+            return 17
+        }
+        """
+    let source  = Format.toString(Pick, 29)
+    let folded  = optimized(source, #curlocation, marksConstants: true)
+    let varied  = optimized(Format.toString(Pick, 31), #curlocation, marksConstants: true)
+    let raw     = optimized(Format.toString("#global #[Swag.Safety(.BoundCheck, false)]\n%", source), #curlocation, marksConstants: true)
+    Swag.require(countOf(ref folded.module, folded.run, .Load) == 1, printFunction(ref folded.module, folded.run).toString())
+    Swag.require(countOf(ref varied.module, varied.run, .Load) == 2)
+    Swag.require(countOf(ref raw.module, raw.run, .Load) == 2)
+    requireStops(source, 1)
+    expectOutput(Format.toString("%\n#main { Swag.print(run(0), run(1), run(2), run(3)) }", source), "29172917")
+    expectOutput(Format.toString("%\n#main { Swag.print(run(2)) }", Format.toString(Pick, 31)), "31")
+}
+
 // A complete rectangular fill bounds both operands of each decreasing update.
 // When the fill admits a larger magnitude, overflow must still be reported.
 #test
@@ -1705,4 +1828,93 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     requireStops(small, 1)
     expectOutput(Format.toString("%\n#main { Swag.print(run()) }", small), "4945222")
     expectTrap(Format.toString("%\n#main { Swag.print(run()) }", large), .Overflow, 20, 31)
+}
+
+// A checked relative copy can use one span test and an additional lower
+// bound. The checked loop must still do the writes before a later failure.
+#test
+{
+    var source: IrModule
+    source.data.resize(64)
+    source.data[0] = 23
+    var read = IrWriter.start(ref source, "read", .I64, [.I64])
+    let data = read.op(.GlobalAddress, .I64, imm: 0)
+    read.ret(read.op(.ExtendU, .I64, read.op(.Load, .I8, read.op(.Add, .I64, data, 0))))
+
+    var b        = IrWriter.start(ref source, "copy", .I64, [.I64, .I64, .I64])
+    let header   = b.addBlock()
+    let check    = b.addBlock()
+    let subtract = b.addBlock()
+    let lower    = b.addBlock()
+    let copy     = b.addBlock()
+    let done     = b.addBlock()
+    let overflow = b.addBlock()
+    let bounds   = b.addBlock()
+    let zero     = b.integer(.I64, 0)
+    let one      = b.integer(.I64, 1)
+    let limit    = b.integer(.I64, 64)
+    let index    = b.value(.I64)
+    let bytes    = b.op(.GlobalAddress, .I64, imm: 0)
+    b.copy(index, zero)
+    b.jump(header)
+    b.begin(header)
+    let into  = b.op(.Add, .I64, 0, index)
+    let left  = b.op(.Xor, .I64, 0, into)
+    let right = b.op(.Xor, .I64, index, into)
+    let sign  = b.op(.And, .I64, left, right)
+    b.branch(b.op(.LtS, .I64, sign, zero), overflow, check)
+    b.begin(check)
+    b.branch(b.op(.LeU, .I64, limit, into), bounds, subtract)
+    b.begin(subtract)
+    let from  = b.op(.Sub, .I64, into, 1)
+    let diff  = b.op(.Xor, .I64, into, 1)
+    let above = b.op(.Xor, .I64, into, from)
+    let lost  = b.op(.And, .I64, diff, above)
+    b.branch(b.op(.LtS, .I64, lost, zero), overflow, lower)
+    b.begin(lower)
+    b.branch(b.op(.LeU, .I64, limit, from), bounds, copy)
+    b.begin(copy)
+    let item = b.op(.Load, .I8, b.op(.Add, .I64, bytes, from))
+    b.store(.I8, b.op(.Add, .I64, bytes, into), item)
+    let next = b.op(.Add, .I64, index, one)
+    b.copy(index, next)
+    b.branch(b.op(.LtS, .I64, next, 2), header, done)
+    b.begin(done)
+    b.ret(index)
+    b.begin(overflow)
+    b.trap(.Overflow)
+    b.begin(bounds)
+    b.trap(.Bounds)
+    Swag.require(verifyModule(ref source).isValid())
+
+    var module   = source
+    let function = ref module.functions[b.index]
+    var optimizer: Optimizer
+    optimizer.graph.build(function)
+    optimizer.graph.findLoops()
+    Swag.require(optimizer.safeLoops.run(function, ref optimizer.graph))
+    discard optimizer.cfg.run(function)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countOf(ref module, b.index, .Store) == 2)
+
+    let signedMin = 0x8000_0000_0000_0000_u64
+    for start in [0_u64, 1, 62, 63, 64, Swag.U64.Max]
+    {
+        for distance in [0_u64, 1, 63, 64, signedMin, Swag.U64.Max]
+        {
+            for count in [0_u64, 1, 2, 63, 64, 65, signedMin, Swag.U64.Max]
+            {
+                var before = IrInterpreter{module: ref source, steps: 3000}
+                var after  = IrInterpreter{module: ref module, steps: 3000}
+                let args   = [start, distance, count]
+                let first  = before.run(b.index, args)
+                let last   = after.run(b.index, args)
+                Swag.require(first == last and before.trap == after.trap and before.trap != GaveUp)
+                for i in 64_u64
+                {
+                    Swag.require(before.run(read.index, [i]) == after.run(read.index, [i]))
+                }
+            }
+        }
+    }
 }

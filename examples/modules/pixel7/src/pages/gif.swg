@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 #[Swag.Propagate]
 func buildGifPage() fail
+    where waits
 {
     let source = loadSource("jellyfish.gif")
     encodeCard(ref g_Cards[PageGif][0],

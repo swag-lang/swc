@@ -17,14 +17,16 @@ const TrackSize      = 3.0      // Thickness of the timeline.
 const KnobSize       = 14.0     // Diameter of the timeline's knob.
 const ChapterNameMin = 72.0     // Least room worth naming the chapter in.
 const KnobInset      = KnobSize * 0.5 + 1     // Room for the knob and its outline at either endpoint.
-const TickHeight     = 9.0      // Height of a chapter mark.
-const ChapterMarkGap = 4.0      // Least distance between two chapter marks.
+const TickHeight     = 9.0      // Height of the marks of a looped passage.
+const ChapterDotSize = 3.0      // Diameter of a chapter's dot, the thickness of the track.
+const ChapterDotInk: Color = 0x8CFFFFFF     // The veil's ink, faint enough not to compete with the knob.
+const ChapterMarkGap = 6.0      // Least distance between two chapter dots.
 
 /*
 The timeline of a film, as the bottom veil draws it.
 
 The part to come is a faint track, the part already read is lighter, the part played is Arc, and
-a white knob stands at the play position. A chapter is a short mark across the track. What the
+a white knob stands at the play position. A chapter is a faint dot on the track. What the
 pointer points at reads in the tip above the transport. A press moves the knob
 there and a drag follows it; the film seeks once the hand lets go.
 */
@@ -167,7 +169,7 @@ impl IWnd for VideoTimeline
             }
 
             previousMark = x
-            painter.fillRect(Math.Rectangle{x, centerY - TickHeight * 0.5, 1, TickHeight}, .themeColors().faintText)
+            painter.fillCircle(x, centerY, ChapterDotSize * 0.5, ChapterDotInk)
         }
 
         painter.fillCircle(knobX, centerY, KnobSize * 0.5 + 1, .themeColors().faintText)

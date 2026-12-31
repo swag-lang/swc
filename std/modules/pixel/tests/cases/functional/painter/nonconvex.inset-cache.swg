@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 private func buildConcavePath(path: *LinePath, count: u64)
@@ -121,18 +123,20 @@ private func verifyMeshInset(painter: *Painter, path: *LinePath, firstVertex: u6
     var painter: Painter
 
     paths.flatten(.Normal)
-    let nonZero = paths.normalizedFill(.NonZero, byDirection: false)
+    discard paths.normalizedFill(.NonZero, byDirection: false)
     painter.begin()
     painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .NonZero)
     painter.end()
+    let nonZero     = unwrap paths.fillCache
     let nonZeroMesh = nonZero.atMutable(nonZero.paths.count - 1)
     verifyMeshInset(ref painter, nonZeroMesh, 0, 0.5)
     let nonZeroVertices = nonZeroMesh.triangles.vertices.count
 
-    let evenOdd = paths.normalizedFill(.EvenOdd, byDirection: false)
+    discard paths.normalizedFill(.EvenOdd, byDirection: false)
     painter.begin()
     painter.fillPath(ref paths, Color.fromArgb(Argb.Red), .EvenOdd)
     painter.end()
+    let evenOdd     = unwrap paths.fillCache
     let evenOddMesh = evenOdd.atMutable(evenOdd.paths.count - 1)
     verifyMeshInset(ref painter, evenOddMesh, 0, 0.5)
     Swag.require(evenOddMesh.triangles.vertices.count != 0)

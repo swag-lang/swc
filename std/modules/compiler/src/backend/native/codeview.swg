@@ -101,18 +101,14 @@ func addSymbol(bytes: *Array!{u8}, kind: SymbolKind, content: [..] const u8)->u3
     bytes.addLittleEndian(cast(u16, size - 2))
     bytes.addLittleEndian(cast(u16, kind))
     bytes.add(content)
-    while bytes.count & 3
-    {
-        bytes.add(0_u8)
-    }
+    Native.alignBytes(bytes, 4)
 
     return start
 }
 
 func addText(bytes: *Array!{u8}, value: string)
 {
-    bytes.add(cast([..] const u8, value.count > MaxName ? value[until MaxName] : value))
-    bytes.add(0_u8)
+    Native.addTerminated(bytes, value.count > MaxName ? value[until MaxName] : value)
 }
 
 // Fills the end of a part of a record with bytes that tell how many are left.

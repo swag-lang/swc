@@ -240,7 +240,7 @@ private impl FieldWriter
         requireValid(ref module)
         let source = module
         optimizeModule(ref module)
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
 
         let body = bodyOf(ref module)
         for ref op in body.vectorOps where op.shape == .Widen or op.shape == .Narrow

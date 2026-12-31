@@ -550,6 +550,80 @@ struct ViewerLoadingOverlay
     file:     String
     fadeAni:  AnimationHandle
     progress: Viewer.LoadingProgress
+    sizeAni:  AnimationHandle
+    settled:  LoadingCardLayout     // The composition the card has, or moves to.
+    size:     Math.Point            // The size the card shows now, between two compositions.
+    from:     Math.Point            // The size it leaves.
+    text:     LoadingTextWidth
+}
+
+// The width of the text column of the loading card, which follows its message without following
+// each of its changes.
+//
+// A counter in the message changes its width several times a second. The column widens at once,
+// with room to spare, when a message does not fit, and narrows only after every message has left
+// much of it unused for a while.
+struct LoadingTextWidth
+{
+    width:  f32     // Zero until the first message.
+    needed: f32     // Widest of the short messages since `since`.
+    since:  u64     // Milliseconds at which the messages last needed the column.
+}
+
+impl LoadingTextWidth
+{
+    // Room added beyond a message that did not fit, the unused width the column accepts, and the
+    // milliseconds it keeps more than that.
+    const Spare       = 32.0
+    const Unused      = 96.0
+    const NarrowAfter = 2000_u64
+
+    // Returns the width for a message of `wanted` at `now` milliseconds, at most `room`.
+    mtd follow(wanted, room: f32, now: u64)->f32
+    {
+        if .width <= 0
+        {
+            .width  = wanted
+            .needed = 0
+            .since  = now
+        }
+        else if wanted > .width
+        {
+            .width  = wanted + Spare
+            .needed = 0
+            .since  = now
+        }
+        else if wanted + Unused >= .width
+        {
+            .needed = 0
+            .since  = now
+        }
+        else
+        {
+            .needed = Math.max(.needed, wanted)
+            if now >= .since + NarrowAfter
+            {
+                .width  = Math.min(.width, .needed + Spare)
+                .needed = 0
+                .since  = now
+            }
+        }
+
+        return Math.min(.width, room)
+    }
+}
+
+// Where the parts of the loading card are once it has its size.
+private struct LoadingCardLayout
+{
+    padding:      f32
+    spinnerSize:  f32
+    labelX:       f32
+    textWidth:    f32
+    titleHeight:  f32
+    detailHeight: f32     // Zero without a detail.
+    detailGap:    f32
+    size:         Math.Point
 }
 
 // One application-owned marker for every current occurrence. Viewers report the band they painted
@@ -631,6 +705,12 @@ impl ViewerLoadingOverlay
     // How long the overlay takes to fade in once the wait has lasted long enough to show it.
     const FadeIn: Time.Duration = 120_ms
 
+    // Widest card. A longer title or message ends with an ellipsis on its one line.
+    const MaxWidth = 512.0
+
+    // How long the card takes to reach the size of another message.
+    const Resize: Time.Duration = 240_ms
+
     // The activity mark is the toolkit's spinner, a size up from a row's, since it waits for a whole document.
     const SpinnerSize = 32.0
 
@@ -646,7 +726,7 @@ impl ViewerLoadingOverlay
             .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .Ellipsis)
             .label.setTextAlignment(.Left, .OpticalCenter)
             .label.style.addStyleSheetColors("label_DisabledText $text")
-            .detail = Label.create(result.card, "", flags: .SecondaryText | .WordWrap)
+            .detail = Label.create(result.card, "", flags: .SecondaryText | .Ellipsis)
             .detail.style.setFont(parent.theme().createDefaultFont(parent.themeMetrics().hintLine_FontSize), .Regular)
             .detail.setTextAlignment(.Left, .Center)
             .detail.style.addStyleSheetColors("label_DisabledText $softText")
@@ -658,11 +738,15 @@ impl ViewerLoadingOverlay
     }
 
     // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
-    mtd cover(rect: Math.Rectangle)
+    //
+    // While the card is shown, it moves to the size of a new message, and keeps its width for a
+    // message that differs little ([[LoadingTextWidth]]). `at` replaces the time of the call, in milliseconds, when not zero.
+    mtd cover(rect: Math.Rectangle, at = 0_u64)
+        where ends any Application.animator
     {
         let metrics     = .themeMetrics()
         let scale       = .deviceScale()
-        let maxWidth    = Math.max(1, Math.min(512, Math.floor((rect.width - 2 * metrics.action_Gap) * scale) / scale))
+        let maxWidth    = Math.max(1, Math.min(MaxWidth, Math.floor((rect.width - 2 * metrics.action_Gap) * scale) / scale))
         let padding     = Math.min(metrics.toast_Padding, Math.floor(Math.min(maxWidth, rect.height) * 0.1 * scale) / scale)
         let spinnerRoom = Math.max(0, maxWidth - 2 * padding - 1)
         let spinnerSize = Math.min(SpinnerSize, spinnerRoom)
@@ -670,30 +754,72 @@ impl ViewerLoadingOverlay
         let textRoom    = Math.max(1, maxWidth - labelX - padding)
         let titleSize   = .label.itf.measureContent({})
         let hasDetail   = .detail.isLocallyVisible()
-        let detailFit   = hasDetail ? .detail.itf.measureContent({textRoom, 0}) : Math.Point{}
-        let textWidth   = Math.min(textRoom, Math.ceil(Math.max(titleSize.x, detailFit.x) * scale + 1) / scale)
+        let detailFit   = hasDetail ? .detail.itf.measureContent({}) : Math.Point{}
+        let wanted      = Math.min(textRoom, Math.ceil(Math.max(titleSize.x, detailFit.x) * scale + 1) / scale)
+        let textWidth   = Math.min(textRoom, Math.ceil(.text.follow(wanted, textRoom, at ? at : Time.monotonicMilliseconds()) * scale) / scale)
 
-        // Word wrapping depends on the width the label actually receives. Measure again at that
-        // width and round the height out to a physical pixel before placing the two lines.
+        // Round the heights out to a physical pixel before placing the two lines.
         let detailGap    = hasDetail ? metrics.infoSheet_LineGap : 0
-        let detailSize   = hasDetail ? .detail.itf.measureContent({textWidth, 0}) : Math.Point{}
         let titleHeight  = Math.ceil(titleSize.y * scale) / scale
-        let detailHeight = Math.ceil(detailSize.y * scale) / scale
-        let textHeight   = titleHeight + detailGap + detailHeight
-        let bodyHeight   = Math.max(spinnerSize, textHeight)
-        let titleY       = padding + (bodyHeight - textHeight) * 0.5
-        let width        = labelX + textWidth + padding
-        let height       = bodyHeight + 2 * padding
-        let x            = (rect.width - width) * 0.5
-        let y            = (rect.height - height) * 0.5
+        let detailHeight = Math.ceil(detailFit.y * scale) / scale
+        let bodyHeight   = Math.max(spinnerSize, titleHeight + detailGap + detailHeight)
+        let size         = Math.Point{labelX + textWidth + padding, bodyHeight + 2 * padding}
 
+        let previous = .settled.size
+        .settled = {padding, spinnerSize, labelX, textWidth, titleHeight, detailHeight, detailGap, size}
         .setPosition(rect, computeLayout: false)
-        .card.setPosition({x, y, width, height}, computeLayout: false)
-        .spinner.setPosition({padding, padding + (bodyHeight - spinnerSize) * 0.5, spinnerSize, spinnerSize}, computeLayout: false)
-        .label.setPosition({labelX, titleY, textWidth, titleHeight}, computeLayout: false)
-        if hasDetail
+
+        let animator = ref .app().animator
+        let resizing = animator.isActive(.sizeAni)
+        if size != previous
         {
-            .detail.setPosition({labelX, titleY + titleHeight + detailGap, textWidth, detailHeight}, computeLayout: false)
+            if resizing
+            {
+                animator.cancel(.sizeAni)
+            }
+
+            if previous.x <= 0 or not .isLocallyVisible() or .app().isReducedMotion()
+            {
+                .size = size
+            }
+            else
+            {
+                .from = .size
+                var move: AnimationOptions
+                move.duration = Resize
+                move.easing   = .EaseOut
+                .sizeAni      = animator.animateF32(me, AnimationChannel.from("scope.Loading.Size"), 0, 1, func(wnd, value)
+                {
+                    wnd.size = wnd.from + (wnd.settled.size - wnd.from) * value
+                    wnd.placeCard()
+                }, move)
+            }
+        }
+        else if not resizing
+        {
+            .size = size
+        }
+
+        .placeCard()
+    }
+
+    // Centers the card at the size it shows now. Its parts keep the place that its final size
+    // gives them, so that an ellipsis does not move on the way; only their height follows.
+    private mtd placeCard()
+    {
+        let layout     = ref .settled
+        let scale      = .deviceScale()
+        let width      = Math.round(.size.x * scale) / scale
+        let height     = Math.round(.size.y * scale) / scale
+        let textHeight = layout.titleHeight + layout.detailGap + layout.detailHeight
+        let titleY     = (height - textHeight) * 0.5
+        let area       = .position
+        .card.setPosition({(area.width - width) * 0.5, (area.height - height) * 0.5, width, height}, computeLayout: false)
+        .spinner.setPosition({layout.padding, (height - layout.spinnerSize) * 0.5, layout.spinnerSize, layout.spinnerSize}, computeLayout: false)
+        .label.setPosition({layout.labelX, titleY, layout.textWidth, layout.titleHeight}, computeLayout: false)
+        if layout.detailHeight > 0
+        {
+            .detail.setPosition({layout.labelX, titleY + layout.titleHeight + layout.detailGap, layout.textWidth, layout.detailHeight}, computeLayout: false)
         }
     }
 
@@ -833,6 +959,13 @@ impl ViewerLoadingOverlay
             animator.cancel(.fadeAni)
         }
 
+        if animator.isActive(.sizeAni)
+        {
+            animator.cancel(.sizeAni)
+        }
+
+        .settled = {}
+        .text    = {}
         .hide()
         .setProgress({})
     }

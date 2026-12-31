@@ -419,6 +419,7 @@ struct DecodeContext
     profile:      StreamingPhases
     publication:  Cook.Publication
     cookMemory:   Shared!{Cook.MemoryCharge}
+    packBytes:    u64     // Bytes of the packs the decode queued, which share its charge until they are written.
     retryMemory:  bool
     memoryRevision: u64
 }
@@ -1044,6 +1045,24 @@ impl Loader
         }
 
         return {.None, ""}
+    }
+
+    // A source cook must not hold its workspace while its first input
+    // cannot even enter staging. An idle loader admits one oversized read.
+    internal mtd canStageSource(bytes: u64)->bool
+    {
+        .lock()
+        defer .unlock()
+        let shared = .sharedStaging
+        let charged = shared ? StagingArena.capacityFor(bytes) : bytes
+        let used = .statistics.stagingBytes
+        let limit = .options.stagingBudget
+        if used and charged > limit - Math.min(used, limit)
+        {
+            return false
+        }
+
+        return not shared or charged <= shared.room()
     }
 
     // Leave room for normal reads while lookups await consumption by the renderer.
@@ -2760,6 +2779,13 @@ private impl Loader
                     .releaseStaged(entry)
                     entry.output        = #move context.output
                     entry.publication   = #move context.publication
+                    // The decode has released its workspace: only the delivery and the packs it queued
+                    // keep the charge, so the next cooks need not wait for a frame to publish this one.
+                    if let charge = context.cookMemory.getMutable()
+                    {
+                        charge.shrink(Math.max(entry.output.capacity + context.packBytes, 1))
+                    }
+
                     entry.cookMemory    = #move context.cookMemory
                     entry.sourceChanged = context.sourceChanged
                     .chargeStaging(entry, entry.output.count)

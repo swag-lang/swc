@@ -7,37 +7,6 @@ private const MaxSplitRects = 8_u32
 // Longest wait for the first presented frame of a new duplication, in microseconds.
 private const FirstFrameWaitMicroseconds = 1_000_000_u64
 
-#[Swag.Inline]
-internal func copyMappedBgraRows(destinationBottomRow: [*] u8, destinationStride: u64, sourceTopRow: [*] const u8, sourceStride: u64, rowBytes: u64, rowCount: u64)
-{
-    if rowBytes * rowCount < 8 * 1_048_576
-    {
-        for row in rowCount
-        {
-            Memory.copy(destinationBottomRow - row * destinationStride,
-                        sourceTopRow + row * sourceStride,
-                        rowBytes)
-        }
-
-        return
-    }
-
-    let rowsPerChunk = Math.max(1_u64, 1_048_576 / rowBytes)
-    let chunkCount   = (rowCount + rowsPerChunk - 1) / rowsPerChunk
-    parallel for |destinationBottomRow, destinationStride, sourceTopRow,
-        sourceStride, rowBytes, rowCount, rowsPerChunk| chunk in chunkCount
-    {
-        let first = chunk * rowsPerChunk
-        let last  = Math.min(rowCount, first + rowsPerChunk)
-        for row in first until last
-        {
-            Memory.copy(destinationBottomRow - row * destinationStride,
-                        sourceTopRow + row * sourceStride,
-                        rowBytes)
-        }
-    }
-}
-
 private struct ChangedBounds
 {
     known:        bool
@@ -599,16 +568,27 @@ impl NativeSource
 
     mtd copyMappedRect(target: *Image, mapped: *const D3D11_MAPPED_SUBRESOURCE, destinationX, destinationBottom: u64, rect: RECT)
     {
-        let rowBytes             = cast(u64, rect.right - rect.left) * 4
-        let source               = cast([*] const u8, unwrap mapped.pData)
-        let destination          = target.pixels.storage()
-        let destinationStride    = cast(u64, target.rowStride)
-        let sourceTopRow         = source + cast(u64, rect.top) * mapped.RowPitch + cast(u64, rect.left) * 4
-        let destinationBottomRow = destination +
-                                   (destinationBottom + cast(u64, .options.height) - 1 - cast(u64, rect.top)) * destinationStride +
-                                   (destinationX + cast(u64, rect.left)) * 4
-        copyMappedBgraRows(destinationBottomRow, destinationStride, sourceTopRow, cast(u64, mapped.RowPitch), rowBytes, cast(u64, rect.bottom - rect.top))
-        .metrics.copiedPixels += cast(u64, rect.right - rect.left) * cast(u64, rect.bottom - rect.top)
+        let rowBytes = cast(u64, rect.right - rect.left) * 4
+        let rowCount = cast(u64, rect.bottom - rect.top)
+        if not rowBytes or not rowCount
+        {
+            return
+        }
+
+        // The mapped readback spans the clipped rectangle within the staging texture.
+        let sourceStride = cast(u64, mapped.RowPitch)
+        let source       = cast([*] const u8, unwrap mapped.pData)
+        let sourceStart  = cast(u64, rect.top) * sourceStride + cast(u64, rect.left) * 4
+        let mappedRows   = Swag.makeSlice(source + sourceStart, (rowCount - 1) * sourceStride + rowBytes)
+
+        let destinationStride = cast(u64, target.rowStride)
+        let destinationStart  = (destinationBottom + cast(u64, .options.height) - cast(u64, rect.bottom)) * destinationStride +
+                                (destinationX + cast(u64, rect.left)) * 4
+        let destinationEnd    = destinationStart + (rowCount - 1) * destinationStride + rowBytes
+        let outputRows        = target.pixels.toSlice()[destinationStart until destinationEnd]
+        copyMappedBgraRows(outputRows, mappedRows, MappedRowLayout{cast(u32, destinationStride), mapped.RowPitch,
+                                                                 cast(u32, rowBytes), cast(u32, rowCount)})
+        .metrics.copiedPixels += cast(u64, rect.right - rect.left) * rowCount
     }
 
     mtd reopen(shared: DeviceReferences = {}) fail

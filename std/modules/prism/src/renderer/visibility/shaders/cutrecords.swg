@@ -13,7 +13,7 @@ struct CutFrame
     eye:           [3] f32
     isPerspective: u32
     direction:     [3] f32     // Of view, without a perspective.
-    unused:        u32
+    lateClassic:   u32     // Bucket offset of late classic draws, or zero.
     toClip:        [16] f32     // Rows of the transform from world to clip.
     lodEye:        [3] f32      // Eye that the views of the hierarchies measure from,
     pixels:        f32          // pixels that one unit covers at a distance of one,
@@ -105,7 +105,7 @@ struct CutGate
 {
     levels:   u32
     resident: u32         // Finest level that is on the GPU.
-    classic:  u32         // First of its classic buckets in those of a shadow view, zero for the camera.
+    classic:  u32         // First classic bucket of a shadow view, or number of extra camera ranges.
     feedback: u32         // Its feedback, in the cut buffer.
     room:     u32         // Draws that each of its buckets of clusters holds in a view.
     ordinal:  u32         // Its place among the seeded primitives of a view, or among the gated primitives of the camera.
@@ -141,6 +141,12 @@ struct CutBucket
     commands: u32
     slots:    u32     // The instance slot of each draw, then how far it moves its caster away from the light.
     capacity: u32
+}
+
+impl CutBucket
+{
+    // Tells whether the bucket has one command for all its draws, whose instances are the count of the bucket.
+    mtd const isInstanced()->bool => .count == .commands + 1
 }
 
 // An instance that the culling gives to the cut.

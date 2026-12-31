@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // Follows rays through a scene, each one in a variable of the shader.
@@ -5,6 +6,7 @@ struct SpirvRays
 {
     private
     {
+        #[Swag.View]
         words: maybe *SpirvWords
     }
 }
@@ -41,6 +43,7 @@ impl SpirvRays
     // Prepares the ray in the variable `ray`. `given` has the scene, the flags, the mask, the origin, the nearest distance,
     // the direction and the farthest distance.
     mtd begin(ray: u32, given: [..] const u32)
+        where ends .words.code
     {
         let words = unwrap .words
         let scene = words.compute(.ConvertToScene, words.typeOf(.TypeScene), [given[0]])
@@ -49,6 +52,7 @@ impl SpirvRays
 
     // Moves the ray in the variable `ray`, and returns a truth value for the call that gives one.
     mtd move(call: IrDeviceCall, ray, distance: u32)->u32
+        where ends .words.code
     {
         let words = unwrap .words
         switch call
@@ -64,6 +68,8 @@ impl SpirvRays
 
     // Returns what is known of a hit: the candidate when `hit` is zero, and the committed one when it is one.
     mtd read(call: IrDeviceCall, ray, hit: u32, types: *SpirvMemory)->u32
+        where ends .words.code
+        where ends types.failure
     {
         let words = unwrap .words
         let which = words.uint(hit)

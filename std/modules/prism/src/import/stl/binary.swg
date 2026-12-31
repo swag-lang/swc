@@ -189,7 +189,7 @@ private func storedFacets(bytes: [..] const u8)->u64 fail
 {
     if bytes.count < PreambleBytes
     {
-        fail invalidError("STL file of % bytes is shorter than a binary STL header", bytes.count)
+        fail invalidError("STL file of % is shorter than a binary STL header", Format.byteSize(bytes.count))
     }
 
     let declared = declaredFacets(bytes)
@@ -198,7 +198,7 @@ private func storedFacets(bytes: [..] const u8)->u64 fail
     {
         if payload % FacetBytes != 0
         {
-            fail invalidError("STL file declares no facets but holds % bytes after its header", payload)
+            fail invalidError("STL file declares no facets but holds % after its header", Format.byteSize(payload))
         }
 
         return payload / FacetBytes

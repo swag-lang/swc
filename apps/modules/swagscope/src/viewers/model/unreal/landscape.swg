@@ -14,20 +14,59 @@ struct LandscapeTile
     weightOffset: f32
     weightMaps: Array!{s32}
     weightLayers: Array!{LandscapeWeightmap}
+    box: Prism.Bounds     // Holds every vertex; empty when the component does not state it.
+}
+
+impl LandscapeTile
+{
+    mtd const hasPaint()->bool => .weightLayers.count and .weightLayers.count <= 4 and .weightScale.x != 0 and .weightScale.y != 0
+
+    // Moves the texture coordinates of `part` to those the paint layers of the whole landscape share.
+    mtd const placePaint(part: *Prism.Primitive)
+    {
+        for ref uv in part.texCoordSets[0]
+        {
+            uv.x = cast(f32, .sectionX) + uv.x * .quads
+            uv.y = uv.y * .quads - cast(f32, .sectionY) - cast(f32, .quads)
+        }
+    }
+}
+
+// The surface of one component, and why part of it is not what the editor draws.
+struct LandscapeMesh
+{
+    mesh:            Prism.Mesh
+    collisionReason: String
+    paintReason:     String
 }
 
 struct LandscapeReader
 {
     images:      HashTable!{s32, Pixel.Image}
     unsupported: HashTable!{s32, String}
+    located:     HashTable!{s32, StoredTexture}
     bytes:       u64
 }
 
 impl LandscapeReader
 {
-    mtd readMesh(package: *const Package, object: ObjectExport, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->struct {mesh: Prism.Mesh, collisionReason: String, paintReason: String} fail
+    mtd readMesh(package: *const Package, object: ObjectExport, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->LandscapeMesh fail
     {
         let tile = try readLandscapeTile(package, object)
+        catch
+        {
+            var streamed = try .streamedMesh(package, ref tile, mounts, material, paintMaterial, library, scene)
+            if not streamed.mesh.primitives.isEmpty()
+            {
+                streamed.mesh.name = String.from(package.name(object.nameIndex))
+                return #move streamed
+            }
+        }
+        {
+            // Reading the component now finds what replaces the missing part, or reports it.
+            try checkCancellation()
+        }
+
         var part: Prism.Primitive
         var collisionReason, paintReason: String
         var collision: LandscapeCollision
@@ -101,12 +140,7 @@ impl LandscapeReader
                     }
 
                     part.material = palette
-                    for ref uv in part.texCoordSets[0]
-                    {
-                        uv.x = cast(f32, tile.sectionX) + uv.x * tile.quads
-                        uv.y = uv.y * tile.quads - cast(f32, tile.sectionY) - cast(f32, tile.quads)
-                    }
-
+                    tile.placePaint(ref part)
                     if paint.layers[1]
                     {
                         part.colors = #move paint.colors
@@ -133,17 +167,96 @@ impl LandscapeReader
         return {mesh: #move mesh, collisionReason: #move collisionReason, paintReason: #move paintReason}
     }
 
+    // Describes the component where its package stores it, or returns no primitive when it has to
+    // be read now.
+    private mtd streamedMesh(package: *const Package, tile: *const LandscapeTile, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->LandscapeMesh fail
+    {
+        if tile.box.isEmpty()
+        {
+            return {}
+        }
+
+        var stream = LandscapeStream{height: deref try .locate(package, mounts, tile.heightmap)}
+        if not LandscapeStream.accepts(ref stream.height)
+        {
+            return {}
+        }
+
+        var paintReason: String
+        var shown = material
+        if paintMaterial and tile.weightMaps.count
+        {
+            if not tile.hasPaint()
+            {
+                return {}
+            }
+
+            var layers: [4] s32
+            for entry, index in tile.weightLayers
+            {
+                if entry.texture >= tile.weightMaps.count or entry.channel >= 4
+                {
+                    return {}
+                }
+
+                layers[index] = entry.layer
+            }
+
+            for reference in tile.weightMaps
+            {
+                let map = try .locate(package, mounts, reference)
+                if not LandscapeStream.accepts(map)
+                {
+                    return {}
+                }
+
+                stream.maps.add(deref map)
+            }
+
+            catch
+            {
+                let palette = try library.landscapeMaterial(scene, mounts, package, paintMaterial, layers)
+                if palette == Prism.NoMaterial
+                {
+                    fail UnsupportedFormatError{"The Unreal landscape material has no paint palette."}
+                }
+
+                shown          = palette
+                stream.painted = true
+                stream.colors  = layers[1] != 0
+            } as error
+            {
+                try checkCancellation()
+                paintReason = Format.toString("Landscape paint was omitted. %", Errors.message(error))
+            }
+        }
+
+        var mesh: Prism.Mesh
+        mesh.primitives.add({deferred: try stream.describe(tile), material: shown})
+        return {mesh: #move mesh, paintReason: #move paintReason}
+    }
+
+    private mtd locate(package: *const Package, mounts: *ProjectMounts, reference: s32)->*const StoredTexture fail
+    {
+        if let found = .located.tryFind(reference)
+        {
+            return ref found.value
+        }
+
+        let stored = .located.add(reference, try locateLandscapeSource(package, mounts, reference))
+        return ref stored.value
+    }
+
     private mtd weightPaint(package: *const Package, mounts: *ProjectMounts, tile: *const LandscapeTile, quads: u32)->LandscapePaint fail
     {
         var result: LandscapePaint
-        if tile.weightLayers.isEmpty() or tile.weightLayers.count > result.layers.count or not tile.weightScale.x or not tile.weightScale.y
+        if not tile.hasPaint()
         {
             fail UnsupportedFormatError{"Unsupported Unreal landscape weightmap layout."}
         }
 
         let side = cast(u64, quads) + 1
         result.colors.resize(side * side)
-        let basis = [Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW]
         for entry, index in tile.weightLayers
         {
             if entry.texture >= tile.weightMaps.count or entry.channel >= 4
@@ -162,18 +275,7 @@ impl LandscapeReader
                 let reason = Format.toString("Landscape weightmap '%' is unavailable. %", texture, Errors.message(error))
                 fail UnsupportedFormatError{Errors.mkString(reason)}
             }
-            // Weightmaps keep duplicated vertices at subsection boundaries, unlike geometry.
-            for y in side
-            {
-                try checkCancellation()
-                let sy = (y * tile.quads + quads / 2) / quads
-                for x in side
-                {
-                    let sx = (x * tile.quads + quads / 2) / quads
-                    let weight = try landscapeWeightTexel(tile, source, sx, sy, entry.channel)
-                    result.colors[y * side + x] += basis[index] * weight
-                }
-            }
+            try addLandscapeWeights(tile, source, quads, entry.channel, index, ref result.colors)
         }
 
         return #move result
@@ -209,23 +311,13 @@ impl LandscapeReader
         // A tile consumes its samples before requesting the next image. Evict
         // previous tiles instead of dropping the remaining terrain.
         const Budget = 256 * 1024 * 1024_u64
-        if image.pixels.count > Budget
-        {
-            fail OverflowError{"The Unreal landscape image exceeds the preview memory limit."}
-        }
-
-        if image.pixels.count > Budget - .bytes
+        if .bytes and image.pixels.count > Budget - Math.min(.bytes, Budget)
         {
             .images = {}
             .bytes = 0
         }
 
         .bytes += image.pixels.count
-        if image.pixelFormat == .BGRA8
-        {
-            deref image = image.convertedSamplesTo(.RGBA8)
-        }
-
         let stored = .images.add(reference, #move imported.image)
         return ref stored.value
     }
@@ -233,7 +325,13 @@ impl LandscapeReader
 
 private func readLandscapeSource(package: *const Package, mounts: *ProjectMounts, reference: s32)->SourceTexture fail
 {
-    var result: SourceTexture
+    let stored = try locateLandscapeSource(package, mounts, reference)
+    let bytes  = try readPayload(package, stored.payload)
+    return {image: try landscapeImage(try decodeTextureSource(ref stored.source, bytes.toSlice())), srgb: stored.srgb, flipGreen: stored.flipGreen}
+}
+
+private func locateLandscapeSource(package: *const Package, mounts: *ProjectMounts, reference: s32)->StoredTexture fail
+{
     if reference > 0 and cast(u64, reference) <= package.exports.count
     {
         let object = package.exports[cast(u64, reference - 1)]
@@ -242,9 +340,10 @@ private func readLandscapeSource(package: *const Package, mounts: *ProjectMounts
             fail InvalidFormatError{"Unreal landscape image is not a texture."}
         }
 
-        result = try readTexture(package, object)
+        return try locateTexture(package, object)
     }
-    else if reference < 0
+
+    if reference < 0
     {
         let path = try projectAsset(mounts, package.importPath(reference))
         if not File.exists(path)
@@ -255,21 +354,25 @@ private func readLandscapeSource(package: *const Package, mounts: *ProjectMounts
         let source = try loadAssetFile(mounts, path)
         for object in source.exports where source.className(object) == "Texture2D"
         {
-            result = try readTexture(ref source, object)
-            break
+            return try locateTexture(ref source, object)
         }
     }
 
-    let image = ref result.image
+    fail UnsupportedFormatError{"Unreal landscape needs an RGBA8 image."}
+}
+
+// Returns `image` with the RGBA order the landscape samples expect.
+func landscapeImage(image: #move Pixel.Image)->Pixel.Image fail
+{
     if not image.isValid() or (image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
     {
         fail UnsupportedFormatError{"Unreal landscape needs an RGBA8 image."}
     }
 
-    return #move result
+    return image.pixelFormat == .BGRA8 ? image.convertedSamplesTo(.RGBA8) : #move image
 }
 
-private func landscapeTextureGrid(tile: *const LandscapeTile, image: *const Pixel.Image)->Prism.Primitive fail
+func landscapeTextureGrid(tile: *const LandscapeTile, image: *const Pixel.Image)->Prism.Primitive fail
 {
     let stride = tile.subsectionQuads + 1
     let side   = tile.quads + 1
@@ -374,6 +477,9 @@ private func readLandscapeTile(package: *const Package, object: ObjectExport)->L
             result.weightBias.x  = wide ? cast(f32, try field.float64()) : try field.float32()
             result.weightBias.y  = wide ? cast(f32, try field.float64()) : try field.float32()
 
+        case "CachedLocalBox":
+            result.box = catch readLandscapeBox(ref field) orelse Prism.Bounds{}
+
         case "HeightmapScaleBias":
             let wide = field.bytes.count == 32
             try field.skip(wide ? 16 : 8)
@@ -394,6 +500,34 @@ private func readLandscapeTile(package: *const Package, object: ObjectExport)->L
        result.quads != result.subsectionQuads * result.subsections
     {
         fail UnsupportedFormatError{"Unsupported Unreal landscape component dimensions."}
+    }
+
+    return result
+}
+
+// Reads the box of the component in its own units: quads across, and centimeters up before the
+// scale of the actor.
+private func readLandscapeBox(reader: *Archive)->Prism.Bounds fail
+{
+    let wide = reader.bytes.count >= 49
+    var corners: [2] Vector3
+    for ref corner in corners
+    {
+        var values: [3] f32
+        for ref value in values
+        {
+            deref value = wide ? cast(f32, try reader.float64()) : try reader.float32()
+        }
+
+        deref corner = Vector3{values[0], values[2], values[1]} * 0.01
+    }
+
+    var result: Prism.Bounds
+    if (try reader.number!{u8}()) and corners[0].isFinite() and corners[1].isFinite()
+    {
+        // The editor rounds the heights it measured.
+        result.add(corners[0] - Vector3{0.001, 0.001, 0.001})
+        result.add(corners[1] + Vector3{0.001, 0.001, 0.001})
     }
 
     return result

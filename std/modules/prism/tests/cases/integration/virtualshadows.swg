@@ -1367,7 +1367,9 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
         var clusters = 0_u32
         for key in held.shadowKeys[group.view * 3]
         {
-            let level = held.pipelines[key & Prism.Renderer.DrawIndexMask].level
+            // The casters follow the draws of the camera, and keep their state apart from theirs.
+            let draw  = key & Prism.Renderer.DrawIndexMask
+            let level = draw < held.pipelines.count ? held.pipelines[draw].level : held.casterDraws[draw - held.pipelines.count].level
             if level != Prism.NoLevel and virtual.meshLevels[level].packed
             {
                 clusters += 1

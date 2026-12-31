@@ -125,8 +125,6 @@ private impl IndexSimplifier
     #[Swag.Macro]
     mtd rewrite(function: *IrFunction, stmt: #code(at: u32, inst: IrInst, block: u32))
     {
-        .code.clear()
-        .blocks.clear()
         rebuildBlocks(function, ref .code, ref .blocks)
         {
             for at in block.first until block.first + block.count
@@ -401,7 +399,7 @@ private impl IndexSimplifier
         }
 
         let isSigned = test.op == .LtS or test.op == .LeS
-        let isStrict = test.op == .LtS or test.op == .LtU
+        let isStrict = isIntegerLess(test.op)
         if not isSigned and not isStrict and test.op != .LeU
         {
             return Unbounded
@@ -464,7 +462,7 @@ private impl IndexSimplifier
         }
 
         // A signed test is the same one when both numbers are positive.
-        let isStrict = inst.op == .LtU or inst.op == .LtS
+        let isStrict = isIntegerLess(inst.op)
         let top      = maskOf(inst.type) >> (inst.op == .LtS or inst.op == .LeS ? 1_u32 : 0)
         let mostA    = .mostOf(function, graph, inst.a, MaxSteps)
         let mostB    = .mostOf(function, graph, inst.b, MaxSteps)

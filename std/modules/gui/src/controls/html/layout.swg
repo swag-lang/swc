@@ -14,9 +14,9 @@ struct HtmlLayout
         #[Swag.View]
         document: *HtmlDocument
         #[Swag.View]
-        pool:     *HtmlValuePool
+        pool: *HtmlValuePool
         #[Swag.View]
-        theme:    *Theme
+        theme: *Theme
     }
 
     #[Swag.View]
@@ -59,6 +59,12 @@ struct HtmlLayout
     // outside the context that owns it.
     floats: Array!{HtmlFloatBand}
 
+    // The first of them that the formatting context being laid out owns: those before it belong to the contexts around it.
+    floatBase: u64
+
+    // Set when a box turned out to clear a float after its margins had moved the boxes around it.
+    clearanceMissed: bool
+
     // The boxes the flow stepped over, in the order it met them. They are placed once the
     // in-flow pass is over, because an absolute box resolves against the padding box of its
     // nearest positioned ancestor, and that ancestor's own height is not settled while it is
@@ -78,6 +84,24 @@ struct HtmlContainingBlock
     width:     f32
     height:    f32
     hasHeight: bool
+}
+
+// Adjoining vertical margins, which are one margin: the greatest positive one and the least negative one.
+struct HtmlMargins
+{
+    greatest: f32
+    least:    f32
+}
+
+impl HtmlMargins
+{
+    mtd add(margin: f32)
+    {
+        .greatest = Math.max(.greatest, margin)
+        .least    = Math.min(.least, margin)
+    }
+
+    mtd const size()->f32 => .greatest + .least
 }
 
 // The two widths a box needs before it can be shrink-wrapped or put in a table column.
@@ -117,12 +141,28 @@ struct HtmlTableCellPlacement
     overflowColumnOffset: u64
 }
 
-struct HtmlFlexLineItem
+// One item of a flex container. Sizes are border-box ones, along the main or the cross axis of the container.
+struct HtmlFlexItem
 {
-    box:         u32
-    basis:       f32
-    leftMargin:  f32
-    rightMargin: f32
+    box:      u32
+    base:     f32     // The size it asks for, before the free space of its line is shared.
+    least:    f32
+    most:     f32
+    size:     f32     // The size it gets.
+    settled:  bool
+    extra:    f32     // Its padding and its border along the main axis.
+    margins:  f32     // Its margins along the main axis, an automatic one counting for nothing.
+    cross:    f32
+    baseline: f32     // How far its first baseline is below the top of its margin box, when it is aligned on it.
+}
+
+// A run of items that share one line of a flex container.
+struct HtmlFlexLine
+{
+    first:    u64
+    last:     u64
+    cross:    f32
+    baseline: f32
 }
 
 // The margin box one float occupies, and the side it is tucked against.
@@ -433,7 +473,7 @@ impl HtmlLayout
     // two entries, which costs a little memory and never a wrong width.
     mtd measure(styleIndex: u32, text: string)->f32
     {
-        if not text.count
+        if not text.count or .styles[styleIndex].fontSize <= 0
         {
             return 0
         }
@@ -636,19 +676,17 @@ impl HtmlLayout
             return
         }
 
+        let container = .boxes[parentBox].kind
         if style.isOutOfFlow()
         {
             // A positioned box leaves the flow entirely; it is still a child of this box so the
             // painter finds it, and it is laid out against the box it is positioned in.
-            .flushInline(parentBox, pending, false)
-            let box = .buildBox(parentBox, node)
-            .boxes[parentBox].children.add(box)
+            .buildOutOfLine(parentBox, node, pending)
             return
         }
 
         // Every element child of a flex or grid container is one of its items, whatever display it
         // asked for. Only a run of raw text becomes an anonymous item.
-        let container = .boxes[parentBox].kind
         if container == .Flex or container == .Grid
         {
             .flushInline(parentBox, pending, false)
@@ -661,9 +699,7 @@ impl HtmlLayout
         // what takes it out of the stack.
         if style.floatLeft or style.floatRight
         {
-            .flushInline(parentBox, pending, false)
-            let box = .buildBox(parentBox, node)
-            .boxes[parentBox].children.add(box)
+            .buildOutOfLine(parentBox, node, pending)
             return
         }
 
@@ -691,40 +727,132 @@ impl HtmlLayout
         .boxes[parentBox].children.add(box)
     }
 
+    // Emits a float or a positioned box, which does not end the line it stands on: the line keeps its place among its items.
+    private mtd buildOutOfLine(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
+    {
+        let kind   = .boxes[parentBox].kind
+        var onLine = kind == .Block or kind == .TableCell
+        if onLine
+        {
+            onLine = false
+            for item in pending where item.kind != .Space
+            {
+                onLine = true
+                break
+            }
+        }
+
+        if not onLine
+        {
+            .flushInline(parentBox, pending, false)
+        }
+
+        let box = .buildBox(parentBox, node)
+        .boxes[parentBox].children.add(box)
+        if onLine
+        {
+            var item: HtmlInlineItem
+            item.kind  = .OutOfLine
+            item.style = .styleIndexOf(node)
+            item.node  = node
+            item.box   = box
+            pending.add(#move item)
+            .boxes[box].onLine = true
+        }
+    }
+
     // Emits an inline element as a run of items framed by its open and close markers.
     private mtd buildInlineBox(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
     {
-        // The two edge widths are read before anything else runs, because building the content of
-        // this element can append generated styles and move the table they were read from.
-        let style     = .styleIndexOf(node)
-        let basis     = .viewport.x
-        let leftEdge  = .resolveLength(.styles[style].padding.left, style, basis) + .styles[style].borderLeft.width
-        let rightEdge = .resolveLength(.styles[style].padding.right, style, basis) + .styles[style].borderRight.width
-
-        // The edges carry the face's extent so the element's background can cover its padding.
-        let face = .font(style)
-
-        var open: HtmlInlineItem
-        open.kind    = .OpenInline
-        open.style   = style
-        open.node    = node
-        open.width   = leftEdge
-        open.ascent  = face.ascent
-        open.descent = -face.descent
-        pending.add(#move open)
-
+        let style = .styleIndexOf(node)
+        let start = pending.count
+        pending.add(.inlineEdge(.OpenInline, node, style))
         .emitPseudo(parentBox, node, .Before, pending)
         .buildInlineChildren(parentBox, node, pending)
         .emitPseudo(parentBox, node, .After, pending)
+        pending.add(.inlineEdge(.CloseInline, node, style))
 
-        var close: HtmlInlineItem
-        close.kind    = .CloseInline
-        close.style   = style
-        close.node    = node
-        close.width   = rightEdge
-        close.ascent  = face.ascent
-        close.descent = -face.descent
-        pending.add(#move close)
+        let parent = .document.constNode(node).parent
+        .raiseInline(pending, start, parent == HtmlNoNode ? style : .styleIndexOf(parent))
+    }
+
+    // The item that starts or ends an inline element. It carries the extent of the face of the element.
+    private mtd inlineEdge(kind: HtmlInlineKind, node, style: u32)->HtmlInlineItem
+    {
+        var item: HtmlInlineItem
+        item.kind  = kind
+        item.style = style
+        item.node  = node
+        .setExtent(ref item)
+        .measureInlineEdge(ref item, 0)
+        return item
+    }
+
+    // Gives the edge of an inline element the width of its margin, border and padding.
+    private mtd measureInlineEdge(item: *HtmlInlineItem, basis: f32)
+    {
+        let style   = ref .styles[item.style]
+        let opens   = item.kind == .OpenInline
+        let margin  = .resolveLength(opens ? style.margin.left : style.margin.right, item.style, basis)
+        let padding = .resolveLength(opens ? style.padding.left : style.padding.right, item.style, basis)
+        item.margin = margin
+        item.width  = margin + (opens ? style.borderLeft.width : style.borderRight.width) + padding
+    }
+
+    // Moves the items of the inline element that starts at `start` and has just ended by the shift of its own baseline.
+    private mtd raiseInline(pending: *Array!{HtmlInlineItem}, start: u64, parentStyle: u32)
+    {
+        let last  = pending.backPtr()
+        let align = .styles[last.style].verticalAlign
+        if align == .Top or align == .Bottom
+        {
+            let node = last.node
+            for index in start until pending.count where pending[index].aligned == HtmlNoNode
+            {
+                pending[index].aligned  = node
+                pending[index].atBottom = align == .Bottom
+            }
+
+            return
+        }
+
+        let raise = .baselineRaise(last.style, parentStyle, last)
+        if raise
+        {
+            for index in start until pending.count where pending[index].aligned == HtmlNoNode
+            {
+                pending[index].raise += raise
+            }
+        }
+    }
+
+    // Gives an item the extent of the face its style names.
+    private mtd setExtent(item: *HtmlInlineItem)
+    {
+        let font = .font(item.style)
+        let some = .styles[item.style].fontSize > 0
+        item.ascent  = some ? font.ascent : 0
+        item.descent = some ? -font.descent : 0
+    }
+
+    // Returns how far `vertical-align` lifts something of the given extent above the baseline of its parent. The top and
+    // bottom of the line are not known here, so they lift nothing.
+    private mtd baselineRaise(styleIndex, parentIndex: u32, extent: *const HtmlInlineItem)->f32
+    {
+        let style      = ref .styles[styleIndex]
+        let parent     = ref .styles[parentIndex]
+        let parentFont = .font(parentIndex)
+        let visible    = parent.fontSize > 0 ? 1.0_f32 : 0.0_f32
+        switch style.verticalAlign
+        {
+        case .Super:      return parent.fontSize / 3 + visible
+        case .Sub:        return -parent.fontSize / 5 - visible
+        case .Middle:     return (parentFont.xHeight * visible - extent.ascent + extent.descent) * 0.5
+        case .TextTop:    return parentFont.ascent * visible - extent.ascent
+        case .TextBottom: return parentFont.descent * visible + extent.descent
+        case .Offset:     return .resolveLength(style.verticalOffset, styleIndex, style.resolvedLineHeight(.pool, .font(styleIndex).height))
+        case .Baseline, .Top, .Bottom: return 0
+        }
     }
 
     private mtd buildInlineChildren(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
@@ -783,7 +911,11 @@ impl HtmlLayout
 
         if .styles[style].hasContent
         {
+            let start = pending.count
+            pending.add(.inlineEdge(.OpenInline, node, style))
             .appendText(pending, node, style, .pool.text(.styles[style].content))
+            pending.add(.inlineEdge(.CloseInline, node, style))
+            .raiseInline(pending, start, .styleIndexOf(node))
         }
     }
 
@@ -889,6 +1021,7 @@ impl HtmlLayout
             return
         }
 
+        // What remains of a line without content is the floats and the positioned boxes, which the block already has.
         if not HtmlLayout.hasVisibleItem(pending)
         {
             pending.clear()
@@ -899,7 +1032,13 @@ impl HtmlLayout
         // of inline content becomes an anonymous item, which is what makes text written directly
         // inside a flex row take part in that row.
         let ownsInline = .boxes[box].kind == .Block
-        if final and ownsInline and .boxes[box].children.isEmpty()
+        var outOfLine  = 0_u64
+        for item in pending where item.kind == .OutOfLine
+        {
+            outOfLine += 1
+        }
+
+        if final and ownsInline and .boxes[box].children.count == outOfLine
         {
             .takeItems(box, pending)
             return
@@ -922,8 +1061,17 @@ impl HtmlLayout
         {
             switch item.kind
             {
-            case .Text, .Atomic, .Break, .Tab:      return true
-            case .Space, .OpenInline, .CloseInline: break
+            case .Text, .Atomic, .Break, .Tab:
+                return true
+
+            case .Space, .OutOfLine:
+                break
+
+            case .OpenInline, .CloseInline:
+                if item.width
+                {
+                    return true
+                }
             }
         }
 
@@ -1157,13 +1305,6 @@ private impl HtmlLayout
         return result
     }
 
-    // HTML/CSS collapses ASCII whitespace. Latin-1 space bytes can occur inside UTF-8 runes.
-    func isTextSpace(character: u8)->bool => character == ' ' or
-                                             character == '\t' or
-                                             character == '\n' or
-                                             character == '\r' or
-                                             character == 0x0C
-
     // Native byte reads can be widened to one machine word. Keep the final bytes in padded
     // local storage so a text slice ending on a guard-page boundary remains safe to scan.
     #[Swag.Optimize(false)]
@@ -1174,7 +1315,7 @@ private impl HtmlLayout
         var result    = start
         while result < directEnd
         {
-            if HtmlLayout.isTextSpace(text[result])
+            if isHtmlSpace(text[result])
             {
                 return result
             }
@@ -1192,7 +1333,7 @@ private impl HtmlLayout
         Swag.memcpy(ref tail[0], text.buffer + result, tailCount)
         for index in tailCount
         {
-            if HtmlLayout.isTextSpace(tail[index])
+            if isHtmlSpace(tail[index])
             {
                 return result + index
             }
@@ -1209,8 +1350,6 @@ private impl HtmlLayout
     mtd appendText(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, text: string)
     {
         let style      = ref .styles[styleIndex]
-        let font       = .font(styleIndex)
-        let collapse   = style.whiteSpace == .Normal or style.whiteSpace == .NoWrap
         let keepBreaks = style.whiteSpace == .Pre or style.whiteSpace == .PreWrap or style.whiteSpace == .PreLine
         let keepSpaces = style.whiteSpace == .Pre or style.whiteSpace == .PreWrap
 
@@ -1238,7 +1377,7 @@ private impl HtmlLayout
                 }
                 else
                 {
-                    .appendSpace(pending, node, styleIndex, font, collapse, index, index + eat)
+                    .appendSpace(pending, node, styleIndex, index, index + eat)
                 }
 
                 index += eat
@@ -1259,18 +1398,17 @@ private impl HtmlLayout
                 item.sourceStart = cast(u32, index)
                 item.sourceEnd   = cast(u32, index + 1)
                 item.width       = style.tabSize > 0 ? style.tabSize : .measure(styleIndex, "    ")
-                item.ascent      = font.ascent
-                item.descent     = -font.descent
+                .setExtent(ref item)
                 pending.add(#move item)
                 index += 1
                 continue
             }
 
-            if HtmlLayout.isTextSpace(character)
+            if isHtmlSpace(character)
             {
                 if not keepSpaces
                 {
-                    .appendSpace(pending, node, styleIndex, font, collapse, index, index + 1)
+                    .appendSpace(pending, node, styleIndex, index, index + 1)
                     index += 1
                     continue
                 }
@@ -1297,8 +1435,7 @@ private impl HtmlLayout
                 item.sourceStart = cast(u32, index)
                 item.sourceEnd   = cast(u32, end)
                 item.width       = .measure(styleIndex, .inlineText(ref item)) + style.wordSpacing * cast(f32, spaces)
-                item.ascent      = font.ascent
-                item.descent     = -font.descent
+                .setExtent(ref item)
                 pending.add(#move item)
                 index = end
                 continue
@@ -1370,10 +1507,9 @@ private impl HtmlLayout
                 item.sourceStart = cast(u32, fragStart)
                 item.sourceEnd   = cast(u32, fragEnd + shyEat)
                 item.width       = .measure(styleIndex, .inlineText(ref item))
-                item.ascent      = font.ascent
-                item.descent     = -font.descent
-                item.softHyphen  = shyEat != 0
-                item.remapped    = stored.remapped
+                .setExtent(ref item)
+                item.softHyphen = shyEat != 0
+                item.remapped   = stored.remapped
                 pending.add(#move item)
                 fragStart = fragEnd + shyEat
             }
@@ -1414,25 +1550,32 @@ private impl HtmlLayout
         return value >= 0x20000 and value <= 0x3FFFD
     }
 
-    // Adds one collapsible space, unless the previous item already opened one.
-    mtd appendSpace(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, font: *Font, collapse: bool, sourceStart, sourceEnd: u64)
+    // Adds one collapsible space, unless one stands before it, even in another element, or it starts a line.
+    mtd appendSpace(pending: *Array!{HtmlInlineItem}, node: u32, styleIndex: u32, sourceStart, sourceEnd: u64)
     {
-        if collapse and pending.count
+        var at = pending.count
+        while at and
+              (pending[at - 1].kind == .OpenInline or
+               pending[at - 1].kind == .CloseInline or
+               pending[at - 1].kind == .OutOfLine)
         {
-            let previous = pending.backPtr()
-            if previous.kind == .Space or previous.kind == .Break
-            {
-                if previous.node == node
-                {
-                    previous.sourceEnd = cast(u32, sourceEnd)
-                }
-
-                return
-            }
+            at -= 1
         }
 
-        if collapse and pending.isEmpty()
+        if not at
         {
+            return
+        }
+
+        let previous = ref pending[at - 1]
+        let mode     = .styles[previous.style].whiteSpace
+        if previous.kind == .Break or previous.kind == .Space and mode != .Pre and mode != .PreWrap
+        {
+            if previous.node == node
+            {
+                previous.sourceEnd = cast(u32, sourceEnd)
+            }
+
             return
         }
 
@@ -1446,8 +1589,7 @@ private impl HtmlLayout
         item.sourceStart = cast(u32, sourceStart)
         item.sourceEnd   = cast(u32, sourceEnd)
         item.width       = .measure(styleIndex, " ") + .styles[styleIndex].wordSpacing
-        item.ascent      = font.ascent
-        item.descent     = -font.descent
+        .setExtent(ref item)
         pending.add(#move item)
     }
 }
@@ -1465,28 +1607,35 @@ impl HtmlLayout
         return result
     }
 
-    // Returns the shrink-to-fit width a box asks of its container: its content width plus
-    // borders, padding and margins, kept within `available`.
+    // Returns the horizontal margins of a box as one length, an automatic one counting for nothing.
+    private mtd const horizontalMargins(box: u32, containingWidth: f32)->f32
+    {
+        let styleIndex = .boxes[box].style
+        let style      = ref .styles[styleIndex]
+        return .resolveLength(style.margin.left, styleIndex, containingWidth) + .resolveLength(style.margin.right, styleIndex, containingWidth)
+    }
+
+    // Returns the shrink-to-fit width a box asks of its container: what its content takes on one line, kept within
+    // `available` but never under what the content needs, plus borders, padding and margins.
     //
     // Intrinsic widths are border-box measures, while `layoutBlockBox` takes the width of the
     // container and takes the margins out of it. Without the margins here, a box that has some
     // ends up narrower than its content and wraps text that fits.
-    private mtd const shrinkToFit(box: u32, intrinsicMax, available: f32)->f32
+    private mtd shrinkToFit(box: u32, available: f32)->f32
     {
-        let styleIndex = .boxes[box].style
-        let style      = ref .styles[styleIndex]
-        var margins    = 0.0_f32
-        if not style.margin.left.isAuto()
-        {
-            margins += .resolveLength(style.margin.left, styleIndex, available)
-        }
+        let intrinsic = .intrinsicWidths(box)
+        let margins   = .horizontalMargins(box, available)
+        return Math.min(Math.max(intrinsic.min + margins, available), intrinsic.max + margins)
+    }
 
-        if not style.margin.right.isAuto()
-        {
-            margins += .resolveLength(style.margin.right, styleIndex, available)
-        }
-
-        return Math.clamp(intrinsicMax + margins, 0, available)
+    // Returns the border width of a float or of a box on a line, which takes no more room than its content asks for.
+    private mtd looseBorderWidth(box: u32, contentWidth: f32, containing: HtmlContainingBlock)->f32
+    {
+        let style = ref .styles[.boxes[box].style]
+        let auto  = style.width.isAuto() or style.width.isNone()
+        let room  = auto and .boxes[box].kind != .Replaced ? .shrinkToFit(box, contentWidth) : contentWidth
+        .boxes[box].heightBasis = containing.hasHeight ? containing.height : -1
+        return .blockBorderWidth(box, room - .horizontalMargins(box, contentWidth), contentWidth)
     }
 
     private mtd const verticalExtra(box: u32, containingWidth: f32)->f32
@@ -1498,116 +1647,138 @@ impl HtmlLayout
         return result
     }
 
+    // Reports whether a box starts a block formatting context: no margin crosses its edges, and it owns its floats.
+    private mtd const isFormattingContext(box: u32)->bool
+    {
+        let target = ref .boxes[box]
+        let style  = ref .styles[target.style]
+        if target.kind != .Block or
+           style.display == .InlineBlock or
+           style.flowRoot or
+           style.overflowX != .Visible or
+           style.overflowY != .Visible or
+           style.position == .Absolute or
+           style.position == .Fixed or
+           style.floatLeft or
+           style.floatRight
+        {
+            return true
+        }
+
+        // The root element, and the items of the containers that place their children themselves.
+        let parent = target.parent
+        return parent == HtmlNoNode or
+               parent == .root or
+               .boxes[parent].kind == .Flex or
+               .boxes[parent].kind == .Grid
+    }
+
     // Reports whether a box keeps its children's margins inside itself, which is what stops a
     // margin from collapsing through its edge.
     private mtd const sealsTopMargin(box: u32, containingWidth: f32)->bool
     {
         let style = ref .styles[.boxes[box].style]
-        if style.borderTop.width > 0
-        {
-            return true
-        }
-
-        if .resolveLength(style.padding.top, .boxes[box].style, containingWidth) > 0
-        {
-            return true
-        }
-
-        if .boxes[box].kind != .Block
-        {
-            return true
-        }
-
-        if style.overflowY != .Visible or style.position == .Absolute or style.position == .Fixed
-        {
-            return true
-        }
-
-        return not .boxes[box].items.isEmpty()
+        return style.borderTop.width > 0 or
+               .resolveLength(style.padding.top, .boxes[box].style, containingWidth) > 0 or
+               not .boxes[box].items.isEmpty() or
+               .isFormattingContext(box)
     }
 
+    // The height is not looked at here: a box that does not end where its content does also stops the margins, which
+    // `layoutBlockBox` notes in `endsApart`.
     private mtd const sealsBottomMargin(box: u32, containingWidth: f32)->bool
     {
         let style = ref .styles[.boxes[box].style]
-        if style.borderBottom.width > 0
-        {
-            return true
-        }
-
-        if .resolveLength(style.padding.bottom, .boxes[box].style, containingWidth) > 0
-        {
-            return true
-        }
-
-        if .boxes[box].kind != .Block
-        {
-            return true
-        }
-
-        if style.overflowY != .Visible or style.position == .Absolute or style.position == .Fixed
-        {
-            return true
-        }
-
-        if not style.height.isAuto()
-        {
-            return true
-        }
-
-        return not .boxes[box].items.isEmpty()
+        return style.borderBottom.width > 0 or
+               .resolveLength(style.padding.bottom, .boxes[box].style, containingWidth) > 0 or
+               not .boxes[box].items.isEmpty() or
+               .isFormattingContext(box)
     }
 
-    // Returns the top margin a box exposes, after the margins of its first children have
-    // collapsed into it.
-    private mtd const collapsedTop(box: u32, containingWidth: f32)->f32
+    // Reports whether nothing separates the top margin of a box from its bottom one, so that all the margins around and
+    // inside it are one margin.
+    private mtd const collapsesThrough(box: u32, containingWidth: f32)->bool
     {
-        let style  = ref .styles[.boxes[box].style]
-        var result = .resolveLength(style.margin.top, .boxes[box].style, containingWidth)
+        let style      = ref .styles[.boxes[box].style]
+        let styleIndex = .boxes[box].style
+        if .sealsTopMargin(box, containingWidth) or
+           style.borderBottom.width > 0 or
+           .resolveLength(style.padding.bottom, styleIndex, containingWidth) > 0 or
+           (not style.height.isAuto() and (style.height.kind != .Pixels or style.height.value > 0)) or
+           (not style.minHeight.isAuto() and
+            not style.minHeight.isNone() and
+            .resolveLength(style.minHeight, styleIndex, 0) > 0)
+        {
+            return false
+        }
+
+        let inner = Math.max(containingWidth - .horizontalExtra(box, containingWidth), 0)
+        for child in .boxes[box].children where .styles[.boxes[child].style].isInFlow()
+        {
+            if not .collapsesThrough(child, inner)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Adds to `margins` the top margin of a box, and those inside it that collapse with it. Returns whether they reach its
+    // bottom margin, which the caller then adds: a box is placed by the margins above that one.
+    private mtd const addTopMargins(box: u32, containingWidth: f32, margins: *HtmlMargins)->bool
+    {
+        let styleIndex = .boxes[box].style
+        let style      = ref .styles[styleIndex]
+        margins.add(.resolveLength(style.margin.top, styleIndex, containingWidth))
         if .sealsTopMargin(box, containingWidth)
         {
-            return result
+            return false
         }
 
         let inner = Math.max(containingWidth - .horizontalExtra(box, containingWidth), 0)
-        for child in .boxes[box].children
+        for child in .boxes[box].children where .styles[.boxes[child].style].isInFlow()
         {
-            if .styles[.boxes[child].style].isOutOfFlow()
+            if .boxes[child].clears or not .addTopMargins(child, inner, margins)
             {
-                continue
+                return false
             }
 
-            result = Math.max(result, .collapsedTop(child, inner))
-            break
+            margins.add(.bottomMargin(child, inner))
         }
 
-        return result
+        return .collapsesThrough(box, containingWidth)
     }
 
-    private mtd const collapsedBottom(box: u32, containingWidth: f32)->f32
+    private mtd const bottomMargin(box: u32, containingWidth: f32)->f32 => .resolveLength(.styles[.boxes[box].style].margin.bottom, .boxes[box].style, containingWidth)
+
+    // Adds to `margins` the bottom margin of a box, and those that collapse with it.
+    private mtd const addBottomMargins(box: u32, containingWidth: f32, margins: *HtmlMargins)
     {
-        let style  = ref .styles[.boxes[box].style]
-        var result = .resolveLength(style.margin.bottom, .boxes[box].style, containingWidth)
-        if .sealsBottomMargin(box, containingWidth)
+        margins.add(.bottomMargin(box, containingWidth))
+        if .boxes[box].endsApart or .sealsBottomMargin(box, containingWidth)
         {
-            return result
+            return
         }
 
-        let inner = Math.max(containingWidth - .horizontalExtra(box, containingWidth), 0)
-        var last  = HtmlNoNode
-        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        let inner    = Math.max(containingWidth - .horizontalExtra(box, containingWidth), 0)
+        let children = ref .boxes[box].children
+        for at in reversed(children.count) where .styles[.boxes[children[at]].style].isInFlow()
         {
-            last = child
-        }
+            let child = children[at]
+            if not .collapsesThrough(child, inner)
+            {
+                .addBottomMargins(child, inner, margins)
+                return
+            }
 
-        if last != HtmlNoNode
-        {
-            result = Math.max(result, .collapsedBottom(last, inner))
+            discard .addTopMargins(child, inner, margins)
+            margins.add(.bottomMargin(child, inner))
         }
-
-        return result
     }
 
-    // Measures what a box would take on one line, and what it needs at its narrowest.
+    // Measures what a box would take on one line, and what it needs at its narrowest, borders and padding included.
+    // A percentage counts for nothing here, since the width it is a share of is what is being looked for.
     mtd intrinsicWidths(box: u32)->HtmlIntrinsicWidths
     {
         if .boxes[box].hasIntrinsic
@@ -1615,85 +1786,32 @@ impl HtmlLayout
             return HtmlIntrinsicWidths{.boxes[box].minContent, .boxes[box].maxContent}
         }
 
-        var result: #returntype
-        let style = ref .styles[.boxes[box].style]
-
-        if .boxes[box].kind == .Replaced
+        var result: HtmlIntrinsicWidths
+        let styleIndex = .boxes[box].style
+        let style      = ref .styles[styleIndex]
+        let kind       = .boxes[box].kind
+        let extra      = .horizontalExtra(box, 0) + .boxes[box].markerWidth
+        if style.width.kind == .Pixels and kind != .Replaced
         {
-            let size = .replacedSize(box, .viewport.x)
-            result.min = size.x
-            result.max = size.x
-        }
-        else if .boxes[box].items.count
-        {
-            var line = 0.0_f32
-            for item in .boxes[box].items
-            {
-                var width = item.width
-                if item.kind == .Atomic and item.box != HtmlNoNode
-                {
-                    let inner = .intrinsicWidths(item.box)
-                    width      = inner.max
-                    result.min = Math.max(result.min, inner.min)
-                }
-                else if item.kind == .Text
-                {
-                    result.min = Math.max(result.min, width)
-                }
-
-                if item.kind == .Break
-                {
-                    line = 0
-                    continue
-                }
-
-                line       += width
-                result.max = Math.max(result.max, line)
-            }
-        }
-        else if .boxes[box].kind == .Flex and .styles[.boxes[box].style].flexDirection == .Row
-        {
-            var minimum = 0.0_f32
-            var count   = 0_u32
-            for child in .boxes[box].children
-            {
-                let inner = .intrinsicWidths(child)
-                result.min = Math.max(result.min, inner.min)
-                result.max += inner.max
-                minimum    += inner.min
-                count      += 1
-            }
-
-            if count > 1
-            {
-                let gap = .resolveLength(style.columnGap, .boxes[box].style, .viewport.x) * cast(f32, (count - 1))
-                result.max += gap
-                if style.flexWrap == .NoWrap
-                {
-                    result.min = minimum + gap
-                }
-            }
+            // A definite width overrides what the content would ask for.
+            let width = style.boxSizing == .BorderBox ? style.width.value : style.width.value + extra
+            result = {width, width}
         }
         else
         {
-            for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
-            {
-                let inner = .intrinsicWidths(child)
-                result.min = Math.max(result.min, inner.min)
-                result.max = Math.max(result.max, inner.max)
-            }
+            result = .contentWidths(box)
         }
 
-        // A definite width overrides what the content would ask for.
-        if style.width.kind == .Pixels
+        if style.maxWidth.kind == .Pixels
         {
-            result.min = style.width.value
-            result.max = style.width.value
+            let limit = Math.max(style.boxSizing == .BorderBox ? style.maxWidth.value : style.maxWidth.value + extra, extra)
+            result.min = Math.min(result.min, limit)
+            result.max = Math.min(result.max, limit)
         }
 
-        let extra = .horizontalExtra(box, .viewport.x)
-        result.min += extra + .boxes[box].markerWidth
-        result.max += extra + .boxes[box].markerWidth
+        let floor = style.minWidth.kind == .Pixels ? style.minWidth.value + (style.boxSizing == .BorderBox ? 0 : extra) : 0
+        result.min = Math.max(result.min, Math.max(floor, extra))
+        result.max = Math.max(result.max, result.min)
 
         .boxes[box].minContent   = result.min
         .boxes[box].maxContent   = result.max
@@ -1701,8 +1819,233 @@ impl HtmlLayout
         return result
     }
 
-    // Returns the size a replaced element draws at.
-    private mtd replacedSize(box: u32, containingWidth: f32)->Math.Point
+    // Measures the content of a box, borders and padding included, whatever width its style gives it.
+    private mtd contentWidths(box: u32)->HtmlIntrinsicWidths
+    {
+        var result: HtmlIntrinsicWidths
+        let kind  = .boxes[box].kind
+        let style = ref .styles[.boxes[box].style]
+        if kind == .Replaced
+        {
+            // A share of a width that is not known counts for nothing, and lets the element shrink as far as needed.
+            let size = .replacedSize(box, -1)
+            result = {style.width.isShare(.pool) or style.maxWidth.isShare(.pool) ? 0 : size.x, size.x}
+        }
+        else if .boxes[box].items.count
+        {
+            result = .inlineIntrinsicWidths(box)
+        }
+        else if kind == .Flex and (style.flexDirection == .Row or style.flexDirection == .RowReverse)
+        {
+            result = .flexIntrinsicWidths(box)
+        }
+        else
+        {
+            result = .blockIntrinsicWidths(box)
+        }
+
+        let extra = .horizontalExtra(box, 0) + .boxes[box].markerWidth
+        result.min += extra
+        result.max += extra
+        return result
+    }
+
+    // Measures the content of a block of lines.
+    private mtd inlineIntrinsicWidths(box: u32)->HtmlIntrinsicWidths
+    {
+        var result: HtmlIntrinsicWidths
+
+        // What stands on the current line, the spaces that would end it, and what no break separates.
+        var line   = 0.0_f32
+        var spaces = 0.0_f32
+        var word   = 0.0_f32
+        for index in .boxes[box].items.count
+        {
+            let item  = .boxes[box].items[index]
+            var width = item.width
+            var least = width
+            if item.kind == .OutOfLine and .styles[item.style].isOutOfFlow()
+            {
+                continue
+            }
+
+            if item.kind == .OutOfLine
+            {
+                // A float stands beside the line, and can go below it.
+                let inner   = .intrinsicWidths(item.box)
+                let margins = .horizontalMargins(item.box, 0)
+                line       += inner.max + margins
+                result.min = Math.max(result.min, inner.min + margins)
+                result.max = Math.max(result.max, line)
+                continue
+            }
+
+            if item.kind == .Atomic and item.box != HtmlNoNode
+            {
+                let inner   = .intrinsicWidths(item.box)
+                let margins = .horizontalMargins(item.box, 0)
+                width = inner.max + margins
+                least = inner.min + margins
+            }
+
+            switch item.kind
+            {
+            case .Break:
+                line   = 0
+                spaces = 0
+                word   = 0
+
+            case .Space:
+                let mode = .styles[item.style].whiteSpace
+                if mode == .Pre or mode == .PreWrap
+                {
+                    line       += spaces + width
+                    spaces     = 0
+                    result.max = Math.max(result.max, line)
+                }
+                else if line > 0
+                {
+                    spaces += width
+                }
+
+                word += least
+
+            default:
+                if .canBreakBefore(box, index)
+                {
+                    word = 0
+                }
+
+                word       += least
+                line       += spaces + width
+                spaces     = 0
+                result.min = Math.max(result.min, word)
+                result.max = Math.max(result.max, line)
+            }
+        }
+
+        return result
+    }
+
+    // Measures the content of a row of flex items.
+    private mtd flexIntrinsicWidths(box: u32)->HtmlIntrinsicWidths
+    {
+        var result: HtmlIntrinsicWidths
+        let style = ref .styles[.boxes[box].style]
+        var sum   = 0.0_f32
+        var count = 0_u32
+        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            let inner   = .intrinsicWidths(child)
+            let margins = .horizontalMargins(child, 0)
+            var least   = inner.min
+            var most    = inner.max
+
+            // The base size bounds an item that does not grow past it, or does not shrink under it.
+            let itemStyle = ref .styles[.boxes[child].style]
+            let extra     = .horizontalExtra(child, 0)
+            let base      = .writtenSize(itemStyle.flexBasis, child, extra, 0, false)
+            if base >= 0 and itemStyle.flexGrow <= 0
+            {
+                let floor = .leastItemWidth(child, .contentWidths(child).min, extra, 0)
+                least = Math.max(Math.min(least, base), floor)
+                most  = Math.max(Math.min(most, base), floor)
+            }
+
+            if base >= 0 and itemStyle.flexShrink <= 0
+            {
+                least = Math.max(least, base)
+                most  = Math.max(most, base)
+            }
+
+            result.min = Math.max(result.min, inner.min + margins)
+            result.max += most + margins
+            sum        += least + margins
+            count      += 1
+        }
+
+        if count > 1
+        {
+            let gap = .resolveLength(style.columnGap, .boxes[box].style, 0) * cast(f32, count - 1)
+            result.max += gap
+            sum        += gap
+        }
+
+        // Items that can wrap ask for no less than the widest of them.
+        if style.flexWrap == .NoWrap
+        {
+            result.min = sum
+        }
+        else
+        {
+            result.max = Math.max(result.max, result.min)
+        }
+
+        return result
+    }
+
+    // Measures the content of a box that stacks its children. Floats stand beside each other, up to the block that
+    // follows them.
+    private mtd blockIntrinsicWidths(box: u32)->HtmlIntrinsicWidths
+    {
+        var result: HtmlIntrinsicWidths
+        var floatLeft  = 0.0_f32
+        var floatRight = 0.0_f32
+        for child in .boxes[box].children where not .boxes[child].onLine and not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            let style = ref .styles[.boxes[child].style]
+            if style.clearLeft or style.clearRight
+            {
+                result.max = Math.max(result.max, floatLeft + floatRight)
+                floatLeft  = style.clearLeft ? 0 : floatLeft
+                floatRight = style.clearRight ? 0 : floatRight
+            }
+
+            let inner   = .intrinsicWidths(child)
+            let margins = .horizontalMargins(child, 0)
+            result.min = Math.max(result.min, inner.min + margins)
+            if style.floatLeft
+            {
+                floatLeft += inner.max + margins
+                continue
+            }
+
+            if style.floatRight
+            {
+                floatRight += inner.max + margins
+                continue
+            }
+
+            // A block that starts a formatting context stands beside the floats, which its margins may overlap.
+            var width = inner.max + margins
+            if .isFormattingContext(child)
+            {
+                let left  = .resolveLength(style.margin.left, .boxes[child].style, 0)
+                let right = .resolveLength(style.margin.right, .boxes[child].style, 0)
+                width = inner.max + (floatLeft > 0 ? Math.max(left, floatLeft) : left) + (floatRight > 0 ? Math.max(right, floatRight) : right)
+            }
+            else if .boxes[child].node == HtmlNoNode
+            {
+                // So do the lines of the block itself.
+                width += floatLeft + floatRight
+            }
+            else
+            {
+                width = Math.max(width, floatLeft + floatRight)
+            }
+
+            result.max = Math.max(result.max, width)
+            floatLeft  = 0
+            floatRight = 0
+        }
+
+        result.max = Math.max(result.max, floatLeft + floatRight)
+        return result
+    }
+
+    // Returns the size a replaced element draws at. `containingWidth` is negative when it is not known. Without `ownWidth`,
+    // that is the size it would have if its style gave it no width.
+    private mtd replacedSize(box: u32, containingWidth: f32, ownWidth = true)->Math.Point
     {
         var result: #returntype
         let node  = .boxes[box].node
@@ -1748,28 +2091,54 @@ impl HtmlLayout
             // Leave room for the body margins and the line's baseline. The cover's view box
             // keeps its own aspect ratio and the containing block still owns its width.
             let height = Math.max(.viewport.y - style.fontSize - 16, 1)
-            let scale  = Math.min(containingWidth / natural.x, height / natural.y)
+            let scale  = Math.min((containingWidth >= 0 ? containingWidth : .viewport.x) / natural.x, height / natural.y)
             result = {natural.x * scale, natural.y * scale}
         }
 
-        if not style.width.isAuto() and not style.width.isNone()
+        // The other side follows the one that the style gives.
+        let ratio    = result.x / Math.max(result.y, 0.01)
+        let extraX   = .horizontalExtra(box, Math.max(containingWidth, 0))
+        let extraY   = .verticalExtra(box, Math.max(containingWidth, 0))
+        let basisY   = .boxes[box].heightBasis
+        let width    = .writtenSize(style.width, box, extraX, containingWidth, containingWidth >= 0) - extraX
+        let height   = .writtenSize(style.height, box, extraY, basisY, basisY >= 0) - extraY
+        let writtenX = width >= 0 and ownWidth
+        let writtenY = height >= 0
+        if writtenX
         {
-            result.x = .resolveLength(style.width, .boxes[box].style, containingWidth, natural.x)
+            result.x = width
+            result.y = width / ratio
         }
 
-        if not style.maxWidth.isAuto() and not style.maxWidth.isNone()
+        if writtenY
         {
-            result.x = Math.min(result.x, .resolveLength(style.maxWidth, .boxes[box].style, containingWidth, result.x))
+            result.y = height
+            result.x = writtenX ? width : height * ratio
         }
 
-        if not style.height.isAuto() and not style.height.isNone()
+        let mostX  = .writtenSize(style.maxWidth, box, extraX, containingWidth, containingWidth >= 0) - extraX
+        let mostY  = .writtenSize(style.maxHeight, box, extraY, basisY, basisY >= 0) - extraY
+        let leastX = Math.max(.writtenSize(style.minWidth, box, extraX, containingWidth, containingWidth >= 0) - extraX, 0)
+        let leastY = Math.max(.writtenSize(style.minHeight, box, extraY, basisY, basisY >= 0) - extraY, 0)
+        let boundX = Math.max(mostX >= 0 ? mostX : Swag.F32.Max, leastX)
+        let boundY = Math.max(mostY >= 0 ? mostY : Swag.F32.Max, leastY)
+        if not writtenX and not writtenY and result.x > 0 and result.y > 0
         {
-            result.y = .resolveLength(style.height, .boxes[box].style, containingWidth, natural.y)
+            // Both sides keep their proportion as long as the limits allow it.
+            var scale = Math.min(boundX / result.x, boundY / result.y, 1)
+            scale  = Math.max(scale, leastX / result.x, leastY / result.y)
+            result = {result.x * scale, result.y * scale}
         }
-        else if natural.x > 0
+        else if not writtenY
         {
-            result.y = natural.y * result.x / natural.x
+            result.y = Math.clamp(result.x, leastX, boundX) / ratio
         }
+        else if not writtenX
+        {
+            result.x = Math.clamp(result.y, leastY, boundY) * ratio
+        }
+
+        result = {Math.clamp(result.x, leastX, boundX), Math.clamp(result.y, leastY, boundY)}
 
         if entry and entry.isVector
         {
@@ -1800,22 +2169,7 @@ impl HtmlLayout
             .boxes[box].staticPos.y += dy
         }
 
-        for ref item in .boxes[box].items
-        {
-            item.x += dx
-            item.y += dy
-        }
-
-        let children = .boxes[box].children
-        for child in children
-        {
-            .translate(child, dx, dy)
-        }
-
-        for index in .boxes[box].items.count where .boxes[box].items[index].box != HtmlNoNode
-        {
-            .translate(.boxes[box].items[index].box, dx, dy)
-        }
+        .translateContents(box, dx, dy)
     }
 
     // Moves what a box contains while leaving its own border and content rectangles in place.
@@ -1827,6 +2181,18 @@ impl HtmlLayout
             return
         }
 
+        for ref line in .boxes[box].lines
+        {
+            line.top      += dy
+            line.baseline += dy
+            line.left     += dx
+        }
+
+        for ref fragment in .boxes[box].fragments
+        {
+            fragment.rect.offset(dx, dy)
+        }
+
         for ref item in .boxes[box].items
         {
             item.x += dx
@@ -1839,7 +2205,7 @@ impl HtmlLayout
             .translate(child, dx, dy)
         }
 
-        for index in .boxes[box].items.count where .boxes[box].items[index].box != HtmlNoNode
+        for index in .boxes[box].items.count where .boxes[box].items[index].kind == .Atomic and .boxes[box].items[index].box != HtmlNoNode
         {
             .translate(.boxes[box].items[index].box, dx, dy)
         }
@@ -1866,7 +2232,10 @@ impl HtmlLayout
         for boxIndex in .boxes.count
         {
             .boxes[boxIndex].hasIntrinsic    = false
+            .boxes[boxIndex].hasMeasured     = false
+            .boxes[boxIndex].heightBasis     = -1
             .boxes[boxIndex].outOfFlowQueued = false
+            .boxes[boxIndex].clears          = false
             .mergeContinuations(cast(u32, boxIndex))
         }
 
@@ -1881,7 +2250,25 @@ impl HtmlLayout
 
         // A document whose root carries only inline content — bare text, or a lone image — has
         // its items on the root box itself, with no block child to lay them out through.
-        var contentHeight = .boxes[.root].items.count ? .layoutInline(.root, 0, 0, .viewport.x) : .layoutBlockChildren(.root, 0, 0, .viewport.x, containing)
+        var contentHeight = 0.0_f32
+        const MaxClearanceRounds = 8_u32
+        for _ in MaxClearanceRounds
+        {
+            .clearanceMissed = false
+            contentHeight    = .boxes[.root].items.count ?
+                               .layoutInline(.root, 0, 0, .viewport.x, {.viewport.x, .viewport.y, true}) :
+                               .layoutBlockChildren(.root, 0, 0, .viewport.x, containing)
+            if not .clearanceMissed or .shouldStop()
+            {
+                break
+            }
+
+            .floats.clear()
+            for ref measured in .boxes
+            {
+                measured.hasMeasured = false
+            }
+        }
 
         // The document is the root formatting context, so it closes past its own floats.
         for band in .floats
@@ -1944,7 +2331,7 @@ impl HtmlLayout
         var inlineRight = result.right()
         for ref item in target.items
         {
-            if item.box != HtmlNoNode
+            if item.kind == .Atomic and item.box != HtmlNoNode
             {
                 let childBounds = .computePaintBounds(item.box, anchorChildren)
                 let placed      = ref .boxes[item.box]
@@ -1965,6 +2352,13 @@ impl HtmlLayout
             }
         }
 
+        for fragment in target.fragments
+        {
+            let shadow = .styles[fragment.style].boxShadow
+            let area   = shadow == HtmlNoNode ? fragment.rect : .pool.boxShadows[shadow].inkBounds(fragment.rect)
+            ink = ink.isEmpty() ? area : Math.Rectangle.combined(ink, area)
+        }
+
         // An unwrapped run can extend past its own border box without moving nearby boxes.
         // Include its painted right edge independently of the box's used CSS width.
         result.width       = Math.max(result.width, inlineRight - result.x)
@@ -1981,18 +2375,23 @@ impl HtmlLayout
         var inner = containing
         inner.width = contentWidth
 
-        var y            = contentY
-        var previousEdge = 0.0_f32
-        var first        = true
-        let sealsTop     = .sealsTopMargin(box, containing.width)
-        let sealsBottom  = .sealsBottomMargin(box, containing.width)
+        // The margins that follow the last placed child, or the top of the box. At a top that lets them through, they already
+        // moved the box itself.
+        var y    = contentY
+        var gap: HtmlMargins
+        var open = not .sealsTopMargin(box, containing.width)
+
+        // Whether the last box in the flow is an empty one below the floats that it clears.
+        var endsByClearance: bool
 
         let children = .boxes[box].children
-        for child in children
+        for child in children where not .boxes[child].onLine
         {
             if .styles[.boxes[child].style].isOutOfFlow()
             {
-                .queueOutOfFlow(child, contentX, y)
+                // One that would have been on a line would have started it beside the floats.
+                let top = y + gap.size()
+                .queueOutOfFlow(child, .styles[.boxes[child].style].isInlineLevel() ? .lineBand(contentX, contentWidth, top).left : contentX, top)
                 continue
             }
 
@@ -2006,51 +2405,165 @@ impl HtmlLayout
 
             if childStyle.floatLeft or childStyle.floatRight
             {
-                .placeFloat(child, contentX, y, contentWidth, inner)
+                .placeFloat(child, contentX, y + gap.size(), contentWidth, inner)
                 continue
             }
 
-            let childTop = .collapsedTop(child, contentWidth)
-            var gap      = 0.0_f32
-            if first
+            var top     = gap
+            let through = .addTopMargins(child, contentWidth, ref top)
+            var childY  = open ? y : y + top.size()
+
+            // Clearance puts the box below the floats its `clear` names, whatever the margin
+            // collapsing would have produced. Its margins are then its own: when they had already moved the boxes around it,
+            // the layout is wrong and starts again knowing it.
+            var clears = false
+            if childStyle.clearLeft or childStyle.clearRight or .boxes[child].clears
             {
-                if sealsTop
+                let cleared = .clearY(childY, childStyle.clearLeft, childStyle.clearRight)
+                clears = cleared > childY or .boxes[child].clears
+                if clears
                 {
-                    gap = childTop
+                    .clearanceMissed     = .clearanceMissed or (open and not .boxes[child].clears)
+                    .boxes[child].clears = true
+                    childY               = Math.max(cleared, y)
+                    open                 = false
+                }
+            }
+
+            if .floats.count > .floatBase and .isFormattingContext(child)
+            {
+                // Going below the floats is clearance too.
+                .layoutBesideFloats(child, contentX, childY, contentWidth, inner)
+                if open and .boxes[child].rect.y - .boxes[child].relative.y > childY
+                {
+                    .clearanceMissed     = true
+                    .boxes[child].clears = true
                 }
             }
             else
             {
-                gap = Math.max(previousEdge, childTop)
+                .layoutBlockBox(child, contentX, childY, contentWidth, inner)
             }
 
-            // Clearance puts the box below the floats its `clear` names, whatever the margin
-            // collapsing would have produced.
-            var top = y + gap
-            if childStyle.clearLeft or childStyle.clearRight
+            if through
             {
-                top = Math.max(top, .clearY(top, childStyle.clearLeft, childStyle.clearRight))
+                // The box stands at the end of its own top margins, which go on into those that follow.
+                if clears
+                {
+                    top = {}
+                    discard .addTopMargins(child, contentWidth, ref top)
+                    y = childY - top.size()
+                    endsByClearance = true
+                }
+
+                if not open
+                {
+                    gap = top
+                    gap.add(.bottomMargin(child, contentWidth))
+                }
+
+                continue
             }
 
-            .layoutBlockBox(child, contentX, top, contentWidth, inner)
-            y            = .boxes[child].rect.bottom()
-            previousEdge = .collapsedBottom(child, contentWidth)
-            first        = false
+            endsByClearance = false
+            open = false
+            y    = .boxes[child].rect.bottom() - .boxes[child].relative.y
+            gap  = {}
+            .addBottomMargins(child, contentWidth, ref gap)
         }
 
-        // The last child's bottom margin only counts inside this box when the box keeps it; a box
-        // that lets it through already reported it as its own collapsed bottom margin.
+        // The last margins only count inside this box when the box keeps them; a box that lets them through already reported
+        // them as its own.
         var height = y - contentY
-        if sealsBottom and not first
+        if endsByClearance
         {
-            height += previousEdge
+            .boxes[box].endsApart = true
+        }
+
+        if endsByClearance or containing.hasHeight or .sealsBottomMargin(box, containing.width)
+        {
+            height += gap.size()
         }
 
         return Math.max(height, 0)
     }
 
+    // Returns the border width of a block that fills `room`, unless its style says otherwise. Percentages are shares of
+    // `containingWidth`.
+    private mtd blockBorderWidth(box: u32, room, containingWidth: f32)->f32
+    {
+        let styleIndex = .boxes[box].style
+        let style      = ref .styles[styleIndex]
+        let extraX     = .horizontalExtra(box, containingWidth)
+        var result     = Math.max(room, 0)
+        if .boxes[box].kind == .Replaced
+        {
+            return .replacedSize(box, containingWidth).x + extraX
+        }
+
+        if style.width.isIntrinsic()
+        {
+            let intrinsic = .intrinsicWidths(box)
+            result = Math.min(result, style.width.kind == .MinContent ? intrinsic.min : intrinsic.max)
+        }
+        else if not style.width.isAuto() and not style.width.isNone()
+        {
+            result = .resolveLength(style.width, styleIndex, containingWidth) + (style.boxSizing == .BorderBox ? 0 : extraX)
+        }
+
+        return .clampWidth(result, style, styleIndex, containingWidth, extraX)
+    }
+
+    // Places a box that starts a formatting context, whose border box stays clear of the floats: it takes the room that
+    // they leave, or goes below them when it does not fit there.
+    private mtd layoutBesideFloats(box: u32, contentX, startY, contentWidth: f32, containing: HtmlContainingBlock)
+    {
+        let styleIndex  = .boxes[box].style
+        let style       = ref .styles[styleIndex]
+        let marginLeft  = .resolveLength(style.margin.left, styleIndex, contentWidth)
+        let marginRight = .resolveLength(style.margin.right, styleIndex, contentWidth)
+        let left        = contentX + marginLeft
+        let width       = Math.max(contentWidth - marginLeft - marginRight, 0)
+
+        var y = startY
+        for
+        {
+            // The height decides which floats stand beside the box, and the width it gets there decides the height.
+            var band = .floatBandRange(left, width, y, y + 1)
+            for
+            {
+                let room   = band.right - band.left
+                let border = .blockBorderWidth(box, room, contentWidth)
+                var x      = band.left
+                if style.margin.left.isAuto()
+                {
+                    x += Math.max(room - border, 0) * (style.margin.right.isAuto() ? 0.5_f32 : 1.0_f32)
+                }
+
+                .layoutBlockBox(box, x, y, contentWidth, containing, flexBorderWidth: border)
+                let whole = .floatBandRange(left, width, y, y + Math.max(.boxes[box].rect.height, 1))
+                if whole.left <= band.left and whole.right >= band.right
+                {
+                    break
+                }
+
+                band = whole
+            }
+
+            let room     = band.right - band.left
+            let drop     = .nextFloatBottom(y)
+            let narrowed = band.left > left or band.right < left + width
+            if not narrowed or drop <= y or .boxes[box].rect.width <= room + 0.5
+            {
+                break
+            }
+
+            y = drop
+        }
+    }
+
     // Places one block-level box, given the position its collapsed top margin already produced.
-    mtd layoutBlockBox(box: u32, originX, originY, containingWidth: f32, containing: HtmlContainingBlock, flexBorderWidth = -1.0_f32)
+    mtd layoutBlockBox(box: u32, originX, originY, containingWidth: f32, containing: HtmlContainingBlock, flexBorderWidth = -1.0_f32, usedBorderHeight = -1.0_f32)
         where ends .floats
         where ends .outOfFlow
     {
@@ -2066,8 +2579,10 @@ impl HtmlLayout
         let extraX    = borderX + padLeft + padRight
         let extraY    = borderY + padTop + padBottom
 
-        // A flex line supplies the used border width and has already placed the margins.
-        // Percentage sizes and padding still use the container, not the assigned width.
+        .boxes[box].heightBasis = containing.hasHeight ? containing.height : -1
+
+        // What sizes a flex item or a positioned box supplies the used border width, and has already placed the margins.
+        // Percentage sizes and padding still use the container, not the assigned width. It can supply the height too.
         var marginLeft  = 0.0_f32
         var borderWidth = flexBorderWidth
         if flexBorderWidth < 0
@@ -2075,34 +2590,14 @@ impl HtmlLayout
             marginLeft = style.margin.left.isAuto() ? 0 : .resolveLength(style.margin.left, styleIndex, containingWidth)
             let marginRight = style.margin.right.isAuto() ? 0 : .resolveLength(style.margin.right, styleIndex, containingWidth)
 
-            if style.width.isAuto() or style.width.isNone() or style.width.isIntrinsic()
-            {
-                borderWidth = Math.max(containingWidth - marginLeft - marginRight, 0)
-                if style.width.isIntrinsic()
-                {
-                    let intrinsic = .intrinsicWidths(box)
-                    let wanted    = style.width.kind == .MinContent ? intrinsic.min : intrinsic.max
-                    borderWidth = Math.min(borderWidth, wanted)
-                }
-            }
-            else
-            {
-                let value = .resolveLength(style.width, styleIndex, containingWidth)
-                borderWidth = style.boxSizing == .BorderBox ? value : value + extraX
-            }
+            borderWidth = .blockBorderWidth(box, containingWidth - marginLeft - marginRight, containingWidth)
 
-            borderWidth = .clampWidth(borderWidth, style, styleIndex, containingWidth, extraX)
-
-            // Two automatic side margins center the box in what contains it.
-            if style.margin.left.isAuto() and
-               style.margin.right.isAuto() and
-               borderWidth < containingWidth
+            // An automatic left margin takes the room that is left, or shares it with an automatic right one, which centers
+            // the box.
+            if style.margin.left.isAuto()
             {
-                marginLeft = (containingWidth - borderWidth) * 0.5
-            }
-            else if style.margin.left.isAuto() and borderWidth < containingWidth
-            {
-                marginLeft = containingWidth - borderWidth - marginRight
+                let room = Math.max(containingWidth - borderWidth - marginRight, 0)
+                marginLeft = style.margin.right.isAuto() ? room * 0.5 : room
             }
         }
 
@@ -2111,31 +2606,46 @@ impl HtmlLayout
         let contentX     = x + style.borderLeft.width + padLeft
         let contentY     = originY + style.borderTop.width + padTop
 
-        .boxes[box].rect    = Math.Rectangle{x, originY, borderWidth, extraY}
-        .boxes[box].content = Math.Rectangle{contentX, contentY, contentWidth, 0}
+        .boxes[box].rect      = Math.Rectangle{x, originY, borderWidth, extraY}
+        .boxes[box].content   = Math.Rectangle{contentX, contentY, contentWidth, 0}
+        .boxes[box].relative  = {}
+        .boxes[box].endsApart = false
 
         // A child resolves a percentage height only against a parent whose height is already
         // known, so this box settles its own first. That is what makes the classic
         // `html, body, .app { height: 100% }` chain mean anything.
-        let definite = .definiteContentHeight(style, styleIndex, containing, extraY)
+        var definite = .definiteContentHeight(style, styleIndex, containing, extraY)
+        if usedBorderHeight >= 0
+        {
+            definite = {Math.max(usedBorderHeight - extraY, 0), true}
+        }
+        else if definite.has
+        {
+            definite.value = .clampHeight(definite.value, style, styleIndex, containing, extraY)
+        }
 
         var inner: HtmlContainingBlock
         inner.width     = contentWidth
         inner.height    = definite.has ? definite.value : 0
         inner.hasHeight = definite.has
 
+        // The lines that stand between blocks belong to the element that holds them.
+        if .boxes[box].node == HtmlNoNode and .boxes[box].kind == .Block and not definite.has
+        {
+            inner.height    = containing.height
+            inner.hasHeight = containing.hasHeight
+        }
+
         // A box that establishes its own block formatting context owns its floats: they never
         // narrow a line outside it, and its height closes past them. This is also what makes
         // `overflow: hidden` the classic float container.
-        let ownFormattingContext = .boxes[box].kind != .Block or
-                                   style.display == .InlineBlock or
-                                   style.overflowX != .Visible or
-                                   style.overflowY != .Visible or
-                                   style.position == .Absolute or
-                                   style.position == .Fixed or
-                                   style.floatLeft or
-                                   style.floatRight
+        let ownFormattingContext = .isFormattingContext(box)
         let floatMark = .floats.count
+        let outerBase = .floatBase
+        if ownFormattingContext
+        {
+            .floatBase = floatMark
+        }
 
         var contentHeight: f32
         switch .boxes[box].kind
@@ -2143,19 +2653,13 @@ impl HtmlLayout
         case .Replaced:
             let size = .replacedSize(box, containingWidth)
             contentHeight = size.y
-            if flexBorderWidth >= 0 and size.x > 0
+            if size.x > 0 and style.height.isAuto()
             {
                 contentHeight *= contentWidth / size.x
             }
-            else if style.width.isAuto() or style.width.isNone()
-            {
-                borderWidth = size.x + extraX
-                .boxes[box].rect.width    = borderWidth
-                .boxes[box].content.width = size.x
-            }
 
         case .Flex:
-            contentHeight = .layoutFlex(box, contentX, contentY, contentWidth, inner)
+            contentHeight = .layoutFlex(box, contentX, contentY, contentWidth, inner, -1)
 
         case .Grid:
             contentHeight = .layoutGrid(box, contentX, contentY, contentWidth, inner)
@@ -2169,7 +2673,7 @@ impl HtmlLayout
         default:
             if .boxes[box].items.count
             {
-                contentHeight = .layoutInline(box, contentX, contentY, contentWidth)
+                contentHeight = .layoutInline(box, contentX, contentY, contentWidth, inner)
             }
             else
             {
@@ -2184,23 +2688,20 @@ impl HtmlLayout
                 contentHeight = Math.max(contentHeight, .floats.back().rect.bottom() - contentY)
                 .floats.removeBack()
             }
+
+            .floatBase = outerBase
         }
 
         var usedHeight = definite.has ? definite.value : contentHeight
-        usedHeight = .clampHeight(usedHeight, style, styleIndex, containing, extraY)
-
-        // A single flex line consumes a definite or minimum cross size. Aligning it only inside
-        // its natural text height pins a min-height navigation bar to the top of its own band.
-        if .boxes[box].kind == .Flex and usedHeight > contentHeight
+        if usedBorderHeight < 0
         {
-            if style.display == .Flex and style.flexDirection == .Column
-            {
-                .expandFlexColumn(box, usedHeight - contentHeight)
-            }
-            else
-            {
-                .expandSingleFlexLine(box, usedHeight - contentHeight, contentWidth)
-            }
+            usedHeight = .clampHeight(usedHeight, style, styleIndex, containing, extraY)
+        }
+
+        // A minimum or a maximum height that the content did not take gives the items another room to share.
+        if .boxes[box].kind == .Flex and not definite.has and usedHeight != contentHeight
+        {
+            discard .layoutFlex(box, contentX, contentY, contentWidth, inner, usedHeight)
         }
 
         // A region that limits its height and admits overflow scrolls on its own.
@@ -2211,6 +2712,7 @@ impl HtmlLayout
             .boxes[box].scrollable = true
         }
 
+        .boxes[box].endsApart      = .boxes[box].endsApart or definite.has or usedHeight != contentHeight
         .boxes[box].rect.height    = usedHeight + extraY
         .boxes[box].content.height = usedHeight
 
@@ -2225,6 +2727,7 @@ impl HtmlLayout
             let dx = style.inset.left.isAuto() ? -.resolveLength(style.inset.right, styleIndex, containingWidth) : .resolveLength(style.inset.left, styleIndex, containingWidth)
             let dy = style.inset.top.isAuto() ? -.resolveLength(style.inset.bottom, styleIndex, containing.height) : .resolveLength(style.inset.top, styleIndex, containing.height)
             .translate(box, dx, dy)
+            .boxes[box].relative = Math.Point{dx, dy}
         }
     }
 
@@ -2263,7 +2766,7 @@ impl HtmlLayout
             result = Math.max(result, style.boxSizing == .BorderBox ? value : value + extraX)
         }
 
-        return Math.max(result, 0)
+        return Math.max(result, extraX)
     }
 
     private mtd const clampHeight(height: f32, style: *const HtmlComputedStyle, styleIndex: u32, containing: HtmlContainingBlock, extraY: f32)->f32
@@ -2294,14 +2797,13 @@ impl HtmlLayout
     // the queue is drained once every in-flow rectangle is final.
     private mtd queueOutOfFlow(box: u32, staticX, staticY: f32)
     {
-        if .boxes[box].outOfFlowQueued
+        // A container laid out again gives the box a new place.
+        .boxes[box].staticPos = Math.Point{staticX, staticY}
+        if not .boxes[box].outOfFlowQueued
         {
-            return
+            .boxes[box].outOfFlowQueued = true
+            .outOfFlow.add(box)
         }
-
-        .boxes[box].outOfFlowQueued = true
-        .boxes[box].staticPos       = Math.Point{staticX, staticY}
-        .outOfFlow.add(box)
     }
 
     // Places every box that left the flow. One of them can contain another, so the queue is
@@ -2366,40 +2868,157 @@ impl HtmlLayout
         inner.height    = frame.height
         inner.hasHeight = true
 
-        // An automatic inset keeps the box where the flow would have put it; only a written inset
-        // measures from the containing block's edge.
-        var x = .boxes[box].staticPos.x
-        var y = .boxes[box].staticPos.y
-        if not style.inset.left.isAuto()
-        {
-            x = frame.x + .resolveLength(style.inset.left, styleIndex, frame.width)
-        }
+        let inset     = ref style.inset
+        let margin    = ref style.margin
+        let hasLeft   = not inset.left.isAuto()
+        let hasRight  = not inset.right.isAuto()
+        let hasTop    = not inset.top.isAuto()
+        let hasBottom = not inset.bottom.isAuto()
+        let left      = .resolveLength(inset.left, styleIndex, frame.width)
+        let right     = .resolveLength(inset.right, styleIndex, frame.width)
+        let top       = .resolveLength(inset.top, styleIndex, frame.height)
+        let bottom    = .resolveLength(inset.bottom, styleIndex, frame.height)
+        let extraX    = .horizontalExtra(box, frame.width)
+        let extraY    = .verticalExtra(box, frame.width)
 
-        if not style.inset.top.isAuto()
-        {
-            y = frame.y + .resolveLength(style.inset.top, styleIndex, frame.height)
-        }
+        // An automatic margin counts for nothing until the size is known.
+        var marginLeft   = .resolveLength(margin.left, styleIndex, frame.width)
+        var marginRight  = .resolveLength(margin.right, styleIndex, frame.width)
+        var marginTop    = .resolveLength(margin.top, styleIndex, frame.width)
+        let marginBottom = .resolveLength(margin.bottom, styleIndex, frame.width)
 
-        var available = frame.width
-        if style.width.isAuto() or style.width.isNone()
+        // A box without a width fills what lies between two written insets, and otherwise takes what its content asks for
+        // in the room it has: up to the edge of its container from where it stands.
+        let kind         = .boxes[box].kind
+        let ownSize      = kind == .Replaced or kind == .Table
+        let staticPos    = .boxes[box].staticPos
+        let staticInset  = hasLeft or hasRight ? 0 : staticPos.x - frame.x
+        let innerWidth   = Math.max(frame.width - left - right - staticInset, 0)
+        let innerHeight  = Math.max(frame.height - top - bottom, 0)
+        let room         = Math.max(innerWidth - marginLeft - marginRight, 0)
+        let writtenWidth = not style.width.isAuto() and not style.width.isNone() and not style.width.isIntrinsic()
+        var width: f32
+        .boxes[box].heightBasis = frame.height
+        if kind == .Replaced
+        {
+            width = .replacedSize(box, frame.width).x + extraX
+        }
+        else if writtenWidth
+        {
+            width = .resolveLength(style.width, styleIndex, frame.width) + (style.boxSizing == .BorderBox ? 0 : extraX)
+        }
+        else if hasLeft and hasRight and not ownSize and not style.width.isIntrinsic()
+        {
+            width = room
+        }
+        else
         {
             let intrinsic = .intrinsicWidths(box)
-            available = .shrinkToFit(box, intrinsic.max, frame.width)
+            width = style.width.kind == .MinContent ? intrinsic.min : Math.min(Math.max(intrinsic.min, room), intrinsic.max)
         }
 
-        .layoutBlockBox(box, x, y, available, inner)
-
-        if style.inset.left.isAuto() and not style.inset.right.isAuto()
+        // Automatic margins share what a box that does not fill the room between two written insets leaves there.
+        let wanted = width
+        width = .clampWidth(width, style, styleIndex, frame.width, extraX)
+        if hasLeft and hasRight and (writtenWidth or ownSize or width != wanted)
         {
-            let right = .resolveLength(style.inset.right, styleIndex, frame.width)
-            .translate(box, frame.right() - right - .boxes[box].rect.right(), 0)
+            let free = innerWidth - width - marginLeft - marginRight
+            if margin.left.isAuto() and margin.right.isAuto()
+            {
+                marginLeft = Math.max(free * 0.5, 0)
+            }
+            else if margin.left.isAuto()
+            {
+                marginLeft = free
+            }
         }
 
-        if style.inset.top.isAuto() and not style.inset.bottom.isAuto()
+        var x = staticPos.x + marginLeft
+        if hasLeft
         {
-            let bottom = .resolveLength(style.inset.bottom, styleIndex, frame.height)
-            .translate(box, 0, frame.bottom() - bottom - .boxes[box].rect.bottom())
+            x = frame.x + left + marginLeft
         }
+        else if hasRight
+        {
+            x = frame.right() - right - marginRight - width
+        }
+
+        // Two written insets also give their height to a box that has none.
+        var height      = -1.0_f32
+        var fillsHeight = false
+        let aligned     = style.hasAlignSelf and style.alignSelf != .Stretch
+        if hasTop and hasBottom and style.height.isAuto() and not ownSize and not aligned
+        {
+            let content = Math.max(innerHeight - marginTop - marginBottom - extraY, 0)
+            height      = .clampHeight(content, style, styleIndex, inner, extraY) + extraY
+            fillsHeight = height == content + extraY
+        }
+
+        let y = hasTop ? frame.y + top : staticPos.y
+        .layoutBlockBox(box, x, y + marginTop, frame.width, inner, flexBorderWidth: width, usedBorderHeight: height)
+        .alignInFlex(box, not hasLeft and not hasRight, not hasTop and not hasBottom, marginLeft + marginRight, marginTop + marginBottom)
+
+        if hasTop and hasBottom and not fillsHeight
+        {
+            let free = innerHeight - .boxes[box].rect.height - marginTop - marginBottom
+            if margin.top.isAuto() and margin.bottom.isAuto()
+            {
+                marginTop = free * 0.5
+            }
+            else if margin.top.isAuto()
+            {
+                marginTop = free
+            }
+            else if aligned and not margin.bottom.isAuto()
+            {
+                marginTop += style.alignSelf == .End ? free : style.alignSelf == .Center ? free * 0.5 : 0
+            }
+
+            .translate(box, 0, y + marginTop - .boxes[box].rect.y)
+        }
+        else if hasBottom and not hasTop
+        {
+            .translate(box, 0, frame.bottom() - bottom - marginBottom - .boxes[box].rect.bottom())
+        }
+    }
+
+    // Aligns a positioned box without an inset as the only item of the flex container that holds it.
+    private mtd alignInFlex(box: u32, alongX, alongY: bool, marginsX, marginsY: f32)
+    {
+        let parent = .boxes[box].parent
+        if parent == HtmlNoNode or .boxes[parent].kind != .Flex
+        {
+            return
+        }
+
+        let style   = ref .styles[.boxes[parent].style]
+        let row     = style.flexDirection == .Row or style.flexDirection == .RowReverse
+        let reverse = style.flexDirection == .RowReverse or style.flexDirection == .ColumnReverse
+        let content = .boxes[parent].content
+        let freeX   = content.width - .boxes[box].rect.width - marginsX
+        let freeY   = content.height - .boxes[box].rect.height - marginsY
+
+        var kind = style.justifyContent
+        if reverse and (kind == .Start or kind == .End or kind == .Stretch or kind == .SpaceBetween)
+        {
+            kind = kind == .End ? .Start : .End
+        }
+        else if kind == .SpaceAround or kind == .SpaceEvenly
+        {
+            kind = .Center
+        }
+
+        var align = HtmlJustify.Start
+        switch .flexAlign(parent, box)
+        {
+        case .Center: align = .Center
+        case .End:    align = style.flexWrap == .WrapReverse ? .Start : .End
+        case .Start, .Stretch, .Baseline: align = style.flexWrap == .WrapReverse ? .End : .Start
+        }
+
+        let shiftX = HtmlLayout.distribute(row ? kind : align, freeX, 1).offset
+        let shiftY = HtmlLayout.distribute(row ? align : kind, freeY, 1).offset
+        .translate(box, alongX ? shiftX : 0, alongY ? shiftY : 0)
     }
 
     // Returns the horizontal room the active floats leave over a vertical range.
@@ -2408,9 +3027,10 @@ impl HtmlLayout
         var result: #returntype
         result.left  = contentX
         result.right = contentX + contentWidth
-        for band in .floats
+        for band in .floats.toSlice()[.floatBase to]
         {
-            if band.rect.bottom() <= top or band.rect.y >= bottom
+            // A float without a width takes no room.
+            if band.rect.bottom() <= top or band.rect.y >= bottom or band.rect.width <= 0
             {
                 continue
             }
@@ -2435,7 +3055,7 @@ impl HtmlLayout
     private mtd const clearY(y: f32, clearLeft, clearRight: bool)->f32
     {
         var result = y
-        for band in .floats where (band.left and clearLeft) or (not band.left and clearRight)
+        for band in .floats.toSlice()[.floatBase to] where (band.left and clearLeft) or (not band.left and clearRight)
         {
             result = Math.max(result, band.rect.bottom())
         }
@@ -2448,7 +3068,7 @@ impl HtmlLayout
     private mtd const nextFloatBottom(y: f32)->f32
     {
         var result = Swag.F32.Max
-        for band in .floats where band.rect.bottom() > y + 0.5
+        for band in .floats.toSlice()[.floatBase to] where band.rect.bottom() > y + 0.5
         {
             result = Math.min(result, band.rect.bottom())
         }
@@ -2464,9 +3084,8 @@ impl HtmlLayout
         let styleIndex = .boxes[child].style
         let style      = ref .styles[styleIndex]
 
-        let intrinsic = .intrinsicWidths(child)
-        let target    = style.width.isAuto() or style.width.isNone() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
-        .layoutBlockBox(child, 0, 0, target, containing)
+        let width = .looseBorderWidth(child, contentWidth, containing)
+        .layoutBlockBox(child, 0, 0, contentWidth, containing, flexBorderWidth: width)
 
         // The band is the margin box: what it occupies is what nothing else may use.
         let marginLeft   = style.margin.left.isAuto() ? 0 : .resolveLength(style.margin.left, styleIndex, contentWidth)
@@ -2478,12 +3097,19 @@ impl HtmlLayout
 
         // The float clears its own way first, then slides down until a band is wide enough —
         // or until no float narrows the flow any more, where overflow is the only option left.
+        // A float never stands above one that comes before it.
         var y = .clearY(flowY, style.clearLeft, style.clearRight)
+        for band in .floats.toSlice()[.floatBase to]
+        {
+            y = Math.max(y, band.rect.y)
+        }
+
         var x = contentX
         for
         {
             let band = .floatBandRange(contentX, contentWidth, y, y + Math.max(bandHeight, 1))
-            if bandWidth <= band.right - band.left + 0.5 or (band.left <= contentX and band.right >= contentX + contentWidth)
+            let room = Math.max(band.right - band.left, 0)
+            if bandWidth <= room + 0.5 or (band.left <= contentX and band.right >= contentX + contentWidth)
             {
                 x = style.floatRight ? band.right - bandWidth : band.left
                 break
@@ -2499,7 +3125,7 @@ impl HtmlLayout
             y = drop
         }
 
-        .translate(child, x + marginLeft - .boxes[child].rect.x, y + marginTop - .boxes[child].rect.y)
+        .translate(child, x + marginLeft + .boxes[child].relative.x - .boxes[child].rect.x, y + marginTop + .boxes[child].relative.y - .boxes[child].rect.y)
 
         var band: HtmlFloatBand
         band.left = style.floatLeft
@@ -2526,138 +3152,337 @@ private impl HtmlLayout
         return result
     }
 
-    // How far the baseline of a box stands above its bottom border edge: the one of its last line, or 0 for a box
-    // without a line of its own to align.
-    mtd const lastBaseline(box: u32)->f32
+    // How far the first baseline of a box is below its top border edge. `has` is not set for a box without a line.
+    mtd const firstBaseline(box: u32)->struct { value: f32, has: bool }
     {
-        let index = .boxes[box].style
-        let style = ref .styles[index]
-        if .boxes[box].kind != .Block or style.overflowX != .Visible or style.overflowY != .Visible
+        let top = .boxes[box].rect.y
+        if .boxes[box].kind == .Block and .boxes[box].lines.count
         {
-            return 0
+            return {.boxes[box].lines[0].baseline - top, true}
         }
 
-        let bottom = .boxes[box].rect.y + .boxes[box].rect.height
-        for back in .boxes[box].lines.count
+        if .boxes[box].kind != .Block and .boxes[box].kind != .Flex
         {
-            let line = .boxes[box].lines[.boxes[box].lines.count - 1 - back]
-            for at in line.first until line.last
+            return {0, false}
+        }
+
+        if .boxes[box].kind == .Flex
+        {
+            // A flex container has the baseline of its first item, whose bottom edge stands in for the one it lacks.
+            let first = .baselineItem(box)
+            if first == HtmlNoNode
             {
-                let item = ref .boxes[box].items[at]
-                if not item.visible or .styles[item.style].verticalAlign != .Baseline
-                {
-                    continue
-                }
+                return {0, false}
+            }
 
-                if item.kind == .Text
-                {
-                    return bottom - item.y - item.ascent
-                }
+            let inner = .firstBaseline(first)
+            let shift = .boxes[first].rect.y - .boxes[first].relative.y - top
+            return {shift + (inner.has ? inner.value : .boxes[first].rect.height), true}
+        }
 
-                if item.kind == .Atomic and item.box != HtmlNoNode
-                {
-                    let inner = .boxes[item.box].rect
-                    let below = .atomicDescent(item.box)
-                    return bottom - inner.y - inner.height + (below ? below : -.atomicMargins(box, item.box).bottom)
-                }
+        for child in .boxes[box].children where .styles[.boxes[child].style].isInFlow()
+        {
+            let inner = .firstBaseline(child)
+            if inner.has
+            {
+                return {.boxes[child].rect.y - .boxes[child].relative.y - top + inner.value, true}
             }
         }
 
-        let children = ref .boxes[box].children
-        for back in children.count
+        return {0, false}
+    }
+
+    // Returns the item whose baseline is the one of a flex container: the topmost item of a column, and the first item
+    // aligned on its baseline in a row, or else its first item.
+    mtd const baselineItem(box: u32)->u32
+    {
+        let style  = ref .styles[.boxes[box].style]
+        let row    = style.flexDirection == .Row or style.flexDirection == .RowReverse
+        var result = HtmlNoNode
+        for child in .boxes[box].children where .styles[.boxes[child].style].isInFlow()
         {
-            let child = children[children.count - 1 - back]
-            if .styles[.boxes[child].style].isOutOfFlow()
+            if result == HtmlNoNode
             {
+                result = child
                 continue
             }
 
-            let inner  = .lastBaseline(child)
-            let bounds = .boxes[child].rect
-            if inner != 0
+            let childOrder = .styles[.boxes[child].style].order
+            let firstOrder = .styles[.boxes[result].style].order
+            let aligned    = row and .flexAlign(box, child) == .Baseline
+            let wasAligned = row and .flexAlign(box, result) == .Baseline
+            if aligned != wasAligned ? aligned : style.flexDirection == .ColumnReverse ? childOrder >= firstOrder : childOrder < firstOrder
             {
-                return bottom - bounds.y - bounds.height + inner
+                result = child
             }
         }
 
-        return 0
-    }
-
-    // How far an atomic inline reaches below the baseline of its line, apart from its margin. An inline block stands
-    // on the baseline of its last line, and any other atomic inline on its bottom edge.
-    mtd const atomicDescent(child: u32)->f32
-    {
-        return .styles[.boxes[child].style].display == .InlineBlock ? .lastBaseline(child) : 0
-    }
-
-    // Returns how far above and below its baseline one item reaches, leading included.
-    mtd const itemExtent(box: u32, index: u64)->struct { ascent: f32, descent: f32 }
-    {
-        var result: #returntype
-        let item = ref .boxes[box].items[index]
-        if item.kind == .Atomic and item.box != HtmlNoNode
-        {
-            let margins = .atomicMargins(box, item.box)
-            let below   = .atomicDescent(item.box)
-            result.ascent  = .boxes[item.box].rect.height + margins.top + (below ? -below : margins.bottom)
-            result.descent = below ? below + margins.bottom : 0
-            return result
-        }
-
-        let style   = ref .styles[item.style]
-        let natural = item.ascent + item.descent
-        let line    = style.resolvedLineHeight(.pool, natural)
-        let leading = (line - natural) * 0.5
-        result.ascent  = item.ascent + leading
-        result.descent = item.descent + leading
         return result
     }
 
-    // Places one finished line and returns the height it took.
-    mtd finishLine(box: u32, first, last: u64, top, left, available: f32)->f32
+    // How far the baseline of a box stands above its bottom border edge: the one of its last line. `has` is not set for a box
+    // without a line of its own to align.
+    mtd const lastBaseline(box: u32)->struct { value: f32, has: bool }
     {
-        let styleIndex  = .boxes[box].style
-        let blockStyle  = ref .styles[styleIndex]
-        let strut       = .font(styleIndex)
-        let strutHeight = blockStyle.resolvedLineHeight(.pool, strut.height)
+        let style  = ref .styles[.boxes[box].style]
+        let bottom = .boxes[box].rect.bottom()
+        if .boxes[box].kind == .Flex
+        {
+            let first = .firstBaseline(box)
+            return {.boxes[box].rect.height - first.value, first.has}
+        }
+
+        if .boxes[box].kind != .Block or style.overflowX != .Visible or style.overflowY != .Visible
+        {
+            return {0, false}
+        }
+
+        if .boxes[box].lines.count
+        {
+            return {bottom - .boxes[box].lines.back().baseline, true}
+        }
+
+        let children = ref .boxes[box].children
+        for at in reversed(children.count) where .styles[.boxes[children[at]].style].isInFlow()
+        {
+            // A region that scrolls stands on the bottom of its margin, whatever it holds.
+            let child      = children[at]
+            let childStyle = ref .styles[.boxes[child].style]
+            if .boxes[child].kind == .Block and (childStyle.overflowX != .Visible or childStyle.overflowY != .Visible)
+            {
+                let margin = .resolveLength(childStyle.margin.bottom, .boxes[child].style, .boxes[box].content.width)
+                return {bottom - .boxes[child].rect.bottom() + .boxes[child].relative.y - margin, true}
+            }
+
+            let inner = .lastBaseline(child)
+            if inner.has
+            {
+                return {bottom - .boxes[children[at]].rect.bottom() + .boxes[children[at]].relative.y + inner.value, true}
+            }
+        }
+
+        return {0, false}
+    }
+
+    // Returns how far above and below its baseline one item reaches, leading included, for an atomic inline of the
+    // margins `margins`. An inline block stands on the baseline of its last line, and any other atomic inline on
+    // the bottom edge of its margin box.
+    mtd const itemExtent(box: u32, index: u64)->struct { ascent: f32, descent: f32 }
+    {
+        let item = ref .boxes[box].items[index]
+        if item.kind == .Atomic and item.box != HtmlNoNode
+        {
+            let margins  = .atomicMargins(box, item.box)
+            let height   = .boxes[item.box].rect.height + margins.top + margins.bottom
+            let display  = .styles[.boxes[item.box].style].display
+            let baseline = display == .InlineBlock or display == .InlineFlex ? .lastBaseline(item.box) : {0, false}
+            let descent  = baseline.has ? baseline.value + margins.bottom : 0
+            return {height - descent, descent}
+        }
+
+        let natural = item.ascent + item.descent
+        let leading = (.styles[item.style].resolvedLineHeight(.pool, natural) - natural) * 0.5
+        return {item.ascent + leading, item.descent + leading}
+    }
+
+    // Returns how far the baseline of an item stands above the one of its line.
+    mtd itemRaise(box: u32, index: u64, ascent, descent: f32)->f32
+    {
+        let item = ref .boxes[box].items[index]
+        if item.kind != .Atomic or item.box == HtmlNoNode
+        {
+            return item.raise
+        }
+
+        // What is not text is aligned with its own size, in the element that holds it.
+        var parent = .boxes[box].style
+        if item.node != HtmlNoNode
+        {
+            let outer = item.style == .styleIndexOf(item.node) ? .document.constNode(item.node).parent : item.node
+            if outer != HtmlNoNode
+            {
+                parent = .styleIndexOf(outer)
+            }
+        }
+
+        var extent: HtmlInlineItem
+        extent.ascent  = ascent
+        extent.descent = descent
+        return item.raise + .baselineRaise(item.style, parent, ref extent)
+    }
+
+    // Reports whether a line holds something that gives it a height, other than a break.
+    mtd const holdsMoreThanBreak(box: u32, first, last: u64)->bool
+    {
+        for index in first until last
+        {
+            let item = ref .boxes[box].items[index]
+            switch item.kind
+            {
+            case .Text, .Atomic, .Tab, .Space:
+                if item.visible
+                {
+                    return true
+                }
+
+            case .OpenInline, .CloseInline:
+                if item.width
+                {
+                    return true
+                }
+
+            case .Break, .OutOfLine:
+                break
+            }
+        }
+
+        return false
+    }
+
+    // Places one finished line and returns the height it took.
+    //
+    // `open` holds the inline elements that the lines before leave open, and then those that this one does.
+    mtd finishLine(box: u32, first, last: u64, top, left, available: f32, open: *Array!{HtmlOpenInline})->f32
+    {
+        let styleIndex = .boxes[box].style
+        let blockStyle = ref .styles[styleIndex]
+
+        // Every line is at least as high as an empty run of the block's own face.
+        var strut: HtmlInlineItem
+        strut.style = styleIndex
+        .setExtent(ref strut)
+        let strutNatural = strut.ascent + strut.descent
+        let leading      = (blockStyle.resolvedLineHeight(.pool, strutNatural) - strutNatural) * 0.5
+        var ascent       = strut.ascent + leading
+        var descent      = strut.descent + leading
 
         if first >= last
         {
             var empty: HtmlLineBox
-            empty.top    = top
-            empty.height = strutHeight
-            empty.left   = left
-            empty.first  = cast(u32, first)
-            empty.last   = cast(u32, last)
+            empty.top      = top
+            empty.height   = ascent + descent
+            empty.baseline = top + ascent
+            empty.left     = left
+            empty.first    = cast(u32, first)
+            empty.last     = cast(u32, last)
             .boxes[box].lines.add(#move empty)
-            return strutHeight
+            return ascent + descent
         }
 
-        // A space that ends a line is not drawn and does not count for alignment.
-        var end = last
-        while end > first and .boxes[box].items[end - 1].kind == .Space
+        // A space that ends a line is not drawn and does not count for alignment, even inside the elements that end there.
+        var end      = last
+        var trailing = last
+        while trailing > first
         {
-            .boxes[box].items[end - 1].visible = false
-            end -= 1
+            let item = ref .boxes[box].items[trailing - 1]
+            if item.kind == .Space
+            {
+                item.visible = false
+                end = trailing == end ? end - 1 : end
+            }
+            else if item.kind != .OpenInline and item.kind != .CloseInline and item.kind != .OutOfLine
+            {
+                break
+            }
+
+            trailing -= 1
         }
 
-        var ascent  = 0.0_f32
-        var descent = 0.0_f32
-        for index in first until end where .boxes[box].items[index].visible
+        // The edges of the elements that end after such a space come back over it.
+        var dropped = 0.0_f32
+        for index in trailing until end
         {
+            let item = ref .boxes[box].items[index]
+            if item.kind == .Space
+            {
+                dropped += item.width
+            }
+            else
+            {
+                item.x -= dropped
+            }
+        }
+
+        // A document of the old kind has lines that hold only what stands on them, and an element without a padding is
+        // not one of these things. The mark of a list item is one, and a break counts on an otherwise empty line.
+        let tight = .document.tightLines and not .boxes[box].markerWidth and .holdsMoreThanBreak(box, first, end)
+        if tight
+        {
+            ascent  = -Swag.F32.Max
+            descent = -Swag.F32.Max
+        }
+
+        // What hangs from the top or stands on the bottom of the line comes after the rest, whose extent decides where they are.
+        var groups: Array!{HtmlAlignedGroup}
+        for index in first until end
+        {
+            let item = ref .boxes[box].items[index]
+            if not item.visible and item.kind != .OpenInline or (tight and (item.kind == .Break or (item.kind == .OpenInline and not item.width)))
+            {
+                continue
+            }
+
             let extent = .itemExtent(box, index)
-            ascent  = Math.max(ascent, extent.ascent)
-            descent = Math.max(descent, extent.descent)
+            let raise  = .itemRaise(box, index, extent.ascent, extent.descent)
+            let key    = .alignedKey(box, index)
+            if key == HtmlNoNode
+            {
+                ascent  = Math.max(ascent, extent.ascent + raise)
+                descent = Math.max(descent, extent.descent - raise)
+                continue
+            }
+
+            var at = 0_u64
+            while at < groups.count and groups[at].key != key
+            {
+                at += 1
+            }
+
+            if at == groups.count
+            {
+                let own = item.aligned == HtmlNoNode
+                groups.add(HtmlAlignedGroup{key, own ? .styles[item.style].verticalAlign == .Bottom : item.atBottom, -Swag.F32.Max, -Swag.F32.Max, 0})
+            }
+
+            groups[at].ascent  = Math.max(groups[at].ascent, extent.ascent + raise)
+            groups[at].descent = Math.max(groups[at].descent, extent.descent - raise)
         }
 
-        let natural  = ascent + descent
-        let height   = Math.max(natural, strutHeight)
-        let baseline = top + ascent + Math.max(height - natural, 0) * 0.5
-
-        var lineWidth = 0.0_f32
-        for index in first until end where .boxes[box].items[index].visible
+        var tallestTop    = 0.0_f32
+        var tallestBottom = 0.0_f32
+        for group in groups
         {
-            lineWidth = Math.max(lineWidth, .boxes[box].items[index].x + .boxes[box].items[index].width - left)
+            let tall = group.ascent + group.descent
+            tallestTop    = Math.max(tallestTop, group.atBottom ? 0.0 : tall)
+            tallestBottom = Math.max(tallestBottom, group.atBottom ? tall : 0.0)
+        }
+
+        // A line without anything on the baseline stands on it.
+        if ascent == -Swag.F32.Max
+        {
+            ascent  = 0
+            descent = 0
+        }
+
+        descent = Math.max(descent, tallestTop - ascent)
+        ascent  = Math.max(ascent, tallestBottom - descent)
+        let height   = ascent + descent
+        let baseline = top + ascent
+        for ref group in groups
+        {
+            group.baseline = group.atBottom ? top + height - group.descent : top + group.ascent
+        }
+
+        // The line ends with its last item, which a negative margin can bring back.
+        var lineWidth = 0.0_f32
+        for back in reversed(end - first)
+        {
+            let item = ref .boxes[box].items[first + back]
+            if item.visible or item.kind == .OpenInline or item.kind == .CloseInline
+            {
+                lineWidth = Math.max(item.x + item.width - left, 0)
+                break
+            }
         }
 
         var shift = 0.0_f32
@@ -2671,7 +3496,7 @@ private impl HtmlLayout
 
         // Justification stretches the spaces of every line but the one that ends the paragraph.
         var spaceExtra = 0.0_f32
-        if blockStyle.textAlign == .Justify and end < .boxes[box].items.count
+        if blockStyle.textAlign == .Justify and not .endsParagraph(box, first, end)
         {
             var spaces = 0_u32
             for index in first until end where .boxes[box].items[index].visible and .boxes[box].items[index].kind == .Space
@@ -2692,46 +3517,22 @@ private impl HtmlLayout
 
             // A run starts on a whole pixel, which is where the painter would snap it anyway;
             // measuring and drawing then agree on where the next run begins.
-            item.x = Math.round(item.x + shift + slide)
+            item.x = item.kind == .Atomic ? item.x + shift + slide : Math.round(item.x + shift + slide)
             if spaceExtra > 0 and item.kind == .Space and item.visible
             {
                 slide += spaceExtra
             }
 
-            item.y = baseline - item.ascent
-            if item.kind == .Atomic and item.box != HtmlNoNode
-            {
-                let margins = .atomicMargins(box, item.box)
-                let below   = .atomicDescent(item.box)
-                item.y = baseline - .boxes[item.box].rect.height + (below ? below : -margins.bottom)
-            }
-
-            // An atomic inline occupies its margin box, which the item's own metrics do not hold.
-            var own   = item.ascent + item.descent
-            var inset = 0.0_f32
-            if item.kind == .Atomic and item.box != HtmlNoNode
-            {
-                let extent = .itemExtent(box, index)
-                own   = extent.ascent + extent.descent
-                inset = .atomicMargins(box, item.box).top
-            }
-
-            let style = ref .styles[item.style]
-            switch style.verticalAlign
-            {
-            case .Super:  item.y -= item.ascent * 0.32
-            case .Sub:    item.y += item.descent * 0.6
-            case .Top:    item.y = top
-            case .Bottom: item.y = top + height - own + inset
-            case .Middle: item.y = top + (height - own) * 0.5 + inset
-            case .Baseline, .TextTop, .TextBottom: break
-            }
-
+            let extent   = .itemExtent(box, index)
+            let raise    = .itemRaise(box, index, extent.ascent, extent.descent)
+            let itemBase = HtmlLayout.groupBaseline(groups.toSlice(), .alignedKey(box, index), baseline) - raise
+            item.y = itemBase - item.ascent
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
                 let target  = ref .boxes[item.box]
                 let margins = .atomicMargins(box, item.box)
-                .translate(item.box, item.x + margins.left - target.rect.x, item.y - target.rect.y)
+                item.y = itemBase - extent.ascent + margins.top
+                .translate(item.box, item.x + margins.left + target.relative.x - target.rect.x, item.y + target.relative.y - target.rect.y)
             }
         }
 
@@ -2743,11 +3544,171 @@ private impl HtmlLayout
         line.width    = lineWidth + shift
         line.first    = cast(u32, first)
         line.last     = cast(u32, end)
+        .placeFragments(box, first, end, ref line, groups.toSlice(), open)
         .boxes[box].lines.add(#move line)
         return height
     }
 
-    // Breaks the inline items of a block into lines and returns the height they took.
+    // Reports whether nothing continues the text of a line, which a forced break or the end of its block stops.
+    mtd const endsParagraph(box: u32, first, end: u64)->bool
+    {
+        if end > first and .boxes[box].items[end - 1].kind == .Break
+        {
+            return true
+        }
+
+        for index in end until .boxes[box].items.count
+        {
+            switch .boxes[box].items[index].kind
+            {
+            case .Space, .OpenInline, .CloseInline, .OutOfLine: break
+            case .Break: return true
+            case .Text, .Atomic, .Tab: return false
+            }
+        }
+
+        return true
+    }
+
+    // Names the group of what hangs from the top of its line or stands on its bottom with an item, if any.
+    mtd const alignedKey(box: u32, index: u64)->u32
+    {
+        const OwnGroup = 0x8000_0000_u32
+        let item  = ref .boxes[box].items[index]
+        let align = .styles[item.style].verticalAlign
+        if item.aligned != HtmlNoNode or item.kind != .Atomic or (align != .Top and align != .Bottom)
+        {
+            return item.aligned
+        }
+
+        return cast(u32, index) | OwnGroup
+    }
+
+    // Returns the baseline that an item without a shift of its own stands on.
+    func groupBaseline(groups: [..] const HtmlAlignedGroup, key: u32, baseline: f32)->f32
+    {
+        for group in groups where group.key == key
+        {
+            return group.baseline
+        }
+
+        return baseline
+    }
+
+    // Reports whether an inline element has something to paint around what it holds.
+    mtd const paintsAround(styleIndex: u32)->bool
+    {
+        let style = ref .styles[styleIndex]
+        return style.background.a or
+               style.backgroundImage != HtmlNoNode or
+               style.gradient != HtmlNoNode or
+               style.boxShadow != HtmlNoNode or
+               style.borderTop.width > 0 or
+               style.borderRight.width > 0 or
+               style.borderBottom.width > 0 or
+               style.borderLeft.width > 0
+    }
+
+    // Collects the inline elements that start before the first item of a box: a block inside an element cuts its content
+    // into several boxes, and only the first one holds its start.
+    mtd collectOpenInlines(box: u32)->Array!{HtmlOpenInline}
+    {
+        var result: Array!{HtmlOpenInline}
+        if .boxes[box].items.isEmpty()
+        {
+            return result
+        }
+
+        // The start of an element and what is not text belong to its parent, unless the element generates them.
+        let first = ref .boxes[box].items[0]
+        var node  = first.node
+        if node != HtmlNoNode and (first.style == .styleIndexOf(node) and first.kind != .CloseInline or .document.constNode(node).kind != .Element)
+        {
+            node = .document.constNode(node).parent
+        }
+
+        while node != HtmlNoNode and
+              .document.constNode(node).kind == .Element and
+              not .nodeBox.tryFind(node)
+        {
+            let style = .styleIndexOf(node)
+            if .styles[style].display == .Inline and .paintsAround(style)
+            {
+                result.insertAt(0, HtmlOpenInline{node: node, style: style})
+            }
+
+            node = .document.constNode(node).parent
+        }
+
+        return result
+    }
+
+    // Adds the fragment of an inline element on a line, whose border starts at `x`. The content around it stands on `baseline`.
+    mtd addFragment(box: u32, element: *HtmlOpenInline, item: u64, x, baseline: f32, opens: bool)
+    {
+        let style = ref .styles[element.style]
+        let basis = .boxes[box].content.width
+        var face: HtmlInlineItem
+        face.style = element.style
+        .setExtent(ref face)
+
+        let above = face.ascent + .resolveLength(style.padding.top, element.style, basis) + style.borderTop.width
+        let below = face.descent + .resolveLength(style.padding.bottom, element.style, basis) + style.borderBottom.width
+        element.fragment = cast(u32, .boxes[box].fragments.count)
+        .boxes[box].fragments.add(HtmlInlineFragment{
+            rect: {x, baseline - element.raise - above, 0, above + below},
+            node: element.node,
+            style: element.style,
+            item: cast(u32, item),
+            opens: opens})
+    }
+
+    // Finds what a placed line shows of the inline elements that have something to paint around their content.
+    mtd placeFragments(box: u32, first, end: u64, line: *const HtmlLineBox, groups: [..] const HtmlAlignedGroup, open: *Array!{HtmlOpenInline})
+    {
+        for ref element in open
+        {
+            .addFragment(box, element, first, .boxes[box].items[first].x, HtmlLayout.groupBaseline(groups, element.aligned, line.baseline), false)
+        }
+
+        var right = -Swag.F32.Max
+        for index in first until end
+        {
+            let item = ref .boxes[box].items[index]
+            let edge = item.kind == .OpenInline or item.kind == .CloseInline
+            if item.visible or edge
+            {
+                right = Math.max(right, item.x + item.width)
+            }
+
+            if not edge or not .paintsAround(item.style)
+            {
+                continue
+            }
+
+            if item.kind == .OpenInline
+            {
+                var element = HtmlOpenInline{node: item.node, style: item.style, raise: item.raise, aligned: item.aligned}
+                .addFragment(box, ref element, index, item.x + item.margin, HtmlLayout.groupBaseline(groups, element.aligned, line.baseline), true)
+                open.add(element)
+            }
+            else if not open.isEmpty()
+            {
+                let fragment = ref .boxes[box].fragments[open.back().fragment]
+                fragment.closes     = true
+                fragment.rect.width = Math.max(item.x + item.width - item.margin - fragment.rect.x, 0)
+                open.removeBack()
+            }
+        }
+
+        for element in open
+        {
+            let fragment = ref .boxes[box].fragments[element.fragment]
+            fragment.rect.width = Math.max(right - fragment.rect.x, 0)
+        }
+    }
+
+    // Reports whether the items from `first` to `end` put something on their line.
     mtd const hasLineContent(box: u32, first, end: u64)->bool
     {
         for index in first until end
@@ -2757,6 +3718,9 @@ private impl HtmlLayout
             {
             case .Text, .Space, .Tab, .Atomic:
                 return true
+
+            case .OutOfLine:
+                break
 
             case .OpenInline, .CloseInline:
                 if item.width
@@ -2772,10 +3736,33 @@ private impl HtmlLayout
         return false
     }
 
-    mtd layoutInline(box: u32, contentX, contentY, contentWidth: f32)->f32
+    // Places the floats and the positioned boxes that a line left for what comes below it.
+    mtd placeBelowLine(waiting: *Array!{u32}, contentX, y, contentWidth: f32, containing: HtmlContainingBlock)
+    {
+        for child in waiting
+        {
+            if .styles[.boxes[child].style].isOutOfFlow()
+            {
+                .queueOutOfFlow(child, contentX, y)
+            }
+            else
+            {
+                .placeFloat(child, contentX, y, contentWidth, containing)
+            }
+        }
+
+        waiting.clear()
+    }
+
+    // Breaks the inline items of a block into lines and returns the height they took.
+    mtd layoutInline(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
     {
         .boxes[box].lines.clear()
+        .boxes[box].fragments.clear()
         .mergeContinuations(box)
+
+        // The inline elements that a line leaves open for the next one.
+        var open = .collectOpenInlines(box)
 
         let styleIndex = .boxes[box].style
         let blockStyle = ref .styles[styleIndex]
@@ -2787,11 +3774,11 @@ private impl HtmlLayout
             indent += .boxes[box].markerWidth + blockStyle.fontSize * 0.4
         }
 
-        var containing: HtmlContainingBlock
-        containing.width = contentWidth
-
         var y         = contentY
         var lineStart = 0_u64
+
+        // The floats and the positioned boxes that wait for the end of the line.
+        var below: Array!{u32}
 
         // Each line lives between the floats that overlap it, so its left edge and its width
         // are the band's rather than the box's.
@@ -2811,7 +3798,8 @@ private impl HtmlLayout
             let kind = .boxes[box].items[index].kind
             if kind == .Break
             {
-                y         += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
+                y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left, ref open)
+                .placeBelowLine(ref below, contentX, y, contentWidth, containing)
                 lineStart = index + 1
                 band      = .lineBand(contentX, contentWidth, y)
                 pen       = band.left
@@ -2819,14 +3807,67 @@ private impl HtmlLayout
                 continue
             }
 
+            if kind == .OutOfLine
+            {
+                let child    = .boxes[box].items[index].box
+                let style    = ref .styles[.boxes[child].style]
+                let hasWords = .hasLineContent(box, lineStart, index)
+                index += 1
+                if style.isOutOfFlow()
+                {
+                    // Where the box would have been: on the line, or below it for a block.
+                    if hasWords and not style.isInlineLevel()
+                    {
+                        below.add(child)
+                    }
+                    else
+                    {
+                        .queueOutOfFlow(child, style.isInlineLevel() ? pen : contentX, y)
+                    }
+
+                    continue
+                }
+
+                // A float stands beside the line when what the line already holds leaves it the room.
+                let taken = .looseBorderWidth(child, contentWidth, containing) + .horizontalMargins(child, contentWidth)
+
+                // One that is below the line keeps there those that follow it.
+                var waits = false
+                for other in below where not .styles[.boxes[other].style].isOutOfFlow()
+                {
+                    waits = true
+                }
+
+                if waits or hasWords and (pen + taken > band.right + 0.5 or .clearY(y, style.clearLeft, style.clearRight) > y)
+                {
+                    below.add(child)
+                    continue
+                }
+
+                .placeFloat(child, contentX, y, contentWidth, containing)
+                let narrowed = .lineBand(contentX, contentWidth, y)
+                let shift    = narrowed.left - band.left
+                for at in lineStart until index
+                {
+                    .boxes[box].items[at].x += shift
+                }
+
+                pen  += shift
+                band = narrowed
+                continue
+            }
+
             if kind == .Atomic and .boxes[box].items[index].box != HtmlNoNode
             {
-                let child     = .boxes[box].items[index].box
-                let intrinsic = .intrinsicWidths(child)
-                let target    = .styles[.boxes[child].style].width.isAuto() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
-                .layoutBlockBox(child, 0, 0, target, containing)
+                let child = .boxes[box].items[index].box
+                .layoutBlockBox(child, 0, 0, contentWidth, containing, flexBorderWidth: .looseBorderWidth(child, contentWidth, containing))
                 let margins = .atomicMargins(box, child)
                 .boxes[box].items[index].width = .boxes[child].rect.width + margins.left + margins.right
+            }
+
+            if kind == .OpenInline or kind == .CloseInline
+            {
+                .measureInlineEdge(ref .boxes[box].items[index], contentWidth)
             }
 
             if kind == .Tab
@@ -2837,15 +3878,20 @@ private impl HtmlLayout
             var width      = .boxes[box].items[index].width
             let itemStyle  = ref .styles[.boxes[box].items[index].style]
             let breakable  = itemStyle.whiteSpace != .NoWrap and itemStyle.whiteSpace != .Pre
-            let atLineHead = index == lineStart
+            let atLineHead = index == lineStart or not .hasLineContent(box, lineStart, index)
 
             // A collapsible space that opens a line is dropped rather than indenting it. A
             // preserved one stays: it is the indentation every line of a code block starts with.
             let keepsHeadSpace = itemStyle.whiteSpace == .Pre or itemStyle.whiteSpace == .PreWrap
             if kind == .Space and atLineHead and not keepsHeadSpace
             {
-                lineStart = index + 1
-                index     += 1
+                // What opens before it stays on the line.
+                if index == lineStart
+                {
+                    lineStart = index + 1
+                }
+
+                index += 1
                 continue
             }
 
@@ -2863,15 +3909,44 @@ private impl HtmlLayout
                 }
             }
 
-            if kind != .Space and not atLineHead and pen + width > band.right + 0.5
+            // The start of an element waits for what it holds, and an empty element stays where it is.
+            let edge = kind == .OpenInline or kind == .CloseInline and .endsEmptyInline(box, index)
+            if kind != .Space and not edge and not atLineHead and pen + width > band.right + 0.5
             {
                 // Text glued to what precedes it, like the period after a `code` run, has no
                 // break between them: the line breaks at the last opportunity before it. With
                 // none on the line, the content overflows rather than splitting a word.
                 var breakAt = index
-                while breakAt > lineStart and not .canBreakBefore(box, breakAt)
+                while breakAt > lineStart and not .canBreakBefore(box, breakAt, lineStart)
                 {
                     breakAt -= 1
+                }
+
+                // When the start of an element is already past the edge, the line breaks before it rather than after the
+                // space that follows it.
+                var opening = breakAt
+                while opening > lineStart and .boxes[box].items[opening - 1].kind == .Space
+                {
+                    opening -= 1
+                }
+
+                while opening > lineStart and .boxes[box].items[opening - 1].kind == .OpenInline
+                {
+                    opening -= 1
+                }
+
+                var held = opening
+                while held > lineStart and .boxes[box].items[held - 1].kind == .CloseInline
+                {
+                    held -= 1
+                }
+
+                if held > lineStart and
+                   .boxes[box].items[opening].kind == .OpenInline and
+                   .boxes[box].items[opening].x + .boxes[box].items[opening].width > band.right + 0.5 and
+                   .boxes[box].items[held - 1].kind == .Atomic
+                {
+                    breakAt = opening
                 }
 
                 if breakAt > lineStart
@@ -2885,7 +3960,8 @@ private impl HtmlLayout
                         .boxes[box].items[index - 1].hyphenAtBreak = true
                     }
 
-                    y         += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
+                    y += .finishLine(box, lineStart, index, y, band.left, band.right - band.left, ref open)
+                    .placeBelowLine(ref below, contentX, y, contentWidth, containing)
                     lineStart = index
                     band      = .lineBand(contentX, contentWidth, y)
                     pen       = band.left
@@ -2893,11 +3969,22 @@ private impl HtmlLayout
                 }
             }
 
+            // A tall line head meets the floats that start beside it, and not only those of the top of its line.
+            var headHeight = 1.0_f32
+            if kind == .Atomic and index == lineStart and .floats.count > .floatBase
+            {
+                let extent = .itemExtent(box, index)
+                headHeight = Math.max(extent.ascent + extent.descent, 1)
+                let first = band.left
+                band = .floatBandRange(contentX, contentWidth, y, y + headHeight)
+                pen  += band.left - first
+            }
+
             // A line head that cannot fit beside the floats narrowing it slides below them; a
             // head too wide for the full box overflows there like it always has.
             if kind != .Space and index == lineStart and pen + width > band.right + 0.5
             {
-                while pen + width > band.right + 0.5 and (band.left > contentX + 0.5 or band.right < contentX + contentWidth - 0.5)
+                while pen + width > band.right + 0.5 and Math.max(band.right - band.left, 0) < contentWidth - 0.5
                 {
                     let drop = .nextFloatBottom(y)
                     if drop <= y
@@ -2906,7 +3993,7 @@ private impl HtmlLayout
                     }
 
                     y    = drop
-                    band = .lineBand(contentX, contentWidth, y)
+                    band = .floatBandRange(contentX, contentWidth, y, y + headHeight)
                     pen  = band.left
                 }
             }
@@ -2927,15 +4014,17 @@ private impl HtmlLayout
             }
 
             .boxes[box].items[index].x       = pen
-            .boxes[box].items[index].visible = kind != .OpenInline and kind != .CloseInline
+            .boxes[box].items[index].visible = kind != .OpenInline and kind != .CloseInline and kind != .OutOfLine
             pen                              += width
             index                            += 1
         }
 
         if .hasLineContent(box, lineStart, .boxes[box].items.count)
         {
-            y += .finishLine(box, lineStart, .boxes[box].items.count, y, band.left, band.right - band.left)
+            y += .finishLine(box, lineStart, .boxes[box].items.count, y, band.left, band.right - band.left, ref open)
         }
+
+        .placeBelowLine(ref below, contentX, y, contentWidth, containing)
 
         return Math.max(y - contentY, 0)
     }
@@ -3033,7 +4122,7 @@ private impl HtmlLayout
         {
             previous -= 1
             let item = ref .boxes[box].items[previous]
-            if item.kind == .OpenInline or item.kind == .CloseInline
+            if item.kind == .OpenInline or item.kind == .CloseInline or item.kind == .OutOfLine
             {
                 continue
             }
@@ -3050,17 +4139,46 @@ private impl HtmlLayout
         return false
     }
 
+    // Reports whether the element that ends at `index` holds nothing but the edges of other elements and spaces.
+    mtd const endsEmptyInline(box: u32, index: u64)->bool
+    {
+        for back in index
+        {
+            switch .boxes[box].items[index - 1 - back].kind
+            {
+            case .OpenInline: return true
+            case .Space, .CloseInline, .OutOfLine: break
+            case .Text, .Atomic, .Break, .Tab:     return false
+            }
+        }
+
+        return false
+    }
+
     // Reports whether a line may break just before inline item `index`.
     //
     // A break needs an opportunity: after a space, around an atomic box, inside a word where a
     // soft hyphen or a CJK character offers one. Two runs of different elements that touch, such
-    // as a `code` run followed by a period, stay on one line.
-    mtd canBreakBefore(box: u32, index: u64)->bool
+    // as a `code` run followed by a period, stay on one line. The line starts at item `lineStart`.
+    mtd canBreakBefore(box: u32, index: u64, lineStart = 0_u64)->bool
     {
-        // An element boundary is not content: the break opportunity is the one of what follows it.
+        // The start of an element goes with what follows it: the line breaks before both.
+        var before = index
+        while before > lineStart and .boxes[box].items[before - 1].kind == .OutOfLine
+        {
+            before -= 1
+        }
+
+        if before > lineStart and .boxes[box].items[before - 1].kind == .OpenInline
+        {
+            return false
+        }
+
+        // The start of an element is not content: the break opportunity is the one of what follows it. Its end stays
+        // with what it holds.
         var next = index
         while next < .boxes[box].items.count and
-              (.boxes[box].items[next].kind == .OpenInline or .boxes[box].items[next].kind == .CloseInline)
+              (.boxes[box].items[next].kind == .OpenInline or .boxes[box].items[next].kind == .OutOfLine)
         {
             next += 1
         }
@@ -3071,7 +4189,10 @@ private impl HtmlLayout
         }
 
         let current = ref .boxes[box].items[next]
-        if current.kind == .Space or current.kind == .Break or current.kind == .Tab
+        if current.kind == .Space or
+           current.kind == .Break or
+           current.kind == .Tab or
+           current.kind == .CloseInline
         {
             return false
         }
@@ -3084,8 +4205,9 @@ private impl HtmlLayout
             return false
         }
 
-        var previous = index
-        while previous > 0
+        var previous   = index
+        var afterSpace = false
+        while previous > lineStart
         {
             previous -= 1
             let item = ref .boxes[box].items[previous]
@@ -3094,12 +4216,25 @@ private impl HtmlLayout
                 return true
             }
 
-            if item.kind == .OpenInline or item.kind == .CloseInline
+            if item.kind == .OpenInline or item.kind == .CloseInline or item.kind == .OutOfLine
             {
                 continue
             }
 
-            if item.kind == .Space or
+            // A space that would collapse at the start of a line is nothing to break after.
+            if item.kind == .Space
+            {
+                let mode = .styles[item.style].whiteSpace
+                if mode == .Pre or mode == .PreWrap
+                {
+                    return true
+                }
+
+                afterSpace = true
+                continue
+            }
+
+            if afterSpace or
                item.kind == .Tab or
                item.kind == .Break or
                item.kind == .Atomic or
@@ -3133,7 +4268,7 @@ private impl HtmlLayout
             return HtmlLayout.isCjkBreakable(head) or HtmlLayout.isCjkBreakable(rear)
         }
 
-        // Only element boundaries precede it: breaking here would leave an empty line.
+        // Only element boundaries and spaces precede it: breaking here would leave an empty line.
         return false
     }
 
@@ -3268,64 +4403,343 @@ private impl HtmlLayout
         return result
     }
 
-    // Lays a flex container out, one line at a time.
-    mtd layoutFlex(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
+    // Returns where the first of `count` parts of a line starts, and the room to add between them, for `free` room to share.
+    // `reverse` says that the line is laid out from its far edge.
+    func distribute(kind: HtmlJustify, free: f32, count: u64, reverse = false)->struct { offset: f32, between: f32 }
+    {
+        let parts = cast(f32, count)
+        switch kind
+        {
+        case .Start, .Stretch: return {0, 0}
+        case .End:    return {free, 0}
+        case .Center: return {free * 0.5, 0}
+        default:      break
+        }
+
+        // Parts that overflow have no room between them, and those that would be centered stand at the near edge.
+        if free <= 0 or not count
+        {
+            return {reverse and kind != .SpaceBetween ? free : 0, 0}
+        }
+
+        switch kind
+        {
+        case .SpaceBetween: return {0, count > 1 ? free / (parts - 1) : 0}
+        case .SpaceAround:  return {free / parts * 0.5, free / parts}
+        default: return {free / (parts + 1), free / (parts + 1)}
+        }
+    }
+
+    // Returns a length of the style as a border-box size along one axis, or -1 when it says nothing.
+    mtd const writtenSize(length: HtmlLength, box: u32, extra, basis: f32, hasBasis: bool)->f32
+    {
+        if length.isAuto() or
+           length.isNone() or
+           length.isIntrinsic() or
+           not length.isDefinite(.pool, hasBasis)
+        {
+            return -1
+        }
+
+        let index = .boxes[box].style
+        let value = length.resolve(.pool, .lengthContext(index, basis, hasBasis), 0)
+        return Math.max(.styles[index].boxSizing == .BorderBox ? value : value + extra, extra)
+    }
+
+    // Lays a flex item out at a border width with the height its own style gives it, unless that is already known.
+    mtd measureFlexItem(box: u32, width, contentWidth: f32, containing: HtmlContainingBlock)
+    {
+        let basis = HtmlContainingBlock{contentWidth, containing.height, containing.hasHeight}
+        let known = ref .boxes[box]
+        if known.hasMeasured and known.measuredWidth == width and known.measuredBasis == basis
+        {
+            return
+        }
+
+        .layoutBlockBox(box, 0, 0, contentWidth, containing, flexBorderWidth: width)
+        let target = ref .boxes[box]
+        target.hasMeasured     = true
+        target.measuredWidth   = width
+        target.measuredBasis   = basis
+        target.measuredHeight  = target.rect.height
+        target.measuredContent = target.scrollHeight + target.rect.height - target.content.height
+    }
+
+    // Returns how a flex item is aligned across its line. An automatic margin takes the free room before any alignment.
+    mtd const flexAlign(box, child: u32)->HtmlAlign
+    {
+        let style = ref .styles[.boxes[child].style]
+        return style.hasAlignSelf ? style.alignSelf : .styles[.boxes[box].style].alignItems
+    }
+
+    // Reports whether an item takes the whole cross size of its line.
+    mtd const stretches(box, child: u32, row: bool)->bool
+    {
+        let style = ref .styles[.boxes[child].style]
+        return .flexAlign(box, child) == .Stretch and
+               (row ? style.height : style.width).isAuto() and
+               not (row ? style.margin.top : style.margin.left).isAuto() and
+               not (row ? style.margin.bottom : style.margin.right).isAuto()
+    }
+
+    // Returns the width under which an item of a row does not shrink: the one its style says, or else its content, unless it
+    // can clip it.
+    mtd const leastItemWidth(child: u32, content, extra, basis: f32)->f32
+    {
+        let style = ref .styles[.boxes[child].style]
+        let least = .writtenSize(style.minWidth, child, extra, basis, true)
+        if least >= 0
+        {
+            return least
+        }
+
+        if style.overflowX != .Visible
+        {
+            return extra
+        }
+
+        var result = content
+        for length in [style.width, style.maxWidth]
+        {
+            let bound = .writtenSize(length, child, extra, basis, true)
+            result = bound >= 0 ? Math.min(result, bound) : result
+        }
+
+        return result
+    }
+
+    // Measures the content of an item of a row. An image that takes the whole height of its line keeps its proportions.
+    mtd itemContentWidths(box, child: u32, extra, contentWidth: f32, containing: HtmlContainingBlock)->HtmlIntrinsicWidths
+    {
+        if .boxes[child].kind != .Replaced
+        {
+            // The content is measured with percentages that count for nothing, and drawn with their real value.
+            let measured = .contentWidths(child)
+            let drift    = extra - .horizontalExtra(child, 0)
+            return {measured.min + drift, measured.max + drift}
+        }
+
+        let index = .boxes[child].style
+        let style = ref .styles[index]
+        .boxes[child].heightBasis = containing.hasHeight ? containing.height : -1
+        let size  = .replacedSize(child, contentWidth)
+        var width = size.x
+        if containing.hasHeight and
+           size.y > 0 and
+           style.width.isAuto() and
+           .styles[.boxes[box].style].flexWrap == .NoWrap and
+           .stretches(box, child, true)
+        {
+            let margins = .resolveLength(style.margin.top, index, contentWidth) + .resolveLength(style.margin.bottom, index, contentWidth)
+            let extraY  = .verticalExtra(child, contentWidth)
+            width = .clampHeight(Math.max(containing.height - margins - extraY, 0), style, index, containing, extraY) * size.x / size.y
+            return {width + extra, width + extra}
+        }
+
+        return {.replacedSize(child, contentWidth, ownWidth: false).x + extra, width + extra}
+    }
+
+    // Reads what one item of a flex container asks for along the main axis. In a column, that also settles its width.
+    mtd flexItem(box, child: u32, contentWidth: f32, containing: HtmlContainingBlock, row: bool)->HtmlFlexItem
+    {
+        var item: HtmlFlexItem
+        let index = .boxes[child].style
+        let style = ref .styles[index]
+        item.box   = child
+        item.extra = row ? .horizontalExtra(child, contentWidth) : .verticalExtra(child, contentWidth)
+
+        var written, content, least, most: f32
+        let basis    = row ? contentWidth : containing.height
+        let hasBasis = row or containing.hasHeight
+        if row
+        {
+            let measured = .itemContentWidths(box, child, item.extra, contentWidth, containing)
+            item.margins = .horizontalMargins(child, contentWidth)
+            written      = .writtenSize(style.width, child, item.extra, basis, true)
+            least        = .leastItemWidth(child, measured.min, item.extra, contentWidth)
+            most         = .writtenSize(style.maxWidth, child, item.extra, basis, true)
+            content      = measured.max
+            if style.width.isIntrinsic()
+            {
+                written = style.width.kind == .MinContent ? measured.min : content
+            }
+        }
+        else
+        {
+            // An item of a container that wraps does not know the width of its line yet.
+            let fills   = .styles[.boxes[box].style].flexWrap == .NoWrap and .stretches(box, child, false)
+            let margins = .horizontalMargins(child, contentWidth)
+            let auto    = style.width.isAuto() or style.width.isNone()
+            let room    = auto and not fills ? .shrinkToFit(child, contentWidth) : contentWidth
+            item.cross = fills ?
+                         .clampWidth(Math.max(room - margins, 0), style, index, contentWidth, .horizontalExtra(child, contentWidth)) :
+                         .blockBorderWidth(child, room - margins, contentWidth)
+            .measureFlexItem(child, item.cross, contentWidth, containing)
+            content      = .boxes[child].measuredContent
+            item.margins = .resolveLength(style.margin.top, index, contentWidth) + .resolveLength(style.margin.bottom, index, contentWidth)
+            written      = .writtenSize(style.height, child, item.extra, basis, hasBasis)
+            least        = .writtenSize(style.minHeight, child, item.extra, basis, hasBasis)
+            most         = .writtenSize(style.maxHeight, child, item.extra, basis, hasBasis)
+            if least < 0
+            {
+                least = style.overflowY != .Visible ? item.extra : written >= 0 ? Math.min(written, content) : content
+                least = most >= 0 ? Math.min(least, most) : least
+            }
+        }
+
+        // A basis that is a share of an unknown height is the one of the content.
+        item.base = .writtenSize(style.flexBasis, child, item.extra, basis, hasBasis)
+        if item.base < 0
+        {
+            item.base = written >= 0 and style.flexBasis.isAuto() ? written : content
+        }
+
+        item.least = least
+        item.most  = Math.max(most >= 0 ? most : Swag.F32.Max, least)
+        item.size  = Math.clamp(item.base, item.least, item.most)
+        return item
+    }
+
+    // Shares the free space of one line between its items, by their grow or shrink factors and within their limits.
+    mtd const resolveFlexLine(items: [..] HtmlFlexItem, mainSize, gaps: f32)
+    {
+        var taken = gaps
+        for item in items
+        {
+            taken += item.size + item.margins
+        }
+
+        // An item without a factor, or one that its limits already push the other way, keeps its size.
+        let grows = taken < mainSize
+        for ref item in items
+        {
+            let style  = ref .styles[.boxes[item.box].style]
+            let factor = grows ? style.flexGrow : style.flexShrink
+            item.settled = factor <= 0 or (grows ? item.base > item.size : item.base < item.size)
+        }
+
+        var initial    = 0.0_f32
+        var hasInitial = false
+        for
+        {
+            var free    = mainSize - gaps
+            var factors = 0.0_f32
+            var weights = 0.0_f32
+            for item in items
+            {
+                free -= (item.settled ? item.size : item.base) + item.margins
+                if not item.settled
+                {
+                    let style = ref .styles[.boxes[item.box].style]
+                    factors += grows ? style.flexGrow : style.flexShrink
+                    weights += style.flexShrink * (item.base - item.extra)
+                }
+            }
+
+            if not hasInitial
+            {
+                initial    = free
+                hasInitial = true
+            }
+
+            if factors <= 0
+            {
+                return
+            }
+
+            // Factors that do not reach one leave a part of the space alone.
+            if factors < 1 and Math.abs(initial * factors) < Math.abs(free)
+            {
+                free = initial * factors
+            }
+
+            var violation = 0.0_f32
+            for ref item in items where not item.settled
+            {
+                let style  = ref .styles[.boxes[item.box].style]
+                var wanted = item.base
+                if grows
+                {
+                    wanted += free * style.flexGrow / factors
+                }
+                else if weights > 0
+                {
+                    wanted += free * style.flexShrink * (item.base - item.extra) / weights
+                }
+
+                item.size = Math.clamp(Math.max(wanted, item.extra), item.least, item.most)
+                violation += item.size - wanted
+            }
+
+            // The items whose limit won keep it, and the others share again.
+            for ref item in items where not item.settled
+            {
+                let style  = ref .styles[.boxes[item.box].style]
+                let wanted = grows ?
+                             item.base + free * style.flexGrow / factors :
+                             item.base + (weights > 0 ? free * style.flexShrink * (item.base - item.extra) / weights : 0)
+                item.settled = violation == 0 or (violation > 0 ? item.size > wanted : item.size < wanted)
+            }
+        }
+    }
+
+    // Lays a flex container out, and returns the height of its content. `usedHeight` is the one that a minimum or a maximum
+    // gave to a container without a height of its own, or -1.
+    mtd layoutFlex(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock, usedHeight: f32)->f32
     {
         let styleIndex = .boxes[box].style
         let style      = ref .styles[styleIndex]
-        let items      = .flowChildren(box, contentX, contentY)
-        if items.isEmpty()
+        let children   = .flowChildren(box, contentX, contentY)
+        if children.isEmpty()
         {
             return 0
         }
 
-        let columnGap = .resolveLength(style.columnGap, styleIndex, contentWidth)
-        let rowGap    = .resolveLength(style.rowGap, styleIndex, contentWidth)
-        let column    = style.flexDirection == .Column or style.flexDirection == .ColumnReverse
+        let height      = containing.hasHeight ? containing.height : usedHeight
+        let row         = style.flexDirection == .Row or style.flexDirection == .RowReverse
+        let mainReverse = style.flexDirection == .ColumnReverse or (row and (style.flexDirection == .RowReverse) != style.rightToLeft)
+        let columnGap   = .resolveLength(style.columnGap, styleIndex, contentWidth)
+        let rowGap      = .resolveLength(style.rowGap, styleIndex, Math.max(height, 0))
+        let mainGap     = row ? columnGap : rowGap
+        let crossGap    = row ? rowGap : columnGap
+        let mainSize    = row ? contentWidth : height
 
-        if column
+        var items:   Array!{HtmlFlexItem}
+        var ordered: bool
+        for child in children
         {
-            return .layoutFlexColumn(box, items.toSlice(), contentX, contentY, contentWidth, rowGap, containing)
+            items.add(.flexItem(box, child, contentWidth, containing, row))
+            ordered = ordered or .styles[.boxes[child].style].order != 0
         }
 
-        // The base size of an item is what it asks for before any free space is shared.
-        var lineItems: Array!{HtmlFlexLineItem}
-        for child in items
+        // Items of one order keep the order of the document.
+        if ordered
         {
-            let index      = .boxes[child].style
-            let childStyle = ref .styles[index]
-            let extraWidth = .horizontalExtra(child, contentWidth)
-            var base: f32
-            if not childStyle.flexBasis.isAuto() and not childStyle.flexBasis.isNone()
+            for at in 1 until items.count
             {
-                base = .resolveLength(childStyle.flexBasis, index, contentWidth) + (childStyle.boxSizing == .BorderBox ? 0 : extraWidth)
+                var place = at
+                while place > 0 and .styles[.boxes[items[place - 1].box].style].order > .styles[.boxes[items[place].box].style].order
+                {
+                    swap(ref items[place - 1], ref items[place])
+                    place -= 1
+                }
             }
-            else if not childStyle.width.isAuto() and not childStyle.width.isNone()
-            {
-                base = .resolveLength(childStyle.width, index, contentWidth) + (childStyle.boxSizing == .BorderBox ? 0 : extraWidth)
-            }
-            else
-            {
-                base = .intrinsicWidths(child).max
-            }
-
-            let left  = .resolveLength(childStyle.margin.left, index, contentWidth)
-            let right = .resolveLength(childStyle.margin.right, index, contentWidth)
-            let basis = Math.max(.clampWidth(base, childStyle, index, contentWidth, extraWidth), extraWidth)
-            lineItems.add(HtmlFlexLineItem{child, basis, left, right})
         }
 
-        var y     = contentY
-        var start = 0_u64
+        var lines: Array!{HtmlFlexLine}
+        var longest = -Swag.F32.Max
+        var start   = 0_u64
         while start < items.count
         {
             var end   = start
             var total = 0.0_f32
             while end < items.count
             {
-                let item = ref lineItems[end]
-                let next = total + item.basis + item.leftMargin + item.rightMargin + (end > start ? columnGap : 0)
-                if style.flexWrap != .NoWrap and end > start and next > contentWidth
+                let next = total + items[end].size + items[end].margins + (end > start ? mainGap : 0)
+                if style.flexWrap != .NoWrap and
+                   end > start and
+                   mainSize >= 0 and
+                   next > mainSize + 0.01
                 {
                     break
                 }
@@ -3334,332 +4748,210 @@ private impl HtmlLayout
                 end   += 1
             }
 
-            y += .layoutFlexLine(box, lineItems.toSlice()[start until end], contentX, y, contentWidth, total, columnGap, containing)
-            if end < items.count
-            {
-                y += rowGap
-            }
-
+            longest = Math.max(longest, total)
+            lines.add({start, end, 0, 0})
             start = end
         }
 
-        return Math.max(y - contentY, 0)
-    }
-
-    // Expands the cross axis of a non-wrapping row flex container after min/explicit height has
-    // settled the content box. Multi-line and column containers distribute that room differently.
-    mtd expandSingleFlexLine(box: u32, extra, contentWidth: f32)
-    {
-        if extra <= 0
+        for ref line in lines
         {
-            return
+            let own = items.toSlice()[line.first until line.last]
+            if mainSize >= 0
+            {
+                .resolveFlexLine(own, mainSize, mainGap * cast(f32, own.count - 1))
+            }
+
+            .measureFlexLine(box, line, own, contentWidth, containing, row)
         }
 
+        // The content takes what its lines ask for, whatever the container gives them.
+        var natural = crossGap * cast(f32, lines.count - 1)
+        for line in lines
+        {
+            natural += line.cross
+        }
+
+        // A container that does not wrap gives its whole cross size to its only line.
+        let crossSize = row ? height : contentWidth
+        if style.flexWrap == .NoWrap and crossSize >= 0
+        {
+            lines[0].cross = crossSize
+        }
+
+        var crossTotal = crossGap * cast(f32, lines.count - 1)
+        for line in lines
+        {
+            crossTotal += line.cross
+        }
+
+        let crossRoom = crossSize >= 0 ? crossSize : crossTotal
+        let crossFree = crossRoom - crossTotal
+        if style.alignContent == .Stretch and crossFree > 0
+        {
+            for ref line in lines
+            {
+                line.cross += crossFree / cast(f32, lines.count)
+            }
+        }
+
+        let spread   = HtmlLayout.distribute(style.alignContent, crossFree, lines.count, style.flexWrap == .WrapReverse)
+        let mainRoom = mainSize >= 0 ? mainSize : longest
+        var crossPen = spread.offset
+        for ref line in lines
+        {
+            let crossStart = style.flexWrap == .WrapReverse ? crossRoom - crossPen - line.cross : crossPen
+            let own        = items.toSlice()[line.first until line.last]
+            .placeFlexLine(box, line, own, contentX, contentY, crossStart, contentWidth, mainRoom, mainGap, mainReverse, containing)
+            crossPen += line.cross + spread.between + crossGap
+        }
+
+        return row ? natural : longest
+    }
+
+    // Gives the items of one line their cross size, and the line the one that holds them all.
+    mtd measureFlexLine(box: u32, line: *HtmlFlexLine, items: [..] HtmlFlexItem, contentWidth: f32, containing: HtmlContainingBlock, row: bool)
+    {
+        var above   = 0.0_f32
+        var below   = 0.0_f32
+        var aligned = false
+        for ref item in items
+        {
+            let index = .boxes[item.box].style
+            let style = ref .styles[index]
+            if not row
+            {
+                line.cross = Math.max(line.cross, item.cross + .horizontalMargins(item.box, contentWidth))
+                continue
+            }
+
+            .measureFlexItem(item.box, item.size, contentWidth, containing)
+            item.cross = .boxes[item.box].measuredHeight
+            let top    = .resolveLength(style.margin.top, index, contentWidth)
+            let bottom = .resolveLength(style.margin.bottom, index, contentWidth)
+            if .flexAlign(box, item.box) == .Baseline and
+               not style.margin.top.isAuto() and
+               not style.margin.bottom.isAuto()
+            {
+                .layoutBlockBox(item.box, 0, 0, contentWidth, containing, flexBorderWidth: item.size)
+                let baseline = .firstBaseline(item.box)
+                item.baseline = baseline.has ? baseline.value : item.cross
+
+                // What scrolls out of an item does not align it.
+                if style.overflowY != .Visible
+                {
+                    item.baseline = Math.clamp(item.baseline, 0, item.cross)
+                }
+
+                item.baseline += top
+                let under = top + item.cross + bottom - item.baseline
+                above   = aligned ? Math.max(above, item.baseline) : item.baseline
+                below   = aligned ? Math.max(below, under) : under
+                aligned = true
+            }
+            else
+            {
+                line.cross = Math.max(line.cross, top + item.cross + bottom)
+            }
+        }
+
+        line.baseline = above
+        line.cross    = Math.max(line.cross, above + below)
+    }
+
+    // Lays the items of one line out where the free room of both axes puts them.
+    mtd placeFlexLine(box: u32, line: *const HtmlFlexLine, items: [..] const HtmlFlexItem, contentX, contentY, crossStart, contentWidth, mainRoom, mainGap: f32, reverse: bool, containing: HtmlContainingBlock)
+    {
         let style = ref .styles[.boxes[box].style]
-        if style.flexWrap != .NoWrap or
-           style.flexDirection == .Column or
-           style.flexDirection == .ColumnReverse
-        {
-            return
-        }
-
-        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
-        {
-            let childStyle = ref .styles[.boxes[child].style]
-            let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
-            switch align
-            {
-            case .Center:
-                .translate(child, 0, extra * 0.5)
-
-            case .End:
-                .translate(child, 0, extra)
-
-            case .Stretch:
-                if childStyle.height.isAuto()
-                {
-                    .boxes[child].rect.height    += extra
-                    .boxes[child].content.height = Math.max(.boxes[child].rect.height - .verticalExtra(child, contentWidth), 0)
-                }
-
-            case .Start, .Baseline:
-                break
-            }
-        }
-    }
-
-    // Sizes and places one flex line, then aligns it on both axes.
-    mtd layoutFlexLine(box: u32, items: [..] const HtmlFlexLineItem, contentX, lineTop, contentWidth, total, gap: f32, containing: HtmlContainingBlock)->f32
-    {
-        let style     = ref .styles[.boxes[box].style]
-        let itemCount = items.count
-        let free      = contentWidth - total
-
-        var sizes: Array!{f32}
+        let row   = style.flexDirection == .Row or style.flexDirection == .RowReverse
+        var free  = mainRoom - mainGap * cast(f32, items.count - 1)
+        var autos = 0_u32
         for item in items
         {
-            sizes.add(item.basis)
+            let margin = ref .styles[.boxes[item.box].style].margin
+            free  -= item.size + item.margins
+            autos += (row ? margin.left : margin.top).isAuto() ? 1 : 0
+            autos += (row ? margin.right : margin.bottom).isAuto() ? 1 : 0
         }
 
-        if free > 0
+        // The automatic margins of a line take its free room before any distribution does, which is how
+        // `margin-left: auto` pushes an item against the far edge.
+        var share = 0.0_f32
+        if autos and free > 0
         {
-            var grow = 0.0_f32
-            for item in items
-            {
-                grow += .styles[.boxes[item.box].style].flexGrow
-            }
-
-            if grow > 0
-            {
-                for item, index in items
-                {
-                    sizes[index] += free * .styles[.boxes[item.box].style].flexGrow / grow
-                }
-            }
-        }
-        else if free < 0
-        {
-            var weight = 0.0_f32
-            for item in items
-            {
-                weight += .styles[.boxes[item.box].style].flexShrink * item.basis
-            }
-
-            if weight > 0
-            {
-                for item, index in items
-                {
-                    sizes[index] = Math.max(sizes[index] + free * .styles[.boxes[item.box].style].flexShrink * item.basis / weight, 0)
-                }
-            }
+            share = free / cast(f32, autos)
+            free  = 0
         }
 
-        var used = 0.0_f32
-        for item, index in items
-        {
-            let styleIndex = .boxes[item.box].style
-            let extraWidth = .horizontalExtra(item.box, contentWidth)
-            sizes[index] = Math.max(.clampWidth(sizes[index], ref .styles[styleIndex], styleIndex, contentWidth, extraWidth), extraWidth)
-            used         += sizes[index] + item.leftMargin + item.rightMargin
-        }
-
-        used += gap * cast(f32, (itemCount > 0 ? itemCount - 1 : 0))
-
-        var extra = Math.max(contentWidth - used, 0)
-
-        // An automatic side margin on a flex item claims what is left before any distribution
-        // does, which is how `margin-left: auto` pushes one item against the far edge.
-        var autoMargins = 0_u32
+        let spread = HtmlLayout.distribute(style.justifyContent, free, items.count, reverse)
+        var pen    = spread.offset
         for item in items
         {
-            let itemStyle = ref .styles[.boxes[item.box].style]
-            if itemStyle.margin.left.isAuto()
+            let child  = item.box
+            let index  = .boxes[child].style
+            let margin = ref .styles[index].margin
+            let left   = margin.left.isAuto() and row ? share : .resolveLength(margin.left, index, contentWidth)
+            let right  = margin.right.isAuto() and row ? share : .resolveLength(margin.right, index, contentWidth)
+            let top    = margin.top.isAuto() and not row ? share : .resolveLength(margin.top, index, contentWidth)
+            let bottom = margin.bottom.isAuto() and not row ? share : .resolveLength(margin.bottom, index, contentWidth)
+
+            let before   = row ? left : top
+            let outer    = item.size + (row ? left + right : top + bottom)
+            let mainPos  = (reverse ? mainRoom - pen - outer : pen) + before
+            let crossOwn = row ? top + bottom : left + right
+            let align    = .flexAlign(box, child)
+            let autoA    = (row ? margin.top : margin.left).isAuto()
+            let autoB    = (row ? margin.bottom : margin.right).isAuto()
+
+            // A stretched item takes the size of its line, within its own limits.
+            var cross     = item.cross
+            let stretched = .stretches(box, child, row)
+            if stretched and row
             {
-                autoMargins += 1
+                let extra = .verticalExtra(child, contentWidth)
+                cross = .clampHeight(Math.max(line.cross - crossOwn - extra, 0), ref .styles[index], index, containing, extra) + extra
+            }
+            else if stretched
+            {
+                cross = .clampWidth(Math.max(line.cross - crossOwn, 0), ref .styles[index], index, contentWidth, .horizontalExtra(child, contentWidth))
             }
 
-            if itemStyle.margin.right.isAuto()
+            let room     = line.cross - cross - crossOwn
+            let fromEnd  = style.flexWrap == .WrapReverse
+            var crossPos = row ? top : left
+            if autoA or autoB
             {
-                autoMargins += 1
-            }
-        }
-
-        var autoShare = 0.0_f32
-        if autoMargins and extra > 0
-        {
-            autoShare = extra / cast(f32, autoMargins)
-            extra     = 0
-        }
-
-        var pen     = contentX
-        var between = gap
-        switch style.justifyContent
-        {
-        case .End:
-            pen += extra
-
-        case .Center:
-            pen += extra * 0.5
-
-        case .SpaceBetween:
-            if itemCount > 1
-            {
-                between = gap + extra / cast(f32, (itemCount - 1))
-            }
-
-        case .SpaceAround:
-            let slot = extra / cast(f32, itemCount)
-            pen     += slot * 0.5
-            between = gap + slot
-
-        case .SpaceEvenly:
-            let slot = extra / cast(f32, (itemCount + 1))
-            pen     += slot
-            between = gap + slot
-
-        case .Start:
-            break
-        }
-
-        var height = 0.0_f32
-        for item, index in items
-        {
-            let itemStyle = ref .styles[.boxes[item.box].style]
-            let left      = itemStyle.margin.left.isAuto() ? autoShare : item.leftMargin
-            let right     = itemStyle.margin.right.isAuto() ? autoShare : item.rightMargin
-
-            .layoutBlockBox(item.box, pen + left, lineTop, contentWidth, containing, flexBorderWidth: sizes[index])
-            height = Math.max(height, .boxes[item.box].rect.height)
-            pen    += left + sizes[index] + right + between
-        }
-
-        for item in items
-        {
-            let child      = item.box
-            let childStyle = ref .styles[.boxes[child].style]
-            let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
-            switch align
-            {
-            case .Center:
-                .translate(child, 0, (height - .boxes[child].rect.height) * 0.5)
-
-            case .End:
-                .translate(child, 0, height - .boxes[child].rect.height)
-
-            case .Stretch:
-                if childStyle.height.isAuto() and .boxes[child].rect.height < height
+                if room > 0
                 {
-                    .boxes[child].rect.height    = height
-                    .boxes[child].content.height = Math.max(height - .verticalExtra(child, contentWidth), 0)
+                    crossPos += autoA and autoB ? room * 0.5 : autoA ? room : 0
                 }
-
-            case .Start, .Baseline:
-                break
             }
-        }
-
-        return height
-    }
-
-    // Stacks the children of a column flex container and aligns them across the container.
-    mtd layoutFlexColumn(box: u32, items: [..] const u32, contentX, contentY, contentWidth, gap: f32, containing: HtmlContainingBlock)->f32
-    {
-        let style     = ref .styles[.boxes[box].style]
-        let itemCount = items.count
-        var y         = contentY
-        for index in itemCount
-        {
-            let child      = items[index]
-            let childStyle = ref .styles[.boxes[child].style]
-            let align      = childStyle.hasAlignSelf ? childStyle.alignSelf : style.alignItems
-
-            var width = contentWidth
-            if align != .Stretch and (childStyle.width.isAuto() or childStyle.width.isNone())
+            else
             {
-                width = .shrinkToFit(child, .intrinsicWidths(child).max, contentWidth)
+                switch align
+                {
+                case .Center:          crossPos += room * 0.5
+                case .End:             crossPos += fromEnd ? 0 : room
+                case .Start, .Stretch: crossPos += fromEnd ? room : 0
+                case .Baseline:        crossPos += row ? line.baseline - item.baseline : 0
+                }
             }
 
-            .layoutBlockBox(child, contentX, y, width, containing)
-            switch align
+            let x = contentX + (row ? mainPos : crossStart + crossPos)
+            let y = contentY + (row ? crossStart + crossPos : mainPos)
+            if row
             {
-            case .Center: .translate(child, (contentWidth - .boxes[child].rect.width) * 0.5, 0)
-            case .End:    .translate(child, contentWidth - .boxes[child].rect.width, 0)
-            case .Stretch, .Start, .Baseline: break
+                .layoutBlockBox(child, x, y, contentWidth, containing, flexBorderWidth: item.size, usedBorderHeight: stretched ? cross : -1)
             }
-
-            y = .boxes[child].rect.bottom()
-            if index + 1 < itemCount
+            else
             {
-                y += gap
-            }
-        }
-
-        return Math.max(y - contentY, 0)
-    }
-
-    // Shares a column's extra height with growing items and moves later items down. Without a
-    // growing item the column's main axis keeps its items packed as `justify-content` asks, which is
-    // how a shape anchors its text at the middle or the bottom of its box.
-    mtd expandFlexColumn(box: u32, extra: f32)
-    {
-        if extra <= 0
-        {
-            return
-        }
-
-        var grow  = 0.0_f32
-        var count = 0_u32
-        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
-        {
-            grow  += .styles[.boxes[child].style].flexGrow
-            count += 1
-        }
-
-        if grow <= 0
-        {
-            .justifyFlexColumn(box, extra, count)
-            return
-        }
-
-        var shift = 0.0_f32
-        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
-        {
-            if shift > 0
-            {
-                .translate(child, 0, shift)
+                // The height is known to the content of an item when the container has one, or when it is not the natural one.
+                let given = containing.hasHeight or
+                            cross != item.cross or
+                            item.size != .boxes[child].measuredHeight
+                .layoutBlockBox(child, x, y, contentWidth, containing, flexBorderWidth: cross, usedBorderHeight: given ? item.size : -1)
             }
 
-            let childGrow = .styles[.boxes[child].style].flexGrow
-            if childGrow > 0
-            {
-                let addition = extra * childGrow / grow
-                .boxes[child].rect.height    += addition
-                .boxes[child].content.height += addition
-                shift += addition
-            }
-        }
-    }
-
-    // Packs the items of a column that has room to spare along its main axis.
-    mtd justifyFlexColumn(box: u32, extra: f32, count: u32)
-    {
-        var shift   = 0.0_f32
-        var between = 0.0_f32
-        switch .styles[.boxes[box].style].justifyContent
-        {
-        case .End:
-            shift = extra
-
-        case .Center:
-            shift = extra * 0.5
-
-        case .SpaceBetween:
-            if count > 1
-            {
-                between = extra / cast(f32, count - 1)
-            }
-
-        case .SpaceAround:
-            between = extra / cast(f32, count)
-            shift   = between * 0.5
-
-        case .SpaceEvenly:
-            between = extra / cast(f32, count + 1)
-            shift   = between
-
-        case .Start:
-            break
-        }
-
-        var offset = shift
-        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
-        {
-            if offset > 0
-            {
-                .translate(child, 0, offset)
-            }
-
-            offset += between
+            pen += outer + spread.between + mainGap
         }
     }
 

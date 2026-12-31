@@ -42,6 +42,56 @@ func hierarchy()->Scene
     return result
 }
 
+// Distance-limited instances keep placement indices when the eye crosses a
+// boundary. A view with several cameras restores every placement.
+#test
+{
+    var scene = hierarchy()
+    let node = ref scene.nodes[1]
+    node.instanceEndDistance = 5
+    node.instances.add(Transform3.Identity)
+    node.instances.add(Transform3{{50, 0, 0}, Quaternion.Identity, Vector3.One})
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {2, 0, 0}, false)
+    Swag.require(world.instanceCount() == 2 and world.distanceBlocks.count == 1 and world.still)
+    let first = world.instancesOf(1)[0]
+    Swag.require(world.contains(first) and not world.contains(world.instancesOf(1)[1]))
+    world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
+    Swag.require(world.instanceCount() == 2 and not world.contains(first) and not world.still)
+    Swag.require(world.contains(world.instancesOf(1)[1]))
+    world.updateDistanceBlocks(ref scene, {}, true)
+    Swag.require(world.instanceCount() == 3)
+    world.updateDistanceBlocks(ref scene, {100, 0, 0}, false)
+    Swag.require(world.instanceCount() == 1)
+}
+
+// Alternating source placements form two spatial leaves. Crossing the gap
+// swaps their live slots without permuting the source-to-handle mapping.
+#test
+{
+    var scene = hierarchy()
+    let node = ref scene.nodes[1]
+    node.instanceEndDistance = 5
+    for _ in InstanceTree.Fanout
+    {
+        node.instances.add(Transform3.Identity)
+        node.instances.add(Transform3{{50, 0, 0}, Quaternion.Identity, Vector3.One})
+    }
+
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {2, 0, 0}, false)
+    Swag.require(world.distanceBlocks.count == 2)
+    Swag.require(world.distanceBlocks[1].full and not world.distanceBlocks[0].active)
+    world.updateDistanceBlocks(ref scene, {3, 0, 0}, false)
+    Swag.require(world.still)
+    world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
+    Swag.require(world.distanceBlocks[0].full and not world.distanceBlocks[1].active)
+    for handle, index in world.instancesOf(1)
+    {
+        Swag.require(world.contains(handle) == (index % 2 == 1))
+    }
+}
+
 // Returns the planes of a camera at +Z looking at the origin, seeing about a unit around it.
 func frontPlanes()->CullPlanes
 {
@@ -88,7 +138,7 @@ func frontPlanes()->CullPlanes
     requireVector(world.transform(child).transformPoint({1, 0, 0}), {1, 0, 0})
     requireVector(world.transform(other).transformPoint({0, 0, 0}), {0, 3, 0})
     Swag.require(world.mirrored[child.slot] and not world.mirrored[other.slot])
-    requireVector(world.normalMatrices[child.slot].transformDirection({1, 0, 0}), {-1, 0, 0})
+    requireVector(world.normalMatrix(child.slot).transformDirection({1, 0, 0}), {-1, 0, 0})
 
     let bounds = world.bounds()
     requireVector(bounds.min, scene.bounds().min)

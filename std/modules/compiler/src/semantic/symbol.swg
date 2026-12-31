@@ -45,6 +45,15 @@ struct Symbol
     value:      Operand          // Value of a constant, or place of a global in the module data
 }
 
+impl Symbol
+{
+    // Returns whether it is a variable with a place in the data of the program, unlike one that is `tls`.
+    mtd const isPlaced()->bool
+    {
+        return .kind == .Global and .state == .Done and .value.type != Native.Invalid and .value.count == 0
+    }
+}
+
 // Names the roles a function can have.
 enum FunctionKind: u8
 {

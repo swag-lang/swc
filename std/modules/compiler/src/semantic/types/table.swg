@@ -98,6 +98,10 @@ enum TypeFlags: u16
 // Bytes that a closure can capture.
 const ClosureCaptureSize = 64_u64
 
+// Place of these bytes in a closure, after the address of its code, and size of the whole.
+const ClosureCaptureStart = #sizeof(u64)
+const ClosureSize         = ClosureCaptureStart + ClosureCaptureSize
+
 // Added to the type of a parameter, in the list of a function type, when its argument is handed over.
 const MovedParam = 0x8000_0000_u32
 
@@ -429,7 +433,7 @@ impl TypeTable
         var list: Array!{u32}
         list.add(.lists.toSlice()[record.index until record.index + listCount(ref record)])
         record.kind  = .Closure
-        record.size  = 8 + ClosureCaptureSize
+        record.size  = ClosureSize
         record.index = cast(u32, .lists.count)
         .lists.add(list.toSlice())
         return .internList(record)
@@ -607,6 +611,9 @@ impl TypeTable
 
     // Returns the fields of a struct.
     mtd const fieldsOf(layout: *const StructLayout)->[..] const Field => rangeOf(ref .fields, layout.firstField, layout.fieldCount)
+
+    // Returns the values of an enum.
+    mtd const membersOf(layout: *const EnumLayout)->[..] const EnumMember => rangeOf(ref .members, layout.firstMember, layout.memberCount)
 
     // Returns the offset of the fields of a union, which come after its tag.
     private mtd const unionBase(layout: *const StructLayout)->u64
@@ -791,6 +798,9 @@ impl TypeTable
         // Returns whether a kind is an integer with a size.
         func isInteger(kind: TypeKind)->bool => kind >= .S8 and kind <= .U64
 
+        // Returns whether a kind is an integer, a constant that adapts to its context included.
+        func isAnyInteger(kind: TypeKind)->bool => isInteger(kind) or kind == .IntegerLiteral
+
         // Returns whether a kind is a signed integer with a size.
         func isSigned(kind: TypeKind)->bool => kind >= .S8 and kind <= .S64
 
@@ -812,11 +822,16 @@ impl TypeTable
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Closure
 
+        // Returns whether a kind is made of fields: a struct, a tuple or a record without a name.
+        func hasFields(kind: TypeKind)->bool => kind == .Struct or kind == .Record
+
+        // Returns whether a kind is the address of a value, or that of several ones.
+        func isPointer(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
+
         // Returns whether a kind is a single address.
         func isAddress(kind: TypeKind)->bool
         {
-            return kind == .Pointer or
-                   kind == .BlockPointer or
+            return isPointer(kind) or
                    kind == .CString or
                    kind == .Function or
                    kind == .Null

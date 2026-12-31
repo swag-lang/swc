@@ -5,6 +5,7 @@ using Core
 
 // The records and the numbers of the ELF format, as the System V ABI gives them for x86-64.
 
+const MachineX64  = 62_u16
 const HeaderSize  = 64_u64
 const SegmentSize = 56_u64
 const SectionSize = 64_u64
@@ -109,8 +110,7 @@ impl Names
         }
 
         let offset = cast(u32, .bytes.count)
-        .bytes.add(cast([..] const u8, name))
-        .bytes.add(0_u8)
+        Native.addTerminated(ref .bytes, name)
         return offset
     }
 }
@@ -124,7 +124,7 @@ struct Writer
 
 impl Writer
 {
-    mtd names(names: *const Names) { .copy(names.bytes.storage(), names.bytes.count) }
+    mtd names(names: *const Names) { .append(names.bytes.toSlice()) }
 
     // Adds `section`, which holds what follows `offset`, and returns its index.
     mtd endSection(section: Section, offset: u64)->u32
@@ -244,7 +244,7 @@ impl Writer
             let parts = [ref debug.abbreviations, ref debug.info, ref debug.lines, ref debug.ranges]
             let bytes = parts[i]
             let start = .size()
-            .copy(bytes.storage(), bytes.count)
+            .append(bytes.toSlice())
             discard .endSection(Section{name: Names[i], type: .Program}, start)
         }
 
@@ -285,7 +285,6 @@ impl Writer
 
         // 64 bits, little-endian, version 1, no particular system.
         const Identity: [16] u8 = [0x7F, 0x45, 0x4C, 0x46, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        const MachineX64        = 62_u16
         let hasSegments = segmentCount != 0
         var header: Array!{u8}
         header.add(Identity)

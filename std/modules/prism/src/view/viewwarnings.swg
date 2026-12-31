@@ -56,6 +56,8 @@ internal impl ViewWarnings
     const SharedCookWriteKey = "shared-cook-cache-write"
     const CookMemoryKey      = "cook-memory-budget"
     const ShaderReloadKey    = "shader-reload"
+    const ResolutionKey      = "frame-resolution"
+    const DetailKey          = "frame-detail"
 
     // Returns whether the warning `key` is shown.
     mtd const has(key: string)->bool
@@ -110,10 +112,40 @@ internal impl ViewWarnings
             return
         }
 
-        for index in reversed(.items.count) where .items[index].warning.key == ShaderReloadKey
+        .clearKey(ShaderReloadKey)
+    }
+
+    mtd clearKey(key: string)
+        where ends .items
+    {
+        for index in reversed(.items.count) where .items[index].warning.key == key
         {
             .items.removeAtOrdered(index)
             .revision += 1
+        }
+    }
+
+    // These describe the current quality. Clear them as soon as the target is met.
+    mtd checkQuality(size: ViewResolution, timed: bool, detail: f32, now: u64)
+        where ends .items
+    {
+        if timed and size.isUpscaled()
+        {
+            let runs = resolutionRuns(size)
+            .raise(ResolutionKey, Format.toString("Frame time: %", runs[0].text), .Warning, now)
+        }
+        else
+        {
+            .clearKey(ResolutionKey)
+        }
+
+        if detail < 1
+        {
+            .raise(DetailKey, "Frame time: coarser meshes and mips", .Warning, now)
+        }
+        else
+        {
+            .clearKey(DetailKey)
         }
     }
 
@@ -130,19 +162,19 @@ internal impl ViewWarnings
         let usage  = device.localUsage()
         if budget and (usage > budget or (.has(DeviceMemoryKey) and usage * 100 > budget * 97))
         {
-            let message = Format.toString("VRAM over budget: % of %", formatBytes(usage), formatBytes(budget))
+            let message = Format.toString("VRAM over budget: % of %", Format.byteSize(usage), Format.byteSize(budget))
             .raise(DeviceMemoryKey, message, .Error, now)
         }
 
         if evicting(ref .meshEvicted, memory.meshEvicted) and memory.meshResident * 10 >= memory.meshBudget * 9
         {
-            let message = Format.toString("Geometry budget full: %", formatBytes(memory.meshBudget))
+            let message = Format.toString("Geometry budget full: %", Format.byteSize(memory.meshBudget))
             .raise(GeometryKey, message, .Warning, now)
         }
 
         if evicting(ref .imageEvicted, memory.imageEvicted) and memory.imageResident * 10 >= memory.imageBudget * 9
         {
-            let message = Format.toString("Image budget full: %", formatBytes(memory.imageBudget))
+            let message = Format.toString("Image budget full: %", Format.byteSize(memory.imageBudget))
             .raise(ImageKey, message, .Warning, now)
         }
 
@@ -151,9 +183,11 @@ internal impl ViewWarnings
             .raise(MeshCookKey, "CPU memory budget limited mesh cooking", .Warning, now)
         }
 
-        if evicting(ref .textureLimited, cook.textureCookLimited)
+        if evicting(ref .textureLimited, cook.textureCookLimited) or memory.imageWaitingCook
         {
-            .raise(TextureCookKey, "CPU memory budget limited texture cooking", .Warning, now)
+            let message = memory.imageWaitingCook ? Format.toString("Textures waiting for RAM: %", memory.imageWaitingCook) :
+                          String.from("Texture cooking limited by RAM")
+            .raise(TextureCookKey, message, .Warning, now)
         }
 
         if evicting(ref .otherLimited, cook.otherCookLimited)
@@ -228,26 +262,4 @@ internal func shortShaderMessage(message: string)->String
     }
 
     return others == 0 ? String.from(first[start until first.count]) : Format.toString("% (and % more)", first[start until first.count], others)
-}
-
-// Returns small allocations in bytes or kibibytes, and larger ones in mebibytes or gibibytes.
-internal func formatBytes(bytes: u64)->String
-{
-    const MiB = 1024 * 1024_u64
-    if bytes and bytes < MiB / 2
-    {
-        if bytes < 1024
-        {
-            return Format.toString("% B", bytes)
-        }
-
-        return Format.toString("%{f1} KiB", cast(f64, bytes) / 1024.0)
-    }
-
-    if bytes + MiB / 2 >= 1024 * MiB
-    {
-        return Format.toString("%{f2} GiB", cast(f64, bytes) / cast(f64, 1024 * MiB))
-    }
-
-    return Format.toString("% MiB", (bytes + MiB / 2) / MiB)
 }

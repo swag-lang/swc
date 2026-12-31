@@ -75,7 +75,8 @@ func payloadOffset(read: ReadAt, fileSize: u64, entry: *const Entry)->u64 fail
     return dataOffset
 }
 
-// Fails unless `entry` is neither encrypted nor compressed by another method than Deflate.
+// Fails when `entry` is encrypted, or compressed by a method that [[Core.Compress.Zip.unpack]] does not read: it
+// knows Deflate, bzip2, LZMA, Zstandard and xz.
 func checkSupported(entry: *const Entry) fail
 {
     if entry.flags & FlagEncrypted
@@ -83,9 +84,10 @@ func checkSupported(entry: *const Entry) fail
         fail ZipError.from(.Encrypted)
     }
 
-    if entry.method != MethodStored and entry.method != MethodDeflate
+    switch entry.method
     {
-        fail ZipError.from(.Method, entry.method)
+    case MethodStored, MethodDeflate, MethodBzip2, MethodLzma, MethodZstd, MethodXz: break
+    default: fail ZipError.from(.Method, entry.method)
     }
 }
 
@@ -95,20 +97,18 @@ func checkSupported(entry: *const Entry) fail
 func unpack(read: ReadAt, entry: *const Entry, offset: u64)->Array!{u8} fail
 {
     try checkSupported(entry)
-    let isSizePossible = entry.method == MethodStored ?
-                         entry.uncompressedSize == entry.compressedSize :
-                         entry.uncompressedSize / DeflateChunkLimit <= entry.compressedSize
-    if not isSizePossible
+    if (entry.method == MethodStored and entry.uncompressedSize != entry.compressedSize) or
+       (entry.method == MethodDeflate and entry.uncompressedSize / DeflateChunkLimit > entry.compressedSize)
     {
         fail ZipError.from(.SizeMismatch)
     }
 
     var result: #returntype
-    result.reserve(entry.uncompressedSize)
 
     // A stream written with a descriptor must end exactly where the directory says.
     if entry.method == MethodDeflate and entry.flags & FlagDescriptor
     {
+        result.reserve(entry.uncompressedSize)
         let write = func|result = ref result|(bytes: [..] const u8) fail { result.add(bytes) }
         try inflate(read, entry, offset, write)
     }
@@ -127,10 +127,11 @@ func unpack(read: ReadAt, entry: *const Entry, offset: u64)->Array!{u8} fail
         }
         else
         {
-            var inflater: Compress.Inflate
-            var failure:  Swag.Error
-            catch inflater.decompress(ref result, packed.toSlice(), maxOutputSize: entry.uncompressedSize) into failure
-            if failure.value() is UnsupportedFormatError
+            // What each decoder answers to content that goes on past the declared size.
+            let isUnsupported = entry.method == MethodDeflate or entry.method == MethodZstd
+            var failure: Swag.Error
+            result = catch decompress(entry.method, packed.toSlice(), entry.uncompressedSize) into failure orelse {}
+            if isUnsupported ? failure.value() is UnsupportedFormatError : failure.value() is OverflowError
             {
                 fail ZipError.from(.SizeMismatch)
             }
@@ -150,6 +151,42 @@ func unpack(read: ReadAt, entry: *const Entry, offset: u64)->Array!{u8} fail
     }
 
     return result
+}
+
+// Decodes a payload compressed by `method`, which must not expand beyond `size` bytes.
+private func decompress(method: u16, packed: [..] const u8, size: u64)->Array!{u8} fail
+{
+    switch method
+    {
+    case MethodBzip2:
+        return try Compress.Bzip2.decompress(packed, size)
+
+    case MethodZstd:
+        return try Compress.Zstd.decompress(packed, size)
+
+    case MethodXz:
+        return try Compress.Xz.decompress(packed, size)
+
+    case MethodLzma:
+
+        // The version of the encoder, then the properties and their size.
+        const PropertiesAt   = 4_u64
+        const PropertiesSize = 5_u64
+        if packed.count < PropertiesAt + PropertiesSize or try readU16(packed, 2) != PropertiesSize
+        {
+            fail InvalidFormatError{"ZIP LZMA payload has no coder properties"}
+        }
+
+        let properties = packed[PropertiesAt until PropertiesAt + PropertiesSize]
+        return try Compress.Lzma.decompress(properties, packed[PropertiesAt + PropertiesSize to], size, size)
+
+    default:
+        var result:   #returntype
+        var inflater: Compress.Inflate
+        result.reserve(size)
+        try inflater.decompress(ref result, packed, maxOutputSize: size)
+        return result
+    }
 }
 
 // Streams the Deflate payload of `entry` to `write`, and checks that it ends where declared.

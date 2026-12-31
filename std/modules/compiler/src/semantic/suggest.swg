@@ -111,20 +111,20 @@ func nearestMember(body: *Body, space: SymbolId, type: TypeId, name: NameId)->st
 private func visitMembers(program: *const Program, type: TypeId, stmt: #code(name: string))
 {
     let kind = program.types.kindOf(type)
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let layout = deref program.types.structOf(type)
-        for i in layout.fieldCount
+        for ref field in program.types.fieldsOf(ref layout)
         {
-            #inject(stmt, name = program.names.get(program.types.fields[layout.firstField + i].name))
+            #inject(stmt, name = program.names.get(field.name))
         }
     }
     else if kind == .Enum
     {
         let layout = deref program.types.enumOf(type)
-        for i in layout.memberCount
+        for ref member in program.types.membersOf(ref layout)
         {
-            #inject(stmt, name = program.names.get(program.types.members[layout.firstMember + i].name))
+            #inject(stmt, name = program.names.get(member.name))
         }
     }
 }

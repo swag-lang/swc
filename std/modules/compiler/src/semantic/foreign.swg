@@ -137,7 +137,7 @@ private func visit(program: *const Program, type: TypeId, offset: u64, result: *
         return
     }
 
-    if kind == .Struct or kind == .Record
+    if TypeTable.hasFields(kind)
     {
         let layout = types.structOf(type)
         if layout.isDynamic
@@ -251,7 +251,7 @@ private func holdsVector(program: *const Program, type: TypeId)->bool
         return isVector(program, type) or holdsVector(program, types.get(type).element)
     }
 
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }

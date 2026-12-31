@@ -2,6 +2,34 @@
 
 using Core
 
+// Interactive admission follows elapsed work. Fixed pacing keeps reproducible counts.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    let images = ImageStreaming.create(device.features(), null, false, device: device, scheduler: renderer.streamingScheduler())
+    renderer.imageStreaming = images
+    images.requestsMade = ImageStreaming.ImageRequestsPerFrame
+    images.requestAttempts = ImageStreaming.ImageRequestAttemptsPerFrame
+    images.updates = ImageStreaming.ImageUpdatesPerFrame
+    images.sliceMicros = 100
+    Swag.require(images.canRequestImages() and images.canUpdateImages())
+    images.requestMicros = 100
+    images.updateMicros = 100
+    Swag.require(not images.canRequestImages() and not images.canUpdateImages())
+    images.sliceMicros = 200
+    Swag.require(images.canRequestImages() and images.canUpdateImages())
+    images.untimed = true
+    Swag.require(not images.canRequestImages() and not images.canUpdateImages())
+}
+
 // Read admission uses one turn per eligible texture before requesting detail.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -84,15 +112,15 @@ using Core
                 Swag.require(images.loader.data(image.requests[Tail]).count >= levels.ranges[Tail].size)
             }
 
-            for request in image.requests.toSlice()[1 until Tail] where request.isValid()
+            for request in image.requests.toSlice()[0 until Tail] where request.isValid()
             {
                 details += 1
             }
         }
 
         Console.printf("prefetch mapped=% tails=% detail=% admitted=%\n", mapped, tails, details, admitted)
-        Swag.require(tails == Count and details == ImageStreaming.ImageRequestsPerFrame - Count)
-        Swag.require(admitted == ImageStreaming.ImageRequestsPerFrame)
+        Swag.require(tails == Count and details == 0)
+        Swag.require(admitted == Count)
     }
 }
 
@@ -152,7 +180,7 @@ using Core
     }
 
     Console.printf("raw prefetch: %/% tails, % total reads in the first service\n", tails, Count, images.requestsMade)
-    Swag.require(tails == Count and images.requestsMade == ImageStreaming.ImageRequestsPerFrame)
+    Swag.require(tails == Count and images.requestsMade == Count)
 
     var passes = 0_u32
     Threading.waitUntil("every prefetched texture becomes drawable", func|renderer = ref renderer, ref passes|()->bool

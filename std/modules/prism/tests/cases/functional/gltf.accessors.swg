@@ -244,9 +244,9 @@ func limitFailure(primitive: string, options: ImportOptions)->String
 {
     const Primitive = #raw """{"attributes": {"POSITION": 0}, "indices": 4}"""
     let size = primitiveDocument(Primitive).count
-    Swag.require(limitFailure(Primitive, {maxInputBytes: 10}) == "glTF input exceeds the limit of 10 bytes")
-    Swag.require(limitFailure(Primitive, {maxInputBytes: size}) == Format.toString("glTF input exceeds the limit of % bytes", size))
-    Swag.require(limitFailure(Primitive, {maxInputBytes: size + 100}) == Format.toString("glTF input exceeds the limit of % bytes", size + 100))
+    Swag.require(limitFailure(Primitive, {maxInputBytes: 10}) == "glTF input exceeds the limit of 10 B")
+    Swag.require(limitFailure(Primitive, {maxInputBytes: size}) == Format.toString("glTF input exceeds the limit of %", Format.byteSize(size)))
+    Swag.require(limitFailure(Primitive, {maxInputBytes: size + 100}) == Format.toString("glTF input exceeds the limit of %", Format.byteSize(size + 100)))
     Swag.require(limitFailure(Primitive, {maxVertices: 2}) == "glTF scene exceeds the limit of 2 vertices")
     Swag.require(limitFailure(Primitive, {maxIndices: 2}) == "glTF scene exceeds the limit of 2 indices")
 

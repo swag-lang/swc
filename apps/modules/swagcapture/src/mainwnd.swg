@@ -185,13 +185,8 @@ func captureIcons()->*Gui.IconAtlas
     return ref g_CaptureIcons
 }
 
-// The size of the thumbnails in the recent strip.
-enum BottomSize
-{
-    Small
-    Medium
-    Big
-}
+// Height of the recent strip, large enough to tell one capture from another.
+const RecentBarHeight = 232.0
 
 // The most recent captures the lens shows as pictures.
 const MaxLensRecents = 6
@@ -230,7 +225,6 @@ const NudgeIds = [ActionMoveSel.Left1, ActionMoveSel.Right1, ActionMoveSel.Top1,
                   ActionMoveSel.Left, ActionMoveSel.Right, ActionMoveSel.Top, ActionMoveSel.Bottom]
 const ViewPanelIds  = [ActionView.Inspector, ActionView.Recent]
 const ViewZoomIds   = [ActionZoom.ZoomIn, ActionZoom.ZoomOut, ActionZoom.Zoom1, ActionZoom.ZoomFit]
-const RecentSizeIds = [ActionRecentSize.RecentSmall, ActionRecentSize.RecentMedium, ActionRecentSize.RecentBig]
 
 // Paints the preview of a recent capture into a picture of the lens, filling it.
 func paintLensRecent(painter: *Painter, rect: Math.Rectangle, preview: Texture)
@@ -263,14 +257,14 @@ struct MainWnd
 
     late
     {
-        editArea, recentBar: *Wnd
+        editArea:            *Wnd
+        recentBar:           *RecentBar
         taskStrip:           *TaskStrip
         editWnd:             *EditWnd
         dock:                *ToolDock
         inspector:           *Inspector
         miniBar:             *SelectionBar
         hintLine:            *HintLine
-        recentSmall, recentMedium, recentBig: *IconButton
         sizeReading:         *IconButton
         zoomReading:         *IconButton
         toast:               *Toast
@@ -330,7 +324,6 @@ struct MainWnd
 
     // State
     editMode:      EditMode   = .Shape
-    bottomSize:    BottomSize = .Medium
     pixSelFillCol: Color      = Argb.White
     inPlaceEdit, snap, freezeSel, libraryMode: bool
     showRecent, inspectorFolded: bool
@@ -687,7 +680,6 @@ impl IWnd for MainWnd
             {
                 try .serialize("MainWnd.editMode", ref me.editMode)
                 try .serialize("MainWnd.snap", ref me.snap)
-                try .serialize("MainWnd.bottomSize", ref me.bottomSize)
                 try .serialize("MainWnd.fileDlgState", ref me.fileDlgState)
                 try .serialize("MainWnd.fileDlgStateInPlace", ref me.fileDlgStateInPlace)
                 try .serialize("MainWnd.libraryFolderDlgState", ref me.libraryFolderDlgState)
@@ -749,7 +741,6 @@ impl IWnd for MainWnd
                 .setLanguage()
             }
 
-            .setBottomSize(.bottomSize, animated: false)
             .showRecentBar(.showRecent)
             .inspector.setFolded(.inspectorFolded)
             .updateState()
@@ -3011,7 +3002,6 @@ impl MainWnd
             .addCommand(func()->string => appStrings().act_Library, ActionGlobal.ShowLibrary, func()->string => appStrings().search_Library, menuFamily: func()->string => appStrings().ui_MenuView)
             .addCommands(func()->string => appStrings().ui_MenuView, ViewZoomIds, menuSection: 1)
             .addCommands(func()->string => appStrings().ui_MenuView, [ActionMenus.Size, ActionMenus.Zoom], inMenu: false)
-            .addCommands(func()->string => appStrings().lens_Recent, RecentSizeIds, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuView, ActionView.Clip, inMenu: false)
             .addCommand(func()->string => strings().lens_Application, ActionOptions.Options)
             .addCommand(func()->string => strings().lens_Application, ActionOptions.Shortcuts, inMenu: false)
@@ -3137,14 +3127,14 @@ impl MainWnd
         .updateState()
     }
 
-    // The strip of recent captures, shown on demand at the foot of the window. Its preview size
-    // is a View choice in the strip and lens; its captures are also lens entries.
+    // The strip of recent captures, shown on demand at the foot of the window. Its captures are
+    // also lens entries.
     mtd createRecentBar()
         where ends .children
     {
         let gutter  = .themeMetrics().panel_GutterSize
         let barRoom = .themeMetrics().scrollBar_HitSize + .themeMetrics().scrollBar_EdgeInset
-        with .recentBar = Wnd.create!{Wnd}(me, {0, 0, 0, 136 + barRoom - 12})
+        with .recentBar = RecentBar.create(me, RecentBarHeight)
         {
             .dockStyle       = .Bottom
             .backgroundStyle = .Panel
@@ -3152,20 +3142,12 @@ impl MainWnd
             .wndFlags.add(.Hidden)
         }
 
-        with let sizes = StackLayoutCtrl.create(.recentBar, .Left)
-        {
-            .dockStyle = .Top
-            .spacing   = .themeMetrics().tabItem_WordGap
-        }
-
-        .recentSmall  = IconButton.createQuiet(sizes, ActionRecentSize.RecentSmall, menu: false)
-        .recentMedium = IconButton.createQuiet(sizes, ActionRecentSize.RecentMedium, menu: false)
-        .recentBig    = IconButton.createQuiet(sizes, ActionRecentSize.RecentBig, menu: false)
-
         with .recentWnd = RecentWnd.create(me.recentBar, me)
         {
             .dockStyle = .Center
         }
+
+        .recentBar.createCloseButton()
     }
 
     // Shows or hides the strip of recent captures. Shown, it opens to its height as a panel
@@ -3180,7 +3162,7 @@ impl MainWnd
             .recentBar.resize(.recentBar.position.width, 0)
             .recentBar.show()
             .applyLayout()
-            discard .app().animator.animateLayoutHeight(.recentBar, .bottomHeight())
+            discard .app().animator.animateLayoutHeight(.recentBar, RecentBarHeight)
             return
         }
 
@@ -3295,7 +3277,6 @@ impl MainWnd
         {
             .registerActions()
             .registerShortcuts()
-            .setBottomSize(.Medium, animated: false)
             .libWnd = LibraryWnd.create(result)
             .libWnd.hide()
             .createTaskStrip()

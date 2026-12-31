@@ -29,7 +29,7 @@ impl AheadSource
     {
         if .used + size > .budget
         {
-            fail Usd.limitError("USD input exceeds the limit of % bytes", .budget)
+            fail Usd.limitError("USD input exceeds the limit of %", Format.byteSize(.budget))
         }
 
         .used += size

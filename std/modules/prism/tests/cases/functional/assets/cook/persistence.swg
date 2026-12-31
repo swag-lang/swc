@@ -2,6 +2,19 @@
 
 using Core
 
+#test
+{
+    var sample = Swag.WorkPressure{memoryValid: true, physicalBytes: 16000, availableBytes: 5000}
+    Swag.require(Cook.hostCookBudget(sample, 0) == 3000)
+    sample.commitBytes = 32000
+    sample.availableCommitBytes = 5000
+    Swag.require(Cook.hostCookBudget(sample, 200) == 1350)
+    sample.availableBytes = 400
+    Swag.require(Cook.hostCookBudget(sample, 0) == 100)
+    sample.memoryValid = false
+    Swag.require(Cook.hostCookBudget(sample, 0) == Swag.U64.Max)
+}
+
 // Local caches use the volume's live headroom unless an explicit cap is set.
 #test
 {

@@ -124,7 +124,7 @@ func imageFiles()->ImageFiles
     let json = imagesDocument(#raw """{"uri": "limit.png"}""")
 
     let options = ImportOptions{maxInputBytes: json.count + bytes.count - 1}
-    requireError(try Scene.decode(json, "", files.directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
+    requireError(try Scene.decode(json, "", files.directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of %", Format.byteSize(options.maxInputBytes)))
 
     let scene = expect Scene.decode(json, "", files.directory, {maxInputBytes: json.count + bytes.count})
     Swag.require(scene.images[0].width == 32)
@@ -158,7 +158,7 @@ func imageFiles()->ImageFiles
     let json  = imagesDocument(#raw """{"uri": "streamed.png"}""")
     let scene = expect Scene.decode(json, "", files.directory, {maxInputBytes: json.count, deferImageFiles: true})
     Swag.require(scene.imageFiles[0].size == bytes.count and scene.images[0].width == 0)
-    Swag.require(decodeFailure(json, {maxInputBytes: json.count}, files.directory) == Format.toString("glTF input exceeds the limit of % bytes", json.count))
+    Swag.require(decodeFailure(json, {maxInputBytes: json.count}, files.directory) == Format.toString("glTF input exceeds the limit of %", Format.byteSize(json.count)))
 }
 
 // A deferred range inside a GLB preserves the same limits as an external file.

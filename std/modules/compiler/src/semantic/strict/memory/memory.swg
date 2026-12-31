@@ -377,7 +377,6 @@ struct MemoryChecker
     quiet:        QuietCalls
     codeSearch:   CodeSearch
     calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
-    isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
@@ -1297,16 +1296,13 @@ impl MemoryChecker
             let item  = ref .graph.regions[start]
             item.isChoice = false
             goals.clear()
-            var at = item.firstLink
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = ref .graph.links[at]
                 if link.kind == .Inside and link.from == StoredPart
                 {
                     goals.add(link.region)
                 }
-
-                at = link.next
             }
 
             for goal in goals
@@ -1319,11 +1315,9 @@ impl MemoryChecker
     // Returns whether a choice has a region among those that it can be.
     private mtd const hasChoice(choice, region: u32)->bool
     {
-        var at = .graph.regions[choice].firstLink
-        while at != NoValue
+        for at in .graph.linksOf(choice)
         {
             let link = ref .graph.links[at]
-            at = link.next
             if link.kind == .Inside and .graph.find(link.region) == region
             {
                 return true
@@ -1411,7 +1405,7 @@ impl MemoryChecker
         let unit     = ref program.units[.info!.unit]
         let code     = ref .code!.code
         let position = at < code.count ? code[at].position : 0_u32
-        if position != 0 and position >= unit.base and position - unit.base < unit.source.count()
+        if position != 0 and unit.contains(position)
         {
             return position
         }
@@ -1420,8 +1414,7 @@ impl MemoryChecker
         var width = Swag.U32.Max
         for ref mark in .marks!.strict where mark.kind == .Scope and
                                              mark.position != 0 and
-                                             mark.position >= unit.base and
-                                             mark.position - unit.base < unit.source.count()
+                                             unit.contains(mark.position)
         {
             if mark.first <= at and at <= mark.last and mark.last - mark.first < width
             {
@@ -1437,7 +1430,7 @@ impl MemoryChecker
 // Returns whether a position of the program is in a source that the errors can name.
 private func isIn(unit: *const SourceUnit, position: u32)->bool
 {
-    return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+    return not unit.isOwn and unit.contains(position)
 }
 
 // Returns what the message says of an operation that nothing proves.
@@ -1446,6 +1439,7 @@ private func textOfRaw(kind: RawKind)->string
     switch kind
     {
     case .Index:   return "the element of a block without a bound"
+    case .BlockExtent: return TrustedBlockExtent
     case .Number:  return "an address made from a number"
     case .Type:    return "an address that another type is read through"
     case .Const:   return "the write that '#unconst' opens"

@@ -46,11 +46,6 @@ struct SelfViews
 
 impl SelfViews
 {
-    mtd clear()
-    {
-        .places.clear()
-    }
-
     // Adds what the functions store, until nothing changes: a field can receive what another one shows. What a function of another source
     // stores is refused, and changes nothing.
     mtd add(types: *const TypeTable, stores: *const Array!{SelfStore})
@@ -126,7 +121,7 @@ func enterField(types: *const TypeTable, place: *SelfPlace)->bool
     }
 
     let kind = types.kindOf(item)
-    if kind != .Struct and kind != .Record
+    if not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -478,11 +473,9 @@ impl MemoryChecker
         }
 
         var isKnown = item.firstType != NoValue
-        var at      = item.firstType
-        while at != NoValue
+        for at in chainOf(ref .graph.regionTypes, item.firstType)
         {
             let known = .graph.regionTypes[at]
-            at = known.next
             if known.type == Native.Invalid
             {
                 isKnown = false
@@ -526,24 +519,21 @@ impl MemoryChecker
         {
             let holder = .chain[k]
             k += 1
-            var at = .graph.regions[holder].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(holder)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 if link.kind == .Inside and .visits.add(next)
                 {
                     .chain.add(next)
                 }
             }
 
-            var word    = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
+            let first   = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
             let isKnown = .listTypes(holder)
-            while word != NoValue
+            for word in .graph.wordsFrom(first)
             {
                 let item = .graph.words[word]
-                word         = item.next
                 .graph.steps += 1
                 let shown = .graph.regions[.graph.find(item.target)].type
                 var isOwn = not isKnown
@@ -591,11 +581,9 @@ impl MemoryChecker
             }
 
             var next = NoValue
-            var link = item.firstLink
-            while link != NoValue
+            for link in .graph.linksFrom(item.firstLink)
             {
                 let part = ref .graph.links[link]
-                link = part.next
                 if part.kind != .Inside and part.kind != .Same
                 {
                     continue
@@ -645,12 +633,10 @@ impl MemoryChecker
         var isKnown: bool
         var isShown: bool     // One of the objects has it in a field, which tells what it is
         var isPart:  bool     // It is in another object, which tells where it is
-        var at = item.firstLink
-        while at != NoValue
+        for at in .graph.linksFrom(item.firstLink)
         {
             let link   = .graph.links[at]
             let holder = .graph.find(link.region)
-            at = link.next
             .graph.steps += 1
             switch link.kind
             {
@@ -744,7 +730,7 @@ impl MemoryChecker
             {
                 let type = .program!.types.plainOf(.heldTypes[k])
                 let kind = .program.types.kindOf(type)
-                if kind == .Struct or kind == .Record
+                if TypeTable.hasFields(kind)
                 {
                     .readSelfStore(ref store, holder, source, type)
                 }
@@ -851,13 +837,12 @@ impl MemoryChecker
         var k = 0_u64
         while k < .queue.count
         {
-            var word = .graph.regions[.queue[k]].firstWord
+            let region = .queue[k]
             k += 1
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                word         = item.next
                 .graph.steps += 1
                 if item.use != .Owned or .graph.regions[next].isLoose or not .visits.add(next)
                 {
@@ -910,13 +895,12 @@ impl MemoryChecker
         var k      = 0_u64
         while k < .queue.count
         {
-            var at = .graph.regions[.queue[k]].firstLink
+            let region = .queue[k]
             k += 1
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 if link.kind != .Inside and link.kind != .Same
                 {
@@ -965,14 +949,12 @@ impl MemoryChecker
                 continue
             }
 
-            var at      = item.firstLink
             var isKnown = false
             var isShown = false
-            while at != NoValue
+            for at in .graph.linksFrom(item.firstLink)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 .graph.steps += 1
                 switch link.kind
                 {
@@ -1086,7 +1068,7 @@ impl MemoryChecker
                 let field = ref types.fields[index]
                 let isIn  = field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
                 let item  = types.plainOf(field.type)
-                if not isIn or types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+                if not isIn or not TypeTable.hasFields(types.kindOf(item))
                 {
                     break
                 }

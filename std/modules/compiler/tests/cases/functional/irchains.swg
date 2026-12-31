@@ -107,9 +107,8 @@ impl ChainWriter
         var chains: ChainShortener
         changed += chains.run(ref module.functions[0]) ? 1 : 0
         requireValid(ref module)
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
+        requireOptimized(ref module, ref source, seed)
     }
 
     Swag.require(changed > seeds / 8, Format.toString("%", changed).toString())
@@ -301,4 +300,80 @@ impl ChainWriter
             }
         }
     }
+}
+
+// Two equalities must both hold. Two inequalities need only one differing
+// bit, even when both pairs differ by exactly the same high bit.
+#test
+{
+    for type in [IrType.I32, IrType.I64]
+    {
+        for test in [IrOp.Eq, IrOp.Ne]
+        {
+            for shape in 7
+            {
+                var module: IrModule
+                var b = IrWriter.start(ref module, "pairs", .I64, [.I64, .I64, .I64, .I64])
+                var inputs: [4] u32
+                for i in 4_u32
+                {
+                    inputs[i] = type == .I32 ? b.op(.Truncate, .I32, i) : i
+                }
+
+                let commuted = shape == 1
+                let rhs      = shape == 3 ? inputs[0] : shape == 4 ? b.integer(type, 0) : inputs[3]
+                let a        = b.op(test, type, inputs[0], inputs[1])
+                let other    = shape == 2 ? (test == .Eq ? IrOp.Ne : IrOp.Eq) : test
+                let c        = b.op(other, type, inputs[2], rhs)
+                let op       = (test == .Eq) != (shape == 5) ? IrOp.And : IrOp.Or
+                let joined   = b.op(op, .I8, commuted ? c : a, commuted ? a : c)
+                b.ret(b.op(.ExtendU, .I64, shape == 6 ? b.op(.Xor, .I8, joined, a) : joined))
+
+                let plain   = module
+                var chains: ChainShortener
+                let changed = chains.run(ref module.functions[0])
+                Swag.require(changed == (shape <= 1))
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(checkModule(ref module, ref plain))
+                if changed
+                {
+                    let jit = expect JitProgram.compile(ref module)
+                    #[Swag.CallingConvention(.C)]
+                    alias Pairs = func(u64, u64, u64, u64)->u64
+                    let call = cast(Pairs, jit.address(0))
+                    let high = type == .I32 ? 1_u64 << 31 : 1_u64 << 63
+                    let same = test == .Eq ? 1_u64 : 0_u64
+                    Swag.require(call(3, 3, 7, 7) == same)
+                    Swag.require(call(high, 0, high, 0) != same)
+                    Swag.require(call(3, 3, high, 0) != same)
+                }
+            }
+        }
+    }
+}
+
+// Two vector comparisons already give masks. Leave the simple loop for
+// the vectorizer instead of inserting a full-width OR before the test.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "masks", .I64, [.I64, .I64, .I64, .I64])
+    let i     = b.value(.I64)
+    let one   = b.integer(.I64, 1)
+    let limit = b.integer(.I64, 8)
+    let head  = b.addBlock()
+    let done  = b.addBlock()
+    b.copy(i, one)
+    b.jump(head)
+    b.begin(head)
+    let a      = b.op(.Ne, .I64, 0, 1)
+    let c      = b.op(.Ne, .I64, 2, 3)
+    let joined = b.op(.Or, .I8, a, c)
+    b.emit({op: .Add, type: .I64, dst: i, a: i, b: one})
+    b.branch(b.op(.LtU, .I64, i, limit), head, done)
+    b.begin(done)
+    b.ret(b.op(.ExtendU, .I64, joined))
+    var chains: ChainShortener
+    Swag.require(not chains.run(ref module.functions[0]))
+    Swag.require(verifyModule(ref module).isValid())
 }

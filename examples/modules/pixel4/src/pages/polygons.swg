@@ -1,6 +1,8 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 func addPolygonPath(path: *LinePath, points: [..] const Math.Vector2)
+    where ends path.elements
 {
     if points.count < 2
     {
@@ -59,6 +61,9 @@ func drawPolygonSamplesCard(painter: *Pixel.Painter,
                             strokeColor: Color,
                             points0,
                             points1: [..] const Math.Vector2)
+    where ends painter.commandBuffer
+    where ends painter.vertexBuffer
+    where waits
 {
     let body   = drawPanel(painter, rect, title, subtitle)
     let center = body.horzCenter()
@@ -73,6 +78,12 @@ func drawPolygonSamplesCard(painter: *Pixel.Painter,
 }
 
 func drawPolygonHoleCard(painter: *Pixel.Painter, rect: Math.Rectangle)
+    where ends painter.commandBuffer
+    where ends painter.gradientStops
+    where ends painter.scanContourEnds
+    where ends painter.scanPoints
+    where ends painter.vertexBuffer
+    where waits
 {
     let body = drawPanel(painter, rect, "Winding and holes", "Outer ring filled, inner ring reversed to carve a hole.")
     var list = buildPolygonHoleList(body)
@@ -96,6 +107,12 @@ func drawPolygonHoleCard(painter: *Pixel.Painter, rect: Math.Rectangle)
 }
 
 func drawPolygonsPage(painter: *Pixel.Painter)
+    where ends painter.commandBuffer
+    where ends painter.gradientStops
+    where ends painter.scanContourEnds
+    where ends painter.scanPoints
+    where ends painter.vertexBuffer
+    where waits
 {
     drawPageHeader(painter,
                    "Pixel polygon rendering",

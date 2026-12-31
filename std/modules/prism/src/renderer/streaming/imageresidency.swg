@@ -113,6 +113,9 @@ internal impl ImageStreaming
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
+        var retryIndex = Swag.U32.Max
+        var room = 0_u64
+        var sampled = false
         .keys.clear()
         for index in .active.items
         {
@@ -141,7 +144,21 @@ internal impl ImageStreaming
 
             case .Whole:
                 let state = .loader.state(image.whole)
-                if state == .Failed or state == .Released
+                if state == .Ready
+                {
+                    let data = .loader.data(image.whole)
+                    if data.count >= #sizeof(StreamedLevels)
+                    {
+                        let head = readLevelsHeader(data)
+                        if head.retryBytes and not head.width
+                        {
+                            .stop(image)
+                            image.retryBytes = head.retryBytes
+                            image.stage = .WaitingCook
+                        }
+                    }
+                }
+                else if state == .Failed or state == .Released
                 {
                     // A failed shared source leaves the other copies free to try their own bytes.
                     let kind  = .loader.requestFailure(image.whole).kind
@@ -155,7 +172,25 @@ internal impl ImageStreaming
                     }
                     else
                     {
+                        image.retryBytes = 0
                         image.stage = .Failed
+                    }
+                }
+
+            case .WaitingCook:
+                if image.retryBytes and image.priority > 0 and image.demand != UnseenDemand and .cache
+                {
+                    // Recheck headroom without reading any files. Only wake the
+                    // most urgent admissible image before taking another sample.
+                    if not sampled
+                    {
+                        sampled = true
+                        room = Cook.availableCookMemory(.cache.options.cookMemoryBudget)
+                    }
+
+                    if image.retryBytes <= room and (retryIndex == Swag.U32.Max or .headPriority(image) > .headPriority(ref .images[retryIndex]))
+                    {
+                        retryIndex = index
                     }
                 }
 
@@ -168,10 +203,15 @@ internal impl ImageStreaming
             }
         }
 
+        if retryIndex != Swag.U32.Max
+        {
+            .requestWhole(ref .images[retryIndex], retry: true)
+        }
+
         Slice.sort(.keys.toSlice())
         for key in .keys
         {
-            if .headersRead >= ImageHeadersPerFrame or .headerMicros >= ImageAdmissionMicros
+            if .untimed ? .headersRead >= ImageHeadersPerFrame : .headerMicros >= .stageMicros()
             {
                 break
             }
@@ -204,7 +244,7 @@ internal impl ImageStreaming
     // Reports whether an image holds every level its plan gives it.
     mtd const isSettled(image: *const StreamedImage)->bool
     {
-        if image.repairing
+        if image.repairing or image.retryBytes
         {
             return false
         }
@@ -336,7 +376,7 @@ internal impl ImageStreaming
             }
             else if image.stage == .Whole
             {
-                fixed += .wholeDeliveryBytes(image, .loader.data(image.whole))
+                fixed += Math.max(image.residentBytes, .wholeDeliveryBytes(image, .loader.data(image.whole)))
             }
             else if image.stage != .Idle and image.stage != .Header
             {
@@ -435,7 +475,8 @@ internal impl ImageStreaming
         let image  = ref .images[index]
         let detail = base ? 0 : .levelPriority(image, level, 1)
         let rank   = StreamingUpload.rank(image.demand != UnseenDemand or (base and image.handoffRefs), base, image.coverage, image.priority, detail)
-        .keys.add((cast(u64, ~orderedBits(rank)) << 32) | index)
+        let priority = base ? rank + .baseBoost(image) : rank
+        .keys.add((cast(u64, ~orderedBits(priority)) << 32) | index)
     }
 
     // Brings the requests of a streamed image in line with its plan: cancels the levels finer
@@ -499,7 +540,7 @@ internal impl ImageStreaming
             return .headPriority(image)
         }
 
-        return TailPriority + StreamingUpload.rank(true, true, image.coverage, image.priority, 0)
+        return TailPriority + .baseBoost(image) + StreamingUpload.rank(true, true, image.coverage, image.priority, 0)
     }
 
     // Selects ready image uploads by priority and groups the selected levels of each image
@@ -780,6 +821,11 @@ internal impl ImageStreaming
                 continue
             }
 
+            if slot == cast(u32, TextureSlot.Opacity) and material.alphaMode != .Opaque
+            {
+                .images[image].opacityUse = true
+            }
+
             let sampler  = samplerDesc(scene.samplerOf(reference))
             let scale    = sampler.mipFilter == .None ? 0 : reference.transform.mipScale(Math.min(sampler.maxAnisotropy, .maxSamplerAnisotropy))
             .uses.add(ImageUse{image, cast(u32, slot), reference.texCoord, scale, indirect, density, scale == 0})
@@ -1022,7 +1068,7 @@ internal impl Renderer
     // from its box, its transform and the coordinates of its primitive, and the fraction of the
     // screen its box covers, weighted by its output area. Draws of primitives whose geometry
     // is still loading count too, so that their images load beside it.
-    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
+    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, measures: [..] const DrawMeasure, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .imageStreaming
         if not streaming
@@ -1036,7 +1082,7 @@ internal impl Renderer
             return
         }
 
-        for item in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
+        for item, number in items where item.primitive < .primitives.count and item.primitive < streaming.texelScales.count
         {
             let material = .primitives[item.primitive].material
             if material + 1 >= streaming.useFirst.count or streaming.useFirst[material] == streaming.useFirst[material + 1]
@@ -1046,7 +1092,7 @@ internal impl Renderer
 
             // The pixels one local unit covers at the nearest point of the box, and the share of
             // the screen the box covers.
-            let view = .screenMeasure(world, item.instance, item.primitive, eye, cameraLodDepth(viewProjection), pixels, screenArea)
+            let view = measures[number]
             if view.seen
             {
                 .addImageDemand(streaming, item.primitive, view.scale, view.coverage * weight)

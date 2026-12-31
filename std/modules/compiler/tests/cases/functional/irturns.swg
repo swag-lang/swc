@@ -73,11 +73,11 @@ private func addSteps(module: *IrModule, dice: *IrDice)
         {
             changed += 1
             Swag.require(verifyModule(ref module).isValid(), Format.toString("seed %", seed).toString())
-            Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+            requireAlike(ref module, ref source, seed)
         }
 
         optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+        requireAlike(ref module, ref source, seed)
     }
 
     Swag.require(changed > seedCount(300) / 3 and changed < seedCount(300) * 9 / 10, Format.toString("%", changed).toString())

@@ -66,7 +66,6 @@ struct WrittenPlace
     names:    Array!{NameId}     // Name of the variable, then those of the fields, `using` ones included
     holders:  Array!{TypeId}     // Struct that has each of these fields, `Invalid` for the variable
     root:     TypeId             // Type of the variable
-    type:     TypeId             // Type of the place
     isCase:   bool               // It is a tagged union, about whose case something is proven
     isLoose:  bool               // A change of any part of it counts too
     isShared: bool               // A closure holds the address of the variable
@@ -844,7 +843,7 @@ func markVacant(body: *Body, index: u32)
     let type = body.locals[index - 1].value.type
     let path = addPath(body, 0, index)
     body.checked.add(addPath(body, path, VacantName))
-    if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
+    if not TypeTable.hasFields(body.kindOf(type))
     {
         return
     }
@@ -976,7 +975,7 @@ func hasValueAt(body: *Body, index: u32)->bool
     }
 
     let kind = body.kindOf(local.value.type)
-    if path == 0 or kind != .Struct and kind != .Record
+    if path == 0 or not TypeTable.hasFields(kind)
     {
         return false
     }
@@ -1100,6 +1099,6 @@ func placeOf(body: *const Body, path: u32)->WrittenPlace
         names.removeBack()
     }
 
-    result.type = addFields(body.program, local.value.type, names.toSlice(), ref result)
+    discard addFields(body.program, local.value.type, names.toSlice(), ref result)
     return result
 }

@@ -300,3 +300,24 @@ func serveMovies(thread: *const Threading.Thread)
     Swag.require(MovieQuery{title: "Dune", year: "2021"}.chooseTMDB(search) == 1)
     Swag.require(MovieQuery{title: "Dune"}.chooseTMDB(search) == Swag.U64.Max)
 }
+
+// A feature wins over a little known film of the same title and year; two known ones stay ambiguous.
+#test
+{
+    let query = MovieQuery{title: "Arrival", year: "2016"}
+    for json, position in [
+        """{"results":[{"id":1,"title":"Arrival","release_date":"2016-05-25","vote_count":3},{"id":2,"title":"Arrival","release_date":"2016-11-10","vote_count":19000}]}""",
+        """{"results":[{"id":2,"title":"Arrival","release_date":"2016-11-10","vote_count":19000},{"id":1,"title":"Arrival","release_date":"2016-05-25"}]}"""]
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let search = expect decoder.readAll!{TmdbSearch}(cast([..] const u8, json))
+        defer Memory.delete(search)
+        Swag.require(query.chooseTMDB(search) == (position == 0 ? 1 : 0))
+    }
+
+    let close = """{"results":[{"id":1,"title":"Arrival","release_date":"2016-05-25","vote_count":900},{"id":2,"title":"Arrival","release_date":"2016-11-10","vote_count":2000}]}"""
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    let search = expect decoder.readAll!{TmdbSearch}(cast([..] const u8, close))
+    defer Memory.delete(search)
+    Swag.require(query.chooseTMDB(search) == Swag.U64.Max)
+}

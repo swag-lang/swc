@@ -109,11 +109,11 @@ impl StoredCaptions
     {
         const FirstSlice = 1_u8
         const LastSlice  = 0xAF_u8
-        var at = Mpeg2.nextStartCode(head, 0)
+        var at = nextStartCode(head, 0)
         while at < head.count
         {
             let code = head[at + 3]
-            let next = Mpeg2.nextStartCode(head, at + 4)
+            let next = nextStartCode(head, at + 4)
             if code >= FirstSlice and code <= LastSlice
             {
                 return

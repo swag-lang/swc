@@ -4,7 +4,6 @@
 using Core, Core.Errors
 
 const PackageSignature          = 0x9E2A83C1_u32
-const MaximumLightingArrayBytes = 256 * 1024 * 1024_u64
 
 private const PackageLocalizationVersion = 516_u32
 private const PackageOwnerVersion         = 518_u32
@@ -73,6 +72,20 @@ impl Package
         return try parse(#move result)
     }
 
+    // Reads a small package entirely, for a caller that needs most of it: a mapping costs the
+    // process more than the read, and its pages would come from the disk one fault at a time.
+    func loadWhole(path: string)->Package fail
+    {
+        const MappedAbove = 1024 * 1024_u64
+        if (try File.info(path)).size > MappedAbove
+        {
+            return try load(path)
+        }
+
+        var result = Package{path: String.from(path), data: try File.readAllBytes(path)}
+        return try parse(#move result)
+    }
+
     mtd const bytes()->[..] const u8
     {
         if .mapped.isOpen()
@@ -82,6 +95,9 @@ impl Package
 
         return .data.toSlice()
     }
+
+    // Returns where `part`, a slice of `bytes`, starts.
+    mtd const offsetOf(part: [..] const u8)->u64 => cast(u64, part.buffer - .bytes().buffer)
 
     func decode(data: #move Array!{u8})->Package fail
     {
@@ -127,7 +143,7 @@ impl Package
             try reader.skip(24)     // Saved hash and total header size moved ahead of custom versions.
         }
 
-        let customVersions = try reader.count(1024)
+        let customVersions = try reader.elements()
         for _ in customVersions
         {
             let first    = try reader.number!{u64}()
@@ -187,19 +203,19 @@ impl Package
             fail UnsupportedFormatError{"Unreal preview requires a versioned editor package."}
         }
 
-        let nameCount = try reader.count(1048576)
+        let nameCount = try reader.elements()
         let nameAt    = try reader.number!{u32}()
         if version >= 1008
         {
-            result.softPathCount  = try reader.count(1048576)
+            result.softPathCount  = try reader.elements()
             result.softPathOffset = try reader.number!{u32}()
         }
 
         discard try reader.text()     // Localization id.
         try reader.skip(8)            // Gatherable text.
-        let exportCount = try reader.count(1048576)
+        let exportCount = try reader.elements()
         let exportAt    = try reader.number!{u32}()
-        let importCount = try reader.count(1048576)
+        let importCount = try reader.elements()
         let importAt    = try reader.number!{u32}()
         if version >= 1015
         {
@@ -231,7 +247,7 @@ impl Package
             }
         }
 
-        let generations = try reader.count(65536)
+        let generations = try reader.elements()
         try reader.skip(cast(u64, generations) * 8)
         for _ in 2
         {
@@ -246,7 +262,7 @@ impl Package
         }
 
         try reader.skip(4)     // Package source.
-        let extraPackages = try reader.count(65536)
+        let extraPackages = try reader.elements()
         for _ in extraPackages
         {
             discard try reader.text()
@@ -482,9 +498,9 @@ impl Package
         return #move result
     }
 
-    mtd const beginStructArray(reader: *Archive, maximum: u32)->u32 fail
+    mtd const beginStructArray(reader: *Archive)->u32 fail
     {
-        let count = try reader.count(maximum)
+        let count = try reader.elements()
         if count and .version < 1012
         {
             var inner = Property{}

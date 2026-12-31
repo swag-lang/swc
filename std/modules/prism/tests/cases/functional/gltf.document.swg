@@ -31,7 +31,7 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     Swag.require(Utf8.startsWith(decodeFailure(document(#raw """"buffers": [{"uri": "data:application/octet-stream;base64,A@AA", "byteLength": 3}]""")),
                                  "glTF buffer 0 has malformed base64 data: "))
     Swag.require(decodeFailure(document(#raw """"buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 8}]""")) ==
-                 "glTF buffer 0 declares 8 bytes but holds 3")
+                 "glTF buffer 0 declares 8 B but holds 3 B")
     Swag.require(decodeFailure(document(#raw """"buffers": [{"byteLength": 4}]""")) == "glTF buffer 0 has no URI and no GLB binary chunk")
 
     // A file reference is percent-decoded, then must stay inside the document's directory.
@@ -90,7 +90,7 @@ const ExternalDocument = #raw """
     Swag.require(scene.triangleCount() == 8)
 
     let options = ImportOptions{maxInputBytes: json.count + 100}
-    requireError(try Scene.decode(json, "", directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
+    requireError(try Scene.decode(json, "", directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of %", Format.byteSize(options.maxInputBytes)))
 }
 
 // An image comes from a URI or a buffer view and must decode; a texture names an existing image.

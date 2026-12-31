@@ -90,7 +90,6 @@ private struct FunctionFrame
     start: u32
     end:   u32
     info:  Native.LinkedPlace
-    last:  s64     // Distance of the end from the start, for the field
 }
 
 private struct ByteRange
@@ -137,10 +136,8 @@ private struct Linker
     start, stop, leave: u32
 }
 
-private const HeaderSize       = 20_u64
-private const SectionEntrySize = 40_u64
-private const RelocationSize   = 10_u64
-private const SlotPrefix       = "__imp_"
+private const RelocationSize = 10_u64
+private const SlotPrefix     = "__imp_"
 
 // Describes a field of a section that holds the address of a symbol.
 private struct Relocation
@@ -288,8 +285,8 @@ private impl Linker
 
         let bytes   = file.bytes
         let kind    = Math.readLittleEndian!{u16}(bytes, 18)
-        let symbol  = textAt(bytes, HeaderSize)
-        let library = textAt(bytes, HeaderSize + symbol.count + 1)
+        let symbol  = textAt(bytes, FileHeaderSize)
+        let library = textAt(bytes, FileHeaderSize + symbol.count + 1)
         if symbol.count == 0 or library.count == 0
         {
             try refuse(Format.toString("'%' has an import without a name", file.name))
@@ -316,7 +313,7 @@ private impl Linker
         }
         else if form == NameOther
         {
-            it.symbol = textAt(bytes, HeaderSize + symbol.count + library.count + 2)
+            it.symbol = textAt(bytes, FileHeaderSize + symbol.count + library.count + 2)
         }
 
         .offer(symbol, it)
@@ -1194,8 +1191,6 @@ private impl Linker
     // Describes the variables that each thread has a copy of.
     mtd writeThreads() fail
     {
-        const DirectorySize = 40_u64
-
         if not .threads.isSet
         {
             return
@@ -1213,7 +1208,7 @@ private impl Linker
             return
         }
 
-        let at = .out.room(.Constants, 8, DirectorySize)
+        let at = .out.room(.Constants, 8, ThreadDirectorySize)
         .out.threads = at
         .out.add(.Constants, .Address, at, Native.LinkedPlace{.Part, .Constants, 0, .threads.start})
         .out.add(.Constants, .Address, at + 8, Native.LinkedPlace{.Part, .Constants, 0, .threads.end})
@@ -1513,7 +1508,7 @@ private func isImage(bytes: [..] const u8)->bool => bytes.count > 64 and bytes[0
 
 private func isShortImport(bytes: [..] const u8)->bool
 {
-    return bytes.count > HeaderSize and
+    return bytes.count > FileHeaderSize and
            Math.readLittleEndian!{u32}(bytes, 0) == 0xFFFF_0000 and
            Math.readLittleEndian!{u16}(bytes, 4) == 0
 }
@@ -1603,14 +1598,7 @@ private func keyOf(library, symbol: string, ordinal: u32)->String
 // Returns the text at a place, which a zero ends.
 private func textAt(bytes: [..] const u8, offset: u64)->string
 {
-    if offset >= bytes.count
-    {
-        return ""
-    }
-
-    let rest = bytes[offset until bytes.count]
-    let end  = Utf8.indexOf(rest, 0_u8)
-    return cast(string, rest[until end == Swag.U64.Max ? rest.count : end])
+    return offset < bytes.count ? Native.terminatedText(bytes[offset until bytes.count]) : ""
 }
 
 // Returns the imports of an object that this compiler wrote.
@@ -1686,14 +1674,12 @@ private func directivesOf(object: *const InputObject)->Array!{Directive}
 
 private func readObject(file: *const NativeArchive)->InputObject fail
 {
-    const MachineX64 = 0x8664_u16
-
     // The class of the objects with more than 65279 sections.
     const LargeClass: [16] u8 = [0xC7, 0xA1, 0xBA, 0xD1, 0xEE, 0xBA, 0xA9, 0x4B, 0xAF, 0x20, 0xFA, 0xF6, 0x6A, 0xA4, 0xDC, 0xB8]
     const LargeHeader         = 56_u64
 
     let bytes = file.bytes
-    if bytes.count < HeaderSize
+    if bytes.count < FileHeaderSize
     {
         try refuse(Format.toString("'%' is not an object for Windows on x86-64", file.name))
     }
@@ -1716,7 +1702,7 @@ private func readObject(file: *const NativeArchive)->InputObject fail
     let count       = isLarge ? cast(u64, Math.readLittleEndian!{u32}(bytes, 44)) : cast(u64, Math.readLittleEndian!{u16}(bytes, 2))
     let symbols     = cast(u64, Math.readLittleEndian!{u32}(bytes, isLarge ? 48 : 8))
     let symbolCount = cast(u64, Math.readLittleEndian!{u32}(bytes, isLarge ? 52 : 12))
-    let table       = isLarge ? LargeHeader : HeaderSize + Math.readLittleEndian!{u16}(bytes, 16)
+    let table       = isLarge ? LargeHeader : FileHeaderSize + Math.readLittleEndian!{u16}(bytes, 16)
     let symbolSize  = isLarge ? 20_u64 : 18
     object.names = symbols + symbolCount * symbolSize
     if table + count * SectionEntrySize > bytes.count or object.names > bytes.count
@@ -1750,13 +1736,7 @@ private func readSections(object: *InputObject, table, count: u64) fail
             align: align ? 1_u64 << (align - 1) : DefaultAlign}
         if it.name.count > 1 and it.name[0] == '/'
         {
-            var place = 0_u64
-            for digit in cast([..] const u8, it.name) where digit >= '0' and digit <= '9'
-            {
-                place = place * 10 + (digit - '0')
-            }
-
-            it.name = textAt(bytes, object.names + place)
+            it.name = textAt(bytes, object.names + Native.numberIn(it.name))
         }
 
         if flags & LotsOfPlaces and

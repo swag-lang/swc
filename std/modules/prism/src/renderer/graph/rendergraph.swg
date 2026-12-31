@@ -188,7 +188,7 @@ struct GraphPassEntry
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
-    maxItems:     u32      // Hard bound per list, zero to use the adaptive split alone.
+    maxItems:     u32      // Bound per list up to `GraphBalance.MaxParts` lists, zero to use the adaptive split alone.
     recordSlots:  u32      // Upload records reserved for each list of the pass.
     firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
     cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.

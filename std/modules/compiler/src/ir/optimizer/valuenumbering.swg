@@ -16,6 +16,8 @@ struct ValueNumbering
 
     private
     {
+        learnsGuardedMasks: bool
+
         function:    maybe *IrFunction
         module:      maybe *const IrModule
         addresses:   maybe *const ConstantAddresses     // Those that its constants hold
@@ -88,6 +90,7 @@ private struct Fact
     result: IrType            // Type of the number
     isBool: bool              // The number is 0 or 1
     known:  u8                // One plus the value that the branches taken so far imply, or zero
+    guard:  u8                // The value of a loop entry test, recorded only for masks
     power:  u8                // Exponent when this subtraction computes a remainder modulo a power of two
     holder: u32 = NoValue     // Value that held the number first, which may have changed since
     spare:  u32 = NoValue     // Another one, that never changes
@@ -103,6 +106,7 @@ private enum UndoKind: u8
     Holder      // `index` is a number, as below
     Spare
     Known
+    Guard
     Equal
     Bucket        // `index` is a bucket
     Memory        // The content of the memory
@@ -142,8 +146,9 @@ private const RecentStoreCount = 16
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {}, addresses: maybe *const ConstantAddresses = null, places: [..] const KeptPlace = [])
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {}, addresses: maybe *const ConstantAddresses = null, places: [..] const KeptPlace = [], learnsGuardedMasks = false)
     {
+        .learnsGuardedMasks = learnsGuardedMasks
         .callees     = callees
         .module      = module
         .addresses   = addresses
@@ -276,6 +281,7 @@ private impl ValueNumbering
             case .Holder:    .facts[it.index].holder = it.old
             case .Spare:     .facts[it.index].spare = it.old
             case .Known:     .facts[it.index].known = cast(u8, it.old)
+            case .Guard:     .facts[it.index].guard = cast(u8, it.old)
             case .Equal:     .facts[it.index].equal = it.old
             case .Bucket:    .buckets[it.index] = it.old
             case .Memory:    .memory = it.old
@@ -374,7 +380,28 @@ private impl ValueNumbering
             return {true, .facts[fact.equal].imm}
         }
 
-        return fact.known != 0 ? Folded{true, fact.known - 1} : Folded{}
+        if fact.known != 0
+        {
+            return {true, fact.known - 1}
+        }
+
+        // A selection evaluated before the branch can still take on a known value below it.
+        if .learnsGuardedMasks and fact.op == .Select and isInteger(fact.result)
+        {
+            let condition = ref .facts[cast(u32, fact.imm)]
+            if condition.guard != 0
+            {
+                let yes = ref .facts[fact.a]
+                let no  = ref .facts[fact.b]
+                if yes.op == .Const and no.op == .Const and
+                   (yes.imm == 0 and no.imm == maskOf(fact.result) or no.imm == 0 and yes.imm == maskOf(fact.result))
+                {
+                    return {true, condition.guard == 2 ? yes.imm : no.imm}
+                }
+            }
+        }
+
+        return {}
     }
 
     // Finds the number of an expression, whose operands are numbers, or creates it.
@@ -539,17 +566,40 @@ private impl ValueNumbering
 
         // The only way to get here tells the condition of the branch it ends with.
         let predecessors = graph.predecessorsOf(block)
-        if predecessors.count != 1
+        if predecessors.count == 0
         {
             return
         }
 
-        let from = .blocks[predecessors[0]]
-        let last = .code[from.first + from.count - 1]
-        if last.op == .Branch and last.a != last.b
+        let entry = predecessors.count == 1 ? predecessors[0] : graph.dominator[block]
+        let from  = .blocks[entry]
+        let last  = .code[from.first + from.count - 1]
+        if last.op != .Branch or last.a == last.b or (last.a != block and last.b != block)
         {
-            .learn(.numberOf(last.dst), last.a == block, 0)
+            return
         }
+
+        if predecessors.count != 1
+        {
+            // A loop's other predecessors are back edges. Its only entry established the same
+            // value of a condition that the loop does not write.
+            if not .learnsGuardedMasks or .isVariable(last.dst)
+            {
+                return
+            }
+
+            for before in predecessors where before != entry and not graph.dominates(block, before)
+            {
+                return
+            }
+
+            let condition = .numberOf(last.dst)
+            .undo.add(Undo{.Guard, condition, .facts[condition].guard})
+            .facts[condition].guard = last.a == block ? 2 : 1
+            return
+        }
+
+        .learn(.numberOf(last.dst), last.a == block, 0)
     }
 
     // Records what the value of a condition tells about the numbers it comes from.

@@ -408,313 +408,36 @@ impl ImageReader
         }
     }
 
-    mtd clearRectangle(frame: ImageFrameInfo)
-    {
-        let bottom = .canvas.height - frame.y - frame.height
-        let stride = cast(u64, .canvas.rowStride)
-        let size   = cast(u64, .canvas.bytesPerPixel)
-        let target = .canvas.pixels.toSlice()[cast(u64, bottom) * stride + cast(u64, frame.x) * size to]
-        let color  = .info.background
-        if .canvas.pixelFormat == .RGBA8
-        {
-            let packed = cast(u32, color.r) | (cast(u32, color.g) << 8) |
-                         (cast(u32, color.b) << 16) | (cast(u32, color.a) << 24)
-            for y in frame.height
-            {
-                let row = target[cast(u64, y) * stride to][until cast(u64, frame.width) * 4]
-                for x in row.count / 4
-                {
-                    Slice.storeAt(row, x * 4, packed)
-                }
-            }
-
-            return
-        }
-
-        let value = .canvas.sampleValue(color)
-        for y in frame.height
-        {
-            let row = target[cast(u64, y) * stride to][until cast(u64, frame.width) * size]
-            for x in frame.width
-            {
-                writePixelValue(row[cast(u64, x) * size to][until size], .canvas.pixelFormat, value)
-            }
-        }
-    }
-
     mtd copyPreviousRectangle!{SAVE: bool}(frame: ImageFrameInfo) fail
+        where ends .previous.buffer
     {
         let bottom   = .canvas.height - frame.y - frame.height
         let stride   = cast(u64, .canvas.rowStride)
         let rowBytes = cast(u64, frame.width) * .canvas.bytesPerPixel
-        let bytes    = rowBytes * cast(u64, frame.height)
-        let canvas   = .canvas.pixels.storage() + cast(u64, bottom) * stride + cast(u64, frame.x) * .canvas.bytesPerPixel
+        let height   = cast(u64, frame.height)
+        let bytes    = rowBytes * height
 
         #static if SAVE
         {
             if bytes > .previous.capacity
             {
                 try .checkAdditionalRetainedBytes(bytes - .previous.capacity)
+                .previous.grow(bytes)
             }
 
-            .previous.resizeUninitialized(bytes)
             try .checkAdditionalRetainedBytes(0)
         }
 
-        let previous = .previous.storage()
-        if rowBytes == stride
+        let start  = cast(u64, bottom) * stride + cast(u64, frame.x) * .canvas.bytesPerPixel
+        let canvas = .canvas.pixels.toSlice()[start to]
+        #static if SAVE
         {
-            #static if SAVE
-            {
-                Memory.copy(previous, canvas, bytes)
-            }
-            else
-            {
-                Memory.copy(canvas, previous, bytes)
-            }
-
-            return
+            savePreviousPixels(ref .previous, canvas, stride, rowBytes, height)
         }
-
-        for y in cast(u64, frame.height)
+        else
         {
-            let canvasRow   = canvas + y * stride
-            let previousRow = previous + y * rowBytes
-            #static if SAVE
-            {
-                Memory.copy(previousRow, canvasRow, rowBytes)
-            }
-            else
-            {
-                Memory.copy(canvasRow, previousRow, rowBytes)
-            }
+            copySnapshotRows(canvas, .previous.toSlice()[until bytes], stride, rowBytes, rowBytes, height)
         }
-    }
-
-    #[Swag.Inline]
-    func blendOver(source, behind: PixelValue)->PixelValue
-    {
-        let remainder = behind.a * (1 - source.a)
-        let alpha     = source.a + remainder
-        if alpha > 0
-        {
-            let red   = (source.r * source.a + behind.r * remainder) / alpha
-            let green = (source.g * source.a + behind.g * remainder) / alpha
-            let blue  = (source.b * source.a + behind.b * remainder) / alpha
-            return {red, green, blue, alpha}
-        }
-
-        return {0, 0, 0, 0}
-    }
-
-    #[Swag.Inline]
-    func blendRgba8Divide!{Shift: u32}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias: Math.Simd.U32x4)->Math.Simd.U32x4
-    {
-        let sourceByte = (source >> Shift) & 255_u32
-        let behindByte = (behind >> Shift) & 255_u32
-        let numerator  = sourceByte * sourceWeight + behindByte * behindWeight + bias
-
-        // The rounded numerator is below 2^24 and at most 255.5 times
-        // the divisor, so its product with the Q24 reciprocal fits in a dword.
-        let estimate = (numerator * reciprocal) >> 24
-        let residual = numerator - estimate * divisor
-        return (estimate - (residual >= divisor)) << Shift
-    }
-
-    #[Swag.Inline]
-    func blendRgba8Lanes(source, behind: Math.Simd.U32x4)->Math.Simd.U32x4
-    {
-        using Math.Simd
-        let sourceAlpha  = source >> 24
-        let behindAlpha  = behind >> 24
-        let sourceWeight = sourceAlpha * 255_u32
-        let behindWeight = behindAlpha * (splat(255_u32) - sourceAlpha)
-        let alpha        = sourceWeight + behindWeight
-        let divisor      = Swag.max(alpha, splat(1_u32))
-        let lanes        = cast([4] u32, divisor)
-        const ReciprocalScale = 0x00FF_FFFF_u32
-        let reciprocal = cast(U32x4, [ReciprocalScale / lanes[0], ReciprocalScale / lanes[1],
-                                      ReciprocalScale / lanes[2], ReciprocalScale / lanes[3]])
-        let bias = alpha >> 1
-
-        // The input to the multiply is at most 65,152, within the exact range of division by 255.
-        let roundedAlpha = ((alpha + 127_u32) * 0x8081_u32) >> 23
-        return blendRgba8Divide!{0}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
-               blendRgba8Divide!{8}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
-               blendRgba8Divide!{16}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
-               (roundedAlpha << 24)
-    }
-
-    #[Swag.Inline]
-    func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
-    {
-        let sourceByte = (source >> Shift) & 255
-        let behindByte = (behind >> Shift) & 255
-        let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
-        return ((numerator + alpha / 2) / alpha) << Shift
-    }
-
-    #[Swag.Inline]
-    func blendRgba8Pixel(source, behind: u32)->u32
-    {
-        let sourceAlpha = source >> 24
-        let behindAlpha = behind >> 24
-        if not sourceAlpha
-        {
-            return behindAlpha ? behind : 0
-        }
-
-        if sourceAlpha == 255 or not behindAlpha
-        {
-            return source
-        }
-
-        // The weights share a denominator of 255 squared. Cancel it for each color so
-        // exact half-byte values round up regardless of floating-point contraction.
-        let sourceWeight = sourceAlpha * 255
-        let behindWeight = behindAlpha * (255 - sourceAlpha)
-        let alpha        = sourceWeight + behindWeight
-        return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
-               blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
-               blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
-               (((alpha + 127) / 255) << 24)
-    }
-
-    func blendRgba8Row(source: [..] const u8, target: [..] u8, width: u64)
-    {
-        let zero    = Math.Simd.splat(0_u32)
-        let maximum = Math.Simd.splat(255_u32)
-        var x: u64
-        while width - x >= 4
-        {
-            let colors = Slice.loadAt!{Math.Simd.U32x4}(source, x * 4)
-            let alpha  = colors >> 24
-            let opaque = alpha == maximum
-            let behind = Slice.loadAt!{Math.Simd.U32x4}(target, x * 4)
-            if Math.Simd.bitmask(opaque | (alpha == zero)) == 0xF
-            {
-                // A transparent source retains visible destination colors and clears hidden RGB.
-                let visible = (behind >> 24) != zero
-                Slice.storeAt(target, x * 4, (colors & opaque) | (behind & visible & ~opaque))
-            }
-            else
-            {
-                Slice.storeAt(target, x * 4, blendRgba8Lanes(colors, behind))
-            }
-
-            x += 4
-        }
-
-        for pixel in x until width
-        {
-            Slice.storeAt(target, pixel * 4, blendRgba8Pixel(Slice.loadAt!{u32}(source, pixel * 4), Slice.loadAt!{u32}(target, pixel * 4)))
-        }
-    }
-
-    // Source-over on clear pixels only needs to discard RGB for fully transparent source pixels.
-    func copyOverTransparentRgba8(source: [..] const u8, target: [..] u8, width: u64)
-    {
-        using Math.Simd
-        let zero = splat(0_u32)
-        var x: u64
-        while width - x >= 4
-        {
-            let colors = Slice.loadAt!{U32x4}(source, x * 4)
-            Slice.storeAt(target, x * 4, colors & ((colors >> 24) != zero))
-            x += 4
-        }
-
-        for pixel in x until width
-        {
-            let color = Slice.loadAt!{u32}(source, pixel * 4)
-            Slice.storeAt(target, pixel * 4, color >> 24 ? color : 0_u32)
-        }
-    }
-
-    mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
-    {
-        try .validateDecodedFrame(frame, image)
-        let linear  = image.colorEncoding == .Linear
-        let encodes = linear and not .canvas.pixelFormat.isFloat()
-        if linear and not encodes
-        {
-            .canvas.setColorEncoding(.Linear)
-        }
-
-        let bottom       = .canvas.height - frame.y - frame.height
-        let stride       = cast(u64, .canvas.rowStride)
-        let size         = cast(u64, .canvas.bytesPerPixel)
-        let width        = cast(u64, frame.width)
-        let start        = .canvas.pixels.toSlice()[cast(u64, bottom) * stride + cast(u64, frame.x) * size to]
-        let pixels       = image.pixels.toSlice()
-        let packedCanvas = .canvas.pixelFormat == .RGBA8 and image.alphaMode == .Straight
-        for y in frame.height
-        {
-            let source = pixels[cast(u64, y) * cast(u64, image.rowStride) to][until image.rowStride]
-            let target = start[cast(u64, y) * stride to][until width * size]
-            if packedCanvas and image.pixelFormat == .RGBA8
-            {
-                if frame.blend == .Replace
-                {
-                    Slice.copy(target, source)
-                }
-                else if transparentBackground
-                {
-                    copyOverTransparentRgba8(source, target, width)
-                }
-                else
-                {
-                    blendRgba8Row(source, target, width)
-                }
-
-                continue
-            }
-
-            if packedCanvas and image.pixelFormat == .RGB8
-            {
-                expandRgb8Alpha(source, target, width, false)
-                continue
-            }
-
-            for x in width
-            {
-                let input  = source[x * image.bytesPerPixel to][until image.bytesPerPixel]
-                let output = target[x * size to][until size]
-                var value  = readLogicalPixelValue(input, image.pixelFormat, image.alphaMode)
-                if encodes
-                {
-                    value = encodeLight(value, .canvas.pixelFormat)
-                }
-
-                if frame.blend == .Over and value.a < 1
-                {
-                    value = blendOver(value, readPixelValue(output, .canvas.pixelFormat))
-                }
-
-                writePixelValue(output, .canvas.pixelFormat, value)
-            }
-        }
-    }
-
-    mtd validateDecodedFrame(frame: ImageFrameInfo, image: Image) fail
-    {
-        if image.width != frame.width or
-           image.height != frame.height or
-           image.pixelFormat != frame.pixelFormat or
-           (.options.decodePixels and not image.isValid())
-        {
-            fail InvalidFormatError{"decoded frame does not match its image index"}
-        }
-    }
-
-    mtd const animationCanvasFormat()->PixelFormat
-    {
-        for frame in .info.frames where frame.kind == .Animation and frame.pixelFormat.bitDepth() > 8
-        {
-            return .RGBA16
-        }
-
-        return .RGBA8
     }
 }
 

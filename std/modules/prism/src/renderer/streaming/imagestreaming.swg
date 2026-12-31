@@ -18,6 +18,7 @@ struct ImageStreamingStats
         visibleSettled:    u32     // Those the last frame drew that are settled.
         visibleMissing:    u32     // Visible images with no drawable level.
         visibleCoarse:     u32     // Visible drawable images that need a finer mip for filtering before applying the memory budget.
+        waitingCook:       u32     // Visible images waiting for CPU memory to cook their full chain.
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
         evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
         resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
@@ -80,6 +81,7 @@ internal enum StreamedStage
     Levels       // Its levels are read, the tail first, then one finer level at a time.
     Whole        // Its whole file is read and decoded at once.
     Paused       // Its finer levels are not wanted: what is resident stays.
+    WaitingCook  // A temporary tail, if available, remains drawable until the next admission.
     Dormant      // The engine released its loads and resident levels.
     Complete     // Every level is resident.
     Failed       // It could not be read or decoded: what is resident stays.
@@ -113,6 +115,8 @@ internal struct StreamedLevels
     levels:  u32      // Levels held; zero for one image whose chain the device builds.
     normalZ: bool     // Each BC5 level is followed by the BC4 plane of its filtered Z.
     colorFirst: u32 = Swag.U32.Max     // First local level followed by a distinct color mip.
+    sourceFirst: u32                   // Original mip of a freshly cooked tail awaiting its pack.
+    retryBytes: u64                    // Memory to retry a deferred cook, zero for a final delivery.
 }
 
 // A packed range shares source level zero between both roles. Reduced mips have a color payload.
@@ -196,6 +200,7 @@ internal struct StreamedImage
     ktx2:         bool
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
+    opacityUse:   bool     // A dedicated mask determines which surfaces are visible behind this one.
     colorUse:     bool
     dataUse:      bool
     greenUse:     bool
@@ -228,6 +233,8 @@ internal struct StreamedImage
     mip0Retried:  bool                             // Repairs happen at most once per activation.
     repairing:   bool                             // A failed range read is being repaired or its new pack mounted.
     repairPublication: Cook.Publication            // The repaired chain's write can outlive decoded upload data.
+    retryBytes: u64                         // Next workspace needed before reading the source again.
+    publishedTail: u32                             // First mip held while reopening the new pack.
     repairRequest:     Streaming.Request           // Lookup and verified index of that publication.
 
     // Residency within the memory budget (imageresidency.swg).
@@ -269,6 +276,7 @@ internal struct ImageStreaming
     localFiles:   Streaming.FileSource
     late source:  *Streaming.FileSource
     retiredPacks: Array!{*Streaming.Pack.Source}     // Kept through reads awaiting source submission.
+    decoders:     Array!{*ImageDecoder}             // Source decoders the decodes borrow, freed with the streaming.
     lookupBytes:  u64                              // Upper bound on file bytes held by pending lookups.
     images:       Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:       StreamingIndices
@@ -281,7 +289,7 @@ internal struct ImageStreaming
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
     decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
-    vulkanBc7:    maybe *VulkanBc7Encoder
+    vulkanBc7:    maybe *TextureCookDevice
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -303,6 +311,7 @@ internal struct ImageStreaming
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           MappedUploadPool
     untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
+    sliceMicros:       u64     // Time per admission stage, set before handing the plan to a worker.
     updateMicros:      u64
     headerMicros:      u64
     requestMicros:     u64
@@ -375,7 +384,7 @@ internal impl ImageStreaming
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         if gpuCook
         {
-            result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+            result.vulkanBc7 = Memory.new!{TextureCookDevice}()
         }
 
         for format in TextureFormat where features.samplesFormat(format)
@@ -407,6 +416,11 @@ internal impl ImageStreaming
         for pack in .retiredPacks
         {
             Memory.delete(pack)
+        }
+
+        for decoder in .decoders
+        {
+            Memory.delete(decoder)
         }
 
         Memory.delete(.vulkanBc7)
@@ -597,6 +611,15 @@ internal impl ImageStreaming
 
         image.cook.maxPixels       = file.maxPixels
         image.cook.maxDecodedBytes = file.maxDecodedBytes
+        if not file.decoder.isEmpty()
+        {
+            // Decodes can outlive the image, but not this streaming.
+            let decoder = Memory.new!{ImageDecoder}()
+            deref decoder = file.decoder
+            .decoders.add(decoder)
+            image.cook.decoder = decoder
+        }
+
         if active
         {
             if .active.items.isEmpty()
@@ -696,8 +719,9 @@ internal impl ImageStreaming
                 }
 
                 let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null)
-                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
-                if cooked.partial and not context.isCancelled()
+                let waiting = context.output.count >= #sizeof(StreamedLevels) and readLevelsHeader(context.output.toSlice()).retryBytes != 0
+                reportViewCook(activity, .Textures, context.isCancelled() or context.retryMemory or waiting ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
+                if cooked.partial and not waiting and not context.isCancelled()
                 {
                     reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)
                 }
@@ -870,10 +894,7 @@ internal impl ImageStreaming
                 return image.tailFirst
             }
 
-            if .viewDemandOnly
-            {
-                return NoLevel
-            }
+            return NoLevel
         }
 
         let end = Math.min(image.tailFirst, image.resident)
@@ -936,8 +957,9 @@ internal impl ImageStreaming
             return
         }
 
-        // An interactive view needs the first usable texture on each surface before upgrades.
-        if .viewDemandOnly and image.resident == image.levels.levelCount
+        // A tail in flight cannot cover the material yet. Keep staging
+        // available for other tails until this one has been published.
+        if image.resident == image.levels.levelCount
         {
             return
         }
@@ -1024,14 +1046,17 @@ internal impl ImageStreaming
     {
         let side   = Math.max(image.levels.levelWidth(first), image.levels.levelHeight(first))
         let result = .need(image) - Math.log2(cast(f32, side))
-        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .handoffBoost(image) + result : result
+        return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .baseBoost(image) + result : result
     }
 
     // Urgency of the header of an image, or of its whole file: with its tail.
-    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .handoffBoost(image) + .need(image)
+    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .baseBoost(image) + .need(image)
 
-    mtd const handoffBoost(image: *const StreamedImage)->f32
-        => image.handoffRefs and not image.residentBytes ? StreamingUpload.HandoffReadBoost : 0
+    // Coverage is needed to reveal the scene behind translucent and cutout surfaces.
+    // Once the first mask is resident, detail competes at its normal projected size.
+    mtd const baseBoost(image: *const StreamedImage)->f32
+        => not image.residentBytes and (image.handoffRefs or (image.opacityUse and image.demand != UnseenDemand)) ?
+           StreamingUpload.HandoffReadBoost : 0
 
     // Changes the priority of an image: zero stops its finer levels, a positive one resumes them.
     mtd setPriority(index: u32, priority: f32, stamps: maybe *Cook.SourceStampRequests = null)
@@ -1135,12 +1160,12 @@ internal impl ImageStreaming
         for index in .active.items
         {
             let image = ref .images[index]
-            if image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
+            if .imageStatus(image).drawable
             {
                 result.drawable += 1
             }
 
-            if image.stage == .Complete
+            if image.stage == .Complete and not image.retryBytes
             {
                 result.complete += 1
             }
@@ -1170,6 +1195,10 @@ internal impl ImageStreaming
             if image.demand != UnseenDemand
             {
                 result.visible += 1
+                if image.retryBytes
+                {
+                    result.waitingCook += 1
+                }
                 let status = .imageStatus(image)
                 if not status.drawable
                 {
@@ -1291,7 +1320,7 @@ internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, 
         fail Errors.BadParameterError{"the image input exceeds the CPU decode memory budget"}
     }
 
-    let (width, height) = try textureSourceExtent(context.input)
+    let (width, height) = try cook.sourceExtent(context.input)
     try cook.checkOutput(width, height)
     let bytes = Cook.addWorkingBytes(input, cast(u64, width) * cast(u64, height), 32)
     let workspace = try reserveImageDecode(context, bytes, budget)
@@ -1300,7 +1329,7 @@ internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, 
         return
     }
 
-    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    let image = try cook.decodeSource(context.input)
     try cook.checkOutput(image.width, image.height)
     var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()
@@ -1729,11 +1758,15 @@ internal impl Renderer
 
         if image.stage == .Whole
         {
-            let publication = image.repairing ? streaming.loader.publication(image.whole) : Cook.Publication{}
+            let head = readLevelsHeader(parts[0].bytes)
+            image.retryBytes = head.retryBytes
+            let tail = head.sourceFirst
+            let publication = image.repairing or tail ? streaming.loader.publication(image.whole) : Cook.Publication{}
             streaming.stop(image)
+            image.publishedTail = tail
             image.repairPublication = publication
             image.repairing = publication.state() != .Unqueued
-            image.stage     = .Complete
+            image.stage     = image.retryBytes ? .WaitingCook : .Complete
             streaming.account(image)
             streaming.changes += 1
             return

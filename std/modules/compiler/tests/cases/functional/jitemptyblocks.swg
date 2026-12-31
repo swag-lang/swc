@@ -125,9 +125,8 @@ impl EmptyBlockWriter
         writer.write()
         let source = module
         requireValid(ref module)
-        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
-        optimizeModule(ref module, .Full)
-        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+        requireRight(ref module, seed)
+        requireOptimized(ref module, ref source, seed)
 
         var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV)}
         emitter.prepare(0)

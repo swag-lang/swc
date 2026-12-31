@@ -1022,7 +1022,7 @@ func lowerMakeInterface(body: *Body, object, type, goal: Operand, list: [..] con
     }
 
     let record    = deref body.typeOf(object.type)
-    let isAddress = record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Null
+    let isAddress = TypeTable.isPointer(record.kind) or record.kind == .Null
     if not isAddress
     {
         return body.reject(.SemaErrExpectedTypeFam, list[0], {"type", program.typeName(object.type)}, {"a-requested-type-fam", "a pointer"})

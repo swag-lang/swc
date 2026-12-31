@@ -4,25 +4,26 @@ using Core
 
 impl ImageStreaming
 {
-    // Leave time in the streaming budget for the loader, geometry and the traced scene. Test
-    // both limits between operations since a Vulkan call already in progress cannot be paused.
-    const ImageAdmissionMicros  = 800_u64
+    // Fixed pacing replays deterministic batches. Interactive pacing measures the actual
+    // cost of header reads, level requests and texture publication between operations.
     const ImageHeadersPerFrame  = 32_u32
     const ImageRequestsPerFrame = 48_u32
     const ImageRequestAttemptsPerFrame = 96_u32
-    const ImageUpdateMicros     = 1_000_u64
     const ImageUpdatesPerFrame  = 24_u32
+
+    mtd const stageMicros()->u64
+        => .sliceMicros ? .sliceMicros : cast(u64, ResolutionSettings{}.targetMs * 1000 * StreamingFrameBudget.GpuFrameShare / 3)
 
     mtd const canRequestImages()->bool
     {
-        return not .uploads.device or (.requestsMade < ImageRequestsPerFrame and
-                                       .requestAttempts < ImageRequestAttemptsPerFrame and
-                                       .requestMicros < ImageAdmissionMicros)
+        return not .uploads.device or (.untimed ?
+               .requestsMade < ImageRequestsPerFrame and .requestAttempts < ImageRequestAttemptsPerFrame :
+               .requestMicros < .stageMicros())
     }
 
     mtd const canUpdateImages()->bool
     {
-        return not .uploads.device or (.updates < ImageUpdatesPerFrame and .updateMicros < ImageUpdateMicros)
+        return not .uploads.device or (.untimed ? .updates < ImageUpdatesPerFrame : .updateMicros < .stageMicros())
     }
 
     mtd cancelPreparation(image: *StreamedImage)

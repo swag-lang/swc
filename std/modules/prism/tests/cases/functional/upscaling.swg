@@ -2,6 +2,48 @@
 
 using Core, Core.Math
 
+// A single long frame cannot evict detail. Sustained pressure still lowers
+// demand at the resolution floor, and spare time restores the authored view.
+#test
+{
+    var detail: FrameDetail
+    for _ in DynamicResolution.SettleFrames
+    {
+        detail.observe(100, 10, 1024, false)
+    }
+
+    detail.observe(100, 10, 1024, false)
+    detail.observe(5, 10, 1024, false)
+    Swag.require(detail.scale == 1)
+    for _ in 3
+    {
+        detail.observe(40, 10, 1024, false)
+    }
+
+    Swag.require(detail.scale == 0.5)
+    for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames
+    {
+        detail.observe(2, 10, 1024, false)
+    }
+
+    Swag.require(detail.scale == 1)
+}
+
+// A sustained GPU overload consumes the feedback delay in target intervals.
+#test
+{
+    var detail = FrameDetail{settle: 0}
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 1)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 0.25)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(not detail.settle)
+    detail.observe(160, 10, 1024, false)
+    detail.observe(160, 10, 1024, false)
+    Swag.require(detail.scale == 0.0625)
+}
+
 // An overlay that draws one pass at each stage after the scene: into the output color after the
 // upscale, and into the display after the output pass.
 struct LateOverlay

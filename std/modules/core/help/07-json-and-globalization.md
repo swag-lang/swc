@@ -14,12 +14,12 @@ struct Settings
     retries: u32 = 3
 }
 
-let source: String = #raw """{"futureOption":true,"title":"Workbench"}"""
-var decoder: Serialization.Decoder!{Serialization}.Read.Json
+let source:  String = #raw """{"futureOption":true,"title":"Workbench"}"""
+var decoder: Serialization.Decoder!{Serialization.Read.Json}
 let settings = try decoder.readAll!{Settings}(source.toSlice())
 defer Memory.delete(settings)
 
-var encoder: Serialization.Encoder!{Serialization}.Write.Json
+var encoder: Serialization.Encoder!{Serialization.Write.Json}
 encoder.serializer.options.saveBlanks = true
 var output: ConcatBuffer
 try encoder.writeAll(ref output, deref settings)

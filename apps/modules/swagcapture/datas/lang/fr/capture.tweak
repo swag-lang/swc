@@ -115,6 +115,7 @@ ui_AimScreen           Écran %
 ui_AimAllScreens       Tous les écrans
 ui_AimCountdown        Compte à rebours
 ui_AimRate             % i/s
+tip_HideRecent         Masquer les captures récentes
 tip_AimRate            Changer la cadence d'enregistrement
 ui_AimQuality          Qualité : %
 tip_AimQuality         Changer la qualité vidéo : Maximale garde chaque pixel dans un très gros fichier, Équilibrée convient aux longs enregistrements, Compacte donne le plus petit fichier
@@ -382,9 +383,6 @@ act_SizeMenu           Options de taille de l’image
 act_ZoomMenu           Options de zoom
 tip_CaptureModes       Choisir quoi capturer
 tip_LibraryFolders     Parcourir un dossier ou choisir où Swag Capture stocke les captures
-tip_SmallRecent        Petites vignettes récentes
-tip_MediumRecent       Vignettes récentes moyennes
-tip_BigRecent          Grandes vignettes récentes
 tip_ToolShape          Ajouter des cercles et des rectangles à la capture
 tip_ToolArrow          Ajouter des flèches à la capture
 tip_ToolLine           Ajouter des lignes à la capture

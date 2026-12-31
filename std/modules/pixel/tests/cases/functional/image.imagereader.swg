@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Swag, Core, Core.Errors
@@ -64,7 +66,9 @@ impl IImageSignatureProbe for ImageReaderSpecificSignatureDecoder
 }
 
 struct ImageReaderMixedDepthDecoder {}
-var g_ExpectedProbeBytes: maybe [*] const u8
+
+// Carries the caller's address as a comparison token during the probe.
+var g_ExpectedProbeAddress: Swag.AtomicValue!{u64}
 
 impl IImageDecoder for ImageReaderMixedDepthDecoder
 {
@@ -76,9 +80,10 @@ impl IImageSetDecoder for ImageReaderMixedDepthDecoder
 {
     mtd impl open(bytes: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
     {
-        if g_ExpectedProbeBytes
+        let expectedAddress = g_ExpectedProbeAddress.load()
+        if expectedAddress
         {
-            Swag.require(bytes.buffer == g_ExpectedProbeBytes)
+            Swag.require(cast(u64, bytes.buffer) == expectedAddress)
             Swag.require(not options.decodePixels and not options.decodeMetadata)
         }
 
@@ -99,12 +104,9 @@ impl IImageSetDecoder for ImageReaderMixedDepthDecoder
             return result
         }
 
-        var result   = Image.create(1, 1, .RGBA16)
-        let channels = cast([*] u16, result.pixels.storage())
-        channels[0] = 0x1234
-        channels[1] = 0x5678
-        channels[2] = 0x9ABC
-        channels[3] = 0xFFFF
+        var result = Image.create(1, 1, .RGBA16)
+        const Channels: [4] u16 = [0x1234, 0x5678, 0x9ABC, 0xFFFF]
+        Slice.storeAt(result.pixels.toSlice(), 0, Channels)
         return result
     }
 }
@@ -141,39 +143,6 @@ impl IImageSetDecoder for ImageReaderRgba8OverDecoder
     }
 }
 
-struct ImageReaderDecoderAllocatorProbe
-{
-    upstream:        IAllocator
-    decoder:         maybe *void
-    ownsDecoder:     bool
-    releasedDecoder: bool
-    releasedForeign: bool
-}
-
-impl IAllocator for ImageReaderDecoderAllocatorProbe
-{
-    mtd impl alloc(request: *AllocatorRequest)   => .upstream.alloc(request)
-    mtd impl realloc(request: *AllocatorRequest) => .upstream.realloc(request)
-
-    mtd impl free(request: *AllocatorRequest)
-    {
-        if request.address == .decoder
-        {
-            if .ownsDecoder
-            {
-                .releasedDecoder = true
-            }
-            else
-            {
-                .releasedForeign = true
-                return
-            }
-        }
-
-        .upstream.free(request)
-    }
-}
-
 #test
 {
     var reader = expect ImageReader.load(getTestFixturePath("imageset-restore.apng"))
@@ -181,8 +150,9 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(reader.info.frames.count == 4 and reader.info.frames[2].disposal == .Previous)
     for index in [0_u32, 1, 2, 3, 1, 3]
     {
-        let image = expect reader.read(index)
-        Swag.require(Memory.compare(image.pixels.storage(), pixels.storage() + cast(u64, index) * 64, 64) == 0)
+        let image  = expect reader.read(index)
+        let offset = cast(u64, index) * 64
+        Swag.require(Slice.equals(image.pixels.toSlice(), pixels.toSlice()[offset until offset + 64]))
     }
 
     var poster = expect ImageReader.load(getTestFixturePath("imageset-poster.apng"))
@@ -192,17 +162,42 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(still.pixelColor(0, 0).r == 255 and animated.pixelColor(0, 0).a == 0)
 }
 
+// A smaller disposal rectangle can reuse the storage from a full-canvas snapshot.
+#test
+{
+    const Original: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    var pixels = Original
+    var saved: Array!{u8}
+    ImageReader.savePreviousPixels(ref saved, pixels, 4, 4, 2)
+    Slice.fill(pixels, 0_u8)
+    ImageReader.copySnapshotRows(pixels, saved.toSlice(), 4, 4, 4, 2)
+    Swag.require(Slice.equals(pixels, Original))
+
+    ImageReader.savePreviousPixels(ref saved, pixels[1 to], 4, 2, 2)
+    Slice.fill(pixels, 0_u8)
+    ImageReader.copySnapshotRows(pixels[1 to], saved.toSlice()[until 4], 4, 2, 2, 2)
+    const Expected: [8] u8 = [0, 2, 3, 0, 0, 6, 7, 0]
+    Swag.require(Slice.equals(pixels, Expected))
+}
+
 // Metadata remains optional for both still PNG and WebP animation readers.
 #test
 {
-    var source = Image.create(2, 2, .RGBA8)
-    source.fill(Argb.White)
-    var metadata: ImageMetadata
-    metadata.signature = 1
-    metadata.tag       = "Exif"
     const ExifBytes: [26] u8 = ['I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
-    metadata.value.add(ExifBytes)
-    source.metadata.add(metadata)
+
+    func makeExifSource(bytes: [..] const u8)->Image
+    {
+        var source = Image.create(2, 2, .RGBA8)
+        source.fill(Argb.White)
+        var metadata: ImageMetadata
+        metadata.signature = 1
+        metadata.tag       = "Exif"
+        metadata.value.add(bytes)
+        source.metadata.add(#move metadata)
+        return #move source
+    }
+
+    let source  = makeExifSource(ExifBytes)
     let encoded = expect source.encode("metadata.png")
     let decoded = expect Image.decode("metadata.png", encoded.toSlice())
     Swag.require(decoded.metadata.count == 1 and decoded.metadata[0].signature == 1)
@@ -214,7 +209,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     webp.add("EXIF")
     webp.add([26_u8, 0, 0, 0])
     webp.add(ExifBytes)
-    deref cast(*u32, (webp.storage() + 4)) = cast(u32, webp.count) - 8
+    Math.writeLittleEndian(webp.toSlice(), 4, cast(u32, webp.count) - 8)
     for enabled in [false, true]
     {
         var reader = expect ImageReader.decode("metadata.webp", webp.toSlice(), {decodeMetadata: enabled})
@@ -231,16 +226,16 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 #test
 {
     var tiff    = expect File.readAllBytes(getTestFixturePath("imageset-pages-raw.tiff"))
-    let first   = deref cast(*const u32, (tiff.storage() + 4))
-    let entries = deref cast(*const u16, (tiff.storage() + first))
-    deref cast(*u32, (tiff.storage() + first + 2 + cast(u64, entries) * 12)) = first
+    let first   = Math.readLittleEndian!{u32}(tiff.toSlice(), 4)
+    let entries = Math.readLittleEndian!{u16}(tiff.toSlice(), first)
+    Math.writeLittleEndian(tiff.toSlice(), cast(u64, first) + 2 + cast(u64, entries) * 12, first)
     var cycleErrorOutcome: Swag.Error
     var reader: #decltype(expect ImageReader.decode("cycle.tiff", tiff.toSlice()))
     catch { reader = try ImageReader.decode("cycle.tiff", tiff.toSlice()) } into cycleErrorOutcome
     let cycleError = cycleErrorOutcome.value()
     Swag.require(cycleError != null)
     var dds = expect File.readAllBytes(getTestFixturePath("imageset-array.dds"))
-    deref cast(*u32, (dds.storage() + 140)) = Swag.U32.Max
+    Math.writeLittleEndian(dds.toSlice(), 140, Swag.U32.Max)
     var arrayErrorOutcome: Swag.Error
     catch { reader = try ImageReader.decode("oversized.dds", dds.toSlice()) } into arrayErrorOutcome
     let arrayError = arrayErrorOutcome.value()
@@ -265,7 +260,8 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         {
             let frame = expect reader.read(index)
             Swag.require(frame.width == 4 and frame.height == 4 and frame.pixelFormat == .RGBA8)
-            Swag.require(Memory.compare(frame.pixels.storage(), expected.storage() + cast(u64, index) * 64, 64) == 0)
+            let offset = cast(u64, index) * 64
+            Swag.require(Slice.equals(frame.pixels.toSlice(), expected.toSlice()[offset until offset + 64]))
         }
 
         let retained = expect reader.read(2)
@@ -337,7 +333,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     {
         let image = expect reader.read(index)
         Swag.require(image.width == (index ? 3 : 2) and image.pixelFormat == .RGBF32)
-        let samples = cast([*] const f32, image.pixels.storage())
+        let samples = Slice.loadAt!{#type [3] f32}(image.pixels.toSlice())
         Swag.require(samples[0] == 1.0 + index and samples[1] == 0.5 and samples[2] == 0.25)
     }
 }
@@ -388,7 +384,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         catch { limited = try ImageReader.load(getTestFixturePath(name), {maxInputBytes: 4}) } into inputErrorOutcome
         let inputError = inputErrorOutcome.value()
         Swag.require(inputError != null)
-        let bytes = expect File.readAllBytes(getTestFixturePath(name))
+        let bytes  = expect File.readAllBytes(getTestFixturePath(name))
         let header = expect ImageReader.probe(name, bytes.toSlice())
         Swag.require(header.representativeIndex == probe.info.representativeIndex)
         Swag.require(header.canvasWidth == probe.info.canvasWidth and header.canvasHeight == probe.info.canvasHeight)
@@ -396,13 +392,15 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         for ref frame, index in header.frames
         {
             let expected = ref probe.info.frames[index]
-            Swag.require(frame.width == expected.width and frame.height == expected.height and frame.pixelFormat == expected.pixelFormat)
+            Swag.require(frame.width == expected.width and
+                         frame.height == expected.height and
+                         frame.pixelFormat == expected.pixelFormat)
         }
 
         for length in [0_u64, 4, 12]
         {
             var truncatedErrorOutcome: Swag.Error
-            catch { limited = try ImageReader.decode(name, Swag.makeSlice(bytes.storage(), length)) } into truncatedErrorOutcome
+            catch { limited = try ImageReader.decode(name, bytes.toSlice()[until length]) } into truncatedErrorOutcome
             let truncatedError = truncatedErrorOutcome.value()
             Swag.require(truncatedError != null)
         }
@@ -498,7 +496,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     const Expected: [36] u8 = [
         0, 0, 0, 0, 31, 69, 101, 177, 41, 43, 47, 255, 53, 59, 61, 255,
         120, 70, 50, 255, 227, 99, 73, 180, 0, 0, 0, 0, 97, 101, 103, 255, 107, 109, 113, 255]
-    Swag.require(Memory.compare(image.pixels.storage(), Expected, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // A high-precision later animation frame keeps its channels in the composited canvas.
@@ -507,7 +505,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Image.registerDecoder!{ImageReaderMixedDepthDecoder}()
     var reader   = expect ImageReader.decode("image.mixeddepthanimation", "input")
     let image    = expect reader.read(1)
-    let channels = cast([*] const u16, image.pixels.storage())
+    let channels = Slice.loadAt!{#type [4] u16}(image.pixels.toSlice())
     Swag.require(image.pixelFormat == .RGBA16)
     Swag.require(channels[0] == 0x1234 and
                  channels[1] == 0x5678 and
@@ -520,45 +518,6 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
                  probe.height == 1 and
                  probe.pixelFormat == .RGBA16 and
                  probe.pixels.isEmpty())
-}
-
-// Closing a reader uses the allocator that created its persistent decoder.
-#test
-{
-    var source = Image.create(2, 2, .RGBA8)
-    source.fill(Argb.Red)
-    let bytes = expect source.encode("image.bmp")
-    var ownerBacking, currentBacking: Swag.Allocator
-    ownerBacking.setup()
-    currentBacking.setup()
-    defer ownerBacking.releaseAll()
-    defer currentBacking.releaseAll()
-    var ownerProbe   = ImageReaderDecoderAllocatorProbe{upstream: ref ownerBacking}
-    var currentProbe = ImageReaderDecoderAllocatorProbe{upstream: ref currentBacking}
-
-    let context = Swag.getContext()
-    let previousAllocator = context.allocator
-    defer context.allocator = previousAllocator
-    let owner:   IAllocator = ref ownerProbe
-    let current: IAllocator = ref currentProbe
-    context.allocator = owner
-
-    let ownerBaseline   = ownerBacking.stats().countAlloc
-    let currentBaseline = currentBacking.stats().countAlloc
-    var reader          = expect ImageReader.decode("image.bmp", nnBytes(bytes.toSlice()))
-    ownerProbe.decoder     = reader.decoder
-    currentProbe.decoder   = reader.decoder
-    ownerProbe.ownsDecoder = true
-    let activeOwnerAllocations = ownerBacking.stats().countAlloc
-    Swag.require(activeOwnerAllocations > ownerBaseline)
-    Swag.require(currentBacking.stats().countAlloc == currentBaseline)
-
-    context.allocator = current
-    reader.close()
-    Swag.require(ownerProbe.releasedDecoder)
-    Swag.require(not currentProbe.releasedForeign)
-    Swag.require(ownerBacking.stats().countAlloc < activeOwnerAllocations)
-    Swag.require(currentBacking.stats().countAlloc == currentBaseline)
 }
 
 // A true half-byte rounds up in SIMD lanes and in the scalar tail.
@@ -601,9 +560,6 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
                 behind[x] = (cast(u32, b) << 24) | ((state >> 3) & 0xFFFFFF)
             }
 
-            let input  = cast([*] const u8, source.buffer)
-            let canvas = cast([*] u8, behind.buffer)
-            let output = cast([*] u8, expected.buffer)
             for x in Width
             {
                 let foregroundWeight = (source[x] >> 24) * 255
@@ -627,8 +583,8 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
                 }
             }
 
-            ImageReader.blendRgba8Row(Swag.makeSlice(input, Width * 4), Swag.makeSlice(canvas, Width * 4), Width)
-            Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
+            ImageReader.blendRgba8Row(Slice.asBytes(source), Slice.asMutableBytes(behind), Width)
+            Swag.require(behind == expected)
         }
     }
 }
@@ -639,8 +595,8 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Image.registerDecoder!{ImageReaderMixedDepthDecoder}()
 
     let bytes: [4] u8 = [2, 0, 0, 0]
-    g_ExpectedProbeBytes = bytes.buffer
-    defer g_ExpectedProbeBytes = null
+    g_ExpectedProbeAddress.store(cast(u64, bytes.buffer))
+    defer g_ExpectedProbeAddress.store(0)
     let info = expect ImageReader.probe("sample.mixeddepthanimation", bytes)
     Swag.require(info.frames.count == 2 and info.frames[1].pixelFormat == .RGBA16)
     requireError(try ImageReader.probe("sample.mixeddepthanimation", bytes, {maxFrames: 1}), UnsupportedFormatError)

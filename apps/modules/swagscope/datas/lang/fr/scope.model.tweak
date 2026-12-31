@@ -2,13 +2,16 @@
 
 ui_Name     Modèle 3D
 ui_Identity % triangles, % maillages, % nœuds
+ui_ReadingActors Placement des acteurs de la carte : % sur %
+ui_ReadingMeshes Lecture des maillages : % lus, % acteurs sur % placés
+ui_PreparingModel Préparation de la scène
 ui_PointCount % points
 ui_LineCount % lignes
 ui_SkippedPrimitives % courbes et surfaces non affichées
 ui_MissingUnrealMeshes % références de maillage Unreal introuvables
 ui_SubstituteUnrealMeshes % références de maillage Unreal avec une géométrie de remplacement
 ui_MissingUnrealMaterials % références de matériau ou de texture Unreal non résolues
-ui_ApproximateUnrealMaterials % matériaux Unreal approximés
+ui_ApproximateUnrealMaterials % matériaux approximés
 ui_Grid           Grille
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille
@@ -71,14 +74,10 @@ ui_Clip           Séquence
 ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes
 ui_Normals        Normales
-ui_Wireframe      Fil de fer
-ui_WireframeOnly  Fil de fer seul
 cmd_ShowBounds    Afficher les boîtes englobantes
 cmd_HideBounds    Masquer les boîtes englobantes
 cmd_ShowNormals   Afficher les normales
 cmd_HideNormals   Masquer les normales
-cmd_ShowWireframe Afficher le fil de fer
-cmd_HideWireframe Masquer le fil de fer
 ui_Play           Lecture
 ui_Shaded         Ombrée
 cmd_RenderMode   Mode de rendu
@@ -125,4 +124,3 @@ cmd_LaterSolarTime Avancer l'heure solaire
 cmd_SingleView Vues : une seule
 cmd_SplitViews Vues : caméra et dessus
 cmd_QuadViews Vues : caméra, dessus, face, droite
-cmd_StudyViews Vues : caméra, isométrique, filaire

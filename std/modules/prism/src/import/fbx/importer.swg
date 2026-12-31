@@ -56,7 +56,7 @@ impl ISceneImporter for Importer
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("FBX input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("FBX input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
         var document: Document

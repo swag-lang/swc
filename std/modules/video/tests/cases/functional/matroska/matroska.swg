@@ -88,7 +88,23 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(not (expect layout.hasTopLevelClusterAt(bytes, layout.cues[0].clusterOffset)))
 }
 
-// A file key preview verifies cue boundaries through the requested cluster.
+// A cue position is judged on its own cluster and on what follows it.
+#test
+{
+    const Bytes: [20] u8 = [0x1F, 0x43, 0xB6, 0x75, 0x83, 0xE7, 0x81, 0x01,
+                            0x1F, 0x43, 0xB6, 0x75, 0x83, 0xE7, 0x81, 0x02,
+                            0x42, 0x42, 0x81, 0x00]
+    let bytes = Swag.makeSlice(ref Bytes[0], Bytes.count)
+    var layout: Matroska.Layout
+    layout.segment = {0, 0, Bytes.count, false}
+
+    Swag.require(layout.isCueCluster(bytes, 0))
+    Swag.require(not layout.isCueCluster(bytes, 5))
+    Swag.require(not layout.isCueCluster(bytes, 8))
+    Swag.require(not layout.isCueCluster(bytes, Bytes.count))
+}
+
+// A file key preview goes straight to the cluster its cue names, without walking to it.
 #test
 {
     const Times        = [449.4, 179.8]
@@ -103,8 +119,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     discard expect video.open(ref source)
 
     var result: PlanarFrame
-    let layout      = unwrap decoder.fileIndex!.progressive
-    var verifiedEnd = 0_u64
+    let layout = unwrap decoder.fileIndex!.progressive
     for index in Times.count
     {
         Swag.require(expect key.seekKeyPicture(ref source, Times[index]))
@@ -116,15 +131,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(Hash.Crc32.compute(result.luma.toSlice()) == 0xE0C7B625)
         Swag.require(Hash.Crc32.compute(result.chromaB.toSlice()) == 0x758F5E39)
         Swag.require(Hash.Crc32.compute(result.chromaR.toSlice()) == 0xA2CD73DF)
-        if index == 0
-        {
-            verifiedEnd = layout.clusterScanPosition
-            Swag.require(verifiedEnd > layout.segment.data and verifiedEnd < layout.segment.end)
-        }
-        else
-        {
-            Swag.require(layout.clusterScanPosition == verifiedEnd)
-        }
+        Swag.require(not layout.clusterScanPosition)
     }
 }
 
@@ -793,14 +800,14 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 // block size each mode selects against the previous packet's, Opus from its table of contents,
 // and trims the discard padding of the final block. The tracks then decode to the samples the
 // same streams give in their native Ogg files, Opus at its 48 kHz output rate with the codec
-// delay removed. The pictures beside the Vorbis track start at 23 milliseconds, and its sound with them.
+// delay removed. The pictures beside the Vorbis track start at 23 milliseconds, which is the time of
+// its second packet: the first one decodes to nothing, so no sound comes before the pictures.
 #test
 {
     const Files:     [2] string = ["ffmpeg-h264-opus.mkv", "ffmpeg-h264-vorbis.mkv"]
     const Pcm:       [2] string = ["opus-stereo-48000.pcm", "vorbis-stereo-44100.pcm"]
     const Encodings: [2] Audio.SoundFileEncoding = [.Opus, .Vorbis]
     const Rates:     [2] u32    = [48_000, 44_100]
-    const Unheard:   [2] u64    = [0, 1_015]     // Sample frames from before the first picture.
     for fileIndex in Files.count
     {
         var reader = expect Reader.open(videoFixturePath(Files[fileIndex]))
@@ -819,12 +826,11 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         })
 
         let wanted   = expect File.readAllBytes(videoFixturePath(Pcm[fileIndex]))
-        let unheard  = Unheard[fileIndex] * 2
-        let heard    = wanted.count / #sizeof(s16) - unheard
-        let wantedAt = cast([*] const s16, wanted.storage()) + unheard
+        let heard    = wanted.count / #sizeof(s16)
+        let wantedAt = cast([*] const s16, wanted.storage())
         let compared = Math.min(decoded.count, heard)
         Swag.require(decoded.count == sound.sampleFrameCount() * 2)
-        Swag.require(compared + unheard >= 44_000 * 2 and decoded.count <= heard + 2 * 1_024)
+        Swag.require(compared >= 44_000 * 2 and decoded.count <= heard + 2 * 1_024)
 
         // The references are libopus's and libvorbis's; this module's decoders sit within one
         // least significant bit of them, as the audio module's own tests establish.

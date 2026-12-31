@@ -358,7 +358,9 @@ impl Explorer
     const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 8.0      // Air between two groups of the header line.
-    const CrumbMinimum = 68.0     // The least the path keeps before it ellipsizes away.
+    const PathGap      = 88.0     // Air the path keeps after it, besides `HeaderGap`, before it shows an ancestor.
+    const PathFieldGap = 48.0     // The same air before the filter field and the chips, which belong to the path.
+    const CrumbMinimum = 63.0     // The least the path keeps before it ellipsizes away.
 
     // With chips standing, the path may squeeze further, and a chip squeezes to a stub before it goes.
     const ChipCrumbMinimum = 56.0

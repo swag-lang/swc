@@ -86,17 +86,28 @@ impl RenderWorld
     //
     // A deformed mesh leaves its rest box: whoever deforms it gives the box of the deformed
     // vertices, or a larger one, so that culling never drops it while it is in view.
+    //
+    // Instances added with joints or morph weights can be set from parallel jobs. Any other
+    // instance needs exclusive access to the world.
     mtd setLocalBounds(instance: InstanceHandle, bounds: Bounds)
     {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot  = instance.slot
         let local = WorldBox.from(bounds)
-        if .localBoxes[slot].center == local.center and .localBoxes[slot].extent == local.extent
+        if .localBox(slot) == local
         {
             return
         }
 
-        .localBoxes[slot] = local
+        if let own = .ownBoxes.tryFind(slot)
+        {
+            own.value = local
+        }
+        else
+        {
+            .ownBoxes[slot] = local
+        }
+
         .boxes[slot]      = .windBox(local, slot).transformed(.transforms[slot])
         .logChange(slot)
     }
@@ -138,6 +149,23 @@ internal impl RenderWorld
     #[Swag.Inline]
     mtd const isDeformed(slot: u64)->bool => .jointCounts[slot] != 0 or .weightCounts[slot] != 0
 
+    // Returns the box that holds the instance in `slot` in its own space, without the wind: the
+    // box of its mesh unless it has its own, and an empty one for a free slot.
+    #[Swag.Inline]
+    mtd const localBox(slot: u64)->WorldBox
+    {
+        if not .ownBoxes.isEmpty()
+        {
+            if let own = .ownBoxes.tryFind(cast(u32, slot))
+            {
+                return own.value
+            }
+        }
+
+        let mesh = .meshes[slot]
+        return mesh == NoMesh ? WorldBox{{}, {-1, -1, -1}} : .meshBoxes[mesh]
+    }
+
     // Returns the element where the joint matrices of `slot` start, then the one of its weights.
     mtd const deformationOf(slot: u64)->struct {joints: u32, weights: u32}
     {
@@ -152,6 +180,7 @@ internal impl RenderWorld
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
         where ends .deformation
         where ends .deformationSerials
+        where ends .ownBoxes
         where ends .spareDeformation
     {
         .jointCounts[slot]  = jointCount
@@ -163,7 +192,9 @@ internal impl RenderWorld
             return
         }
 
+        // The parallel writers of a pose only replace the values of these entries.
         .deformationSerials[slot] = 0
+        .ownBoxes[slot]           = .meshBoxes[.meshes[slot]]
         let previous = .deformCapacity[slot]
         if needed > previous
         {

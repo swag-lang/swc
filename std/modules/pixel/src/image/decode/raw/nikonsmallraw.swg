@@ -24,45 +24,40 @@ private func buildNikonSmallRawRamp()->[3073] u8
 
 private const NikonSmallRawRamp = #run buildNikonSmallRawRamp()
 
-private func buildNikonSmallRawLuma()->[4096] f32
-{
-    var result: #returntype
-    for index in result.count
-    {
-        result[index] = Math.min(cast(f32, index) / 2549.0, 1.0)
-    }
-
-    return result
-}
-
 private struct NikonSmallRawChroma
 {
     singleProduct: f32
     doubleProduct: f64
 }
 
-private func buildNikonSmallRawChroma!{Blue: bool}()->[4096] NikonSmallRawChroma
+// What each sample gives, made for the first image: the program does not hold these 144 KB.
+private struct NikonSmallRawTables
+{
+    luma: [4096] f32
+    cb:   [4096] NikonSmallRawChroma
+    cr:   [4096] NikonSmallRawChroma
+}
+
+private var g_NikonSmallRawTables: Swag.Once!{NikonSmallRawTables}
+
+private func nikonSmallRawTables()->*const NikonSmallRawTables
+{
+    return g_NikonSmallRawTables.get(func()->NikonSmallRawTables => buildNikonSmallRawTables())
+}
+
+private func buildNikonSmallRawTables()->NikonSmallRawTables
 {
     var result: #returntype
-    for index in result.count
+    for index in result.luma.count
     {
         let component = (cast(f32, index) - 1280.0) / 1536.0 - 0.5
-        #static if Blue
-        {
-            result[index] = {0.34414_f32 * component, 1.77200_f64 * cast(f64, component)}
-        }
-        else
-        {
-            result[index] = {1.40200_f32 * component, 0.71414_f64 * cast(f64, component)}
-        }
+        result.luma[index] = Math.min(cast(f32, index) / 2549.0, 1.0)
+        result.cb[index]   = {0.34414_f32 * component, 1.77200_f64 * cast(f64, component)}
+        result.cr[index]   = {1.40200_f32 * component, 0.71414_f64 * cast(f64, component)}
     }
 
     return result
 }
-
-private const NikonSmallRawLuma = #run buildNikonSmallRawLuma()
-private const NikonSmallRawCb   = #run buildNikonSmallRawChroma!{true}()
-private const NikonSmallRawCr   = #run buildNikonSmallRawChroma!{false}()
 
 private struct NikonSmallRawPair
 {
@@ -81,9 +76,9 @@ private func readNikonSmallRawPair(source: [..] const u8)->NikonSmallRawPair
 private func nikonSmallRawIndex(value: f32)->u32 => cast(u32, Math.saturate(value) * 3072.0)
 
 #[Swag.Inline]
-private func writeNikonSmallRawPixel(target: [..] u8, luminance, chromaBlue, chromaRed: u32)
+private func writeNikonSmallRawPixel(tables: *const NikonSmallRawTables, target: [..] u8, luminance, chromaBlue, chromaRed: u32)
 {
-    let y = NikonSmallRawLuma[luminance]
+    let y = tables.luma[luminance]
     if y > 0.803
     {
         let mono = NikonSmallRawRamp[nikonSmallRawIndex(y)]
@@ -94,8 +89,8 @@ private func writeNikonSmallRawPixel(target: [..] u8, luminance, chromaBlue, chr
     }
 
     // Preserve the coefficient precision used to characterize the separate color channels.
-    let cb    = ref NikonSmallRawCb[chromaBlue]
-    let cr    = ref NikonSmallRawCr[chromaRed]
+    let cb    = ref tables.cb[chromaBlue]
+    let cr    = ref tables.cr[chromaRed]
     let red   = y + cr.singleProduct
     let green = cast(f32, cast(f64, y - cb.singleProduct) - cr.doubleProduct)
     let blue  = cast(f32, cast(f64, y) + cb.doubleProduct)
@@ -109,6 +104,7 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
 {
     let stride = cast(u64, cols) * 3
     let count  = cast(u32, output.count / stride)
+    let tables = nikonSmallRawTables()
     for row in last - count until last
     {
         if Swag.isCancelled()
@@ -127,8 +123,8 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
             for index in pairs
             {
                 let next = index + 1 < pairs ? readNikonSmallRawPair(source[(index + 1) * 6 to]) : pair
-                writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
-                writeNikonSmallRawPixel(target[3 to], pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
+                writeNikonSmallRawPixel(tables, target, pair.firstLuma, pair.cb, pair.cr)
+                writeNikonSmallRawPixel(tables, target[3 to], pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
                 pair   = next
                 target = target[6 to]
             }
@@ -143,11 +139,11 @@ private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step:
                 if x & 1
                 {
                     let next = x + 1 < width ? readNikonSmallRawPair(source[(x / 2 + 1) * 6 to]) : pair
-                    writeNikonSmallRawPixel(target, pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
+                    writeNikonSmallRawPixel(tables, target, pair.secondLuma, (pair.cb + next.cb) / 2, (pair.cr + next.cr) / 2)
                 }
                 else
                 {
-                    writeNikonSmallRawPixel(target, pair.firstLuma, pair.cb, pair.cr)
+                    writeNikonSmallRawPixel(tables, target, pair.firstLuma, pair.cb, pair.cr)
                 }
 
                 target = target[3 to]

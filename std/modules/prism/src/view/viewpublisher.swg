@@ -520,14 +520,21 @@ internal impl ViewOutput
 
         let memory = renderer.memoryReport()
         let cook   = renderer.cookStats()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook, view.shaderReload().message)
+        let now = Time.monotonicMilliseconds()
+        let size = record.resolution
+        let policy = renderer.settings.resolution.forTarget(size.outputWidth, size.outputHeight)
+        let goal = CameraFrame.renderSize(size.outputWidth, size.outputHeight, policy.clampScale(1), renderer.supportsUpscaling())
+        let below = size.renderWidth < goal.width or size.renderHeight < goal.height
+        let controller = renderer.dynamicResolution
+        .hudState.budgets.checkQuality(size, .hudState.settings.resolution and below and controller.reducedForTime, controller.detail.scale, now)
+        .hudState.updateWarnings(ref view.hud, memory, now, cook, view.shaderReload().message)
         scope
         {
             Sync.scopedLock(ref view.activity.mutex)
             view.activity.cache = cook
         }
 
-        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
@@ -689,13 +696,12 @@ internal func renderViewRequest(renderer: *Renderer,
     where pending.picking.generations keeps worlds
 {
     let request = ref pending.request
-    let slot    = worlds.nextSlot()
-    let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, world, view, renderer, mirrored, slot, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
+    let world   = worlds.nextWorld(renderer, mirrored, work)
+    let prepare = func|worlds, world, view, renderer, mirrored, work, pending, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
-        worlds.prepare(view, renderer, mirrored, slot, simulationTick: ref pending.request.simulationTick)
-        worlds.slots[slot].serial = serial
+        worlds.prepare(view, renderer, mirrored, simulationTick: ref pending.request.simulationTick)
+        worlds.slots[worlds.slot].serial = serial
         pending.request.originRevision = world.originRevision
     }
 

@@ -88,7 +88,6 @@ struct Region
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
     changed:    u32      // Last time that it became another region, or that it stopped being a constant
-    linked:     u32      // Last time that it received a link
     isMade:     bool     // A call of the function gave it, and it can show what the function puts there
     isTold:     bool     // A callee gives or keeps the bytes of the numbers that it has
     isCarved:   bool     // Trusted code made it from what it is inside, which has no such type
@@ -351,13 +350,31 @@ impl RegionGraph
         return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
     }
 
-    // Adds the code of a function.
+    // Adds the code of a function. `NoValue` stands for code returned by an opaque call.
     mtd addCode(function: u32)->u32
     {
-        let region = .add(.Fixed, 0, Native.Invalid)
+        let region = .add(function == NoValue ? RegionFlags.Zero : RegionFlags.Fixed, 0, Native.Invalid)
+        .regions[region].isMixed = function == NoValue
         .codes.add({function, NoValue})
         .regions[region].firstCode = cast(u32, .codes.count) - 1
         return region
+    }
+
+    // A closure code may come from an opaque call result.
+    mtd const hasUnknownCode(region: u32)->bool
+    {
+        var entry = .regions[region].firstCode
+        while entry != NoValue
+        {
+            if .codes[entry].function == NoValue
+            {
+                return true
+            }
+
+            entry = .codes[entry].next
+        }
+
+        return false
     }
 
     // Returns whether a region has the code of functions that are all known.
@@ -472,7 +489,6 @@ impl RegionGraph
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
         .clock += 1
-        .regions[start].linked = .clock
         if .regions[start].flags == .Fixed
         {
             .regions[start].changed = .clock
@@ -639,6 +655,13 @@ impl RegionGraph
             .linkWord(start, .find(word.target), word.offset, fact)
         }
     }
+
+    // Returns the numbers of the words of a region, and of the links to it.
+    mtd const wordsOf(region: u32)->ItemChain!{RegionWord} => .wordsFrom(.regions[region].firstWord)
+    mtd const linksOf(region: u32)->ItemChain!{RegionLink} => .linksFrom(.regions[region].firstLink)
+
+    mtd const wordsFrom(first: u32)->ItemChain!{RegionWord} => chainOf(ref .words, first)
+    mtd const linksFrom(first: u32)->ItemChain!{RegionLink} => chainOf(ref .links, first)
 
     // Returns the word at an offset of a region, or `NoValue`.
     mtd const wordOf(start: u32, offset: u64)->u32
@@ -1098,7 +1121,6 @@ impl RegionGraph
             .ups[from] = into
             .unions    += 1
             .touch(into)
-            .regions[into].linked = .clock
             let kept = ref .regions[into]
             let head = item.outline != NoValue ? .regions[item.outline].firstWord : NoValue
             if kept.outline == NoValue and item.outline != NoValue

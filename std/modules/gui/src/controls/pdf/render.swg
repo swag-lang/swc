@@ -738,7 +738,7 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
 // Draws one text item, preferring the embedded program and falling back to a matching face.
 private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: *const Page, item: *const Item, base: Transform2, devicePerPoint: f32, fallbackFontFile: string, run: *TextRunScratch, measureBounds: maybe *TextPaintBounds = null, recorded: maybe *TextPaintBounds = null) fail
 {
-    let fontSize  = cast(u32, Math.max(1, Math.round(item.fontSize)))
+    let fontSize  = cast(u32, Math.clamp(Math.round(item.fontSize), 1, Swag.U16.Max))
     let axes      = base.axisScale()
     let placement = TextPlacement{base, Math.max(axes.x, axes.y) * painter.contentScale(), run, measureBounds, recorded}
 
@@ -1064,7 +1064,7 @@ private func permitsPointMagnification(item: *const Item, transform: Transform2,
 // copy itself. The size is the one [[snapToDevicePixels]] gives the placement.
 private func smoothedImageSize(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->struct {width, height: s32}
 {
-    const MaxPixels = 4_194_304_u64
+    const MaxPixels = 4_194_304.0
     var result: #returntype
     if item.kind != .Image or
        item.clipPath != InvalidClipPath or
@@ -1096,7 +1096,7 @@ private func smoothedImageSize(item: *const Item, image: *const Image, placed: T
        Math.isFinite(height) and
        width > image.width and
        height > image.height and
-       cast(u64, width) * cast(u64, height) <= MaxPixels
+       width * height <= MaxPixels
     {
         result.width  = cast(s32, width)
         result.height = cast(s32, height)
@@ -1168,7 +1168,7 @@ private func smoothedImage(image: *const Image, width, height: s32)->Image
 // image's corners, and is limited to what a copy of it can hold.
 private func turnedImageBounds(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->struct {left, top, width, height: s32}
 {
-    const MaxPixels = 4_194_304_u64
+    const MaxPixels = 4_194_304.0
     var result: #returntype
     if item.kind != .Image or
        item.clipPath != InvalidClipPath or
@@ -1224,7 +1224,7 @@ private func turnedImageBounds(item: *const Item, image: *const Image, placed: T
        Math.isFinite(height) and
        Math.abs(left) < 1e7 and
        Math.abs(top) < 1e7 and
-       cast(u64, width) * cast(u64, height) <= MaxPixels
+       width * height <= MaxPixels
     {
         result.left   = cast(s32, left)
         result.top    = cast(s32, top)

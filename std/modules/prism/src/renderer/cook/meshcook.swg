@@ -117,6 +117,7 @@ impl MeshCook
         result.addNumber("simplifier", MeshSimplifier.CookVersion)
         result.addNumber("recipe", file.decodeIdentity(0))
         file.recipe.dracoDecoder.addTo(ref result, "primitive decoder")
+        file.decoder.addTo(ref result)
         result.addNumber("vertices", file.vertexCount)
         result.addNumber("indices", file.indexCount)
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
@@ -165,13 +166,28 @@ impl MeshCook
         return result
     }
 
+    // Vertices to reserve memory for, with those that generated tangents can split. Nothing bounds
+    // the splits of a glTF primitive below its corners. An external decoder describes
+    // geometry with estimates, where the seams of a dense mesh are a small share: half again
+    // covers them, and counting every corner would refuse large meshes that fit.
+    private func reservedVertices(file: *const PrimitiveFile)->u64
+    {
+        if not file.generatesTangents()
+        {
+            return file.vertexCount
+        }
+
+        let split = file.decoder.isEmpty() ? file.indexCount : Math.min(file.vertexCount / 2, file.indexCount)
+        return Cook.addWorkingBytes(file.vertexCount, split, 1)
+    }
+
     // Source ranges only overlap the decode phase. Account for staging alignment
     // and both the stored and the inflated forms of encoded views.
     internal func decodeBytes(file: *const PrimitiveFile)->u64
     {
         let indices = Math.max(file.indexCount, file.vertexCount)
         let splits  = file.generatesTangents()
-        let vertices = splits ? Cook.addWorkingBytes(file.vertexCount, file.indexCount, 1) : file.vertexCount
+        let vertices = reservedVertices(file)
         var codec = file.recipe.dracoDecoder.type != null
         var bytes = 8 * 1024 * 1024_u64
         for range in file.ranges
@@ -196,8 +212,16 @@ impl MeshCook
         // keep the more conservative workspace for temporary and split data.
         const PackedVertexBytes = #sizeof(Vertex) + 10 * #sizeof(f32)
         let extra = codec or splits
-        bytes = Cook.addWorkingBytes(bytes, vertices, extra ? 320 : 2 * PackedVertexBytes)
-        return Cook.addWorkingBytes(bytes, indices, extra ? 48 : 2 * #sizeof(u32))
+        let built = Cook.addWorkingBytes(Cook.addWorkingBytes(bytes, vertices, extra ? 320 : 2 * PackedVertexBytes), indices, extra ? 48 : 2 * #sizeof(u32))
+        if file.decoder.isEmpty()
+        {
+            return built
+        }
+
+        // An external decoder frees its workspace before the tangents and the packing start.
+        bytes = Cook.addWorkingBytes(bytes, file.decoder.workingBytes, 1)
+        bytes = Cook.addWorkingBytes(Cook.addWorkingBytes(bytes, file.vertexCount, PackedVertexBytes), file.indexCount, #sizeof(u32))
+        return Math.max(built, bytes)
     }
 
     // Decoding and building the hierarchy share one reservation. Its size must
@@ -206,7 +230,7 @@ impl MeshCook
     internal func workingBytes(file: *const PrimitiveFile, paged: bool)->u64
     {
         let indices  = Math.max(file.indexCount, file.vertexCount)
-        let vertices = file.generatesTangents() ? Cook.addWorkingBytes(file.vertexCount, file.indexCount, 1) : file.vertexCount
+        let vertices = reservedVertices(file)
         let bytes    = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, paged ? 256 : 320)
         return Math.max(decodeBytes(file), Cook.addWorkingBytes(bytes, indices, paged ? 64 : 48))
     }
@@ -268,7 +292,14 @@ impl MeshCook
                 break
             }
 
-            let reachedTarget = simplifier.reduce(target, maxError)
+            var reachedTarget = simplifier.reduce(target, maxError)
+            if not reachedTarget and simplifier.isAggregate()
+            {
+                // Pieces that are all border, as leaves, only reduce by moving it.
+                simplifier.relax()
+                reachedTarget = simplifier.reduce(target, maxError)
+            }
+
             let indices       = simplifier.triangles()
             if cast(f32, indices.count) > cast(f32, previous) * LevelShare or indices.count < MinTriangles * 3
             {
@@ -566,7 +597,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         }
     }
 
-    var primitive = try file.decode(ranges.toSlice())
+    var primitive = try file.decodeRanges(ranges.toSlice(), context.cancellationFlag())
     let publish = cacheable and
                   digests.count == ranges.count and
                   MeshCook.recipe(file, cook.paged, cook.rawPages).sourceKey(digests.toSlice(), []) == cook.key

@@ -28,12 +28,10 @@ impl MemoryChecker
         while k < .flow.seen.count
         {
             let region = .flow.seen[k]
-            var word   = .graph.regions[region].firstWord
-            while word != NoValue
+            for word in .graph.wordsOf(region)
             {
                 let index = word
                 let item  = .graph.words[word]
-                word = item.next
                 .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size != 0 ? size : WholeSize)
                 {
@@ -110,7 +108,7 @@ impl MemoryChecker
             return .readsAtEnd(record.element, offset == AnyOffset or width == 0 ? AnyOffset : offset % width, isInOwner)
         }
 
-        if record.kind != .Struct and record.kind != .Record
+        if not TypeTable.hasFields(record.kind)
         {
             return false
         }
@@ -127,7 +125,9 @@ impl MemoryChecker
             }
 
             let kind = types.kindOf(types.plainOf(field.type))
-            if isOwner and .types.useOf(i) == .View and (kind != .Pointer and kind != .BlockPointer or hasMark(.program, field))
+            if isOwner and
+               .types.useOf(i) == .View and
+               (not TypeTable.isPointer(kind) or hasMark(.program, field))
             {
                 return true
             }

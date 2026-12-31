@@ -148,6 +148,10 @@ func onlyFollowsRay(inst: *const IrInst)->bool => inst.op == .Device and follows
 #[Swag.Inline]
 func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect
 
+// Tells whether `op` tests that an integer is less than another one, and not equal to it.
+#[Swag.Inline]
+func isIntegerLess(op: IrOp)->bool => op == .LtS or op == .LtU
+
 // Tells whether `op` accesses memory at once, for the other threads.
 #[Swag.Inline]
 func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare
@@ -212,10 +216,12 @@ func rewriteBlocks(function: *IrFunction, code: *Array!{IrInst}, stmt: #code(blo
     swap(ref function.code, code)
 }
 
-// Does the same with a list of its own for the blocks, `blocks`, which is empty: those of the function stay readable too.
+// Does the same with a list of its own for the blocks, `blocks`: those of the function stay readable too. Both lists are emptied first.
 #[Swag.Macro]
 func rebuildBlocks(function: *IrFunction, code: *Array!{IrInst}, blocks: *Array!{IrBlock}, stmt: #code(block: *const IrBlock, index: u64))
 {
+    code.clear()
+    blocks.clear()
     for ref it, i in function.blocks
     {
         let first = cast(u32, code.count)

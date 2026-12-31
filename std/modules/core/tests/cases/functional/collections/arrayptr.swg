@@ -1,30 +1,12 @@
+#global #[Swag.StrictSafety]
 #global private
 
-using Swag
+using Swag, CoreTests
 
 #[Swag.NoCopy]
 struct ArrayPtrNonCopyProbe
 {
     value: s32
-}
-
-struct ArrayPtrGrowthProbeAllocator
-{
-    allocationCount: u32
-    #[Swag.Align(16)]
-    storage: [16] u8
-}
-
-impl Swag.IAllocator for ArrayPtrGrowthProbeAllocator
-{
-    mtd impl alloc(request: *Swag.AllocatorRequest)
-    {
-        .allocationCount += 1
-        request.address  = ref .storage[0]
-    }
-
-    mtd impl realloc(request: *Swag.AllocatorRequest) { request.address = null }
-    mtd impl free(_: *Swag.AllocatorRequest) {}
 }
 
 func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: [..] const s32)->bool
@@ -98,51 +80,11 @@ func assertIntArrayPtr(values: *ArrayPtr!{s32}, expected: [..] const s32)->bool
     Swag.require(deref unwrap copy[2] == 9)
 }
 
-#test
-{
-    var allocator:    ArrayPtrGrowthProbeAllocator
-    let allocatorItf: IAllocator = ref allocator
-    let context = Swag.getContext()
-    let originalAllocator        = context.allocator
-    context.allocator = allocatorItf
-    defer context.allocator = originalAllocator
-
-    var values: ArrayPtr!{s32}
-    let failed = Swag.catchPanic(func|ref values|() { discard values.addNew() })
-    Swag.require(failed.raised)
-    Swag.require(allocator.allocationCount == 0 and values.isEmpty())
-
-    #static if #safety(Swag.SafetyWhat.BoundCheck)
-    {
-        let invalidIndex = Swag.catchPanic(func|ref values|() { discard values.insertNew(1) })
-        Swag.require(invalidIndex.raised and allocator.allocationCount == 0 and values.isEmpty())
-    }
-}
-
-var g_ApDropCount: s32
-
-struct ApTracked
-{
-    id: s32 = 0
-}
-
-impl ApTracked
-{
-    mtd opDrop()
-    {
-        g_ApDropCount += 1
-    }
-
-    // The drop counts releases rather than owning one, so the type keeps its copy: an
-    // element that states no copy takes the copy away from the array that holds it.
-    mtd opPostCopy() {}
-}
-
 // first/last, indexOf/contains, insertNew, and the delete* helpers, which must delete the
 // pointed-to object, as opDrop verifies.
 #test
 {
-    g_ApDropCount = 0
+    g_ApDropCount.store(0)
 
     var arr: ArrayPtr!{ApTracked}
     for i in 5
@@ -163,7 +105,7 @@ impl ApTracked
 
     // deleteAt keeps order and drops the object: [0,1,2,3,4] -> remove id 1 -> [0,2,3,4].
     arr.deleteAt(1)
-    Swag.require(arr.count == 4 and g_ApDropCount == 1)
+    Swag.require(arr.count == 4 and g_ApDropCount.load() == 1)
     let a0 = unwrap arr[0]
     let a1 = unwrap arr[1]
     let a2 = unwrap arr[2]
@@ -172,12 +114,12 @@ impl ApTracked
 
     // deleteBack drops the last: -> [0,2,3].
     arr.deleteBack()
-    Swag.require(arr.count == 3 and g_ApDropCount == 2)
+    Swag.require(arr.count == 3 and g_ApDropCount.load() == 2)
     Swag.require(arr.last()!.id == 3)
 
     // deleteAtUnordered swaps the last into the hole: remove index 0 (id 0) -> [3,2].
     arr.deleteAtUnordered(0)
-    Swag.require(arr.count == 2 and g_ApDropCount == 3)
+    Swag.require(arr.count == 2 and g_ApDropCount.load() == 3)
     let b0 = unwrap arr[0]
     let b1 = unwrap arr[1]
     Swag.require(b0.id == 3 and b1.id == 2)
@@ -192,64 +134,23 @@ impl ApTracked
     // The 3 remaining elements are deallocated when 'arr' drops at scope end.
 }
 
-#test
-{
-    g_ApDropCount = 0
-
-    scope
-    {
-        var values: ArrayPtr!{ApTracked}
-        values.addNew().id = 1
-        values.addNew().id = 2
-        let capacity = values.capacity
-
-        values.clear()
-        Swag.require(values.isEmpty())
-        Swag.require(values.capacity == capacity)
-        Swag.require(g_ApDropCount == 2)
-    }
-
-    Swag.require(g_ApDropCount == 2)
-
-    scope
-    {
-        var values: ArrayPtr!{ApTracked}
-        let destroyed = values.addNew()
-        destroyed.id = 3
-        let transferred = values.addNew()
-        transferred.id = 4
-
-        values.destroy(destroyed)
-        Swag.require(values.count == 2 and g_ApDropCount == 3)
-
-        values.detachAll()
-        Swag.require(values.isEmpty() and g_ApDropCount == 3)
-        Swag.require(transferred.id == 4)
-
-        values.destroy(transferred)
-        Swag.require(g_ApDropCount == 4)
-    }
-
-    Swag.require(g_ApDropCount == 4)
-}
-
 // A detached allocation is not owned by the array until explicitly inserted.
 #test
 {
-    g_ApDropCount = 0
+    g_ApDropCount.store(0)
     var values: ArrayPtr!{ApTracked}
     let detached = values.allocate()
     detached.id = 5
 
-    Swag.require(values.isEmpty() and g_ApDropCount == 0)
+    Swag.require(values.isEmpty() and g_ApDropCount.load() == 0)
     values.destroy(detached)
-    Swag.require(values.isEmpty() and g_ApDropCount == 1)
+    Swag.require(values.isEmpty() and g_ApDropCount.load() == 1)
 }
 
 // Bulk deletion releases only the requested range and preserves the order around it.
 #test
 {
-    g_ApDropCount = 0
+    g_ApDropCount.store(0)
     var values: ArrayPtr!{ApTracked}
     for id in 5
     {
@@ -257,22 +158,22 @@ impl ApTracked
     }
 
     values.deleteAt(1, 2)
-    Swag.require(values.count == 3 and g_ApDropCount == 2)
+    Swag.require(values.count == 3 and g_ApDropCount.load() == 2)
     Swag.require(values[0]!.id == 0 and values[1]!.id == 3 and values[2]!.id == 4)
 
     values.deleteAt(values.count, 0)
-    Swag.require(values.count == 3 and g_ApDropCount == 2)
+    Swag.require(values.count == 3 and g_ApDropCount.load() == 2)
 
     #static if #safety(Swag.SafetyWhat.BoundCheck)
     {
         let failed = Swag.catchPanic(func|ref values|() { values.deleteAt(2, 2) })
         Swag.require(failed.raised)
-        Swag.require(values.count == 3 and g_ApDropCount == 2)
+        Swag.require(values.count == 3 and g_ApDropCount.load() == 2)
         Swag.require(values[0]!.id == 0 and values[1]!.id == 3 and values[2]!.id == 4)
     }
 }
 
-var g_ApTotal: u64
+var g_ApTotal: AtomicValue!{u64}
 
 struct ApFlagged
 {
@@ -334,6 +235,6 @@ func apCountByValue(values: Array!{rune})->u64
     discard holder.addNew()
     let first = unwrap holder[0]
     first.tag = 2
-    g_ApTotal = apCountByValue(runes) + first.tag
-    Swag.require(g_ApTotal == cast(u64, 'X') + 2)
+    g_ApTotal.store(apCountByValue(runes) + first.tag)
+    Swag.require(g_ApTotal.load() == cast(u64, 'X') + 2)
 }

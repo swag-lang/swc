@@ -19,8 +19,9 @@
 //
 // A primitive whose bucket is `Seed` is cut on the GPU ([[CutSeed]]): each instance that the frustum keeps appends a seed, and raises
 // the dispatch that resolves the views of the cut to cover it. The cut then tests its clusters against the pyramid itself, so the
-// first phase seeds each instance of the frustum, and the second one none. The seeds of the gated views have the room that the frames
-// before asked for: an instance that finds none draws the finest resident classic level of its primitive.
+// first phase seeds each instance except previously hidden gated instances with a second G-buffer list.
+// Those that reappear draw a resident level until the next cut. The seeds of the gated views have the room that the frames
+// before asked for. An instance that finds none selects a resident level by projected error.
 //
 // With the tree of [[Prism.InstanceTree]], each dispatch tests the children of the nodes that the one before kept, one workgroup for
 // each node, from the root to the leaves, whose children are the slots. The first dispatch has the root, once for each shadow view,
@@ -91,6 +92,7 @@ const NoCullTree    = 0xFFFFFFFF_u32
 const NoCullCounter = 0xFFFFFFFF_u32
 const CullHistoryValid = 1_u32
 const CullMeasureHidden = 2_u32
+const CullSampleCenters = 4_u32
 
 // What the input has in place of the bucket of a primitive, besides `CutNone`.
 const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
@@ -240,7 +242,39 @@ private impl InstanceCullPush
             }
         }
 
+        if .history & CullSampleCenters != 0 and .missesSamples(center, extent)
+        {
+            return .Outside
+        }
+
         return isPartial ? .Partial : .Inside
+    }
+
+    // Test a spatial node before emitting its children, seeds or indirect
+    // draws. Project the box as an interval about its center. Bound the
+    // change of x/w and y/w with the smallest possible positive w.
+    #[Swag.StrictFloat]
+    mtd const missesSamples(center, extent: F32x3)->bool
+    {
+        let x = .frustumVector(ClipWord)
+        let y = .frustumVector(ClipWord + 4)
+        let z = .frustumVector(ClipWord + 8)
+        let t = .frustumVector(ClipWord + 12)
+        let clip = center.x * x + center.y * y + center.z * z + t
+        let guard = extent + Swag.abs(center) * 0.000002
+        let radius = guard.x * Swag.abs(x) + guard.y * Swag.abs(y) + guard.z * Swag.abs(z) + Swag.abs(t) * 0.000002
+        if clip.w <= radius.w
+        {
+            return false
+        }
+
+        let scale = cast(F32x2, .viewSize) * 0.5
+        let ndc = clip.xy / clip.w
+        let span = (radius.xy + Swag.abs(ndc) * radius.w) * scale / (clip.w - radius.w)
+        let pixel = (ndc + 1) * scale
+        // Keep any possible hit after rasterizer subpixel rounding.
+        let distance = Swag.abs(pixel - Swag.floor(pixel) - 0.5)
+        return distance.x > span.x + 0.0625 or distance.y > span.y + 0.0625
     }
 
     // Tells whether a box is wholly behind the depth of the first phase.
@@ -302,7 +336,9 @@ private impl InstanceCullPush
         }
     }
 
-    // Draws the finest resident classic level of a primitive for an instance that found no seed.
+    // A crowded seed buffer must not make distant instances draw near detail.
+    // Use the same projected error as the gated cluster traversal.
+    #[Swag.StrictFloat]
     mtd const appendClassic(slot, primitive, mirrored, view: u32)
     {
         let cut      = bufferAt!{u32}(.cutTable)
@@ -321,7 +357,31 @@ private impl InstanceCullPush
         let first  = gateWord + cast(u32, #sizeof(CutGate) / 4)
         var level  = gate.resident
         var offset = 0.0_f32
-        if view != 0
+        if view == 0 and frame.error > 0 and gate.extent[0] >= 0
+        {
+            let location = drawRecordLocation(.drawTable, slot)
+            let draws = bufferAt!{F32x4}(location.x)
+            var model: Columns4x4
+            for i in 4_u32
+            {
+                model[i] = draws[location.y * DrawRecordVectors + i]
+            }
+
+            let local = LodBox{[gate.center[0], gate.center[1], gate.center[2]], [gate.extent[0], gate.extent[1], gate.extent[2]]}
+            let box = placeBox(local, model)
+            let eye: F32x3 = [frame.lodEye[0], frame.lodEye[1], frame.lodEye[2]]
+            let forward: F32x4 = [frame.toClip[3], frame.toClip[7], frame.toClip[11], 0]
+            let depth = Swag.max(lodDistance(box.center - eye, box.extent, forward), 0.0001)
+            let pixels = frame.pixels * lodStretch(model[0].xyz, model[1].xyz, model[2].xyz) / depth
+            var candidate = gate.levels - 1
+            while candidate > level and recordAt!{CutLevel}(cut, first + candidate * LevelWords).error * pixels > frame.error
+            {
+                candidate -= 1
+            }
+
+            level = Swag.max(level, candidate)
+        }
+        else if view != 0
         {
             let shadow = recordAt!{CutShadow}(cut, frame.shadows + (view - 1) * cast(u32, #sizeof(CutShadow) / 4))
             let location = drawRecordLocation(.drawTable, slot)
@@ -351,25 +411,52 @@ private impl InstanceCullPush
         // The count of these instances fits in 31 bits, and the last one tells that a shadow lacks room: a camera that does must not drop
         // the cache of the shadows.
         const Unseeded = 9_u32
-        discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
-        if view != 0
+        let waiting = view != 0 and seeding.mesh == CutNone
+        if not waiting and .phase != .Second
+        {
+            discard Swag.Shader.atomicAdd(ref output[Unseeded], 1)
+        }
+
+        if view != 0 and not waiting
         {
             // Mark the primitive even when its draw does not fit, so that the CPU drops only the pages that it covers.
             discard Swag.Shader.atomicAdd(ref recordTo!{CutFeedback}(output, gate.feedback).overflow, 1)
             discard Swag.Shader.atomicOr(ref output[Unseeded], 0x80000000)
         }
 
+        if .phase == .Second
+        {
+            bucket += frame.lateClassic
+        }
+
         let target = recordAt!{CutBucket}(cut, frame.buckets + (bucket + level) * 4)
         let draw   = Swag.Shader.atomicAdd(ref output[target.count], 1)
         if draw >= target.capacity
         {
+            if target.isInstanced()
+            {
+                discard Swag.Shader.atomicAdd(ref output[target.count], 0xFFFFFFFF)
+            }
+
             return
         }
 
         let drawn = recordAt!{CutLevel}(cut, first + level * LevelWords)
-        deref recordTo!{IndexedDraw}(output, target.commands + draw * 5) = {drawn.indices, 1, drawn.first, 0, draw}
+        if target.isInstanced()
+        {
+            output[target.commands]     = drawn.indices
+            output[target.commands + 2] = drawn.first
+        }
+        else
+        {
+            deref recordTo!{IndexedDraw}(output, target.commands + draw * 5) = {drawn.indices, 1, drawn.first, 0, draw}
+        }
+
         output[target.slots + draw] = slot
-        output[target.slots + target.capacity + draw] = cast #bit (u32, offset)
+        if view != 0
+        {
+            output[target.slots + target.capacity + draw] = cast #bit (u32, offset)
+        }
     }
 
     // Gives an instance to the cut, and raises the dispatch that resolves the views to cover it.
@@ -382,6 +469,13 @@ private impl InstanceCullPush
         let output  = writableAt!{u32}(.seeds)
         let frame   = recordAt!{CutFrame}(cut, .cutFrame)
         let seeding = recordAt!{CutPrimitive}(cut, frame.primitives + primitive * cast(u32, #sizeof(CutPrimitive) / 4))
+        // Shadow-only classic runs have no resident cluster root yet.
+        if view != 0 and seeding.mesh == CutNone
+        {
+            .appendClassic(slot, primitive, mirrored, view)
+            return
+        }
+
         let work    = recordTo!{CutWork}(output, .seedBase)
         var hasRoom = seeding.gates[view == 0 ? 1 : 0] == CutNone or Swag.Shader.atomicAdd(ref work.gatedSeeds, 1) < frame.gatedSeeds
         var seed    = 0_u32
@@ -439,7 +533,7 @@ private impl InstanceCullPush
         for primitive in first until end
         {
             let bucket = input[lists + blocks + primitive * 2 + mirrored]
-            if bucket == CutNone or (bucket == Seed ? .phase == .Second : not isDrawn)
+            if bucket == CutNone or (bucket != Seed and not isDrawn)
             {
                 continue
             }
@@ -458,7 +552,7 @@ private impl InstanceCullPush
                     continue
                 }
 
-                if hasDemand
+                if hasDemand and (bucket != Seed or not isLate)
                 {
                     .measure(primitive, model, box)
                 }
@@ -471,6 +565,27 @@ private impl InstanceCullPush
 
             if bucket == Seed
             {
+                if not isShadow and (not isDrawn or isLate)
+                {
+                    let cut = bufferAt!{u32}(.cutTable)
+                    let frame = recordAt!{CutFrame}(cut, .cutFrame)
+                    let seeding = recordAt!{CutPrimitive}(cut, frame.primitives + primitive * cast(u32, #sizeof(CutPrimitive) / 4))
+                    if frame.lateClassic and seeding.gates[1] != CutNone and seeding.classic[mirrored] != CutNone
+                    {
+                        if isLate
+                        {
+                            .appendClassic(slot, primitive, mirrored, 0)
+                        }
+
+                        continue
+                    }
+
+                    if isLate
+                    {
+                        continue
+                    }
+                }
+
                 .appendSeed(slot, primitive, mirrored, isShadow ? view + 1 : 0)
                 continue
             }

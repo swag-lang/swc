@@ -803,14 +803,18 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
                 writer.screenText(countX, y, active, {size: size, color: fadedInk(style.accent, opacity), padding: 0})
             }
 
-            var labelRoom = Math.max(0, countX - bounds.x - style.gap)
+            // The color of the bar tells the failed units from the others, as for those in progress.
             if progress.failed
             {
-                let failure: [1] HudRun = [{Format.toString("% failed", progress.failed)}]
-                drawHudRunsRight(writer, failure, {bounds.x, y}, labelRoom, size, fadedInk(hudIconColor(.Error), opacity))
-                labelRoom = Math.max(0, labelRoom - measureHudRuns(failure, size).x - style.gap)
+                let separator = " / "
+                countX -= measureText(separator, {size: size, padding: 0}).x
+                writer.screenText(countX, y, separator, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
+                let failed = Format.toString("%", progress.failed)
+                countX -= measureText(failed, {size: size, padding: 0}).x
+                writer.screenText(countX, y, failed, {size: size, color: fadedInk(hudIconColor(.Error), opacity), padding: 0})
             }
 
+            let labelRoom = Math.max(0, countX - bounds.x - style.gap)
             let labels: [1] HudRun = [{String.from(row.label)}]
             drawHudRuns(writer, labels, {bounds.x, y}, labelRoom, size, fadedInk(style.softInk, opacity))
 

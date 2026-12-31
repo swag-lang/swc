@@ -1,7 +1,10 @@
+#global #[Swag.StrictSafety]
+
 using Core, Pixel
 
 #[Swag.Propagate]
 func buildWebpPage() fail
+    where waits
 {
     let source = loadSource("robot.webp")
     encodeCard(ref g_Cards[PageWebp][0],

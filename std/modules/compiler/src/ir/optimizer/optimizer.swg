@@ -172,6 +172,17 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    sweeps:    SweepMover
+    batch:     OutputBatch
+    dot:       RowDot
+    readHint:  ReadHint
+    heapRead:  HeapRead
+    rowPrefix: RowPrefix
+    search:    RowSearch
+    scanFold:  ScanFold
+    split:     PolynomialSplit
+    rows:      RowPairs
+    squares:   SquareTail
     tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
@@ -204,6 +215,7 @@ internal struct Optimizer
     copies:    CopyCoalescer
     chains:    ChainShortener
     bitRows:   BitRows
+    searches:  SearchPairs
     hoister:   BranchHoister
     storer:    StoreCarrier
     delayer:   StoreSinker
@@ -358,6 +370,13 @@ internal impl Optimizer
             discard .forwardSlots(module, function)
         }
 
+        if level == .Full and .guards.foldByteShifts(function, ref .graph, module.data.toSlice(), .plan.places.toSlice())
+        {
+            changed = true
+            .graph.forgetValues()
+            discard .cfg.run(function)
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -378,6 +397,13 @@ internal impl Optimizer
         {
             .countBits(module, function)
             .removeGuards(module, function)
+            .graph.build(function)
+            var records: RecordDispatch
+            if records.run(function, ref .graph, module, .plan.places.toSlice())
+            {
+                .renumber(module, function)
+            }
+
             .unrollLoops(module, function)
             .splitEdges(module, function)
             .moveInvariants(module, function)
@@ -418,7 +444,7 @@ internal impl Optimizer
                 .graph.findLoops()
             }
 
-            if .peeler.run(function, ref .graph)
+            if .peeler.run(function, ref .graph, .plan.places.toSlice())
             {
                 .graph.forgetValues()
                 discard .cfg.run(function)
@@ -531,6 +557,13 @@ internal impl Optimizer
         .deadCode.run(module, function)
         if level == .Full and .bitRows.run(function)
         {
+            .deadCode.run(module, function)
+        }
+
+        if level == .Full and .searches.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
             .deadCode.run(module, function)
         }
 
@@ -955,7 +988,151 @@ internal impl Optimizer
         }
 
         .moveGuards(module, function)
+        var minimum: BackwardMinimum
+        if not .mover.isForDevice and minimum.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        var suffix: ReductionSuffix
+        if not .mover.isForDevice and suffix.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if .rows.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if .squares.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .sweeps.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .split.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .search.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice
+        {
+            var folded = false
+            while .scanFold.run(function, ref .graph)
+            {
+                folded = true
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
+
+            if folded
+            {
+                .renumber(module, function)
+            }
+        }
+
+        if not .mover.isForDevice and .dot.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .readHint.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .heapRead.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .rowPrefix.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
         .jamLoops(module, function)
+        var bisect: Bisection
+        if not .mover.isForDevice and bisect.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+        if not .mover.isForDevice and .batch.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        var prefix: MinPrefix
+        if not .mover.isForDevice and prefix.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        if not .mover.isForDevice and .forwarder.packMaskSlot(module, function, ref .graph)
+        {
+            .graph.forgetValues()
+            .renumber(module, function)
+        }
+
+        var partition: PartitionScan
+        if not .mover.isForDevice and partition.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        var product: WordProduct
+        if not .mover.isForDevice and product.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
+        var adjacent: AdjacentLookup
+        if not .mover.isForDevice and adjacent.run(function, ref .graph, .plan.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumber(module, function)
+        }
+
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
@@ -1051,6 +1228,13 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        if not .mover.isForDevice and .sweeps.repeatPrefix(function, ref .graph, .plan!.places.toSlice())
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .renumberLoops(module, function)
+        }
+
         if .checked.run(function, ref .graph, .plan!.places.toSlice())
         {
             .renumberLoops(module, function)
@@ -1063,7 +1247,7 @@ internal impl Optimizer
 
         .graph.forgetValues()
         discard .cfg.run(function)
-        .renumber(module, function)
+        .renumber(module, function, learnsGuardedMasks: true)
         .graph.build(function)
         if .products.run(function, ref .graph)
         {
@@ -1100,13 +1284,13 @@ internal impl Optimizer
     }
 
     // Numbers the values again after a change, then removes the blocks that nothing reaches any more.
-    mtd renumber(module: *IrModule, function: *IrFunction)
+    mtd renumber(module: *IrModule, function: *IrFunction, learnsGuardedMasks = false)
         where ends .cfg
         where ends .webs
         where ends function.code
         where ends function.values
     {
-        .numberValues(module, function)
+        .numberValues(module, function, learnsGuardedMasks)
         discard .cfg.run(function)
     }
 
@@ -1122,7 +1306,7 @@ internal impl Optimizer
         .graph.findLoops()
     }
 
-    mtd numberValues(module: *IrModule, function: *IrFunction)
+    mtd numberValues(module: *IrModule, function: *IrFunction, learnsGuardedMasks = false)
         where ends .webs
         where ends function.code
         where ends function.values
@@ -1130,7 +1314,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses, .plan.places.toSlice())
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses, .plan.places.toSlice(), learnsGuardedMasks)
         .deadCode.run(module, function)
         .graph.forgetValues()
     }

@@ -11,16 +11,16 @@ using Core, Pixel
 struct HtmlPainter
 {
     #[Swag.View]
-    late layout:  *HtmlLayout
+    late layout: *HtmlLayout
     #[Swag.View]
     late painter: *Painter
     #[Swag.View]
-    images:       maybe *HtmlImageCache
-    renderer:     maybe IRenderer
+    images:   maybe *HtmlImageCache
+    renderer: maybe IRenderer
     #[Swag.View]
-    loadingWnd:   maybe *Wnd
+    loadingWnd: maybe *Wnd
     #[Swag.View]
-    hoverStyle:   maybe *const HtmlStyleResolver
+    hoverStyle: maybe *const HtmlStyleResolver
 
     visible:                Math.Rectangle
     canvasVisible:          Math.Rectangle
@@ -1015,6 +1015,47 @@ impl HtmlPainter
     }
 
     // Draws the inline content of one box.
+    // Paints what one line shows of an inline element around its content.
+    private mtd paintFragment(fragment: *const HtmlInlineFragment, offset: Math.Point, alpha: f32)
+    {
+        let style  = .layout.constStyle(fragment.style)
+        let opaque = alpha * style.opacity
+        if not .styleVisible(style) or opaque <= 0.004
+        {
+            return
+        }
+
+        var rect = fragment.rect
+        rect.offset(offset.x, offset.y)
+        let reach = style.boxShadow == HtmlNoNode ? rect : .layout.pool.boxShadows[style.boxShadow].inkBounds(rect)
+        if not reach.intersects(.visible)
+        {
+            return
+        }
+
+        if fragment.opens and fragment.closes
+        {
+            .paintBoxShadow(rect, style, opaque)
+            .paintDecorations(rect, style, opaque)
+            return
+        }
+
+        // The sides that other lines have fall outside the part that is drawn.
+        const Beyond = 4096.0_f32
+        let left  = fragment.opens ? rect.x - Beyond : rect.x
+        let right = fragment.closes ? rect.right() + Beyond : rect.right()
+        let more  = Math.max(style.radiusTopLeft, style.radiusTopRight, style.radiusBottomRight, style.radiusBottomLeft) +
+                    Math.max(style.borderLeft.width, style.borderRight.width) +
+                    1
+        var whole = rect
+        whole.x     -= fragment.opens ? 0.0 : more
+        whole.width += (fragment.opens ? 0.0 : more) + (fragment.closes ? 0.0 : more)
+        .painter.pushClippingRect({left, rect.y - Beyond, right - left, rect.height + Beyond * 2})
+        defer .painter.popClippingRect()
+        .paintBoxShadow(whole, style, opaque)
+        .paintDecorations(whole, style, opaque)
+    }
+
     private mtd paintItems(box: u32, offset: Math.Point, alpha: f32)
     {
         let target = .layout.constBox(box)
@@ -1024,37 +1065,22 @@ impl HtmlPainter
             .paintTabBars(target, offset, alpha)
         }
 
+        // An element is painted before what it holds.
+        var fragment = 0_u64
+        while fragment < target.fragments.count and target.fragments[fragment].item < range.first
+        {
+            fragment += 1
+        }
+
         for index in range.first until range.last
         {
-            let item = ref target.items[index]
-
-            // The edges of an inline element hold its padding and border: its background covers
-            // them, so the chip around a `code` run reaches past the glyphs.
-            if (item.kind == .OpenInline or item.kind == .CloseInline) and
-               item.width > 0 and
-               item.style != target.style
+            while fragment < target.fragments.count and target.fragments[fragment].item == index
             {
-                let edgeStyle = .layout.constStyle(item.style)
-                if .styleVisible(edgeStyle)
-                {
-                    let padTop    = item.ascent * 0.28
-                    let padBottom = item.descent * 0.4
-                    let edgeY     = item.y + offset.y
-                    if edgeY <= .visible.bottom() and edgeY + item.ascent + item.descent >= .visible.y
-                    {
-                        let edge = Math.Rectangle{item.x + offset.x, edgeY - padTop, item.width, item.ascent + item.descent + padTop + padBottom}
-                        if edgeStyle.background.a
-                        {
-                            .painter.fillRect(edge, HtmlPainter.withAlpha(edgeStyle.background, alpha))
-                        }
-
-                        .paintInlineBorders(edge, edgeStyle, alpha, item.kind == .OpenInline, item.kind == .CloseInline)
-                    }
-                }
-
-                continue
+                .paintFragment(ref target.fragments[fragment], offset, alpha)
+                fragment += 1
             }
 
+            let item = ref target.items[index]
             if not item.visible
             {
                 continue
@@ -1085,23 +1111,6 @@ impl HtmlPainter
                 continue
             }
 
-            // A block's background was already painted with its box. Painting it again for every
-            // text run can cover the preceding line's descenders when the runs are close together.
-            // Inline descendants have no box of their own, so their fragments still paint here.
-            if style.background.a and item.style != target.style
-            {
-                let padTop    = item.ascent * 0.28
-                let padBottom = item.descent * 0.4
-                .painter.fillRect(Math.Rectangle{x, y - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, HtmlPainter.withAlpha(style.background, alpha))
-            }
-
-            if item.style != target.style and (item.kind == .Text or item.kind == .Space)
-            {
-                let padTop    = item.ascent * 0.28
-                let padBottom = item.descent * 0.4
-                .paintInlineBorders(Math.Rectangle{x, y - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, style, alpha, false, false)
-            }
-
             .paintSelectionHit(item, alpha, x, y)
             .paintSearchHit(item, alpha, x, y)
 
@@ -1113,6 +1122,11 @@ impl HtmlPainter
                 }
 
                 .paintDecorationLines(item, style, alpha, x, y)
+                continue
+            }
+
+            if style.fontSize <= 0
+            {
                 continue
             }
 
@@ -1316,39 +1330,6 @@ impl HtmlPainter
         else
         {
             .painter.fillRect(Math.Rectangle.intersect(rect, .band()), brush)
-        }
-    }
-
-    // Strokes the borders of an inline element along one fragment: the top and bottom run the
-    // whole way, the left one belongs to the fragment that opens the element and the right one to
-    // the fragment that closes it.
-    private mtd paintInlineBorders(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, opens, closes: bool)
-    {
-        // Only an inline element frames its fragments; a block's own text sits inside the box
-        // that already drew its borders.
-        if style.display != .Inline
-        {
-            return
-        }
-
-        if style.borderTop.width > 0 and style.borderTop.style != .None
-        {
-            .fillSide(rect.x, rect.y, rect.width, style.borderTop.width, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.style)
-        }
-
-        if style.borderBottom.width > 0 and style.borderBottom.style != .None
-        {
-            .fillSide(rect.x, rect.bottom() - style.borderBottom.width, rect.width, style.borderBottom.width, HtmlPainter.withAlpha(style.borderBottom.color, alpha), style.borderBottom.style)
-        }
-
-        if opens and style.borderLeft.width > 0 and style.borderLeft.style != .None
-        {
-            .fillSide(rect.x, rect.y, style.borderLeft.width, rect.height, HtmlPainter.withAlpha(style.borderLeft.color, alpha), style.borderLeft.style)
-        }
-
-        if closes and style.borderRight.width > 0 and style.borderRight.style != .None
-        {
-            .fillSide(rect.right() - style.borderRight.width, rect.y, style.borderRight.width, rect.height, HtmlPainter.withAlpha(style.borderRight.color, alpha), style.borderRight.style)
         }
     }
 

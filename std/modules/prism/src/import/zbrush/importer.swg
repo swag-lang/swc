@@ -27,7 +27,7 @@ impl ISceneImporter for Importer
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("GoZ input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("GoZ input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
         if not options.maxNodes

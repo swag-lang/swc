@@ -48,7 +48,7 @@ private func isLargeSet(program: *const Program, first: SymbolId)->bool
 private func keyOf(program: *const Program, type: TypeId)->TypeId
 {
     let record = program.types.get(type)
-    return record.kind == .Pointer or record.kind == .BlockPointer ? record.element : type
+    return TypeTable.isPointer(record.kind) ? record.element : type
 }
 
 // Returns whether a type is the address of a struct, without a type of its own.
@@ -56,7 +56,7 @@ private func isStructAddress(program: *const Program, type: TypeId)->bool
 {
     let types  = ref program.types
     let record = types.get(type)
-    return (record.kind == .Pointer or record.kind == .BlockPointer) and
+    return TypeTable.isPointer(record.kind) and
            record.strict == 0 and
            types.kindOf(record.element) == .Struct and
            types.get(record.element).strict == 0

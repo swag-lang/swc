@@ -1164,7 +1164,7 @@ impl Reader
     // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
     // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
-        where .planarDecoder keeps target
+        where lends target
         where ends .missingFrames
         where ends .source
         where ends target
@@ -1435,7 +1435,7 @@ impl Reader
     // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
     // [[Video.Reader.decodeFramePlanesInto]] for the layout.
     mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
-        where .planarDecoder keeps target
+        where lends target
         where ends .missingFrames
         where ends .source
         where ends target

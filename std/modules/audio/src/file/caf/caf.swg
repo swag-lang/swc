@@ -375,6 +375,11 @@ private func packetEncoding(chunks: *const Chunks, config: *Array!{u8})->SoundFi
         return .Alac
 
     case "opus":
+        if chunks.description.channels > Opus.MaxChannels
+        {
+            fail UnsupportedFormatError{"Core Audio Opus channel layout is not supported"}
+        }
+
         deref config = chunks.description.channels > 2 ? Opus.sizedStreamsConfig(chunks.description.channels) : opusHeader(chunks.description.channels)
         return .Opus
 

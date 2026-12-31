@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core
@@ -7,7 +9,8 @@ using Core
 #test
 {
     const Times: [10] f64 = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.9, 1.0, 1.1]
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-cut-edits.mp4"))
+    let path   = videoFixturePath("ffmpeg-h264-cut-edits.mp4")
+    var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == Times.count)
     for time, index in Times
     {

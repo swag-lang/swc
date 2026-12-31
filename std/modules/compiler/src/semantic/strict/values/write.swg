@@ -238,7 +238,7 @@ private impl WriteReader
         let callee = program.owners[inst.a]
         let info   = ref program.functions[callee]
         let result = ref program.types.records[program.types.plainOf(info.returnType)]
-        if result.kind != .Pointer and result.kind != .BlockPointer or .signatures!.isView(program, result.element)
+        if not TypeTable.isPointer(result.kind) or .signatures!.isView(program, result.element)
         {
             return false
         }
@@ -289,7 +289,7 @@ private impl WriteReader
         }
 
         let shown = ref program.types.records[program.types.plainOf(field.type)]
-        return (shown.kind == .Pointer or shown.kind == .BlockPointer) and not .signatures!.isView(program, shown.element)
+        return TypeTable.isPointer(shown.kind) and not .signatures!.isView(program, shown.element)
     }
 
     // Returns whether a variable only ever holds what calls made for it. What it owns is then new too.
@@ -321,7 +321,7 @@ private impl WriteReader
             }
 
             let target = inst.op == .Store or inst.op == .MemCopy or inst.op == .MemZero ? .addresses.placeOf(inst.a) : AddressPlace{}
-            if target.root == place.root and target.index == place.index
+            if target.sharesRoot(place)
             {
                 if inst.op == .Store or inst.op == .MemCopy and (target.offset != 0 or not .isFresh(.addresses.placeOf(inst.b)))
                 {
@@ -339,7 +339,7 @@ private impl WriteReader
             for i in cast(u32, inst.imm)
             {
                 let given = .addresses.placeOf(code.arguments[inst.b + i])
-                if given.root != place.root or given.index != place.index
+                if not given.sharesRoot(place)
                 {
                     continue
                 }

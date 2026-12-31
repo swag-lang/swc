@@ -248,9 +248,9 @@ impl MemoryChecker
                     held = held & ~out[at] | into[at]
                 }
 
-                var next = successorsOf(ref code.code[block.first + block.count - 1])
+                var next = successorsOf(code.lastOf(block))
                 .takeApartEdge(block, ref next.first, ref next.second)
-                for goal in [next.first, next.second] where goal != NoValue
+                for goal in next
                 {
                     if entry[goal] | held != entry[goal]
                     {
@@ -266,7 +266,7 @@ impl MemoryChecker
     private mtd const takeApartEdge(block: IrBlock, first, second: *u32)
     {
         let code = unwrap .code
-        let last = ref code.code[block.first + block.count - 1]
+        let last = code.lastOf(block)
         if last.op != .Branch
         {
             return

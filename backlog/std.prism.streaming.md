@@ -384,8 +384,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   of resident texture payload. Evaluate normal residency on scenes with tight texture budgets. Pre-encoded KTX2 can stream BC,
   ASTC or ETC2, or transcode Basis Universal. Direct PNG and JPEG cooking on ASTC and ETC2
   devices still falls back to RGBA8.
-- Stage 4 GPU option: the opt-in Vulkan mode 6 base-level cooker reads its blocks back on a
-  loader worker and falls back to CPU encoding. An isolated Sponza prototype encoded all 704
+- Stage 4 GPU option: the opt-in base-level cooker encodes with `Pixel.GpuTextureEncoder`, in mode 6,
+  reads its blocks back on a loader worker and falls back to CPU encoding. An isolated Sponza prototype encoded all 704
   mips with one queue submission per texture and matched separate dispatches byte for byte.
   Lavapipe measured 5.27 s for that batch and 5.35 s for separate submissions. Color PSNR
   at mips 4 to 10 fell from 40.76 dB with CPU BC7 to 34.44 dB with mode 6. Compare on physical
@@ -1625,3 +1625,38 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
 - Related: std.prism.streaming.166,
   std.prism.streaming.173
+
+### std.prism.streaming.180 — Cook textures on the GPU when the waiting batch pays for it
+
+- Tags: #optim #gpu #image #streaming
+- Next: replace the choice per image of `TextureCookDevice` by a choice on the whole queue. Open the
+  device in the background once the pixels waiting to cook pass a threshold, keep the CPU cooking until
+  it is ready, and send small, urgent, BC1, BC4 and BC5 work to the CPU. PNG and JPEG decoding, hashing,
+  pack writes and mesh simplification stay there too. First measure how a cold cook of Intel Sponza
+  splits between decoding, mips, encoding and disk, since that split bounds the gain.
+- Done when: with separate cold caches, a large scene reaches full detail sooner than with CPU BC7 on
+  an integrated and a discrete GPU, a single texture is never slower, frame times during the cook stay
+  within their budget, and `CookOptions.vulkanBc7` is on by default or removed.
+- Evidence: the cook opens a second device and holds a lock from upload to readback, for level zero of
+  opaque images only.
+- Related: std.pixel.image.105, std.pixel.image.106, std.pixel.image.107, std.prism.streaming.164
+
+### std.prism.streaming.181 — Show GPU cooked blocks before they are read back
+
+- Tags: #optim #gpu #image #streaming
+- Next: encode on the render device's compute queue and copy the blocks from the output buffer straight
+  into the BC7 texture. Read them back later, at low priority, for the cook cache.
+- Done when: a cold texture becomes visible without waiting for a readback, its later pack holds the same
+  blocks, and losing the readback leaves a cache miss and no damaged pack.
+- Evidence: the blocks go to the host and come back to the device before their first use.
+- Related: std.prism.streaming.180, std.prism.streaming.173
+
+### std.prism.streaming.182 — Encode the pages of virtual textures in GPU batches
+
+- Tags: #optim #gpu #image #streaming
+- Next: gather the BC7 pages that `Prism.Cook.VirtualTexture` encodes one by one, gutters included, into
+  one source buffer and dispatch them together. Pages have one size, so buffers and groups are fixed.
+- Done when: an 8K resource cooks its pages with a bounded number of submissions, each page equals its
+  separate encode, and a failed batch falls back to the CPU without rewriting the pages already written.
+- Evidence: the 8K fixture has 4,096 finest pages, each a separate CPU encode.
+- Related: std.prism.streaming.162, std.pixel.image.105, std.pixel.image.106

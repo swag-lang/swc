@@ -38,6 +38,7 @@ struct Node
         weights:     Array!{f32}                // Morph target weights of the mesh, or empty for [[Prism.Mesh.weights]].
         visible:     bool       = true          // Whether the node and its subtree are shown.
         children:    Array!{u32}                // Child node indices.
+        instanceEndDistance: f32                // In a static single-camera view, hide instances whose centers are farther than this world distance. Zero keeps all distances.
         instances:   Array!{Transform3}         // Placements of the mesh relative to the node, or empty for one at the node.
         bakedIrradiance: u32 = NoBakedIrradiance     // Index in [[Prism.Scene.bakedIrradiance]] for the mesh placements of this node, or `NoBakedIrradiance`.
     }

@@ -137,9 +137,9 @@ internal impl IBackend for NoSoundBackend
         bus.handle         = handle
     }
 
-    mtd impl destroyBus(bus: *Bus)
+    mtd impl destroyBus(handle: *void, allocator: IAllocator)
     {
-        Memory.delete(cast(*NoSoundBus, unwrap bus.handle), bus.allocationAllocator)
+        Memory.delete(cast(*NoSoundBus, handle), allocator)
     }
 
     mtd impl setVolume(handle: *void, volume: f32, _: u32) fail { cast(*NoSoundObject, handle).volume = volume }

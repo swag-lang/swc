@@ -218,7 +218,7 @@ private func copyTargets(function: *IrFunction)
             merged += 1
         }
 
-        Swag.require(checkModule(module, before), Format.toString("seed %", seed).toString())
+        requireAlike(module, before, seed)
     }
 
     Swag.require(merged >= 100, Format.toString("% functions", merged).toString())

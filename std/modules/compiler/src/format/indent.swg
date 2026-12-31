@@ -58,6 +58,7 @@ private struct Indenter
 
 // Gives each line the indent of its place in the source.
 func arrangeIndents(model: *Model)
+    where ends model.text
     where ends model.hangingLines
     where ends model.lineStarts
 {

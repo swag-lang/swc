@@ -1419,6 +1419,352 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
+### std.prism.208 — Hold a very large Unreal level in less memory
+
+- Tags: #optim #memory #rendering #3d
+- Evidence: one minute after opening, a level of about two million instance slots and 0.85 million traced instances
+  takes about 7 GB of private memory in Swag Scope, on a laptop with 14 GB and a GeForce RTX 4050 of 6 GB.
+- Next: the largest blocks left, each named by the stack of its allocation:
+  - The draw records on the GPU, 279 MB: 144 bytes for each instance slot. Derive the normal matrix in the shader, or
+    page the table so that empty and distant slots cost nothing.
+  - The memory of the driver for command buffers, several hundred megabytes in blocks of 32 MB. Record fewer commands
+    for the shadow casters; `trimCommands` in `gpu/src/vulkan/resources.swg` only returns what an unusual frame left.
+  - The indirect draws of the virtual shadow slots, 130 MB, and their table, about 45 MB in each frame slot: they hold
+    room for every caster of a group in every slot of that group.
+  - The scratch memory of the top level acceleration structure, 65 MB, kept between two builds. Release it once the
+    instances stay still. A change that does so passes its tests, but waits for std.prism.209: one of its three trials
+    lost the device.
+  - The staging memory of the first upload, about 280 MB for a short time: write directly to device memory that the
+    host can map. This can only help a GPU that shares all its memory with the host, and none was measured.
+- Done when: each block above is reduced, or its size is justified by a measure of the frame time.
+
+### std.prism.209 — Explain the device losses and the giant buffer on a very large Unreal level
+
+- Tags: #bug #investigate #flaky #gpu #3d
+- Evidence: on 2026-12-30, on Windows with a GeForce RTX 4050 Laptop GPU and driver 32.0.15.5599, Swag Scope lost the
+  Vulkan device three times while it showed a level of about two million instance slots, each time with an error 153 of
+  `nvlddmkm` in the system log.
+- Evidence: the last loss came 53 s after the start, at frame request 192. `vkQueueSubmit2` returned the error on a
+  list of one command, and every earlier submission was reported complete. Each frame of the report submits a group of
+  about 85,000 commands, from the G-buffer to the readback of the virtual shadows.
+- Evidence: the first two losses precede the changes of that afternoon to the memory of Prism. The third had an
+  unpublished change that releases idle build scratch memory, which is not excluded as its cause.
+- Evidence: in another trial, 29 s after the start, one storage buffer of 1125 MB was created in device memory, then
+  the application released its scene and stayed at 1 GB. No device loss was reported. The two next trials did not do it.
+- Evidence: a later probe attributes that buffer to the visibility history of the cluster cut.
+  `GpuClusterCut.reserveVisibility` counts every instance slot times the words of the largest seeded mesh, and
+  `GpuCullBuffer.grownWords` adds half. One run asked for 1124, 1125 and 3868 MB. A bound for it is being tested.
+- Evidence: the cut buffer (`GpuClusterCut.prepare`) had three rooms without a bound, each now within a share of the
+  device, and a repair without end: the views the CPU queues (1.3 million, 5 GB), the resolved records of the seeds (1.8 GB), the groups of the
+  views that nothing gates (2.9 GB), and the repair of the shadow pages at every frame once the seeds were at their limit.
+- Evidence: a fourth loss, with a change not yet published, came right after a gated view could write its values past
+  the pool. The CPU test of the shader showed that write, and it is corrected. One trial of 41 s and one of 43 s
+  followed without a loss, which does not prove the cause. The three first losses had not this change.
+- Evidence: the longest pass measured on the GPU took 378 ms, and a frame up to 2.6 s.
+- Evidence: a large cut buffer now grows by less and shrinks, and one instanced command draws each classic level. The
+  largest cut of a trial falls from 883 to 694 and 679 MB, and the largest buffer from 1692 to 738 and 721 MB. Two
+  trials of 55 s had no loss. The frames did not get faster.
+- Evidence: in these trials most frames take 0.7 to 2.8 s. The virtual shadow rows take about 750 ms of the GPU, the
+  G-buffer 155 ms and the virtual shadow allocation 125 ms. No shadow page view is retained from a frame to the next.
+  Classic buckets of more than 8192 casters are not listed for each page, so each page draws all of them.
+- Evidence: the process commits 9 to 10 GB on a machine of 13.7 GB, with about 5 GB in its working set.
+- Evidence: on Linux, `renderer.meshpages.swg:1202` fails at times with "no caster cut the hierarchy" (2 of 3 full
+  release runs at 67fc7c19af). The bounds of the cluster views are suspected, without a bisection.
+- Next: explain that test failure first. Find why no shadow page is retained while the scene streams, and bound what a
+  page draws of a large classic bucket. Give the classic levels of a primitive one room for all, rather than one for
+  every instance in each level. Then repeat the openings.
+- Done when: the cause of each is known, and repeated openings of such a level keep the device and bounded buffers.
+
+### std.prism.210 — Keep Electric Dreams navigable from the first preview through streaming
+
+- Tags: #optim #investigate #gpu #rendering #streaming #3d #test
+- Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
+  RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
+  with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491
+  output and, under load, 632 by 246 rendering. With existing caches, `get_camera` first reported
+  ready at 2.78 s from launch with scene radius 2,306. By 14.16 s the radius was 82,874
+  and orbit distance had gone from about 231 to 8,287. The preview obscures the cost of the
+  handoff. Check how a turn made during it survives the change of pivot.
+- Evidence: after the radius change, issue `prism.view.camera.move` with `yawDegrees: 2` and
+  `forward: 1` four times then reverse both. Poll `get_camera` every 50 ms for each returned
+  revision. From command reply to observed display the first three took 1.25, 5.47 and 63.55 s.
+  Requests 262 and 263 still showed revision 2 before 264 showed 3. Polling itself stalled.
+  These are end-to-end observations, not GPU times. A repeat gave 6.11, 7.20, 6.70, 6.70 and
+  10.66 s. Record presentation and input timestamps inside Scope to separate both delays.
+- Evidence: samples of `prism.view.frameStats` during loading, in ms. The runs differ in cache
+  and residency. They isolate paths but cannot establish a speedup by subtraction.
+  - Default, request 66 of the repeat took 3,144 including 1,636 in streaming demand.
+    Request 69 took 2,082 with 77 CPU and 1,635 GPU. Virtual shadow rows totalled 1,237
+    and allocation 209. Nearby `virtualShadows` reported 64 slots drawing, 20,152,900
+    caster draws against 34,221,191 before culling and 134 pages waiting. A later sample had
+    516,926 changed casters, 64 invalidations and zero cache hits. Counters are sampled
+    separately and caster counts are not Vulkan command counts. Request 78 reported 2,982 ms
+    GPU against 1,582 ms frame time. Check query retirement, serial association and overlapping
+    passes before using GPU totals as wall time.
+  - With `render.shadows.virtual.enabled: false`, request 169 took 3,138 with 2,597 GPU.
+    Two classic shadow passes alone took 718 and 704. Switching shadow techniques is insufficient.
+  - With `render.shadows.enabled: false`, request 96 took 10,489 with 10,138 CPU, 8,418 in
+    prepare draws, 1,655 in streaming demand and 347 GPU in the G-buffer. The first move
+    took 25.63 s. By request 105 the frame took 156 ms. The `lights` interval overlaps
+    draw preparation in `scheduleViewPreparation`. Do not add it or the nested demand timers.
+- Next: work in this order, with the memory guard in std.prism.211 from the start.
+  1. Automate this route with a held movement, stop and return. Capture preview, world swap,
+     first useful full view, streaming and settled frames separately. Join request, revision,
+     queue waits, CPU tasks, GPU timestamps and present. Fix the invalid JSON returned by
+     `prism.view.deviceProfile` for `features.name` and `identity` and test the complete MCP reply.
+     Replay with frozen residency, fixed resolution and identical poses for each shadow mode.
+  2. Split the CPU timers in `renderer.streaming.swg` and `renderer.draws.swg`. Count candidate
+     items, occlusion tests, level choices, pipeline misses, waits and accepted draws.
+     `measureViewDemand` can transform every item and `cullOccludedDraws` walks keys again
+     with up to 32 proofs per candidate. Isolate these from `prepareDraws` before choosing
+     the fix. Reuse visibility by cell and changed instance, aggregate demand by asset and
+     cap integration per frame. Keep a drawable coarse level while refinement waits.
+  3. Resolve std.prism.209 before expanding the cut. In `lighting/virtualslots.swg` measure
+     buckets bypassing page lists above 8,192 entries or the 16 MiB list limit. Tile large
+     buckets spatially, retain unaffected pages on stream completion and schedule by measured
+     caster work and GPU time as well as pages. Bound classic cascades too. With shadows off,
+     measure submitted triangles, overdraw and coarse fallback cost at fixed pixel count.
+  4. Coalesce obsolete camera requests before expensive preparation, preserve the newest pose
+     across the preview swap and bound work already queued. Measure GUI event gaps independently.
+- Fixed-camera checkpoint (still open). Use `py tools/tool.py apps mcp swagscope`, the same
+  map and window, HUD log and frame rate on, pipeline statistics enabled. Collect the view
+  status, memory, cookStats and frameStats every half second. Compare the same camera and
+  report missing assets with each measurement. The owner paused movement tests until this
+  view is complete. These are sampled submissions, not percentiles of all displayed frames.
+  - Before coarse-first delivery the G-buffer reached 526,141,297 input primitives.
+    SM_MoneyPlant_04 and _05 alone drew 60,707 × 3,035 and 76,044 × 1,721 triangles
+    while waiting for their hierarchies. Their first cuts have 188 and 107 triangles.
+    Eager streamed geometry now waits for its base. Root requests, caster invalidation and
+    shadow refresh share work across frames. The first 13.7 M sample still lacked most assets.
+  - With coarse-first delivery the median of 44 samples after 11.5 s was 291 ms.
+    After adding adaptive LOD and mip demand, CPU preview and retry, 39 samples after
+    11.5 s gave 291 ms median and 1,099 ms worst. At 44.6 s, 632 × 246 to 1263 × 491,
+    a 175 ms frame still drew 193.5 M input primitives. 365 of 729 visible meshes and
+    337 of 401 visible textures were missing. Cache progress and coverage differ across
+    runs. No sustained frame-time gain established.
+  - The current map path bypasses world streaming. Scope hands a Scene to View, which
+    extracts every visible node and activates streams on upload. The actor file windows
+    limit concurrent import reads only. An instrumented camera pass found 124,655
+    placements of one primitive, 30,515 distinct transforms inside the frustum, 22,066
+    projected boxes under a pixel along both axes at 632 × 246, and 16,362 possible
+    occlusions. The CPU proof rejected none. A primitive with no GPU seed now chooses
+    a classic level by screen error. This fallback cannot replace spatial aggregation.
+  - Swag Scope's Unreal report now reads the root WorldPartition export and follows
+    RuntimeHash to its spatial grids. ElectricDreams_Env explicitly sets bEnableStreaming
+    false. Its MainGrid has 256 m cells, 768 m loading range and a null HLODLayer.
+    No WorldPartitionHLOD actor reference was found in the external actor packages.
+    Applying that inactive range as a cutoff would remove scenery without replacement.
+  - Prioritize spatial selection before individual instance processing. Keep a compact
+    index of static placements outside RenderWorld. Traverse from coarse cells by
+    projected error and screen coverage. Give the camera neighborhood priority, mount
+    distant HLOD parents and admit child catalogs only as measured time and memory allow.
+    Preserve uncooked coverage until its replacement is ready. Carry source identity,
+    baked lighting, wind, material variants and shadow reach across changes. Measure
+    active cells, live slots, parent coverage, missing bases, activation and retirement
+    separately. Test the borrowed and standalone view paths. Exclude animated nodes from
+    static aggregation. The first step honors authored end distances for static instanced
+    nodes (app.scope.model.022). This leaves most of the world active. The next fixed
+    run still reached 202 M input primitives. The measurement harness stopped the run
+    after 25 s as available memory fell to 733 MiB. No speed or memory gate passed.
+  - Fixed camera, spatial leaves for instances with an authored end distance. Morton
+    ordering in each node keeps source indices stable. Of 409,045 placements in 6,475
+    leaves, 91,029 were in fully covered leaves and 50,792 in partly active leaves.
+    All remaining leaves had no live slots. 1,717,762 slots still live across the world.
+    At 28.8 s the frame took 276 ms with 445 visible meshes still missing. The memory
+    guard stopped the run at 29.5 s with 766 MiB available. No sustained gain claimed.
+    Discarded a separate CPU draw filter for boxes missing every pixel center. It ran
+    too late to save streaming and visibility work and showed no stable frame gain.
+  - Share bounds between streaming occlusion and screen measurement in the existing
+    parallel batches. Compact the measures and draws together in source order. Swag
+    Scope at the fixed camera, 12 to 22 s, 10 distinct frames with depth feedback per
+    run. Median combined CPU cost of measure draws and occlusion demand fell from
+    37.17 to 6.08 ms. Median frame time was 305.57 then 279.09 ms. Different streaming
+    progress prevents attributing the full frame difference to this change. The latter
+    run still had 500 of 726 visible meshes missing at 21.9 s. The memory guard stopped
+    it at 22.8 s. Retrying stalled cluster cuts as one group reduced only two of the
+    sixteen measured attempts over 1,000 triangles. Discarded that experiment.
+  - Local UE 5.9 editor, build 61469031, RTX 4050, same umap opened directly.
+    World Partition initialized in 75 s. MapCheck reported zero errors and warnings.
+    Engine initialization took 251.32 s. The editor logged 20 over-budget asset
+    compilation messages. Our external memory watchdog terminated it at 253.3 s with
+    10,094 MiB private commit and 195 MiB available system RAM. No verified viewport
+    or frame rate. This was not an editor crash.
+  - Rejected a one-instance HLOD per Morton subtree. The displacement bound at a
+    pixel retained all 1,705,672 eligible live placements. At 32 pixels it would
+    still need 880,197. Preserve multiple surfaces in distant aggregate geometry.
+    Single-sample Vulkan now rejects spatial nodes that miss every sample before
+    generating GPU lists and cluster seeds. A fixed run at 40.6 s had 156 M G-buffer
+    inputs, 169 ms frame time, 384 of 684 visible meshes missing. A traced placement
+    pass alone reached 620 ms. Different coverage still prevents a controlled speedup claim.
+  - UE 5.9 game mode on the same level still waited for static meshes (62/830) at
+    107.1 s. The watchdog stopped the trial at 308 MiB free, 10,417 MiB private.
+    No playable frame observed. Two handled EDSMixManagerSubsystem PostInitialize
+    assertions preceded this. Asset compilation ran over its estimate of free memory.
+  - Respect explicit per-instance ray tracing mode 3 in Unreal project configuration.
+    This project sets 100 m to the nearest box and 2 degrees apparent radius. The
+    static view selected 10,577 of 1,717,762 slots for secondary rays independently of
+    rasterization. On two fixed-camera runs, 10–41 s, peak observed traced placement
+    job fell from 620 to 55 ms, traced scene from 108 to 2 ms. Frame medians of
+    233 and 252 ms respectively do not show an overall gain. GPU spikes remain.
+  - Reuse the selected ray coverage seeds across proxy arrivals. The same 10–41 s
+    window showed 1.83 ms peak sampled placement work compared with 55 ms. Median
+    total frame time was still 266 ms, with a 1.10 s spike. Do not equate this CPU
+    saving with a faster frame or a complete view.
+  - The Vulkan cluster merge prepares a distant camera index range with its root.
+    Both CPU and GPU camera selection test the added displacement in projected pixels.
+    The original root stays resident for close instances, shadows and tracing. On the
+    same fixed view, 25–45 s, the median G-buffer dropped from 161.5 M triangles and
+    95.1 ms to 29.6 M and 21.6 ms. Median frame time fell from 345 to 71 ms. These
+    are warm, still incomplete views with different residency. Shadow rows alone
+    still reached 563 ms during startup. This is per-mesh LOD, not a cell HLOD.
+    Check thin surfaces, disconnected foliage and silhouettes against a complete
+    reference. Cold deliveries without a cluster merge still lack this range.
+  - Virtual shadow pages compact classic instances and caster offsets into one
+    indirect draw per run. Remove the 8,192-entry exclusion and share a device-sized
+    scratch allocation across pages. With timing alone, eight simultaneous pages
+    still lost filtering (3.36 M casters). Pace grants against the peak observed
+    list size too. The repeat sampled at most 88,205 casters and 41 ms of shadow
+    rows before the RAM guard at 39 s. A frame at 16.8 s still took 1.92 s, with
+    1.02 s in light upload and 502 ms declaring visibility/depth passes. Audit
+    the CPU fallback while roots are pending and frames that cannot fit one list.
+  - While a virtual caster awaits its cluster root with just the merged base
+    available, send its instances straight to the classic GPU buckets alongside
+    seeded primitives. The repeat sampled a 292 ms worst frame after 11 s
+    (124 ms light upload) vs 1.92 s previously. RAM guard at 33 s. A 2.04 GiB
+    cook reservation and 160 queued textures were unchanged for over ten seconds
+    without an active cook. Check for a staging and cook admission cycle.
+  - Release source staging for streamed texture retries and sample the remaining
+    shared cook allowance. This drained the queue but left one 2.04 GiB reservation
+    for an unread mesh. Check staging before claiming a mesh workspace as well.
+    On repeat at 35 s no reservation remained, 23 visible textures lacked pixels
+    and 80 needed another cook. At 28 s without the mesh check 353 lacked pixels.
+    The guard stopped the repeat at 35.5 s with 9.72 GiB private and 740 MiB free.
+    Recheck starvation for large sources and account for retained scene memory.
+  - Give visible opacity maps priority until the first mip arrives. At 39 s the
+    fixed view had no missing textures but still lacked 49 meshes. The RAM guard
+    stopped it. Reserve the validated table counts for mesh clusters and packs
+    and index resource names in place. Two subsequent openings reached 58 and
+    55 s without the guard. On the instrumented openings, live large allocation
+    payloads at 36 s were 3,861 MiB before and 3,269 MiB after. Residency differed
+    (381 missing textures before and zero after), so repeat on matched content.
+    At 45 s and later the median frame took 74 and 89 ms respectively. The second
+    still lacked 44 meshes, with 34 million triangles in the G-buffer. Neither
+    opening qualifies as a complete first frame.
+  - External single-range decoders can now supply a temporary mesh when the normal
+    cook does not fit. Unreal welds corners inside each material slot and Prism
+    produces a sequence of increasingly coarse cuts delivered in reverse order.
+    One provisional level alone reached 321 million G-buffer triangles late in
+    the trial. Two levels left a large jump on cliffs. With intermediate cuts
+    and workspace accounting, the 45-65 s median was 30 million, 22 ms in the
+    G-buffer and 104 ms per frame with 19 of 720 meshes missing. All 459 visible
+    images had pixels. Peak sampled scene transition was 1.84 s. The preview
+    still reads the description arrays, can smear attributes at seams and only
+    retries full geometry on reactivation. Replace with adaptive range reads,
+    preserve seams and allow live recovery before closing this item.
+  - Propagate loader cancellation through Unreal range reads and mesh decoding.
+    A fixed-view trace still spent 775 ms stopping the preview mesh loader.
+  - The full scene lost both occlusion phases because history used the largest
+    cluster bitset stride across all slots. At 1,717,762 slots and 1,122 words
+    each, the request exceeded 7 GiB against 370 MiB. Keep instance occlusion
+    in the G-buffer when this happens. Retest previously hidden gated instances
+    against current depth, draw newly exposed ones at a resident level and
+    resume normal cuts next frame. Camera lists omit the shadow offset array.
+    After 54 s, median G-buffer time including the second phase went from
+    22.3 to 12.2 ms and triangles from 30.1 to 19.2 million. Median GPU time
+    went from 40.6 to 30.9 ms but frame time from 94.1 to 96.1 ms. Residency
+    differed (about 30 meshes still absent versus 19). The guard stopped the
+    repeat at 61 s with 652 MiB free. A previous transition still exceeded
+    240 million triangles. Keep tracking CPU time and residency separately.
+  - Stop atlas invalidation when no nonpaged draw can be invalidated. On late
+    fixed samples shadow planning fell from 12.6 to 5.9 ms. Use missed target
+    intervals to adjust detail feedback and interactive texture admission.
+    Keep deterministic texture counts for fixed replay only. The Vulkan
+    prefetch cases verify zero detail reads ahead of the tails.
+  - A pending preview request supplied the old camera to the new scene. A
+    0.3 mm difference on its next request changed distance membership, kept
+    1,717,762 CPU draw records and allocated two temporal transform arrays.
+    Submit the replacement request before borrowed extraction. The full view
+    then stayed static with zero retained CPU draw records. The 65 s run
+    reached all 459 visible textures but still missed 25 meshes. After 54 s
+    median frame time was 95.5 ms, GPU 30 ms, both G-buffer phases together
+    10.4 ms and 13.5 million triangles. Peak private commit was 10.5 GiB.
+    Missing geometry and white surfaces still preclude visual acceptance.
+  - Adapt the preview grid to available workspace. This reduced missing meshes
+    to eight in a 65 s capture. For Unreal mesh descriptions, retain attribute
+    offsets and read normals, colors and UVs only for selected corners, sorted
+    by source index. The subsequent fixed capture still lacked six meshes but
+    had all visible textures at 70 s. From 60 s onward median submission time
+    was 73.5 ms, CPU 37.8 ms, GPU 29.4 ms and G-buffer 6 ms. These are separate
+    openings with different residency. The decoder still holds positions,
+    corner indices and triangle arrays. Stream these in windows before expecting
+    the largest sources to fit. Check the remaining white and black surfaces.
+  - In a longer fixed opening, 48 samples at 75–105 s gave a median 80.9 ms
+    per frame, 45.1 ms CPU and 25.7 ms GPU. Three visible meshes were still
+    missing at the end. Bypassing cluster seeds when the distant mesh passed
+    the coarsening threshold increased the median cluster pass from 9.2 to
+    11.3 ms and total GPU time to 26.1 ms. Discarded that experiment. Measure
+    spatial rejection before expanding instances instead. The lights timer
+    includes waits for draw preparation and must not be added to it.
+  - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
+    of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
+    2,659 times. Measure root reduction, spatial visibility and group-level LOD for these
+    repeated draws. Slice the remaining full traced placement rebuild and compare complete
+    fixed views before resuming the route.
+- Done when: proposed gate on this PC, three cold and three warm runs, default lighting,
+  same output and recorded internal resolution. Show the preview within 3 s and a controllable
+  full view within 10 s. Over a 60 s route from handoff, target p95 displayed intervals
+  at most 50 ms, p95 input to present at most 100 ms and no stall above 250 ms. Report
+  misses and worst cases per run. Check matched frames for holes, missing foliage, shadow
+  loss and detail recovery after stopping. Also pass std.prism.211 without device loss.
+- Related: app.scope.model.035, app.scope.model.049, std.prism.058, std.prism.geometry.007,
+  std.prism.shadows.006, std.prism.shadows.020, std.prism.streaming.003, std.prism.209, std.prism.211.
+
+### std.prism.211 — Admit large worlds against host and device memory together
+
+- Tags: #memory #robustness #streaming #gpu #3d #test
+- Fixed-camera checkpoint (still open). One repeat recorded 251 texture and 31 mesh
+  failures with exactly as many CPU memory limits, no damaged packs and no cache-full event.
+  A 4096-square texture was charged 512 MiB plus twice its input before the first mip.
+  Full cooks now compete against measured physical and commit headroom. A temporary texture
+  tail can stay resident pending a full cook. Recheck visible requests against headroom
+  before rereading. In the latest sample 37 texture cooks remained queued and 12 meshes
+  failed. Private memory still peaked at 9,977 MiB and available RAM fell to 1,196 MiB.
+  Measure time to first mip separately from time to full publication. Bound package reads
+  and provide a low-memory geometry path for encoded sources that cannot use the plain
+  accessor preview. Count a missing base separately from a visible temporary level.
+- Evidence: on the repeat in std.prism.210, sampling the process every 200 ms, private commit
+  reached 9,956 MiB at 45.95 s with 4,926 MiB resident. Available system RAM fell to 1,456 MiB.
+  At 49.39 s `prism.view.memory` reported 3,837 MiB local usage against a 5,156 MiB budget,
+  830 MiB nonlocal, about 38 MiB mesh and 1 MiB image resident, 700 MiB streaming share,
+  zero manual overcommit and no warnings. It still reported 314 meshes and 53 images missing.
+  `cookStats` reported six mesh failures. Identify each asset and reason before attributing
+  them to oversize cooks. These samples neither prove a leak nor show a local heap overrun.
+- Evidence: the 4 GiB default in `assets/cook/memory.swg` limits estimated concurrent cook
+  workspace. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
+  eighth of the local budget. Neither caps total host commit. Process, driver and Vulkan
+  counters can overlap. Adding them would double count shared or mapped memory.
+- Next:
+  1. Sample private commit, working set, available RAM, commit headroom, hard faults and both
+     Vulkan heaps on one timeline with std.prism.210. Attribute live, reserved and retiring
+     bytes to preview and full worlds, import, caches, cooks, staging, draw and cut tables,
+     shadows, acceleration structures, frame slots and driver pools. Reconcile deltas against
+     allocation stacks, including the unexplained balance. Expose peaks and denials by owner.
+  2. Set independent host and heap limits from startup headroom and live pressure. Reserve
+     before allocation including old plus replacement until fence retirement. Reject or
+     defer work before crossing either limit. First throttle prefetch and parallel cooks,
+     then evict cold detail and shrink optional pools with hysteresis. Keep visible bases,
+     split oversized meshes and report a reason when even a base cannot fit.
+  3. Reduce the measured dominant allocations in std.prism.208. Test preview cancellation,
+     repeated swaps, travel back through streamed cells, idle, close and reopen in the same
+     process. Inject low limits to prove admission and recovery without exhausting the host.
+- Done when: proposed initial targets for the same route and PC with about 5 GiB RAM available
+  at launch are at most 6 GiB peak private commit and at least 1.5 GiB system RAM available.
+  Stay within each reported heap budget including replacement peaks. After three open/close
+  cycles retain only attributed bounded caches, with no upward drift, unexplained cook failure,
+  permanently missing visible base or eviction loop. Meet the latency and quality gates together.
+- Related: app.scope.model.035, std.prism.208, std.prism.209, std.prism.210,
+  std.prism.streaming.168, std.prism.streaming.178, std.prism.streaming.179.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

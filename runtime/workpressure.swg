@@ -16,6 +16,10 @@ struct WorkPressure
     availableCommitBytes: u64
 }
 
+// Samples host CPU and memory counters together. Check each validity flag before use.
+#[Swag.NoDoc]
+func workPressure()->WorkPressure => __hostWorkPressure()
+
 // Returns available physical memory in bytes and whether the host supplied the value.
 #[Swag.NoDoc]
 func availablePhysicalMemory()->struct {bytes: u64, valid: bool}

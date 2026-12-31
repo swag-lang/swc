@@ -128,7 +128,7 @@ impl Shading.DrawConstants
         .model       = model
         .deformation = deformation
         .wind        = wind
-        let normals = columnsOf(world.normalMatrices[slot])
+        let normals = columnsOf(world.normalMatrix(slot))
         .normals      = [normals[0], normals[1], normals[2]]
         .normals[0].w = world.singular[slot] ? 0 : 1
         .normals[1].w = world.mirrored[slot] ? -1 : 1
@@ -152,7 +152,8 @@ struct Vertex
 internal struct FrameDraws
 {
     items:            [..] const DrawItem      = []
-    pipelines:        [..] const DrawPipelines = []     // Pipelines of each of `items`.
+    pipelines:        [..] const DrawPipelines = []     // Pipelines of the draws of the camera, the first of `items`.
+    casters:          [..] const CasterDraw    = []     // State of the shadow casters, the other draws of `items`.
     keys:             [..] const u64           = []     // Opaque draws, sorted.
     opaqueRuns:       [..] const u32           = []     // Starts and final end of compatible runs, when planned.
     transparentKeys:  [..] const u64           = []     // Transparent draws, sorted.
@@ -170,6 +171,19 @@ internal struct FrameDraws
 
 impl FrameDraws
 {
+    // Returns the state of the draw `items[index]`, of the camera or of a shadow view.
+    #[Swag.Inline]
+    mtd const stateOf(index: u64)->DrawPipelines
+    {
+        if index < .pipelines.count
+        {
+            return .pipelines[index]
+        }
+
+        let caster = .casters[index - .pipelines.count]
+        return {caster.pipeline, PipelineCache.Missing, PipelineCache.Missing, caster.level, 0, caster.offset}
+    }
+
     // Maps recording items back to raw draw positions, including any items
     // after the CPU draws, which retain their order.
     mtd const expandOpaque(items: GraphItems)->GraphItems
@@ -232,16 +246,16 @@ struct DrawRange
 
 impl DrawRange
 {
-    // Returns the indices a draw of state `state` of primitive `gpu` draws.
-    func of(renderer: *const Renderer, gpu: *const GpuPrimitive, state: DrawPipelines)->DrawRange
+    // Returns the indices a draw of level `level` of primitive `gpu` draws.
+    func of(renderer: *const Renderer, gpu: *const GpuPrimitive, level: u32)->DrawRange
     {
-        if state.level == NoLevel
+        if level == NoLevel
         {
             return {gpu.indexCount, 0, 0}
         }
 
-        let level = ref renderer.meshLevels[state.level]
-        return {level.indexCount, level.firstIndex, level.page}
+        let drawn = ref renderer.meshLevels[level]
+        return {drawn.indexCount, drawn.firstIndex, drawn.page}
     }
 }
 
@@ -296,7 +310,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let index = key & Renderer.DrawIndexMask
         let item  = draws.items[index]
         let gpu   = ref renderer.primitives[item.primitive]
-        let state = draws.pipelines[index]
+        let state = draws.stateOf(index)
 
         // A draw the visibility buffer resolves is not shaded again, and one it rasterizes in
         // software is not drawn into it.
@@ -340,7 +354,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         var indices  = gpu.indices
         var storage  = 0_u32
         var packed   = false
-        var range    = DrawRange.of(renderer, gpu, state)
+        var range    = DrawRange.of(renderer, gpu, state.level)
         if state.level != NoLevel
         {
             let level = ref renderer.meshLevels[state.level]
@@ -437,7 +451,7 @@ func adjacentClusters(renderer: *const Renderer, draws: *const FrameDraws, keys:
     while next < keys.count
     {
         let index = keys[next] & Renderer.DrawIndexMask
-        let other = draws.pipelines[index]
+        let other = draws.stateOf(index)
         if other.level == NoLevel or
            draws.items[index].id() != item.id() or
            other.fade != state.fade or
@@ -485,7 +499,7 @@ func sameDraws(draws: *const FrameDraws, keys: [..] const u64, first: u64, primi
     while next < end
     {
         let index = keys[next] & Renderer.DrawIndexMask
-        let other = draws.pipelines[index]
+        let other = draws.stateOf(index)
         if draws.items[index].primitive != primitive or not sameInstanceDraw(ref state, ref other)
         {
             break

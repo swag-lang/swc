@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 #global private
 
 using Core, Audio
@@ -5,7 +7,8 @@ using Core, Audio
 // Classic MP4 AC-3 sync samples expose their native packet durations, speaker layout, and decoded PCM.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-ac3.mp4"))
+    let path   = videoFixturePath("ffmpeg-h264-ac3.mp4")
+    var reader = expect Reader.open(path)
     Swag.require(reader.frameCount() == 12)
     Swag.require(reader.audioTrackCount() == 1)
 
@@ -27,14 +30,15 @@ using Core, Audio
     })
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-ac3.pcm"))
-    let wanted    = cast([*] const s16, reference.storage())
+    let wanted    = reference.toSlice()
     Swag.require(decoded.count == sound.sampleFrameCount() * sound.numChannels())
     Swag.require(reference.count / #sizeof(s16) == decoded.count)
 
     var energy = 0.0_f64
     for index in decoded.count
     {
-        let difference = cast(f64, decoded[index]) - cast(f64, wanted[index])
+        let sample     = Slice.loadAt!{s16}(wanted, index * #sizeof(s16))
+        let difference = cast(f64, decoded[index]) - cast(f64, sample)
         energy += difference * difference
     }
 

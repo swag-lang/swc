@@ -2,6 +2,29 @@
 
 using Core
 
+// An unseen mask gets no special treatment. Its visible base must precede competing
+// surface maps, and the advantage ends when its first level is available.
+#test
+{
+    var scene = texturedSquares(2, {})
+    scene.images.resize(2)
+    scene.materials[0].alphaMode = .Blend
+    scene.materials[0].setTexture(.Opacity, {texture: 0})
+    var streaming: ImageStreaming
+    streaming.images.add(StreamedImage{stage: .Header})
+    streaming.images.add(StreamedImage{stage: .Header})
+    streaming.describeScene(ref scene)
+    let mask  = ref streaming.images[0]
+    let color = ref streaming.images[1]
+    Swag.require(streaming.headPriority(mask) == streaming.headPriority(color))
+    mask.demand  = 3
+    color.demand = 3
+    Swag.require(streaming.headPriority(mask) > streaming.headPriority(color))
+    Swag.require(streaming.baseUploadPriority(mask) > streaming.baseUploadPriority(color))
+    mask.residentBytes = 16
+    Swag.require(streaming.headPriority(mask) == streaming.headPriority(color))
+}
+
 // A draw counts once for a packed image, at the finest demand of the slots still sampling it.
 #test
 {

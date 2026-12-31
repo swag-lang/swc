@@ -197,12 +197,10 @@ impl MemoryChecker
                 return true
             }
 
-            var at = .graph.regions[region].firstLink
-            while at != NoValue
+            for at in .graph.linksOf(region)
             {
                 let link = .graph.links[at]
                 let next = .graph.find(link.region)
-                at = link.next
                 if link.kind != .Inside and link.kind != .Same
                 {
                     continue
@@ -230,7 +228,7 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         let kind  = types.kindOf(types.plainOf(type))
-        if kind != .Struct and kind != .Record or target == Native.Invalid
+        if not TypeTable.hasFields(kind) or target == Native.Invalid
         {
             return false
         }

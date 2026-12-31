@@ -248,7 +248,7 @@ impl Document
 
             if copiedBytes > MaxInstancedNameBytes
             {
-                fail limitError("Maya DAG instance names exceed the limit of % bytes", MaxInstancedNameBytes)
+                fail limitError("Maya DAG instance names exceed the limit of %", Format.byteSize(MaxInstancedNameBytes))
             }
 
             for edge in children[parent]

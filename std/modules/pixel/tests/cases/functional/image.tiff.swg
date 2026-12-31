@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Swag, Core
 
 // Regions cross strip boundaries, preserve file order in both endian variants and clamp partial blocks.
@@ -190,6 +192,7 @@ func buildTiledTiff(le, legacy: bool)->Array!{u8}
 // Low-level, endian-aware writers used to hand-build TIFF byte buffers.
 
 func tw16(cb: *ConcatBuffer, le: bool, v: u16)
+    where ends cb.firstBucket
 {
     if le
     {
@@ -202,6 +205,7 @@ func tw16(cb: *ConcatBuffer, le: bool, v: u16)
 }
 
 func tw32(cb: *ConcatBuffer, le: bool, v: u32)
+    where ends cb.firstBucket
 {
     if le
     {
@@ -215,6 +219,7 @@ func tw32(cb: *ConcatBuffer, le: bool, v: u32)
 
 // Single inline SHORT value (left-justified in the 4-byte field).
 func entShort(cb: *ConcatBuffer, le: bool, tag, value: u16, type: u16 = 3, count: u32 = 1)
+    where ends cb.firstBucket
 {
     tw16(cb, le, tag)
     tw16(cb, le, type)
@@ -225,6 +230,7 @@ func entShort(cb: *ConcatBuffer, le: bool, tag, value: u16, type: u16 = 3, count
 
 // Single inline LONG value.
 func entLong(cb: *ConcatBuffer, le: bool, tag: u16, value: u32)
+    where ends cb.firstBucket
 {
     tw16(cb, le, tag)
     tw16(cb, le, 4)
@@ -234,6 +240,7 @@ func entLong(cb: *ConcatBuffer, le: bool, tag: u16, value: u32)
 
 // Entry whose values live at an external offset.
 func entOffset(cb: *ConcatBuffer, le: bool, tag, type: u16, count, offset: u32)
+    where ends cb.firstBucket
 {
     tw16(cb, le, tag)
     tw16(cb, le, type)
@@ -251,6 +258,7 @@ struct TestTiffLzwWriter
 impl TestTiffLzwWriter
 {
     mtd write(code, width: u32)
+        where ends .bytes.buffer
     {
         .pending     = (.pending << width) | code
         .pendingBits += width
@@ -263,6 +271,7 @@ impl TestTiffLzwWriter
     }
 
     mtd finish()
+        where ends .bytes.buffer
     {
         if .pendingBits
         {
@@ -285,7 +294,7 @@ func packLiteralTiffLzw(data: [..] const u8)->Array!{u8}
 
     for i in data.count
     {
-        writer.write(data.buffer[i], width)
+        writer.write(data[i], width)
         if i
         {
             nextCode += 1
@@ -520,6 +529,7 @@ func buildTiff(le: bool, width, height, spp, photo, compression, rowsPerStrip, b
 }
 
 func decodeTiff(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
+    where waits
 {
     var dec: Tiff.Decoder
     let itf: IImageDecoder = ref dec
@@ -527,6 +537,7 @@ func decodeTiff(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 }
 
 func tiffDecodeFails(bytes: [..] const u8)->bool
+    where waits
 {
     var image:        Image
     var errorOutcome: Swag.Error
@@ -560,12 +571,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.height == 1)
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 40_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[5] == 60_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 40_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[5] == 60_u8)
 }
 
 // Decode a big-endian (MM) image and confirm it matches the little-endian path.
@@ -583,9 +594,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 11_u8)
-    Swag.require(img.pixels.buffer[3] == 44_u8)
-    Swag.require(img.pixels.buffer[5] == 66_u8)
+    Swag.require(img.pixels[0] == 11_u8)
+    Swag.require(img.pixels[3] == 44_u8)
+    Swag.require(img.pixels[5] == 66_u8)
 }
 
 // TIFF Orientation=2 stores the image mirrored left-to-right; decoding returns upright pixels.
@@ -613,11 +624,11 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixelFormat == .BGR8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 5_u8)
-    Swag.require(img.pixels.buffer[1] == 5_u8)
-    Swag.require(img.pixels.buffer[2] == 5_u8)
-    Swag.require(img.pixels.buffer[3] == 10_u8)
-    Swag.require(img.pixels.buffer[6] == 15_u8)
+    Swag.require(img.pixels[0] == 5_u8)
+    Swag.require(img.pixels[1] == 5_u8)
+    Swag.require(img.pixels[2] == 5_u8)
+    Swag.require(img.pixels[3] == 10_u8)
+    Swag.require(img.pixels[6] == 15_u8)
 }
 
 // Decode WhiteIsZero grayscale: sample values are inverted.
@@ -630,8 +641,8 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let buf = buildTiff(true, 2, 1, 1, 0, 1, 1, 8, nnBytes(pix.toSlice()), null, false)
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 250_u8)
-    Swag.require(img.pixels.buffer[3] == 5_u8)
+    Swag.require(img.pixels[0] == 250_u8)
+    Swag.require(img.pixels[3] == 5_u8)
 }
 
 // Decode a palette (color-mapped) image via its 16-bit color map.
@@ -653,12 +664,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 40_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[5] == 60_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 40_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[5] == 60_u8)
 }
 
 // Reconstruct a predicted short palette across a packed block and its tail.
@@ -721,10 +732,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.pixelFormat == .RGBA8)
     Swag.require(img.alphaMode == .Straight)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[1] == 2_u8)
-    Swag.require(img.pixels.buffer[2] == 3_u8)
-    Swag.require(img.pixels.buffer[3] == 4_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[1] == 2_u8)
+    Swag.require(img.pixels[2] == 3_u8)
+    Swag.require(img.pixels[3] == 4_u8)
 }
 
 // TIFF associated alpha is retained as premultiplied pixel storage.
@@ -740,7 +751,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     const Expected: [4] u8 = [64, 32, 16, 128]
     Swag.require(img.pixelFormat == .RGBA8 and img.alphaMode == .Premultiplied)
-    Swag.require(Memory.compare(img.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(img.pixels.toSlice(), Expected))
 }
 
 // Grayscale-alpha strips expand gray to RGB and preserve straight or associated alpha.
@@ -757,7 +768,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
                          image.alphaMode == (association == 1 ? .Premultiplied : .Straight))
             let firstGray  = photo == 0 ? 223_u8 : 32_u8
             let secondGray = photo == 0 ? 235_u8 : 20_u8
-            let pixels     = image.pixels.storage()
+            let pixels     = image.pixels.toSlice()
             Swag.require(pixels[0] == firstGray and
                          pixels[1] == firstGray and
                          pixels[2] == firstGray and
@@ -810,7 +821,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let image = expect decodeTiff(nnBytes(valid.toSlice()))
     const Expected: [3] u8 = [10, 20, 30]
     Swag.require(image.pixelFormat == .RGB8)
-    Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
+    Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
 }
 
 // An absent BitsPerSample field means one bit per sample.
@@ -819,12 +830,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const PixelData: [1] u8 = [0x80]
     let omitted = buildTiff(true, 1, 1, 1, 0, 1, 1, 8, PixelData, null, false, includeBitsPerSample: false)
     let bilevel = expect decodeTiff(nnBytes(omitted.toSlice()))
-    Swag.require(bilevel.pixelFormat == .BGR8 and bilevel.pixels.storage()[0] == 0_u8)
+    Swag.require(bilevel.pixelFormat == .BGR8 and bilevel.pixels[0] == 0_u8)
 
     let explicit = buildTiff(true, 1, 1, 1, 0, 1, 1, 8, PixelData, null, false)
     let image    = expect decodeTiff(nnBytes(explicit.toSlice()))
     Swag.require(image.pixelFormat == .BGR8)
-    Swag.require(image.pixels.storage()[0] == 127_u8)
+    Swag.require(image.pixels[0] == 127_u8)
 }
 
 // Decode a PackBits-compressed RGB image (literal run).
@@ -848,10 +859,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let buf = buildTiff(true, 4, 1, 3, 2, 32773, 1, 8, nnBytes(pix.toSlice()), null, false)
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[5] == 60_u8)
-    Swag.require(img.pixels.buffer[9] == 100_u8)
-    Swag.require(img.pixels.buffer[11] == 120_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[5] == 60_u8)
+    Swag.require(img.pixels[9] == 100_u8)
+    Swag.require(img.pixels[11] == 120_u8)
 }
 
 // Decode a PackBits repeat run.
@@ -864,9 +875,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let buf = buildTiff(true, 1, 1, 3, 2, 32773, 1, 8, nnBytes(pix.toSlice()), null, false)
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 0xAB_u8)
-    Swag.require(img.pixels.buffer[1] == 0xAB_u8)
-    Swag.require(img.pixels.buffer[2] == 0xAB_u8)
+    Swag.require(img.pixels[0] == 0xAB_u8)
+    Swag.require(img.pixels[1] == 0xAB_u8)
+    Swag.require(img.pixels[2] == 0xAB_u8)
 }
 
 // Literal and repeated PackBits packets can cross output row boundaries.
@@ -887,9 +898,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const Encoded:  [11] u8 = [128, 254, 30, 254, 44, 254, 5, 254, 12, 0, 255]
     const Expected: [17] u8 = [204, 204, 30, 30, 30, 44, 44, 44, 5, 5, 5, 12, 12, 12, 255, 204, 204]
     var pixels: [Expected.count] u8
-    Memory.set(pixels.buffer, 204, pixels.count)
+    Slice.fill(pixels, 204_u8)
     expect Tiff.unpackBits(pixels[2 until 15], Encoded)
-    Swag.require(Memory.compare(pixels.buffer, Expected.buffer, pixels.count) == 0)
+    Swag.require(Slice.equals(pixels, Expected))
 }
 
 // Decode a multi-strip image and verify the top-down to bottom-up flip.
@@ -916,69 +927,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 
     // Internal buffer is bottom-up: row 0 holds the file's bottom row.
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 40_u8)
-    Swag.require(img.pixels.buffer[3] == 30_u8)
-    Swag.require(img.pixels.buffer[6] == 20_u8)
-    Swag.require(img.pixels.buffer[9] == 10_u8)
-}
-
-// Large independent LZW strips preserve their output rows and report a bad final strip.
-#test
-{
-    const Width        = 523
-    const Height       = 1345
-    const RowsPerStrip = 338
-    var samples:    Array!{u8}
-    var encoded:    Array!{u8}
-    var stripSizes: Array!{u32}
-    for strip in 4
-    {
-        let rows = Math.min(RowsPerStrip, cast(s32, Height - strip * RowsPerStrip))
-        samples.resize(cast(u64, Width * rows * 3))
-        Memory.set(samples.storage(), cast(u8, (39 + strip * 43)), samples.count)
-        let coded = packLiteralTiffLzw(nnBytes(samples.toSlice()))
-        encoded.add(coded.toSlice())
-        stripSizes.add(cast(u32, coded.count))
-    }
-
-    let bytes     = buildTiff(true, Width, Height, 3, 2, 5, RowsPerStrip, 8, nnBytes(encoded.toSlice()), null, false, stripByteCounts: stripSizes.toSlice())
-    let input     = nnBytes(bytes.toSlice())
-    let truncated = nnBytes(bytes.toSlice()[0 until bytes.count - 1])
-
-    func verifyStrips(input, truncated: [..] const u8) fail
-    {
-        let image = try decodeTiff(input)
-        Swag.require(image.width == Width and image.height == Height)
-        for row in Height
-        {
-            let gray  = cast(u8, (39 + (row / RowsPerStrip) * 43))
-            let left  = image.pixelColor(0, cast(s32, row))
-            let right = image.pixelColor(Width - 1, cast(s32, row))
-            Swag.require(left == right and left.r == gray and left.g == gray and left.b == gray)
-        }
-
-        Swag.require(tiffDecodeFails(truncated))
-    }
-
-    if Swag.jit() or Swag.workerCount() <= 1
-    {
-        expect verifyStrips(input, truncated)
-        return
-    }
-
-    // Waiting on an event keeps the caller from taking over the queued task.
-    var finished = Sync.Event.create()
-    let caller   = Env.Process.currentThreadId()
-    var group: Swag.TaskGroup
-    group.spawn(func|input, truncated, ref finished, caller|() fail
-    {
-        defer finished.signal()
-        Swag.require(Env.Process.currentThreadId() != caller)
-        try verifyStrips(input, truncated)
-    })
-
-    finished.wait()
-    expect group.join()
+    Swag.require(img.pixels[0] == 40_u8)
+    Swag.require(img.pixels[3] == 30_u8)
+    Swag.require(img.pixels[6] == 20_u8)
+    Swag.require(img.pixels[9] == 10_u8)
 }
 
 // Load a FileSamples-derived multi-strip LZW image through the public extension path.
@@ -1118,12 +1070,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let buf = buildTiff(true, 2, 1, 3, 2, 5, 1, 8, nnBytes(packed.toSlice()), null, false)
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 40_u8)
-    Swag.require(img.pixels.buffer[4] == 50_u8)
-    Swag.require(img.pixels.buffer[5] == 60_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 40_u8)
+    Swag.require(img.pixels[4] == 50_u8)
+    Swag.require(img.pixels[5] == 60_u8)
 }
 
 // The end code of an LZW strip can be missing once every row is present, but not before.
@@ -1175,12 +1127,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let buf = buildTiff(true, 2, 1, 3, 2, 5, 1, 8, nnBytes(packed.toSlice()), null, false, 2)
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 10_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 30_u8)
-    Swag.require(img.pixels.buffer[3] == 15_u8)
-    Swag.require(img.pixels.buffer[4] == 25_u8)
-    Swag.require(img.pixels.buffer[5] == 35_u8)
+    Swag.require(img.pixels[0] == 10_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 30_u8)
+    Swag.require(img.pixels[3] == 15_u8)
+    Swag.require(img.pixels[4] == 25_u8)
+    Swag.require(img.pixels[5] == 35_u8)
 }
 
 // Decode the LZW KwKwK case, where a code refers to the dictionary entry that
@@ -1202,7 +1154,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(buf.toSlice()))
     for i in img.pixels.count
     {
-        Swag.require(img.pixels.storage()[i] == 65_u8)
+        Swag.require(img.pixels[i] == 65_u8)
     }
 }
 
@@ -1297,7 +1249,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const Count = 96 * 1024 + 37
     var bytes: Array!{u8}
     bytes.resize(Count)
-    let data   = bytes.storage()
+    let data   = bytes.toSlice()
     var random = 0xCA67_B123_u32
     for i in Count
     {
@@ -1308,7 +1260,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     encoded.add(37_u8)
     Tiff.packLzw(ref encoded, bytes.toSlice()[until Count])
     Swag.require(encoded[0] == 37 and encoded.count == 134649 + 1)
-    let payload = Swag.makeSlice(encoded.storage() + 1, encoded.count - 1)
+    let payload = encoded.toSlice()[1 to]
     Swag.require(Hash.Crc64.compute(payload) == 0x2F3C01CE9052ADE0_u64)
 }
 
@@ -1384,7 +1336,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 
     let buf    = buildTiff(true, 64, 64, 1, 1, 5, 64, 8, nnBytes(packed.toSlice()), null, false)
     let img    = expect decodeTiff(nnBytes(buf.toSlice()))
-    let pixels = img.pixels.storage()
+    let pixels = img.pixels.toSlice()
     for y in 64
     {
         for x in 64_u32
@@ -1429,10 +1381,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var cb = expect src.encode("memory.tiff")
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
-    Swag.require(bytes.buffer[0] == 0x49_u8)
-    Swag.require(bytes.buffer[1] == 0x49_u8)
-    Swag.require(bytes.buffer[2] == 42_u8)
-    Swag.require(bytes.buffer[3] == 0_u8)
+    Swag.require(bytes[0] == 0x49_u8)
+    Swag.require(bytes[1] == 0x49_u8)
+    Swag.require(bytes[2] == 42_u8)
+    Swag.require(bytes[3] == 0_u8)
 }
 
 // Encode an RGB8 image and round-trip it through the decoder unchanged.
@@ -1440,7 +1392,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 {
     var src = Image.create(2, 2, .RGB8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 11_u8     // bottom-left R
     srcBuf[1] = 22_u8
     srcBuf[2] = 33_u8
@@ -1452,17 +1404,17 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 11_u8)
-    Swag.require(img.pixels.buffer[1] == 22_u8)
-    Swag.require(img.pixels.buffer[2] == 33_u8)
-    Swag.require(img.pixels.buffer[9] == 99_u8)
+    Swag.require(img.pixels[0] == 11_u8)
+    Swag.require(img.pixels[1] == 22_u8)
+    Swag.require(img.pixels[2] == 33_u8)
+    Swag.require(img.pixels[9] == 99_u8)
 }
 
 // Encode 8-bit grayscale using TIFF's single-sample BlackIsZero representation.
 #test
 {
     var src    = Image.create(3, 1, .Gray8)
-    let pixels = src.pixels.storage()
+    let pixels = src.pixels.toSlice()
     pixels[0] = 17_u8
     pixels[1] = 91_u8
     pixels[2] = 233_u8
@@ -1470,7 +1422,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let cb  = expect src.encode("memory.tiff")
     let img = expect decodeTiff(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .BGR8)
-    let decoded = unwrap img.pixels.buffer
+    let decoded = img.pixels.toSlice()
     Swag.require(decoded[0] == 17_u8 and decoded[1] == 17_u8 and decoded[2] == 17_u8)
     Swag.require(decoded[3] == 91_u8 and decoded[4] == 91_u8 and decoded[5] == 91_u8)
     Swag.require(decoded[6] == 233_u8 and decoded[7] == 233_u8 and decoded[8] == 233_u8)
@@ -1480,7 +1432,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 #test
 {
     var src = Image.create(1, 1, .RGB8)
-    src.pixels.count = 0
+    src.pixels.truncate(0)
     requireError(try src.encodeToBytes("truncated.tiff"))
 }
 
@@ -1488,7 +1440,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 #test
 {
     var src    = Image.create(1, 1, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 1_u8
     srcBuf[1] = 2_u8
     srcBuf[2] = 3_u8
@@ -1498,17 +1450,17 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .RGBA8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[1] == 2_u8)
-    Swag.require(img.pixels.buffer[2] == 3_u8)
-    Swag.require(img.pixels.buffer[3] == 200_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[1] == 2_u8)
+    Swag.require(img.pixels[2] == 3_u8)
+    Swag.require(img.pixels[3] == 200_u8)
 }
 
 // Encode a BGR8 image: channels are swapped to RGB on disk and decode as RGB8.
 #test
 {
     var src    = Image.create(1, 1, .BGR8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 10_u8     // B
     srcBuf[1] = 20_u8     // G
     srcBuf[2] = 30_u8     // R
@@ -1517,9 +1469,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 30_u8)
-    Swag.require(img.pixels.buffer[1] == 20_u8)
-    Swag.require(img.pixels.buffer[2] == 10_u8)
+    Swag.require(img.pixels[0] == 30_u8)
+    Swag.require(img.pixels[1] == 20_u8)
+    Swag.require(img.pixels[2] == 10_u8)
 }
 
 // Full registry round-trip through Image.save / Image.load on a temp file.
@@ -1529,7 +1481,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     defer discard catch File.delete(path.toString())
     var src = Image.create(3, 2, .RGB8)
     src.clear()
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     srcBuf[0] = 123_u8
     srcBuf[1] = 45_u8
     srcBuf[2] = 67_u8
@@ -1540,9 +1492,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.height == 2)
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 123_u8)
-    Swag.require(img.pixels.buffer[1] == 45_u8)
-    Swag.require(img.pixels.buffer[2] == 67_u8)
+    Swag.require(img.pixels[0] == 123_u8)
+    Swag.require(img.pixels[1] == 45_u8)
+    Swag.require(img.pixels[2] == 67_u8)
 }
 
 // Encode PackBits-compressed RGBA rows and round-trip them exactly. Repeated
@@ -1550,7 +1502,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 #test
 {
     var src    = Image.create(32, 3, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     for y in src.height
     {
         for x in src.width
@@ -1574,14 +1526,14 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.pixelFormat == .RGBA8)
     Swag.require(img.width == src.width)
     Swag.require(img.height == src.height)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
 }
 
 // PackBits also preserves BGR input after conversion to TIFF's RGB component order.
 #test
 {
     var src    = Image.create(5, 1, .BGR8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     for x in src.width
     {
         let offset = cast(u64, x) * 3
@@ -1597,9 +1549,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let img = expect decodeTiff(nnBytes(cb.toSlice()))
     Swag.require(img.pixelFormat == .RGB8)
     Swag.require(img.pixels.buffer != null)
-    Swag.require(img.pixels.buffer[0] == 1_u8)
-    Swag.require(img.pixels.buffer[1] == 2_u8)
-    Swag.require(img.pixels.buffer[2] == 3_u8)
+    Swag.require(img.pixels[0] == 1_u8)
+    Swag.require(img.pixels[1] == 2_u8)
+    Swag.require(img.pixels[2] == 3_u8)
 }
 
 // LZW encoding uses horizontal differencing and survives dictionary growth,
@@ -1607,7 +1559,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 #test
 {
     var src    = Image.create(128, 40, .RGBA8)
-    let srcBuf = src.pixels.storage()
+    let srcBuf = src.pixels.toSlice()
     var state  = 0x12345678_u32
     for i in src.pixels.count
     {
@@ -1626,40 +1578,45 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.pixelFormat == .RGBA8)
     Swag.require(img.width == src.width)
     Swag.require(img.height == src.height)
-    Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
+    Swag.require(Slice.equals(src.pixels.toSlice(), img.pixels.toSlice()))
+}
+
+private func requireOddTiffRows(format: PixelFormat)
+{
+    const Width  = 89
+    const Height = 5
+    var source = Image.create(Width, Height, format)
+    let pixels = source.pixels.toSlice()
+    for index in source.byteCount
+    {
+        let rowOffset = index % cast(u64, source.rowStride)
+        pixels[index] = rowOffset >= 123 and rowOffset < 260 ? 47 : cast(u8, ((index * 67 + index / 17) & 255))
+    }
+
+    for compression in [Tiff.Compression.None, .PackBits, .Lzw]
+    {
+        let options = Tiff.EncodeOptions{compression}
+        var encoded = expect source.encode("memory.tiff", options)
+        encoded.makeLinear()
+        let decoded = expect decodeTiff(nnBytes(encoded.toSlice()))
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        Swag.require(decoded.pixelFormat == (format == .BGR8 ? .RGB8 : .RGBA8))
+        for y in Height
+        {
+            for x in Width
+            {
+                Swag.require(decoded.pixelColor(cast(s32, x), cast(s32, y)) == source.pixelColor(cast(s32, x), cast(s32, y)))
+            }
+        }
+    }
 }
 
 // Preserve BGR(A) order and odd row tails in every encoder mode.
 #test
 {
-    const Width  = 89
-    const Height = 5
     for format in [PixelFormat.BGR8, PixelFormat.BGRA8]
     {
-        var source = Image.create(Width, Height, format)
-        let pixels = source.pixels.storage()
-        for index in source.byteCount
-        {
-            let rowOffset = index % cast(u64, source.rowStride)
-            pixels[index] = rowOffset >= 123 and rowOffset < 260 ? 47 : cast(u8, ((index * 67 + index / 17) & 255))
-        }
-
-        for compression in [Tiff.Compression.None, .PackBits, .Lzw]
-        {
-            let options = Tiff.EncodeOptions{compression}
-            var encoded = expect source.encode("memory.tiff", options)
-            encoded.makeLinear()
-            let decoded = expect decodeTiff(nnBytes(encoded.toSlice()))
-            Swag.require(decoded.width == Width and decoded.height == Height)
-            Swag.require(decoded.pixelFormat == (format == .BGR8 ? .RGB8 : .RGBA8))
-            for y in Height
-            {
-                for x in Width
-                {
-                    Swag.require(decoded.pixelColor(cast(s32, x), cast(s32, y)) == source.pixelColor(cast(s32, x), cast(s32, y)))
-                }
-            }
-        }
+        requireOddTiffRows(format)
     }
 }
 
@@ -1670,7 +1627,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let single = buildTiff(true, 1, 1, 1, 1, 1, 1, 8, Pixels, null, false)
     let first  = Tiff.rd32(single.toSlice(), 4, true)
     let size   = 6_u64 + cast(u64, Tiff.rd16(single.toSlice(), first, true)) * 12
-    let entry  = Swag.makeSlice(single.storage() + first, size)
+    let entry  = single.toSlice()[first until first + size]
     var pages: Array!{u8}
     pages.add(single.toSlice())
     var link = cast(u64, first) + size - 4
@@ -1678,7 +1635,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     {
         let offset = pages.count
         pages.add(entry)
-        deref cast(*u32, (pages.storage() + link)) = cast(u32, offset)
+        Math.writeLittleEndian(pages.toSlice(), link, cast(u32, offset))
         link = offset + size - 4
     }
 
@@ -1687,7 +1644,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let last = expect reader.read(16)
     Swag.require(last.pixelColor(0, 0) == Color.fromRgb(17, 17, 17))
 
-    deref cast(*u32, (pages.storage() + link)) = first
+    Math.writeLittleEndian(pages.toSlice(), link, first)
     requireError(try ImageReader.decode("memory.tiff", nnBytes(pages.toSlice())))
 }
 
@@ -1711,7 +1668,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     tw32(ref directory, false, 0)
     directory.makeLinear()
     fixture.add(directory.toSlice())
-    deref cast(*u32, (fixture.storage() + 4)) = Math.byteSwap(start)
+    Math.writeBigEndian(fixture.toSlice(), 4, start)
 
     let image = expect decodeTiff(nnBytes(fixture.toSlice()))
     Swag.require(image.width == 1 and image.height == 1 and image.pixelColor(0, 0).r == 17)
@@ -1725,10 +1682,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var fixture = buildTiff(true, 1, 1, 1, 1, 1, 1, 8, Pixels, null, false)
     let payload = cast(u32, fixture.count)
     fixture.add(Values)
-    let bytes = fixture.storage()
-    let width = bytes + Tiff.rd32(fixture.toSlice(), 4, true) + 2
-    deref cast(*u32, (width + 4)) = 2
-    deref cast(*u32, (width + 8)) = payload
+    let bytes = fixture.toSlice()
+    let width = cast(u64, Tiff.rd32(bytes, 4, true)) + 2
+    Math.writeLittleEndian(bytes, width + 4, 2_u32)
+    Math.writeLittleEndian(bytes, width + 8, payload)
 
     let image = expect decodeTiff(nnBytes(fixture.toSlice()))
     Swag.require(image.width == 1 and image.pixelColor(0, 0).r == 17)

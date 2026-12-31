@@ -129,13 +129,11 @@ impl MemoryChecker
             {
                 let place = places[next]
                 next += 1
-                var at = .graph.regions[place].firstLink
-                while at != NoValue
+                for at in .graph.linksOf(place)
                 {
                     let link  = .graph.links[at]
                     let other = .graph.find(link.region)
                     let type  = .graph.regions[other].type
-                    at = link.next
                     .graph.steps += 1
                     if link.kind != .Inside
                     {

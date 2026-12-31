@@ -33,7 +33,7 @@ private impl Decoder
         let pictures = ref .index.pictures
         .stream = try source.openLayout(ref pictures.objects.layout, .ReadWrite | .Delete)
         var setup = stream.config
-        if Mpeg2.nextStartCode(setup.toSlice(), 0) == setup.count and Video.upperFourCc(stream.compression) == AdvancedCode
+        if nextStartCode(setup.toSlice(), 0) == setup.count and Video.upperFourCc(stream.compression) == AdvancedCode
         {
             // Some writers only keep the headers in the first picture.
             let first = pictures.samples[0]
@@ -98,10 +98,10 @@ private impl Decoder
         {
             let track  = owner.getMutable()
             var isOpen = false
-            if track.isPlayable and source.path().count and not track.marks.isEmpty()
+            if track.isPlayable and source.path().count and not track.payload.marks.isEmpty()
             {
                 var failure: Swag.Error
-                let sound = catch track.payload.open(source, ref track.sound, .pictures.originSeconds()) into failure orelse {}
+                let sound = catch track.payload.open(source, ref track.objects.layout, ref track.sound, .pictures.originSeconds()) into failure orelse {}
                 if failure.isEmpty()
                 {
                     isOpen = true

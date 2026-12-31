@@ -929,7 +929,8 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     let reader:  Serialization.IDecoder = ref decoder
     const Names = ["\u00E9\u0301_2", "\uFFFD\u00B7x", "\U00010400",
                    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghi",
-                   "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij"]
+                   "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij",
+                   "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk"]
     for name in Names
     {
         let field = TypeValue{name: name, pointedType: #typeof(u32)}
@@ -947,6 +948,36 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
         Swag.require(number == 37)
         expect reader.endField(field)
         expect reader.end()
+    }
+}
+
+// Opening and closing tags keep a name intact when writing over the bytes it borrows.
+#test
+{
+    const Names = ["shortName", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk"]
+    for name in Names
+    {
+        for closing in [false, true]
+        {
+            var output: ConcatBuffer
+            output.addBytes(name)
+            output.setPosition({})
+
+            var writer: Serialization.Write.Xml
+            writer.startWrite(ref output)
+            let element = TypeValue{name: cast(string, unwrap output.toSlice()), pointedType: #typeof(u32)}
+            if closing
+            {
+                writer.endElement(element)
+            }
+            else
+            {
+                writer.beginElement(element)
+            }
+
+            let expected = String.join(closing ? "</" : "<", name, ">")
+            Swag.require(output.toString() == expected)
+        }
     }
 }
 

@@ -487,8 +487,9 @@ impl GraphBalance
         where result from me
         => .tunedWorkerIndex ? ref .workerTuners[.tunedWorkerIndex - 1].tuner : ref .tuner
 
-    // Lower bound required by a pass's hard item limit.
-    func minimumParts(items, maxItems: u32)->u32 => items and maxItems ? 1 + (items - 1) / maxItems : 1
+    // Lower bound required by a pass's item limit, at most `MaxParts`: every part costs a command
+    // list, so a pass of millions of items takes longer lists rather than thousands of them.
+    func minimumParts(items, maxItems: u32)->u32 => items and maxItems ? Math.min(1 + (items - 1) / maxItems, MaxParts) : 1
 
     // Upper bound considered by the adaptive splitter before applying a hard item limit.
     func maximumAdaptiveParts(items: u32)->u32 => Math.min(MaxParts, Math.max(items / MinItems, 1))

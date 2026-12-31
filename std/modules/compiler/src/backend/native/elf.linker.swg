@@ -126,13 +126,16 @@ func linkObjects(program: *Native.Program, archives, libraries: [..] const Nativ
     linker.resolveProgram(archives)
 }
 
+// Returns whether some bytes start as an object or a library of Linux does.
+private func isElf(bytes: [..] const u8)->bool => bytes.count >= HeaderSize and cast(string, bytes[until 4]) == "\x7FELF"
+
 // Returns the name that the programs linked with a shared library look for, `file` when it states none, or nothing when
 // it is not a library.
 func nameOfLibrary(bytes: [..] const u8, file: string)->String
 {
     const NameTag = 14_u64
 
-    if bytes.count < HeaderSize or cast(string, bytes[until 4]) != "\x7FELF"
+    if not isElf(bytes)
     {
         // `libm.so` can be a text for the linker of C.
         return {}
@@ -167,11 +170,9 @@ private impl Linker
     mtd read(file: *const NativeArchive) fail
     {
         const Relocatable = 1_u16
-        const MachineX64  = 62_u16
 
         let bytes = file.bytes
-        if bytes.count < HeaderSize or
-           cast(string, bytes[until 4]) != "\x7FELF" or
+        if not isElf(bytes) or
            bytes[4] != 2 or
            Math.readLittleEndian!{u16}(bytes, 16) != Relocatable or
            Math.readLittleEndian!{u16}(bytes, 18) != MachineX64
@@ -198,7 +199,7 @@ private impl Linker
     {
         let file  = ref .libraries[index]
         let bytes = file.bytes
-        if bytes.count < HeaderSize or cast(string, bytes[until 4]) != "\x7FELF"
+        if not isElf(bytes)
         {
             try refuse(Format.toString("'%' is not a shared library for Linux", file.name))
         }
@@ -895,12 +896,5 @@ private func readSymbols(object: *InputObject, section: *const InputSection) fai
 
 private func textAt(object: *const InputObject, names: *const InputSection, offset: u32)->string
 {
-    if offset >= names.size
-    {
-        return ""
-    }
-
-    let bytes = object.bytes[names.offset + offset until names.offset + names.size]
-    let end   = Utf8.indexOf(bytes, 0_u8)
-    return cast(string, bytes[until end == Swag.U64.Max ? bytes.count : end])
+    return offset < names.size ? Native.terminatedText(object.bytes[names.offset + offset until names.offset + names.size]) : ""
 }

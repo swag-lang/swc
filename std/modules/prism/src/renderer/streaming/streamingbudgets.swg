@@ -44,9 +44,12 @@ impl StreamingBudgets
         return splitShare(streamingShare(memory, streamedBytes))
     }
 
-    private func splitShare(share: u64)->StreamingBudgets
+    // Gives the geometry a third of `share`, or more when the geometry no plan can drop, `needed`
+    // bytes, does not fit there: at most two thirds. Without that room a large scene never loads
+    // the cluster roots that replace its heaviest levels, whatever the images leave unused.
+    internal func splitShare(share: u64, needed = 0_u64)->StreamingBudgets
     {
-        let mesh = share / 3
+        let mesh = Math.max(share / 3, Math.min(needed, share - share / 3))
         if share < MinMesh + MinImage
         {
             return {mesh, share - mesh}
@@ -74,7 +77,7 @@ impl StreamingBudgets
         return besideShare(share, memory.heapCount != 0, mesh, image)
     }
 
-    private func besideShare(share: u64, known: bool, mesh, image: maybe *const u64)->StreamingBudgets
+    private func besideShare(share: u64, known: bool, mesh, image: maybe *const u64, needed = 0_u64)->StreamingBudgets
     {
         func rest(share, taken, usual, preferred: u64)->u64
         {
@@ -82,7 +85,7 @@ impl StreamingBudgets
             return Math.min(usual, left < preferred ? left : left - left % Granule)
         }
 
-        var result = known ? splitShare(share) : StreamingBudgets{MinMesh, MinImage}
+        var result = known ? splitShare(share, needed) : StreamingBudgets{MinMesh, MinImage}
         if mesh
         {
             result.mesh = deref mesh
@@ -145,6 +148,7 @@ struct RendererMemory
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.
         imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
+        imageWaitingCook: u32            // Visible textures waiting for memory to finish cooking.
         imageSettled:   u32              // Of those, images settled under the current budget, including failures.
         streamingShare: u64              // Bytes available to streaming detail after fixed storage and the reserve, at the last device memory sample.
         manualOvercommit: u64            // Bytes by which manual detail allowances exceed that share, or zero when device memory is unknown.
@@ -210,6 +214,7 @@ impl Renderer
             result.imageMissing = sample.visibleMissing
             result.imageCoarse  = sample.visibleCoarse
             result.imageSettled = sample.visibleSettled
+            result.imageWaitingCook = sample.waitingCook
         }
 
         return result
@@ -262,7 +267,8 @@ internal impl Renderer
         let image = detailAllowance(.imageMemoryBudget, base.image)
         let derived = StreamingBudgets.besideShare(.deviceStreamingShare, known,
                                                    .meshBudgetSet ? ref mesh : null,
-                                                   .imageBudgetSet ? ref image : null)
+                                                   .imageBudgetSet ? ref image : null,
+                                                   .meshStreaming ? .meshStreaming.neededBytes : 0)
         let current  = StreamingBudgets{detailAllowance(.meshMemoryBudget, previous.mesh),
                                         detailAllowance(.imageMemoryBudget, previous.image)}
         let followed = settle ? current.follow(derived) : derived

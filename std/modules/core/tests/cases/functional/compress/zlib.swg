@@ -363,6 +363,30 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     Swag.require(Slice.equals(output.toSlice(), expected))
 }
 
+// A damaged stream gives what comes before the damage, and all of its content when only the checksum is wrong.
+#test
+{
+    var input: Array!{u8}
+    var state = 1_u32
+    for _ in 20_000
+    {
+        state = state * 25_173 % 65_536 + 13_849
+        input.add(cast(u8, (state >> 8) & 31))
+    }
+
+    var codec: Compress.ZLib
+    var packed = expect codec.compress(input.toSlice())
+    let half   = codec.decompressPrefix(packed.toSlice()[until packed.count / 2], input.count)
+    Swag.require(half.count > 1000 and half.count < input.count)
+    Swag.require(Slice.equals(half.toSlice(), input.toSlice()[until half.count]))
+    Swag.require(codec.decompressPrefix(packed.toSlice(), 100).count <= 100)
+
+    packed[packed.count - 1] ^= 1
+    Swag.require(Slice.equals(codec.decompressPrefix(packed.toSlice(), input.count).toSlice(), input.toSlice()))
+    packed[0] = 0
+    Swag.require(codec.decompressPrefix(packed.toSlice(), input.count).isEmpty())
+}
+
 // Direct output stays inside the supplied range even on the final overlapping match.
 #test
 {

@@ -302,7 +302,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {})
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 3 and renderer.rayScene.frame.counts[0] == 36)
+    Swag.require(renderer.rayScene.placedCount() == 3 and renderer.rayScene.frame.counts[0] == 36)
     let revision = renderer.rayScene.instanceRevision
     let placementHash = renderer.rayScene.probePlacementHash()
     let begin    = device.bufferWrites.count
@@ -353,13 +353,13 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     world.remove(first)
     other.remove(second)
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 2 and renderer.rayScene.frame.counts[0] == 24)
-    Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 5)
+    Swag.require(renderer.rayScene.placedCount() == 2 and renderer.rayScene.frame.counts[0] == 24)
+    Swag.require(renderer.rayScene.placedInstance(1).toWorld[0].w == 5)
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances.count == 2 and renderer.rayScene.instances[1].toWorld[0].w == 2)
+    Swag.require(renderer.rayScene.placedCount() == 2 and renderer.rayScene.placedInstance(1).toWorld[0].w == 2)
     other.setTransform(first, Matrix4x4.createTranslation({9, 0, 0}))
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
-    Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
+    Swag.require(renderer.rayScene.placedInstance(1).toWorld[0].w == 9)
     let rays = ref renderer.rayScene
     let moved = rays.probePlacementHash()
     Swag.require(moved != placementHash)
@@ -660,6 +660,48 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     Swag.require(Memory.compare(proposals.toSlice().buffer, rays.lightTable.entries.toSlice().buffer, proposals.count * #sizeof(AliasEntry)) == 0)
 }
 
+// The static camera selects secondary geometry independently of raster
+// slots. Changing the eye can replace a ray instance at the same count.
+#test
+{
+    var scene = screenCube()
+    scene.rayVisibility = {distance: 10, minRadiusDegrees: 5}
+    for x in [0_f32, 40]
+    {
+        scene.nodes[0].instances.add(Transform3{{x, 0, 0}, Quaternion.Identity, Vector3.One})
+    }
+
+    scene.nodes[0].instances.add(Transform3{{5, 0, 0}, Quaternion.Identity, {0.01, 0.01, 0.01}})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.globalIllumination.enabled = true
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extractCameraScene(ref scene, {}, false)
+    let rays = ref renderer.rayScene
+    rays.place(ref world)
+    Swag.require(world.instanceCount() == 3 and rays.placedCount() == 1)
+    Swag.require(rays.placedInstance(0).toWorld[0].w == 0)
+    let firstSeeds = RayScene.placementCoverageSeeds(ref world)
+    let revision = world.raySelection.revision
+    world.updateDistanceBlocks(ref scene, {0, 0, 1}, false)
+    Swag.require(world.raySelection.revision == revision)
+    world.updateDistanceBlocks(ref scene, {40, 0, 0}, false)
+    rays.place(ref world)
+    Swag.require(rays.placedCount() == 1 and rays.placedInstance(0).toWorld[0].w == 40)
+    let secondSeeds = RayScene.placementCoverageSeeds(ref world)
+    world.updateDistanceBlocks(ref scene, {80, 0, 0}, false)
+    rays.place(ref world)
+    Swag.require(not rays.placedCount())
+    world.updateDistanceBlocks(ref scene, {}, true)
+    rays.place(ref world)
+    Swag.require(rays.placedCount() == 3 and world.still)
+    let seeds = RayScene.placementCoverageSeeds(ref world)
+    Swag.require(firstSeeds.count == 1 and secondSeeds.count == 1)
+    Swag.require(firstSeeds[0] == seeds[0] and secondSeeds[0] == seeds[1] and seeds[0] != seeds[1])
+}
+
 // Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,
 // a slot reuse, a world copy and lost log history exercise the fallback to that full build.
 #test
@@ -704,14 +746,18 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
         rays.place(world)
         fresh.preparedPlacement = 0
         fresh.place(world)
-        Swag.require(rays.instances.count == fresh.instances.count and rays.instanceBoxes.count == fresh.instanceBoxes.count)
+        Swag.require(rays.placedCount() == fresh.placedCount() and rays.ordered.count == fresh.ordered.count)
         Swag.require(rays.probePlacementHash() == fresh.probePlacementHash())
-        let count = rays.instances.count
-        Swag.require(Memory.compare(rays.instances.toSlice().buffer, fresh.instances.toSlice().buffer, count * #sizeof(TracedInstance)) == 0)
+        let count = rays.placedCount()
+        for index in count
+        {
+            Swag.require(Memory.bytesEqual(rays.placedInstance(index), fresh.placedInstance(index)))
+        }
+
         Swag.require(Memory.compare(rays.instanceBoxes.toSlice().buffer, fresh.instanceBoxes.toSlice().buffer, count * #sizeof(Bounds)) == 0)
         for instance, index in rays.instanceOrder
         {
-            Swag.require(Memory.bytesEqual(ref rays.ordered[index], ref rays.instances[instance]))
+            Swag.require(rays.orderedLocations[instance] == index)
         }
 
         requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)

@@ -14,6 +14,7 @@ private enum GroupLayout: u8
 
 // Puts the short bodies on one line, or splits them, as the options ask.
 func arrangeShortBlocks(model: *Model)
+    where ends model.text
 {
     var layouts: Array!{GroupLayout}
     findGroupLayouts(model, ref layouts)
@@ -67,6 +68,7 @@ func arrangeShortBlocks(model: *Model)
 
 // Places the braces of the bodies that span several lines, then what follows them.
 func arrangeBraces(model: *Model)
+    where ends model.text
 {
     for ref block in model.blocks where model.canEditRange(block.open, block.close)
     {

@@ -2,6 +2,25 @@
 
 using Core, Core.Math
 
+#test
+{
+    var maps: VirtualShadowMaps
+    maps.streamWorld = 2000000
+    maps.pacePages(2000000, 64, 0, 16)
+    Swag.require(maps.fullQuota == 1)
+    maps.stats = {drawingSlots: 1, casterDraws: 500}
+    maps.statsSerial = 1
+    maps.pacePages(2000000, 64, 0.5, 16)
+    Swag.require(maps.fullQuota == 2)
+    maps.pacePages(2000000, 64, 0.5, 16)
+    Swag.require(maps.fullQuota == 2)
+    maps.statsSerial += 1
+    maps.pacePages(2000000, 64, 10, 16)
+    Swag.require(maps.fullQuota == 1)
+    maps.pacePages(2000000, 0, 0, 16)
+    Swag.require(maps.fullQuota == 0)
+}
+
 // Failing to allocate a replacement must leave the warm pool and its page records usable.
 #test
 {
@@ -655,6 +674,17 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     maps.update(ref world, camera, light, settings)
     Swag.require(maps.slots == 4)
 
+    maps.pacePages(world.lifetime, 4, 0, 16)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level == 0)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level == 0)
+    maps.clearState = true
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 1 and maps.groups[0].level != 0)
+
     settings.virtual.fullPagesPerFrame = 0
     maps.update(ref world, camera, light, settings)
     Swag.require(maps.slots == 0)
@@ -948,6 +978,60 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
     }
 
     Swag.require(pages == 24)
+}
+
+// Rectangles merge while a frame lists them, so that a burst of any size holds a bounded list
+// that still covers the first and the last change.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(32)
+    placeSun(ref maps, ref world)
+    maps.invalidations.clear()
+    maps.invalidateBox(world.boxes[0])
+    let first = maps.invalidations.toSlice()[0]
+    var peak  = 0_u64
+    for _ in VirtualShadowMaps.HeldInvalidations * 2
+    {
+        maps.invalidateBox(world.boxes[1])
+        peak = Math.max(peak, maps.invalidations.count)
+    }
+
+    let last = maps.invalidations.back()
+    Swag.require(peak <= VirtualShadowMaps.HeldInvalidations)
+    maps.mergeInvalidations()
+    Swag.require(maps.invalidations.count <= VirtualShadowMaps.MaxInvalidations)
+    for change in [first, last]
+    {
+        var covered = 0_u32
+        for merged in maps.invalidations where merged.light == change.light and merged.level == change.level
+        {
+            covered += merged.rect.intersection(change.rect).count()
+        }
+
+        Swag.require(covered >= change.rect.count(), "a merged list lost a changed page")
+    }
+}
+
+// Only the instances that move keep the placement they had.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(32)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.placed.isEmpty())
+
+    let first = world.instanceOf(0)
+    world.setTransform(first, Matrix4x4.createTranslation({1, 0, 0}))
+    placeSun(ref maps, ref world)
+    Swag.require(maps.placed.count == 1 and maps.placed.contains(first.slot))
+    world.remove(first)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.placed.isEmpty())
 }
 
 // The grid survives both directions of a dynamic resolution step. Only the sampling footprint changes.

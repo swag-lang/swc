@@ -119,6 +119,86 @@ using Core, Core.Math
     Swag.require(drawn > 5 and shown > 10 and shown < 45, Format.toString("% clusters drawn, % visible", drawn, shown))
 }
 
+// The views of the primitives without a gate can take every word of the pool, when it has no room for all of them. A gated view that comes
+// next then draws its classic level, and no view writes past the pool.
+#test
+{
+    const Seeds     = 3_u32
+    const ViewWords = 4_u32     // For a hierarchy of one group.
+    const PoolWords = ViewWords * 2
+    const Guard     = 0xABCD_1234_u32
+
+    var tables: Array!{u32}
+    addRecord(ref tables, Shading.ClusterMesh{groups: Shading.ClusterMeshWords, groupCount: 1, bounds: Shading.CutNone})
+    addRecord(ref tables, Shading.ClusterGroup{reachLow: [-1, -1, -1], reachHigh: [1, 1, 1]})
+
+    // The instances: the rows of an identity transform, then what this step does not need.
+    var draws: Array!{f32}
+    for _ in Seeds
+    {
+        draws.add([1.0_f32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+        draws.resize(draws.count + (Shading.DrawRecordVectors - 4) * 4)
+    }
+
+    // The frame, the seeding of a primitive without a gate and of one with a gate, then this gate.
+    let primitiveAt = cast(u32, #sizeof(Shading.CutFrame) / 4)
+    let gateAt      = primitiveAt + 2 * cast(u32, #sizeof(Shading.CutPrimitive) / 4)
+    let seedBase    = Shading.CutHeaderWords
+    let pool        = seedBase + Shading.CutWorkWords + Seeds * 3
+    let resolved    = pool + PoolWords + ViewWords
+    let queue       = resolved + Seeds * Shading.ResolvedWords
+    var frame = Shading.CutFrame{pool: pool, poolWords: PoolWords, gatedPool: ViewWords, resolved: resolved, queue: queue, queueSize: Seeds,
+                                 pixels: 1, error: 1, cullTable: Shading.CutNone}
+    frame.toClip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    var words: Array!{u32}
+    addRecord(ref words, frame)
+    addRecord(ref words, Shading.CutPrimitive{mesh: 0})
+    addRecord(ref words, Shading.CutPrimitive{mesh: 0, gates: [Shading.CutNone, gateAt]})
+    addRecord(ref words, Shading.CutGate{levels: 1})
+    addRecord(ref words, Shading.CutLevel{measure: 3, indices: 3})
+
+    // The seeds, those of the gated primitive last, then the pool, with a guard behind it.
+    var output: Array!{u32}
+    output.resize(seedBase)
+    addRecord(ref output, Shading.CutWork{seeds: Seeds})
+    for seed in Seeds
+    {
+        addRecord(ref output, Shading.CutSeed{slot: seed, primitive: seed == Seeds - 1 ? 2 : 0})
+    }
+
+    output.resize(cast(u64, pool) + PoolWords)
+    for _ in ViewWords
+    {
+        output.add(Guard)
+    }
+
+    output.resize(cast(u64, queue) + Seeds * 2)
+    var trial: StageTrial
+    trial.add(tables.toSlice())
+    trial.add(words.toSlice())
+    trial.add(output.toSlice())
+    trial.add(draws.toSlice())
+    let push = Shading.ClusterCutPush{seedBase: seedBase, seedTable: primitiveAt, seedCapacity: Seeds, cutStamp: 1, step: cast(u32, Shading.ClusterCutStep.Setup)}
+    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(1), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
+    {
+        push.tables    = tables[0]
+        push.views     = tables[1]
+        push.outputs   = tables[2]
+        push.drawTable = tables[3]
+    })
+
+    let result = Swag.makeSlice(cast([*] const u32, trial.results[2].toSlice().buffer), output.count)
+    for word in ViewWords
+    {
+        Swag.require(result[pool + PoolWords + word] == Guard, "a view wrote past the pool")
+    }
+
+    let views = Swag.makeSlice(cast([*] const Shading.ResolvedView, cast(*const void, ref result[resolved])), Seeds)
+    Swag.require(views[0].isValid != 0 and views[0].visited == 1)
+    Swag.require(views[1].isValid != 0 and views[1].visited == 1)
+    Swag.require(views[2].isValid != 0 and views[2].visited == 0, "a gated view without room did not draw its classic level")
+}
+
 private func addRecord!{T}(words: *Array!{u32}, record: T)
 {
     words.add(Swag.makeSlice(cast([*] const u32, cast(*const void, ref record)), #sizeof(T) / 4))

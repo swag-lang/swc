@@ -1976,3 +1976,28 @@ func firstSpan(pattern: string, subject: string)->Parser.Span fail
     Swag.require(expression.match(long.toString()))
     Swag.require(expression.getCapture(1) == shortGroup)
 }
+
+// A class that accepts nothing leaves no byte to scan for, and the pattern never matches there.
+#test
+{
+    struct Case
+    {
+        pattern: string
+        found:   bool
+    }
+
+    let cases: [..] const Case = [
+        {"[^\\x{0}-\\x{10FFFF}]b?", false},
+        {"[^\\s\\S]+",              false},
+        {"a[^\\s\\S]b?",            false},
+        {"[^\\s\\S]b?|c[^\\s\\S]",  false},
+        {"[^\\s\\S]b?|cd?",         true}]
+
+    for ref item in cases
+    {
+        var expression = expect Parser.RegExp.create(item.pattern)
+        Swag.require(expression.find("abc").found == item.found)
+        Swag.require(expression.findAll("abc").count == (item.found ? 1 : 0))
+        Swag.require(not expression.match("abc"))
+    }
+}

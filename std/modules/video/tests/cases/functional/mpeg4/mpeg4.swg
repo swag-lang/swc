@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Pixel
 
@@ -9,7 +10,19 @@ using Core, Core.Errors, Pixel
 // reference holds.
 func mpeg4AssertStream(name, container: string, frameCount: u64, strays = 0_u64)
 {
-    var reader    = expect Reader.open(videoFixturePath(Format.toString("%.%", name, container).toString()))
+    func requirePlane(plane, reference: [..] const u8, at, found: *u64)
+    {
+        for value in plane
+        {
+            let difference = Math.abs(cast(s32, value) - cast(s32, reference[deref at]))
+            Swag.require(difference <= 1)
+            deref found += cast(u64, difference)
+            deref at    += 1
+        }
+    }
+
+    let path      = videoFixturePath(Format.toString("%.%", name, container).toString())
+    var reader    = expect Reader.open(path)
     let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", name).toString()))
     var at        = 0_u64
     var found     = 0_u64
@@ -17,16 +30,9 @@ func mpeg4AssertStream(name, container: string, frameCount: u64, strays = 0_u64)
     for index in frameCount
     {
         expect reader.decodeFramePlanesInto(ref frame, index)
-        for plane in [ref frame.luma, ref frame.chromaB, ref frame.chromaR]
-        {
-            for value in deref plane
-            {
-                let difference = Math.abs(cast(s32, value) - cast(s32, reference[at]))
-                Swag.require(difference <= 1)
-                found += cast(u64, difference)
-                at    += 1
-            }
-        }
+        requirePlane(frame.luma.toSlice(), reference.toSlice(), ref at, ref found)
+        requirePlane(frame.chromaB.toSlice(), reference.toSlice(), ref at, ref found)
+        requirePlane(frame.chromaR.toSlice(), reference.toSlice(), ref at, ref found)
     }
 
     Swag.require(at == reference.count)
@@ -106,7 +112,7 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
     var bytes: [Length] u8
     for prefix in [0_u64, 1, 15, 16, 17, 31, 32, 60, 63, 64, 76]
     {
-        Memory.set(ref bytes[0], 0x55, Length)
+        Slice.fill(bytes, 0x55_u8)
         bytes[prefix]     = 0
         bytes[prefix + 1] = 0
         bytes[prefix + 2] = 1
@@ -114,11 +120,11 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
 
         for at in prefix + 1
         {
-            Swag.require(Mpeg4.nextStartCode(bytes, at) == prefix)
+            Swag.require(nextStartCode(bytes, at) == prefix)
         }
 
-        Swag.require(Mpeg4.nextStartCode(bytes, prefix + 1) == Length)
-        Swag.require(Mpeg4.nextStartCode(bytes[until prefix + 3], 0) == prefix + 3)
+        Swag.require(nextStartCode(bytes, prefix + 1) == Length)
+        Swag.require(nextStartCode(bytes[until prefix + 3], 0) == prefix + 3)
     }
 }
 
@@ -176,7 +182,7 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
 
 // One pass of the reference transform over eight values `stride` apart. The row pass rounds by
 // half its shift; the column pass carries its rounding as a bias on the first value.
-func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias: s32)
+func mpeg4ReferencePass(values: [..] s32, stride: u64, shift: u32, rounding, bias: s32)
 {
     const W1 = 22725
     const W2 = 21407
@@ -221,7 +227,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
         var expected: [64] s32 = deref block
         for y in 8_u64
         {
-            let row  = cast([*] s32, ref expected[y * 8])
+            let row  = expected[y * 8 until y * 8 + 8]
             var rest = 0_s32
             for x in 1_u64 until 8_u64
             {
@@ -245,7 +251,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 
         for x in 8_u64
         {
-            mpeg4ReferencePass(cast([*] s32, ref expected[x]), 8, 20, 0, (1 << 19) / 16383)
+            mpeg4ReferencePass(expected[x until expected.count], 8, 20, 0, (1 << 19) / 16383)
         }
 
         var paired: [64] s16
@@ -444,7 +450,8 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 // A player behind its clock jumps forward to the next clean picture, never back to the last one.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-bvop.mkv"))
+    let path   = videoFixturePath("ffmpeg-mpeg4-bvop.mkv")
+    var reader = expect Reader.open(path)
     Swag.require(reader.syncFrameAt(0) == 0)
     Swag.require(reader.syncFrameAt(1) == 30)
     Swag.require(reader.syncFrameAt(30) == 30)
@@ -455,7 +462,8 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 // The reader states the geometry from the setup headers, before any plane is read.
 #test
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-simple.mkv"))
+    let path   = videoFixturePath("ffmpeg-mpeg4-simple.mkv")
+    var reader = expect Reader.open(path)
     Swag.require(reader.width() == 96 and reader.height() == 64)
     Swag.require(reader.hasPlanarFrames())
 }
@@ -468,7 +476,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     const VolStartCode: [4] u8 = [0, 0, 1, 0x20]
     let volStart = Slice.findSubslice(bytes.toSlice(), VolStartCode)
     Swag.require(volStart != Swag.U64.Max)
-    let volEnd = Mpeg4.nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
+    let volEnd = nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
     Swag.require(volEnd > volStart + VolStartCode.count)
 
     var valid: Mpeg4.Decoder
@@ -492,7 +500,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     const VolStartCode: [4] u8 = [0, 0, 1, 0x20]
     let volStart = Slice.findSubslice(bytes.toSlice(), VolStartCode)
     Swag.require(volStart != Swag.U64.Max)
-    let volEnd = Mpeg4.nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
+    let volEnd = nextStartCode(bytes.toSlice(), volStart + VolStartCode.count)
     Swag.require(volEnd > volStart + VolStartCode.count)
 
     var valid: Mpeg4.Decoder
@@ -529,10 +537,10 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 
     var header: Mpeg4.PlaneHeader
     var index  = 0_u64
-    var reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroForward[0], ZeroForward.count))
+    var reader = Mpeg4.BitReader.create(ZeroForward)
     requireError(try decoder.readPacketHeader(ref reader, ref header, ref index), InvalidFormatError)
 
-    reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroBackward[0], ZeroBackward.count))
+    reader = Mpeg4.BitReader.create(ZeroBackward)
     requireError(try decoder.readPacketHeader(ref reader, ref header, ref index), InvalidFormatError)
 }
 

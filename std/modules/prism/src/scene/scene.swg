@@ -116,6 +116,7 @@ struct Scene
         waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:            Array!{Camera}                // Cameras placed by nodes.
         drawAtmosphere:     bool                          // Use atmospheric directional lights to shade the visible sky.
+        rayVisibility:      RayVisibility                 // Authored limits for secondary rays in a static single-camera [[Prism.View]].
         environmentIntensity: f32 = 1                    // Authored multiplier of the environment light, linear and nonnegative.
         environment:        Pixel.Image                   // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.
@@ -252,6 +253,17 @@ impl Scene
             measured.resize(.meshes.count)
         }
 
+        // A map can place millions of instances, and one node most of them: the work is cut by placement.
+        struct PlacedRun
+        {
+            node:   u64
+            first:  u64
+            count:  u64
+            bounds: Bounds
+        }
+
+        const RunPlacements = 4096_u64
+        var placed: Array!{PlacedRun}
         for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
             if not boxes.count and measured[node.mesh].isEmpty()
@@ -259,17 +271,39 @@ impl Scene
                 measured[node.mesh] = .meshes[node.mesh].bounds()
             }
 
-            let local = boxes.count ? boxes[node.mesh] : measured[node.mesh]
+            let count = node.placementCount()
+            for run in (count + RunPlacements - 1) / RunPlacements
+            {
+                let first = run * RunPlacements
+                placed.add({node: index, first: first, count: Math.min(count - first, RunPlacements)})
+            }
+        }
+
+        let runs   = placed.toSlice()
+        let nodes  = .nodes.toSlice()
+        let worlds = transforms.toSlice()
+        let locals = boxes.count ? boxes : measured.toSlice()
+        parallel for |runs, nodes, worlds, locals| index in runs.count
+        {
+            let run   = ref runs[index]
+            let node  = ref nodes[run.node]
+            let world = worlds[run.node]
+            let local = locals[node.mesh]
             if node.instances.isEmpty()
             {
-                result.add(local.transformed(transforms[index]))
+                run.bounds = local.transformed(world)
                 continue
             }
 
-            for instance in node.instances
+            for instance in node.instances.toSlice()[run.first until run.first + run.count]
             {
-                result.add(local.transformed(instance.toMatrix4x4().multiplied(transforms[index])))
+                run.bounds.add(local.transformed(instance.toMatrix4x4().multiplied(world)))
             }
+        }
+
+        for ref run in placed
+        {
+            result.add(run.bounds)
         }
 
         for ref water in .waterSurfaces where water.geometry == .Bounded

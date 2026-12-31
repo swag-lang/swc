@@ -59,6 +59,10 @@ struct ShadowCasterSlots
 // that place each bucket's mesh, mirrored or not, so the culled buffer holds that many words for
 // every view.
 //
+// A streamed primitive uploaded with its whole geometry is drawn from a bucket too until its first
+// level arrives: a large scene places millions of them before its meshes are cooked. One that has
+// no geometry at all yet is listed by neither processor.
+//
 // The streamed primitives whose camera views the instance culling seeds ([[ClusterSeeding]]) are
 // culled here too, and seed the cut of their casters in each view the pass culls (std.prism.098):
 // the cut builds the view of each caster it is seeded with, decides between its clusters and its
@@ -71,6 +75,8 @@ struct ShadowCulling
     active:     bool             // Whether the shadow views of the current frame cull on the GPU.
     primitives: Array!{bool}     // Whether the GPU draws each primitive in the shadow views, or seeds the cut of its casters.
     meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
+    whole:      Array!{bool}     // Whether each primitive casts its whole geometry while its first level streams ([[Renderer.castsWhole]]).
+    empty:      Array!{bool}     // Whether each primitive has nothing to cast until its first level arrives ([[Renderer.castsNothing]]).
     seeds:      Array!{ShadowSeedPipelines}
     source:     u64              // Revision of the camera's culling lists, zero for none.
     revision:   u64              // Changes when the lists do.
@@ -153,7 +159,9 @@ impl ShadowCulling
             let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             // Fixed streamed prototypes still contribute classic caster demand on the CPU.
-            .primitives.add(((eligible and not renderer.cullsFixedStream(primitive)) or seeded) and lit)
+            let whole = primitive < .whole.count and .whole[primitive]
+            let empty = primitive < .empty.count and .empty[primitive]
+            .primitives.add(empty or (((eligible and not renderer.cullsFixedStream(primitive)) or whole or seeded) and lit))
         }
 
         for mesh in renderer.meshFirst.count - 1
@@ -181,6 +189,8 @@ impl ShadowCulling
         .buffers.clear()
         .buckets.clear()
         .ordinals.clear()
+        .whole.clear()
+        .empty.clear()
         .seeds.clear()
         .source   = 0
         .cpuSlots = {}
@@ -258,13 +268,27 @@ impl Renderer
         for candidate, primitive in candidates
         {
             var next: ShadowSeedPipelines
-            if candidate
+            if candidate or .waitingShadowRoot(primitive)
             {
                 next = try .shadowSeedPipelines(cast(u32, primitive))
             }
 
             changed = changed or (next.paged == PipelineCache.Missing) != (culling.seeds[primitive].paged == PipelineCache.Missing)
             culling.seeds[primitive] = next
+        }
+
+        // A level that arrives takes the primitive out of the buckets of whole geometry, or gives
+        // it something to cast.
+        changed = changed or culling.whole.count != .primitives.count
+        culling.whole.resize(.primitives.count)
+        culling.empty.resize(.primitives.count)
+        for primitive in .primitives.count
+        {
+            let whole = .castsWhole(primitive)
+            let empty = .castsNothing(primitive)
+            changed = changed or whole != culling.whole[primitive] or empty != culling.empty[primitive]
+            culling.whole[primitive] = whole
+            culling.empty[primitive] = empty
         }
 
         if changed or culling.source != .cullRevision
@@ -274,6 +298,43 @@ impl Renderer
         // The CPU caster filter runs after this step. Keep all casters there if the
         // replicated lists cannot be bound, even if the camera's lists still fit.
         culling.active = .fitsShadowCulling(table, views)
+    }
+
+    // Reports whether streamed primitive `primitive` draws the whole geometry it was uploaded with,
+    // until its first level arrives. Without a level to choose or to ask for, the GPU culls its
+    // casters as those of a primitive that does not stream.
+    private mtd const castsWhole(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if let streaming = .meshStreaming
+        {
+            return primitive < streaming.byPrimitive.count and
+                   streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed and
+                   not gpu.levelCount and
+                   gpu.indexCount != 0 and
+                   gpu.indices.isValid() and
+                   not .materials[gpu.material].transparent
+        }
+
+        return false
+    }
+
+    // Reports whether streamed primitive `primitive` has no geometry yet, neither its own nor a
+    // level: no processor has a caster to list for it. A large scene places millions of such
+    // instances while its meshes load.
+    private mtd const castsNothing(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if let streaming = .meshStreaming
+        {
+            return primitive < streaming.byPrimitive.count and
+                   streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed and
+                   not gpu.levelCount and
+                   not gpu.indexCount and
+                   not .cullPrimitives[primitive]
+        }
+
+        return false
     }
 
     private func shadowRedraws(shadows: *const ShadowMaps)->u64
@@ -303,7 +364,7 @@ impl Renderer
 
             // Count every eligible regular bucket. A pending pipeline can only
             // reduce the actual allocation once the draw lists are prepared.
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and (.cullPrimitives[primitive] or culling.whole[primitive])
             {
                 buckets += 1
                 entries += capacity
@@ -319,13 +380,38 @@ impl Renderer
         return layout.inputWords <= limit and layout.outputWords <= limit
     }
 
+    // While the streaming loader fills a root, its merged base is already
+    // sufficient to cast. Use the existing per-page instance lists instead
+    // of sorting every placement on the CPU for every shadow view.
+    private mtd const waitingShadowRoot(primitive: u64)->bool
+    {
+        let gpu = ref .primitives[primitive]
+        if not .shadows.virtual.marking or not gpu.levelCount or gpu.levelResident + 1 != gpu.levelCount
+        {
+            return false
+        }
+
+        if let streaming = .meshStreaming where primitive < streaming.byPrimitive.count
+        {
+            let index = streaming.byPrimitive[primitive]
+            if index != MeshStreaming.NotStreamed
+            {
+                let mesh = ref streaming.meshes[index]
+                return mesh.pack and not mesh.clustersFailed and not mesh.clusters.isEmpty() and
+                       not mesh.clusters.isGroupResident(mesh.clusters.root())
+            }
+        }
+
+        return false
+    }
+
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
         if .materials[gpu.material].filtersLight or
            .materials[gpu.material].castsNoShadow or
            .materials[gpu.material].frontFaceShadow or
-           not .seedsClusterCut(primitive) or
+           (not .seedsClusterCut(primitive) and not .waitingShadowRoot(primitive)) or
            not gpu.indexCount or
            gpu.levelResident >= gpu.levelCount
         {
@@ -429,7 +515,7 @@ impl Renderer
                 continue
             }
 
-            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and .cullPrimitives[primitive]
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where culling.primitives[primitive] and (.cullPrimitives[primitive] or culling.whole[primitive])
             {
                 let pipeline = try .pipelineFor(ref .primitives[primitive], .Shadow, false, false)
                 if try .materialPipelineReady(pipeline, cache)
@@ -639,7 +725,9 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             pipeline = bucket.pipeline
         }
 
-        constants.draw     = bucket.position
+        let compact = binBase and bucket.pageBin != NoLevel and bucket.isInstanced()
+        constants.drawSlots = compact ? counts.entry : cut.entry
+        constants.draw     = compact ? binBase + bucket.pageBin + 5 : bucket.position
         constants.material = gpu.material
         if bucket.level != NoLevel
         {
@@ -660,14 +748,22 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
-        if counts.isValid() and bucket.capacity == 1
+        if compact
         {
-            commands.drawIndexedIndirect(counts.buffer, countOffset, 1)
+            commands.drawIndexedIndirect(counts.buffer, cast(u64, binBase + bucket.pageBin) * #sizeof(u32), 1)
         }
         else if binBase and bucket.pageBin != NoLevel
         {
             let bin = cast(u64, binBase + bucket.pageBin)
             commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)
+        }
+        else if counts.isValid() and (bucket.capacity == 1 or bucket.isInstanced())
+        {
+            commands.drawIndexedIndirect(counts.buffer, countOffset, 1)
+        }
+        else if bucket.isInstanced()
+        {
+            commands.drawIndexedIndirect(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), 1)
         }
         else
         {

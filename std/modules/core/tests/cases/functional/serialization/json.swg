@@ -2,6 +2,21 @@
 
 using Swag
 
+#test
+{
+    struct Adapter
+    {
+        name: string
+        identity: string
+    }
+
+    var payload = Adapter{"gpu \"A\"", ""}
+    var encoder: Serialization.Encoder!{Serialization.Write.Json}
+    var buffer:  ConcatBuffer
+    expect encoder.writeAll(ref buffer, payload)
+    Swag.require(buffer.toString() == "{\"name\":\"gpu \\\"A\\\"\",\"identity\":\"\"}")
+}
+
 struct JsonPair
 {
     x: s32

@@ -1047,7 +1047,6 @@ help_ModelEnvironmentRight  Tourner l’éclairage de l’environnement vers la 
 help_ModelExposureUp  Augmenter l’exposition du modèle.
 help_ModelExposureDown  Réduire l’exposition du modèle.
 help_ModelGrid  Afficher ou masquer la grille au sol sous le modèle.
-help_ModelWireframe  Afficher ou masquer les arêtes de la géométrie du modèle.
 help_ModelBounds  Afficher ou masquer les boîtes englobantes du modèle.
 help_ModelNormals  Afficher ou masquer les normales géométriques du modèle.
 help_ModelResetOptions  Rétablir les réglages par défaut de la vue du modèle.

@@ -308,7 +308,7 @@ func compareGrowingTree(gpu: Prism.IDevice, occlusion: bool)
 
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(renderer.drawTable().hasHierarchy() and renderer.gpuCulling.pass.firstFlat == prefix)
-    Swag.require(renderer.gpuCulling.pass.constants.history == 0)
+    Swag.require(renderer.gpuCulling.pass.constants.history & Prism.Shading.CullHistoryValid == 0)
     let grown = gpuCulled(gpu, ref renderer)
     Swag.require(Slice.equals(grown.toSlice(), partial.toSlice()))
 

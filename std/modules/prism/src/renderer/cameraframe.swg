@@ -152,6 +152,7 @@ impl CameraFrame
         }
 
         .updateScale(resolution)
+        .lodPixels *= .resolution.detail.scale
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
         .width          = size.width
         .height         = size.height
@@ -252,6 +253,8 @@ impl CameraFrame
         let resized = .resolution.resize(.outputWidth, .outputHeight, resolution)
         if not resolution.dynamic
         {
+            .resolution.detail = {}
+            .resolution.reducedForTime = false
             let scale = .requestedScale > 0 ? .requestedScale : 1
             if DynamicResolution.snapped(scale, resolution) != .resolution.scale
             {
@@ -271,7 +274,14 @@ impl CameraFrame
 
         if not resized
         {
+            .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
+                                       Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
             discard .resolution.updateMeasured(frameMs, outputMs, resolution)
+        }
+        else
+        {
+            .resolution.detail = {}
+            .resolution.reducedForTime = false
         }
     }
 }

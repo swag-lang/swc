@@ -49,7 +49,6 @@ private struct PlaceAccess
 
 private struct HeldPlace
 {
-    loop:   u32
     load:   u32     // One of the loads
     base:   u32     // Instruction that gives the address of the object
     offset: u64     // Place in the object
@@ -188,7 +187,7 @@ private impl PlaceKeeper
 
         // Fewer than 2^16 steps of less than 2^16 bytes cannot wrap either 64-bit counter.
         let test = function.code[at]
-        if (test.op != .LtS and test.op != .LtU) or
+        if not isIntegerLess(test.op) or
            test.type != .I64 or
            not .isSmall(function, test.b) or
            .startOf(function, test.a, entry, head, latch, at) == NoValue
@@ -285,7 +284,7 @@ private impl PlaceKeeper
                 continue
             }
 
-            .kept.add(HeldPlace{loop, access.at, .finder.homes[access.base], access.place.offset, function.addValue(access.type), .landing[loop]})
+            .kept.add(HeldPlace{access.at, .finder.homes[access.base], access.place.offset, function.addValue(access.type), .landing[loop]})
             .landing[loop] = cast(u32, .kept.count) - 1
             for ref other in .accesses where isInside(graph, other.loop, loop) and isSamePlace(access, other)
             {

@@ -1182,7 +1182,9 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     {
         for key in held.shadowKeys[index * 3]
         {
-            let level = held.pipelines[key & Renderer.DrawIndexMask].level
+            // The casters follow the draws of the camera, and keep their state apart from theirs.
+            let draw  = key & Renderer.DrawIndexMask
+            let level = draw < held.pipelines.count ? held.pipelines[draw].level : held.casterDraws[draw - held.pipelines.count].level
             if level != NoLevel and slots.tryFind(level)
             {
                 result += renderer.meshLevels[level].indexCount / 3
@@ -1566,6 +1568,20 @@ private impl Renderer
     Swag.require(loader.state(blocker) == .Reading and source.heldCount() == 1)
 
     var spent = 0_u64
+    // Neither an absent hierarchy nor a root waiting for its last page
+    // allows a read of the detail page, even with a free request slot.
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    Swag.require(not first.request.isValid() and not spent)
+    mesh.clusters.groups.add({childCount: 1})
+    mesh.clusters.groups.add({firstChild: 1, childCount: 1})
+    second.group = 1
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    Swag.require(not first.request.isValid() and not spent)
+
+    // Both pages belong to the same root for the priority checks below.
+    mesh.clusters.groups.resize(1)
+    mesh.clusters.groups[0].childCount = 2
+    second.group = 0
     renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
     renderer.pumpMeshCluster(streaming, mesh, {0, 1}, ref spent)
     let classic = requestMeshCluster(loader, pack, first, MeshStreaming.CoarsePriority + 3, "Classic cut")

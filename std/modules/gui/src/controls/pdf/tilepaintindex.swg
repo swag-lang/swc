@@ -174,10 +174,10 @@ impl TilePaintIndex
             return
         }
 
-        let firstColumn = Math.max(0, cast(s32, Math.floor(bounds.x / .binSide)))
-        let firstRow    = Math.max(0, cast(s32, Math.floor(bounds.y / .binSide)))
-        let endColumn   = Math.min(.columns, cast(s32, Math.ceil(bounds.right() / .binSide)))
-        let endRow      = Math.min(.rows, cast(s32, Math.ceil(bounds.bottom() / .binSide)))
+        let firstColumn = cast(s32, Math.clamp(Math.floor(bounds.x / .binSide), 0, .columns))
+        let firstRow    = cast(s32, Math.clamp(Math.floor(bounds.y / .binSide), 0, .rows))
+        let endColumn   = cast(s32, Math.clamp(Math.ceil(bounds.right() / .binSide), 0, .columns))
+        let endRow      = cast(s32, Math.clamp(Math.ceil(bounds.bottom() / .binSide), 0, .rows))
         if firstColumn >= endColumn or firstRow >= endRow
         {
             return

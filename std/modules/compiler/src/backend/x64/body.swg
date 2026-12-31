@@ -146,7 +146,7 @@ enum InstForm: u8
 //
 // It is an [[Compiler.IrInst]] whose operands were resolved:
 //
-// - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
+// - `Load`, `Store`, `MemZero`, `Prefetch` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
 // - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`. An inline vector comparison reads
 //   addresses `a` and `c` directly.
@@ -425,7 +425,7 @@ impl Body
                 uses.add(inst.c)
             }
 
-        case .Load, .SlotAddress, .MemZero:
+        case .Load, .SlotAddress, .MemZero, .Prefetch:
             .addressUses(inst.c, uses)
 
         case .Store:
@@ -911,7 +911,7 @@ private impl Body
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
 
-        case .MemZero:
+        case .MemZero, .Prefetch:
             copy.dst = NoValue
             .values[copy.a].uses += 1
 
@@ -1521,7 +1521,7 @@ private impl Body
                 .forward(ref .arguments[inst.b + i])
             }
 
-        case .MemZero:
+        case .MemZero, .Prefetch:
             .forward(ref inst.a)
 
         case .Store, .MemCopy:
@@ -1581,7 +1581,7 @@ private impl Body
         case .Load:
             inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
 
-        case .MemZero:
+        case .MemZero, .Prefetch:
             inst.c = .foldAddress(inst.a, 0)
 
         case .MulHigh:
@@ -1695,7 +1695,7 @@ private impl Body
         let inst = ref .insts[at]
         if inst.form != .None or
            inst.flags != .ImmB or
-           inst.imm <= 1 or
+           inst.imm == 0 or
            inst.imm > 31 or
            (inst.type != .I32 and inst.type != .I64)
         {
@@ -1764,6 +1764,14 @@ private impl Body
             }
 
             .values[value].uses += 1
+            if inst.imm == 1
+            {
+                // For division by two the correction is just the original sign bit.
+                .release(correction.a)
+                correction.a = value
+                return
+            }
+
             .release(inst.a)
             inst.a    = value
             inst.form = .RoundShift
@@ -3432,53 +3440,105 @@ private impl Body
         return false
     }
 
-    // Reads the first operand of a comparison of integers from memory.
-    //
-    // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
-    mtd foldFirstLoad(index, user, first: u32)
+    // The flags replace the other reads in an overflow calculation. Its
+    // arithmetic can now take a single-use operand directly from memory.
+    internal mtd foldCheckedLoad(inst: *Inst, first: u32)
     {
-        const MaxDistance = 32_u32
-
-        let compare = ref .insts[index]
-        if compare.flags & (.ImmB | .MemA | .MemB) or
-           (traits(compare.op) & .Float) or
-           compare.a == compare.b or
-           .values[compare.a].uses != 1
+        if inst.flags or (inst.op != .Add and inst.op != .Sub and inst.op != .Mul) or inst.a == inst.b
         {
             return
         }
 
-        let load = .onlyDef(compare.a)
-        if not load
+        let at      = .indexOf(inst)
+        var address = .foldDelayedLoad(inst.b, inst.type, at, first, needsWork: true)
+        if address == NoValue and inst.op != .Sub
         {
-            return
-        }
-
-        let at = .values[compare.a].lastDef - 1
-        if load.op != .Load or
-           load.form != .None or
-           load.type != compare.type or
-           at < first or
-           at > user or
-           user - at > MaxDistance
-        {
-            return
-        }
-
-        for i in at + 1 until user
-        {
-            if (traits(.insts[i].op) & .Writes) or .changesOperand(ref .insts[i], load)
+            address = .foldDelayedLoad(inst.a, inst.type, at, first, needsWork: true)
+            if address != NoValue
             {
-                return
+                inst.a = inst.b
             }
         }
 
-        .values[compare.a].uses = 0
-        .values[compare.a].defs = 0
-        compare.a               = NoValue
-        compare.c               = load.c
-        compare.flags           |= .MemA
-        deref load              = Inst{op: .Nop, dst: NoValue}
+        if address != NoValue
+        {
+            inst.b      = NoValue
+            inst.c      = address
+            inst.flags |= .MemB
+        }
+    }
+
+    // Reads the first operand of a comparison of integers from memory.
+    // The instruction at `user` holds the comparison `index`.
+    mtd foldFirstLoad(index, user, first: u32)
+    {
+        let compare = ref .insts[index]
+        if compare.flags & (.ImmB | .MemA | .MemB) or
+           (traits(compare.op) & .Float) or compare.a == compare.b
+        {
+            return
+        }
+
+        let address = .foldDelayedLoad(compare.a, compare.type, user, first)
+        if address != NoValue
+        {
+            compare.a      = NoValue
+            compare.c      = address
+            compare.flags |= .MemA
+        }
+    }
+
+    // Takes the place of a local load when its only use still reads the same bytes.
+    mtd foldDelayedLoad(value: u32, type: IrType, user, first: u32, needsWork = false)->u32
+    {
+        const MaxDistance = 32_u32
+        if value == NoValue or .values[value].uses != 1
+        {
+            return NoValue
+        }
+
+        let load = .onlyDef(value)
+        if not load
+        {
+            return NoValue
+        }
+
+        let at = .values[value].lastDef - 1
+        if load.op != .Load or load.form != .None or load.type != type or
+           at < first or at > user or user - at > MaxDistance
+        {
+            return NoValue
+        }
+
+        var work = 0
+        for i in at + 1 until user
+        {
+            let between = ref .insts[i]
+            if (traits(between.op) & .Writes) or .changesOperand(between, load)
+            {
+                return NoValue
+            }
+
+            if needsWork and not between.isFused() and
+               (between.op == .Add or between.op == .Sub or between.op == .Mul or
+                between.op == .And or between.op == .Or or between.op == .Xor)
+            {
+                work += 1
+            }
+        }
+
+        // Keep a nearby load so the two operand reads can start independently.
+        const MinWork = 2
+        if needsWork and work < MinWork
+        {
+            return NoValue
+        }
+
+        let address = load.c
+        .values[value].uses = 0
+        .values[value].defs = 0
+        deref load = Inst{op: .Nop, dst: NoValue}
+        return address
     }
 
     mtd removeUnused()

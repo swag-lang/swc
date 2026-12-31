@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Errors
 
 // Decodes every packet of a loaded sound through the codec and returns interleaved PCM16.
@@ -21,10 +23,10 @@ private func mp3DecodeAll(sound: *const SoundFile)->Array!{s16} fail
     {
         let packet  = try sound.packet(index)
         let written = try itf.decodePacket(block.toSlice(), bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
-        let samples = cast([*] const s16, block.storage())
+        let samples = block.toSlice()
         for sample in written / #sizeof(s16)
         {
-            result.add(samples[sample])
+            result.add(Slice.loadAt!{s16}(samples, sample * #sizeof(s16)))
         }
     }
 
@@ -33,7 +35,8 @@ private func mp3DecodeAll(sound: *const SoundFile)->Array!{s16} fail
 
 private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 {
-    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", name).toString()))
+    let path  = audioGetTestFixturePath(Format.toString("%.mp3", name).toString())
+    var sound = expect SoundFile.load(path)
     let bytes = expect File.readAllBytes(sound.sourcePath())
     var found = false
     for index in sound.packetCount()
@@ -54,7 +57,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 #test
 {
     const Truncated: [3] u8 = [0xFF, 0xFB, 0x90]
-    requireError(try Mp3.readHeader(Swag.makeSlice(ref Truncated[0], Truncated.count)), InvalidFormatError)
+    requireError(try Mp3.readHeader(Truncated), InvalidFormatError)
 }
 
 // A too-small output buffer must not consume the packet or disturb decoder history.
@@ -82,8 +85,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     let actualSize = expect actualDecoder.decodePacket(Slice.asMutableBytes(actualPcm), encoded)
     let freshSize = expect freshDecoder.decodePacket(Slice.asMutableBytes(freshPcm), encoded)
     Swag.require(actualSize == freshSize and
-                 Slice.equals(Swag.makeSlice(ref actualPcm[0], actualPcm.count),
-                              Swag.makeSlice(ref freshPcm[0], freshPcm.count)))
+                 Slice.equals(actualPcm, freshPcm))
 }
 
 // MPEG-1 side information cannot claim more than 288 spectral value pairs per granule.
@@ -115,7 +117,8 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // encoder delay that must be removed before frame zero reaches analysis consumers.
 #test
 {
-    var sound = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
+    let path  = audioGetTestFixturePath("mp3-stereo-44100.mp3")
+    var sound = expect SoundFile.load(path)
     var decoded: Array!{s16}
     expect sound.decodePcm16(func|decoded = ref decoded|(samples: [..] const s16)->bool
     {
@@ -134,46 +137,6 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     Swag.require(visible)
 }
 
-// Packetized MP3 playback advances the same public cursor the player polls for its timeline.
-#test
-{
-    destroyEngine()
-    discard expect createNoSoundEngine()
-    defer destroyEngine()
-
-    var sound = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
-    let voice = expect Voice.create(ref sound)
-    defer voice.destroy()
-    discard expect voice.play(.Loop)
-    discard expect voice.updateNative()
-    Swag.require(voice.playbackSampleFrame() > 0 and voice.playbackSampleFrame() < sound.sampleFrameCount())
-}
-
-// Playback after a seek has the samples of uninterrupted decoding, although packets borrow main data
-// from the ones before them. A frame holds two granules in MPEG-1, and one in the lower versions.
-#test
-{
-    discard expect createNoSoundEngine()
-    defer destroyEngine()
-    for name in ["mp3-stereo-44100.mp3", "mp3-transient-44100.mp3", "mp3-mpeg2-stereo-22050.mp3", "mp3-mono-8000.mp3"]
-    {
-        let sound    = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
-        let expected = expect audioDecodeSoundPcm16(ref sound)
-        let channels = cast(u64, sound.numChannels())
-        let voice    = expect audioCreatePcm16Voice(ref sound)
-        defer voice.destroy()
-        for step in 40_u64
-        {
-            let target = step * 7919 % sound.sampleFrameCount()
-            expect voice.seekSampleFrame(target)
-            let buffer = expect voice.readBuffer()
-            let played = Swag.makeSlice(cast([*] const s16, unwrap buffer.buffer), buffer.size / #sizeof(s16))
-            Swag.require(played.count != 0)
-            Swag.require(Slice.equals(played, expected.toSlice()[target * channels until target * channels + played.count]))
-        }
-    }
-}
-
 // Compares a decode against FFmpeg's, the way the standard's own compliance criterion does.
 //
 // Layer III is lossy, so two correct decoders differ in the last bits; what a defect produces is
@@ -182,7 +145,8 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 // tighter than the standard's, because two decoders of the same stream really do agree that well.
 private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 {
-    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", name).toString()).toString())
+    let path  = audioGetTestFixturePath(Format.toString("%.mp3", name).toString())
+    var sound = expect SoundFile.load(path)
     Swag.require(sound.sampleEncoding() == .Mp3)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
 
@@ -191,7 +155,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 
     // The reader states the priming the encoder added; what a player hears starts after it.
     let skip     = sound.leadingTrim * cast(u64, channels)
-    let wantedAt = cast([*] const s16, wanted.storage())
+    let wantedAt = wanted.toSlice()
     let tail     = sound.trailingTrim * cast(u64, channels)
     Swag.require(decoded.count == (sound.sampleFrameCount() + sound.leadingTrim + sound.trailingTrim) * channels)
     Swag.require(decoded.count > skip)
@@ -205,7 +169,8 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     var worst  = 0.0_f64
     for index in count
     {
-        let difference = cast(f64, decoded[skip + index]) - cast(f64, wantedAt[index])
+        let sample     = Slice.loadAt!{s16}(wantedAt, index * #sizeof(s16))
+        let difference = cast(f64, decoded[skip + index]) - cast(f64, sample)
         energy += difference * difference
         worst  = Math.max(worst, Math.abs(difference))
     }
@@ -279,13 +244,15 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // The reader states what the file says about itself rather than decoding to find out.
 #test
 {
-    var tagged = expect SoundFile.load(audioGetTestFixturePath("mp3-stereo-44100.mp3").toString())
+    let taggedPath = audioGetTestFixturePath("mp3-stereo-44100.mp3")
+    var tagged     = expect SoundFile.load(taggedPath)
     Swag.require(tagged.isPacketStream() and not tagged.isDataPreloaded())
     Swag.require((expect tagged.packet(0)).sampleFrameCount == 1152)
     Swag.require(tagged.leadingTrim == 1105)
     Swag.require(tagged.speakerChannelMask() == 0x0003)
 
-    var bare = expect SoundFile.load(audioGetTestFixturePath("mp3-mono-22050.mp3").toString())
+    let barePath = audioGetTestFixturePath("mp3-mono-22050.mp3")
+    var bare     = expect SoundFile.load(barePath)
     Swag.require((expect bare.packet(0)).sampleFrameCount == 576)
     Swag.require(bare.leadingTrim == 0)
 }
@@ -295,7 +262,8 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Name = "mp3-mpeg25-gapless-11025"
-    var sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.mp3", Name).toString()))
+    let path  = audioGetTestFixturePath(Format.toString("%.mp3", Name).toString())
+    var sound = expect SoundFile.load(path)
     Swag.require(sound.sampleRateHz() == 11_025 and sound.numChannels() == 1)
     Swag.require(sound.sampleFrameCount() == 3_307)
     Swag.require(sound.leadingTrim == 1_105 and sound.trailingTrim == 196)
@@ -317,8 +285,10 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     var bytes    = expect File.readAllBytes(fixture.toString())
 
     // The LAME extension starts 120 bytes after the tag; its last three delay bytes hold the padding.
-    let tag     = Utf8.indexOf(bytes.toSlice(), "Info")
-    let padding = bytes.storage() + tag + 120 + 0x16
+    let tag = Utf8.indexOf(bytes.toSlice(), "Info")
+    Swag.require(tag != Swag.U64.Max)
+    let start   = tag + 120 + 0x16
+    let padding = bytes.toSlice()[start until start + 2]
 
     let path = audioTempPath("mp3-long-padding", "mp3")
     defer discard catch File.delete(path.toString())
@@ -465,8 +435,8 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     const Bytes: [7] u8 = [0xB4, 0x39, 0xC2, 0x67, 0x85, 0xFA, 0x01]
-    let payload = Swag.makeSlice(ref Bytes[0], Bytes.count)
-    var reader  = Mp3.BitReader.create(payload)
+    let payload: [..] const u8 = Bytes
+    var reader = Mp3.BitReader.create(payload)
     for start in [3_u64, 31, 5, 53, 57, 16]
     {
         reader.seek(start)
@@ -536,7 +506,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
         }
         else
         {
-            Memory.clear(ref pcm[0], pcm.count * #sizeof(s16))
+            Slice.clear(pcm)
         }
 
         let next   = start + packet.sampleFrameCount

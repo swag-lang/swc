@@ -26,6 +26,9 @@ private const EditContainerId                   = fourCc('e'_u32, 'd'_u32, 't'_u
 private const EditListId                        = fourCc('e'_u32, 'l'_u32, 's'_u32, 't'_u32)
 private const FreeBoxId                         = fourCc('f'_u32, 'r'_u32, 'e'_u32, 'e'_u32)
 
+// Samples that every AAC-LC access unit of this writer decodes to.
+private const AacPacketFrames = 1_024_u32
+
 private struct BufferedPacket
 {
     size:              u32
@@ -349,7 +352,6 @@ impl FragmentedWriter
     // until its fragment is flushed; a packet larger than `maxBufferedBytes` is written alone.
     mtd addPacket(packet: EncodedPacket) fail
         where ends .pendingPackets
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
         where .pendingPackets apart from packet
         where .sink apart from packet
@@ -457,7 +459,6 @@ impl FragmentedWriter
     // Grouped payload is copied until the count or byte limit, or an explicit flush. An oversized
     // packet is written alone.
     mtd addAudioPacket(packet: EncodedPacket, trackIndex: u32 = 0) fail
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
         where .sink apart from packet
     {
@@ -469,7 +470,7 @@ impl FragmentedWriter
 
         if not packet.bytes.count or
            packet.bytes.count > Swag.U32.Max - 8 or
-           packet.duration != 1_024 or
+           packet.duration != AacPacketFrames or
            packet.presentationTime != packet.decodeTime or
            (.audioTracks[trackIndex].hasPackets and packet.decodeTime != .audioTracks[trackIndex].nextTime)
         {
@@ -481,7 +482,7 @@ impl FragmentedWriter
             fail OverflowError{"fragmented MP4 sequence number is exhausted"}
         }
 
-        if packet.decodeTime > cast(u64, Swag.S64.Max) - 1_024
+        if packet.decodeTime > cast(u64, Swag.S64.Max) - AacPacketFrames
         {
             fail OverflowError{"fragmented MP4 AAC timestamp exceeds the supported range"}
         }
@@ -531,7 +532,6 @@ impl FragmentedWriter
 
     // Writes and flushes pending video and audio groups, making their packets recoverable.
     mtd flush() fail
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
     {
         try .raiseOutputFailure()
@@ -562,7 +562,6 @@ impl FragmentedWriter
     // pending fragments and patches edit lists in place before [[Video.Mp4.FragmentedWriter.end]].
     // Invalid counts fail without changing the presentation ranges.
     mtd setPresentationEdits(videoMediaStart: u64, audioFrameCounts: [..] const u64) fail
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
     {
         try .raiseOutputFailure()
@@ -592,8 +591,8 @@ impl FragmentedWriter
                     fail BadParameterError{"fragmented MP4 audio edit needs a priming and a drain packet"}
                 }
 
-                let audibleCapacity = track.nextTime - 1_024
-                if frames > audibleCapacity or audibleCapacity - frames >= 1_024
+                let audibleCapacity = track.nextTime - AacPacketFrames
+                if frames > audibleCapacity or audibleCapacity - frames >= AacPacketFrames
                 {
                     fail BadParameterError{"fragmented MP4 audio edit needs one priming packet and less than one padding packet"}
                 }
@@ -603,7 +602,7 @@ impl FragmentedWriter
         var ranges: Array!{AudioPresentationRange}
         for count in audioFrameCounts
         {
-            ranges.add({1_024, count})
+            ranges.add({AacPacketFrames, count})
         }
 
         try .setPresentationEdits(videoMediaStart, ranges.toSlice())
@@ -616,7 +615,6 @@ impl FragmentedWriter
     // and patches edits before `end`; packet bytes
     // stay unchanged. Use this overload for packet-copy cuts that retain AAC transform history.
     mtd setPresentationEdits(videoMediaStart: u64, audioRanges: [..] const AudioPresentationRange) fail
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
     {
         try .raiseOutputFailure()
@@ -639,7 +637,7 @@ impl FragmentedWriter
                 (not track.hasPackets or
                  range.firstSample >= track.nextTime or
                  range.sampleCount > track.nextTime - range.firstSample or
-                 track.nextTime - range.firstSample - range.sampleCount >= 1_024))
+                 track.nextTime - range.firstSample - range.sampleCount >= AacPacketFrames))
             {
                 fail BadParameterError{"fragmented MP4 audio presentation range exceeds its decoded packets"}
             }
@@ -687,7 +685,6 @@ impl FragmentedWriter
 
     // Flushes, optionally appends the random-access index, and closes the stream; repeated calls do nothing.
     mtd end() fail
-        where ends any ConcatBuffer.firstBucket
         where ends .sink
     {
         try .raiseOutputFailure()
@@ -939,22 +936,21 @@ private impl FragmentedWriter
 
     func validateAudioConfig(audio: FragmentedAudioConfig) fail
     {
-        const Rates: [13] u32 = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000,
-                                 22_050, 16_000, 12_000, 11_025, 8_000, 7_350]
+        const LowComplexity = 2
         let config = audio.decoderConfig
-        if config.count != 2 or config[0] >> 3 != 2
+        if config.count != 2 or config[0] >> 3 != LowComplexity
         {
             fail UnsupportedFormatError{"fragmented MP4 needs a two-byte AAC-LC AudioSpecificConfig"}
         }
 
-        let rateIndex = cast(u32, ((config[0] & 7) << 1) | (config[1] >> 7))
-        let channels  = (config[1] >> 3) & 15
-        if rateIndex >= Rates.count or
-           Rates[rateIndex] != audio.sampleRate or
+        // Without packets to look into, the format is what the configuration alone states.
+        var noPackets = ByteSource.openMemory([])
+        let format    = catch Audio.aacFormat(config, ref noPackets, []) orelse {}
+        if format.coreSampleRate != audio.sampleRate or
+           format.coreChannels != audio.channelCount or
+           format.coreFrames != AacPacketFrames or
            audio.sampleRate > Swag.U16.Max or
-           channels != audio.channelCount or
-           (channels != 1 and channels != 2) or
-           (config[1] & 7) != 0
+           audio.channelCount > 2
         {
             fail BadParameterError{"fragmented MP4 AAC configuration does not match its sample rate or channels"}
         }

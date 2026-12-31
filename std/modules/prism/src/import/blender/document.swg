@@ -444,7 +444,7 @@ impl Document
     {
         if field.size != size
         {
-            fail invalidError(Format.toString("Blender SDNA field % has % bytes instead of %", field.name, field.size, size).toString())
+            fail invalidError(Format.toString("Blender SDNA field % has % instead of %", field.name, Format.byteSize(field.size), Format.byteSize(size)).toString())
         }
 
         return record.offset + field.offset

@@ -304,6 +304,11 @@ struct VirtualShadowMaps
     serial:        u64
     stats:         VirtualShadowStats
     statsSerial:   u64     // Serial of the frame the stats count.
+    pacedSerial:   u64
+    fullQuota:     u32
+    binPeak:       u64     // Largest page list needed by a shadow view of this world, in words.
+    grantCursor:   u32
+    nearTurn:      bool
     groups:        Array!{VirtualSlotGroup}     // Page slots of the current frame, by level and light.
     slots:         u32
     invalidations: Array!{VirtualInvalidation}
@@ -326,9 +331,9 @@ struct VirtualShadowMaps
     // The world as the last update saw it.
     cursor:           ChangeCursor
     windRevision:     u64
-    boxes:            Array!{WorldBox}
+    boxes:            Array!{WorldBox}                // Per instance slot; empty for a still world, whose boxes stay as they are.
     moving:           Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
-    placed:           Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
+    placed:           HashTable!{u32, VirtualPlacement}     // Of each moving instance, its box in its own space and its transform.
     deferred:         Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
     layered:          bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
     movingCount:      u32                             // Moving instances of the world at the last update.
@@ -338,6 +343,12 @@ struct VirtualShadowMaps
     repeatedFeedback: u32                          // Older feedback already covered by the queued cluster invalidations.
     geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamedParts:    Array!{VirtualPlacement}     // Only changed primitives within those instances.
+    streamWorld:      u64
+    streamPartUs:     f64
+    streamSlot:       u64
+    streamPrimitive:  u32
+    streamLevels:     Array!{u32}
+    repeatLevels:     Array!{u32}
     streamed:         Array!{u32}                  // Instances whose streamed geometry changed since then.
     filtering:        Array!{u32}                  // Changed instances with a light-filtering caster, in the order of the changes.
 
@@ -441,6 +452,8 @@ impl VirtualShadowMaps
     const EarlierWord      = cast(u32, #offsetof(Shading.VirtualLightFrame.earlier) / 4)
     const InverseWord      = cast(u32, #offsetof(Shading.VirtualLightFrame.toWorld) / 4)
     const MaxInvalidations = 4096_u64
+    const HeldStreamedParts = 65536_u64     // Streamed parts whose storage an update keeps for the next one.
+    const HeldInvalidations = 65536_u64     // Rectangles held before they merge into at most `MaxInvalidations`.
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
@@ -1013,9 +1026,19 @@ impl VirtualShadowMaps
         .invalidateChanges(world, filtering)
         if .streamedParts.count
         {
+            var clock: Time.Stopwatch
+            clock.start()
             for part in .streamedParts
             {
                 .invalidatePieces(part, false)
+            }
+
+            .streamPartUs = cast(f64, clock.elapsedMicroseconds()) / cast(f64, .streamedParts.count)
+
+            // Many meshes can stream in at once in a large world. Later updates have far fewer parts.
+            if .streamedParts.count > HeldStreamedParts
+            {
+                .streamedParts = {}
             }
 
             .streamedParts.clear()
@@ -1024,7 +1047,7 @@ impl VirtualShadowMaps
         {
             for slot in streamed where slot < world.boxes.count
             {
-                .invalidatePieces(.placed[slot], false)
+                .invalidatePieces(placementOf(world, slot), false)
             }
         }
 
@@ -1035,7 +1058,8 @@ impl VirtualShadowMaps
             .mergeInvalidations()
         }
 
-        .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
+        let full = settings.virtual.fullPagesPerFrame
+        .planSlots(camera, slotLimit(settings.virtual), .fullQuota ? Math.min(full, .fullQuota) : full)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         .current.changedCasters   = cast(u32, streamed.count)
         .current.repeatedFeedback = .repeatedFeedback
@@ -1516,16 +1540,27 @@ private impl VirtualShadowMaps
         {
             .movingCount = 0
             .staleAll    = true
-            .boxes.clear()
-            .boxes.add(world.boxes.toSlice())
+            if world.still
+            {
+                .boxes.free()
+            }
+            else
+            {
+                .boxes.clear()
+                .boxes.add(world.boxes.toSlice())
+            }
+
+            .placed.clear()
             .moving.resize(world.boxes.count)
-            .placed.resize(world.boxes.count)
             for slot in world.boxes.count
             {
                 let moving = world.isMoving(slot)
                 .moving[slot] = moving
-                .movingCount  += moving ? 1 : 0
-                .placed[slot] = {world.windBox(world.localBoxes[slot], slot), world.transforms[slot]}
+                if moving
+                {
+                    .movingCount += 1
+                    discard .placed.add(cast(u32, slot), placementOf(world, slot))
+                }
             }
 
             .layered = .movingCount != 0
@@ -1533,17 +1568,15 @@ private impl VirtualShadowMaps
             return
         }
 
-        if .boxes.count < world.boxes.count
+        if .moving.count < world.boxes.count
         {
-            let count = .boxes.count
+            let count = .moving.count
             .boxes.resize(world.boxes.count)
             .moving.resize(world.boxes.count)
-            .placed.resize(world.boxes.count)
-            for slot in count until .boxes.count
+            for slot in count until .moving.count
             {
                 .boxes[slot]  = {{}, {-1, -1, -1}}
                 .moving[slot] = false
-                .placed[slot] = {{{}, {-1, -1, -1}}, {}}
             }
         }
 
@@ -1555,7 +1588,7 @@ private impl VirtualShadowMaps
         // The tints of a page hold every caster: a moving one that filters light redraws them all.
         // The log can name a tail slot added and removed between both snapshots.
         var nextFilter = 0_u64
-        for slot in .changes where slot < .boxes.count
+        for slot in .changes where slot < .moving.count
         {
             let filters = nextFilter < filtering.count and filtering[nextFilter] == slot
             if filters
@@ -1568,10 +1601,10 @@ private impl VirtualShadowMaps
             let alone     = moving and wasMoving
             let live      = slot < world.boxes.count
             let box       = live ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
-            let placed    = live ? VirtualPlacement{world.windBox(world.localBoxes[slot], slot), world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
+            let placed    = live ? placementOf(world, slot) : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
-                let before    = ref .placed[slot]
+                let before    = ref (unwrap .placed.tryFind(slot)).value
                 let rootMoved = before.transform.m != placed.transform.m
                 let pose      = world.deformationSerials.tryFind(slot)
                 let stagger   = rootMoved or not pose or pose.value <= previous
@@ -1584,7 +1617,7 @@ private impl VirtualShadowMaps
             }
             else
             {
-                .invalidateBox(.boxes[slot])
+                .invalidateBox(world.still ? box : .boxes[slot])
                 .invalidateBox(box)
             }
 
@@ -1593,14 +1626,30 @@ private impl VirtualShadowMaps
                 .movingCount = moving ? .movingCount + 1 : .movingCount - 1
             }
 
-            .boxes[slot]  = box
+            if not world.still
+            {
+                .boxes[slot] = box
+            }
+
             .moving[slot] = moving
-            .placed[slot] = placed
+            if moving
+            {
+                discard .placed.add(slot, placed)
+            }
+            else if wasMoving
+            {
+                .placed.remove(slot)
+            }
         }
 
         // A moving-only invalidation requires a caster moving in both snapshots.
         .layered = .movingCount != 0
     }
+
+    // Returns the box of the instance of slot `slot` in its own space, wind included, and what
+    // places it.
+    func placementOf(world: *const RenderWorld, slot: u64)->VirtualPlacement
+        => {world.windBox(world.localBox(slot), slot), world.transforms[slot]}
 
     // Invalidates the pages along the box `placed` places: the box is
     // cut along its longest axis in pieces about as long as it is wide, at most `MaxPieces`, and
@@ -1646,7 +1695,7 @@ private impl VirtualShadowMaps
     // Lists the pages whose tiles, border included, the light-space footprint of `box` overlaps,
     // for every level of every light: the GPU makes those it drew stale, and with them their static
     // depths unless `moving`, when only moving casters touched them.
-    mtd invalidateBox(box: WorldBox, moving = false)
+    internal mtd invalidateBox(box: WorldBox, moving = false)
     {
         .invalidatePlaced(box, Matrix4x4.createIdentity(), moving)
     }
@@ -1682,6 +1731,13 @@ private impl VirtualShadowMaps
                 {
                     .postpone({cast(u32, slot), level, held, true})
                     continue
+                }
+
+                // A streamed scene can touch millions of rectangles in one frame: merge them on
+                // the way, into at most `MaxInvalidations`, instead of holding them all.
+                if .invalidations.count >= HeldInvalidations
+                {
+                    .mergeInvalidations()
                 }
 
                 .invalidations.add({cast(u32, slot), level, held, alone})
@@ -1775,6 +1831,43 @@ private impl VirtualShadowMaps
         }
 
         return result
+    }
+
+    // Start with a probe on a new world. Increase throughput only on new
+    // feedback and charge both list construction and drawing to the frame.
+    internal mtd pacePages(world: u64, limit: u32, elapsedMs, targetMs: f64)
+    {
+        if not .fullQuota or world != .streamWorld
+        {
+            .binPeak = 0
+            .fullQuota = Math.min(1_u32, limit)
+            .pacedSerial = .statsSerial
+            .grantCursor = 0
+            .nearTurn = false
+            return
+        }
+
+        .fullQuota = Math.min(.fullQuota, limit)
+        if not limit or .pacedSerial == .statsSerial
+        {
+            return
+        }
+
+        .pacedSerial = .statsSerial
+        let pages = .stats.drawingSlots
+        if not pages
+        {
+            return
+        }
+
+        var next = Math.min(limit, .fullQuota * 2)
+        if elapsedMs > 0 and targetMs > 0
+        {
+            let timed = cast(f64, pages) * targetMs / (4 * elapsedMs)
+            next = cast(u32, Math.min(timed, cast(f64, next)))
+        }
+
+        .fullQuota = Math.min(limit, Math.max(1_u32, next))
     }
 
     // Gives the levels of the lights the page slots of the frame, at most `limit`, the coarsest
@@ -1894,8 +1987,8 @@ private impl VirtualShadowMaps
                 }
             }
 
-            // The full slots are shared evenly between the levels that want them, the coarsest
-            // first when they do not divide, so that no level waits for all the others.
+            // In paced views alternate near-first turns with a rotating
+            // start so even a single slot can service every light and level.
             for
             {
                 let budget  = round & 1 ? remaining : Math.min(remaining, full)
@@ -1914,25 +2007,34 @@ private impl VirtualShadowMaps
                 }
 
                 let share = round & 1 ? budget : Math.max(budget / wanting, 1)
-                for step in MaxLevels
+                let paced = .fullQuota != 0 and budget < wanting and not (round & 1)
+                let start = paced and not .nearTurn ? .grantCursor : 0
+                if paced
                 {
-                    let level = MaxLevels - 1 - step
-                    for slot in MaxLights
-                    {
-                        let grant = Math.min(left[slot][level], Math.min(share, round & 1 ? remaining : Math.min(remaining, full)))
-                        if round & 1
-                        {
-                            moving[slot][level] += grant
-                        }
-                        else
-                        {
-                            grants[slot][level] += grant
-                            full -= grant
-                        }
+                    .nearTurn = not .nearTurn
+                }
 
-                        left[slot][level] -= grant
-                        remaining         -= grant
+                for step in MaxLevels * MaxLights
+                {
+                    let at = (start + step) % (MaxLevels * MaxLights)
+                    let level = paced ? at / MaxLights : MaxLevels - 1 - at / MaxLights
+                    let slot = at % MaxLights
+                    let grant = Math.min(left[slot][level], Math.min(share, round & 1 ? remaining : Math.min(remaining, full)))
+                    if grant and paced and .nearTurn
+                    {
+                        .grantCursor = (at + 1) % (MaxLevels * MaxLights)
                     }
+                    if round & 1
+                    {
+                        moving[slot][level] += grant
+                    }
+                    else
+                    {
+                        grants[slot][level] += grant
+                        full -= grant
+                    }
+                    left[slot][level] -= grant
+                    remaining         -= grant
                 }
             }
         }

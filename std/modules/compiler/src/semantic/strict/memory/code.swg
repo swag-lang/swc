@@ -124,7 +124,7 @@ impl MemoryChecker
         let code = unwrap .code
         for ref block, b in code.blocks
         {
-            let next = successorsOf(ref code.code[block.first + block.count - 1])
+            let next = successorsOf(code.lastOf(block))
             if next.first != NoValue and next.first <= b or next.second != NoValue and next.second <= b
             {
                 return true
@@ -933,8 +933,8 @@ impl MemoryChecker
         return 0
     }
 
-    // Returns the type of a field of a type by its place, or `Invalid`.
-    mtd const typeAt(type: TypeId, offset, size: u64)->TypeId
+    // Returns the type of a field of a type by its place, or `Invalid`. With `unshared`, reject offset overlays along the path.
+    mtd const typeAt(type: TypeId, offset, size: u64, unshared = false)->TypeId
     {
         let types = ref .program!.types
         var item  = types.plainOf(type)
@@ -960,12 +960,20 @@ impl MemoryChecker
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record
+            if not TypeTable.hasFields(record.kind)
             {
                 return 0
             }
 
             let layout = types.structOf(item)
+            if unshared
+            {
+                for ref field in types.fieldsOf(layout) where field.shares != 0 and meets(field.offset, types.sizeOf(field.type), rest, size)
+                {
+                    return Native.Invalid
+                }
+            }
+
             var next   = Native.Invalid
             for i in layout.firstField until layout.firstField + layout.fieldCount
             {
@@ -1048,8 +1056,7 @@ impl MemoryChecker
                         continue
                     }
 
-                    let next = successorsOf(ref code.code[last])
-                    for goal in [next.first, next.second] where goal != NoValue
+                    for goal in successorsOf(ref code.code[last])
                     {
                         let first = code.blocks[goal].first
                         if first < scoped.first or first >= scoped.last

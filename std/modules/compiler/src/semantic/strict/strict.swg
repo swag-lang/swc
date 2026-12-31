@@ -45,7 +45,7 @@ private func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
     let program  = function.program
     let unit     = ref program.units[function.info.unit]
     let position = function.code.code[at].position
-    if position >= unit.base and position - unit.base < unit.source.count()
+    if unit.contains(position)
     {
         let start = position - unit.base
         for ref token, i in unit.syntax.tokens.items where token.start == start
@@ -945,10 +945,9 @@ private func isOfPlainType(program: *const Program, function: u32)->bool
     var next  = instanceOf(program, info.container)
     while next != 0
     {
-        let item = ref program.instances[next - 1]
-        let decl = ref program.generics[item.generic]
-        for i in decl.paramCount where not program.genericParams[decl.firstParam + i].isValue and
-                                       leadsToPlain(program, program.genericArgs[item.firstArg + i].type, owner)
+        let item      = ref program.instances[next - 1]
+        let arguments = program.argumentsOf(item)
+        for ref param, i in program.paramsOf(ref program.generics[item.generic]) where not param.isValue and leadsToPlain(program, arguments[i].type, owner)
         {
             return true
         }

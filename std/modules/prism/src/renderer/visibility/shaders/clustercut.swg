@@ -539,19 +539,37 @@ private impl ClusterCutPush
     //
     // A draw reads its instance slot at its first instance: its place, or `named` when it has one. A draw of a second list names the place
     // of the same cluster in the first list. `offset` is how far its caster moves away from the light.
-    mtd const appendDraw(bucketIndex, indices, first, vertex, slot: u32, named = CutNone, offset = 0.0_f32)->u32
+    mtd const appendDraw(bucketIndex, indices, first, vertex, slot: u32, named = CutNone, offset = 0.0_f32, writeOffset = true)->u32
     {
         let outputs = .outputs.items()
         let bucket  = recordAt!{CutBucket}(bufferAt!{u32}(.views), .bucketTable + bucketIndex * 4)
         let draw    = Swag.Shader.atomicAdd(ref outputs[bucket.count], 1)
         if draw >= bucket.capacity
         {
+            // The count of an instanced bucket is what its command draws.
+            if bucket.isInstanced()
+            {
+                discard Swag.Shader.atomicAdd(ref outputs[bucket.count], 0xFFFFFFFF)
+            }
+
             return CutNone
         }
 
-        deref recordTo!{ClusterDraw}(outputs, bucket.commands + draw * 5) = {indices, 1, first, vertex, named == CutNone ? draw : named}
+        if bucket.isInstanced()
+        {
+            outputs[bucket.commands]     = indices
+            outputs[bucket.commands + 2] = first
+        }
+        else
+        {
+            deref recordTo!{ClusterDraw}(outputs, bucket.commands + draw * 5) = {indices, 1, first, vertex, named == CutNone ? draw : named}
+        }
+
         outputs[bucket.slots + draw] = slot
-        outputs[bucket.slots + bucket.capacity + draw] = cast #bit (u32, offset)
+        if writeOffset
+        {
+            outputs[bucket.slots + bucket.capacity + draw] = cast #bit (u32, offset)
+        }
 
         // The first draw of each run of 32 adds a workgroup of the task stage.
         if draw % 32 == 0
@@ -690,7 +708,7 @@ private impl ClusterCutPush
     {
         view.tables = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
         view.hides  = .occlusion & HidesGroups != 0 and
-                      view.index >= .viewCount and
+                      view.visibility != CutNone and view.index >= .viewCount and
                       view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw and
                       (view.gate == CutNone or view.tables.bounds != CutNone)
     }
@@ -728,16 +746,22 @@ private impl ClusterCutPush
             return hasRoom
         }
 
-        // The gated views have a part of the pool. The rest holds every view of the other primitives.
+        // The gated views have a part of the pool, and the views of the other primitives the rest, which may not hold them all: these then take
+        // words of the gated ones, so that both check the end of the pool.
         let isGated = seeding.gates[1] != CutNone
         if isGated and Swag.Shader.atomicAdd(ref .work().gatedPool, words) + words > frame.gatedPool
         {
             return false
         }
 
-        let taken = Swag.Shader.atomicAdd(ref .work().pool, words)
-        view.values = frame.pool + taken
-        return isGated or taken + words <= frame.poolWords
+        let taken   = Swag.Shader.atomicAdd(ref .work().pool, words)
+        let hasRoom = taken + words <= frame.poolWords
+        if hasRoom
+        {
+            view.values = frame.pool + taken
+        }
+
+        return hasRoom
     }
 
     // Measures a gated view against its gate, and writes to its record the classic level that it draws in place of its clusters, and the
@@ -849,7 +873,7 @@ private impl ClusterCutPush
             view.error      = frame.error
             view.flags      = hasRoom ? CutView.Resident | (hasDraws ? CutView.Draw : CutView.Measure) | seeding.flags : IsClassic
             view.bucket     = hasDraws ? bucket : 0
-            view.visibility = .occlusion != 0 ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : 0
+            view.visibility = .occlusion != 0 and seeding.visibility != CutNone ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : CutNone
         }
         else
         {
@@ -1567,7 +1591,7 @@ private impl ClusterCutPush
 
         // The visibility is that of the frame before when its words name the same instance and mesh.
         let visibility = .visibility.items()
-        let occludes   = .occlusion != 0 and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
+        let occludes   = .occlusion != 0 and view.visibility != CutNone and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
         let isKnown    = occludes and .hasHistory(ref view)
         let resolved   = .resolvedOf(view.index)
         let isRoot     = group == view.tables.groupCount - 1
@@ -1720,7 +1744,7 @@ private impl ClusterCutPush
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
         if entry == CutNone or
-           .occlusion == 0 or
+           .occlusion == 0 or view.visibility == CutNone or
            view.flags & (CutView.Draw | CutView.Shadow) != CutView.Draw
         {
             return
@@ -1817,7 +1841,7 @@ private impl ClusterCutPush
         record.choice = prefetches ? ChosePrefetch : ChoseClassic
         let classic = .levelOf(record.gate, level)
         let offset  = isCaster ? classic.error * record.scale : 0.0_f32
-        discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset)
+        discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset, writeOffset: isCaster)
 
         // What it drew is streamed as the draws of the CPU ask: the texels of its measure and its level.
         discard Swag.Shader.atomicAdd(ref feedback.classic, 1)
@@ -1827,7 +1851,8 @@ private impl ClusterCutPush
         }
 
         discard Swag.Shader.atomicMax(ref feedback.texels, cast #bit (u32, record.texels))
-        discard Swag.Shader.atomicMax(ref feedback.level, gate.levels - level)
+        let finest = isCaster ? gate.levels - level : Swag.max(1_u32, gate.levels - level - gate.classic)
+        discard Swag.Shader.atomicMax(ref feedback.level, finest)
         if isCaster and level != 0 and level == gate.resident
         {
             discard Swag.Shader.atomicOr(ref feedback.lacksLevels, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)

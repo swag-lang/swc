@@ -440,6 +440,7 @@ struct RenderWorld
     changeOrigin: u64      // Names this log among every world and copy; zero before the first slot.
     changeStart:  u64      // First serial the log can still answer for after a restart or growth.
     changeEnd:    u64      // Serial of the next entry, raised atomically by parallel writers.
+    stillBlocks: Array!{StillBlock}
     distanceBlocks: Array!{DistanceBlock}
     distanceOrder: Array!{u32}
     distanceEye: Vector3
@@ -537,6 +538,7 @@ impl RenderWorld
         {
             .deformNode(scene, node)
         }
+        .indexStillBlocks()
         if .transforms.count
         {
             .notePlacementChange()
@@ -1000,6 +1002,7 @@ impl RenderWorld
         .meshFirst.clear()
         .primitiveBoxes.clear()
         .placements.clear()
+        .stillBlocks.clear()
         .distanceBlocks.clear()
         .raySelection = {}
         .distanceOrder.clear()

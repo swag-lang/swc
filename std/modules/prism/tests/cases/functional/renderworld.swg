@@ -42,6 +42,57 @@ func hierarchy()->Scene
     return result
 }
 
+// A change of GPU eligibility must preserve the order and membership of the
+// visible CPU draws, including the block straddling a change of mesh.
+#test
+{
+    var scene = hierarchy()
+    scene.meshes.add(triangles([{0, 0, 0}, {0, 0, 1}]))
+    scene.nodes[2].mesh = 1
+    scene.nodes[2].translation = {}
+    for i in InstanceTree.Fanout * 3 + 3
+    {
+        let transform = Transform3{{i < InstanceTree.Fanout * 2 ? 50 : 0, 0, 0}, Quaternion.Identity, {i % 2 == 0 ? 1 : -1, 1, 1}}
+        scene.nodes[2].instances.add(transform)
+    }
+
+    var world: RenderWorld
+    world.extractStill(ref scene)
+    let planes = CullPlanes.from(Matrix4x4.createIdentity())
+    Swag.require(world.stillBlocks.count == 4 and world.stillBlocks[0].mesh == NoMesh)
+    var counts: Array!{u32}
+    counts.resize(4)
+    for mesh, slot in world.meshes
+    {
+        counts[mesh * 2 + (world.mirrored[slot] ? 1 : 0)] += 1
+    }
+
+    let before = [counts[2], counts[3]]
+    world.cameraCounts(planes, ref counts)
+    Swag.require(counts[0] + counts[1] == 1)
+    Swag.require(counts[2] + InstanceTree.Fanout / 2 == before[0])
+    Swag.require(counts[3] + InstanceTree.Fanout / 2 == before[1])
+    var cpu: CpuCullSlots
+    for revision in 3_u64
+    {
+        let primitives: [3] bool = [true, revision != 0, revision == 2]
+        let meshes: [2] bool = [true, revision == 2]
+        var actual, expected: Array!{DrawItem}
+        cpu.cull(ref world, {true, primitives, meshes, revision + 1}, planes, ref actual)
+        for slot in world.slotCount()
+        {
+            world.cullSlot(planes, slot, ref expected, primitives)
+        }
+
+        Swag.require(actual.count == expected.count and cpu.position.isEmpty())
+        Swag.require((actual.count == 0) == (revision == 2))
+        for item, index in actual
+        {
+            Swag.require(item.id() == expected[index].id())
+        }
+    }
+}
+
 // Distance-limited instances keep placement indices when the eye crosses a
 // boundary. A view with several cameras restores every placement.
 #test

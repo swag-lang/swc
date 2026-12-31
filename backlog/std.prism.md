@@ -1705,6 +1705,13 @@ window samples the scene texture directly. Headless callers can request CPU read
     11.3 ms and total GPU time to 26.1 ms. Discarded that experiment. Measure
     spatial rejection before expanding instances instead. The lights timer
     includes waits for draw preparation and must not be added to it.
+  - Bound camera lists with spatial blocks in still worlds. The full fixed
+    view on Electric Dreams reserved against 876,992 candidate placements
+    instead of 1,717,761 before expanding levels and material sections.
+    This is a conservative capacity, not the draw count. Shadow views keep
+    their own capacities. The host guard interrupted the run at 44 s with
+    about 743 MiB free while another build was active. Recheck steady time
+    independently. The source placements and the draw table are still global.
   - Also isolate work at the coarsest cut. A diagnostic frame still placed 906 triangles
     of SM_LichenedForestBoulder_01 30,515 times and 5,635 triangles of SM_DryRiverBed_01
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these

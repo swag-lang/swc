@@ -16,6 +16,8 @@ struct MaterialShaderInput
     extraParameters: F32x4
     worldPositionDx, worldPositionDy: F32x3
     shadingNormal, shadingNormalDx, shadingNormalDy: F32x3
+    objectCenter: F32x3
+    instanceRandom: f32
     objectOrigin, objectAxisX, objectAxisY, objectAxisZ, objectNormal: F32x3
     texCoordDx, texCoordDy: [4] F32x2
     textures: [ShaderTextureCount] U32x2
@@ -571,7 +573,7 @@ impl MaterialReader
 
         if .key.has(SurfaceKey.VertexColor)
         {
-            let channels = .material.vertexColorChannels
+            let channels = .material.surfaceFlags
             if (channels & 1) != 0
             {
                 result = withAlpha(result.xyz * .color.xyz, result.w)
@@ -944,6 +946,8 @@ impl MaterialReader
             input.shadingNormalDy = .isResolved() ? mapped.dy : Swag.Shader.dFdy(mapped.normal)
             let draw = drawRecordAt(drawTable, instance)
             input.objectOrigin = draw.model[3].xyz
+            input.objectCenter = draw.object.xyz
+            input.instanceRandom = draw.object.w
             input.objectAxisX  = draw.model[0].xyz
             input.objectAxisY  = draw.model[1].xyz
             input.objectAxisZ  = draw.model[2].xyz

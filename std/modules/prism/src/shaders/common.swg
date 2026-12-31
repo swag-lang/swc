@@ -33,7 +33,7 @@ func splat4(x: f32)->F32x4 => [x, x, x, x]
 func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Shader.readBuffer!{T}(TableSet, BufferTable, descriptor)
 
 const PagedDrawRecords = 0x80000000_u32
-const DrawRecordVectors = 9_u32
+const DrawRecordVectors = 10_u32
 
 // The binding normally names the records directly. Its high bit marks a directory
 // whose first vector gives the page shift and whose remaining words name the pages.

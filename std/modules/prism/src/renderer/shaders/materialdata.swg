@@ -63,7 +63,7 @@ struct MaterialConstants
     mappings:            [FirstShaderTexture * 2] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
     maps:                [MaterialTextureCount] U32x2     // Texture and sampler of each map.
     reflectionStrength:  f32            // Share of the reflected environment that comes from the material, negative for mirror-ball projection.
-    vertexColorChannels: u32            // RGB in bit zero, alpha in bit one.
+    surfaceFlags:        u32            // Vertex RGB and alpha in bits zero and one, two-sided foliage in bit two.
     terrainLayers:       U32x4          // Records of the layers of a terrain plus one. Zero ends them.
     terrainParameters:   F32x2          // Terrain height blend and projection scale.
     wetnessResponse:     f32            // How much the projected wetness changes the surface.

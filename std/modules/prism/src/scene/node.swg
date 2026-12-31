@@ -40,6 +40,7 @@ struct Node
         children:    Array!{u32}                // Child node indices.
         instanceEndDistance: f32                // In a static single-camera view, hide instances whose centers are farther than this world distance. Zero keeps all distances.
         instances:   Array!{Transform3}         // Placements of the mesh relative to the node, or empty for one at the node.
+        instanceRandom: Array!{f32}            // Material random values in source instance order. Missing entries read as zero.
         bakedIrradiance: u32 = NoBakedIrradiance     // Index in [[Prism.Scene.bakedIrradiance]] for the mesh placements of this node, or `NoBakedIrradiance`.
     }
 }

@@ -292,15 +292,22 @@ struct AnisotropyParameters
     }
 }
 
-// Parameters of light scattering through a thin surface, after
-// `KHR_materials_diffuse_transmission`.
+// How light crossing a thin surface contributes to its diffuse response.
+enum DiffuseTransmissionModel
+{
+    Split               // Divide the diffuse response between reflection and transmission as in KHR_materials_diffuse_transmission.
+    TwoSidedFoliage     // Retain front reflection and add wrapped backlighting with a fixed forward lobe.
+}
+
+// Parameters of light scattering through a thin surface.
 struct DiffuseTransmissionParameters
 {
     public
     {
-        factor:         f32     // Share of diffuse light transmitted, 0 for none.
+        factor:         f32     // Transmitted fraction for Split or backlighting strength for TwoSidedFoliage, 0 for none.
         color:          Vector3 = {1, 1, 1}     // Linear color of the transmitted light.
-        directionality: f32     // Forward scattering strength, from 0 (Lambertian) to 1.
+        directionality: f32     // Forward scattering strength for Split, from 0 (Lambertian) to 1.
+        model:          DiffuseTransmissionModel = .Split     // How transmission combines with reflection.
     }
 }
 

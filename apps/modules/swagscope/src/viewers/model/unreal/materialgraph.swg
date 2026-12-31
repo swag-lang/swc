@@ -356,6 +356,28 @@ impl MaterialColorGraph
 
         switch kind
         {
+        case "MaterialExpressionRayTracingQualitySwitch", "MaterialExpressionPathTracingRayTypeSwitch":
+            let field = kind == "MaterialExpressionRayTracingQualitySwitch" ? "Normal" : "Main"
+            return try .lower(frame, try landscapeExpressionProperty(package, object, field), depth + 1)
+
+        case "MaterialExpressionPerInstanceRandom":
+            .specialized = true
+            return .emit("splat4(input.instanceRandom)", .Object, 1)
+
+        case "MaterialExpressionObjectPositionWS":
+            .specialized = true
+            return .emit("withAlpha(input.objectCenter.xzy * 100, 0)", .Object, 3)
+
+        case "MaterialExpressionFrac":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            return .apply("(@0 - Swag.floor(@0))", [value])
+
+        case "MaterialExpressionConstantBiasScale":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            let bias = try materialGraphFloat(package, object, "Bias", 1)
+            let scale = try materialGraphFloat(package, object, "Scale", 0.5)
+            return .apply("((@0 + @1) * @2)", [value, .constant({bias, bias, bias, bias}), .constant({scale, scale, scale, scale})])
+
         case "MaterialExpressionCustom":
             return try lowerCustomMaterial(me, frame, object, depth)
 

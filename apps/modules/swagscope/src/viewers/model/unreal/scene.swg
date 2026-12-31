@@ -780,11 +780,13 @@ private impl SceneReader
                 return
             }
 
-            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances, ref target.instanceEndDistance)
+            var seed: u32
+            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances, ref target.instanceEndDistance, ref seed)
             if not instances.isEmpty()
             {
                 .instances       += cast(u32, instances.count)
                 target.mesh      = mesh
+                target.instanceRandom = instanceRandomValues(seed, instances.count)
                 target.instances = #move instances
             }
         }

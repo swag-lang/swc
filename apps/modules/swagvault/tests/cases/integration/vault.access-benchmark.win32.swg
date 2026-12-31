@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if Core.WINDOWS and #hastag("vault.integration")
 
 using Core

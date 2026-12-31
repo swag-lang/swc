@@ -47,6 +47,7 @@ internal impl ViewWarnings
 
     const DeviceMemoryKey    = "device-memory"
     const GeometryKey        = "geometry-budget"
+    const MissingKey         = "missing-visible-assets"
     const ImageKey           = "image-budget"
     const MeshCookKey        = "mesh-cook-budget"
     const TextureCookKey     = "texture-cook-budget"
@@ -160,6 +161,12 @@ internal impl ViewWarnings
         let device = memory.device
         let budget = device.localBudget()
         let usage  = device.localUsage()
+        if memory.meshMissing or memory.imageMissing
+        {
+            let message = Format.toString("Missing meshes %  textures %", memory.meshMissing, memory.imageMissing)
+            .raise(MissingKey, message, .Warning, now)
+        }
+
         if budget and (usage > budget or (.has(DeviceMemoryKey) and usage * 100 > budget * 97))
         {
             let message = Format.toString("VRAM over budget: % of %", Format.byteSize(usage), Format.byteSize(budget))

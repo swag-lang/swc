@@ -536,7 +536,6 @@ internal impl ViewOutput
 
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
-        reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         if not view.borrowed
         {
@@ -548,6 +547,8 @@ internal impl ViewOutput
                          (renderer.meshStreaming.loader.needsService(ref .meshLoads) or
                           renderer.meshStreaming.pendingPacks != 0 or
                           renderer.meshStreaming.pendingCooks != 0)
+        reportViewLoads(ref view.activity, renderer.meshStreaming ? .meshLoads : Streaming.LoaderStats{},
+                        renderer.imageStreaming ? .imageLoads : Streaming.LoaderStats{})
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         if record.failure.isEmpty()
         {

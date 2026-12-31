@@ -438,31 +438,30 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     }
 }
 
-// A completed decode may still wait for device memory or transfer bandwidth.
-// Report drawable assets separately from the cumulative cook counters.
-internal func reportViewResidency(log: *ViewActivityLog, memory: RendererMemory)
+// Count loader requests, independently of camera coverage. A queued read
+// can wait indefinitely for staging or a dependency without doing any work.
+internal func reportViewLoads(log: *ViewActivityLog, meshes, images: Streaming.LoaderStats)
     where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
-    let meshes = updateResidency(ref log.cooks[cast(u32, ViewCook.Geometry)], memory.meshVisible, memory.meshMissing)
-    let images = updateResidency(ref log.cooks[cast(u32, ViewCook.Images)], memory.imageVisible, memory.imageMissing)
-    if meshes or images
+    let geometry = updateLoads(ref log.cooks[cast(u32, ViewCook.Geometry)], meshes)
+    let textures = updateLoads(ref log.cooks[cast(u32, ViewCook.Images)], images)
+    if geometry or textures
     {
         log.showCooks()
     }
 }
 
-private func updateResidency(count: *ViewCookCount, visible, missing: u32)->bool
+private func updateLoads(count: *ViewCookCount, sample: Streaming.LoaderStats)->bool
 {
-    let ready = visible - Math.min(visible, missing)
-    if count.queued == missing and (not missing or count.cooked == ready)
-    {
-        return false
-    }
-
-    count.queued = missing
-    count.cooked = ready
-    return true
+    let active = sample.reading + sample.decoding
+    let queued = active ? sample.queued + sample.waiting : 0
+    let done   = cast(u32, Math.min(sample.completed, cast(u64, Swag.U32.Max)))
+    let changed = count.cooking != active or (active and (count.queued != queued or count.cooked != done))
+    count.queued  = queued
+    count.cooking = active
+    count.cooked  = done
+    return changed
 }
 
 // Forgets cooks whose requests were released before decoding once the loaders are idle.

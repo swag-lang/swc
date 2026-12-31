@@ -2,6 +2,29 @@
 
 using Core, Core.Math
 
+// Cluster detail follows the raster samples of each preset and the measured
+// pressure of the view. A reference capture keeps the output projection.
+#test
+{
+    let camera = OrbitCamera{distance: 4, verticalFov: Angle.fromDegrees(45)}
+    for quality in [RenderQuality.Low, RenderQuality.Medium, RenderQuality.High, RenderQuality.UltraHigh, RenderQuality.Reference]
+    {
+        var settings: RenderSettings
+        settings.setQuality(quality)
+        var frame = CameraFrame{outputWidth: 2560, outputHeight: 1440}
+        expect frame.prepare(camera, ref settings, {compute: true, storageTextures: true, storageBuffers: true, sampledDepth: true,
+                                                  maxColorImages: 2, maxBindlessTextures: 32, maxBindlessStorageTextures: 32,
+                                                  maxBindlessBuffers: 32}, false)
+        let pixels = frame.lodPixels * frame.clusterScale
+        let height = quality == .Reference ? frame.outputHeight : frame.height
+        Swag.require(Math.abs(pixels - Renderer.viewPixels(camera, height)) < 0.001)
+        if quality == .Low
+        {
+            Swag.require(frame.height == 540)
+        }
+    }
+}
+
 // A single long frame cannot evict detail. Sustained pressure still lowers
 // demand at the resolution floor, and spare time restores the authored view.
 #test

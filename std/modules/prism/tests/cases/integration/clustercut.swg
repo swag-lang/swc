@@ -385,7 +385,6 @@ func checkAppendedClusterHeaders(meshes: u64, grows: bool)
         cluster.place    = {chunk: 0, words: {first: cast(u32, index)}}
     }
 
-    dag.prepareCutIndexBounds()
     var streaming: MeshStreaming
     streaming.meshes.resize(meshes)
     var dags: Array!{*const MeshClusterDag}

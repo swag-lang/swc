@@ -479,7 +479,6 @@ internal struct MeshStreaming
     lookupBytes:     u64     // Staging reserved for pack lookups that can hand a read to the cook.
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     prepareBounds:  bool
-    prepareCutBounds: bool
     decodeBudget:    u64 = Cook.DefaultMemoryBudget     // Workspace limit when there is no cook cache.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
@@ -1544,8 +1543,7 @@ internal impl MeshStreaming
         let indices = mesh.eagerIndices ? mesh.eagerIndices : cast(u32, mesh.file!.indexCount)
         let request = mesh.head
         var header = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                    cook: mesh.cook, indexCount: indices,
-                                    prepareCutBounds: .prepareCutBounds and mesh.clusters.isEmpty()}
+                                    cook: mesh.cook, indexCount: indices}
         if let planner = .planner
         {
             .owners.remove(request.id())
@@ -1898,14 +1896,20 @@ internal impl MeshStreaming
         }
     }
 
-    mtd addInstanceDemand(primitive: u64, sample: CullDemand, weight: f32)
+    mtd addInstanceDemand(primitive: u64, sample: CullDemand, weight: f32, paged: bool)
     {
         let index = .byPrimitive[primitive]
         if index != NotStreamed
         {
             let mesh = ref .meshes[index]
             mesh.coverage = Math.min(mesh.coverage + sample.coverage * weight, 1)
-            mesh.scale    = Math.max(mesh.scale, sample.scale)
+            // Keep visibility and priority, but let the cut report the pages
+            // and any actual classic fallback. Images still use the full sample.
+            if not paged
+            {
+                mesh.scale = Math.max(mesh.scale, sample.scale)
+            }
+
             mesh.seen     = true
         }
     }
@@ -2942,7 +2946,6 @@ internal impl Renderer
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
             .meshStreaming.cookGeneration = .cookGeneration
-            .meshStreaming.prepareCutBounds = .settings.gpuCulling and .clusterCutFeatures()
         }
 
         return .meshStreaming
@@ -3127,12 +3130,10 @@ internal impl Renderer
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
 
-            // The GPU's cut can switch such a draw to its classic level once the cut costs more
-            // than that level, and the CPU learns it a few frames late: the draw keeps its classic
-            // level within the error resident so the switch never draws a coarser one.
+            // The GPU reports its page demand. A fallback reports its own
+            // level, so a successful cut needs no matching classic detail.
             if cut and cut.demanding.contains(item.id())
             {
-                streamed.scale = Math.max(streamed.scale, view.scale)
                 continue
             }
 
@@ -3143,7 +3144,7 @@ internal impl Renderer
                 continue
             }
 
-            let needsRoot = streaming.levelError == 0 or streamed.levels.back().error * view.scale > streaming.levelError
+            let needsRoot = not dag.isGroupResident(dag.root())
             let bucket = index & (roots.count - 1)
             if needsRoot and roots[bucket] == index + 1
             {
@@ -3169,7 +3170,7 @@ internal impl Renderer
             {
                 streamed.scale = Math.max(streamed.scale, view.scale)
             }
-            else if needsRoot and not dag.isGroupResident(dag.root())
+            else if needsRoot
             {
                 roots[bucket] = index + 1
             }

@@ -129,7 +129,7 @@ using Core, Core.Math
     const Guard     = 0xABCD_1234_u32
 
     var tables: Array!{u32}
-    addRecord(ref tables, Shading.ClusterMesh{groups: Shading.ClusterMeshWords, groupCount: 1, bounds: Shading.CutNone})
+    addRecord(ref tables, Shading.ClusterMesh{groups: Shading.ClusterMeshWords, groupCount: 1})
     addRecord(ref tables, Shading.ClusterGroup{reachLow: [-1, -1, -1], reachHigh: [1, 1, 1]})
 
     // The instances: the rows of an identity transform, then what this step does not need.

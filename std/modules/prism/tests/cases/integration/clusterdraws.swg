@@ -71,6 +71,13 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         {
             discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
         }
+        else
+        {
+            // Eager geometry also publishes the coarse level asynchronously.
+            // Compare the two transforms after the requested detail settles.
+            drawClustersUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool =>
+                renderer.primitives[0].indexCount != 0)
+        }
 
         expect renderer.render(ref world, camera, target, clear)
         let expected = expect Prism.readTarget(gpu, target)
@@ -703,11 +710,14 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
 
     var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 0)
     onGpu.settings.meshShaders = false
+    // Test the cones independently of earlier depth rejection.
+    onGpu.settings.gpuOcclusion = false
     let image   = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
     let culling = ref onGpu.viewState.gpuCulling
-    Console.printf("cluster cones: % clusters in view facing away from the camera left out, % drawn by the CPU\n", culling.cut.facingAway, cpu.meshStreamingStats().drawnRegions)
+    let draws = cameraCutDraws(gpu, ref onGpu)
+    Console.printf("cluster cones: % clusters in view facing away from the camera left out, % drawn by the CPU\n", draws.faced, cpu.meshStreamingStats().drawnRegions)
     Swag.require(culling.clusters and culling.seeded, "the instance culling seeds no view of the cut")
-    Swag.require(culling.cut.facingAway >= 3, "the back-facing clusters in view are drawn")
+    Swag.require(draws.faced >= 3, "the back-facing clusters in view are drawn")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the cones leave out show")
 }
 
@@ -836,7 +846,7 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
     defer gpu.destroyTarget(target)
     var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 0)
     var camera   = OrbitCamera{target: {-0.6, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
-    let ready    = func(r: *Renderer)->bool => r.primitives[0].levelResident == 0 and r.viewState.gpuCulling.seeded
+    let ready    = func(r: *Renderer)->bool => r.viewState.gpuCulling.seeded and r.viewState.gpuCulling.buckets.count > 0
     discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, ready)
     let before = cameraCutDraws(gpu, ref renderer)
     Swag.require(before.clusters > 0 and before.classic == 0)
@@ -845,12 +855,12 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let first   = expect Prism.readTarget(gpu, target)
     let waiting = cameraCutDraws(gpu, ref renderer)
-    Swag.require(waiting.classic == 1 and waiting.clusters == 0, "a partial cut replaced the resident original")
+    Swag.require(waiting.classic == 0 and waiting.clusters > 0, "missing detail must draw resident ancestors")
 
     let settled = drawClusters(gpu, ref renderer, ref world, camera, target, 4, ready)
     let after   = cameraCutDraws(gpu, ref renderer)
-    Swag.require(after.clusters > 0 and after.classic == 0, "drawing the original stopped page demand")
-    Swag.require(coveredPixels(first) > 0 and first.pixels.toSlice() == settled.pixels.toSlice())
+    Swag.require(after.clusters > waiting.clusters and after.classic == 0, "the resident cut did not refine")
+    Swag.require(coveredPixels(first) > 0 and coveredPixels(settled) > 0)
 }
 
 // Returns a world of `scene` with 144 more instances of its first mesh in 12 rows and columns 3
@@ -943,7 +953,7 @@ func coveredPixels(image: Pixel.Image)->u32
                  "the instance culling seeds no view of the cut")
     Swag.require(cameraDrawsOf(ref onGpu, 0) == 0, "camera draws of the seeded primitive reach the CPU")
     Swag.require(onGpu.viewState.gpuCulling.cpuClusterDraws == before, "the CPU measures, cuts or queues camera draws of the streamed primitive")
-    Swag.require(draws.classic > 0 and onGpu.viewState.gpuCulling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
+    Swag.require(draws.clusters > 0 and draws.classic == 0 and onGpu.viewState.gpuCulling.classicCameras == 0, "a seeded instance left the hierarchy")
     Swag.require(onGpu.viewState.gpuCulling.overflowCameras == 0 and onGpu.viewState.gpuCulling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the gated camera views draw other pixels than the CPU's")
     Console.printf("gated camera cut: % instances, % clusters and % classic instances drawn by the GPU's cut, % CPU cluster draws over 4 frames against % on the CPU, the same pixels as the CPU's\n",
@@ -1103,10 +1113,10 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(measure(gpu, ref renderer, ref world, views[0 until 1]) == 0)
     Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) > 0)
 
-    Swag.require(measure(gpu, ref renderer, ref world, views) == 1,
-                 "resident pages in the GPU view concealed the uncovered CPU view")
+    Swag.require(measure(gpu, ref renderer, ref world, views) == 0,
+                 "the full CPU view should draw the resident root without a classic level")
     Swag.require(coveredPixels(expect Prism.readTarget(gpu, gpuTarget)) > 0)
-    Swag.require(coveredPixels(expect Prism.readTarget(gpu, cpuTarget)) == 0)
+    Swag.require(coveredPixels(expect Prism.readTarget(gpu, cpuTarget)) > 0)
 
     // The CPU can draw the same pages when its camera needs a smaller part of the mesh.
     views[1].camera = crop
@@ -1211,7 +1221,7 @@ func coveredPixels(image: Pixel.Image)->u32
         Swag.require(culling.clusters and culling.seeded and culling.cut.constants.viewCount == 0, "the instance culling seeds no view of the cut")
         Swag.require(cameraDrawsOf(ref onGpu, 0) == 0, "camera draws of the seeded primitive reach the CPU")
         Swag.require(culling.cpuClusterDraws == before, "the CPU measures, cuts or queues camera draws of the streamed primitive")
-        Swag.require(classic > 0 and draws.classic > 0 and culling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
+        Swag.require(draws.clusters > 0 and draws.classic == 0 and culling.classicCameras == 0, "a seeded instance left the hierarchy")
         Swag.require(culling.overflowCameras == 0 and culling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
         Swag.require(not software or computed > 0, "no bucket of clusters is rasterized in compute")
         Swag.require(pixels.rejected == 0, "the visibility buffer contains a culled identifier outside its bucket")
@@ -1894,7 +1904,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         Swag.require(wanted < mesh.resident, "the final GPU sample must need finer classic geometry")
         let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
         Threading.waitUntil("the last seeded view's geometry settles without another draw", idle)
-        Swag.require(mesh.resident <= wanted, "the final GPU sample did not request its classic detail")
+        Swag.require(mesh.resident > wanted and mesh.seen, "the final cluster sample requested matching classic detail")
         Swag.require(not (expect renderer.serviceStreaming()) and renderer.isStreamingSettled())
         if borrowed
         {
@@ -1903,7 +1913,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
             let cpu = planner.cameraDemand[0]
             Swag.require(mesh.coverage == Math.min(cpu.coverage + measured.coverage * 0.5, 1),
                          "the CPU-only view must contribute once alongside the latest GPU sample")
-            Swag.require(mesh.scale == Math.max(cpu.scale, measured.scale))
+            Swag.require(mesh.scale == cpu.scale)
         }
     }
 }

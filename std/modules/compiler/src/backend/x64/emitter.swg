@@ -56,6 +56,18 @@ private struct ColdJump
     site: u32
 }
 
+// Holds a division of 64-bit integers that do not fit in 32 bits, written after the function.
+private struct LongDivide
+{
+    from:     u32         // End of the jump that leads to it
+    back:     u32         // Place it returns to
+    divisor:  Operand
+    form:     InstForm
+    overflow: u32         // Trap position of a checked division
+    position: u32
+    isSigned: bool
+}
+
 // Collects the register moves that must happen at once.
 struct MoveList
 {
@@ -138,6 +150,7 @@ struct Emitter
         loopsFit:   bool     // Each of them is in as few lines as it can
         jumps:      Array!{BlockJump}
         cold:       Array!{ColdJump}
+        longs:      Array!{LongDivide}
         endings:    Array!{u32}      // For each block that only jumps to a function, this function; none when no block does
         isSkipped:  Array!{bool}     // For each block, whether it only leads to another one; none when no block does
         tableUses:  Array!{TableUse}
@@ -438,6 +451,7 @@ private impl Emitter
         .arrivals.clear()
         .jumps.clear()
         .cold.clear()
+        .longs.clear()
         .tableUses.clear()
         .labels.clear()
         .labels.resize(.body.blocks.count)
@@ -467,6 +481,7 @@ private impl Emitter
         }
 
         .enterRegion(NoValue)
+        .emitLongDivides()
         .emitCold()
         .asm.frameReg = NoReg
         .emitTables()
@@ -2774,20 +2789,46 @@ private impl Emitter
             .stopIf(.Equal, .Trap, cast(u8, IrTrap.DivideByZero), inst.position)
         }
 
-        // Dividing 32-bit integers takes a fraction of the time, and most are.
-        var isShort = 0_u32
+        // Dividing 32-bit integers takes a fraction of the time, and most are. The other ones leave the
+        // way of the code, which then takes no jump.
         if wide
         {
             asm.mov(true, R10, Rax)
             asm.alu(.Or, true, R10, divisor)
             asm.shiftImm(.Shr, true, regOperand(R10), 32)
-            let isLong = asm.skipIf(.NotEqual)
+            asm.byte(0x0F)
+            asm.byte(0x80 | cast(u8, Cond.NotEqual))
+            asm.dword(0)
+            let from = asm.size()
             asm.movImm(Rdx, 0)
             asm.unary(6, false, divisor)
-            isShort = asm.skip()
-            asm.bind(isLong)
+            .longs.add({from: from, back: asm.size(), divisor: divisor, form: inst.form, overflow: cast(u32, inst.imm), position: inst.position, isSigned: isSigned})
+        }
+        else
+        {
+            .emitFullDivide(divisor, isSigned, false, isNarrow, inst.form, cast(u32, inst.imm))
         }
 
+        .storePlace(inst.dst, isQuotient ? Rax : Rdx)
+    }
+
+    // Writes the divisions that left the way of the code, each of which returns where it left.
+    mtd emitLongDivides()
+    {
+        .asm.need(.longs.count * 16 * MaxInstruction)
+        for long in .longs
+        {
+            .patch(long.from, .asm.size())
+            .noteLine(long.position)
+            .emitFullDivide(long.divisor, long.isSigned, true, false, long.form, long.overflow)
+            .asm.jumpBack(long.back)
+        }
+    }
+
+    // Divides `rdx:rax` by `divisor` once their high parts are set from `rax`.
+    mtd emitFullDivide(divisor: Operand, isSigned, wide, isNarrow: bool, form: InstForm, overflow: u32)
+    {
+        let asm = ref .asm
         if not isSigned
         {
             asm.movImm(Rdx, 0)
@@ -2797,14 +2838,14 @@ private impl Emitter
         {
             // The machine faults on the smallest integer divided by minus one, which wraps here.
             var done = 0_u32
-            if not isNarrow and inst.form != .BoundedDiv
+            if not isNarrow and form != .BoundedDiv
             {
                 asm.aluImm(.Cmp, wide, divisor, -1)
                 let divide = asm.skipIf(.NotEqual)
                 asm.unary(3, wide, regOperand(Rax))
-                if inst.form == .CheckedDiv
+                if form == .CheckedDiv
                 {
-                    .stopIf(.Overflow, .Trap, cast(u8, IrTrap.Overflow), cast(u32, inst.imm))
+                    .stopIf(.Overflow, .Trap, cast(u8, IrTrap.Overflow), overflow)
                 }
 
                 asm.movImm(Rdx, 0)
@@ -2824,13 +2865,6 @@ private impl Emitter
                 asm.bind(done)
             }
         }
-
-        if isShort
-        {
-            asm.bind(isShort)
-        }
-
-        .storePlace(inst.dst, isQuotient ? Rax : Rdx)
     }
 
     mtd emitDivideByConst(inst: *const Inst)

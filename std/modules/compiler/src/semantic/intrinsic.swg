@@ -573,6 +573,10 @@ private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion
     if not builder.isDead
     {
         builder.trap(.Assert)
+        if not isRequired and builder.unasked & .Assert
+        {
+            builder.marks.unasked.add(cast(u32, builder.target.code.count - 1))
+        }
     }
 
     // The code that follows is never said to be out of reach.

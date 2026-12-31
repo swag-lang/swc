@@ -38,6 +38,8 @@ using Core
 
 // The same static geometry should take the same cluster path whether it was
 // decoded or left in a file. Decide against every selectable material.
+// A decoded mesh with no cook is paged only when cooking is on demand. A file-range one needs
+// no cook for that, and keeps it off so that its classic geometry arrives whole.
 #test
 {
     const Min = cast(u32, MeshPageCook.MinTriangles)
@@ -66,7 +68,7 @@ using Core
             scene.meshes[0].primitives[4].variants.add({variant: 0, material: 2})
 
             var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false,
-                                                       cook: {directory: directory, onDemand: false}})
+                                                       cook: {directory: directory, onDemand: not deferred}})
             expect renderer.upload(ref scene)
             for part in 5
             {

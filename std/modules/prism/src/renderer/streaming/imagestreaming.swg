@@ -1050,8 +1050,10 @@ internal impl ImageStreaming
         return first + count == image.levels.levelCount and first == image.tailFirst ? TailPriority + .baseBoost(image) + result : result
     }
 
-    // Urgency of the header of an image, or of its whole file: with its tail.
-    mtd const headPriority(image: *const StreamedImage)->f32 => TailPriority + .baseBoost(image) + .need(image)
+    // A whole-file retry with a drawable preview requests detail. Leave the
+    // tail queue to the images still waiting for their first pixels.
+    mtd const headPriority(image: *const StreamedImage)->f32
+        => image.retryBytes and image.residentBytes ? .need(image) : TailPriority + .baseBoost(image) + .need(image)
 
     // Coverage is needed to reveal the scene behind translucent and cutout surfaces.
     // Once the first mask is resident, detail competes at its normal projected size.

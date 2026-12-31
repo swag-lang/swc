@@ -56,7 +56,8 @@ func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
             checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
         }
 
-        let active = word == .CompilerSanity ? sanityOf(body.checks) : body.checks
+        let asked  = body.checks & ~body.builder.unasked
+        let active = word == .CompilerSanity ? sanityOf(asked) : asked
         return Operand.boolean(active & checks == checks)
 
     case .CompilerHasTag:

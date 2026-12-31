@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Generic functions and structs, constraints and the errors inside instances.
 
 #test

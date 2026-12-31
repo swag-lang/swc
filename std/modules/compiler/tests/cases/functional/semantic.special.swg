@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // Functions that give a meaning to the operators, the indices and the loops.

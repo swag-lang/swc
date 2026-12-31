@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 // The IR defines what the checks of this program would stop: wrapping, conversions out of range, NaN.

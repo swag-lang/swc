@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // What a conditional expression, an assignment and a last move do with the values they take.
 
 #test

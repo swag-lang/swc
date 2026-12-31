@@ -97,7 +97,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var inspect: OptionSheet.Page
     rows[1].buildLink(ref inspect)
     let inspectRows = inspect.rows.toSlice()
-    Swag.require(inspectRows.count == 6 and
+    Swag.require(inspectRows.count == 7 and
                  inspectRows[0].kind == .Choice and
                  inspectRows[0].label.text == strings.ui_Shaded and
                  inspectRows[0].checked and
@@ -105,11 +105,12 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  inspectRows[2].label.text == strings.ui_Roughness and
                  inspectRows[3].label.text == strings.ui_AmbientOcclusion and
                  inspectRows[3].disabled == not view.canShowRenderView(.AmbientOcclusion) and
-                 inspectRows[4].kind == .Toggle and
-                 inspectRows[4].label.text == strings.ui_Bounds and
-                 not inspectRows[4].checked and
-                 inspectRows[5].label.text == strings.ui_Normals and
-                 inspectRows[5].checked)
+                 inspectRows[4].label.text == strings.ui_Clusters and
+                 inspectRows[5].kind == .Toggle and
+                 inspectRows[5].label.text == strings.ui_Bounds and
+                 not inspectRows[5].checked and
+                 inspectRows[6].label.text == strings.ui_Normals and
+                 inspectRows[6].checked)
 
     var light: OptionSheet.Page
     rows[0].buildLink(ref light)

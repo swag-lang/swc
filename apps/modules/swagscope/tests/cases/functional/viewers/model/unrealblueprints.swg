@@ -6,7 +6,7 @@ using Core, Core.Math, Viewers.Model.Unreal
 {
     var package: Package
     for name in ["None", "StaticMesh", "ObjectProperty", "OverrideMaterials", "ArrayProperty",
-                 "bVisible", "BoolProperty"]
+                 "bVisible", "BoolProperty", "CastShadow"]
     {
         package.names.add(String.from(name))
     }
@@ -17,8 +17,10 @@ using Core, Core.Math, Viewers.Model.Unreal
     Swag.require(component.written == .None)
 
     let template = Component{parent: 7, translation: {1, 2, 3}, rotation: {0, 90, 0},
-                             scale: {2, 2, 2}, visible: false}
+                             scale: {2, 2, 2}, visible: false, castShadow: false}
+    Swag.require(component.castShadow)
     component.inheritPlacement(ref template)
+    Swag.require(not component.castShadow)
     Swag.require(component.translation == template.translation and component.rotation == template.rotation)
     Swag.require(component.scale == template.scale and not component.visible)
     Swag.require(component.parent == 0)     // The Blueprint's export indices do not belong to the map.
@@ -45,13 +47,18 @@ using Core, Core.Math, Viewers.Model.Unreal
     }
 
     package.data.add([0_u8, 0])     // False visibility and no property GUID.
+    for word in [7_u32, 0, 6, 0, 0, 0]
+    {
+        package.data.addLittleEndian(word)
+    }
+    package.data.add([0_u8, 0])
     package.data.addLittleEndian(0_u64)
     component = {}
     expect readComponent(ref package, {size: package.data.count}, ref component)
-    Swag.require(component.written == (.Mesh | .Materials | .Visibility))
+    Swag.require(component.written == (.Mesh | .Materials | .Visibility | .CastShadow))
     Swag.require(not component.mesh and component.overrides.isEmpty())
 
     let visibleTemplate = Component{visible: true}
     component.inheritPlacement(ref visibleTemplate)
-    Swag.require(not component.visible)
+    Swag.require(not component.visible and not component.castShadow)
 }

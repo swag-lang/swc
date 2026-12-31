@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Read the actual device code. Even when two operations share operands

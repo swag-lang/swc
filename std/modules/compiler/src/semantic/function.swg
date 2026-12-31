@@ -591,6 +591,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     builder.isStrict   = program.units[info.unit].isStrict
+    builder.unasked    = body.checks & ~info.attributes.checks
     builder.isAsked    = program.isStrict
     body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue

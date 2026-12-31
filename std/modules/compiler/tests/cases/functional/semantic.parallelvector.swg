@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Exercise the exact slice and mask ABI without importing a GPU provider.

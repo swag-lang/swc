@@ -332,6 +332,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     if program.errors == errors
     {
         leaveProven(program, ref list)
+        leaveUnasked(program)
     }
 }
 
@@ -676,6 +677,52 @@ private func functionOf(program: *const Program, signatures: *const StrictSignat
         effects: effects}
 }
 
+// Takes out the tests that only the proof asked for: what runs is the choice of the configuration, never of the checkers.
+private func leaveUnasked(program: *Program)
+{
+    for ref info in program.functions where info.bodyState == .Done and info.target < program.module.functions.count
+    {
+        let marks = program.marksOf(info.target)
+        if marks.unasked.count == 0
+        {
+            continue
+        }
+
+        let code = ref program.module.functions[info.target]
+        for at in marks.unasked
+        {
+            let inst = ref code.code[at]
+            if inst.op == .Branch
+            {
+                deref inst = {op: .Jump, dst: NoValue, a: inst.b, b: NoValue, position: inst.position}
+            }
+            else
+            {
+                leaveTrap(code, at)
+            }
+        }
+    }
+}
+
+// Makes the branches that lead to the trap at `at` go on to their other side.
+private func leaveTrap(code: *IrFunction, at: u32)
+{
+    var stop = NoValue
+    for ref block, i in code.blocks where block.first <= at and at < block.first + block.count
+    {
+        stop = cast(u32, i)
+    }
+
+    for i in code.blocks.count where code.blocks[i].count != 0
+    {
+        let last = code.terminatorOf(cast(u32, i))
+        if last.op == .Branch and (last.a == stop or last.b == stop)
+        {
+            deref last = {op: .Jump, dst: NoValue, a: last.a == stop ? last.b : last.a, b: NoValue, position: last.position}
+        }
+    }
+}
+
 // Takes the conditions out of the strict functions, whose callers have proven them all.
 private func leaveProven(program: *Program, list: *const Array!{u32})
 {
@@ -686,20 +733,7 @@ private func leaveProven(program: *Program, list: *const Array!{u32})
         let code   = ref program.module.functions[target]
         for ref mark in marks.conditions
         {
-            var stop = NoValue
-            for ref block, i in code.blocks where block.first <= mark.at and mark.at < block.first + block.count
-            {
-                stop = cast(u32, i)
-            }
-
-            for i in code.blocks.count where code.blocks[i].count != 0
-            {
-                let last = code.terminatorOf(cast(u32, i))
-                if last.op == .Branch and (last.a == stop or last.b == stop)
-                {
-                    deref last = {op: .Jump, dst: NoValue, a: last.a == stop ? last.b : last.a, b: NoValue, position: last.position}
-                }
-            }
+            leaveTrap(code, mark.at)
         }
     }
 }

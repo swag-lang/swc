@@ -25,9 +25,10 @@ promise that they state:
 | Decision on a value read under a lock that was released since | Proven inside a function |
 | A stop that the signature does not tell, where the program asks for none | Proven |
 
-`release` proves the same things and leaves the tests out, so it has the guarantee only where nothing had to be tested.
-The audit says which functions these are. `release` gets the tests too, and with them the guarantee, once they
-[cost](#limits-that-the-design-accepts) what the design accepts.
+Strict safety is static: it decides what is refused, and never what runs. `release` proves the same things and leaves the
+tests out, so it has the guarantee only where nothing had to be tested. The audit says which functions these are. Which tests
+a program makes is the choice of its configuration and of its `Swag.Safety` attributes, also in a function that never
+panics: the checker reads each test, and those that nobody asked for leave the program after the proof.
 
 What it does not say:
 
@@ -1028,7 +1029,7 @@ the program, so it is not checked; the functions that it calls are.
 | All the safety analyses of a strict module | Half of the instructions of today's analyses on the same module |
 | `sema` on `core`, `gui`, `pixel`, `swagscope` | Not slower than today |
 | After an edit in one body | Nothing for the functions that did not change |
-| Tests of values, before `release` keeps them | 3% on the median of `bench`, and 10% on the worst one |
+| Tests of values in `release-safe` | 3% on the median of `bench`, and 10% on the worst one |
 | Functions with a clause to write | One in four over the workspaces. A module over two in five says why |
 | Any rule | A cost nearly proportional to the size of the function |
 
@@ -1108,8 +1109,8 @@ are not known.
 On 2026-12-24, by the owner, with the [measures](measures.md):
 
 1. **Clauses after `where`**, and not attributes. The rest uses attributes that exist or follow their form.
-2. **The guarantee is in `release-safe`.** The tests cost 17% on the median, too much for `release`, until
-   std.compiler.050 proves most of them.
+2. **The guarantee is in `release-safe`.** The tests cost 17% on the median, too much for `release`. On 2026-12-31 the
+   owner settled that strict safety never adds a test to a program: `release` against `release-safe` alone does.
 3. **Windows end between two events.** The classes, such as `ends any Wnd.items`, stay in the design, but a handler does
    not need one.
 4. **Private functions have no clause.** This costs an order inside a file, and the clause of one function in five.

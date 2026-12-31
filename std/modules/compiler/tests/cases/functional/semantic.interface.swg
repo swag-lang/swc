@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the interfaces: what implements them, their methods, and the conversions from and to dynamic values.
 
 // An interface refers to an object, and calls the methods its struct gives, or those it writes itself.

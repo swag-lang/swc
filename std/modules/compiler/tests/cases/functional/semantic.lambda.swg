@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Checks the function values: their types, what they infer, and how they are called.
 
 // The parameters and the result of a function value come from what is expected, or from what it states.

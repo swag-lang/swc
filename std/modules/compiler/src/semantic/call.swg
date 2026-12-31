@@ -545,11 +545,6 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
-        if body.builder.isStrict and argument.node != 0
-        {
-            requireStarted(body, value, ref param, index, argument.node)
-        }
-
         if holds and
            not param.isVariadic and
            argument.node != 0 and

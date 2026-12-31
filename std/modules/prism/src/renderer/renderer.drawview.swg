@@ -1417,7 +1417,7 @@ internal impl Renderer
         {
             // Then the screen-space passes that read the G-buffer, whose results the forward pass
             // shades with.
-            if d.screenSpace
+            if d.screenSpace and not d.cameraFrame.inspectSurface
             {
                 // Until their first update, as while their trace pipeline is built, the probes hold no
                 // light to take over beyond the near field.
@@ -1738,11 +1738,36 @@ internal impl Renderer
         }
     }
 
+    // An overlay can declare both scene draws and a HUD. Inspection still
+    // needs the HUD, but has no shaded color for the first scene draw to load.
+    mtd declareOverlayDraws(d: *ViewDraw) fail
+    {
+        let passes = unwrap d.passes
+        let overlayContext = ref passes.overlayContext
+        let recorders = ref passes.recorders
+        with let graph = ref .graph
+        {
+            var clearScene = d.cameraFrame.inspectSurface
+            for overlay in d.overlays
+            {
+                var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor, clearScene: clearScene,
+                                                recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
+                try overlay.declare(me.device, overlayContext, ref overlayGraph)
+                try overlayGraph.validate()
+                clearScene = overlayGraph.clearScene
+            }
+
+            for ref recorder in me.overlayRecorders
+            {
+                recorders.add(recorder)
+            }
+        }
+    }
+
     // Declares the medium in front of the opaque scene, the overlays and the reactive mask.
     mtd declareViewOverlays(d: *ViewDraw) fail
     {
         let passes          = unwrap d.passes
-        let overlayContext  = ref passes.overlayContext
         let recorders       = ref passes.recorders
         let transparentPass = ref passes.transparentPass
         with let graph      = ref .graph
@@ -1799,19 +1824,7 @@ internal impl Renderer
                 recorders.add(marksPass)
             }
 
-            // Overlays declare their passes over the opaque scene, before anything is recorded.
-            for overlay in d.overlays
-            {
-                var overlayGraph = OverlayGraph{graph: graph, color: d.sceneColor,
-                                                recorders: ref me.overlayRecorders, output: ref me.overlayOutput, screen: ref me.overlayScreen}
-                try overlay.declare(me.device, overlayContext, ref overlayGraph)
-                try overlayGraph.validate()
-            }
-
-            for ref recorder in me.overlayRecorders
-            {
-                recorders.add(recorder)
-            }
+            try me.declareOverlayDraws(d)
 
             // The reactive mask compares the final scene against its opaque color.
             if d.opaqueCopy
@@ -2449,6 +2462,46 @@ internal impl Renderer
         }
     }
 
+    mtd declareShadedView(d: *ViewDraw) fail
+    {
+        let profiler = ref .frameProfiler
+        let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)
+        try .declareViewEmissiveLighting(d)
+        try .declareViewScreenSpace(d)
+        try .declareViewTracedReflections(d)
+        profiler.endJob(lighting)
+
+        let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
+        try .declareViewForward(d)
+
+        // Screen rays intersect opaque depth. Keep the matching radiance
+        // before camera-path films, overlays and inspection geometry.
+        if d.screenSpace and .screenSpace.lit.isValid()
+        {
+            let passes  = unwrap d.passes
+            let litCopy = .screenSpace.declareLitCopy(ref .graph, .copyPipeline, d.sceneColor)
+            litCopy.background = passes.copyPass.background
+            litCopy.sampler    = passes.copyPass.sampler
+            passes.recorders.add(litCopy)
+        }
+
+        profiler.endJob(shading)
+
+        let overlays = profiler.beginJob("Declare overlays", d.declaring)
+        try .declareViewOverlays(d)
+        try .declareViewWater(d)
+        profiler.endJob(overlays)
+
+        let transparency = profiler.beginJob("Declare transparency passes", d.declaring)
+        try .declareViewTransmission(d)
+        try .declareViewTransparency(d)
+        profiler.endJob(transparency)
+
+        let output = profiler.beginJob("Declare output passes", d.declaring)
+        try .declareViewOutput(d)
+        profiler.endJob(output)
+    }
+
     // Declares, records and submits the passes of a view whose preparation has completed.
     //
     // Given the running job of the frame's graph, the parts of the passes record as jobs of that
@@ -2483,42 +2536,25 @@ internal impl Renderer
         .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes, d.top, d.inputs.toSlice())
         profiler.endJob(visibility)
 
-        let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)
-        try .declareViewEmissiveLighting(ref d)
-        try .declareViewScreenSpace(ref d)
-        try .declareViewTracedReflections(ref d)
-        profiler.endJob(lighting)
-
-        let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
-        try .declareViewForward(ref d)
-
-        // Screen rays intersect opaque depth. Keep the matching radiance
-        // before camera-path films, overlays and inspection geometry.
-        if d.screenSpace and .screenSpace.lit.isValid()
+        if d.cameraFrame.inspectSurface
         {
-            let passes  = unwrap d.passes
-            let litCopy = .screenSpace.declareLitCopy(ref .graph, .copyPipeline, d.sceneColor)
-            litCopy.background = passes.copyPass.background
-            litCopy.sampler    = passes.copyPass.sampler
-            passes.recorders.add(litCopy)
+            // Keep visibility and streaming feedback, but skip the lit image that
+            // the inspection pass would replace in its entirety.
+            try .declareViewScreenSpace(ref d)
+            .screenSpace.gbuffer     = d.gbuffer
+            .screenSpace.diagnostics = {}
+            let debug = unwrap .screenSpace.declareDebug(ref .graph, .settings.screenSpace, d.display, d.outputWidth, d.outputHeight, .settings.exposure.scale, d.background)
+            viewPasses.recorders.add(debug)
+            try .declareOverlayDraws(ref d)
+            .overlayScreen.declare(ref .graph, d.display, ref viewPasses.recorders)
+            .temporal.reset()
+        }
+        else
+        {
+            try .declareShadedView(ref d)
         }
 
-        profiler.endJob(shading)
-
-        let overlays = profiler.beginJob("Declare overlays", d.declaring)
-        try .declareViewOverlays(ref d)
-        try .declareViewWater(ref d)
-        profiler.endJob(overlays)
-
-        let transparency = profiler.beginJob("Declare transparency passes", d.declaring)
-        try .declareViewTransmission(ref d)
-        try .declareViewTransparency(ref d)
-        profiler.endJob(transparency)
-
-        let output = profiler.beginJob("Declare output passes", d.declaring)
-        try .declareViewOutput(ref d)
         .declareVirtualTextureReadback(ref d)
-        profiler.endJob(output)
         profiler.endJob(d.declaring)
 
         // The passes record the draws as they are now, and the shadow views the frame draws stay
@@ -2535,7 +2571,7 @@ internal impl Renderer
         let depthSlot   = d.depthSlot
         let virtualFeedback = d.virtualTextureSlot
         let marks       = d.virtualSlot
-        let keepsTemporal = d.cameraFrame.usesGBuffer()
+        let keepsTemporal = d.cameraFrame.usesGBuffer() and not d.cameraFrame.inspectSurface
         let tracing     = d.emissive or d.reflects or d.traces
         let proxyPublication = d.reflects ? .rayScene.revision : 0
         if not job.current().isValid()

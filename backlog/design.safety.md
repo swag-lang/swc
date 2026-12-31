@@ -1576,8 +1576,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Traced on 2026-12-31, "'module' shows storage that 'resize' ended" in the compiler tests: it comes from `IrHostFunction.address`, a
   `maybe *const void` in `ir/ir.swg`, which is not strict, so that the rule "a `*void` shows nothing" does not apply to it. Reduced to a structure
   with an `Array!{u8}` and an `Array` of such items, passed on after `resize`. Marking `ir.swg` strict removes it, but 19 `strict_err_ended_view`
-  then appear in strict tests (`jit*.swg`, `irunused*.swg`), on the programs compiled from such a module. Their cause is not found: it did not
-  reproduce with `JitProgram.compile` and `removeUnusedFunctions` alone.
+  then appear in strict tests (`jit*.swg`, `irunused*.swg`), on the programs compiled from such a module.
+- Right code refused, reduced on 2026-12-31, with `ir.swg` strict: a function of a source that is not strict is
+  `start(module: *IrModule)->*IrModule => module`. In a strict `#main`, `discard start(ref module)`, then
+  `discard removeUnusedFunctions(ref module, [0])`, then `JitProgram.compile(ref module, {})` is refused with
+  `'module' shows storage that 'removeUnusedFunctions' ended`, although nothing keeps what `start` returned. Without `start`, or without the removal,
+  it is accepted, and so is the compilation when a strict function does it from `*const IrModule`. Not found: which fact of the memory checker the
+  discarded result leaves behind. It did not reproduce with a structure of `core` types only.
 - Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
   step 4 gates on Linux and Windows. Each trusted block has an independent review.
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,

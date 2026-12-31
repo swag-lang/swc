@@ -1528,7 +1528,7 @@ private func addCoordinates(value, other: *const BakeValue, share: f32)->BakeVal
 struct MaterialBake
 {
     values:   [SurfaceInputCount] SurfaceValue
-    blockedProblem: [SurfaceInputCount] u32     // One-based problem index superseded by a translated shader output.
+    blockedProblem: [ShaderInputCount] u32     // One-based problem index superseded by a translated shader output.
     known:    u32     // One bit per input of `values` the graph gives.
     foliage:  SurfaceValue     // Backlit color of a two-sided leaf.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
@@ -1672,7 +1672,7 @@ private impl MaterialBaker
         }
         else if not decal and name == "MSM_TwoSidedFoliage"
         {
-            .convert(ref result, bundle, .Subsurface, .Unknown, .Color)
+            .convert(ref result, bundle, .Subsurface, .Subsurface, .Color)
         }
         else if not decal and
                 name != "" and
@@ -1695,7 +1695,7 @@ private impl MaterialBaker
             .convert(ref result, bundle, .BaseColor, .BaseColor, .Color)
             .convert(ref result, bundle, .Metallic, .Metallic, .Scalar)
             .convert(ref result, bundle, .Roughness, .Roughness, .Scalar)
-            .convert(ref result, bundle, .Specular, .Unknown, .Color)
+            .convert(ref result, bundle, .Specular, .Specular, .Color)
             .convert(ref result, bundle, .Occlusion, .Occlusion, .Scalar)
             let normal = ref bundle.pins[cast(u32, SurfacePin.Normal)]
             if not settings.tangentNormal and normal.kind != .Missing
@@ -1737,6 +1737,12 @@ private impl MaterialBaker
            value.isEvery(neutral) or
            (pin == .Refraction and value.kind == .Constant and value.value.x == neutral)
         {
+            return
+        }
+
+        if pin == .Offset
+        {
+            result.problems.add(String.from("Prism cannot apply the material's world position offset to vertices."))
             return
         }
 
@@ -1800,6 +1806,10 @@ private impl MaterialBaker
         {
             let reason = use == .Emission and not .units[value.node] ? "an emission beyond one" : "textures with different coordinates"
             result.problems.add(Format.toString("% needs %.", label, reason))
+            if slot != .Unknown
+            {
+                result.blockedProblem[cast(u32, slot)] = cast(u32, result.problems.count)
+            }
             return
         }
 
@@ -1807,7 +1817,7 @@ private impl MaterialBaker
         {
             result.foliage = #move surface
         }
-        else if slot == .Unknown
+        else if pin == .Specular
         {
             result.specular = #move surface
         }

@@ -323,6 +323,8 @@ internal impl Renderer
             try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera, device, water: request.waterBodies.count != 0)
         }
 
+        let seconds = cast(f32, request.waterTime)
+        frame.materialTime = Math.isFinite(seconds) ? seconds : 0
         frame.gpuCulling   = filter.active
         frame.gpuClusters  = filter.clusters
         frame.clusterSeeds = filter.seeds
@@ -415,6 +417,7 @@ internal impl Renderer
         frame.viewProjection        = columnsOf(cameraFrame.viewProjection)
         frame.inverseViewProjection = columnsOf(cameraFrame.viewProjection.inverted())
         frame.cameraPosition        = [eye.x, eye.y, eye.z, 1]
+        frame.materialTime          = cameraFrame.materialTime
         frame.lens                  = [cameraFrame.lens.x, cameraFrame.lens.y, 0, 0]
         frame.lightDirection        = [toLight.x, toLight.y, toLight.z, 0]
         frame.lightColor            = [.settings.headlight, .settings.headlight, .settings.headlight, 1]

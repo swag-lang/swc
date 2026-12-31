@@ -365,6 +365,8 @@ internal impl Renderer
 
             let drawing = profiler.beginJob("material table upload")
             try renderer.uploadMaterialTable()
+            renderer.viewPreparation.frame.shaderMaps = renderer.shaderMaps.count ?
+                renderer.shaderMapBuffers[renderer.drawTableSlot].descriptor.index : 0
             profiler.endJob(drawing)
         })
 

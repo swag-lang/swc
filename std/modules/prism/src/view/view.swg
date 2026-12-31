@@ -365,7 +365,7 @@ impl View
     // Also captures a [[Prism.PickingBuffer]] when `picking` is true.
     //
     // Take it using the returned serial once the display frame has arrived. `waterTime` gives
-    // the scene's water animation time in seconds and must be finite at shader precision.
+    // the animation time shared by water and material shaders in seconds and must be finite at shader precision.
     #[Swag.Discardable]
     mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {

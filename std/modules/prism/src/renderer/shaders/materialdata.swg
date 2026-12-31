@@ -72,6 +72,7 @@ struct MaterialConstants
     imagePublication:    U32x2          // Last change of an image binding, low word first.
     virtualBaseColor:    u32            // Page-table buffer of the virtual base-color map, zero for none.
     virtualFeedbackBase: u32            // First feedback ID of this material, even when it shares its table.
+    shaderMaps:          U32x4          // First additional texture and number of entries, then two reserved words.
     shaderParameters:    F32x4          // First four authored values passed to the custom shader.
     extraShaderParameters: F32x4        // Next four authored values passed to the custom shader.
 }

@@ -132,6 +132,9 @@ struct Renderer
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
     materialShaderSources:               Array!{String}               // Shader code owned for the lifetime of the pipeline keys.
     materialShaderIndices:               HashTable!{String, u32}      // One-based pipeline shader index by source.
+    shaderMaps:                          Array!{Shading.U32x4} // Linear texture and sampler pairs, packed by material.
+    shaderMapBuffers:                    [2] ElementArray = [{concurrentRead: true}, {concurrentRead: true}]
+    shaderMapsDirty:                      [2] DirtyRecords
     materialTable:                       Array!{Shading.MaterialConstants}     // Shader parameters of each material, indexed like `materials`.
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
@@ -572,6 +575,11 @@ impl Renderer
         if .occlusionPyramidPipeline.isValid()
         {
             .device.destroyPipeline(.occlusionPyramidPipeline)
+        }
+
+        for ref buffer in .shaderMapBuffers
+        {
+            buffer.release(.device)
         }
 
         for ref buffer in .materialBuffers

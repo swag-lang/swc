@@ -739,6 +739,38 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(graph.textureMap("D", false) == "ShaderData2")
     Swag.require(graph.textureMap("C", true) == "ShaderColor2")
     Swag.require(graph.textures.count == 6)
+    Swag.require(graph.textureMap("E", true) == "ShaderColor3")
+    Swag.require(graph.textureMap("F", true) == "0" and graph.textures.back().linearColor)
+    Swag.require(graph.textureMap("F", true) == "0" and graph.textures.count == 8)
+    Swag.require(graph.textureMap("G", false) == "ShaderData3")
+    Swag.require(graph.textureMap("H", false) == "ShaderData4")
+    Swag.require(graph.textureMap("I", false) == "ShaderData5")
+    Swag.require(graph.textureMap("J", false) == "ShaderData6" and graph.textures.count == 12)
+    Swag.require(graph.textureMap("K", false) == "1" and not graph.textures.back().linearColor)
+    Swag.require(graph.textureMap("K", true) == "2" and graph.textures.back().linearColor)
+}
+
+// Panning preserves UV derivatives. Fresnel depends on the viewer and the surface normal.
+#test
+{
+    var mounts: ProjectMounts
+    var parameters: MaterialParameters
+    var package = linkedMaterialGraph(false)
+    var frame = MaterialGraphScope{package: ref package}
+    let input: [8] u8 = [6, 0, 0, 0, 0, 0, 0, 0]
+    var graph = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
+    package.names[12] = String.from("MaterialExpressionPanner")
+    let uv = expect graph.lower(ref frame, input, 0)
+    Swag.require(uv.variation == .Projected and uv.components == 2)
+    Swag.require(Utf8.contains(graph.code.toString(), "input.time"))
+    package.names[12] = String.from("MaterialExpressionFresnel")
+    var other = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
+    var fresnel = MaterialGraphScope{package: ref package}
+    let factor = expect other.lower(ref fresnel, input, 0)
+    Swag.require(factor.variation == .Fragment and factor.components == 1)
+    Swag.require(Utf8.contains(other.code.toString(), "input.shadingNormal"))
+    Swag.require(Utf8.contains(other.code.toString(), "input.cameraPosition"))
+    Swag.require(Utf8.contains(other.code.toString(), "Swag.pow"))
 }
 
 private func linkedMaterialGraph(custom: bool)->Package

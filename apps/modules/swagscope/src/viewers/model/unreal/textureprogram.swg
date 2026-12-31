@@ -18,6 +18,7 @@ enum ImageUsage
     Color
     Data
     Normal
+    LinearColor
 }
 
 // How a material texture is built from the pixels its packages store.
@@ -313,7 +314,7 @@ private impl ProgramRun
 
     mtd prepare()->SourceTexture fail
     {
-        let usage = try .steps.count(cast(u32, ImageUsage.Normal))
+        let usage = try .steps.count(cast(u32, ImageUsage.LinearColor))
         var value: SurfaceValue
         value.heightNormal  = (try .steps.number!{u8}()) != 0
         value.singleChannel = (try .steps.number!{u8}()) != 0

@@ -144,6 +144,7 @@ impl Renderer
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
         .materials.clear()
+        .shaderMaps.clear()
         .materialTable.clear()
         .materials.reserve(scene.materials.count + 1)
         .materialTable.reserve(scene.materials.count + 1)
@@ -814,6 +815,7 @@ internal impl Renderer
         .variant = NoVariant
         .materialRevision = 0
         .materials.clear()
+        .shaderMaps.clear()
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
         .materialTable.add(Shading.MaterialConstants.from({}))
@@ -837,6 +839,10 @@ internal impl Renderer
     {
         try .bakedIrradianceTable.upload(.device)
         let slot = .drawTableSlot
+        if .shaderMaps.count
+        {
+            try .shaderMapsDirty[slot].write(.device, ref .shaderMapBuffers[slot], elementsOf(.shaderMaps.toSlice()), 1)
+        }
         try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(Shading.MaterialConstants) / #sizeof(Vector4))
     }
 
@@ -964,6 +970,29 @@ private impl Renderer
             if .decalGrid.count
             {
                 record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
+            }
+        }
+
+        if material.shaderTextures.count
+        {
+            record.shaderMaps.x = cast(u32, .shaderMaps.count)
+            record.shaderMaps.y = cast(u32, material.shaderTextures.count)
+            for reference in material.shaderTextures
+            {
+                var pair: Shading.U32x4
+                let local = scene.imageOf(reference)
+                if local < scene.images.count and .texture(.dataTextures, imageFirst + local).isValid()
+                {
+                    let sampler = scene.textures[reference.texture].sampler
+                    pair.x = .slotEntry(.dataEntries[imageFirst + local], TextureSlotCount, material.alphaMode)
+                    pair.y = sampler < scene.samplers.count ? .samplerEntries[samplerFirst + sampler].index : .defaultEntry.index
+                }
+                .shaderMaps.add(pair)
+            }
+
+            for ref dirty in .shaderMapsDirty
+            {
+                dirty.markAll()
             }
         }
 
@@ -1335,7 +1364,7 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.ShaderColor1)) |
                        (1_u64 << cast(u64, TextureSlot.ShaderColor2)) |
                        (1_u64 << cast(u64, TextureSlot.ShaderColor3))
-    return (ColorSlots & (1_u64 << slot)) != 0
+    return slot < TextureSlotCount and (ColorSlots & (1_u64 << slot)) != 0
 }
 
 private enum MaterialMaskAlpha
@@ -1433,6 +1462,17 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
     let maskAlpha = materialMaskAlpha(scene)
     for ref material, index in scene.materials
     {
+        for reference in material.shaderTextures
+        {
+            let image = scene.imageOf(reference)
+            if image < scene.images.count
+            {
+                result[image].data = true
+                result[image].nonRed = true
+                result[image].nonNormal = true
+            }
+        }
+
         for reference, slot in material.textures
         {
             let image = scene.imageOf(reference)

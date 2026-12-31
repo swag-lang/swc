@@ -816,8 +816,10 @@ internal impl ImageStreaming
     private mtd describeMaterialImages(scene: *const Scene, material: *const Material, imageFirst: u32, indirect: bool, triplanarPeriod: u32)
     {
         let density = triplanarPeriod != 0 ? 1.0 / cast(f32, triplanarPeriod) : 0
-        for reference, slot in material.textures where not indirect or slot <= cast(u32, TextureSlot.Normal)
+        let count = indirect ? cast(u64, TextureSlot.Normal) + 1 : TextureSlotCount + material.shaderTextures.count
+        for slot in count
         {
+            let reference = slot < TextureSlotCount ? material.textures[slot] : material.shaderTextures[slot - TextureSlotCount]
             let local = scene.imageOf(reference)
             if local >= scene.images.count
             {

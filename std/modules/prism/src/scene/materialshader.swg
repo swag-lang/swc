@@ -14,7 +14,7 @@ A Swag shader supplied by an importer or an application and owned by a [[Prism.S
 
 The source is compiled with Prism's raster passes and shares their content-addressed shader cache.
 It defines `func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)`
-in the shader namespace supplied by Prism. Its inputs are `worldPosition` (scene units),
+in the shader namespace supplied by Prism. Its inputs are `time` (animation seconds from the view), `worldPosition` (scene units),
 `geometricNormal` (unit world vector), `cameraPosition` (world-space eye in scene units),
 `texCoords` (four mesh UV sets), `vertexColor` (linear RGBA) and
 `parameters` and `extraParameters` (the values of [[Prism.Material.materialShaderParameters]]
@@ -35,10 +35,14 @@ the material's texture normal map. Call `sampleMaterialTexture(input, map, uv, d
 derivatives for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
 shader supplies the coordinates, so the slot's UV set and transform do not affect sampling.
 Color samples decode sRGB into linear RGB. Data samples stay linear. An unbound slot reads white.
+For further linear samples, append texture references to [[Prism.Material.shaderTextures]] and
+call `sampleMaterialTextureAt(input, index, uv, dx, dy)` with a zero-based index. An absent
+texture or an index outside the material's range reads white.
 
 The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
 (each in [0, 1]) on the surface, and `emission` (linear RGB radiance). The initial values come
-from the material and its textures. A shader can also write a world-space `normal`, or set
+from the material and its textures. `specularTint` and `scatterTint` multiply the specular reflectance and
+diffuse transmission respectively. Both default to white. A shader can also write a world-space `normal`, or set
 `tangentNormal` to a nonzero signed normal in the surface tangent frame.
 
 The hook runs in raster shading. An unlit surface uses the resulting `baseColor` as its display

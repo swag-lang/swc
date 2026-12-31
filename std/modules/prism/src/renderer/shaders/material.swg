@@ -20,9 +20,11 @@ struct MaterialShaderInput
     instanceRandom: f32
     objectOrigin, objectAxisX, objectAxisY, objectAxisZ, objectNormal: F32x3
     texCoordDx, texCoordDy: [4] F32x2
+    shaderMapTable, shaderMapFirst, shaderMapCount: u32
     textures: [ShaderTextureCount] U32x2
     viewTextures: u32
     textureBias: f32
+    time: f32
 }
 
 func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, uv, dx, dy: F32x2)->F32x4
@@ -49,8 +51,26 @@ func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, u
     return color
 }
 
+func sampleMaterialTextureAt(input: *const MaterialShaderInput, index: u32, uv, dx, dy: F32x2)->F32x4
+{
+    if index >= input.shaderMapCount or input.shaderMapTable == 0
+    {
+        return splat4(1)
+    }
+
+    let pair = bufferAt!{U32x4}(input.shaderMapTable)[input.shaderMapFirst + index]
+    if pair.x == 0
+    {
+        return splat4(1)
+    }
+
+    let scale = Swag.exp2(input.textureBias)
+    return Swag.Shader.sampleGradient(textureAt(pair.x), samplerAt(pair.y), uv, dx * scale, dy * scale)
+}
+
 struct MaterialShaderSurface
 {
+    specularTint, scatterTint: F32x3
     baseColor: F32x3
     metallic, roughness, occlusion: f32
     emission: F32x3
@@ -667,6 +687,7 @@ struct SurfaceCore
     specular:  f32       // Weight of the dielectric reflection.
     occlusion: f32       // In the material.
     shaderEmission: F32x3
+    shaderScatter: F32x3
 }
 
 // Reads the retained film and the water that still covers it through one field sample.
@@ -870,6 +891,7 @@ impl MaterialReader
         let isRecorded = .key.has(SurfaceKey.RecordedNormal)
         let values     = .material.surface
         var result     = SurfaceCore{baseColor: baseColor, specular: 1, occlusion: 1}
+        var shaderSpecular = splat3(1)
         var mapped: MappedNormal
         if isRecorded
         {
@@ -927,7 +949,9 @@ impl MaterialReader
         #static if HasMaterialShader
         {
             let {dx, dy} = .placeSteps(place)
-            var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal,
+            var input = MaterialShaderInput{worldPosition: place, geometricNormal: frame.normal, time: frameData.materialTime,
+                                            shaderMapTable: frameData.shaderMaps, shaderMapFirst: .material.shaderMaps.x,
+                                            shaderMapCount: .material.shaderMaps.y,
                                             cameraPosition: frameData.cameraPosition.xyz, texCoords: .texCoords,
                                             vertexColor: .color, parameters: .material.shaderParameters,
                                             extraParameters: .material.extraShaderParameters,
@@ -969,6 +993,7 @@ impl MaterialReader
             }
 
             var surface = MaterialShaderSurface{baseColor: result.baseColor, metallic: result.metallic,
+                                                specularTint: splat3(1), scatterTint: splat3(1),
                                                 roughness: result.roughness, occlusion: result.occlusion,
                                                 emission: .emission(), normal: result.normal}
             shadeMaterial(ref input, ref surface)
@@ -977,6 +1002,8 @@ impl MaterialReader
             result.roughness = surface.roughness
             result.occlusion = clamp(surface.occlusion, 0.0_f32, 1.0_f32)
             result.shaderEmission = Swag.max(surface.emission, splat3(0))
+            result.shaderScatter = Swag.max(surface.scatterTint, splat3(0))
+            shaderSpecular = Swag.max(surface.specularTint, splat3(0))
             if not isRecorded
             {
                 var normal = surface.normal
@@ -1023,7 +1050,7 @@ impl MaterialReader
 
         let ior   = .material.dielectric.x
         let ratio = (ior - 1) / (ior + 1)
-        result.f0 = splat3(ratio * ratio)
+        result.f0 = Swag.min(shaderSpecular * (ratio * ratio), splat3(1))
         if .key.has(SurfaceKey.Specular)
         {
             var tint = .material.specularColor.xyz

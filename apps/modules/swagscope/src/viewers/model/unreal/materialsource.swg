@@ -14,10 +14,13 @@ enum SurfaceInput: u32
     Opacity
     OpacityMask
     Packed
+    Specular
+    Subsurface
     Unknown
 }
 
 const SurfaceInputCount = cast(u32, SurfaceInput.Packed) + 1
+const ShaderInputCount = cast(u32, SurfaceInput.Unknown)
 
 struct SurfaceValue
 {
@@ -63,6 +66,8 @@ private const InterchangePhong = "/Interchange/Functions/MF_PhongToMetalRoughnes
 
 struct MaterialShaderTexture
 {
+    indexName: String
+    linearColor: bool
     value: SurfaceValue
     slot:  Prism.TextureSlot
     normal: bool
@@ -111,7 +116,7 @@ struct SurfaceSource
     foliage:           SurfaceValue
     specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
     problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
-    blockedProblem:    [SurfaceInputCount] u32
+    blockedProblem:    [ShaderInputCount] u32
     shader:            MaterialShaderSource
     phong:             PhongInputs
     alphaMode:         Prism.AlphaMode
@@ -430,7 +435,9 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         if result.approximate and (inputs.front.count or settings.useMaterialAttributes)
         {
             let bundle = inputs.front.count ? inputs.front : attributes
-            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, bundle)
+            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, bundle,
+                                                  result.blockedProblem[cast(u32, SurfaceInput.Specular)] != 0,
+                                                  result.blockedProblem[cast(u32, SurfaceInput.Subsurface)] != 0)
         }
     }
 

@@ -6,7 +6,7 @@ using Core, Core.Math
 //
 // `recordDraws` draws a run of consecutive keys that differ only by their instance as one
 // instanced draw: the push constants name the table and the run's first position, and the
-// vertex stage reads the instance of `gl_InstanceIndex` there (`drawInstance` in the prelude).
+// vertex stage reads the instance of `Swag.Shader.instanceIndex()` there (`SurfaceDraw.of`).
 // The table of a view has one upload buffer per frame slot, written once that slot comes back,
 // so a frame never writes what the GPU still reads.
 struct DrawSlotTable

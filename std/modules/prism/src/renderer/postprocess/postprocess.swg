@@ -133,12 +133,6 @@ impl PostProcess
                 pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 
-    private func requestCompute(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources, pushBytes: u32)->PipelineHandle fail
-    {
-        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: pushBytes}
-        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
-    }
-
     private mtd createMeteringBuffers(device: IDevice) fail
     {
         var bins: [HistogramWords] u32
@@ -176,7 +170,7 @@ impl PostProcess
         {
             if not .sceneHistogramPipeline.isValid()
             {
-                .sceneHistogramPipeline = try requestCompute(device, adoption, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+                .sceneHistogramPipeline = try requestComputePipeline(device, adoption, SceneHistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
 
             // Keep the shared source while the direct pipeline compiles.
@@ -206,12 +200,12 @@ impl PostProcess
 
         if bloom and not .bloomPipeline.isValid()
         {
-            .bloomPipeline = try requestCompute(device, adoption, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            .bloomPipeline = try requestComputePipeline(device, adoption, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
         }
 
         if .bloomSpread != 0 and not .spreadPipeline.isValid()
         {
-            .spreadPipeline = try requestCompute(device, adoption, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
+            .spreadPipeline = try requestComputePipeline(device, adoption, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
             if not .spreadPipeline.isValid()
             {
                 // Keep the regular bloom while the weighted stage is cooking.
@@ -223,17 +217,17 @@ impl PostProcess
         {
             if not .directMeter and not .histogramPipeline.isValid()
             {
-                .histogramPipeline = try requestCompute(device, adoption, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+                .histogramPipeline = try requestComputePipeline(device, adoption, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
             }
 
             if not .resolvePipeline.isValid()
             {
-                .resolvePipeline = try requestCompute(device, adoption, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
+                .resolvePipeline = try requestComputePipeline(device, adoption, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
             }
 
             if settings.autoExposure.localStrength > 0 and not .localPipeline.isValid()
             {
-                .localPipeline = try requestCompute(device, adoption, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
+                .localPipeline = try requestComputePipeline(device, adoption, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
             }
         }
 
@@ -299,7 +293,7 @@ impl PostProcess
         .resetExposure()
     }
 
-    // Returns the bloom levels of a scene color of `width` by `height`, at most `wanted`: level
+    // Fills `levels` with the bloom levels of a scene color of `width` by `height`, at most `wanted`: level
     // zero at half resolution, each next one halved, none smaller than one texel. The first
     // texel of each level from one counts from the start of the chain buffer. Stop before
     // exceeding the optional storage budget for those smaller levels.
@@ -381,8 +375,6 @@ impl PostProcess
 
     // Declares the passes `settings` asks for between the passes that draw `sceneColor` and the
     // output pass, fills what `output` reads of them, and adds their recorders to `recorders`.
-    //
-    // `manualScale` is the exposure the forward pass applied.
     mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass}, cut: GraphResource = {}, depth: GraphResource = {})
         where recorders keeps me
         where ends graph

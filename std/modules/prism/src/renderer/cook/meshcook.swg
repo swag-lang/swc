@@ -648,18 +648,19 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         return decodePagedMesh(context, ref primitive, cook, cache, publish)
     }
 
-    let cooked = MeshCook.cookConsuming(ref primitive, context)
+    var cooked = MeshCook.cookConsuming(ref primitive, context)
     if context.isCancelled()
     {
         return false
     }
 
-    appendCookedMesh(ref context.output, cooked, false)
+    // The pack copies the levels first: the delivery then takes each one as it goes.
     if publish
     {
         cook.enqueuePack(cooked, {}, cache, context)
     }
 
+    appendCookedMesh(ref context.output, cooked, false, ref cooked.levels)
     return true
 }
 
@@ -701,7 +702,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
         return false
     }
 
-    appendCookedMesh(ref context.output, cooked, pagedPack)
+    appendCookedMesh(ref context.output, cooked, pagedPack, ref cooked.levels)
     return complete
 }
 
@@ -739,7 +740,8 @@ func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: Streame
 
 // Reserve the complete in-memory delivery before copying the coarsest level.
 // Otherwise the largest levels can each force a copy of all previous ones.
-func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
+// `spent`, the levels of `cooked` when nothing reads them afterwards, are each released once copied.
+func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool, spent: maybe *Array!{Array!{u8}} = null)
 {
     let descriptor = MeshCook.descriptorOf(cooked)
     var end        = output.count + descriptor.count
@@ -754,6 +756,10 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
     {
         output.resize(aligned(output.count))
         appendCookedBytes(output, cooked.levels[cooked.levels.count - 1 - index].toSlice())
+        if spent
+        {
+            spent[cooked.levels.count - 1 - index].free()
+        }
     }
 
     // The footer describes delivery shape. The loader carries the separate write receipt.

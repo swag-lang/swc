@@ -4,14 +4,6 @@ using Core
 
 const Signature = "GoZb 1.0 ZBrush GoZ Binary......"
 
-func invalidError(format: string, values: ...)->Errors.InvalidFormatError
-    where result from nothing
-        => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
-
-func limitError(format: string, values: ...)->Errors.OverflowError
-    where result from nothing
-        => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
-
 // Reads the sculpt mesh of a ZBrush GoZ transfer file, or the meshes of every file that a
 // `GoZ_ObjectList.txt` names, which only `Scene.load` recognizes by that name.
 struct Importer {}

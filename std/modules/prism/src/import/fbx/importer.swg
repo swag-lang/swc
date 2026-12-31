@@ -59,20 +59,39 @@ impl ISceneImporter for Importer
             fail limitError("FBX input exceeds the limit of %", Format.byteSize(options.maxInputBytes))
         }
 
-        var document: Document
-        if isBinary(bytes)
+        // Vertices are numbered with 32 bits, one value being reserved.
+        let maxVertices = Math.min(options.maxVertices, cast(u64, Swag.U32.Max - 1))
+        var scene       = try readScene(bytes, baseDirectory, options)
+
+        // Loading textures stops early when cancelled, leaving the materials incomplete.
+        try checkImportCancellation("FBX")
+        scene.generateTangents()
+        if scene.vertexCount() > maxVertices
         {
-            try parseBinary(bytes, ref document)
-        }
-        else
-        {
-            try parseAscii(bytes, ref document)
+            fail limitError("FBX tangents exceed the limit of % output vertices", maxVertices)
         }
 
-        var graph = ObjectGraph{document: ref document}
-        try graph.build()
-        return try buildScene(ref graph, baseDirectory, options, bytes.count)
+        return scene
     }
+}
+
+// Reads the document and builds its scene without tangents. The document is released on return,
+// before they are generated.
+private func readScene(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
+{
+    var document: Document
+    if isBinary(bytes)
+    {
+        try parseBinary(bytes, ref document)
+    }
+    else
+    {
+        try parseAscii(bytes, ref document)
+    }
+
+    var graph = ObjectGraph{document: ref document}
+    try graph.build()
+    return try buildScene(ref graph, baseDirectory, options, bytes.count)
 }
 
 private func buildScene(graph: *const ObjectGraph, baseDirectory: maybe string, options: ImportOptions, loadedBytes: u64)->Scene fail
@@ -115,23 +134,6 @@ private func buildScene(graph: *const ObjectGraph, baseDirectory: maybe string, 
     }
 
     scene.animations = try buildAnimations(ref builder)
-
-    // Loading textures stops early when cancelled, leaving the materials incomplete.
-    try checkImportCancellation("FBX")
-    scene.generateTangents()
-    var vertices = 0_u64
-    for mesh in scene.meshes
-    {
-        for primitive in mesh.primitives
-        {
-            vertices += primitive.positions.count
-        }
-    }
-
-    if vertices > limits.maxVertices
-    {
-        fail limitError("FBX tangents exceed the limit of % output vertices", limits.maxVertices)
-    }
 
     return scene
 }

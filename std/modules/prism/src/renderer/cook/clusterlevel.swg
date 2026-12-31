@@ -290,6 +290,9 @@ impl ClusterLevel
             }
         }
 
+        // The weld is over: the encoding reads only the merged streams.
+        shared.free()
+        local.free()
         head.center = box.center()
         let view = GeometryView{vertices: vertices.toSlice(),
                                 extras: extras.toSlice(),

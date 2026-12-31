@@ -110,6 +110,18 @@ func roomScene()->Scene
     discard expect Usd.encode(under, .Package)
 }
 
+// A shader parameter track still drives the parameter it named.
+#test
+{
+    var scene = roomScene()
+    scene.animations[0].channels.add(AnimationChannel{target: 1, path: .MaterialShaderParameter, sampler: 2, parameterIndex: 3})
+
+    let object = scene.isolatedObject(2)
+    Swag.require(object.animations[0].channels.count == 2)
+    Swag.require(object.animations[0].channels[1].path == .MaterialShaderParameter and
+                 object.animations[0].channels[1].parameterIndex == 3)
+}
+
 // A skinned mesh takes its joints along, wherever the scene keeps them.
 #test
 {

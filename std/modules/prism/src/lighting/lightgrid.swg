@@ -695,7 +695,7 @@ private impl LightGrid
 
 internal impl LightGrid
 {
-    // Returns the bits of `value`, as the shaders read them back with `uintBitsToFloat`.
+    // Returns the bits of `value`, as the shaders read them back with `cast #bit (f32, ...)`.
     #[Swag.Inline]
     func bits(value: f32)->u32 => cast #bit (u32, value)
 

@@ -551,12 +551,6 @@ impl ScreenSpaceLighting
                .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
 
-    private func effectPipeline(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, shaders: ShaderSources)->PipelineHandle fail
-    {
-        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
-        return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
-    }
-
     // Creates the trace of a pass for the materials of a scene, or asks for it, and returns the one to use now.
     private func tracePipeline(device: IDevice, adoption: maybe Gpu.IPipelineAdoption, variants: *TraceVariants, stage: func||()->TraceStage, materials: TraceMaterials, hardware: bool)->PipelineHandle fail
     {
@@ -564,7 +558,7 @@ impl ScreenSpaceLighting
         if not pipeline.isValid()
         {
             let made = stage()
-            deref pipeline = try effectPipeline(device, adoption, made.sources())
+            deref pipeline = try requestComputePipeline(device, adoption, made.sources())
         }
 
         return variants.find(materials, hardware)
@@ -608,14 +602,14 @@ impl ScreenSpaceLighting
 
         if not .guidePipeline.isValid()
         {
-            .guidePipeline = try effectPipeline(device, adoption, GuideShaders)
+            .guidePipeline = try requestComputePipeline(device, adoption, GuideShaders)
         }
 
         // The traced shadow and ambient occlusion share the visibility denoiser.
         let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
         if not temporal.isValid()
         {
-            deref temporal = try effectPipeline(device, adoption, OcclusionTemporalShaders)
+            deref temporal = try requestComputePipeline(device, adoption, OcclusionTemporalShaders)
         }
 
         return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
@@ -625,7 +619,7 @@ impl ScreenSpaceLighting
     {
         if not .tracedOcclusionPipeline.isValid()
         {
-            .tracedOcclusionPipeline = try effectPipeline(device, adoption, tracedOcclusionShaders(device))
+            .tracedOcclusionPipeline = try requestComputePipeline(device, adoption, tracedOcclusionShaders(device))
         }
 
         return .tracedOcclusionPipeline.isValid()
@@ -659,8 +653,7 @@ impl ScreenSpaceLighting
 
                 if not .fogPipelines[i].isValid()
                 {
-                    let desc = ComputePipelineDesc{shaders: fogShaders(i), pushConstantBytes: ScreenDispatch.PushConstantBytes}
-                    .fogPipelines[i] = adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
+                    .fogPipelines[i] = try requestComputePipeline(device, adoption, fogShaders(i))
                 }
             }
 
@@ -679,17 +672,17 @@ impl ScreenSpaceLighting
             {
                 if not .gatherPlacementPipeline.id
                 {
-                    .gatherPlacementPipeline = try effectPipeline(device, adoption, GatherPlaceShaders)
+                    .gatherPlacementPipeline = try requestComputePipeline(device, adoption, GatherPlaceShaders)
                 }
 
                 if not .gatherFilterPipeline.id
                 {
-                    .gatherFilterPipeline = try effectPipeline(device, adoption, GatherFilterShaders)
+                    .gatherFilterPipeline = try requestComputePipeline(device, adoption, GatherFilterShaders)
                 }
 
                 if not .worldGatherPipeline.id
                 {
-                    .worldGatherPipeline = try effectPipeline(device, adoption, WorldGatherShaders)
+                    .worldGatherPipeline = try requestComputePipeline(device, adoption, WorldGatherShaders)
                 }
 
                 if not .worldGatherCache.isValid()
@@ -726,7 +719,7 @@ impl ScreenSpaceLighting
                 let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
                 if not temporal.isValid()
                 {
-                    deref temporal = try effectPipeline(device, adoption, GatherTemporalShaders)
+                    deref temporal = try requestComputePipeline(device, adoption, GatherTemporalShaders)
                 }
             }
 
@@ -738,7 +731,7 @@ impl ScreenSpaceLighting
             }
             else if not .verifyPipeline.id
             {
-                .verifyPipeline = try effectPipeline(device, adoption, gatherShaders(true, false, device.features().rayQuery))
+                .verifyPipeline = try requestComputePipeline(device, adoption, gatherShaders(true, false, device.features().rayQuery))
             }
         }
 

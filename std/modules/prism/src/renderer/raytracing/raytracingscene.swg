@@ -12,14 +12,14 @@ using Core, Core.Math
 // level holds one instance per instance record of the frame, in the order of the records, with
 // the record as its custom index. Changes to the instance table or to the bottom levels force
 // a rebuild. [[RayScene.writeFrame]] then names it in the frame
-// constants, and `traceClosest` and `traceAny` trace it instead of walking the hierarchies.
+// constants, and the `closest` and `isBlocked` of the shaders' `Tracer` trace it instead of walking the hierarchies.
 //
 // A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its
 // own, over its own copy of its positions and triangles, when it enters the traced scene, and
 // loses it when it leaves. A background job records and submits streamed Vulkan bottom levels
 // and they enter the instance table once the batch's fence has signaled.
 //
-// Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
+// Facing is not read from the structures: the tracer's `surface` finds it from the triangle, so a
 // mirrored instance needs no flag. The instance mask lets persistent probes skip the rest pose
 // of skinned and morphed instances while the other passes can still trace them.
 #[Swag.NoCopy]

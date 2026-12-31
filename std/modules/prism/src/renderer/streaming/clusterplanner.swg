@@ -67,6 +67,59 @@ impl ClusterChunkPlan
     }
 }
 
+// How much coarser than their setting the virtual shadow maps cut their casters, so that what they
+// ask for fits the page pool.
+//
+// A level whose clusters do not fit never completes: each part that arrives makes its pages stale,
+// they ask for the whole again, and the pool trades one level for the next at each plan. The error
+// that a page allows follows the measured demand instead, by powers of two.
+struct ClusterShadowScale
+{
+    scale:   f32 = 1
+    changed: u32     // Plan of the last change, or the start of the window that `peak` covers.
+    peak:    u64     // Most bytes that a plan of the window asked for.
+}
+
+impl ClusterShadowScale
+{
+    // Past it, the silhouette of a caster leaves the reach of the shadow filter.
+    const Largest = 8_f32
+
+    // Takes the bytes `asked` by the views of plan `plan`, whose clusters may take `room` bytes. The
+    // demand of a frame comes `latency` plans later: until then it still follows the former scale.
+    mtd observe(asked, room: u64, plan, latency: u32)
+    {
+        if not room or plan - .changed < latency
+        {
+            return
+        }
+
+        .peak = Math.max(.peak, asked)
+        if asked > room
+        {
+            .peak    = 0
+            .changed = plan
+            .scale   = Math.min(.scale * 2, Largest)
+            return
+        }
+
+        if plan - .changed < MeshStreaming.RetainedPlans
+        {
+            return
+        }
+
+        // Half the error takes at most four times as many clusters, one for each part of a texel.
+        // Every level had the window to ask for its own.
+        if .scale > 1 and .peak <= room / 4
+        {
+            .scale /= 2
+        }
+
+        .peak    = 0
+        .changed = plan
+    }
+}
+
 func eligibleCluster(mesh: *const StreamedMesh, cluster: *const MeshCluster)->bool
 {
     return mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
@@ -98,6 +151,8 @@ struct ClusterPlanner
     room:     u64
     budget:   u64
     used:     u64
+    asked:    u64      // Bytes of the clusters that the views of the plan ask for, resident or not.
+    measured: bool     // Whether [[ClusterShadowScale.observe]] took them.
     running:  bool
     kept:     u64
     drop:     u64
@@ -257,11 +312,17 @@ impl ClusterPlanner
     {
         .order.resize(.entries.count)
         .roots.clear()
+        .asked = 0
         var freshRoots = 0_u64
         for ref key, index in .order
         {
             let entry = ref .entries[index]
             deref key = (cast(u64, entry.rank) << 32) | index
+            if entry.load.priority > 0 and entry.bytes != Swag.U64.Max
+            {
+                .asked += entry.bytes
+            }
+
             if not entry.rootPages
             {
                 continue
@@ -412,6 +473,13 @@ impl Renderer
         // upload is admitted again below. A selection of whole buffers needs the same pool.
         // A hierarchy that arrives meanwhile (`clusterRevision`) leaves the captured ones as they are.
         let poolLimit = .clusterPoolLimit(poolBudget)
+        if planner.running and not planner.measured
+        {
+            planner.measured = true
+            let latency = cast(u32, .gpuCulling.cut.frames.count) + 1
+            streaming.shadowScale.observe(planner.asked, Math.min(room, ClusterPagePool.payloadLimit(poolLimit)), planner.captureBatch, latency)
+        }
+
         if planner.running and planner.captureActivity == streaming.clusterActivity and
            (room != 0 or planner.room == 0) and poolLimit >= planner.poolLimit - planner.poolLimit / 4 and
            (planner.chunks.isEmpty() or planner.poolCommitted == .clusterPages.committedBytes)
@@ -569,7 +637,8 @@ impl Renderer
         let capacity = alreadyUsed < planner.budget ? Math.min(Math.min(room, payload), planner.budget - alreadyUsed) : 0
         planner.capturePool(ref .clusterPages, poolLimit)
         planner.clearCapture()
-        planner.running = true
+        planner.running  = true
+        planner.measured = false
         scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()
         {
             let span = scheduler.beginWork("Plan mesh cluster residency")

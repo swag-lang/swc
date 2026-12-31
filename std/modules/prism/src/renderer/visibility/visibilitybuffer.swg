@@ -63,7 +63,7 @@ impl VisibilityStorage
 //
 // Every opaque draw of the frame enters it, the deformed ones and the levels of detail included,
 // so that its depth is the depth of the opaque scene. A pixel stores an identifier plus one,
-// shifted over the bit of the face seen, then the triangle of the draw (`gl_PrimitiveID`); zero
+// shifted over the bit of the face seen, then the triangle of the draw (`Swag.Shader.primitiveIndex()`); zero
 // marks a pixel no draw covers. Masked draws test their alpha as in the prepass. The draws the
 // resolve cannot shade keep their forward shading, which tests this depth for equality as it
 // would the prepass's.

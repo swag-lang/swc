@@ -302,21 +302,3 @@ impl Prim
         .properties.add(#move property)
     }
 }
-
-func invalidError(format: string, values: ...)->Errors.InvalidFormatError
-    where result from nothing
-{
-    return Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
-}
-
-func unsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
-    where result from nothing
-{
-    return Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
-}
-
-func limitError(format: string, values: ...)->Errors.OverflowError
-    where result from nothing
-{
-    return Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
-}

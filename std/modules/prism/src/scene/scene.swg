@@ -145,6 +145,21 @@ impl Scene
         .ignoredExtensions.add(feature)
     }
 
+    // Returns the vertices of every primitive, however often a node places its mesh.
+    internal mtd const vertexCount()->u64
+    {
+        var result: u64
+        for ref mesh in .meshes
+        {
+            for ref primitive in mesh.primitives
+            {
+                result += primitive.positions.count
+            }
+        }
+
+        return result
+    }
+
     // Returns the transform of every node to world space, indexed like `nodes`.
     //
     // A node that no root reaches keeps the identity.

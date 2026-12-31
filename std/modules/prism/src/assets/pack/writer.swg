@@ -362,24 +362,8 @@ internal impl PreparedPack
 {
     private mtd const appendIndex(bytes: *Array!{u8})
     {
-        bytes.resize(HeaderSize)
-        bytes.add(cast([..] const u8, .sections.toSlice()))
-        bytes.add(cast([..] const u8, .resources.toSlice()))
-        bytes.add(cast([..] const u8, .parts.toSlice()))
-        bytes.add(cast([..] const u8, .chunks.toSlice()))
-        bytes.add(.strings.toSlice())
-        let header = Header{magic: Magic,
-                            version: Version,
-                            indexSize: cast(u32, .indexSize),
-                            producer: .producer,
-                            key: .key,
-                            sectionCount: cast(u32, .sections.count),
-                            resourceCount: cast(u32, .resources.count),
-                            partCount: cast(u32, .parts.count),
-                            chunkCount: cast(u32, .chunks.count),
-                            stringsSize: cast(u32, .strings.count),
-                            indexHash: Hash.xxHash64(bytes.toSlice()[HeaderSize to])}
-        Memory.copy(bytes.storage(), ref header, HeaderSize)
+        appendPackIndex(bytes, .indexSize, .producer, .key, .sections.toSlice(), .resources.toSlice(),
+                        .parts.toSlice(), .chunks.toSlice(), .strings.toSlice())
     }
 
     private mtd const chunkData(index: u64)->[..] const u8
@@ -455,6 +439,31 @@ internal impl PreparedPack
 
         try File.writeAllSpans(path, spans.toSlice())
     }
+}
+
+// Appends to `bytes` the header and the tables of a pack, which make its index of `indexSize` bytes.
+internal func appendPackIndex(bytes: *Array!{u8}, indexSize: u64, producer, key: u64, sections: [..] const SectionEntry,
+                              resources: [..] const ResourceEntry, parts: [..] const Range,
+                              chunks: [..] const ChunkEntry, strings: [..] const u8)
+{
+    bytes.resize(HeaderSize)
+    bytes.add(cast([..] const u8, sections))
+    bytes.add(cast([..] const u8, resources))
+    bytes.add(cast([..] const u8, parts))
+    bytes.add(cast([..] const u8, chunks))
+    bytes.add(strings)
+    let header = Header{magic: Magic,
+                        version: Version,
+                        indexSize: cast(u32, indexSize),
+                        producer: producer,
+                        key: key,
+                        sectionCount: cast(u32, sections.count),
+                        resourceCount: cast(u32, resources.count),
+                        partCount: cast(u32, parts.count),
+                        chunkCount: cast(u32, chunks.count),
+                        stringsSize: cast(u32, strings.count),
+                        indexHash: Hash.xxHash64(bytes.toSlice()[HeaderSize to])}
+    Memory.copy(bytes.storage(), ref header, HeaderSize)
 }
 
 // Returns `position` rounded up to the next chunk boundary.

@@ -1481,6 +1481,49 @@ private impl Renderer
     Swag.require(planner.kept == 0 and planner.retired.count == 1)
 }
 
+// The pages of the virtual shadow maps cut their casters coarser until what the views ask for fits,
+// and finer again only when four times as much would.
+#test
+{
+    const Latency = 3_u32
+    const Window  = MeshStreaming.RetainedPlans
+    var scale: ClusterShadowScale
+    scale.observe(1000, 100, 1, Latency)
+    Swag.require(scale.scale == 1, "the demand of a former scale counted")
+    scale.observe(1000, 100, 3, Latency)
+    Swag.require(scale.scale == 2)
+    scale.observe(1000, 100, 5, Latency)
+    Swag.require(scale.scale == 2, "a change did not wait for its own demand")
+
+    // One level that needs the room keeps the scale, whatever the others ask for.
+    scale.observe(80, 100, 6, Latency)
+    scale.observe(10, 100, 3 + Window, Latency)
+    Swag.require(scale.scale == 2)
+    scale.observe(25, 100, 4 + Window * 2, Latency)
+    Swag.require(scale.scale == 1)
+
+    // The scale stays between the setting and the reach of the filter.
+    scale.observe(0, 100, 5 + Window * 3, Latency)
+    Swag.require(scale.scale == 1)
+    for turn in 8_u32
+    {
+        scale.observe(1000, 100, 1000 + turn * Latency, Latency)
+    }
+
+    Swag.require(scale.scale == ClusterShadowScale.Largest)
+    scale.observe(0, 0, 5000, Latency)
+    Swag.require(scale.scale == ClusterShadowScale.Largest, "a pool without room measured the shadows")
+
+    // Only the pages follow the scale: the cut, the classic levels and their demand all read it.
+    var view: ShadowView
+    view.viewProjection = Matrix4x4.createIdentity()
+    view.tile           = {0, 0, 128}
+    view.casterScale    = 4
+    let full = Renderer.shadowTexels(ref view).pixels
+    view.paged = true
+    Swag.require(full > 0 and Renderer.shadowTexels(ref view).pixels == full / 4)
+}
+
 // Missing camera feedback must not submit an isolated slice of a resident
 // hierarchy as fresh admission work when the full cache fits.
 #test

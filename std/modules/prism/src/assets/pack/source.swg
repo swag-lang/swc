@@ -389,7 +389,6 @@ private impl Source
         return true
     }
 
-    // Returns a staging block for a span of `size` bytes.
     // Copies the chunks the inner source read to their reads, and returns those to their
     // loaders, which check and decompress them.
     mtd complete()

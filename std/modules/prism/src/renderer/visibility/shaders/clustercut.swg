@@ -175,7 +175,7 @@ struct ResolvedView
     visibility: u32     // First word of its visibility.
     isValid:    u32
     gate:       u32         // Its [[CutGate]] in the views, `CutNone` for a view that is not gated.
-    limit:      u32         // Two thirds of the indices of its classic level.
+    limit:      u32         // Two thirds of the indices of its classic level, or no limit for a caster whose level is not resident.
     wanted:     u32         // Indices of its wanted cut,
     drawn:      u32         // and clusters of its resident one.
     shadow:     u32         // Its [[CutShadow]] in the views.
@@ -781,6 +781,13 @@ private impl ClusterCutPush
                   .levelOf(view.gate, level + 1).error * texels <= error
             {
                 level += 1
+            }
+
+            // Only a level already there competes with the clusters. To stream it as well would hold the mesh in both forms, whose
+            // levels then evict each other and make the pages of the shadows stale at each arrival.
+            if level < gate.resident
+            {
+                record.limit = Swag.U32.Max
             }
         }
 
@@ -1697,6 +1704,10 @@ private impl ClusterCutPush
         if not hasValues or isCheaper
         {
             discard Swag.Shader.atomicAdd(ref feedback.overflow, 1)
+            if isCaster
+            {
+                discard Swag.Shader.atomicOr(ref feedback.lacksRoom, recordAt!{CutShadow}(bufferAt!{u32}(.views), record.shadow).levelBit)
+            }
         }
 
         discard Swag.Shader.atomicMax(ref feedback.texels, cast #bit (u32, record.texels))

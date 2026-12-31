@@ -2,6 +2,9 @@
 
 using Core, Core.Math
 
+// Returns the key of the edge between the points `a` and `b`, the same in both directions.
+func edgeKey(a, b: u32)->u64 => (cast(u64, Math.min(a, b)) << 32) | Math.max(a, b)
+
 // Ear candidates tested against another corner before the rest of a polygon is cut as a fan, which
 // bounds the time one hostile face can take.
 private const MaxEarTests = 4_u64 * 1024 * 1024

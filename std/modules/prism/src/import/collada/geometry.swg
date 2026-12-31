@@ -161,6 +161,7 @@ impl GeometryReader
             }
 
             let source = try Source.read(document, origin)
+            result.reserve(source.count)
             for index in source.count
             {
                 result.add(source.vector3(index))

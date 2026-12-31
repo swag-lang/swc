@@ -216,6 +216,15 @@ internal impl Renderer
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
         virtual.streamedParts.clear()
+
+        // The pages drawn coarser than now needed stay until they are drawn again.
+        let casterScale = .meshStreaming ? .meshStreaming.shadowScale.scale : 1
+        if casterScale < virtual.casterScale
+        {
+            virtual.redrawDrawn()
+        }
+
+        virtual.casterScale = casterScale
         let changed = ref virtual.fallbackCasters
         defer changed.clear()
         if .meshStreaming
@@ -647,13 +656,7 @@ internal impl Renderer
 
         if not prepared
         {
-            var traced: Shading.TraceFrame
-            traced.viewProjection         = frame.viewProjection
-            traced.inverseViewProjection  = frame.inverseViewProjection
-            traced.previousViewProjection = frame.viewProjection
-            traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
-            traced.lens = frame.lens
-            try .prepareTracedFrame(world, traced, toLight)
+            try .prepareStillTracedFrame(world, frame, toLight)
         }
 
         if not try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming != null, .awaitsTopLevel(), .deferredPipelines)
@@ -695,13 +698,7 @@ internal impl Renderer
 
         if not prepared
         {
-            var traced: Shading.TraceFrame
-            traced.viewProjection         = frame.viewProjection
-            traced.inverseViewProjection  = frame.inverseViewProjection
-            traced.previousViewProjection = frame.viewProjection
-            traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
-            traced.lens = frame.lens
-            try .prepareTracedFrame(world, traced, toLight)
+            try .prepareStillTracedFrame(world, frame, toLight)
         }
 
         if .awaitsTopLevel()
@@ -953,6 +950,18 @@ private impl Renderer
                 view.keys.add(key)
             }
         }
+    }
+
+    // Prepares the traced scene for a frame seen through `frame` as if the camera had not moved.
+    mtd prepareStillTracedFrame(world: *const RenderWorld, frame: Shading.FrameConstants, toLight: Vector3) fail
+    {
+        var traced: Shading.TraceFrame
+        traced.viewProjection         = frame.viewProjection
+        traced.inverseViewProjection  = frame.inverseViewProjection
+        traced.previousViewProjection = frame.viewProjection
+        traced.cameraPosition         = [frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale]
+        traced.lens = frame.lens
+        try .prepareTracedFrame(world, traced, toLight)
     }
 
     // Prepares the traced scene for a frame seen through `traced`, whose headlight shines toward

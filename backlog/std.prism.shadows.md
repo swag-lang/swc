@@ -562,11 +562,10 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   overflow repairs only its levels, and refinements give back the GPU time they take.
 - Evidence: tried and not kept there, retained clusters that keep the priority of their last demand: no page
   more settled, since the demand itself did not fit.
-- Next: the values of the seeded casters still overflow. A level view seeds every instance of its
-  region, about 9500, for the one page it draws, and each takes the words of all the groups of its mesh:
-  19 M words asked, 12 M allowed. 500 to 1000 casters a frame fall back to classic levels, whose
-  streaming makes the pages stale again. Give a view only the groups that its error can reach, or seed only
-  the instances that reach a page to draw.
+- Evidence: the values of the seeded casters no longer overflow there. A view takes words only from the first
+  group that its error can reach (`ClusterCutPush.firstGroup`): 38.9 M words asked became at most 4 M, for 12 M
+  allowed, and every page of the resting camera settles. A level view still seeds every instance of its
+  region, up to 16000, for the few pages it draws.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
   budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,

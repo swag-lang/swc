@@ -61,7 +61,7 @@ impl ClusterCutTables
 {
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 8_u32
-    const GroupWords   = 20_u32
+    const GroupWords   = 22_u32
     const ClusterWords = Shading.ClusterWords
 
     // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
@@ -144,17 +144,21 @@ impl ClusterCutTables
         .headers[header + 6] = residency
         .headers[header + 7] = residency + groupCount
 
+        var errorTo, reachTo: f32
         for group, index in dag.groups
         {
             let bounds = group.bounds
             let reach  = group.reach
+            errorTo = Math.max(errorTo, group.error)
+            reachTo = Math.max(reachTo, reachErrors[index])
             words.add([cast #bit (u32, bounds.min.x), cast #bit (u32, bounds.min.y), cast #bit (u32, bounds.min.z),
                        cast #bit (u32, bounds.max.x), cast #bit (u32, bounds.max.y), cast #bit (u32, bounds.max.z),
                        cast #bit (u32, group.error), group.firstParent, group.parentCount, levels[index],
                        group.firstChild, group.childCount,
                        cast #bit (u32, reach.min.x), cast #bit (u32, reach.min.y), cast #bit (u32, reach.min.z),
                        cast #bit (u32, reach.max.x), cast #bit (u32, reach.max.y), cast #bit (u32, reach.max.z),
-                       cast #bit (u32, group.spacing), cast #bit (u32, reachErrors[index])])
+                       cast #bit (u32, group.spacing), cast #bit (u32, reachErrors[index]),
+                       cast #bit (u32, errorTo), cast #bit (u32, reachTo)])
         }
 
         words.add(dag.parents.toSlice())

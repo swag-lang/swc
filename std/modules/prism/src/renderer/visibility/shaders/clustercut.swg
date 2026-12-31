@@ -146,6 +146,8 @@ struct ClusterGroup
     reachHigh:   [3] f32
     spacing:     f32
     reachError:  f32     // Largest adaptive error at this group or below it.
+    errorTo:     f32     // Largest error of the groups of the mesh up to this one,
+    reachTo:     f32     // and their largest adaptive one: they never decrease along the groups.
 }
 
 struct Cluster
@@ -183,6 +185,7 @@ struct ResolvedView
     texels:     f32         // and texels of its measure.
     choice:     u32         // `ChoseClusters` or `ChoseClassic`, zero before.
     hidden:     u32         // Whether this view left a group hidden.
+    firstGroup: u32         // First group that the view has values for.
     cone:       [4] f32     // Eye in the space of the primitive then one, or direction of the view then zero.
 }
 
@@ -278,6 +281,7 @@ private struct ClusterView
     mesh:       u32
     flags:      u32
     values:     u32
+    firstGroup: u32     // First group that has values: no group before it can ask to be refined.
     bucket:     u32
     slot:       u32
     demand:     u32
@@ -294,10 +298,13 @@ private impl ClusterView
 {
     mtd const has(flag: u32)->bool => .flags & flag != 0
 
-    // The words of its areas.
-    mtd const residentOf(group: u32)->u32 => .values + .tables.groupCount + group
-    mtd const stampOf(group: u32)->u32    => .values + .tables.groupCount * 2 + group
-    mtd const listOf(place: u32)->u32     => .values + .tables.groupCount * 3 + place
+    // The words of its areas, each with a word for every group from the first one that has values.
+    mtd const span()->u32                 => .tables.groupCount - .firstGroup
+    mtd const holds(group: u32)->bool     => group >= .firstGroup
+    mtd const wordOf(group: u32)->u32     => .values + group - .firstGroup
+    mtd const residentOf(group: u32)->u32 => .wordOf(group) + .span()
+    mtd const stampOf(group: u32)->u32    => .wordOf(group) + .span() * 2
+    mtd const listOf(place: u32)->u32     => .values + .span() * 3 + place
 
     // The word of the visibility of a cluster, and of a group.
     mtd const bitsOf(cluster: u32)->u32    => .visibility + ClusterVisibilityHeader + cluster / 32
@@ -399,6 +406,13 @@ private impl ClusterView
         let nearest = .nearestTo(reach) * (1 - ReachMargin)
         let error = .has(CutView.Adaptive) ? group.reachError : group.error
         return error * .pixels * .scale / Swag.max(nearest, 0.0001) * (1 + ReachMargin) > .error
+    }
+
+    // Returns the error past which a group can ask to be refined, wherever it is in the reach of `root`.
+    mtd const leastError(root: *const ClusterGroup)->f32
+    {
+        let nearest = .nearestTo(widenReach(root)) * (1 - ReachMargin)
+        return .error * Swag.max(nearest, 0.0001) / (.pixels * .scale * (1 + ReachMargin)) * (1 - ReachMargin)
     }
 
     // Tells whether every triangle of a cluster faces away from the camera, by its normal cone, from anywhere in the sphere around its
@@ -698,6 +712,7 @@ private impl ClusterCutPush
         let record = recordTo!{ResolvedView}(.outputs.items(), word)
         .loadShared(.outputs.items(), word, view)
         view.index      = index
+        view.firstGroup = record.firstGroup
         view.visibility = record.visibility
         view.gate       = record.gate
         view.shadow     = record.shadow
@@ -705,11 +720,40 @@ private impl ClusterCutPush
         .openMesh(view)
     }
 
+    // Returns the first group that a view can ask to be refined, or the root: the error of every group before it is too small.
+    mtd const firstGroup(view: *const ClusterView)->u32
+    {
+        let root = view.tables.groupCount - 1
+        if view.error == 0
+        {
+            return 0
+        }
+
+        let least = view.leastError(.groupOf(view, root))
+        var low   = 0_u32
+        var high  = root
+        while low < high
+        {
+            let middle = (low + high) / 2
+            let record = .groupOf(view, middle)
+            if (view.has(CutView.Adaptive) ? record.reachTo : record.errorTo) > least
+            {
+                high = middle
+            }
+            else
+            {
+                low = middle + 1
+            }
+        }
+
+        return low
+    }
+
     // Takes the words of the values of a seeded view, and tells whether it has room. The counts have what the views ask for, room or not.
     mtd const takeValues(seed: CutSeed, seeding: *const CutPrimitive, view: *ClusterView)->bool
     {
         let frame = .frame()
-        let words = .tables[seeding.mesh * ClusterMeshWords + 1] * 4
+        let words = view.span() * 4
         view.values = 0
         if seed.view != 0
         {
@@ -811,12 +855,7 @@ private impl ClusterCutPush
             return false
         }
 
-        let hasRoom = .takeValues(seed, seeding, view)
         view.gate = seeding.gates[isSeen ? 1 : 0]
-        if not hasRoom and view.gate == CutNone
-        {
-            return false
-        }
 
         // The rows of the instance, then those of the transform to clip.
         let location = drawRecordLocation(.drawTable, seed.slot)
@@ -855,7 +894,7 @@ private impl ClusterCutPush
             view.eye        = vectorOf(frame.lodEye)
             view.pixels     = frame.pixels
             view.error      = frame.error
-            view.flags      = hasRoom ? CutView.Resident | (hasDraws ? CutView.Draw : CutView.Measure) | seeding.flags : IsClassic
+            view.flags      = CutView.Resident | (hasDraws ? CutView.Draw : CutView.Measure) | seeding.flags
             view.bucket     = hasDraws ? bucket : 0
             view.visibility = .occlusion != 0 and seeding.visibility != CutNone ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : CutNone
         }
@@ -866,7 +905,7 @@ private impl ClusterCutPush
             view.eye        = [0, 0, 0]
             view.pixels     = shadow.pixels
             view.error      = shadow.error
-            view.flags      = hasRoom ? CutView.Shadow | CutView.Resident | CutView.Draw : CutView.Shadow | IsClassic
+            view.flags      = CutView.Shadow | CutView.Resident | CutView.Draw
             if (seeding.flags & CutView.Aggregate) != 0
             {
                 view.flags |= seeding.flags & CutView.Adaptive
@@ -875,7 +914,14 @@ private impl ClusterCutPush
             view.visibility = 0
         }
 
-        return true
+        view.firstGroup = .firstGroup(view)
+        if .takeValues(seed, seeding, view)
+        {
+            return true
+        }
+
+        view.flags = isSeen ? IsClassic : CutView.Shadow | IsClassic | view.flags & CutView.Adaptive
+        return view.gate != CutNone
     }
 
     // Writes the record of a resolved view.
@@ -933,6 +979,7 @@ private impl ClusterCutPush
         record.mesh       = view.mesh
         record.flags      = view.flags
         record.values     = view.values
+        record.firstGroup = view.firstGroup
         record.bucket     = view.bucket
         record.slot       = view.slot
         record.demand     = view.demand
@@ -1002,10 +1049,10 @@ private impl ClusterCutPush
         return isHidden
     }
 
-    mtd const valueOf(view: *const ClusterView, group: u32)->u32 => .outputs[view.values + group]
+    mtd const valueOf(view: *const ClusterView, group: u32)->u32 => view.holds(group) ? .outputs[view.wordOf(group)] : 0
 
     // Tells whether the resident cut refines a group.
-    mtd const keeps(view: *const ClusterView, group: u32)->bool => .outputs[view.residentOf(group)] != 0
+    mtd const keeps(view: *const ClusterView, group: u32)->bool => view.holds(group) and .outputs[view.residentOf(group)] != 0
 
     // Pruning lanes can clear this word while their neighbors read it. Those
     // passes use atomics throughout; the emission pass reads the settled cut.
@@ -1015,7 +1062,7 @@ private impl ClusterCutPush
     }
 
     // Tells whether the traversal of the frame visited a group. The groups below a hidden one can have no visit.
-    mtd const isVisited(view: *const ClusterView, group: u32)->bool => .outputs[view.stampOf(group)] == .cutStamp
+    mtd const isVisited(view: *const ClusterView, group: u32)->bool => view.holds(group) and .outputs[view.stampOf(group)] == .cutStamp
 
     // Queues a group with its marks.
     mtd const enqueue(view, entry: u32)
@@ -1034,7 +1081,7 @@ private impl ClusterCutPush
     mtd const visit(view: *const ClusterView, group: u32)
     {
         let outputs = .outputs.items()
-        if Swag.Shader.atomicExchange(ref outputs[view.stampOf(group)], .cutStamp) == .cutStamp
+        if not view.holds(group) or Swag.Shader.atomicExchange(ref outputs[view.stampOf(group)], .cutStamp) == .cutStamp
         {
             return
         }
@@ -1062,7 +1109,7 @@ private impl ClusterCutPush
             }
         }
 
-        outputs[view.values + group] = cast #bit (u32, value)
+        outputs[view.wordOf(group)] = cast #bit (u32, value)
         let place = Swag.Shader.atomicAdd(ref .resolvedOf(view.index).visited, 1)
         outputs[view.listOf(place)] = group
         .enqueue(view.index, group | marks)
@@ -1182,7 +1229,7 @@ private impl ClusterCutPush
         }
 
         outputs[view.stampOf(root)] = .cutStamp
-        outputs[view.values + root] = cast #bit (u32, RootPriority)
+        outputs[view.wordOf(root)]  = cast #bit (u32, RootPriority)
         outputs[view.listOf(0)]     = root
         .resolvedOf(index).visited  = 1
         .enqueue(index, root | (view.hides ? IsTested : 0) | (isHidden ? IsHidden : Expands))
@@ -1260,7 +1307,7 @@ private impl ClusterCutPush
         for i in record.parentCount
         {
             let above = .tables[parents + i]
-            discard Swag.Shader.atomicMax(ref .outputs[view.values + above], value)
+            discard Swag.Shader.atomicMax(ref .outputs[view.wordOf(above)], value)
         }
     }
 
@@ -1280,10 +1327,10 @@ private impl ClusterCutPush
         let isRoot  = group == view.tables.groupCount - 1
         if isRoot
         {
-            outputs[view.values + group] = cast #bit (u32, RootPriority)
+            outputs[view.wordOf(group)] = cast #bit (u32, RootPriority)
         }
 
-        outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.values + group] != 0) ? 1 : 0
+        outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.wordOf(group)] != 0) ? 1 : 0
     }
 
     // A group that fails can only cause more failures. Seeing a neighbor before
@@ -1434,7 +1481,7 @@ private impl ClusterCutPush
 
         let outputs  = .outputs.items()
         let group    = entry & GroupMask
-        let value    = cast #bit (f32, outputs[view.values + group])
+        let value    = cast #bit (f32, .valueOf(ref view, group))
         let hasGate  = view.gate != CutNone
         let isSecond = .isSecond()
         if value == 0 or
@@ -1491,7 +1538,7 @@ private impl ClusterCutPush
         {
             let cluster      = .clusterOf(ref view, child)
             let source       = cluster.source
-            let isWanted     = source == CutNone or outputs[view.values + source] == 0
+            let isWanted     = source == CutNone or .valueOf(ref view, source) == 0
             let isPagedDrawn = isKept and (source == CutNone or not .keeps(ref view, source))
             // Keep the entire camera refinement path. On a zoom out any
             // intermediate product can become visible on the next frame.

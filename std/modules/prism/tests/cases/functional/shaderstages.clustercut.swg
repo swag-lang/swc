@@ -199,6 +199,72 @@ using Core, Core.Math
     Swag.require(views[2].isValid != 0 and views[2].visited == 0, "a gated view without room did not draw its classic level")
 }
 
+// A view takes values only from the first group that its error can reach: all of them near the camera, the last ones far from it.
+#test
+{
+    const Seeds  = 2_u32
+    const Groups = 4_u32
+    const Far    = 100_f32
+
+    // Seen from `Far` with as many pixels, a group covers its error: only the last two are over one pixel.
+    let errors: [Groups] f32 = [0.5, 0.9, 2, 1000]
+    var tables: Array!{u32}
+    addRecord(ref tables, Shading.ClusterMesh{groups: Shading.ClusterMeshWords, groupCount: Groups})
+    for error in errors
+    {
+        addRecord(ref tables, Shading.ClusterGroup{error: error, reachLow: [-1, -1, -1], reachHigh: [1, 1, 1], errorTo: error, reachTo: error})
+    }
+
+    var draws: Array!{f32}
+    for seed in Seeds
+    {
+        draws.add([1.0_f32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, cast(f32, seed) * Far, 1])
+        draws.resize(draws.count + (Shading.DrawRecordVectors - 4) * 4)
+    }
+
+    let primitiveAt = cast(u32, #sizeof(Shading.CutFrame) / 4)
+    let seedBase    = Shading.CutHeaderWords
+    let pool        = seedBase + Shading.CutWorkWords + Seeds * 3
+    let poolWords   = Seeds * Groups * 4
+    let resolved    = pool + poolWords
+    let queue       = resolved + Seeds * Shading.ResolvedWords
+    var frame = Shading.CutFrame{pool: pool, poolWords: poolWords, resolved: resolved, queue: queue, queueSize: Seeds, pixels: Far, error: 1,
+                                 cullTable: Shading.CutNone}
+    frame.toClip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
+    var words: Array!{u32}
+    addRecord(ref words, frame)
+    addRecord(ref words, Shading.CutPrimitive{mesh: 0, gates: [Shading.CutNone, Shading.CutNone]})
+
+    var output: Array!{u32}
+    output.resize(seedBase)
+    addRecord(ref output, Shading.CutWork{seeds: Seeds})
+    for seed in Seeds
+    {
+        addRecord(ref output, Shading.CutSeed{slot: seed})
+    }
+
+    output.resize(cast(u64, queue) + Seeds * 2)
+    var trial: StageTrial
+    trial.add(tables.toSlice())
+    trial.add(words.toSlice())
+    trial.add(output.toSlice())
+    trial.add(draws.toSlice())
+    let push = Shading.ClusterCutPush{seedBase: seedBase, seedTable: primitiveAt, seedCapacity: Seeds, cutStamp: 1, step: cast(u32, Shading.ClusterCutStep.Setup)}
+    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(1), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
+    {
+        push.tables    = tables[0]
+        push.views     = tables[1]
+        push.outputs   = tables[2]
+        push.drawTable = tables[3]
+    })
+
+    let result = Swag.makeSlice(cast([*] const u32, trial.results[2].toSlice().buffer), output.count)
+    let views  = Swag.makeSlice(cast([*] const Shading.ResolvedView, cast(*const void, ref result[resolved])), Seeds)
+    let work   = cast(*const Shading.CutWork, cast(*const void, ref result[seedBase]))
+    Swag.require(views[0].firstGroup == 0 and views[1].firstGroup == 2, Format.toString("first groups % and %", views[0].firstGroup, views[1].firstGroup))
+    Swag.require(work.pool == (Groups + 2) * 4, Format.toString("% words taken", work.pool))
+}
+
 private func addRecord!{T}(words: *Array!{u32}, record: T)
 {
     words.add(Swag.makeSlice(cast([*] const u32, cast(*const void, ref record)), #sizeof(T) / 4))

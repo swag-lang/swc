@@ -203,3 +203,20 @@ walks 50 m in 5 s, then rests 12 s. Means of about 40 samples a line, one run ea
   that evicted each other. A caster now takes a classic level only when it is already resident.
 - A page can take 60 ms. Pages that only refine a shadow wait until the frames gave that time back.
 - The total does not fall: the camera now shades the detail it lacked. The pages still do not settle at rest.
+
+### Views that take values only for the groups they can reach
+
+Same fixture and host, 1d88ef4a2b against the same tree with the change below, one run each.
+
+| | Before | After |
+|---|---:|---:|
+| Words asked by the casters of a frame, 12.1 M allowed | 30 M to 39 M | 0.4 M to 4 M |
+| Virtual shadow rows at rest, three periods of 15 s (ms) | 4.9, 9.5, 5.4 | 4.7, 0.5, 1.8 |
+| Virtual shadow rows, walk then rest (ms) | 7.4, 6.4 | 2.2, 0.6 |
+| Requested pages up to date at the end | 22 of 231 | 233 of 233 |
+| All passes, walk then rest (ms) | 40.3, 34.9 | 34.0, 32.0 |
+
+- A view took four words for every group of its mesh, although a distant or coarse view only refines the last
+  ones. Casters without room drew classic levels, whose streaming made the pages stale again.
+- The tables now hold the largest error of the groups up to each one. A binary search finds the first
+  group that a view can refine, and the view takes no words before it.

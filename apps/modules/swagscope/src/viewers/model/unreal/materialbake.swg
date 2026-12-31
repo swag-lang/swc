@@ -30,7 +30,7 @@ enum SurfacePin: u32
 private const SurfacePinCount = cast(u32, SurfacePin.Unknown)
 
 // How the nodes that carry a whole bundle of attributes name each one.
-private struct PinRule
+struct PinRule
 {
     pin:    SurfacePin
     field:  string      // Input of the node that makes a bundle.
@@ -41,7 +41,7 @@ private struct PinRule
     width:  u32 = 1
 }
 
-private const PinRules: [..] const PinRule = [
+const PinRules: [..] const PinRule = [
     {.BaseColor, "BaseColor", "Base color", 0, 0x69B8D336, {0, 0, 0, 0}, 3},
     {.Metallic, "Metallic", "Metallic", 1, 0x57C3A161, {0, 0, 0, 0}},
     {.Specular, "Specular", "Specular", 2, 0x9FDAB399, {0.5, 0.5, 0.5, 0.5}},
@@ -85,6 +85,7 @@ private struct BakeValue
     set:    u32
     axes:   [2] Vector3     // Each coordinate as shares of U and V, then a constant.
     bundle: u32
+    inherited: u32     // One-based index of the numeric layer below a blocked override.
     text:   String
 }
 
@@ -131,12 +132,13 @@ private struct MaterialBaker
     translucent:     bool
     defaultCoordinates: String
     units:           Array!{bool}     // Per node of the program.
+    inherited:       Array!{BakeValue}
     bundles:         Array!{PinBundle}
     scopes:          List!{BakeScope}     // Lists keep their items in place.
     functions:       List!{BakeFunction}
 }
 
-private struct ExpressionLink
+struct ExpressionLink
 {
     expression: u32
     output:     u32
@@ -188,7 +190,7 @@ private func grayCardRule()->PinRule
 
 // The links to a front material and to a shading model are tagged structures. The others store
 // their fields one after the other.
-private func expressionLink(package: *const Package, input: [..] const u8)->ExpressionLink fail
+func expressionLink(package: *const Package, input: [..] const u8)->ExpressionLink fail
 {
     if input.count < 8
     {
@@ -248,7 +250,7 @@ private func graphFloat(package: *const Package, object: ObjectExport, field: st
 }
 
 // Returns the elements of an array of structures that are stored without tags.
-private func nativeElements(package: *const Package, bytes: [..] const u8)->struct {count: u32, size: u64, bytes: [..] const u8} fail
+func nativeElements(package: *const Package, bytes: [..] const u8)->struct {count: u32, size: u64, bytes: [..] const u8} fail
 {
     if not bytes.count
     {
@@ -1161,25 +1163,17 @@ private impl MaterialBaker
             return preview
         }
 
-        var width = 3_u32
-        let type  = try materialGraphName(frame.package(), object, "InputType")
-        switch type.toString()
+        if try materialGraphName(frame.package(), object, "InputType") == "FunctionInput_MaterialAttributes"
         {
-        case "FunctionInput_Scalar", "FunctionInput_StaticBool", "FunctionInput_Bool": width = 1
-        case "FunctionInput_Vector2":            width = 2
-        case "", "FunctionInput_Vector3":        break
-        case "FunctionInput_Vector4":            width = 4
-        case "FunctionInput_MaterialAttributes": return .bundleOf({})
-        default: return {}
+            return .bundleOf({})
         }
 
-        var stored = Archive{bytes: try landscapeExpressionProperty(frame.package(), object, "PreviewValue")}
         var lanes: [4] f32
-        for lane in stored.bytes.count == 16 or stored.bytes.count == 32 ? 4_u32 : 0
+        let width = try materialInputDefault(frame.package(), object, lanes)
+        if not width
         {
-            lanes[lane] = stored.bytes.count == 16 ? try finiteFloat(ref stored) : cast(f32, try stored.number!{f64}())
+            return {}
         }
-
         return width == 1 ? scalarValue(lanes[0]) :
                constantValue({lanes[0], lanes[1], width >= 3 ? lanes[2] : 0, width == 4 ? lanes[3] : 0}, width)
     }
@@ -1345,7 +1339,24 @@ private impl MaterialBaker
             let value = try .link(frame, inputs.bytes[at until at + inputs.size], depth)
             for rule in PinRules where value.kind != .Missing and Math.readLittleEndian!{u32}(types.bytes, index * types.size) == rule.guid
             {
-                bundle.pins[cast(u32, rule.pin)] = value
+                let current = ref bundle.pins[cast(u32, rule.pin)]
+                // Preserve the actual underlying surface for a preview when a
+                // spatial override cannot be evaluated. Keep the override blocked
+                // during graph evaluation so other expressions never bake it as exact.
+                var replacement = value
+                if value.kind == .Blocked and (rule.pin == .BaseColor or rule.pin == .Normal or rule.pin == .Roughness)
+                {
+                    if current.isNumber()
+                    {
+                        .inherited.add(deref current)
+                        replacement.inherited = cast(u32, .inherited.count)
+                    }
+                    else if current.inherited
+                    {
+                        replacement.inherited = current.inherited
+                    }
+                }
+                deref current = #move replacement
             }
         }
 
@@ -1517,6 +1528,7 @@ private func addCoordinates(value, other: *const BakeValue, share: f32)->BakeVal
 struct MaterialBake
 {
     values:   [SurfaceInputCount] SurfaceValue
+    blockedProblem: [SurfaceInputCount] u32     // One-based problem index superseded by a translated shader output.
     known:    u32     // One bit per input of `values` the graph gives.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
@@ -1729,7 +1741,7 @@ private impl MaterialBaker
 
     mtd convert(result: *MaterialBake, bundle: *const PinBundle, pin: SurfacePin, slot: SurfaceInput, use: BakeUse)
     {
-        let value = ref bundle.pins[cast(u32, pin)]
+        var value = ref bundle.pins[cast(u32, pin)]
         if value.kind == .Missing
         {
             return
@@ -1739,7 +1751,16 @@ private impl MaterialBaker
         if value.kind == .Blocked
         {
             result.problems.add(Format.toString("% needs %.", label, value.text))
-            return
+            if slot != .Unknown
+            {
+                result.blockedProblem[cast(u32, slot)] = cast(u32, result.problems.count)
+            }
+            if not value.inherited
+            {
+                return
+            }
+
+            value = ref .inherited[value.inherited - 1]
         }
 
         if not value.isNumber()

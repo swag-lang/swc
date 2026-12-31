@@ -383,7 +383,7 @@ impl PostProcess
     // output pass, fills what `output` reads of them, and adds their recorders to `recorders`.
     //
     // `manualScale` is the exposure the forward pass applied.
-    mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass}, cut: GraphResource = {})
+    mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass}, cut: GraphResource = {}, depth: GraphResource = {})
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -472,6 +472,11 @@ impl PostProcess
             .exposurePass.resolving.extra.y = fractionScale > 0 ? 1 / cast(f32, fractionScale) : 0
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
+            if auto.meterSurfaces and depth.isValid()
+            {
+                .exposurePass.depth = depth
+                graph.use(metered, depth, .DepthRead)
+            }
             if cut.isValid()
             {
                 graph.read(metered, cut)
@@ -658,6 +663,7 @@ struct ExposurePass
     histogram:         GraphResource
     source:            GraphResource
     cut:               GraphResource
+    depth:             GraphResource
     counting:          Shading.HistogramPush
     resolving:         Shading.ExposurePush
 }
@@ -669,6 +675,11 @@ impl IRenderPass for ExposurePass
         commands.setPipeline(.histogramPipeline)
         var counting = .counting
         counting.tables[1] = graph.textureDescriptor(.source).index
+        if .depth.isValid()
+        {
+            let desc = ref graph.resources[.depth.id - 1].desc
+            counting.depth = [graph.depthDescriptor(.depth).index, desc.width, desc.height, 0]
+        }
         commands.setPushConstants(counting)
         commands.dispatch(cast(u32, .counting.size[0] + 15) / 16, cast(u32, .counting.size[1] + 15) / 16)
 

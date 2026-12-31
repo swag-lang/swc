@@ -8,6 +8,8 @@ const ReflectionMapIndex = 20_u32
 struct MaterialShaderInput
 {
     worldPosition, geometricNormal, cameraPosition: F32x3
+    tangent, bitangent: F32x3
+    faceSign: f32
     texCoords: [4] F32x2
     vertexColor: F32x4
     parameters: F32x4
@@ -37,7 +39,7 @@ func sampleMaterialTexture(input: *const MaterialShaderInput, map: SurfaceMap, u
 
     let scale = Swag.exp2(input.textureBias)
     let color = Swag.Shader.sampleGradient(textureAt(from.x), samplerAt(from.y), uv, dx * scale, dy * scale)
-    if (map == .ShaderColor0 or map == .ShaderColor1) and (input.viewTextures & (1_u32 << slot)) != 0
+    if (map == .ShaderColor0 or map == .ShaderColor1 or map == .ShaderColor2 or map == .ShaderColor3) and (input.viewTextures & (1_u32 << slot)) != 0
     {
         return withAlpha(decodeSrgb(color.xyz), color.w)
     }
@@ -934,6 +936,9 @@ impl MaterialReader
             {
                 mapped = .mappedNormal(.Normal, frame, values.z)
             }
+            input.tangent = frame.tangent
+            input.bitangent = frame.bitangent
+            input.faceSign = .isFront ? 1.0_f32 : -1.0_f32
             input.shadingNormal = mapped.normal
             input.shadingNormalDx = .isResolved() ? mapped.dx : Swag.Shader.dFdx(mapped.normal)
             input.shadingNormalDy = .isResolved() ? mapped.dy : Swag.Shader.dFdy(mapped.normal)

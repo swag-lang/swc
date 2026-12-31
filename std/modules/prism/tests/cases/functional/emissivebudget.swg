@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Refusing scratch after allocating a replacement history bank must leave the previous

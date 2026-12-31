@@ -65,10 +65,12 @@ struct MaterialShaderTexture
 {
     value: SurfaceValue
     slot:  Prism.TextureSlot
+    normal: bool
 }
 
 struct MaterialInputLinks
 {
+    front: [..] const u8 = []
     pin: [SurfaceInputCount] [..] const u8 = [[], [], [], [], [], [], [], [], []]
     approximate: u32
 }
@@ -99,6 +101,7 @@ struct MaterialShaderSource
     parameters:   Vector4
     extraParameters: Vector4
     collections:  Array!{MaterialCollectionBinding}
+    missingDistanceField: bool
     collectionDefaults: bool
 }
 
@@ -107,6 +110,7 @@ struct SurfaceSource
     values:            [SurfaceInputCount] SurfaceValue
     specular:          SurfaceValue       // Unreal's specular level, whose default is a half.
     problems:          Array!{String}     // What keeps the inputs approximate, one sentence each.
+    blockedProblem:    [SurfaceInputCount] u32
     shader:            MaterialShaderSource
     phong:             PhongInputs
     alphaMode:         Prism.AlphaMode
@@ -420,6 +424,13 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     if result.approximate and not result.phong.present
     {
         try applyBake(ref result, mounts, package, object, parameters, settings)
+        // Spatial inputs cannot be baked into UV textures. Follow the active
+        // surface bundle for those outputs, never the disconnected legacy pins.
+        if result.approximate and (inputs.front.count or settings.useMaterialAttributes)
+        {
+            let bundle = inputs.front.count ? inputs.front : attributes
+            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, bundle)
+        }
     }
 
     // Disconnected graph inputs use Unreal's defaults. Look for useful texture
@@ -451,6 +462,7 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
         return
     }
 
+    result.blockedProblem = baked.bake.blockedProblem
     let isExact = baked.bake.problems.isEmpty()
     if not isExact and not baked.front
     {
@@ -1224,7 +1236,11 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             }
             else if name == "FrontMaterial"
             {
-                result.approximate = result.approximate or try hasFrontMaterial(package, property.data)
+                if try hasFrontMaterial(package, property.data)
+                {
+                    links.front = property.data
+                    result.approximate = true
+                }
             }
             else if (name == "WorldPositionOffset" or name == "PixelDepthOffset") and
                     property.data.count >= 4 and

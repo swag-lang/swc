@@ -4,6 +4,7 @@
 // The push constants of the shader that counts the exposure histogram.
 struct HistogramPush
 {
+    depth:  U32x4     // Optional surface mask, its width and height in render pixels.
     tables: U32x4     // Histogram buffer, source texture, sampler and fixed-point sub-bin scale.
     size:   S32x4     // Source width and height, then the number of global histogram stripes.
     range:  F32x4     // Lowest log2 luminance, range in stops, base weight and center/highlight weight.
@@ -92,6 +93,17 @@ private func countTexel!{Direct: bool}(push: *const HistogramPush, texel: S32x2,
     if Swag.vecAny(texel >= push.size.xy)
     {
         return
+    }
+
+    // Exposure samples are taken after upscaling. Match their centers to
+    // the render depth buffer before letting the panorama affect the meter.
+    if push.depth.y > 0
+    {
+        let pixel = (cast(U32x2, texel) * 2 + 1) * push.depth.yz / (cast(U32x2, push.size.xy) * 2)
+        if fetchTexel(push.depth.x, cast(S32x2, pixel)).x >= 1
+        {
+            return
+        }
     }
 
     var color: F32x3

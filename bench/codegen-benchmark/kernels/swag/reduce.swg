@@ -18,9 +18,11 @@ var g_B: [N] u32
         var lo  = g_A[0]
         var hi  = g_A[0]
         var top = 0_u32
+        let k   = cast #bit(s32, cast #wrap(u32, s) & 0xFFFF)
+        let ku  = cast #wrap(u32, s >> 16) & 0xFFFF
         for i in N
         {
-            let v = g_A[i]
+            let v = g_A[i] ^ k
             sum += #wrap cast #bit(u32, v)
             if v < lo
             {
@@ -32,7 +34,7 @@ var g_B: [N] u32
                 hi = v
             }
 
-            let u = g_B[i]
+            let u = g_B[i] ^ ku
             if u > top
             {
                 top = u

@@ -15,7 +15,7 @@ func main() {
 	for r := 0; r < 40000; r++ {
 		k := uint8(r)
 		for i := 0; i < N; i++ {
-			c[i] = ((a[i] ^ k) + b[i]) - 0x21
+			c[i] = (((c[i] + a[i]) ^ k) + b[i]) - 0x21
 		}
 		s += uint64(c[7]) + uint64(c[N-1])
 		a[0] = c[1]

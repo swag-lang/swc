@@ -2407,7 +2407,7 @@ internal impl Renderer
             // Post-processing: bloom and metered exposure over the linear scene color.
             if me.postProcessing
             {
-                me.post.declare(graph, lit, me.settings, outputPass, recorders, cut)
+                me.post.declare(graph, lit, me.settings, outputPass, recorders, cut, d.gbuffer)
             }
             else
             {

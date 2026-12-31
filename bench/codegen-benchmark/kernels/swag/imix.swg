@@ -17,7 +17,8 @@ var g_C: [N] u32
     {
         for i in N
         {
-            g_C[i] = ((g_A[i] * 3 + g_B[i]) ^ (g_A[i] >> 3)) - g_B[i]
+            let x = g_A[i] + (g_C[i] & 0xFFFFF)
+            g_C[i] = ((x * 3 + g_B[i]) ^ (x >> 3)) - g_B[i]
         }
 
         s      += cast(u64, g_C[7]) + cast(u64, g_C[N - 1])

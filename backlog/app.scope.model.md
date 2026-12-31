@@ -496,6 +496,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Earlier evidence: the computed images were not yet judged on screen. Two openings of `ElectricDreams_Env` with the graph
   evaluation, without the specular maps, had one frame of 18 s and frames of 3 to 5 s. Two without it stayed at 1 to
   2.9 s. That is too few to name a cause; the compilation of the pipelines took only 0.2 s of a whole trial.
+- Electric Dreams, isolated sandstone cliff 03. The active Substrate legacy conversion
+  breaks an attribute bundle after a raster switch and a SetMaterialAttributes node.
+  Runtime translation can now follow individual channels through that path. A blocked
+  override can preview its inherited color, normal or roughness while staying approximate.
+  The cliff still needs the world-aligned functions and DistanceFieldApproxAO for the
+  full layered result. See std.prism.gi.177 for the scene query. Check per-output
+  texture requirements and compare to Unreal.
+  In an isolated test remove projected decals together with their materials. Leaving
+  the projectors alive with default white materials painted the rock white and set
+  roughness to one. This was a fixture error. Recheck with the actual decal materials
+  in the full scene. Cold recook at 23 m in Swag Scope completed one mesh and four
+  textures. All four settled, using 96 MiB. The lit view retained the rock texture
+  and the roughness view showed spatial variation. Median GPU time was 13.09 ms
+  over 24 samples after returning to the lit view.
 - Next: trace one material instance through its parent, function outputs and texture parameters.
   Use Treatment Station's layered material and a two-UV roughness/metallic fixture to identify
   the first unsupported expression feeding each visible input. Check masked and blended variants.

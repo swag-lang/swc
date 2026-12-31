@@ -58,7 +58,7 @@ def clear_builds(swc, work, env):
 def change_one_function(source):
     """Give one more turn to the loop of the first function."""
     text = source.read_text()
-    source.write_text(text.replace('    for 4\n', '    for 5\n', 1))
+    source.write_text(text.replace('    for _ in 4\n', '    for _ in 5\n', 1))
 
 
 def row(label, seconds):

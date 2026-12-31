@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // The shader query preserves linear light on and between local influence boundaries, behind the

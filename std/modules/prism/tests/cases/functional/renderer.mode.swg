@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Choosing the thumbnail workload leaves the standard renderer defaults, those of `High`, available to viewers.

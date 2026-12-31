@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -19,6 +20,8 @@ struct VectorStarter
 impl VectorStarter
 {
     mtd run(function: *IrFunction, definitions: *const Definitions)
+        where ends .readers
+        where ends .reads
     {
         var hasReads = false
         for ref inst, at in function.code where inst.op == .Insert

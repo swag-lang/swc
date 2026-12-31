@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -250,6 +251,7 @@ private func addressesOf(code: *const IrFunction)->Array!{bool}
 
 // Lists the variables, by their place in the data, that a function and those it names can change.
 func listChanged(program: *const Program, index: u32, places: *HashSet!{u64})
+    where ends places.table
 {
     var flow: AddressFlow
     flow.collect(program, program.functions[index].target)

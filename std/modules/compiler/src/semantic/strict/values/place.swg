@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -6,6 +7,7 @@ using Core
 // Finds which variable an address shows, whatever the order of the code.
 struct AddressReader
 {
+    #[Swag.View]
     code:   maybe *IrFunction
     firsts: Array!{u32}     // For each value, the first instruction that gives it plus one, or zero
     nexts:  Array!{u32}     // For each instruction, the next one that gives the same value plus one, or zero

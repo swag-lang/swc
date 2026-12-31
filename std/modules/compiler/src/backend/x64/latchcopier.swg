@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace X64
 
@@ -46,6 +47,9 @@ impl LatchCopier
         where body.insts keeps me
         where .blocks keeps body
         where .insts keeps body
+        where ends .reads
+        where ends body.blocks
+        where ends body.insts
     {
         .copied.clear()
         for i in 1 until cast(u32, body.blocks.count)

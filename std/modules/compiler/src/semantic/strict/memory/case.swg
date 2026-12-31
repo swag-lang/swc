@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -224,6 +225,7 @@ impl MemoryChecker
 
     // Returns the parameter that a source always is, or `NoValue`.
     private mtd paramOf(source: u64, depth: u32)->u32
+        where ends .flow.wordOwner
     {
         const MaxDepth = 4_u32
         if source <= Swag.U32.Max
@@ -270,6 +272,7 @@ impl MemoryChecker
     }
 
     mtd readWordOwners()
+        where ends .flow.wordOwner
     {
         if .flow.wordOwner.count == .graph.words.count
         {
@@ -297,6 +300,7 @@ impl MemoryChecker
 
     // Returns whether a value of type `target`, at `shift` in one of type `type` that starts at `start`, is what a union of `place` has.
     private mtd isInCase(type: TypeId, start: u64, target: TypeId, shift: u64, place: MemoryPlace)->bool
+        where ends .types
     {
         let types  = ref .program!.types
         let item   = types.plainOf(type)

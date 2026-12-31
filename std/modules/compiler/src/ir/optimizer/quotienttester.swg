@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -51,6 +52,9 @@ impl QuotientTester
         where ends .open
         where ends .tests
         where ends function.values
+        where ends .saved
+        where ends .writes.counts
+        where ends .writes.last
     {
         var isFound = false
         for ref inst in function.code

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -26,7 +27,9 @@ private const SetupSource = """
 // Nothing that exists is changed: it is an error.
 struct ProjectMaker
 {
+    #[Swag.View]
     options: *const Options
+    #[Swag.View]
     writer:  *RecordWriter
 }
 

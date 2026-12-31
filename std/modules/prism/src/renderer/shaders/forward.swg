@@ -244,7 +244,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
         if not key.has(SurfaceKey.Unlit)
         {
             let through = reader.transmission()
-            let spread  = reader.diffuseTransmission()
+            let spread  = (reader.material.surfaceFlags & 4) != 0 ? 0.0_f32 : reader.diffuseTransmission()
             let albedo  = core.baseColor * (1 - core.metallic) * (1 - core.f0 * core.specular) * ((1 - through) * (1 - spread))
 
             // Hits on an emitter need the light of the previous frame, which includes its own emission. The full alpha tells the compact

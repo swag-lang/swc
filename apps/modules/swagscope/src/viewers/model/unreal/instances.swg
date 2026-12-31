@@ -16,7 +16,25 @@ func isInstancedMesh(kind: string)->bool
            kind == "FoliageInstancedStaticMeshComponent"
 }
 
-func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32, endDistance: maybe *f32 = null)->Array!{Transform3} fail
+// Unreal assigns these values in source order before visibility sorting.
+func instanceRandomValues(seed: u32, count: u64)->Array!{f32}
+{
+    var values: Array!{f32}
+    if seed
+    {
+        var state = cast(u64, seed)
+        values.reserve(count)
+        for _ in count
+        {
+            state = (state * 196314165 + 907633515) & 0xFFFF_FFFF
+            values.add(cast(f32, state >> 9) / 8388608.0)
+        }
+    }
+
+    return #move values
+}
+
+func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32, endDistance: maybe *f32 = null, seed: maybe *u32 = null)->Array!{Transform3} fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
@@ -29,6 +47,11 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
         if name == "bComputeBoundsOnceForGame"
         {
             savesBounds = property.truth
+        }
+        else if name == "InstancingRandomSeed" and seed
+        {
+            var field = Archive{bytes: property.data}
+            deref seed = try field.number!{u32}()
         }
         else if name == "InstanceEndCullDistance" and endDistance
         {

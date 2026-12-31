@@ -2,6 +2,14 @@
 
 using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
+#test
+{
+    let values = instanceRandomValues(123, 2)
+    Swag.require(values.count == 2)
+    Swag.require(values[0] == 6991092.0_f32 / 8388608 and values[1] == 2418833.0_f32 / 8388608)
+    Swag.require(instanceRandomValues(0, 2).isEmpty())
+}
+
 // Builds the package of a material, one expression at a time.
 private struct GraphWriter
 {
@@ -479,10 +487,12 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
 {
     var graph    = GraphWriter.create()
     let specular = graph.constant(0.25)
-    for model in ["MSM_DefaultLit", "MSM_TwoSidedFoliage"]
+    let back = graph.color(0.25, 0.5, 0.125)
+    for model in ["MSM_DefaultLit", "MSM_TwoSidedFoliage", "MSM_Cloth"]
     {
         graph.begin()
         graph.link("Specular", specular)
+        graph.link("SubSurfaceColor", back)
         graph.named("ShadingModelOverride", model)
         let surface = graph.end("MaterialExpressionStrataLegacyConversion")
         graph.begin()
@@ -494,14 +504,20 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
         var mounts:  ProjectMounts
         let material = library.material(ref scene, ref mounts, ref graph.package, cast(s32, object))
         Swag.require(scene.materials[material].specular.color == Vector3{0.5, 0.5, 0.5})
-        if model == "MSM_DefaultLit"
+        if model != "MSM_Cloth"
         {
             Swag.require(library.report.issues.isEmpty())
+            let transmission = scene.materials[material].diffuseTransmission
+            Swag.require((transmission.model == .TwoSidedFoliage) == (model == "MSM_TwoSidedFoliage"))
+            if transmission.model == .TwoSidedFoliage
+            {
+                Swag.require(transmission.factor == 1 and transmission.color == Vector3{0.25, 0.5, 0.125})
+            }
         }
         else
         {
             Swag.require(library.report.issues.count == 1)
-            Swag.require(Utf8.contains(library.report.issues[0].detail, "Prism has no equivalent of the shading model MSM_TwoSidedFoliage."))
+            Swag.require(Utf8.contains(library.report.issues[0].detail, "Prism has no equivalent of the shading model MSM_Cloth."))
         }
     }
 }

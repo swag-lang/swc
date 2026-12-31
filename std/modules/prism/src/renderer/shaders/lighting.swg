@@ -447,7 +447,7 @@ impl LitSurface
             diffuse = mix(diffuse, energy * layers.subsurfaceColor / Pi, layers.subsurface)
         }
 
-        if .key.has(SurfaceKey.DiffuseTransmission) and layers.scatter > 0
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.scatter > 0 and not layers.foliage
         {
             diffuse *= 1 - layers.scatter
             if facing < 0
@@ -491,6 +491,13 @@ impl LitSurface
         }
 
         var color = mix(rest, metal, core.metallic)
+        if .key.has(SurfaceKey.DiffuseTransmission) and layers.foliage
+        {
+            // Two-sided foliage keeps the front reflection and adds a wrapped
+            // cosine on the reverse side with a GGX forward-scattering phase.
+            let weight = foliageTransmission(facing, Swag.vecDot(.view, toward))
+            color += incidence.intensity * layers.scatterColor * (layers.scatter * weight)
+        }
         if .key.has(SurfaceKey.Sheen)
         {
             let nh    = clamp(Swag.vecDot(normal, halfDirection(.view, toward)), 0.0_f32, 1.0_f32)
@@ -902,7 +909,8 @@ impl LitSurface
 
         if .key.has(SurfaceKey.DiffuseTransmission)
         {
-            diffuse = mix(diffuse, through.scattered, .layers.scatter)
+            diffuse = .layers.foliage ? diffuse + through.scattered * .layers.scatter :
+                      mix(diffuse, through.scattered, .layers.scatter)
         }
 
         if .key.has(SurfaceKey.Transmission)
@@ -1006,4 +1014,13 @@ impl LitSurface
 
         return color
     }
+}
+
+// The two-sided foliage model uses a half-width wrap and a 0.6 GGX slope.
+func foliageTransmission(facing, viewLight: f32)->f32
+{
+    let back = clamp((0.5_f32 - facing) / 2.25_f32, 0.0_f32, 1.0_f32)
+    let alignment = clamp(-viewLight, 0.0_f32, 1.0_f32)
+    let divisor = 1 - 0.64_f32 * alignment * alignment
+    return back * 0.36_f32 / (Pi * divisor * divisor)
 }

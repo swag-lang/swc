@@ -36,7 +36,7 @@ impl Shading.MaterialConstants
         var result: #returntype
         with material
         {
-            result.vertexColorChannels = cast(u32, .vertexColorChannels)
+            result.surfaceFlags = cast(u32, .vertexColorChannels) | (.diffuseTransmission.model == .TwoSidedFoliage ? 4_u32 : 0)
             let reflection = Math.isFinite(.reflectionStrength) ? Math.saturate(.reflectionStrength) : 0
             result.reflectionStrength = .reflectionSphereMap ? -reflection : reflection
             result.baseColor        = vectorOf(.baseColor)
@@ -116,8 +116,12 @@ impl Shading.DrawConstants
         let deformation = cast(Shading.U32x4, [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]])
         let wind        = vectorOf(world.windOf(world.meshes[slot]))
         let irradiance  = world.bakedIrradianceOf(cast(u32, slot))
+        let center      = world.boxes[slot].center
+        let random      = slot < world.instanceRandom.count ? world.instanceRandom[slot] : 0
+        let object      = cast(Shading.F32x4, [center.x, center.y, center.z, random])
         if uploaded and
            .irradiance() == irradiance and
+           Memory.bytesEqual(ref .object, ref object) and
            Memory.bytesEqual(ref .wind, ref wind) and
            Memory.bytesEqual(ref .model, ref model) and
            Memory.bytesEqual(ref .deformation, ref deformation)
@@ -128,6 +132,7 @@ impl Shading.DrawConstants
         .model       = model
         .deformation = deformation
         .wind        = wind
+        .object      = object
         let normals = columnsOf(world.normalMatrix(slot))
         .normals      = [normals[0], normals[1], normals[2]]
         .normals[0].w = world.singular[slot] ? 0 : 1

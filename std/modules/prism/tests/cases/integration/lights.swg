@@ -419,6 +419,22 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let reference = linearRed(diffuse, center, center)
     let received  = linearRed(forward, center, center)
     Swag.require(reference > 0.04 and received > reference * 1.4 and received < reference * 1.85)
+
+    leaf.materials[0].diffuseTransmission = {factor: 1, color: {1, 0, 0}, model: .TwoSidedFoliage}
+    let transmitted = expect renderLinear(gpu, ref leaf, camera, shadows: false)
+    let tint = transmitted.pixelColor(center, center)
+    Swag.require(tint.r > 30 and tint.g < 5 and tint.b < 5)
+
+    let above: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {0, -1, 0}, {0, 0, 1}).inverted()]
+    var front = litGround(sun, above)
+    front.materials[0] = leaf.materials[0]
+    let reflected = expect renderLinear(gpu, ref front, camera, shadows: false)
+    front.materials[0].diffuseTransmission.model = .Split
+    let split = expect renderLinear(gpu, ref front, camera, shadows: false)
+    front.materials[0].diffuseTransmission.factor = 0
+    let opaque = expect renderLinear(gpu, ref front, camera, shadows: false)
+    Swag.require(linearRed(reflected, center, center) == linearRed(opaque, center, center))
+    Swag.require(linearRed(reflected, center, center) > linearRed(split, center, center) + 0.1)
 }
 
 // Moving the camera shifts the sun's near cascades, while the point light keeps its six

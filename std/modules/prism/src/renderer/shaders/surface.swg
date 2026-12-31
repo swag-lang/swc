@@ -201,6 +201,7 @@ struct DrawConstants
     normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, the side of the tangent frame, and the bits of the baked irradiance index plus one.
     deformation: U32x4         // First joint element, joint count, first weight element, weight count.
     wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
+    object:      F32x4         // Bounds center in world space, then authored instance random.
 }
 
 #assert(#sizeof(DrawConstants) == DrawRecordVectors * #sizeof(F32x4))

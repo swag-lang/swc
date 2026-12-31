@@ -26,6 +26,7 @@ struct SurfaceLayers
     medium:                F32x3     // White light after `reach` in the volume.
     reach:                 f32       // Zero for a clear volume.
     scatter:               f32       // Share of the light that spreads through the sheet.
+    foliage:               bool
     scatterDirectionality: f32
     scatterColor:          F32x3
     subsurface:            f32
@@ -137,6 +138,7 @@ impl MaterialReader
 
         if .key.has(SurfaceKey.DiffuseTransmission)
         {
+            result.foliage      = (.material.surfaceFlags & 4) != 0
             result.scatter      = .diffuseTransmission()
             result.scatterDirectionality = .material.clearcoat.w
             result.scatterColor = .material.diffuseTransmission.xyz

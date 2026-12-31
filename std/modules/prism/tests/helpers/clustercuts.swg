@@ -170,7 +170,14 @@ func compareClusterCuts(gpu: IDevice, isExact: bool, patterns: [..] const u32 = 
             residentCut.add(wantedCut.toSlice())
             dag.keepResident(ref residentCut, view.frustum)
             needed.clear()
-            dag.demand(wantedCut.toSlice(), residentCut.toSlice(), ref needed)
+            if view.shadow
+            {
+                dag.demand(wantedCut.toSlice(), residentCut.toSlice(), ref needed)
+            }
+            else
+            {
+                dag.demandCamera(wantedCut.toSlice(), ref needed)
+            }
             for cluster in needed
             {
                 demand[cluster] = Math.max(demand[cluster], Math.min(wantedCut[dag.clusters[cluster].group], MeshClusterDag.RootPriority))
@@ -271,7 +278,7 @@ func compareClusterCuts(gpu: IDevice, isExact: bool, patterns: [..] const u32 = 
 
 // Returns the draws the last cut of `renderer` appended to the camera's buckets: the clusters,
 // then the instances drawn at their classic level.
-func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64}
+func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64, faced: u32}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -291,6 +298,7 @@ func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, c
     let words = cast([*] const u32, bytes.buffer)
 
     var result: #returntype
+    result.faced = words[GpuClusterCut.AwayWord]
     for bucket in culling.buckets
     {
         if bucket.level != NoLevel

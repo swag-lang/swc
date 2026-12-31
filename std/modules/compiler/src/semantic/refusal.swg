@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -219,6 +220,7 @@ func noteScope(body: *Body, scope_: *const JumpScope)
 
 // Reports a value given to a field that a struct does not have.
 func reportMissingField(body: *Body, type: TypeId, layout: StructLayout, given: NodeId)
+    where ends any Program.kept
 {
     let program = body.program
     let name    = program.names.get(body.nameOf(given))

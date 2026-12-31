@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -16,6 +17,7 @@ using Core
 // the variables. At most `workers` threads take part, or one per processor when it is zero, and the result does not depend on
 // their number.
 func carryCopies(module: *IrModule, workers = 0_u32)
+    where ends module.functions
 {
     forEachGroup(module.functions.count, workersFor(module, workers), func|module|(start, end: u64)
     {

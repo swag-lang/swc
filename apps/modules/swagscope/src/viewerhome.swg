@@ -55,6 +55,7 @@ struct ViewerHomePlace
     pinned:           bool
     group:            ViewerHomePlaceGroup
     available:        bool = true     // Stays true until a probe reports failure.
+    checked:          bool            // Whether a probe has answered for this place.
 }
 
 impl ViewerHomePlace
@@ -68,21 +69,14 @@ impl ViewerHomePlace
             return theme.icon(.StarFilled, size)
         }
 
+        // A list of drives given to the home names them, whatever their paths say.
         if .group == .Drives
         {
-            return window.scopeIcon(.Drive, size)
+            return theme.icon(.Drive, size)
         }
 
-        switch .specialDirectory
-        {
-        case .Desktop:       return window.scopeIcon(.Desktop, size)
-        case .UserDocuments: return theme.icon(.File, size)
-        case .Downloads:     return theme.icon(.Download, size)
-        case .UserPictures:  return theme.icon(.FileImage, size)
-        case .UserVideos:    return theme.icon(.FileVideo, size)
-        case .UserMusic:     return theme.icon(.FileAudio, size)
-        default:             return theme.icon(.Folder, size)
-        }
+        // A known folder says which one it is; any other is read from its path.
+        return .specialDirectory != .Temp ? theme.specialFolderGlyph(.specialDirectory, size) : theme.folderGlyph(.folder, size)
     }
 
     mtd const sameEntry(other: *const ViewerHomePlace)->bool
@@ -273,6 +267,7 @@ impl ViewerHomeFolders
             for ref old in previous where Path.equals(place.folder, old.folder)
             {
                 place.available = old.available
+                place.checked   = old.checked
                 break
             }
         }
@@ -347,7 +342,7 @@ struct ViewerHomeLayout
 {
     column:      Math.Rectangle     // The measured column every part shares an edge with.
     mark:        Math.Rectangle     // The Scope mark of a home without history.
-    line:        f32                // Middle of the invitation beside the direct actions.
+    line:        f32                // Middle of the invitation of a home without history.
     actions:     f32                // Top of the direct actions.
     heroLabel:   Math.Rectangle     // Section label of the card.
     hero:        Math.Rectangle     // Picture of the card.
@@ -357,7 +352,8 @@ struct ViewerHomeLayout
     tilesTop:    f32
     columns:     u64 = 1
     places:      Math.Rectangle     // The list of the places: beside the reading, or under it.
-    sideActions: bool     // Whether the direct actions head the column of the places.
+    rowActions:  bool               // Whether the direct actions are rows of the page, as a history makes them.
+    openRows:    Math.Rectangle     // Those two rows, under their label.
     height:      f32      // Height of the whole page, both columns.
     scrollRange: f32      // How far the page scrolls; zero when it fits the window.
 }
@@ -462,8 +458,8 @@ impl IWnd for ViewerHomeTarget
 //
 // The reading stands in the main column: the last file as a card with its picture, where it was
 // left and the one action that takes it up again; the files before it as tiles with their
-// pictures. The invitation to drop and the direct actions remain between the last file and the
-// recent ones. Without history, the Scope mark joins those actions. Beside the reading, or under
+// pictures. The direct actions head the column beside them, over the places, or follow the history
+// in one column when the window is too narrow for two. Without history, the Scope mark and the invitation to drop join them. Beside the reading, or under
 // it in a narrow window, the places are one list in sections: the folders the reader pinned, the
 // system's known folders, the drives, and the folders explored lately.
 // The page scrolls when it is taller than the window. Everything older is in the lens, under `/`.
@@ -513,6 +509,7 @@ struct ViewerHome
     driveList:        String     // File standing in for the drives of the machine, for tests.
     retiring:         bool
     scrollY:          f32     // How far the page is scrolled down.
+    checkingPhase:    f32     // Position in the cycle of the spinners of the places not answered yet.
 }
 
 impl ViewerHome
@@ -537,12 +534,12 @@ impl ViewerHome
     const PlaceGlyph         = 16.0
     const PlaceTextGap       = 10.0      // Between the glyph of a place and its name.
     const PlaceSection       = 26.0      // Between two sections of places.
+    const SingleColumn       = 600.0     // Widest column of a history that has no places beside it.
     const PlacesWidth        = 260.0     // Column of the places beside the reading.
     const PlacesGap          = 48.0      // Between the reading and the places.
     const PlacesStacked      = 400.0     // Widest column of the places under the reading.
     const SplitWidth         = 720.0     // Narrowest page that keeps the places beside the reading.
     const ScrollStep         = 48.0
-    const HintGap            = 6.0      // Between the direct actions and the invitation under them.
     const BottomReserve      = 64.0     // The foot of the window, where the hint line stands.
     const MarkSize           = 64.0
     const MarkToLine         = 34.0
@@ -794,6 +791,7 @@ impl ViewerHome
         else
         {
             .folders.found[.folders.nextProbe].available = .folders.available
+            .folders.found[.folders.nextProbe].checked   = true
             .folders.nextProbe += 1
         }
 
@@ -992,17 +990,29 @@ impl ViewerHome
         let discover = .folders.started and
                        .folders.discovering and
                        (.folders.useSystemPlaces or .folders.useDrives)
-        let split = (places > 0 or discover) and width >= SplitWidth
-        let body  = .theme().createDefaultFont(FontSize)
-        let hint  = Math.ceil(Painter.measureString(appStrings().home_Invite, body).width)
-        let side  = Math.max(PlacesWidth, .rows.isEmpty() ? 0 : hint + PlaceGlyph + PlaceTextGap)
-        let main  = split ? width - side - PlacesGap : width
+        let listed = places > 0 or discover
+        let split  = (listed or not .rows.isEmpty()) and width >= SplitWidth
+        let side   = PlacesWidth
+
+        // A history is its reading with a column beside it, places or not. Without places the
+        // reading is narrower, so that the pair stays one group in the middle of the window. A
+        // window too narrow for two columns stacks them on the same two edges.
+        let single = not split and not .rows.isEmpty()
+        var main   = split ? width - side - PlacesGap : single ? Math.min(width, SingleColumn) : width
+        if split and not listed
+        {
+            main = Math.min(main, SingleColumn)
+        }
+
+        let used  = split ? main + PlacesGap + side : main
+        let start = split or single ? Math.round(client.horzCenter() - used * 0.5) : left
 
         // Beside a history, the direct actions open the column of the places as its first section,
-        // rows like the places under them, with the invitation to drop as their foot: all say
-        // where a file comes from, and the card keeps its own action alone.
-        result.sideActions = split and not .rows.isEmpty()
-        let head = result.sideActions ? LabelHeight + LabelGap + 2 * PlaceHeight + HintGap + body.height + PlaceSection : 0
+        // rows like the places under them, so that all of them
+        // say where a file comes from, and the card keeps its own action alone.
+        result.rowActions = not .rows.isEmpty()
+        let openSpan = LabelHeight + LabelGap + 2 * PlaceHeight
+        let head     = split and result.rowActions ? openSpan + PlaceSection : 0
 
         // The reading: the card and the tiles, or the mark and the invitation of a first launch.
         var reading = 0.0
@@ -1018,11 +1028,12 @@ impl ViewerHome
             let tiles     = .rows.count - 1
             let tileRows  = (tiles + result.columns - 1) / result.columns
             let tilesSpan = tiles ? cast(f32, tileRows) * (result.tile.y + FileTile.captionHeight(me)) + cast(f32, tileRows - 1) * TileGap : 0
-            let afterCard = result.sideActions ? SectionGap : metrics.btnPush_Height + 2 * ActionInset
-            reading = LabelHeight + LabelGap + HeroHeight + afterCard + (tiles ? LabelHeight + LabelGap + tilesSpan : 0)
+            reading = LabelHeight + LabelGap + HeroHeight + (tiles ? SectionGap + LabelHeight + LabelGap + tilesSpan : 0)
         }
 
-        result.height = split ? Math.max(reading, head + places) : reading + (places > 0 ? SectionGap + places : 0)
+        // Under the reading, the direct actions come before the places.
+        let below = single ? SectionGap + openSpan : 0
+        result.height = split ? Math.max(reading, head + places) : reading + below + (places > 0 ? SectionGap + places : 0)
         let resting = Math.round(Math.max(ceiling, client.y + (client.height - result.height) * 0.42))
         result.scrollRange = Math.max(resting + result.height + BottomReserve - client.bottom(), 0)
         let top = resting - Math.min(.scrollY, result.scrollRange)
@@ -1031,40 +1042,38 @@ impl ViewerHome
         let readingTop = split and .rows.isEmpty() ? top + Math.round((result.height - reading) * 0.42) : top
         if split
         {
-            result.places = {left + main + PlacesGap, top + head, side, places}
+            result.places = {start + main + PlacesGap, top + head, side, places}
         }
         else
         {
-            let stacked = Math.min(width, PlacesStacked)
-            let x       = .rows.isEmpty() ? Math.round(client.horzCenter() - stacked * 0.5) : left
-            result.places = {x, readingTop + reading + SectionGap, stacked, places}
+            let stacked = single ? main : Math.min(width, PlacesStacked)
+            let x       = single ? start : Math.round(client.horzCenter() - stacked * 0.5)
+            result.places = {x, readingTop + reading + below + SectionGap, stacked, places}
         }
 
         if .rows.isEmpty()
         {
-            let centre = split ? left + main * 0.5 : client.horzCenter()
-            result.column  = {left, readingTop, main, reading}
+            let centre = split ? start + main * 0.5 : client.horzCenter()
+            result.column  = {start, readingTop, main, reading}
             result.mark    = {Math.round(centre - MarkSize * 0.5), readingTop, MarkSize, MarkSize}
             result.line    = readingTop + MarkSize + MarkToLine
             result.actions = result.line + LineToActions
             return result
         }
 
-        let actionSpan = result.sideActions ? SectionGap : metrics.btnPush_Height + 2 * ActionInset
-        result.column    = {left, top, main, reading}
-        result.heroLabel = {left, top, main, LabelHeight}
-        result.hero      = {left, top + LabelHeight + LabelGap, HeroWidth, HeroHeight}
+        result.column    = {start, top, main, reading}
+        result.heroLabel = {start, top, main, LabelHeight}
+        result.hero      = {start, top + LabelHeight + LabelGap, HeroWidth, HeroHeight}
         result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - HeroWidth - HeroGap, 0), HeroHeight}
-        result.actions   = result.sideActions ? top + LabelHeight + LabelGap : result.hero.bottom() + ActionInset
-        result.line      = result.sideActions ?
-                           result.actions + 2 * PlaceHeight + HintGap + body.height * 0.5 :
-                           result.hero.bottom() + ActionInset + metrics.btnPush_Height * 0.5
-        let bottom = result.hero.bottom() + actionSpan
         if .rows.count > 1
         {
-            result.recentLabel = {left, bottom, main, LabelHeight}
+            result.recentLabel = {start, result.hero.bottom() + SectionGap, main, LabelHeight}
             result.tilesTop    = result.recentLabel.bottom() + LabelGap
         }
+
+        let openTop = split ? top : top + reading + SectionGap
+        result.actions  = openTop + LabelHeight + LabelGap
+        result.openRows = {split ? result.places.x : start, result.actions, split ? result.places.width : main, 2 * PlaceHeight}
 
         return result
     }
@@ -1112,18 +1121,19 @@ impl ViewerHome
     }
 
     // Returns the ground of direct action `index`, opening a file then exploring a folder, when
-    // the actions head the column of the places; an empty rectangle otherwise.
+    // the home has a history; an empty rectangle otherwise.
     mtd actionRect(index: u64)->Math.Rectangle
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
     {
         let place = .layout()
-        if not place.sideActions or index >= 2
+        if not place.rowActions or index >= 2
         {
             return {}
         }
 
-        return {place.places.x - PlaceInset, place.actions + cast(f32, index) * PlaceHeight, place.places.width + 2 * PlaceInset, PlaceHeight}
+        let rows = place.openRows
+        return {rows.x - PlaceInset, rows.y + cast(f32, index) * PlaceHeight, rows.width + 2 * PlaceInset, PlaceHeight}
     }
 
     private mtd actionAt(pos: Math.Point)->u64
@@ -1328,7 +1338,7 @@ impl ViewerHome
 
         for target in .actionTargets
         {
-            target.show(place.sideActions)
+            target.show(place.rowActions)
         }
 
         for target, index in .placeTargets
@@ -1354,13 +1364,9 @@ impl ViewerHome
             return
         }
 
-        // Beside the places, the actions are rows of the list; the buttons stand for them elsewhere.
-        .openButton.show(not place.sideActions)
-        .exploreButton.show(not place.sideActions)
-        let actionsWidth = .openButton.position.width + ActionsGap + .exploreButton.position.width
-        let actionsLeft  = place.column.right() - actionsWidth
-        .openButton.setPosition({actionsLeft, place.actions, .openButton.position.width, height})
-        .exploreButton.setPosition({.openButton.position.right() + ActionsGap, place.actions, .exploreButton.position.width, height})
+        // With a history the actions are rows; the buttons belong to a home without one.
+        .openButton.hide()
+        .exploreButton.hide()
 
         let bottom = place.heroText.bottom() - height
         .resumeButton.setPosition({place.heroText.x, bottom, .resumeButton.position.width, height})
@@ -1799,9 +1805,11 @@ impl ViewerHome
         FileTile.paint(me, painter, .pictureRect(index), ref content, options)
     }
 
-    // Paints the places in sections, with a critical glyph for a location that did not answer.
+    // Paints the places in sections, with a spinner for a location that has not answered yet and a
+    // critical glyph for one that did not.
     private mtd paintPlaces(painter: *Painter, place: *const ViewerHomeLayout)
     {
+        var spinning = false
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let font    = .theme().createDefaultFont(FontSize)
@@ -1850,8 +1858,16 @@ impl ViewerHome
                 right -= metrics.control_InspectorHeight
             }
 
-            let detail = item.available and not remove ? .placeDetail(i) : String{}
-            if not item.available
+            // A volume or a share that has not answered yet says that something is going on.
+            let checking = not item.checked and (item.group == .Drives or Directory.isRemote(item.folder))
+            let detail   = item.available and not remove and not checking ? .placeDetail(i) : String{}
+            if checking
+            {
+                Spinner.paintRing(painter, {right - PlaceGlyph, glyphY, PlaceGlyph, PlaceGlyph}, .checkingPhase, colors.spinner_Mark)
+                right -= PlaceGlyph + PlaceTextGap
+                spinning = true
+            }
+            else if not item.available
             {
                 .theme().icon(.Critical, PlaceGlyph).paint(painter, right - PlaceGlyph, glyphY, colors.critical)
                 right -= PlaceGlyph + PlaceTextGap
@@ -1869,6 +1885,12 @@ impl ViewerHome
             {
                 .theme().drawFocusRing(painter, rect, metrics.corner_Control)
             }
+        }
+
+        if spinning
+        {
+            .checkingPhase = Math.fract(.checkingPhase + .paintDeltaSeconds() * metrics.spinner_Speed)
+            .invalidate()
         }
     }
 
@@ -1903,22 +1925,21 @@ impl ViewerHome
         painter.drawString(Math.round(place.mark.horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, colors.softText)
     }
 
-    // Keeps the drop invitation visible beside the same opening controls when history exists.
-    private mtd paintDropHint(painter: *Painter, place: *const ViewerHomeLayout)
+    // Paints the direct actions of a home with a history: beside it, or under it.
+    private mtd paintOpenRows(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let body = .theme().createDefaultFont(FontSize)
-        if not place.sideActions
+        if not place.rowActions
         {
-            painter.drawString(place.column.x, body.opticalLineTop(place.line), appStrings().home_Invite, body, .themeColors().softText)
             return
         }
 
         // The section of the direct actions: two rows with their shortcuts where a place shows its
-        // detail, and the invitation to drop under them, faint, on the edge of their names.
+        // detail.
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let texts   = appStrings()
-        SectionLabel.paint(me, painter, {place.places.x, place.actions - LabelGap - LabelHeight, place.places.width, LabelHeight}, texts.home_OpenSection)
+        SectionLabel.paint(me, painter, {place.openRows.x, place.actions - LabelGap - LabelHeight, place.openRows.width, LabelHeight}, texts.home_OpenSection)
         let names:  [2] string     = [texts.home_OpenFile, texts.cmd_Explore]
         let glyphs: [2] ThemeIcons = [.OpenFile, .ExploreFolder]
         let keys:   [2] Input.Key  = [.O, .E]
@@ -1941,8 +1962,6 @@ impl ViewerHome
                 .theme().drawFocusRing(painter, rect, metrics.corner_Control)
             }
         }
-
-        painter.drawString(place.places.x + PlaceGlyph + PlaceTextGap, body.opticalLineTop(place.line), texts.home_Invite, body, colors.faintText)
     }
 }
 
@@ -2127,7 +2146,7 @@ impl IWnd for ViewerHome
         let point = .window.resumePoint(.rows[0].file)
         SectionLabel.paint(me, painter, place.heroLabel, point ? texts.home_Continue : texts.home_LastOpened)
         .paintHero(painter, ref place)
-        .paintDropHint(painter, ref place)
+        .paintOpenRows(painter, ref place)
         if .rows.count > 1
         {
             SectionLabel.paint(me, painter, place.recentLabel, texts.ui_Recent)

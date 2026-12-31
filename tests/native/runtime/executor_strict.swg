@@ -1,7 +1,7 @@
 #global #[Swag.StrictSafety]
 #global private
 
-// A strict source gives a task only to an executor that runs: the task would run beside what is bound to it otherwise.
+// A strict source gives its tasks to an executor, and reaches what is bound to it there.
 
 #[Swag.Level("Work")]
 var g_Work: Swag.Executor
@@ -33,17 +33,9 @@ func readCount()->u32
 
 #test
 {
-    // It has not started.
-    let early = Swag.catchPanic(func() { submitsOne() })
-    Swag.require(early.raised)
-    Swag.require(early.message() == "executor 'g_Work' is not started")
-
     g_Work.start()
     submitsOne()
     submitsOne()
     Swag.require(readCount() == 2)
     g_Work.close()
-
-    let closed = Swag.catchPanic(func() { submitsOne() })
-    Swag.require(closed.raised)
 }

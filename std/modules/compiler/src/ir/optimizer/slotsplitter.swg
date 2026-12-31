@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -11,7 +12,9 @@ struct SlotSplitter
 {
     private
     {
+        #[Swag.View]
         device:    maybe *const IrDevice
+        #[Swag.View]
         function:  maybe *IrFunction
         writes:    Array!{u32}
         constants: Array!{u32}     // Instruction that writes each constant, or `NoValue`
@@ -45,6 +48,11 @@ impl SlotSplitter
     mtd run(function: *IrFunction, device: *const IrDevice)->bool
         where .function keeps function
         where .device keeps device
+        where ends .code
+        where ends .constants
+        where ends .writes
+        where ends function
+        where ends any IrFunction.values
     {
         const MaxDepth = 4
         .function = function

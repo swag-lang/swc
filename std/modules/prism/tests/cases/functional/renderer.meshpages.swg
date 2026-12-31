@@ -804,7 +804,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
 }
 
 // A dense static primitive chooses the cluster path when the camera sees only a part of it.
-// From afar, all the surface still uses the original, cheaper whole-mesh chain. Loading the
+// From afar, the coarsest clusters cover the whole surface. Loading the
 // existing pack reproduces the same choice without decoding the source mesh again.
 #test
 {
@@ -839,8 +839,9 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).hasClusters)
         let mesh   = ref (unwrap renderer.meshStreaming).meshes[0]
         let dag    = ref mesh.clusters
+        settleClusters(ref renderer, ref world, far, target)
         let coarse = renderer.meshStreamingStats()
-        Swag.require(coarse.resident == 1 and not cameraDrawsPage(ref renderer))
+        Swag.require(cameraDrawsPage(ref renderer) and coarse.drawnTriangles < mesh.levels[0].indexCount / 3)
         Swag.require(dag.groups.count > 2 and coarse.regions == dag.clusters.count)
         if run == 0
         {
@@ -1053,7 +1054,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         Swag.require(cameraDrawsPage(ref renderer) and paused.drawnTriangles == running.drawnTriangles, "a paused mesh lost the clusters it drew")
         Swag.require(paused.residentRegions == running.residentRegions and paused.loader.bytesRead == running.loader.bytesRead)
         var elsewhere = near
-        elsewhere.target.x = 0.8
+        elsewhere.target = {-0.75, 0, 0.65}
         for _ in 6
         {
             expect renderer.render(ref world, elsewhere, target, {0, 0, 0, 1})
@@ -1067,8 +1068,7 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
 
         // Moving the camera to another part of the mesh draws the ancestors that stay resident
         // while the new clusters load, then releases the former clusters.
-        var moved = near
-        moved.target.x = 0.8
+        let moved = elsewhere
         expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
         Swag.require(cameraDrawsPage(ref renderer), "resident ancestors did not stand in for missing pages")
         settleClusters(ref renderer, ref world, moved, target)
@@ -1124,6 +1124,11 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         (unwrap renderer.meshStreaming).retention = MeshStreaming.RetainedPlans
         settleClusters(ref renderer, ref world, near, target)
         settleClusters(ref renderer, ref world, moved, target)
+        for _ in MeshStreaming.RetainedPlans + 1
+        {
+            expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
+        }
+
         let away = renderer.meshStreamingStats()
         settleClusters(ref renderer, ref world, near, target)
         let back = renderer.meshStreamingStats()
@@ -1131,10 +1136,11 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         (unwrap renderer.meshStreaming).retention = 0
 
         renderer.setMeshLevelError(1)
-        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => not cameraDrawsPage(renderer))
+        settleClusters(ref renderer, ref world, far, target)
+        Swag.require(cameraDrawsPage(ref renderer))
         for cluster in dag.clusters
         {
-            Swag.require(not cluster.resident and not cluster.request.isValid())
+            Swag.require(cluster.resident == (cluster.group == dag.root()) and not cluster.request.isValid())
         }
 
         if run == 1

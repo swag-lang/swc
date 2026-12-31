@@ -1733,6 +1733,19 @@ window samples the scene texture directly. Headless callers can request CPU read
     entire 2,499,999 triangle level. Compare projected error, visible coverage
     and measured cost against coarser resident cuts, including while pages
     are missing. Keep CPU, GPU and streaming decisions consistent.
+  - Camera cuts now stay on clusters when drawable. Retain intermediate
+    pages and recycle spare room for visible meshes after zooming out.
+    Dynamic presets project the estimated spacing of child triangles onto
+    the current raster grid, with the view's timing feedback. The estimate
+    distributes the mean projected area of the bounding box over the mesh.
+    Compare against local triangle area on thin or unevenly tessellated meshes.
+    In Swag Scope the isolated Electric Dreams cliff at 23, 70, 140 and 280 m
+    submitted 615,440, 76,673, 17,737 and 3,685 camera triangles. At 23 m
+    (1976 x 1049 internal, 2769 x 1470 output), median lit GPU time fell
+    from 14.20 to 12.91 ms, displayed intervals stayed near 17 ms.
+    The first sample 160 ms after returning from 280 m had 615,440 triangles
+    again with 34.1 MiB cached. Check every frame under memory pressure,
+    shadow and ray tracing demand, then repeat with the full map.
 - Done when: proposed gate on this PC, three cold and three warm runs, default lighting,
   same output and recorded internal resolution. Show the preview within 3 s and a controllable
   full view within 10 s. Over a 60 s route from handoff, target p95 displayed intervals

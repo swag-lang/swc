@@ -562,8 +562,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slow path of `unlock` looks at. On Linux this is the word of the futex. On Windows `SRWLOCK` is opaque, so it needs a lock
   written on `WaitOnAddress`.
 - Evidence: the lock of a local that no task has needs no clause, neither in the function that takes it nor in its callers.
-- Decided: `submit` to an executor that was not started, or that was closed, is a panic in a strict source, with the name of the executor
-  (`__requireStarted`, `tests/native/runtime/executor_strict.swg`). The other sources still run the task inside `submit`.
+- Decided on 2026-12-31: strict safety adds nothing to what runs, so `submit` no longer panics in a strict source when the executor is not
+  started or was closed: the task runs inside `submit`, as everywhere.
+- Hole: such a task runs on the calling thread, where another one can run a task of the same executor inside its own `submit`, so that two
+  threads reach storage that is `Swag.BoundTo` this executor. Next: a static rule that proves the executor started at each submission, or a
+  runtime that runs these inline tasks one at a time.
 - Decided: a closure given to a parameter `func||` that the callee neither keeps, nor shows by its result, nor gives to a task runs during the
   call, on the thread of the caller. For 004 (`memory.closure_argument.swg`) and 006 (a closure under `never`), one function answers whether a
   parameter does so: `function.effects.runsDuringCall(callee, param)`, with the number of the function and the one of the parameter.

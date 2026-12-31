@@ -36,9 +36,8 @@
 // leaves hidden the groups that the second one of the frame before hid. The second phase tests them again, and descends those that show
 // in a part of the queue of its own.
 //
-// A gated view chooses between its clusters and a classic level, which it draws when its wanted cut has more than two thirds of the
-// indices of this level, or when it finds no room. Its emit first counts, then the gate decides, and a second emit lists. It hides
-// groups only when its mesh bounds the indices below each group. The views that these bounds do not settle descend their hidden groups.
+// A camera reserves room for its resident cut. A caster also compares its
+// wanted cut with the cost of drawing its classic level.
 struct ClusterCutPush
 {
     tables:          ConstElements!{u32}     // Descriptors of the hierarchies ([[ClusterMesh]]),
@@ -69,7 +68,7 @@ struct ClusterCutPush
     seedBase:        u32       // Word of the cut buffer of its work ([[CutWork]]).
     seedTable:       u32       // Word of the views of the seeding of each primitive ([[CutPrimitive]]).
     seedCapacity:    u32       // Seeds that the work holds.
-    step:            u32       // The [[ClusterCutStep]] of the dispatch, with `SecondPhase` or `Descent`, and its argument from bit 8.
+    step:            u32       // The [[ClusterCutStep]] of the dispatch, with `SecondPhase`, and its argument from bit 8.
 }
 
 // The steps of the cut. An invocation has one view, or one entry of the queue.
@@ -87,23 +86,17 @@ enum ClusterCutStep: u32
     ViewArgs        // Sets the dispatch of the last ones, when the residency passes still removed a group.
     Emit            // Lists the clusters of a refined group.
     Clear           // Clears the visibility that the first phase read, for the second one.
-    Gate            // Decides between the clusters and the classic level of a gated view. The argument is one after the descent.
+    Gate            // Decides between the clusters and the classic level of a gated view.
     GatedEmit       // Lists the clusters of a refined group of a gated view that keeps them.
     Phase           // Starts the part of the queue of the second phase.
     Test            // Tests the reach of a group that the first phase could leave hidden, and queues it again when it shows.
     PhaseArgs       // Sets the dispatch over the part of the queue of the second phase.
-    Descend         // Starts the part of the queue of the descent of the undecided views.
-    Requeue         // Queues again a hidden group of these views.
-    DescendArgs     // Sets the dispatch over the part of the queue of the descent.
 }
 
 impl ClusterCutPush
 {
-    // Marks a step of the second phase of occlusion, which works on its part of the queue,
+    // Marks a step of the second phase of occlusion, which works on its part of the queue.
     const SecondPhase = 0x80_u32
-
-    // and a step of the descent of the undecided views, which works on its own.
-    const Descent = 0x40_u32
 
     const HidesClusters = 1_u32
     const HidesGroups   = 2_u32
@@ -137,7 +130,6 @@ struct ClusterMesh
     levels:       u32
     residency:    u32     // In the residency table: a word for each group,
     placements:   u32     // then the [[ClusterPlace]] of each cluster, then whether it is there.
-    bounds:       u32     // Bounds of the indices below each group, `CutNone` when it has none.
 }
 
 struct ClusterGroup
@@ -152,6 +144,7 @@ struct ClusterGroup
     childCount:  u32
     reachLow:    [3] f32     // Box of its children and of every group below it.
     reachHigh:   [3] f32
+    spacing:     f32
 }
 
 struct Cluster
@@ -172,14 +165,6 @@ struct ClusterPlace
     chunk:  u32     // `CutNone` out of the pool.
 }
 
-// The bounds of the indices that the cut draws below a group.
-struct ClusterBounds
-{
-    points: u32          // Breakpoints that it keeps.
-    leaves: u32          // Indices below them all.
-    steps:  [30] u32     // For each one, its error, then the indices from it on.
-}
-
 // A view of a hierarchy as the setup resolves it, in the cut buffer.
 struct ResolvedView
 {
@@ -195,19 +180,14 @@ struct ResolvedView
     shadow:     u32         // Its [[CutShadow]] in the views.
     level:      u32         // Classic level that it draws in place of its clusters,
     texels:     f32         // and texels of its measure.
-    choice:     u32         // `ChoseClusters`, `ChoseClassic` or `ChosePrefetch`, zero before.
-    missing:    u32         // Whether a coarser cluster stands for missing ones.
-    high:       u32         // Sum of the most indices below its hidden groups,
-    low:        u32         // the largest of the fewest ones,
-    hidden:     u32         // and number of these groups, with `Unbounded` when one has no bound.
-    descends:   u32         // Whether it descends them.
+    choice:     u32         // `ChoseClusters` or `ChoseClassic`, zero before.
+    hidden:     u32         // Whether this view left a group hidden.
     cone:       [4] f32     // Eye in the space of the primitive then one, or direction of the view then zero.
 }
 
 const ClusterMeshWords  = cast(u32, #sizeof(ClusterMesh) / 4)
 const ClusterGroupWords = cast(u32, #sizeof(ClusterGroup) / 4)
 const ClusterWords      = cast(u32, #sizeof(Cluster) / 4)
-const ClusterBoundWords = cast(u32, #sizeof(ClusterBounds) / 4)
 const CutHeaderWords    = cast(u32, #sizeof(CutHeader) / 4)
 const CutWorkWords      = cast(u32, #sizeof(CutWork) / 4)
 const ResolvedWords     = cast(u32, #sizeof(ResolvedView) / 4)
@@ -221,8 +201,6 @@ private const IsClassic = 32_u32
 
 private const ChoseClusters = 1_u32
 private const ChoseClassic  = 2_u32
-private const ChosePrefetch = 3_u32     // The classic level, while the missing pages are streamed.
-private const Unbounded     = 0x80000000_u32
 
 // Marks of a queued group.
 private const Expands   = 0x80000000_u32     // The view may need its reach, so the groups that produced its children are visited.
@@ -306,7 +284,6 @@ private struct ClusterView
     gate:       u32
     shadow:     u32
     choice:     u32
-    descends:   bool
     hides:      bool     // Whether the traversal tests the reach of its groups against the pyramid.
     index:      u32
     tables:     ClusterMesh
@@ -397,7 +374,8 @@ private impl ClusterView
             return 0
         }
 
-        return .error == 0 ? 1.0_f32 : group.error * .pixels * .scale / Swag.max(.nearestTo(box), 0.0001)
+        let error = .has(CutView.Adaptive) ? Swag.min(group.error, group.spacing) : group.error
+        return .error == 0 ? 1.0_f32 : error * .pixels * .scale / Swag.max(.nearestTo(box), 0.0001)
     }
 
     // Tells whether a group, or a group below it, can ask to be refined.
@@ -702,15 +680,13 @@ private impl ClusterCutPush
 
     // Takes the hierarchy of a view, and decides whether its traversal tests the reach of its groups against the pyramid.
     //
-    // Only a seeded view of the camera that draws does. A gate weighs the indices of the whole wanted cut, so a gated view does only when
-    // its hierarchy bounds the indices below each group.
+    // Only a seeded camera draw can hide groups against the previous pyramid.
     mtd const openMesh(view: *ClusterView)
     {
         view.tables = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
         view.hides  = .occlusion & HidesGroups != 0 and
                       view.visibility != CutNone and view.index >= .viewCount and
-                      view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw and
-                      (view.gate == CutNone or view.tables.bounds != CutNone)
+                      view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
     }
 
     // Loads a view that the setup resolved as valid, with its hierarchy.
@@ -724,7 +700,6 @@ private impl ClusterCutPush
         view.gate       = record.gate
         view.shadow     = record.shadow
         view.choice     = record.choice
-        view.descends   = record.descends != 0
         .openMesh(view)
     }
 
@@ -956,11 +931,7 @@ private impl ClusterCutPush
         record.drawn      = 0
         record.shadow     = view.shadow
         record.choice     = 0
-        record.missing    = 0
-        record.high       = 0
-        record.low        = 0
         record.hidden     = 0
-        record.descends   = 0
         if view.gate != CutNone
         {
             .measureGate(view, record)
@@ -1018,84 +989,6 @@ private impl ClusterCutPush
         return isHidden
     }
 
-    // Adds to the record of a gated view the bounds of the indices that its wanted cut would draw below a group that it leaves hidden.
-    //
-    // Every group below is in the reach, with an error at most that of the groups above it. One asks to be refined only when its error covers
-    // more than the view allows at its nearest point, no nearer than that of the reach. So every group that the cut refines below has an
-    // error over `upper`, what the view allows at the nearest point of the reach. When the reach is inside every plane of the view, each group
-    // below with an error over `lower`, what it allows at the farthest point, asks to be refined, its descent comes to it and every cluster
-    // below is in view. The indices of the cut that refines the groups with an error over `e` never grow with `e`
-    // ([[Prism.ClusterCutTables.indexBounds]]), so the true ones are between those of these two cuts. The margins cover the rounding.
-    //
-    // A cluster can be below several groups, so the upper bounds add up, and a lower one holds for the whole cut only on its own.
-    #[Swag.StrictFloat]
-    mtd const boundHidden(view: *const ClusterView, group: u32)
-    {
-        let record = .resolvedOf(view.index)
-        let pixels = view.pixels * view.scale
-        if view.error == 0 or not (pixels > 0)
-        {
-            discard Swag.Shader.atomicOr(ref record.hidden, Unbounded)
-            return
-        }
-
-        // A projected distance is at most the depth. A wide reach can go far out of the screen and stay shallow.
-        let reach    = widenReach(.groupOf(view, group))
-        let placed   = view.placeCorners(reach)
-        let offset   = (placed.low + placed.high) * 0.5 - view.eye
-        let half     = (placed.high - placed.low) * 0.5
-        let forward  = view.depth.xyz
-        let nearest  = lodDistance(offset, half, view.depth)
-        let farthest = Swag.vecDot(forward, forward) == 0 ? 1.0_f32 : Swag.vecDot(offset, forward) + Swag.vecDot(half, Swag.abs(forward))
-        let upper    = view.error * Swag.max(nearest * (1 - ReachMargin), 0.0001) / pixels * (1 - ReachMargin)
-        let lower    = view.error * Swag.max(farthest * (1 + ReachMargin), 0.0001) / pixels * (1 + ReachMargin)
-
-        // The indices of the last breakpoint at most `upper`, and of the first one at least `lower`.
-        let bounds = recordAt!{ClusterBounds}(.tables.items(), view.tables.bounds + group * ClusterBoundWords)
-        let points = bounds.points
-        var most   = bounds.leaves
-        for point in points
-        {
-            if cast #bit (f32, bounds.steps[point * 2]) <= upper
-            {
-                most = bounds.steps[point * 2 + 1]
-            }
-        }
-
-        let sum = Swag.Shader.atomicAdd(ref record.high, most)
-        if sum > 0xFFFFFFFF - most or not (upper >= 0)
-        {
-            discard Swag.Shader.atomicOr(ref record.hidden, Unbounded)
-        }
-
-        discard Swag.Shader.atomicAdd(ref record.hidden, 1)
-        let center = reach.low * 0.5 + reach.high * 0.5
-        let extent = Swag.max(center - reach.low, reach.high - center)
-        for i in 6_u32
-        {
-            let plane    = view.planes[i]
-            let radius   = Swag.abs(plane.x) * extent.x + Swag.abs(plane.y) * extent.y + Swag.abs(plane.z) * extent.z
-            let distance = plane.x * center.x + plane.y * center.y + plane.z * center.z - plane.w
-            if not (distance - radius > radius * ReachMargin)
-            {
-                return
-            }
-        }
-
-        var least = points == 0 ? bounds.leaves : bounds.steps[points * 2 - 1]
-        var point = points
-        while point > 0
-        {
-            point -= 1
-            if cast #bit (f32, bounds.steps[point * 2]) >= lower
-            {
-                least = bounds.steps[point * 2 + 1]
-            }
-        }
-
-        discard Swag.Shader.atomicMax(ref record.low, least)
-    }
-
     mtd const valueOf(view: *const ClusterView, group: u32)->u32 => .outputs[view.values + group]
 
     // Tells whether the resident cut refines a group.
@@ -1145,14 +1038,13 @@ private impl ClusterCutPush
                 value = projected
             }
 
-            // A view that descends its hidden groups hides none of those below.
             if value > 0 and view.hides
             {
-                let isHidden = not view.descends and .leaves(view, group)
+                let isHidden = .leaves(view, group)
                 marks = IsTested | (isHidden ? IsHidden : Expands)
                 if isHidden and view.gate != CutNone and not .isSecond()
                 {
-                    .boundHidden(view, group)
+                    discard Swag.Shader.atomicOr(ref .resolvedOf(view.index).hidden, 1)
                 }
             }
         }
@@ -1220,12 +1112,7 @@ private impl ClusterCutPush
     // Returns the first entry of the part of the queue of the step.
     mtd const queueBegin()->u32
     {
-        if .step & (SecondPhase | Descent) == 0
-        {
-            return 0
-        }
-
-        return .isSecond() ? .work().phaseBegin : .work().descendBegin
+        return .isSecond() ? .work().phaseBegin : 0
     }
 
     // Returns the group of an entry of the queue with its marks, and loads its view, or returns `CutNone` past the end.
@@ -1278,7 +1165,7 @@ private impl ClusterCutPush
         let outputs  = .outputs.items()
         if isHidden and view.gate != CutNone
         {
-            .boundHidden(ref view, root)
+            discard Swag.Shader.atomicOr(ref .resolvedOf(view.index).hidden, 1)
         }
 
         outputs[view.stampOf(root)] = .cutStamp
@@ -1290,7 +1177,6 @@ private impl ClusterCutPush
 
     // Tests again a group that the first phase could leave hidden, and queues it when it was hidden and shows.
     //
-    // A view that descended its hidden groups has none left, and one that draws its classic level descends none.
     mtd const testGroup()
     {
         var view: ClusterView
@@ -1301,7 +1187,7 @@ private impl ClusterCutPush
         }
 
         let isHidden = .isReachHidden(ref view, entry & GroupMask)
-        if entry & IsHidden == 0 or view.descends
+        if entry & IsHidden == 0
         {
             return
         }
@@ -1313,19 +1199,6 @@ private impl ClusterCutPush
         else if view.gate == CutNone or view.choice == ChoseClusters
         {
             discard Swag.Shader.atomicAdd(ref .header().revivedGroups, 1)
-            .enqueue(view.index, (entry & GroupMask) | Expands | IsRevived)
-        }
-    }
-
-    // Queues again a group that an undecided view left hidden. The first entry only asks for its children, and the new one draws them once the
-    // view keeps its clusters.
-    mtd const requeueHidden()
-    {
-        var view: ClusterView
-        let entry = .loadEntry(invocationIndex(), .work().descendBegin, ref view)
-        if entry != CutNone and view.descends and entry & IsHidden != 0
-        {
-            discard Swag.Shader.atomicAdd(ref .work().descended, 1)
             .enqueue(view.index, (entry & GroupMask) | Expands | IsRevived)
         }
     }
@@ -1555,8 +1428,7 @@ private impl ClusterCutPush
            (isGated and not hasGate) or
            ((isGated or isSecond) and
             hasGate and
-            view.choice != ChoseClusters and
-            view.choice != ChosePrefetch)
+            view.choice != ChoseClusters)
         {
             return
         }
@@ -1608,14 +1480,15 @@ private impl ClusterCutPush
             let source       = cluster.source
             let isWanted     = source == CutNone or outputs[view.values + source] == 0
             let isPagedDrawn = isKept and (source == CutNone or not .keeps(ref view, source))
-            if demands and (isRoot or not isKept or isWanted or isPagedDrawn)
+            // Keep the entire camera refinement path. On a zoom out any
+            // intermediate product can become visible on the next frame.
+            if demands and (not isShadow or isRoot or not isKept or isWanted or isPagedDrawn)
             {
                 .demandCluster(ref view, child, value)
             }
 
             let isDrawn = isPaged ? isPagedDrawn : isWanted
-            if view.choice == ChosePrefetch or
-               not (isWanted or isDrawn) or
+            if not (isWanted or isDrawn) or
                not view.sees({vectorOf(cluster.low), vectorOf(cluster.high)})
             {
                 continue
@@ -1655,11 +1528,6 @@ private impl ClusterCutPush
 
             if not lists
             {
-                if not isWanted and not isShadow
-                {
-                    discard Swag.Shader.atomicOr(ref resolved.missing, 1)
-                }
-
                 drawn += 1
                 continue
             }
@@ -1771,12 +1639,8 @@ private impl ClusterCutPush
 
     // Decides between the clusters of a gated view and its classic level, which it appends to its bucket.
     //
-    // It keeps its clusters when its wanted cut has no more indices than its limit, and when its run of buckets has room for every cluster of
-    // its resident cut. A view that left groups hidden only counted the groups that it visited. The bounds of the others settle the choice when
-    // the wanted cut has more than the limit at the least, or no more at the most. A view that they leave undecided descends its hidden groups,
-    // then the gate decides again, with `isFinal`, from the whole cut. The second phase reserves its own room for the clusters of the hidden
-    // groups that show.
-    mtd const gateView(isFinal: bool)
+    // Only shadows compare triangle counts. A camera always keeps the resident cut when it fits.
+    mtd const gateView()
     {
         let index = invocationIndex()
         if index < .viewCount or index >= .countViews()
@@ -1795,37 +1659,16 @@ private impl ClusterCutPush
         let isCaster  = record.flags & CutView.Shadow != 0
         let hasValues = record.flags & IsClassic == 0
         let runs      = .runOf(index, record.shadow, record.gate, isCaster)
-        let wanted    = record.wanted
-        let limit     = record.limit
-        let hidden    = record.hidden
-        var isCheaper = hasValues and wanted <= limit
-        if hasValues and hidden != 0 and not isFinal
+        let isCheaper = hasValues and (not isCaster or record.wanted <= record.limit)
+        if record.hidden != 0
         {
-            let most = record.high
-            if Swag.max(wanted, record.low) > limit
-            {
-                isCheaper = false
-            }
-            else if hidden & Unbounded == 0 and most <= 0xFFFFFFFF - wanted and wanted + most <= limit
-            {
-                isCheaper = true
-            }
-            else
-            {
-                record.descends = 1
-                discard Swag.Shader.atomicAdd(ref .work().undecided, 1)
-                return
-            }
-
             discard Swag.Shader.atomicAdd(ref .work().decided, 1)
         }
 
-        // A coarser cluster that stands for missing ones can be far from the wanted cut. Draw the original level when it is there, while they
-        // are streamed.
-        var level      = record.level
-        let prefetches = isCheaper and not isCaster and level == 0 and record.missing != 0
+        // A camera keeps the resident ancestors while finer pages arrive.
+        // Only a missing allocation can force it out of the hierarchy.
+        var level = record.level
         if isCheaper and
-           not prefetches and
            .reserveRun(runs.x, record.drawn, gate.room, ref feedback.run)
         {
             record.choice = ChoseClusters
@@ -1838,14 +1681,14 @@ private impl ClusterCutPush
         }
 
         // A caster moves away from the light by the error of its level, as in [[Prism.Renderer.shadowLevel]].
-        record.choice = prefetches ? ChosePrefetch : ChoseClassic
+        record.choice = ChoseClassic
         let classic = .levelOf(record.gate, level)
         let offset  = isCaster ? classic.error * record.scale : 0.0_f32
         discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset, writeOffset: isCaster)
 
         // What it drew is streamed as the draws of the CPU ask: the texels of its measure and its level.
         discard Swag.Shader.atomicAdd(ref feedback.classic, 1)
-        if not hasValues or (isCheaper and not prefetches)
+        if not hasValues or isCheaper
         {
             discard Swag.Shader.atomicAdd(ref feedback.overflow, 1)
         }
@@ -1907,7 +1750,7 @@ private impl ClusterCutPush
 
         case cast(u32, ClusterCutStep.QueueArgs):
             work.whole        = .entriesOf(length)
-            header.visited    = length - work.descended
+            header.visited    = length
             header.gatedSeeds = work.gatedSeeds
             header.gatedPool  = work.gatedPool
             work.views        = .countViews()
@@ -1935,16 +1778,9 @@ private impl ClusterCutPush
             work.phaseBegin = length
             work.waveEnd    = length
 
-        case cast(u32, ClusterCutStep.PhaseArgs):
-            work.whole     = .entriesOf(length - work.phaseBegin)
-            header.visited = length - header.revivedGroups - work.descended
-
-        case cast(u32, ClusterCutStep.Descend):
-            work.descendBegin = length
-            work.waveEnd      = length
-
         default:
-            work.whole = .entriesOf(length - work.descendBegin)
+            work.whole     = .entriesOf(length - work.phaseBegin)
+            header.visited = length - header.revivedGroups
         }
     }
 }
@@ -2013,13 +1849,10 @@ func cutClusters(push: ClusterCutPush)
         push.clearVisibility()
 
     case cast(u32, ClusterCutStep.Gate):
-        push.gateView(argument != 0)
+        push.gateView()
 
     case cast(u32, ClusterCutStep.Test):
         push.testGroup()
-
-    case cast(u32, ClusterCutStep.Requeue):
-        push.requeueHidden()
 
     default:
         if invocationIndex() == 0

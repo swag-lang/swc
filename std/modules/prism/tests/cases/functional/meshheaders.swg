@@ -76,7 +76,7 @@ using Core
     Swag.require(streaming.loader.stats().stagingBytes == 0)
 }
 
-// The header worker prepares the immutable bounds before the renderer adopts the topology.
+// The header worker prepares the hierarchy before the renderer adopts the topology.
 #test
 {
     var inputs = documentFiles()
@@ -96,7 +96,6 @@ using Core
     var scheduler: StreamingScheduler
     let streaming = MeshStreaming.create(null, false, ref scheduler)
     defer MeshStreaming.close(streaming)
-    streaming.prepareCutBounds = true
     streaming.meshes.resize(1)
     let mesh = ref streaming.meshes[0]
     mesh.cook = cook
@@ -110,10 +109,7 @@ using Core
     queue.work.wait()
     Swag.require(queue.batch.count == 1 and queue.batch[0].pack != null)
     let prepared = ref queue.batch[0].clusters
-    let expected = ClusterCutTables.indexBounds(prepared)
-    Swag.require(prepared.cutIndexBoundsReady and not expected.isEmpty())
-    Swag.require(Slice.equals(prepared.cutIndexBounds.toSlice(), expected.toSlice()))
-
+    Swag.require(not prepared.isEmpty())
     let uncached = readMeshClusters(queue.batch[0].pack!.packIndex(), mesh.eagerIndices)
     let cachedDags: [1] *const MeshClusterDag = [prepared]
     let uncachedDags: [1] *const MeshClusterDag = [ref uncached]
@@ -137,7 +133,6 @@ using Core
     var dag: MeshClusterDag
     dag.groups.add({childCount: 1})
     dag.clusters.add({source: MeshPageCook.NoGroup, indexCount: 3, resident: true, place: {chunk: 0}})
-    dag.prepareCutIndexBounds()
     var empty: MeshClusterDag
     var dags: Array!{*const MeshClusterDag}
     for _ in Existing

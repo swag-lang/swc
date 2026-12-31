@@ -126,6 +126,11 @@ enum ThemeIcons
     PlacePin              // Marks a location or the list of places.
     GroundGrid            // Show or hide the reference grid on the ground of a 3D scene.
     PathRoot              // Root menu of a navigation path.
+
+    // The places of a file system that are more than a folder. Ask for them through
+    // [[Gui.Theme.folderGlyph]], which reads the place from the path.
+    Drive                 // A volume, or the root of a network share.
+    Desktop               // The desktop folder of the user.
 }
 
 // Extensions read as each kind of file, compared without case.
@@ -150,8 +155,73 @@ private func isExtensionOf(ext: string, list: [..] const string)->bool
     return false
 }
 
+// The folders of the system that have a glyph of their own.
+private const PlaceFolders = [Env.SpecialDirectory.Desktop, Env.SpecialDirectory.UserDocuments, Env.SpecialDirectory.Downloads,
+                              Env.SpecialDirectory.UserPictures, Env.SpecialDirectory.UserVideos, Env.SpecialDirectory.UserMusic]
+
+// Returns `path` in the form two folders are compared in: one separator, and none at the end.
+private func placeFolderKey(path: string)->String
+{
+    var result = String.from(path)
+    Path.normalize(ref result)
+    while result.count > Path.rootLength(result.toString()) and result.back() == '/'
+    {
+        result.removeBack()
+    }
+
+    return result
+}
+
+// Returns the glyph that marks a folder of the system.
+private func specialFolderIcon(kind: Env.SpecialDirectory)->ThemeIcons
+{
+    switch kind
+    {
+    case .Desktop:       return .Desktop
+    case .UserDocuments: return .File
+    case .Downloads:     return .Download
+    case .UserPictures:  return .FileImage
+    case .UserVideos:    return .FileVideo
+    case .UserMusic:     return .FileAudio
+    default:             return .Folder
+    }
+}
+
 impl Theme
 {
+    // Asks the system once where its folders stand, not once per row.
+    private mtd findPlaceFolders()
+    {
+        .placeFolders.clear()
+        for kind in PlaceFolders
+        {
+            .placeFolders.add(placeFolderKey(Env.getSpecialDirectory(kind).toString()))
+        }
+    }
+
+    // Returns the glyph of the folder `path` leads to: a volume, a folder of the system, or any
+    // folder.
+    private mtd const folderIcon(path: string)->ThemeIcons
+    {
+        if not path.count
+        {
+            return .Folder
+        }
+
+        let key = placeFolderKey(path)
+        if Path.rootLength(key.toString()) == key.count
+        {
+            return .Drive
+        }
+
+        for ref folder, index in .placeFolders where not folder.isEmpty() and Path.equals(folder.toString(), key.toString())
+        {
+            return specialFolderIcon(PlaceFolders[index])
+        }
+
+        return .Folder
+    }
+
     // Creates an icon descriptor for a theme glyph displayed at `size` logical pixels.
     //
     // The frames behind a given size are rasterized once from the vector icon set, at
@@ -193,20 +263,41 @@ impl Theme
         }
     }
 
+    // Returns the glyph of the folder `path` leads to, at `size` logical pixels: a drive for the
+    // root of a volume or of a share, the mark of a folder of the system (desktop, documents,
+    // downloads, pictures, videos, music), and the folder glyph for any other, or for a name alone.
+    //
+    // Every surface that names a folder takes its glyph from here, so one folder looks the same
+    // everywhere. A glyph without a color of its own takes the ink its row gives it.
+    mtd folderGlyph(path: string, size = 16_f32)->Icon
+        where waits
+    {
+        return .icon(.folderIcon(path), size)
+    }
+
+    // Returns the glyph of the folder of the system `kind`, the one [[Gui.Theme.folderGlyph]] gives
+    // its path, for a host that already knows which folder it names.
+    mtd specialFolderGlyph(kind: Env.SpecialDirectory, size = 16_f32)->Icon
+        where waits
+    {
+        return .icon(specialFolderIcon(kind), size)
+    }
+
     // Returns the line glyph of a file named `name` at `size` logical pixels: a folder, or a page
     // marked with the kind its extension says — a picture, code, a sound, a film, a paged
     // document, an archive.
     //
     // A listing draws these rather than the colored icons of the system, so a row reads by its
     // name first and the glyph only says what kind of thing it is. A file kind carries its quiet
-    // hue (`fileKind_*`), including folders. A plain file takes the ink
+    // hue (`fileKind_*`), including folders. Give the full path of a directory, so that
+    // [[Gui.Theme.folderGlyph]] can tell what place it is. A plain file takes the ink
     // its row gives it. Defined kind colors stay the same on hovered and selected rows.
     mtd fileGlyph(name: string, isDirectory: bool, size = 16_f32)->Icon
         where waits
     {
         if isDirectory
         {
-            return .icon(.Folder, size)
+            return .folderGlyph(name, size)
         }
 
         let kind   = fileIcon(name)

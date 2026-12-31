@@ -65,6 +65,7 @@ struct FunctionBuilder
     isDead:      bool                      // Whether the current position cannot be reached
     origins:     Array!{ElementOrigin}     // What is known of the addresses of elements
     checks:      SafetyChecks = .All       // Static checks asked for the next instructions
+    unasked:     SafetyChecks              // Those that only the proof of a function that never panics asks for
     isGuarded:   bool                      // The next instructions ask before they write what a call can hold
     guards:      Array!{GuardRange}        // Where that changes
     levels:      WarningLevels             // What the attributes around them do to each warning
@@ -121,6 +122,7 @@ impl FunctionBuilder
         .marks.clear()
         .guards.clear()
         .isGuarded = false
+        .unasked   = .Zero
         .wide.clear()
         .shadows.clear()
         .extent   = FunctionScope
@@ -242,6 +244,11 @@ impl FunctionBuilder
         let failed = .addBlock()
         let passed = .addBlock()
         .traps.add(PendingTrap{failed, code, .position})
+        if .unasked & checksStoppedBy(code) != .Zero
+        {
+            .marks.unasked.add(cast(u32, .target.code.count))
+        }
+
         .branch(condition, failed, passed)
         .begin(passed)
     }
@@ -893,6 +900,22 @@ impl FunctionBuilder
         let result = returnType == .Void ? NoValue : .newValue(returnType)
         .emit({op: op, type: returnType, dst: result, a: callee, b: first, imm: arguments.count})
         return result
+    }
+}
+
+// Returns the checks whose tests can lead to a trap.
+private func checksStoppedBy(code: IrTrap)->SafetyChecks
+    where never writes
+{
+    switch code
+    {
+    case .Bounds:                        return .BoundCheck
+    case .DivideByZero:                  return .Math
+    case .Domain:                        return .Math
+    case .Overflow, .BadShift, .BadCount: return .Overflow
+    case .NullAddress:                   return .Null | .Expect
+    case .InvalidCast:                   return .Assume | .DynCast
+    default:                             return .Zero
     }
 }
 

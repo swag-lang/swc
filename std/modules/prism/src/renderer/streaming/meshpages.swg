@@ -60,6 +60,7 @@ struct MeshClusterGroup
     bounds:      Bounds     // Box of its children, where the clusters it produced lie.
     reach:       Bounds     // Box of its children and of every group below it ([[CookedClusterGroup.reach]]).
     error:       f32        // Error of the clusters it produced, in the primitive's local units.
+    spacing:     f32 = Swag.F32.Max     // Estimated local sample spacing after refining this group.
     firstChild:  u32
     childCount:  u32
     firstParent: u32     // Groups its products are children of, in `MeshClusterDag.parents`.
@@ -123,6 +124,7 @@ struct MeshClusterView
     pixels:    f32         // Pixels or texels a unit at a distance of one covers.
     scale:     f32         // Largest scale of `transform`.
     error:     f32         // Pixels the error of a drawn cluster may cover; zero for the finest.
+    adaptive:  bool        // Limit refinement by projected triangle density.
     resident:  bool        // Whether the cut refines only as far as the resident clusters allow.
 }
 
@@ -212,8 +214,6 @@ struct MeshClusterDag
     groups:    Array!{MeshClusterGroup}
     clusters:  Array!{MeshCluster}
     parents:   Array!{u32}
-    cutIndexBounds:      Array!{u32}   // Immutable index bounds for the GPU cut of this topology.
-    cutIndexBoundsReady: bool          // An empty result can also be ready.
     residency: u64     // Arrival stamp for cached depth. Releasing storage does not change the surface.
 }
 
@@ -292,6 +292,52 @@ impl MeshClusterDag
         return true
     }
 
+    // Estimate a triangle's share of the surface at each cut. The mean
+    // projected area of a box is a quarter of its surface. Distribute that
+    // footprint over the source triangles, then propagate it through each
+    // merge in proportion to the triangles in each product. A split across
+    // several parents must not count the same surface twice.
+    mtd measureSpacing(indices: u32)
+    {
+        let span = .groups[.root()].reach.size()
+        let area = (span.x * span.y + span.y * span.z + span.z * span.x) * 0.5
+        if not indices or not (area > 0) or not Math.isFinite(area)
+        {
+            return
+        }
+
+        var produced: Array!{u64}
+        var shares: Array!{f32}
+        shares.resize(.groups.count)
+        produced.resize(.groups.count)
+        for cluster in .clusters where cluster.source != MeshPageCook.NoGroup
+        {
+            produced[cluster.source] += cluster.indexCount
+        }
+
+        let source = area / cast(f32, indices / 3)
+        for ref group, number in .groups where produced[number]
+        {
+            var sum: f32
+            var children = 0_u64
+            for child in group.firstChild until group.firstChild + group.childCount
+            {
+                let cluster = ref .clusters[child]
+                var share = source
+                if cluster.source != MeshPageCook.NoGroup
+                {
+                    share = shares[cluster.source]
+                }
+
+                sum += share * cast(f32, cluster.indexCount)
+                children += cluster.indexCount
+            }
+
+            shares[number] = sum / cast(f32, produced[number])
+            group.spacing = Math.sqrt(sum / cast(f32, children))
+        }
+    }
+
     // Returns the screen pixels the error of what `group` produced covers at the point of its
     // children nearest to the eye, or zero when its children are out of view.
     mtd const projectedError(group: MeshClusterGroup, view: MeshClusterView)->f32
@@ -309,7 +355,8 @@ impl MeshClusterDag
         }
 
         let nearest = view.nearest(group.bounds.transformed(view.transform))
-        return group.error * view.pixels * view.scale / Math.max(nearest, 0.0001)
+        let error = view.adaptive and not view.shadow ? Math.min(group.error, group.spacing) : group.error
+        return error * view.pixels * view.scale / Math.max(nearest, 0.0001)
     }
 
     // Fills `refine` with, for each group, the screen pixels whose error makes the cut refine it,
@@ -433,7 +480,26 @@ impl MeshClusterDag
         return result
     }
 
-    // Adds to `output` the clusters that a view whose wanted cut is `wanted` and whose resident cut
+    // Keep intermediate products so a camera that steps back can draw its
+    // new cut immediately. The planner still admits ancestors before detail.
+    mtd const demandCamera(wanted: [..] const f32, output: *Array!{u32})
+        where ends output
+    {
+        for index in .groups.count
+        {
+            let number = .root() - cast(u32, index)
+            if wanted[number] > 0
+            {
+                let group = .groups[number]
+                for child in group.firstChild until group.firstChild + group.childCount
+                {
+                    output.add(child)
+                }
+            }
+        }
+    }
+
+    // Adds to `output` the clusters that a shadow whose wanted cut is `wanted` and whose resident cut
     // is `resident` needs, the children of the root first and those of each group before those of
     // the groups below it: every child of the root, so that the view, or the next one anywhere on
     // the primitive, always has a cut to draw; then the clusters the wanted cut draws; those the
@@ -623,6 +689,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
         return {}
     }
 
+    result.measureSpacing(indexCount)
     // The parents of each group, once each. Clusters follow their parent in order, so the
     // parents of one producing group arrive sorted.
     var last: Array!{u32}
@@ -706,9 +773,8 @@ private impl Renderer
     }
 
     // Cuts the hierarchy of streamed primitive `meshIndex`, drawn by `item`, as `view` asks,
-    // resident or not, into `.meshClusterRefine` and `.meshClusterDraws`. False when the primitive
-    // has no hierarchy to cut, or when the cut saves too few triangles over the classic level
-    // within the same error, where a local unit covers `scale` pixels, to justify several draws.
+    // resident or not, into `.meshClusterRefine`. A usable hierarchy always wins for the
+    // camera. Casters also compare the cut with a classic level at `scale` texels per unit.
     mtd wantedMeshClusters(item: DrawItem, meshIndex: u32, view: MeshClusterView, scale: f32)->bool
     {
         let streamed = ref (unwrap .meshStreaming).meshes[meshIndex]
@@ -730,9 +796,9 @@ private impl Renderer
         dag.cut(ref .meshClusterRefine, view)
         .meshClusterDraws.clear()
 
-        // A range fallback has to draw now, including costly pages if the
-        // classic levels are absent. Ordinary views can request a cheaper base.
-        if .gpuCulling.forceResidentClusters and not .primitives[item.primitive].indexCount
+        // A camera refines the resident cut. Only casters compare its cost
+        // with that of a whole level at the same shadow error.
+        if not view.shadow or (.gpuCulling.forceResidentClusters and not .primitives[item.primitive].indexCount)
         {
             return true
         }
@@ -747,15 +813,8 @@ private impl Renderer
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
-    // Asks for the root of the hierarchy of streamed primitive `meshIndex`, where a local unit of
-    // `item`, seen through `frustum` in its own space, covers `scale` pixels. False when the
-    // primitive has no hierarchy to cut, or when its coarsest classic level is within the error
-    // and what the view sees of the root, the cheapest cut, does not save enough triangles over
-    // it ([[wantedMeshClusters]]).
-    //
-    // A frame that cuts on the GPU asks for the root even then: once it is resident, the GPU culls
-    // every instance of the primitive and its casters, which the CPU otherwise lists one by one.
-    internal mtd demandClusterRoot(item: DrawItem, meshIndex: u32, scale: f32, frustum: Frustum3)->bool
+    // The root provides coverage before any local refinement can be drawn.
+    internal mtd demandClusterRoot(item: DrawItem, meshIndex: u32)->bool
     {
         let streaming = unwrap .meshStreaming
         let streamed  = ref streaming.meshes[meshIndex]
@@ -770,29 +829,13 @@ private impl Renderer
         }
 
         let root  = dag.groups[dag.root()]
-        var saves = true
-        if streaming.levelError > 0 and coarsest.error * scale <= streaming.levelError
-        {
-            var indices = 0_u64
-            for cluster in dag.childrenOf(dag.root()) where frustum.intersects({min: cluster.bounds.min, max: cluster.bounds.max})
-            {
-                indices += cluster.indexCount
-            }
-
-            saves = indices <= cast(u64, coarsest.indexCount) * 2 / 3
-            if not saves and not (.settings.gpuCulling and .poolsClusterPages())
-            {
-                return false
-            }
-        }
-
         let priority = MeshClusterDag.RootPriority * streamed.priority
         for number in root.firstChild until root.firstChild + root.childCount
         {
             streaming.wantCluster(meshIndex, cast(u32, number), priority)
         }
 
-        return saves
+        return true
     }
 
     // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside
@@ -808,10 +851,8 @@ private impl Renderer
         dag.demand(wanted, .meshClusterResident.toSlice(), ref .meshClusterDemand)
     }
 
-    // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the
-    // cut the screen asks for saves enough triangles over the classic level, ask for the clusters
-    // it needs, or, with `draw`, draw the cut the resident clusters allow: a missing cluster shows
-    // through its resident ancestors.
+    // Request the camera cut and its ancestors. When drawing, use the finest
+    // resident cut up to the requested detail so missing pages leave no holes.
     mtd measureMeshClusters(world: *const RenderWorld, item: DrawItem, viewProjection: Matrix4x4, meshIndex: u32, scale: f32, eye: Vector3, pixels: f32, draw: bool = false)->bool
     {
         .gpuCulling.cpuClusterDraws += 1
@@ -830,14 +871,15 @@ private impl Renderer
                                         eye: eye,
                                         pixels: pixels,
                                         scale: largestScale(transform),
-                                        error: streaming.levelError}
+                                        error: streaming.levelError,
+                                        adaptive: .settings.resolution.dynamic}
 
         // The cut visits every group for each instance. Before the root is resident the demand can
         // only lead to the root, which every instance of the primitive asks for alike. A draw still
         // takes the cut: finer clusters can be resident without the root.
         if not draw and not dag.isGroupResident(dag.root())
         {
-            return .demandClusterRoot(item, meshIndex, scale, view.frustum)
+            return .demandClusterRoot(item, meshIndex)
         }
 
         if not .wantedMeshClusters(item, meshIndex, view, scale)
@@ -865,7 +907,8 @@ private impl Renderer
 
         // A cluster is as needed as its group is refined. Ancestors are listed first: on a tie of
         // priorities, they are planned first.
-        .demandMeshClusters(dag, view.frustum)
+        .meshClusterDemand.clear()
+        dag.demandCamera(.meshClusterRefine.toSlice(), ref .meshClusterDemand)
         for number in .meshClusterDemand
         {
             let cluster = ref dag.clusters[number]
@@ -1021,7 +1064,7 @@ private impl Renderer
             let gpu = ref .primitives[item.primitive]
             if cutHere
             {
-                if .queueClusterCut(world, deref item, viewProjection, index, view.scale)
+                if .queueClusterCut(world, deref item, viewProjection, index)
                 {
                     if try .pagedCameraReady(gpu, mirrored, false, false, screenSpace)
                     {
@@ -1036,7 +1079,7 @@ private impl Renderer
             else
             {
                 let first = .meshPageDraws.count
-                if .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
+                if .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels * .clusterScale, draw: true)
                 {
                     if first == .meshPageDraws.count or pickOnly or
                        try .pagedCameraReady(gpu, mirrored, deformed and .deformation.deforms(item.primitive), cellFade, screenSpace)
@@ -1062,7 +1105,13 @@ private impl Renderer
     // written in hierarchy order on synchronous devices so siblings draw as one range.
     mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64, frame: StreamingFrameBudget) fail
     {
-        .keepPreviousClusters(streaming)
+        // Spare resident pages already count against admission. Leave them
+        // out of a settled plan so a sliced scan cannot change its inputs
+        // every frame. Include them for eviction as soon as demand or room changes.
+        let idleCache = streaming.retention != 0 and streaming.residentRegions == streaming.liveClusters.count and
+                        streaming.liveWanted == streaming.clusterDemand.count and .clusterPages.payloadBytes <= room and
+                        .clusterPages.committedBytes <= .clusterPoolLimit(room) and .meshAdmissionBytes() <= .meshMemoryBudget
+        .keepPreviousClusters(streaming, idleCache)
         if let planner = streaming.planner
         {
             try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent, frame, poolBudget: room)
@@ -1119,7 +1168,7 @@ private impl Renderer
         }
     }
 
-    mtd keepPreviousClusters(streaming: *MeshStreaming)
+    mtd keepPreviousClusters(streaming: *MeshStreaming, idleCache = false)
     {
         if not streaming.retiringCount and streaming.retirementPlan != streaming.plans
         {
@@ -1156,8 +1205,16 @@ private impl Renderer
 
             // Cached shadows can go several plans between cuts. Retained work ranks after
             // fresh demand. A paused mesh keeps its resident pages while the budget holds them.
-            let paused = cluster.resident and mesh.priority <= 0
-            if paused or streaming.plans - cluster.needed < streaming.retention
+            // Visible meshes can zoom back in after any number of frames.
+            // Retain already uploaded pages at zero priority in unused room.
+            // Never extend a pending read or outrank a new refinement.
+            let cached = cluster.resident and (mesh.priority <= 0 or (mesh.seen and streaming.retention != 0))
+            if cached and idleCache
+            {
+                continue
+            }
+
+            if cached or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.keepCluster(load, cluster)
                 continue
@@ -1173,7 +1230,7 @@ private impl Renderer
             streaming.retiringCount  = 0
         }
 
-        streaming.retirementPending = streaming.hasPreviousClusterDemand()
+        streaming.retirementPending = not idleCache and streaming.hasPreviousClusterDemand()
     }
 
     // Retires a dormant mesh's pages while retaining its hierarchy for a later activation.

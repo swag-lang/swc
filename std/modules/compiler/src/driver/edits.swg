@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Driver
 
@@ -51,6 +52,7 @@ impl EditSet
     // Adds the changes that `output` describes. Its relative paths start from `directory`. Other lines change nothing,
     // and neither does a record that repeats another one.
     mtd read(output, directory: string)
+        where ends .files
     {
         for line in Tokenize.split(output, '\n'_u8)
         {
@@ -116,6 +118,7 @@ impl EditedFile
 
     // Applies the changes to the bytes of the source. Returns why it cannot, and then changes nothing, or an empty text.
     mtd const applyTo(bytes: *Array!{u8})->String
+        where ends bytes
     {
         let current = digestOf(bytes.toSlice())
         if .isDivided or .digest != current
@@ -183,7 +186,9 @@ internal
     // Nothing is written when one of the files is not the one that the compiler read.
     struct Fixer
     {
+        #[Swag.View]
         options: *const Options
+        #[Swag.View]
         writer:  *RecordWriter
     }
 

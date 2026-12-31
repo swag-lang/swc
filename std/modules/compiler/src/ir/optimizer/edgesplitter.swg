@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -20,6 +21,7 @@ struct EdgeSplitter
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         tests:       Array!{EdgeTest}
         code:        Array!{IrInst}      // New instructions, after the ones of the function

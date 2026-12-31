@@ -65,6 +65,7 @@ impl CutView
     const Draw     = 4_u32      // It draws into the buckets rather than into the list,
     const Measure  = 8_u32      // or only counts its wanted indices.
     const Cone     = 16_u32     // It leaves out the clusters that face away: its passes cull back faces.
+    const Adaptive = 64_u32     // Limit camera refinement by projected triangle density.
     const ClipRoundoff = 32.0_f32 / 16777216.0_f32    // Allows for both evaluations of a clip plane, including placement, projection and normalization.
 }
 
@@ -176,10 +177,7 @@ struct CutWork
     gatedSeeds:   u32         // Seeds that the gated views asked for, with room or not,
     gatedPool:    u32         // and words of values.
     phaseBegin:   u32         // First entry that the second phase of occlusion queued, zero in the first one,
-    descendBegin: u32         // and that the descent of the undecided views queued.
-    descended:    u32         // Hidden groups that it queued again.
-    decided:      u32         // Gated views that hid groups and that the bounds decided,
-    undecided:    u32         // and those left undecided.
+    decided:      u32         // Gated camera views with hidden groups.
     end:          u32
     lateTests:    [3] u32     // Dispatch over the cluster tests listed by the first phase.
 }

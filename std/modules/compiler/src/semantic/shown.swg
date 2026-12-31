@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -41,6 +42,7 @@ private func isTypeKind(kind: SymbolKind)->bool
 
 // `seen` holds the names already looked for, as types can name each other.
 private func isShown(program: *const Program, owner: u32, name: NameId, seen: *Array!{NameId})->bool
+    where ends seen.buffer
 {
     if seen.contains(name)
     {

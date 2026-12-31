@@ -52,7 +52,7 @@ impl Spinner
     //
     // `phase` is the position in the cycle, from zero to one: the wave crosses the bars over the
     // first four fifths of it, and the last fifth is the rest between two waves.
-    internal func paintRing(painter: *Painter, rect: Math.Rectangle, phase: f32, mark: Color)
+    public func paintRing(painter: *Painter, rect: Math.Rectangle, phase: f32, mark: Color)
     {
         let side = Math.min(rect.width, rect.height)
         if side <= 0

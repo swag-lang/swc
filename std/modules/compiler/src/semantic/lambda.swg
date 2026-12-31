@@ -759,7 +759,7 @@ private func lambdaFor(body: *Body, node: NodeId, params: [..] const Parameter, 
         firstParam: cast(u32, program.params.count),
         paramCount: cast(u32, params.count),
         returnType: result,
-        attributes: {flags: body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero, checks: body.checks, warnings: body.warnings}})
+        attributes: {flags: body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero, checks: body.checks & ~body.builder.unasked, warnings: body.warnings}})
     program.params.add(params)
     program.closureCaptures.add(captures)
     program.symbols.add(Symbol{

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -7,6 +8,7 @@ using Core
 // Each invocation has its own copy, and only the function that the device starts can see it, so the rest of the plan
 // treats it as any local variable. Another function is left alone: it shares these variables with its callers.
 func placePrivate(module: *const IrModule, function: *IrFunction, index: u32)
+    where ends function.slots
 {
     var isEntry = false
     for ref shader in module.device.shaders where shader.function == index

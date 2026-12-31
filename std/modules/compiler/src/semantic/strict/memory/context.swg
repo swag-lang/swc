@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -99,6 +100,8 @@ impl MemoryChecker
     // Returns the region of the context that the function was entered with. It is after those of the variables.
     private mtd enteredContext(getter: u32)->u32
         where ends .graph.regions
+        where ends .slotName
+        where ends .slotRegion
     {
         if .contextRegion == NoValue
         {

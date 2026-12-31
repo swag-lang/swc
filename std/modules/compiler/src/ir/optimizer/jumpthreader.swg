@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -19,6 +20,7 @@ struct JumpThreader
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         known:       Array!{PathValue}     // What the path wrote, the last one winning
         isHeader:    Array!{bool}

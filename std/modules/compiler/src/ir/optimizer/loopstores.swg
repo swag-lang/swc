@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -38,6 +39,10 @@ impl LoopStores
     // Finds what the loops of `function` read and write. `graph` must know the loops, and `places` tells where the
     // variables of the module are.
     mtd prepare(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)
+        where ends .loadOf
+        where ends .finder
+        where ends .isOpen
+        where ends .first
     {
         .stores.clear()
         .loads.clear()

@@ -9,6 +9,8 @@ enum Form
     Updated
     SharedOpcode
     Distance
+    Checked          // A test leads to a stop before the dispatch, and each comparison has its constant
+    CheckedShared    // The same, with a constant of a later comparison that an arm also reads
 }
 
 func makeDispatch(module: *IrModule, form: Form)
@@ -41,9 +43,11 @@ func makeDispatch(module: *IrModule, form: Form)
     let pc    = b.value(.I64)
     let total = b.value(.I64)
     let left  = b.value(.I64)
-    let head  = b.addBlock()
+    let checked = form == .Checked or form == .CheckedShared
+    let head    = b.addBlock()
     var steps, arms: [4] u32
-    steps[0] = head
+    steps[0] = checked ? b.addBlock() : head
+    let stop = checked ? b.addBlock() : NoValue
     for i in arms.count
     {
         if i
@@ -62,6 +66,15 @@ func makeDispatch(module: *IrModule, form: Form)
     b.copy(total, zero)
     b.jump(head)
     b.begin(head)
+    if checked
+    {
+        b.branch(b.op(.LtU, .I64, pc, b.integer(.I64, 16)), steps[0], stop)
+        b.begin(stop)
+        b.trap(.Bounds)
+        b.begin(steps[0])
+    }
+
+    var shared = NoValue
     if form == .Updated
     {
         b.copy(pc, b.op(.Add, .I64, pc, one))
@@ -77,8 +90,22 @@ func makeDispatch(module: *IrModule, form: Form)
             b.begin(steps[i])
         }
 
-        b.branch(b.op(.Eq, .I8, opcode, ops[i]), arms[i], i + 1 == steps.count ? other : steps[i + 1])
+        var op = ops[i]
+        if checked and i
+        {
+            op = b.integer(.I8, cast(s64, i))
+            if form == .CheckedShared and i == 1
+            {
+                shared = op
+            }
+        }
+
+        b.branch(b.op(.Eq, .I8, opcode, op), arms[i], i + 1 == steps.count ? other : steps[i + 1])
         b.begin(arms[i])
+        if form == .CheckedShared and i == 1
+        {
+            b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, shared, imm: cast(u64, IrType.I8))))
+        }
         let field = b.op(.ExtendU, .I64, b.op(.Load, .I8, addr, imm: 1), imm: cast(u64, IrType.I8))
         b.copy(total, b.op(.Add, .I64, total, field))
         b.jump(tail)
@@ -100,7 +127,7 @@ func makeDispatch(module: *IrModule, form: Form)
 
 #test
 {
-    for form in [Form.Basic, .Mutable, .Updated, .SharedOpcode, .Distance]
+    for form in [Form.Basic, .Mutable, .Updated, .SharedOpcode, .Distance, .Checked, .CheckedShared]
     {
         var module: IrModule
         makeDispatch(ref module, form)
@@ -111,7 +138,7 @@ func makeDispatch(module: *IrModule, form: Form)
         var dispatch: RecordDispatch
         let places = [KeptPlace{16, 65}]
         let moved  = dispatch.run(function, ref graph, ref module, places)
-        Swag.require(moved == (form == .Basic))
+        Swag.require(moved == (form == .Basic or form == .Checked))
         Swag.require(verifyModule(ref module).isValid())
         if form == .Distance
         {
@@ -121,9 +148,25 @@ func makeDispatch(module: *IrModule, form: Form)
         let program = expect JitProgram.compile(ref module)
         #[Swag.CallingConvention(.C)]
         alias DispatchCall = func(u64, u64)->u64
-        let call = cast(DispatchCall, program.address(0))
+        let call    = cast(DispatchCall, program.address(0))
+        let checked = form == .Checked or form == .CheckedShared
+        if checked
+        {
+            // An index outside of the table still stops, before the dispatch reads it.
+            for index in [16_u64, 100, 1_u64 << 61]
+            {
+                Swag.require(not runOnce(ref old, 0, [index, 1]).isFinished())
+                Swag.require(not runOnce(ref module, 0, [index, 1]).isFinished())
+            }
+        }
+
         for index in [0_u64, 1, 3, 5, 7, 8, 12, 1_u64 << 61]
         {
+            if checked and index >= 16
+            {
+                continue
+            }
+
             for turns in [1_u64, 3, 18]
             {
                 let before = runOnce(ref old, 0, [index, turns])

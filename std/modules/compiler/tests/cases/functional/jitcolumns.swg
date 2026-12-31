@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
@@ -41,6 +42,7 @@ impl ColumnWriter
 {
     // Chooses what the lanes compute, and returns its index.
     mtd choose(depth: u32)->u32
+        where ends .parts
     {
         const Ops: [6] IrOp = [.AddF, .MulF, .AddF, .MulF, .SubF, .MulAddF]
         var part: Part

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -33,6 +34,7 @@ struct GoalWay
 // Holds the types that the searches of a function look for, and the ways to them.
 struct MemoryGoals
 {
+    #[Swag.View]
     program:  maybe *const Program
     types:    Array!{TypeId}         // Of all the groups
     groups:   Array!{GoalGroup}

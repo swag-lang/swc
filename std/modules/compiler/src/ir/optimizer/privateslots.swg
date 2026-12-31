@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -19,7 +20,9 @@ struct PrivateSlots
 // Tells what a function that is being optimized knows of the ones that it calls.
 struct CalleeUses
 {
+    #[Swag.View]
     uses:  maybe *const ParameterUses
+    #[Swag.View]
     links: maybe *const CallOrder
     cycle: u32
 }

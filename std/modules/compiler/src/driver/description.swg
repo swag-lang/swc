@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -9,7 +10,9 @@ using Core
 // their names.
 struct Description
 {
+    #[Swag.View]
     options: *const Options
+    #[Swag.View]
     writer:  *RecordWriter
 }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -28,6 +29,7 @@ struct BranchFlattener
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         blocks:      Array!{u32}     // Blocks of the loop, each one after those that lead to it
         latch:       u32
@@ -70,6 +72,7 @@ impl BranchFlattener
         where ends function.values
         where function.code keeps me
         where .all keeps function
+        where ends function.arguments
     {
         var isChanged = false
         for ref it, i in graph.loops
@@ -431,6 +434,7 @@ private impl BranchFlattener
     // Returns what the variable of index `variable` holds in `end` after the ways from `block`, or `NoValue` when it can be
     // the value of the turn before.
     mtd choose(function: *IrFunction, block, end, variable: u32, steps: *u32)->u32
+        where ends function.values
     {
         deref steps += 1
         if deref steps > MaxBlocks

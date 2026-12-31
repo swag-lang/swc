@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -21,6 +22,7 @@ struct LoadLifter
     private
     {
         places:      [..] const KeptPlace = []     // Where the values of the data are
+        #[Swag.View]
         definitions: maybe *Definitions
         moves:       Array!{LiftedLoad}
         isMoved:     Array!{u32}     // One more than the new value that holds what each load reads, or zero

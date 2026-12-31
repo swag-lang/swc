@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 // States what an IR operation reads, writes and may do besides computing its result.
@@ -283,6 +284,7 @@ func renameReads(function: *IrFunction, inst: *IrInst, names: *const Array!{u32}
 
 // Gives `inst`, a copy, a list of arguments of its own when it reads one.
 func separateArguments(function: *IrFunction, inst: *IrInst)
+    where ends function.arguments
 {
     if traitsOf(inst.op) & .ReadsList
     {

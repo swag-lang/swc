@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
@@ -10,6 +11,7 @@ const Area = 832_u32     // Bytes that a function works on
 struct LaneWriter
 {
     b:     IrWriter
+    #[Swag.View]
     dice:  *IrDice
     area:  u32
     index: u32

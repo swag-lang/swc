@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -10,6 +11,7 @@ struct ProductNarrower
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         uses:        Array!{u32}        // Reads of each value
         after:       Array!{IrInst}     // Products that need a separate instruction for their constant
@@ -28,6 +30,7 @@ impl ProductNarrower
         where ends .after
         where ends function.code
         where ends function.values
+        where ends .code
     {
         .after.clear()
         .definitions = graph.describeValues(function)

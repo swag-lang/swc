@@ -17,6 +17,10 @@ enum Form
     Increment
     Visible
     OtherKey
+    LateHigh
+    LateLeft
+    LateCorner
+    LateEdge
 }
 
 // Keep the trailing bytes and all row elements visible to the test.
@@ -30,11 +34,20 @@ func makeRow(module: *IrModule, form: Form, n: u64)
         module.data[512 + i] = cast(u8, (i * 3 + 1) % 5)
     }
 
-    if form == .High
+    if form == .High or form == .LateHigh
     {
         for j in 8
         {
             module.data[16 + 4 * 19 + j] = 255
+        }
+    }
+
+    // The largest costs that the fast path takes: two words of 0x7FFFFFFF.
+    if form == .LateEdge
+    {
+        for j in 8
+        {
+            module.data[16 + 4 * 19 + j] = j % 4 == 3 ? 127 : 255
         }
     }
 
@@ -47,6 +60,7 @@ func makeRow(module: *IrModule, form: Form, n: u64)
     let two     = b.integer(.I64, 2)
     let minus   = b.integer(.I64, -1)
     let cost    = b.integer(.I32, form == .Increment ? 2 : 1)
+    let isLate  = form == .Start or form == .Advanced or form >= .LateHigh
     let corner  = b.value(.I32)
     let left    = form == .Shared ? corner : b.value(.I32)
     let i       = b.value(.I64)
@@ -54,15 +68,15 @@ func makeRow(module: *IrModule, form: Form, n: u64)
     let before  = dynamic ? b.addBlock() : NoValue
     let body    = b.addBlock()
     let done    = b.addBlock()
-    b.copy(i, form == .Start or form == .Advanced ? two : one)
+    b.copy(i, isLate ? two : one)
     if dynamic
     {
         b.jump(before)
         b.begin(before)
     }
 
-    b.copy(corner, b.integer(.I32, form == .Corner ? -1 : 7))
-    b.copy(left, b.integer(.I32, form == .Left ? -1 : 9))
+    b.copy(corner, b.integer(.I32, form == .Corner or form == .LateCorner ? -1 : 7))
+    b.copy(left, b.integer(.I32, form == .Left or form == .LateLeft ? -1 : 9))
     b.jump(body)
 
     b.begin(body)
@@ -102,12 +116,16 @@ func makeRow(module: *IrModule, form: Form, n: u64)
             var pass: MinPrefix
             let places  = [KeptPlace{16, form == .Short ? 4 * n : 4 * (n + 1) + 1}, {512, n + 1}]
             let changed = pass.run(ref module.functions[0], ref graph, places)
+            // A loop whose index starts later than one is taken when the block before it says where,
+            // and then needs 32 elements from there.
+            let fromTwo = form == .Start or form >= .LateHigh
             Swag.require(changed == (form == .Basic or
                                      form == .Earlier or
                                      form == .Advanced or
                                      form == .High or
                                      form == .Left or
-                                     form == .Corner))
+                                     form == .Corner or
+                                     (fromTwo and n >= 33)))
             Swag.require(verifyModule(ref module).isValid())
             if not changed
             {

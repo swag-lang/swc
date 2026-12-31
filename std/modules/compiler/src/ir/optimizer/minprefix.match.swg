@@ -417,8 +417,9 @@ impl MinPrefix
                 let isLoad = first.kind == .Load and first.type == .I8
                 byteLoad = isLoad ? test.a : test.b
                 keyNode  = isLoad ? test.b : test.a
+                let key = .nodes[keyNode]
                 if .nodes[byteLoad].kind != .Load or .nodes[byteLoad].type != .I8 or
-                   .nodes[keyNode].kind != .Entry or .nodes[keyNode].type != .I8
+                   (key.kind != .Const and (key.kind != .Entry or key.type != .I8))
                 {
                     return false
                 }
@@ -473,7 +474,9 @@ impl MinPrefix
         .corner       = corner
         .left         = left
         .leftInMemory = previousLoad != NoValue
-        .key          = .nodes[keyNode].a
+        .keyIsNumber  = .nodes[keyNode].kind == .Const
+        .keyNumber    = .nodes[keyNode].imm
+        .key          = .keyIsNumber ? NoValue : .nodes[keyNode].a
         if .boundTo(corner) != up or (not .leftInMemory and .boundTo(left) != store.b)
         {
             return false
@@ -497,7 +500,7 @@ impl MinPrefix
 
         let first = .nodes[above.base]
         let other = .nodes[bytes.base]
-        if first.kind != .Entry or other.kind != .Entry or .boundTo(first.a) != NoValue or .boundTo(other.a) != NoValue or .boundTo(.key) != NoValue
+        if first.kind != .Entry or other.kind != .Entry or .boundTo(first.a) != NoValue or .boundTo(other.a) != NoValue or (not .keyIsNumber and .boundTo(.key) != NoValue)
         {
             return false
         }

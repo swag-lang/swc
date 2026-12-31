@@ -17,7 +17,7 @@ func checkCaptureRaster(cell: s32, bytes: [..] const u8)
     // Both optimized presets can round raster coverage by one alpha unit.
     #static if #cfg != "release" and #cfg != "release-safe"
     {
-        Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+        Swag.require(actual.pixels.toSlice() == expected.pixels.toSlice())
     }
     else
     {

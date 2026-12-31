@@ -766,3 +766,14 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   roughness. Rotation follows the tangent and emitter axes. Uniform textures reproduce constant
   emitters and the far field preserves total power.
 - Related: std.prism.shadows.002, std.prism.gi.038, std.prism.validation.030
+
+### std.prism.shadows.023 — Reconcile CPU and GPU caster cuts on Windows Vulkan
+
+- Tags: #investigate #test #gpu #rendering #3d
+- Next: Compare the selected groups, camera depth, caster offsets and cascade coverage
+  for the two renderers in the first `clustershadows.swg` test. Isolate the first
+  divergent pass before changing either cut.
+- Evidence: The 96 by 96 waves fixture fails pixel equality at line 151 on Windows
+  Release, including with Prism restored to `e11316484d`. Both paths report draws.
+- Done when: The settled CPU and GPU images agree on the same device, and disabling
+  caster offsets still changes the image.

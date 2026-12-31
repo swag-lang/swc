@@ -469,6 +469,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   transforms cannot both survive the packing path. Vertex-painted layers, material-layer stacks,
   world-aligned or animated sampling, World Position Offset and custom shading need broader
   evaluation.
+  Use Electric Dreams' `MI_BeechFern_02` to validate vertex displacement. Its World
+  Position Offset first stops at `RotateAboutAxis`. Follow the upstream wind and time
+  inputs and compare animated silhouettes, shadow coverage and motion vectors.
   Electric Dreams describes its surfaces with Substrate. The reader now evaluates the whole graph
   of an approximated material, through functions, static switches, static component masks,
   material attributes, Substrate legacy conversions, slabs and decals. Each input becomes a

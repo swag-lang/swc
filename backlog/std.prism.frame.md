@@ -1281,3 +1281,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   frame p99 per budget. Verify deterministic fallback on the first frame, during resize
   and after cancellation. No read-write alias or reuse before the final reader completes.
 - Related: std.prism.frame.007, std.prism.frame.039, std.prism.frame.040
+
+### std.prism.frame.045 — Resume a borrowed view promptly after its GPU submission completes
+
+- Tags: #optim #investigate #gpu #rendering #3d
+- Next: Trace submission, completion, host wake and presentation on the same clock.
+  Compare a completion wake against polling once per host frame. Keep the last-write
+  guard and release every borrowed image only after its final reader completes.
+- Evidence: With Electric Dreams' BeechFern in Swag Scope, 252 of 700 host visits
+  found the previous write still pending. The median first check was 12.7 ms after
+  submission. A 15 ms GPU frame could take two host intervals to replace.
+- Done when: Measure displayed intervals and input latency across the refresh
+  boundary. Verify no busy waiting, blocked UI, stale frames or premature reuse.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Fictional North Basin field-station summary.
 using Core
 

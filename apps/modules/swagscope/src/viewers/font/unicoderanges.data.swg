@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // @LICENCE: Unicode-3.0
 // @ORIGIN: Unicode 17.0.0 Blocks.txt and Scripts.txt, through fonttools 4.61.0
 // @MODIFIED: Generated from the UCD ranges for Swag.

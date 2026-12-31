@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Audio, Gui, Swagscope.Viewers

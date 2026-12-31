@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global #[Swag.StrictFloat]
 #global namespace Viewers.Model.Unreal

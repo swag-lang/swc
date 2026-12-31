@@ -51,6 +51,9 @@ enum HeaderSortDirection
 // Distance a pressed column travels before the gesture moves it instead of clicking it.
 private const ColumnDragDistance = 6.0_f32
 
+// Distance from a separator, on either side, at which the pointer takes it.
+private const SeparatorGrab = 5.0_f32
+
 // Largest share of the header its frozen columns take, so the others keep room to scroll.
 private const FrozenShare = 0.7_f32
 
@@ -437,22 +440,27 @@ private impl Header
         let pos     = .surfaceToLocal(surfacePos)
         let frozen  = .frozenCount()
         let edge    = .frozenExtent()
+        // A separator is taken from either side, before the columns it lies between.
+        if .flags.has(.Separators)
+        {
+            for itemIt, idx in .items where idx < frozen or not frozen or pos.x >= edge
+            {
+                let item = unwrap itemIt
+                let rule = .itemViewPositionForColumn(item.column) + item.width + metrics.header_Separator * 0.5
+                if item.isResizable and Math.abs(pos.x - rule) <= SeparatorGrab
+                {
+                    return {idx: cast(u32, idx), sep: true}
+                }
+            }
+        }
+
         for itemIt, idx in .items where idx < frozen or not frozen or pos.x >= edge
         {
             let item = unwrap itemIt
-            var x    = .itemViewPositionForColumn(item.column)
+            let x    = .itemViewPositionForColumn(item.column)
             if pos.x >= x and pos.x < x + item.width
             {
                 return {idx: cast(u32, idx), sep: false}
-            }
-
-            x += item.width
-            if .flags.has(.Separators) and
-               pos.x >= x and
-               pos.x <= x + metrics.header_Separator and
-               item.isResizable
-            {
-                return {idx: cast(u32, idx), sep: true}
             }
         }
 
@@ -516,6 +524,10 @@ private impl Header
 
 impl Header
 {
+    // Reports whether the reader is dragging a separator. An owner leaves the columns alone until
+    // then: replacing them would end the drag.
+    mtd const isResizing()->bool => .moving
+
     // Returns the height reserved under titles when any column has a detail, or zero otherwise.
     mtd const detailBand()->f32
     {
@@ -749,8 +761,21 @@ impl Header
     // Only the horizontal position counts, so a list finds the column of one of its cells here.
     mtd columnAt(surfacePos: Math.Point)->u32
     {
-        let hit = .hitTest(surfacePos).idx
-        return hit < .items.count ? .items[hit]!.column : Swag.U32.Max
+        // The grab of a separator reaches into both its neighbors, and a cell is still in one of them.
+        let pos    = .surfaceToLocal(surfacePos)
+        let frozen = .frozenCount()
+        let edge   = .frozenExtent()
+        for itemIt, idx in .items where idx < frozen or not frozen or pos.x >= edge
+        {
+            let item = unwrap itemIt
+            let x    = .itemViewPositionForColumn(item.column)
+            if pos.x >= x and pos.x < x + item.width
+            {
+                return item.column
+            }
+        }
+
+        return Swag.U32.Max
     }
 
     // Returns where a logical column stands in the header, once the scroll has moved it.

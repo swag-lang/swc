@@ -41,6 +41,10 @@ struct ExplorerColumns
     const Default = 0b1_1111_u32
 
     mask: u32 = Default
+
+    // Where the reader put each column, by its value. Equal ranks, as an untouched set has them,
+    // keep the order of the listing.
+    ranks: [32] u8
 }
 
 impl ExplorerColumns
@@ -60,18 +64,59 @@ impl ExplorerColumns
         .mask = shown ? .mask | bit : .mask & ~bit
     }
 
-    // Returns the shown columns, in the order of the listing. The location of `located` results
+    // Returns every column a reader can choose, in the order the reader gave them.
+    mtd const ordered()->Array!{ExplorerColumn}
+    {
+        var result: #returntype
+        for column in ExplorerColumnValues where column != .Name and column != .Location
+        {
+            var place = result.count
+            while place and .ranks[cast(u32, result[place - 1])] > .ranks[cast(u32, column)]
+            {
+                place -= 1
+            }
+
+            result.insertAt(place, column)
+        }
+
+        return result
+    }
+
+    // Moves `column` before `before`, or after every other column when `before` is the name, which
+    // never follows another.
+    mtd move(column, before: ExplorerColumn)
+    {
+        var order = .ordered()
+        order.removeOrdered(column)
+
+        var place = order.count
+        for index in order.count where order[index] == before
+        {
+            place = index
+            break
+        }
+
+        order.insertAt(place, column)
+        for other, index in order
+        {
+            .ranks[cast(u32, other)] = cast(u8, index + 1)
+        }
+    }
+
+    // Returns the shown columns, in the order the reader gave them. The location of `located` results
     // follows their name.
     mtd const shown(located = false)->Array!{u32}
     {
         var result: #returntype
-        for column in ExplorerColumnValues where .has(column)
+        result.add(cast(u32, ExplorerColumn.Name))
+        if located
+        {
+            result.add(cast(u32, ExplorerColumn.Location))
+        }
+
+        for column in .ordered() where .has(column)
         {
             result.add(cast(u32, column))
-            if column == .Name and located
-            {
-                result.add(cast(u32, ExplorerColumn.Location))
-            }
         }
 
         return result
@@ -82,7 +127,8 @@ impl ExplorerColumns
     mtd const normalized()->ExplorerColumns
     {
         var result: #returntype
-        result.mask = (.mask & ((1_u32 << cast(u32, ExplorerColumn.Location)) - 1)) | 1
+        result.mask  = (.mask & ((1_u32 << cast(u32, ExplorerColumn.Location)) - 1)) | 1
+        result.ranks = .ranks
         return result
     }
 }

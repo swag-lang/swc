@@ -237,6 +237,8 @@ struct AppStrings
     explore_SectionFolder:         string = "This Folder"                        // Heading of the view options that act on the folder.
     explore_FitColumns:            string = "Fit to Width"                       // Command resizing the Details columns to fill the page.
     explore_ResetColumns:          string = "Reset Columns"                      // Command giving the Details listing its default columns back.
+    explore_MoveColumn:            string = "Move Column"                        // Command putting one column of the Details listing elsewhere.
+    help_ExploreMoveColumn:        string = "Move a column of the Details listing."
     explore_Created:               string = "Created"                            // Details column: when the file was created.
     explore_Accessed:              string = "Accessed"                           // Details column: when the file was last read.
     explore_Attributes:            string = "Attributes"                         // Details column: the file system attributes of the file.

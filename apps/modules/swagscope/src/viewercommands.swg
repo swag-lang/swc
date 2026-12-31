@@ -325,7 +325,22 @@ impl ViewerWindow
                                                fail BadParameterError{"Pinning needs a folder"}
                                            }
                                        }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, explorerGroupsCommand(explorer), explorerJumpCommand(explorer), pin])
+            let moveColumn = Commands.Binding{spec: {name: "scope.explorer.moveColumn", title: strings.explore_MoveColumn,
+                                                     description: strings.help_ExploreMoveColumn,
+                                                     argumentHelp: "Use column: with the column to move and position: with its new place, 1 being the one after the name.",
+                                                     argumentType: ExplorerColumnPlace},
+                                              invoke: func|explorer|(_, arguments, _) fail
+                                              {
+                                                  var options: ExplorerColumnPlace
+                                                  discard try Commands.parse(ref options, arguments)
+                                                  if options.column == .Name or options.column == .Location or not options.position
+                                                  {
+                                                      fail BadParameterError{"A column other than the name moves to a position from 1"}
+                                                  }
+
+                                                  explorer.moveColumn(options.column, options.position + (explorer.search.active ? 1_u32 : 0_u32))
+                                              }}
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, explorerGroupsCommand(explorer), explorerJumpCommand(explorer), pin, moveColumn])
         }
 
         let workspace = .workspace
@@ -3146,6 +3161,7 @@ func sortCommandName(column: u32)->string
 }
 
 struct PathOptions { path: String }
+struct ExplorerColumnPlace { column: ExplorerColumn, position: u32 }
 
 struct PlaceSectionOptions
 {

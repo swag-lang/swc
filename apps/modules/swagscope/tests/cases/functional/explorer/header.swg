@@ -361,3 +361,48 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(explorer.footLabel.surfaceRect().right() <= explorer.footSpace.surfaceRect().x)
     Swag.require(explorer.footSpace.surfaceRect().right() <= explorer.foot.surfaceRect().right())
 }
+
+// A column of the Details listing moves where the pointer drops it, and the name stays first.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = headerExplorer(ref host, ["alpha.txt", "beta.txt"])
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Details)
+    window.applyLayout()
+    host.pump()
+
+    let header = explorer.list.header
+    let rect   = header.surfaceRect()
+    func middle(header: *Header, rect: Math.Rectangle, position: u32)->Math.Point =>
+        {rect.x + header.itemViewPositionForColumn(position) + header.itemWidthForColumn(position) * 0.5, rect.vertCenter()}
+
+    // Type, Size: the second is dropped before the first.
+    let width = header.itemWidthForColumn(2)
+    host.drag(middle(header, rect, 2), {rect.x + header.itemViewPositionForColumn(1) + 4, rect.vertCenter()})
+    host.pump()
+    Swag.require(explorer.shownColumns[1] == cast(u32, ExplorerColumn.Size))
+    Swag.require(explorer.shownColumns[2] == cast(u32, ExplorerColumn.Type))
+    Swag.require(header.itemWidthForColumn(1) == width, "a column takes its width along")
+
+    // Nothing goes before the name.
+    host.drag(middle(header, rect, 1), {rect.x + 4, rect.vertCenter()})
+    host.pump()
+    Swag.require(explorer.shownColumns[0] == cast(u32, ExplorerColumn.Name))
+    Swag.require(explorer.shownColumns[1] == cast(u32, ExplorerColumn.Size))
+
+    explorer.resetColumns()
+    Swag.require(explorer.shownColumns[1] == cast(u32, ExplorerColumn.Type))
+
+    // A hand does not drag level: the pointer goes down over the listing and comes back.
+    let name = header.itemWidthForColumn(0)
+    let from = middle(header, rect, 2)
+    host.moveMouse(from)
+    host.mouseDown(from)
+    host.moveMouse({from.x - 30, from.y + 60})
+    host.moveMouse({rect.x + header.itemViewPositionForColumn(1) + 4, from.y + 60})
+    host.mouseUp({rect.x + header.itemViewPositionForColumn(1) + 4, from.y + 60})
+    host.pump()
+    Swag.require(explorer.shownColumns[1] == cast(u32, ExplorerColumn.Size), "a drop below the header counts")
+    Swag.require(header.itemWidthForColumn(0) == name, "the name keeps its width when a column moves")
+}

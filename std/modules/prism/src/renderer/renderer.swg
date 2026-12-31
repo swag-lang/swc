@@ -145,7 +145,7 @@ struct Renderer
     samplerEntries:                      Array!{Descriptor}           // Sampler table entry of each of `samplers`.
     colorEntries:                        Array!{Descriptor}           // Texture table entry of each of `colorTextures`.
     dataEntries:                         Array!{Descriptor}           // Texture table entry of each of `dataTextures`.
-    imagePlaceholders:                   [4] ImageReplacement         // Shared neutral textures of file-backed images.
+    imagePlaceholders:                   [5] ImageReplacement         // Shared neutral textures of file-backed images.
     packSources:                         Array!{*Streaming.Pack.Source}
     virtualTextureMounts:                HashTable!{u32, *VirtualTextureMount} // Virtual base-color overrides by material index.
     virtualTextureAssets:                Array!{*VirtualTextureMount}        // Unique owners of shared atlas allocations.

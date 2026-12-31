@@ -9,6 +9,8 @@ struct ProjectMounts
     pluginDirectory: String
     plugins:         HashTable!{String, String}
     scanned:         bool
+    engineScanned:   bool
+    engine:          String
 }
 
 impl ProjectMounts
@@ -74,6 +76,24 @@ impl ProjectMounts
         return #move result
     }
 
+    mtd engineContent()->string
+    {
+        if not .engineScanned
+        {
+            .engineScanned = true
+            .engine = Env.variable("SWAGSCOPE_UNREAL_ENGINE_CONTENT")
+            #static if #os == Swag.TargetOs.Windows
+            {
+                for variable in ["ProgramFiles", "USERPROFILE"] where .engine.isEmpty()
+                {
+                    .engine = catch installedEngineContent(.game, Env.variable(variable)) orelse String{}
+                }
+            }
+        }
+
+        return .engine.toString()
+    }
+
     mtd readPlugins() fail
     {
         if .scanned
@@ -88,8 +108,8 @@ impl ProjectMounts
             pending.add(.pluginDirectory)
         }
 
-        let engine = Env.variable("SWAGSCOPE_UNREAL_ENGINE_CONTENT")
-        if not engine.isEmpty()
+        let engine = .engineContent()
+        if engine.count
         {
             let root = try Path.absolute(engine)
             if let parent = Path.directoryName(root)
@@ -207,8 +227,8 @@ func projectAsset(mounts: *ProjectMounts, asset: string, extension = "uasset")->
     {
     case "Game": return Path.combine(mounts.game, file)
     case "Engine":
-        let engine = Env.variable("SWAGSCOPE_UNREAL_ENGINE_CONTENT")
-        if not engine.isEmpty()
+        let engine = mounts.engineContent()
+        if engine.count
         {
             return Path.combine(try Path.absolute(engine), file)
         }

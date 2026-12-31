@@ -194,9 +194,12 @@ and cooked packages.
 
 The reader resolves `/Game/` under the project's `Content`, including for maps opened inside a
 plugin. Named plugin mounts use the `Content` beside each `.uplugin` descriptor under the project's
-`Plugins` directory, including nested groups such as `GameFeatures`. Set
-`SWAGSCOPE_UNREAL_ENGINE_CONTENT` to an available `Engine/Content` directory to read `/Engine/`
-packages. When the original package is absent, Scope can show a generic cube, plane, sphere or
+`Plugins` directory, including nested groups such as `GameFeatures`. On Windows, Scope looks for
+the project's numbered Unreal installation under `Epic Games` in Program Files and the user
+profile. It requires a single project descriptor and a matching major and minor version in
+`Engine/Build/Build.version`. Set `SWAGSCOPE_UNREAL_ENGINE_CONTENT` to an `Engine/Content`
+directory to override discovery or use another installation. When the original package is
+absent, Scope can show a generic cube, plane, sphere or
 template floor at the authored placement. The information bar counts these substitutions separately from
 unresolved mesh references.
 

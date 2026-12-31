@@ -1292,7 +1292,7 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.maps[slot].x = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot)
+                result.maps[slot].x = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot, material.alphaMode)
                 result.maps[slot].y = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < scene.samplers.count

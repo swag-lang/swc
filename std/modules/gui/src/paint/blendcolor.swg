@@ -17,6 +17,20 @@ struct BlendColor
     targetWnd: maybe *Wnd             // Window borrowing this blend while a track is active.
 }
 
+// The color `value` with its channels scaled by its coverage.
+private func premultiplied(value: Math.Vector4)->Math.Vector4 => {value.x * value.w, value.y * value.w, value.z * value.w, value.w}
+
+// The color `value` with its channels as written; none is left where nothing covers.
+private func straight(value: Math.Vector4)->Math.Vector4
+{
+    if value.w <= 0
+    {
+        return {}
+    }
+
+    return {value.x / value.w, value.y / value.w, value.z / value.w, value.w}
+}
+
 impl BlendColor
 {
     // Retargets this blend toward `target` on the supplied window's animation clock.
@@ -60,21 +74,10 @@ impl BlendColor
 
         .destVec4 = vec4
 
-        var source      = .curVec4
-        var destination = vec4
-        if source.w == 0
-        {
-            source.x = destination.x
-            source.y = destination.y
-            source.z = destination.z
-        }
-
-        if destination.w == 0
-        {
-            destination.x = source.x
-            destination.y = source.y
-            destination.z = source.z
-        }
+        // A color fades as its ink does: its channels weigh as much as its coverage. Blended
+        // apart from it, a faint tint met by an opaque ground flashes brighter than either end.
+        let source      = premultiplied(.curVec4)
+        let destination = premultiplied(vec4)
 
         var options: AnimationOptions
         if .speed > 0
@@ -95,7 +98,7 @@ impl BlendColor
                                                        destination,
                                                        func|blend=me|(_, value)
                                                        {
-                                                           blend.curVec4 = value
+                                                           blend.curVec4 = straight(value)
                                                        },
                                                        options,
                                                        func|blend=me, vec4, wnd|(result)

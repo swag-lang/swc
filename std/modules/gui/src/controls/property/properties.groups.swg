@@ -124,7 +124,7 @@ internal impl Properties
     // its words, and the `enabled` flag it hoists.
     mtd finishGroup(item: *PropertiesItem, index: u64)
     {
-        var expanded = .groupDepth(item) <= 1
+        var expanded = .groupDepth(item) <= 1 and not .groupsStartFolded
         if let entry = .groupExpansion.tryFind(.groupKey(item))
         {
             expanded = entry.value

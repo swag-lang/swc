@@ -51,8 +51,8 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     unreachable
 }
 
-// The options page opens its groups as the reader left them, and the window keeps that state
-// with its settings.
+// The options page starts with its groups folded, opens them as the reader left them, and the
+// window keeps that state with its settings.
 #test
 {
     var host: Testing.HeadlessHost
@@ -65,14 +65,15 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     var dialog  = window.createGeneralOptionsDialog(ref media)
     var grid    = unwrap optionsGrid(dialog)
     let shadows = optionsGroup(grid, "shadows")
-    Swag.require(shadows.flags.has(.Expanded))
-    grid.properties.setItemExpanded(shadows, false)
-    Swag.require(window.optionGroups.contains("-"))
+    Swag.require(not shadows.flags.has(.Expanded))
+    grid.properties.setItemExpanded(shadows, true)
+    Swag.require(window.optionGroups.contains("+"))
     dialog.surface?.destroy()
 
     dialog = window.createGeneralOptionsDialog(ref media)
     grid   = unwrap optionsGrid(dialog)
-    Swag.require(not optionsGroup(grid, "shadows").flags.has(.Expanded))
+    Swag.require(optionsGroup(grid, "shadows").flags.has(.Expanded))
+    Swag.require(not optionsGroup(grid, "volumetricFog").flags.has(.Expanded))
     dialog.surface?.destroy()
 }
 
@@ -95,7 +96,9 @@ private func optionsGroup(grid: *PropertiesCtrl, name: string)->*PropertiesItem
     let scroll = grid.properties.scrollWnd
     let fog    = optionsGroup(grid, "volumetricFog")
     let lights = optionsGroup(grid, "globalIllumination")
-    Swag.require(fog.flags.has(.Expanded) and lights.flags.has(.Expanded))
+    grid.properties.setItemExpanded(fog, true)
+    grid.properties.setItemExpanded(lights, true)
+    dialog.applyLayout()
     let full = scroll.scrollSize.y
     let page = scroll.clientRect().height
     Swag.require(full > page and page > 0 and scroll.scrollPosition().y == 0)

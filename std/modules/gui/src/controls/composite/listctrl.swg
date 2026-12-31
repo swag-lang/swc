@@ -1200,6 +1200,24 @@ private impl ListView
 
         result.cell = pos
 
+        // Without a header every cell spans the row: the first one ends before the figures set at
+        // its end, so that a long label never runs under them.
+        if itemIndex == 0 and .list.header == null
+        {
+            for it, index in line.items where index != 0 and it!.horzAlign == .Right
+            {
+                let other = unwrap it
+                var font = .list.font()
+                if other.mono
+                {
+                    font.regular = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
+                }
+
+                let figure = Painter.measureString(other.name.text, unwrap font.regular).width
+                pos.width = Math.max(pos.width - figure - 2 * metrics.list_Padding, 0)
+            }
+        }
+
         if itemIndex == 0 and reserveCheckMargin
         {
             let widthCheck = Math.min(metrics.btnCheck_Size, .list.lineHeight())

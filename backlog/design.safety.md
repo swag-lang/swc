@@ -1573,6 +1573,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that passes alone or in a small group, with the clauses and `Swag.View` marks that its errors ask for. What is left needs a change of code, of the
   checkers, or a trusted block. Of the 422 errors of the files that had one or two, tested alone, 171 are a view said to show ended storage, 41 the
   address of a function, 26 a shared argument and 24 a clause that no signature of the file can say.
+- Traced on 2026-12-31, "'module' shows storage that 'resize' ended" in the compiler tests: it comes from `IrHostFunction.address`, a
+  `maybe *const void` in `ir/ir.swg`, which is not strict, so that the rule "a `*void` shows nothing" does not apply to it. Reduced to a structure
+  with an `Array!{u8}` and an `Array` of such items, passed on after `resize`. Marking `ir.swg` strict removes it, but 19 `strict_err_ended_view`
+  then appear in strict tests (`jit*.swg`, `irunused*.swg`), on the programs compiled from such a module. Their cause is not found: it did not
+  reproduce with `JitProgram.compile` and `removeUnusedFunctions` alone.
 - Done when: the runtime and libraries, including module setup and test code, satisfy the step 3 and
   step 4 gates on Linux and Windows. Each trusted block has an independent review.
 - Related: design.safety.003, design.safety.004, design.safety.005, design.safety.006, design.safety.033,

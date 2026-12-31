@@ -1321,6 +1321,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   at 8049 triangles, far-distance primitive increase, shadow overflows and
   frame spikes during recovery. Compare projected alpha coverage per plant
   on both legs with fixed and adaptive raster sizes.
+- Update: Layout 11 removed the large triangular spikes in the sampled fern
+  crops. Fine edges still break up on approach and retreat. At 4 m the two
+  passes differed visually even at a fixed 1147 by 609. Capture the selected
+  cluster IDs and the pre-temporal mask alongside the reconstructed image
+  to distinguish geometry changes from coverage and history rejection.
 - Done when: Account for both paths without double counting transitions. Report area
   above 1.05 px at a 1 px target, p99 and maximum error, longest violation and recovery
   frames after cuts. Separate residency misses from simplification and selection errors.

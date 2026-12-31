@@ -57,3 +57,26 @@ were 1.66 and 1.70 ms during motion, with 95th percentiles of 3.61 and
 3.11 ms. Frame times still exceeded 100 ms. Measure shadow overflows,
 resolution changes and projected leaf silhouettes separately before
 claiming stable visual transitions.
+
+## Silhouette review, cluster layout 11
+
+The previous cook could recover total area by enlarging a few disconnected
+pieces. At 4 m and 3 m this produced large triangles across the gaps between
+fronds. Disabling expansion in a control cook removed the spikes but left
+sparse fragments at 6 m. The revised cook prices oriented area change in
+boundary collapses, widens free rim vertices and estimates spacing on the
+replacement triangles. An isolated tip also pays for its span.
+
+Recook each variant. With the 768 placements above, capture the same centre
+region at 6, 4, 3, 2, 1.5, 1, 1.5, 2, 3, 4, 6 and 11 m, then capture during a
+continuous pass from 4.5 to 2.5 m and back. The conspicuous triangular spikes
+disappeared from the inspected crops. Fronds still thin out with distance
+and fine edges break up during motion. The revised root costs 8397 triangles
+and measures 0.10560 square metres. This is less geometric area than layout
+10 despite visibly better frond outlines.
+
+As a diagnostic, repeat with the internal grid held at 1147 by 609. At 4 m
+the approach and return measured 7.366 and 7.365 million G-buffer input
+primitives. The crops still differed. Matching counts do not prove an
+identical cut. Compare cluster IDs, alpha coverage before reconstruction
+and temporal history at the same camera pose in std.prism.geometry.112.

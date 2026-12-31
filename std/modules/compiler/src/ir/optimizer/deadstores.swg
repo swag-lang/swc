@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -10,6 +11,7 @@ struct DeadStores
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         own:         PrivateSlots
         words:       u32             // Words that hold one bit for each slot
@@ -26,6 +28,14 @@ impl DeadStores
 {
     // Rewrites `function`, and tells whether something was removed. `graph` must be built.
     mtd run(function: *IrFunction, graph: *FlowGraph, callees: *const CalleeUses)->bool
+        where ends .code
+        where ends .isDead
+        where ends .writes
+        where ends .reads
+        where ends .own.isPrivate
+        where .definitions keeps graph
+        where ends .own.isRead
+        where ends .own.roots
     {
         const MaxWords = 200_000_u64
 

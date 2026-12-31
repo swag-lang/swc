@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -15,6 +16,7 @@ struct DwarfLine
 // Reads the tables of a debugger by the numbers of their specification.
 struct DwarfReader
 {
+    #[Swag.View]
     elf: *const ElfReader
     at:  u64
 }

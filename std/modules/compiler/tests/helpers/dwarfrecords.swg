@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -24,6 +25,7 @@ struct DwarfRecord
 // Reads the records that describe a program, in the order of the file.
 struct DwarfRecords
 {
+    #[Swag.View]
     elf:   *const ElfReader
     items: Array!{DwarfRecord}
 }

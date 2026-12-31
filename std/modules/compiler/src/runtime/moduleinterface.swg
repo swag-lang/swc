@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -66,7 +67,9 @@ private struct TextChange
 
 private struct InterfaceWriter
 {
+    #[Swag.View]
     file:    *const SourceFile
+    #[Swag.View]
     syntax:  *const SyntaxUnit
     changes: Array!{TextChange}
 }
@@ -308,6 +311,7 @@ private impl InterfaceWriter
 
     // Removes what runs without being called.
     mtd removeEntries(node: NodeId)
+        where ends .changes
     {
         let tree = ref .syntax.tree
         var inside: Array!{NodeId}

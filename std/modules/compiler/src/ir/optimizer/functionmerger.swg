@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -58,6 +59,7 @@ internal func canStop(op: IrOp)->bool => op == .Trap or op == .Breakpoint or tra
 
 private struct FunctionMerger
 {
+    #[Swag.View]
     module:         *IrModule
     comparesPlaces: bool
     others:         Array!{u32}     // Function that runs in the place of each one, or its own index

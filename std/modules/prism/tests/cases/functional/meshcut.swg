@@ -35,7 +35,7 @@ private impl Renderer
     streaming.meshes.resize(1)
     let mesh = ref streaming.meshes[0]
     mesh.pack = Memory.new!{Streaming.Pack.Source}()
-    mesh.levels.add(StreamedMeshLevel{indexCount: 30, bytes: 32})
+    mesh.levels.add(StreamedMeshLevel{indexCount: 15, bytes: 32})
 
     let bounds = Bounds{min: {-1, -1, 0}, max: {1, 1, 0}}
     let dag    = ref mesh.clusters
@@ -55,6 +55,32 @@ private impl Renderer
                                      scale: 1,
                                      error: 1,
                                      resident: true}
+    // A view that sees the entire finest cut still uses the hierarchy.
+    // The projected spacing only limits adaptive cameras, never casters
+    // or a request for exact source geometry.
+    dag.groups[1].reach = bounds
+    dag.measureSpacing(15)
+    Swag.require(Math.abs(dag.groups[0].spacing - Math.sqrt(0.4_f32)) < 0.0001)
+    var sample = view
+    sample.pixels = 1.25
+    sample.resident = false
+    var wanted: Array!{f32}
+    dag.cut(ref wanted, sample)
+    Swag.require(wanted[0] > 0)
+    sample.adaptive = true
+    dag.cut(ref wanted, sample)
+    Swag.require(wanted[0] == 0)
+    sample.shadow = true
+    sample.depth.w = 1
+    dag.cut(ref wanted, sample)
+    Swag.require(wanted[0] > 0)
+    sample.shadow = false
+    sample.error = 0
+    dag.cut(ref wanted, sample)
+    var requests: Array!{u32}
+    dag.demandCamera(wanted.toSlice(), ref requests)
+    Swag.require(requests.toSlice() == [2_u32, 0, 1])
+
     let residency: [4] [3] bool = [[false, false, false], [false, true, true],
                                    [true, true, false], [true, true, true]]
     let counts: [4] u64 = [0, 3, 15, 15]

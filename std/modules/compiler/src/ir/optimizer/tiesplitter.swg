@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -17,6 +18,7 @@ struct TieSplitter
 {
     private
     {
+        #[Swag.View]
         definitions: maybe *Definitions
         plans:       Array!{TiePlan}
         planOf:      Array!{u32}     // Plan of each block that starts or ends a pair of tests, or `NoValue`

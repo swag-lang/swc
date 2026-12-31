@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -101,10 +102,15 @@ private struct RegisterUse
 // come from did not change in between.
 struct ByteFuser
 {
+    #[Swag.View]
     code:      *Array!{ByteInst}
+    #[Swag.View]
     positions: *Array!{u32}
+    #[Swag.View]
     lists:     *Array!{u32}
+    #[Swag.View]
     fixups:    *Array!{u32}     // Jumps whose `d` is a block index, in order
+    #[Swag.View]
     starts:    *Array!{u32}     // First instruction of each block
 
     private
@@ -118,6 +124,8 @@ impl ByteFuser
 {
     // Works on the function that starts at `first` and ends the code.
     mtd run(first, registers: u32)
+        where ends any Array!{ByteInst}.buffer
+        where ends any Array!{u32}.buffer
     {
         .uses.clear()
         .uses.resize(registers)

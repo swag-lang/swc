@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace X64
 
@@ -19,6 +20,7 @@ struct OverflowFlags
 {
     private
     {
+        #[Swag.View]
         target: maybe *Body
         first:  u32     // First instruction of the block
         inner:  [MaxInner] u32     // Instructions that only the test needs

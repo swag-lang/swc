@@ -108,8 +108,7 @@ enum ClassicPolicyEdit
 }
 
 // Before the root of a hierarchy is resident, every instance of its primitive asks for the root
-// and nothing else. Where the coarsest classic level is already within the error, only a view that
-// sees a cheap enough part of the root asks for it.
+// and nothing else, even when a classic level could draw the entire object.
 #test
 {
     var device: RecordingDevice
@@ -141,14 +140,11 @@ enum ClassicPolicyEdit
     mesh.clusters.clusters.add({source: MeshPageCook.NoGroup, group: 1, indexCount: 45, bounds: {{2, -1, -1}, {3, 1, 1}}})
 
     let item: DrawItem
-    let whole = Math.Geometry.Frustum3.fromMatrix(Matrix4x4.createScale({0.1, 0.1, 0.1}))
-    let half  = Math.Geometry.Frustum3.fromMatrix(Matrix4x4.createTranslation({2, 0, 0}))
     streaming.resetClusterDemand()
-    Swag.require(not renderer.demandClusterRoot(item, 0, 1, whole) and streaming.clusterDemand.isEmpty())
-    Swag.require(renderer.demandClusterRoot(item, 0, 1, half) and streaming.clusterDemand.count == 2)
+    Swag.require(renderer.demandClusterRoot(item, 0) and streaming.clusterDemand.count == 2)
     for _ in 3
     {
-        Swag.require(renderer.demandClusterRoot(item, 0, 4, whole))
+        Swag.require(renderer.demandClusterRoot(item, 0))
     }
 
     Swag.require(streaming.clusterDemand.count == 2)
@@ -175,7 +171,7 @@ enum ClassicPolicyEdit
     dag.clusters[1].resident = true
     Swag.require(not dag.isGroupResident(1))
     mesh.clustersFailed = true
-    Swag.require(not renderer.demandClusterRoot(item, 0, 4, whole))
+    Swag.require(not renderer.demandClusterRoot(item, 0))
 }
 
 // The roots of the visible hierarchies keep their room beside finer levels that would fill the

@@ -57,8 +57,7 @@ func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const Render
 // lists, which end up holding every cluster drawn, those of the second lists, which the second
 // phase added, those of the classic levels its gates chose, and the clusters the cut listed for
 // the second phase to test; then the groups its traversal visited, those it left hidden and those
-// the second phase descended again; then the gated views that hid groups and that the bounds of
-// their hidden groups decided, those they left undecided, and the hidden groups those descended.
+// the second phase descended again, then the gated views that hid groups.
 struct CutDraws
 {
     drawn:     u64
@@ -69,8 +68,6 @@ struct CutDraws
     hidden:    u64
     revived:   u64
     decided:   u64
-    undecided: u64
-    descended: u64
 }
 
 func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
@@ -98,9 +95,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     result.hidden  = words[GpuClusterCut.HiddenWord]
     result.revived = words[GpuClusterCut.RevivedWord]
     let block = cast(u64, cut.constants.seedBase)
-    result.decided   = words[block + GpuClusterCut.BoundDecidedWord]
-    result.undecided = words[block + GpuClusterCut.UndecidedWord]
-    result.descended = words[block + GpuClusterCut.DescendedWord]
+    result.decided   = words[block + GpuClusterCut.HiddenViewsWord]
     for bucket in culling.buckets
     {
         if bucket.level != NoLevel
@@ -240,10 +235,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // the groups the first phase left hidden show against the pyramid of the frame that uncovers
 // them, which descends them and draws their clusters in its second phase. Hidden groups ask for
 // no pages, so the uncovered waves may not all be resident on that frame: once their streaming
-// settles, the pixels are those of the cut without occlusion again. The camera's views of these waves are gated, in every path, between their clusters and
-// their classic level: the bounds of the indices below the hidden root settle the gate, which
-// makes the choice of the cut without occlusion, and the waves are measured again with their
-// camera views always drawing clusters.
+// settles, the pixels are those of the cut without occlusion again.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
@@ -269,27 +261,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
 
-    // The bounds of the indices decide a gated view without descending its hidden root, unless they
-    // hold the limit its classic level sets. Where that limit falls varies with the hierarchy, which
-    // varies with how the build that cooks it rounds: take an error at which the bounds decide.
-    var levelError      = 0_f32
-    let errors: [6] f32 = [0.25, 0.2, 0.3, 0.15, 0.4, 0.1]
-    for error in errors
-    {
-        var world: RenderWorld
-        world.extract(ref scene)
-        discard world.add(0, cover)
-        var probe = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, {})
-        probe.setMeshLevelError(error)
-        discard drawSettledClusters(gpu, ref probe, ref world, camera, target)
-        if readCutDraws(gpu, ref probe).decided == 1
-        {
-            levelError = error
-            break
-        }
-    }
-
-    Swag.require(levelError > 0, "the bounds decide the hidden waves at no error")
+    let levelError = 0.25_f32
     let variants: [4] Variant = [{false, false, false, false}, {true, false, false, false}, {false, false, true, false}, {false, false, true, true}]
     let features = gpu.features()
     for run in variants.count * 2
@@ -336,7 +308,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(kept.visited == alone.visited + 1, Format.toString("%: the hidden waves visit more than their root", label))
         Swag.require(kept.hidden == 1 and kept.second == 0 and kept.drawn <= full.drawn, label)
         Swag.require(kept.classic == unoccluded.classic and full.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
-        Swag.require(not gated or (kept.decided == 1 and kept.undecided == 0), Format.toString("%: the bounds leave the hidden waves undecided", label))
+        Swag.require(not gated or kept.decided == 1, Format.toString("%: the gated view did not hide the waves", label))
 
         // The wide sheet moves away: the groups left hidden show.
         world.setTransform(wide, away)
@@ -360,11 +332,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 }
 
 // Gated views hide their groups exactly (std.prism.135): under the wide sheet, six waves of
-// different scales and depths, cut with four errors, choose between their clusters and their
-// classic level as the cut without occlusion does. Each hidden root adds bounds of the indices
-// its descent would draw, which settle most gates; a gate they leave undecided descends its hidden
-// groups before it decides. The classic draws, the pixels, and once the sheet moves away the
-// pixels again, are those of the cut without occlusion.
+// different scales and depths must draw the same pixels with and without occlusion.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
@@ -388,8 +356,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
 
-    // Include relief at two additional scales. The perspective bounds
-    // should settle some gates even when the shallow waves are ambiguous.
+    // Include relief at two additional scales behind the same cover.
     let places: [6] Matrix4x4 = [Matrix4x4.createIdentity(),
                                  Matrix4x4.createTRS({0.2, -0.4, 0.1}, Quaternion.Identity, {0.5, 1, 0.5}),
                                  Matrix4x4.createTRS({-0.2, -0.8, -0.1}, Quaternion.Identity, {0.25, 1, 0.25}),
@@ -397,7 +364,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                                  Matrix4x4.createTRS({0, -0.5, 0}, Quaternion.Identity, {0.4, 4, 0.4}),
                                  Matrix4x4.createTRS({0, -0.9, 0}, Quaternion.Identity, {0.4, 16, 0.4})]
 
-    var decided, undecided, classic, hidden = 0_u64
+    var decided, classic, hidden = 0_u64
     let errors: [4] f32 = [0.25, 1, 4, 16]
     for error in errors
     {
@@ -422,13 +389,12 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         let label      = Format.toString("error %", error)
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: hiding gated groups changes the pixels", label))
         Swag.require(kept.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
-        Swag.require(kept.decided + kept.undecided >= kept.hidden and kept.descended >= kept.undecided, label)
+        Swag.require(kept.decided >= kept.hidden, label)
 
         // An error that leaves no group to hide visits what the plain cut does.
         Swag.require(kept.hidden ? kept.visited < unoccluded.visited : kept.visited == unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
         hidden    += kept.hidden != 0 ? 1 : 0
         decided   += kept.decided
-        undecided += kept.undecided
         classic   += kept.classic
 
         // The wide sheet moves away: what the hidden groups held shows.
@@ -442,18 +408,16 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the move uncovers fewer pixels", label))
         Swag.require(uncovered.classic == movedPlain.classic, Format.toString("%: the gates of the uncovered waves choose otherwise", label))
 
-        Console.printf("gated group occlusion: %: % groups visited against %, % classic draws of %, % views decided by the bounds of their hidden groups, % undecided that descended % hidden groups; uncovered, % groups descended again and % clusters drawn by the second phase\n",
+        Console.printf("gated group occlusion: %: % groups visited against %, % classic draws of %, % gated views with hidden groups; uncovered, % groups descended again and % clusters drawn by the second phase\n",
                        label,
                        kept.visited,
                        unoccluded.visited,
                        kept.classic,
                        unoccluded.classic,
                        kept.decided,
-                       kept.undecided,
-                       kept.descended,
                        uncovered.revived,
                        uncovered.second)
     }
 
-    Swag.require(hidden > 1 and decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
+    Swag.require(hidden > 1 and decided > 0 and classic == 0, "hidden groups should not force classic draws or extra descent")
 }

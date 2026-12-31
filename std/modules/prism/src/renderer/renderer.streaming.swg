@@ -221,6 +221,7 @@ internal impl Renderer
             renderer.lodEye    = eye
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
             renderer.lodPixels = frame.lodPixels
+            renderer.clusterScale = frame.clusterScale
             renderer.applyWorldMaterials(world)
             scope
             {
@@ -543,7 +544,7 @@ private impl Renderer
             .measureImageDemand(world, items, measures, frame.viewProjection, eye, scale, size, size / area)
             .frameProfiler.endJob(textures)
             let geometry = .frameProfiler.beginJob("mesh demand")
-            .measureMeshDemand(world, items, measures, frame.viewProjection, eye, scale, size / area, ref state.gpuCulling)
+            .measureMeshDemand(world, items, measures, frame.viewProjection, eye, scale * frame.clusterScale, size / area, ref state.gpuCulling)
             .frameProfiler.endJob(geometry)
 
             if not frame.gpuCulling
@@ -608,7 +609,7 @@ private impl Renderer
 
         for sample in culling.demand where sample.scale > 0 and sample.primitive < meshes.byPrimitive.count
         {
-            meshes.addInstanceDemand(sample.primitive, sample, weight)
+            meshes.addInstanceDemand(sample.primitive, sample, weight, culling.demanding.contains(SeedDemand | sample.primitive))
         }
     }
 
@@ -678,7 +679,7 @@ private impl Renderer
 
                 if sampleMeshes and primitive < sampleMeshes.byPrimitive.count
                 {
-                    sampleMeshes.addInstanceDemand(primitive, sample, weight)
+                    sampleMeshes.addInstanceDemand(primitive, sample, weight, culling.demanding.contains(SeedDemand | primitive))
                 }
             }
         }

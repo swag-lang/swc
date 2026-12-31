@@ -787,3 +787,15 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Release, including with Prism restored to `e11316484d`. Both paths report draws.
 - Done when: The settled CPU and GPU images agree on the same device, and disabling
   caster offsets still changes the image.
+
+### std.prism.shadows.024 — Keep pages that wait from lighting rectangles
+
+- Tags: #bug #gpu #rendering #3d
+- Evidence: in the forest of `bench/render-benchmark/reports/fern.md`, at rest with dynamic resolution off
+  (about 600 pages asked), bright rectangles with the shape of pages cross trunks and leaves for
+  40 s or more, while hundreds of pages wait. Seen before and after ea4c54cc07. They are gone in the views whose
+  pages are all up to date.
+- Next: read which level serves a pixel inside a rectangle and which casters that page holds. A guess to check:
+  a page drawn before its casters arrived lacks the leaves above, and serves until it is drawn again.
+- Done when: a view whose pages still wait shows softer shadows, never a lit rectangle.
+- Related: std.prism.shadows.005, std.prism.shadows.006

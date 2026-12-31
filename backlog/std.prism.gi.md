@@ -3647,3 +3647,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   resident VRAM, GPU cost and p95/p99 frame times including updates. Check stationary
   convergence, off-screen occluders and teleports. Keep existing paths when cheaper.
 - Related: app.scope.model.026
+
+### std.prism.gi.178 — Read the probes less often than once per forward pixel
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: in the forest of `bench/render-benchmark/reports/fern.md` (section "Where the forward pass
+  spends its time"), the probe gather of the ambient light takes 31 % of the forward pass, and the
+  one of the light behind the leaves 9 %.
+- Evidence: tried there and not kept, each compared frame by frame inside one process: reading the
+  sheet cells first to skip the gather that they replace (0 %), taking the constants of the volume
+  out of the loop over the probes (0 %), leaving out the second cascade when 1/256 or 1/64
+  of the light remains (0 %), and drawing one cascade at random in the transitions (3 to 5 %, for noise).
+- Next: gather the probes in a compute pass at half the resolution, and rebuild each pixel from the samples
+  that share its plane and normal. Leaves are the hard case: their normals change from one pixel to the next.
+- Done when: the forward pass and the new pass together take less time than the forward pass alone does, with
+  no halo around leaves and trunks at rest and in motion. Otherwise record the result and close.
+- Related: std.prism.shadows.006

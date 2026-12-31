@@ -220,3 +220,20 @@ Same fixture and host, 1d88ef4a2b against the same tree with the change below, o
   ones. Casters without room drew classic levels, whose streaming made the pages stale again.
 - The tables now hold the largest error of the groups up to each one. A binary search finds the first
   group that a view can refine, and the view takes no words before it.
+
+### Where the forward pass spends its time
+
+Same fixture and host, ea4c54cc07, camera at rest. A throwaway build changed the shader from one frame to the
+next inside one process, and each frame is compared with its neighbors. The base takes 10 to 13 ms.
+
+| Part left out | Forward pass |
+|---|---:|
+| Probe gather of the ambient light | -31 % |
+| Its cascades past the first one | -13 to -14 % |
+| Soft filter of the shadows | -13 % |
+| Probe gather behind the leaves | -9 % |
+
+- Separate runs with a fixed resolution put the triangle and the material together near 2.4 ms.
+- Compare variants inside one process. Between processes the same build varies more than these gains, and
+  dynamic resolution hides them: a cheaper shader gets more pixels.
+- No change was kept. std.prism.gi.178 lists the trials.

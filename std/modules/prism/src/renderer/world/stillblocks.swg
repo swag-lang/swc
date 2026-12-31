@@ -30,7 +30,24 @@ impl RenderWorld
             var bounds: Bounds
             var mirrored = 0_u32
             var end = first
-            let limit = Math.min(first + InstanceTree.Fanout, .slotCount())
+            var limit = Math.min(first + InstanceTree.Fanout, .slotCount())
+            // Start the next leaf at a mesh boundary when a run crosses
+            // the cut. Keep short unrelated runs together so a catalog of
+            // unique meshes still has one leaf per group of slots.
+            if limit < .slotCount() and .meshes[limit - 1] == .meshes[limit]
+            {
+                var start = limit - 1
+                while start > first and .meshes[start - 1] == .meshes[limit]
+                {
+                    start -= 1
+                }
+
+                if start > first
+                {
+                    limit = start
+                }
+            }
+
             while end < limit
             {
                 let box = .boxes[end]

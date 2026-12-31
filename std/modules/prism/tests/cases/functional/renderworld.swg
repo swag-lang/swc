@@ -43,7 +43,7 @@ func hierarchy()->Scene
 }
 
 // A change of GPU eligibility must preserve the order and membership of the
-// visible CPU draws, including the block straddling a change of mesh.
+// visible CPU draws. A short prefix must not enlarge the first dense leaf.
 #test
 {
     var scene = hierarchy()
@@ -59,7 +59,8 @@ func hierarchy()->Scene
     var world: RenderWorld
     world.extractStill(ref scene)
     let planes = CullPlanes.from(Matrix4x4.createIdentity())
-    Swag.require(world.stillBlocks.count == 4 and world.stillBlocks[0].mesh == NoMesh)
+    Swag.require(world.stillBlocks.count == 5 and world.stillBlocks[0].mesh == 0)
+    Swag.require(world.stillBlocks[1].first == 1 and world.stillBlocks[1].mesh == 1)
     var counts: Array!{u32}
     counts.resize(4)
     for mesh, slot in world.meshes
@@ -70,8 +71,8 @@ func hierarchy()->Scene
     let before = [counts[2], counts[3]]
     world.cameraCounts(planes, ref counts)
     Swag.require(counts[0] + counts[1] == 1)
-    Swag.require(counts[2] + InstanceTree.Fanout / 2 == before[0])
-    Swag.require(counts[3] + InstanceTree.Fanout / 2 == before[1])
+    Swag.require(counts[2] + InstanceTree.Fanout == before[0])
+    Swag.require(counts[3] + InstanceTree.Fanout == before[1])
     var cpu: CpuCullSlots
     for revision in 3_u64
     {

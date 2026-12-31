@@ -69,6 +69,7 @@ struct MaterialShaderTexture
 
 struct MaterialInputLinks
 {
+    front: [..] const u8 = []
     pin: [SurfaceInputCount] [..] const u8 = [[], [], [], [], [], [], [], [], []]
     approximate: u32
 }
@@ -420,6 +421,13 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     if result.approximate and not result.phong.present
     {
         try applyBake(ref result, mounts, package, object, parameters, settings)
+        // Spatial inputs cannot be baked into UV textures. Follow the active
+        // surface bundle for those outputs, never the disconnected legacy pins.
+        if result.approximate and (inputs.front.count or settings.useMaterialAttributes)
+        {
+            let bundle = inputs.front.count ? inputs.front : attributes
+            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, bundle)
+        }
     }
 
     // Disconnected graph inputs use Unreal's defaults. Look for useful texture
@@ -1224,7 +1232,11 @@ private func readMaterialInputs(package: *const Package, reader: *Archive, param
             }
             else if name == "FrontMaterial"
             {
-                result.approximate = result.approximate or try hasFrontMaterial(package, property.data)
+                if try hasFrontMaterial(package, property.data)
+                {
+                    links.front = property.data
+                    result.approximate = true
+                }
             }
             else if (name == "WorldPositionOffset" or name == "PixelDepthOffset") and
                     property.data.count >= 4 and

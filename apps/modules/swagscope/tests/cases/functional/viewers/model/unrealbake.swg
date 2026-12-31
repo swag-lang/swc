@@ -225,6 +225,73 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     Swag.require(image.width == 2 and image.pixels[0] == 179 and image.pixels[1] == 179)
 }
 
+// A tagged front surface reads world-dependent channels through the same
+// attributes as the raster branch. Texel baking alone cannot express them.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    let position = graph.end("MaterialExpressionWorldPosition")
+    graph.begin()
+    graph.link("Input", position)
+    let inverse = graph.end("MaterialExpressionOneMinus")
+    graph.begin()
+    graph.link("BaseColor", inverse)
+    graph.link("Roughness", position)
+    let attributes = graph.end("MaterialExpressionMakeMaterialAttributes")
+    graph.begin()
+    graph.link("Normal", attributes)
+    let raster = graph.end("MaterialExpressionRayTracingQualitySwitch")
+    graph.begin()
+    graph.link("MaterialAttributes", raster)
+    let split = graph.end("MaterialExpressionBreakMaterialAttributes")
+    graph.begin()
+    graph.link("BaseColor", split)
+    graph.link("Roughness", split, 3)
+    let surface = graph.end("MaterialExpressionStrataLegacyConversion")
+    graph.begin()
+    graph.front(surface)
+    let material = graph.end("Material")
+    var mounts: ProjectMounts
+    let result = expect readSurface(ref mounts, ref graph.package, graph.package.exports[material - 1])
+    let expected = (1_u32 << cast(u32, SurfaceInput.BaseColor)) | (1_u32 << cast(u32, SurfaceInput.Roughness))
+    Swag.require(result.shader.outputs == expected)
+    Swag.require(not result.shader.source.isEmpty())
+}
+
+// An unavailable override keeps the authored roughness of its input bundle
+// and still reports the missing spatial dependency.
+#test
+{
+    var graph = GraphWriter.create()
+    let roughness = graph.constant(0.375)
+    graph.begin()
+    graph.link("Roughness", roughness)
+    let base = graph.end("MaterialExpressionMakeMaterialAttributes")
+    graph.begin()
+    let spatial = graph.end("MaterialExpressionDistanceFieldApproxAO")
+    var links, types: Array!{u8}
+    links.addLittleEndian(2_u32)
+    links.add(nativeLink(base, 0).toSlice())
+    links.add(nativeLink(spatial, 0).toSlice())
+    types.addLittleEndian(1_u32)
+    for word in [0xD1DD967C_u32, 0, 0, 0]
+    {
+        types.addLittleEndian(word)
+    }
+    graph.begin()
+    graph.property("Inputs", "ArrayProperty", links.toSlice())
+    graph.property("AttributeSetTypes", "ArrayProperty", types.toSlice())
+    let layers = graph.end("MaterialExpressionSetMaterialAttributes")
+    graph.begin()
+    graph.link("MaterialAttributes", layers)
+    discard graph.end("Material")
+    let bake = graph.bake({attributes: true, tangentNormal: true})
+    Swag.require(bake.problems.count == 1)
+    let value = pinValue(ref bake, .Roughness)
+    Swag.require(value.present and value.factor.x == 0.375)
+}
+
 // An input that depends on the scene names what stops it, and the others keep their value. A
 // product with zero depends on nothing.
 #test

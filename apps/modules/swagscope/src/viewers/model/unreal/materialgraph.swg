@@ -188,6 +188,77 @@ impl MaterialColorGraph
         return value
     }
 
+    // Resolve only the requested channel. A bundle can feed several outputs
+    // of the same expression, so its path is separate from the numeric cache.
+    mtd attribute(frame: *MaterialGraphScope, input: [..] const u8, pin: SurfacePin, depth: u32)->MaterialGraphValue fail
+    {
+        let package = frame.package
+        let link = try expressionLink(package, input)
+        let index = link.expression
+        if not index or depth >= 64 or .visits >= 512
+        {
+            return {}
+        }
+
+        try checkCancellation()
+        .visits += 1
+        let object = package.exports[index - 1]
+        let kind = package.className(object)
+        let rule = PinRules[cast(u32, pin)]
+        let output = link.output
+        switch kind
+        {
+        case "MaterialExpressionStrataLegacyConversion", "MaterialExpressionSubstrateLegacyConversion", "MaterialExpressionMakeMaterialAttributes":
+            return try .lower(frame, try landscapeExpressionProperty(package, object, rule.field), depth + 1)
+
+        case "MaterialExpressionMaterialFunctionCall":
+            return try .lowerCall(frame, object, output, depth, pin)
+
+        case "MaterialExpressionSetMaterialAttributes":
+            let inputs = try nativeElements(package, try landscapeExpressionProperty(package, object, "Inputs"))
+            let types = try nativeElements(package, try landscapeExpressionProperty(package, object, "AttributeSetTypes"))
+            if not inputs.count or inputs.size < 8 or (types.count and types.size < 4)
+            {
+                return {}
+            }
+
+            for i in Math.min(types.count, inputs.count - 1) where Math.readLittleEndian!{u32}(types.bytes, i * types.size) == rule.guid
+            {
+                let at = (i + 1) * inputs.size
+                let source = inputs.bytes[at until at + inputs.size]
+                if landscapeExpression(package, source)
+                {
+                    return try .lower(frame, source, depth + 1)
+                }
+            }
+
+            return try .attribute(frame, inputs.bytes[until inputs.size], pin, depth + 1)
+
+        case "MaterialExpressionGetMaterialAttributes":
+            if not output
+            {
+                return try .attribute(frame, try landscapeExpressionProperty(package, object, "MaterialAttributes"), pin, depth + 1)
+            }
+
+        case "MaterialExpressionRayTracingQualitySwitch":
+            return try .attribute(frame, try landscapeExpressionProperty(package, object, "Normal"), pin, depth + 1)
+
+        case "MaterialExpressionStaticSwitchParameter":
+            return try .attribute(frame, try landscapeSwitchInput(package, object, .parameters), pin, depth + 1)
+
+        case "MaterialExpressionReroute", "MaterialExpressionNamedRerouteDeclaration", "MaterialExpressionNamedRerouteUsage":
+            return try .attribute(frame, try landscapeRerouteInput(package, object, kind), pin, depth + 1)
+
+        default: break
+        }
+
+        if .blockedNode.isEmpty()
+        {
+            .blockedNode = String.from(kind)
+        }
+        return {}
+    }
+
     mtd lowerExpression(frame: *MaterialGraphScope, object: ObjectExport, input: [..] const u8,
                         output, depth: u32)->MaterialGraphValue fail
     {
@@ -195,6 +266,21 @@ impl MaterialColorGraph
         let kind = package.className(object)
         switch kind
         {
+        case "MaterialExpressionBreakMaterialAttributes", "MaterialExpressionGetMaterialAttributes":
+            let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
+            let split = kind == "MaterialExpressionBreakMaterialAttributes"
+            let types = try nativeElements(package, split ? [] : try landscapeExpressionProperty(package, object, "AttributeGetTypes"))
+            for rule in PinRules
+            {
+                if split ? output == rule.output : output and output <= types.count and types.size >= 4 and
+                   Math.readLittleEndian!{u32}(types.bytes, (output - 1) * types.size) == rule.guid
+                {
+                    return try .attribute(frame, source, rule.pin, depth + 1)
+                }
+            }
+
+            return {}
+
         case "MaterialExpressionMaterialFunctionCall":
             return try .lowerCall(frame, object, output, depth)
 
@@ -238,6 +324,17 @@ impl MaterialColorGraph
         if Utf8.startsWith(kind, "MaterialExpressionTextureSample")
         {
             return try .lowerTexture(frame, object, output, depth)
+        }
+        if kind == "MaterialExpressionVectorParameter" and output >= 1 and output <= 4
+        {
+            var steps: u32
+            let value = try readSignal(package, input, .parameters, 0, ref steps)
+            if value.present and not value.approximate
+            {
+                let v = value.factor
+                let scalar = output == 1 ? v.x : output == 2 ? v.y : output == 3 ? v.z : v.w
+                return .authoredValue({scalar, scalar, scalar, scalar}, 1)
+            }
         }
         if output != 0
         {
@@ -389,6 +486,10 @@ impl MaterialColorGraph
             let pattern = kind == "MaterialExpressionSaturate" ? "clamp(@0, splat4(0), splat4(1))" : "Swag.abs(@0)"
             return .apply(pattern, [operand])
 
+        case "MaterialExpressionOneMinus", "MaterialExpressionRound":
+            let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            return .apply(kind == "MaterialExpressionOneMinus" ? "(splat4(1) - @0)" : "Swag.round(@0)", [operand])
+
         case "MaterialExpressionPower":
             let base = try .lower(frame, try landscapeExpressionProperty(package, object, "Base"), depth + 1)
             let exponent = try .operand(frame, object, "Exponent", "ConstExponent", 2, depth)
@@ -504,7 +605,7 @@ impl MaterialColorGraph
         return -1
     }
 
-    mtd lowerCall(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32)->MaterialGraphValue fail
+    mtd lowerCall(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32, pin = SurfacePin.Unknown)->MaterialGraphValue fail
     {
         let package = frame.package
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
@@ -515,6 +616,11 @@ impl MaterialColorGraph
 
         if Utf8.startsWith(path, "/Engine/")
         {
+            if pin != .Unknown
+            {
+                return {}
+            }
+
             var inputs: [3] [..] const u8 = [[], [], []]
             let raw = try landscapeExpressionProperty(package, object, "FunctionInputs")
             if not raw.count
@@ -556,7 +662,8 @@ impl MaterialColorGraph
             let id = try landscapeExpressionProperty(ref function, item, "Id")
             if Slice.equals(id, outputId)
             {
-                return try .lower(ref nested, try landscapeExpressionProperty(ref function, item, "A"), depth + 1)
+                let source = try landscapeExpressionProperty(ref function, item, "A")
+                return pin == .Unknown ? try .lower(ref nested, source, depth + 1) : try .attribute(ref nested, source, pin, depth + 1)
             }
         }
 
@@ -575,6 +682,45 @@ impl MaterialColorGraph
         return .emitProjected(center, x, y, 2)
     }
 
+    // Texture objects are passed into functions separately from the UVs.
+    mtd textureSource(frame: *MaterialGraphScope, object: ObjectExport, depth: u32)->String fail
+    {
+        if depth >= 64
+        {
+            return {}
+        }
+
+        let package = frame.package
+        let kind = package.className(object)
+        if kind == "MaterialExpressionFunctionInput" and frame.parent
+        {
+            let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+            let given = try landscapeCallInput(ref call, try landscapeExpressionProperty(package, object, "Id"))
+            let index = landscapeExpression(call.package, given)
+            if index
+            {
+                return try .textureSource(frame.parent, call.package.exports[index - 1], depth + 1)
+            }
+        }
+
+        if kind != "MaterialExpressionTextureObject" and kind != "MaterialExpressionTextureObjectParameter" and
+           not Utf8.startsWith(kind, "MaterialExpressionTextureSample")
+        {
+            return {}
+        }
+
+        let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
+        if not name.isEmpty()
+        {
+            if let saved = findParameter(.parameters.samples.toSlice(), name)
+            {
+                return saved.value.texture
+            }
+        }
+
+        return package.importPath(try package.objectReference(object, "Texture"))
+    }
+
     mtd lowerTexture(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32)->MaterialGraphValue fail
     {
         let package = frame.package
@@ -587,19 +733,16 @@ impl MaterialColorGraph
         }
 
         let sampler = try materialGraphName(package, object, "SamplerType")
-        let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color"
-        if not color and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor"
+        let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color" or sampler == "SAMPLERTYPE_VirtualColor"
+        if not color and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
+           sampler != "SAMPLERTYPE_VirtualMasks" and sampler != "SAMPLERTYPE_VirtualLinearColor"
         {
             return {}
         }
 
-        let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
-        var path = package.importPath(try package.objectReference(object, "Texture"))
-        if let override = findParameter(.parameters.samples.toSlice(), name)
-        {
-            path = override.value.texture
-        }
-        if not isContentReference(path) or landscapeExpression(package, try landscapeExpressionProperty(package, object, "TextureObject"))
+        let source = landscapeExpression(package, try landscapeExpressionProperty(package, object, "TextureObject"))
+        let path = try .textureSource(frame, source ? package.exports[source - 1] : object, depth)
+        if not isContentReference(path)
         {
             return {}
         }
@@ -615,6 +758,10 @@ impl MaterialColorGraph
         let map = .textureMap(path, color)
         if not map.count
         {
+            if .blockedNode.isEmpty()
+            {
+                .blockedNode = String.from(color ? "color texture slots exhausted" : "data texture slots exhausted")
+            }
             return {}
         }
 
@@ -706,18 +853,19 @@ private func materialGraphBool(package: *const Package, object: ObjectExport, fi
 // A material shader is shared by all of its supported outputs. Each input can
 // still take the regular texture and parameter path if its branch cannot cook.
 func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: *const MaterialInputLinks,
-                       parameters: *MaterialParameters, tangentNormal, unlit: bool)->MaterialShaderSource fail
+                       parameters: *MaterialParameters, tangentNormal, unlit: bool, bundle: [..] const u8 = [])->MaterialShaderSource fail
 {
     var graph = MaterialColorGraph{mounts: mounts, parameters: parameters}
     var result: MaterialShaderSource
     var writes: String
     let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal]
+    let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal]
     let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal"]
     let fields = ["baseColor", "roughness", "metallic", "occlusion", unlit ? "baseColor" : "emission", tangentNormal ? "tangentNormal" : "normal"]
     for slot, i in pins
     {
-        let input = inputs.pin[cast(u32, slot)]
-        if (unlit and slot != .Emissive) or not landscapeExpression(package, input)
+        let input = bundle.count ? bundle : inputs.pin[cast(u32, slot)]
+        if (unlit and slot != .Emissive) or (not bundle.count and not landscapeExpression(package, input))
         {
             continue
         }
@@ -732,7 +880,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         var value: MaterialGraphValue
         catch
         {
-            value = try graph.lower(ref frame, input, 0)
+            value = bundle.count ? try graph.attribute(ref frame, input, attributes[i], 0) : try graph.lower(ref frame, input, 0)
         } as error
         {
             try checkCancellation()

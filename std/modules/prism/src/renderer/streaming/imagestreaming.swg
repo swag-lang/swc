@@ -138,6 +138,7 @@ internal enum TexturePlaceholder: u32
     ColorBlack
     DataWhite
     DataNormal
+    DataClear
 }
 
 // Packs an image publication revision without requiring 64-bit shader arithmetic.
@@ -1597,6 +1598,10 @@ internal impl Renderer
             for binding in streaming.bindingsOf(cast(u32, index))
             {
                 discard try .imagePlaceholder(slotPlaceholder(binding.slot))
+                if binding.slot == cast(u32, TextureSlot.Opacity)
+                {
+                    discard try .imagePlaceholder(.DataClear)
+                }
             }
         }
     }
@@ -1628,7 +1633,7 @@ internal impl Renderer
         return false
     }
 
-    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    mtd const slotEntry(entry: Descriptor, slot: u64, alpha: AlphaMode)->u32
     {
         if .isImagePlaceholder(entry)
         {
@@ -1637,7 +1642,10 @@ internal impl Renderer
                 return 0
             }
 
-            let neutral = ref .imagePlaceholders[cast(u32, slotPlaceholder(slot))]
+            // A white opacity map would turn a translucent sheet into a
+            // solid rectangle. Preserve coverage for masked geometry.
+            let clear = alpha == .Blend and slot == cast(u64, TextureSlot.Opacity)
+            let neutral = ref .imagePlaceholders[cast(u32, clear ? TexturePlaceholder.DataClear : slotPlaceholder(slot))]
             return neutral.texture.isValid() ? neutral.entry.index : entry.index
         }
 
@@ -2074,7 +2082,7 @@ internal impl Renderer
             let slot     = binding.slot
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
-            let entry    = .slotEntry(replacements[pass].entry, slot)
+            let entry    = .slotEntry(replacements[pass].entry, slot, ShaderKey{.materials[material].key}.alphaMode())
             if slot == cast(u32, TextureSlot.MetallicRoughness) and .materials[material].maps[slot].x != entry
             {
                 .materials[material].heightRevision += 1
@@ -2206,10 +2214,12 @@ private func neutralTexel(kind: TexturePlaceholder)->[..] const u8
     const White:  [4] u8 = [255, 255, 255, 255]
     const Black:  [4] u8 = [0, 0, 0, 255]
     const Normal: [4] u8 = [128, 128, 255, 255]
+    const Clear:  [4] u8 = [0, 0, 0, 0]
     switch #complete kind
     {
     case .ColorWhite, .DataWhite: return White
     case .ColorBlack: return Black
     case .DataNormal: return Normal
+    case .DataClear: return Clear
     }
 }

@@ -46,6 +46,7 @@ struct MaterialColorGraph
     uniforms:   Array!{MaterialCollectionParameter}
     visits:     u32
     specialized: bool
+    missingDistanceField: bool
 }
 
 private func materialGraphExpression(pattern: string, inputs: [..] const MaterialGraphValue, component: string)->String
@@ -407,6 +408,36 @@ impl MaterialColorGraph
                                   "withAlpha((input.shadingNormal + input.shadingNormalDx).xzy, 0)",
                                   "withAlpha((input.shadingNormal + input.shadingNormalDy).xzy, 0)", 3)
 
+        case "MaterialExpressionDistanceFieldApproxAO":
+            // CalculateDistanceFieldApproxAO returns full visibility outside all
+            // clipmaps. Prism currently has no scene distance field.
+            .missingDistanceField = true
+            return .constant({1, 1, 1, 1})
+
+        case "MaterialExpressionCameraVectorWS":
+            .specialized = true
+            let direction = .emit("withAlpha((input.cameraPosition - input.worldPosition).xzy, 0)", .Fragment, 3)
+            return .apply("withAlpha(@0.xyz / Swag.max(Swag.sqrt(Swag.vecDot(@0.xyz, @0.xyz)), 1e-10), 0)", [direction], 3)
+
+        case "MaterialExpressionTwoSidedSign":
+            .specialized = true
+            return .emit("splat4(input.faceSign)", .Fragment, 1)
+
+        case "MaterialExpressionAppendVector":
+            let left = try .lower(frame, try landscapeExpressionProperty(package, object, "A"), depth + 1)
+            let right = try .lower(frame, try landscapeExpressionProperty(package, object, "B"), depth + 1)
+            let width = left.components + right.components
+            if width <= 4
+            {
+                var fields: [4] String
+                for i in 4_u32
+                {
+                    fields[i] = i < left.components ? Format.toString("@0[%]", i) :
+                                i < width ? Format.toString("@1[%]", i - left.components) : String.from("0.0_f32")
+                }
+                return .apply(Format.toString("[%, %, %, %]", fields[0], fields[1], fields[2], fields[3]), [left, right], width)
+            }
+
         case "MaterialExpressionCameraPositionWS":
             .specialized = true
             return .emit("withAlpha(input.cameraPosition.xzy * 100, 0)", .Object, 3)
@@ -435,6 +466,12 @@ impl MaterialColorGraph
         case "MaterialExpressionTransform":
             let from = try materialGraphName(package, object, "TransformSourceType")
             let target = try materialGraphName(package, object, "TransformType")
+            if (from.isEmpty() or from == "TRANSFORMSOURCE_Tangent") and (target.isEmpty() or target == "TRANSFORM_World")
+            {
+                let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+                return .apply("withAlpha((input.tangent * @0.x - input.bitangent * @0.y + input.geometricNormal * @0.z).xzy, 0)",
+                              [value], 3, .Fragment)
+            }
             if from == "TRANSFORMSOURCE_Local" and (target.isEmpty() or target == "TRANSFORM_World")
             {
                 let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
@@ -698,7 +735,7 @@ impl MaterialColorGraph
     }
 
     // Texture objects are passed into functions separately from the UVs.
-    mtd textureSource(frame: *MaterialGraphScope, object: ObjectExport, depth: u32)->String fail
+    mtd textureSource(frame: *MaterialGraphScope, object: ObjectExport, depth: u32, sampler: *String)->String fail
     {
         if depth >= 64
         {
@@ -714,7 +751,7 @@ impl MaterialColorGraph
             let index = landscapeExpression(call.package, given)
             if index
             {
-                return try .textureSource(frame.parent, call.package.exports[index - 1], depth + 1)
+                return try .textureSource(frame.parent, call.package.exports[index - 1], depth + 1, sampler)
             }
         }
 
@@ -724,6 +761,8 @@ impl MaterialColorGraph
             return {}
         }
 
+        // Functions can pass a mask or normal texture to a generic sampler.
+        deref sampler = try materialGraphName(package, object, "SamplerType")
         let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
         if not name.isEmpty()
         {
@@ -747,16 +786,17 @@ impl MaterialColorGraph
             return {}
         }
 
-        let sampler = try materialGraphName(package, object, "SamplerType")
+        var sampler: String
+        let source = landscapeExpression(package, try landscapeExpressionProperty(package, object, "TextureObject"))
+        let path = try .textureSource(frame, source ? package.exports[source - 1] : object, depth, ref sampler)
+        let normal = sampler == "SAMPLERTYPE_Normal" or sampler == "SAMPLERTYPE_VirtualNormal"
         let color = sampler.isEmpty() or sampler == "SAMPLERTYPE_Color" or sampler == "SAMPLERTYPE_VirtualColor"
-        if not color and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
+        if not color and not normal and sampler != "SAMPLERTYPE_Masks" and sampler != "SAMPLERTYPE_LinearColor" and
            sampler != "SAMPLERTYPE_VirtualMasks" and sampler != "SAMPLERTYPE_VirtualLinearColor"
         {
             return {}
         }
 
-        let source = landscapeExpression(package, try landscapeExpressionProperty(package, object, "TextureObject"))
-        let path = try .textureSource(frame, source ? package.exports[source - 1] : object, depth)
         if not isContentReference(path)
         {
             return {}
@@ -770,7 +810,7 @@ impl MaterialColorGraph
             return {}
         }
 
-        let map = .textureMap(path, color)
+        let map = .textureMap(path, color, normal)
         if not map.count
         {
             if .blockedNode.isEmpty()
@@ -781,6 +821,15 @@ impl MaterialColorGraph
         }
 
         .specialized = .specialized or connected
+        if normal
+        {
+            // The normal cooker already converted Y to Prism's tangent frame.
+            // Evaluate the graph in Unreal's convention until the final write.
+            let raw = .sampleTexture(map, uv, 5)
+            let xy = .apply("[@0.x * 2 - 1, 1 - @0.y * 2, 0, 0]", [raw], 2)
+            let decoded = .apply("[@0.x, @0.y, Swag.sqrt(Swag.max(1.0_f32 - Swag.vecDot(@0.xy, @0.xy), 0.0_f32)), @1.w]", [xy, raw], output == 5 ? 4 : 3)
+            return output >= 1 and output <= 4 ? .apply(Format.toString("splat4(@0[%])", output - 1), [decoded], 1) : decoded
+        }
         return .sampleTexture(map, uv, output)
     }
 
@@ -801,29 +850,33 @@ impl MaterialColorGraph
         return .emit(text, .Fragment)
     }
 
-    mtd textureMap(path: string, color: bool)->string
+    mtd textureMap(path: string, color: bool, normal = false)->string
     {
         var used = 0_u32
         for ref binding in .textures
         {
             let slot = cast(u32, binding.slot)
             used |= 1_u32 << slot
-            if binding.value.texture == path and (binding.slot < .ShaderData0) == color
+            if binding.value.texture == path and materialGraphColor(binding.slot) == color and binding.normal == normal
             {
                 return materialGraphMapName(binding.slot)
             }
         }
 
-        for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderData0, .ShaderData1]
-            where (slot < .ShaderData0) == color and not (used & (1_u32 << cast(u32, slot)))
+        for slot in [Prism.TextureSlot.ShaderColor0, .ShaderColor1, .ShaderColor2, .ShaderColor3,
+                     .ShaderData0, .ShaderData1, .ShaderData2, .ShaderData3, .ShaderData4, .ShaderData5, .ShaderData6]
+            where materialGraphColor(slot) == color and not (used & (1_u32 << cast(u32, slot)))
         {
-            .textures.add({value: {texture: String.from(path), present: true}, slot: slot})
+            .textures.add({value: {texture: String.from(path), present: true}, slot: slot, normal: normal})
             return materialGraphMapName(slot)
         }
 
         return ""
     }
 }
+
+func materialGraphColor(slot: Prism.TextureSlot)->bool =>
+    slot == .ShaderColor0 or slot == .ShaderColor1 or slot == .ShaderColor2 or slot == .ShaderColor3
 
 private func materialGraphMapName(slot: Prism.TextureSlot)->string
 {
@@ -833,6 +886,13 @@ private func materialGraphMapName(slot: Prism.TextureSlot)->string
     case .ShaderColor1: return "ShaderColor1"
     case .ShaderData0:  return "ShaderData0"
     case .ShaderData1:  return "ShaderData1"
+    case .ShaderColor2: return "ShaderColor2"
+    case .ShaderColor3: return "ShaderColor3"
+    case .ShaderData2: return "ShaderData2"
+    case .ShaderData3: return "ShaderData3"
+    case .ShaderData4: return "ShaderData4"
+    case .ShaderData5: return "ShaderData5"
+    case .ShaderData6: return "ShaderData6"
     default: return ""
     }
 }
@@ -912,6 +972,10 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         let textures = graph.textures.count
         let values = graph.count
         let uniforms = graph.uniforms.count
+        // Each output has an independent scope. A failed layer must not starve
+        // subsequent outputs of their traversal allowance.
+        graph.visits = 0
+        graph.missingDistanceField = false
         graph.blockedNode.clear()
         graph.specialized = false
         var frame = MaterialGraphScope{package: package}
@@ -940,7 +1004,12 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
 
         let lanes = slot == .Normal and not tangentNormal ? "xzy" :
                     slot == .BaseColor or slot == .Emissive or slot == .Normal ? "xyz" : "x"
+        if slot == .Normal and tangentNormal
+        {
+            value = graph.apply("[@0.x, -@0.y, @0.z, 0]", [value], 3)
+        }
         writes += Format.toString("    surface.% = v%.%\n", fields[i], value.id, lanes)
+        result.missingDistanceField = result.missingDistanceField or graph.missingDistanceField
         result.outputs |= 1_u32 << cast(u32, slot)
     }
 

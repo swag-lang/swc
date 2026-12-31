@@ -725,6 +725,22 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(width == 2 and lanes[0] == 1 and lanes[1] == 2)
 }
 
+// A projected graph can sample independent color, normal and mask textures.
+#test
+{
+    var mounts: ProjectMounts
+    var parameters: MaterialParameters
+    var graph = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
+    Swag.require(graph.textureMap("A", true) == "ShaderColor0")
+    Swag.require(graph.textureMap("B", true) == "ShaderColor1")
+    Swag.require(graph.textureMap("C", true) == "ShaderColor2")
+    Swag.require(graph.textureMap("A", false) == "ShaderData0")
+    Swag.require(graph.textureMap("A", false, true) == "ShaderData1")
+    Swag.require(graph.textureMap("D", false) == "ShaderData2")
+    Swag.require(graph.textureMap("C", true) == "ShaderColor2")
+    Swag.require(graph.textures.count == 6)
+}
+
 private func linkedMaterialGraph(custom: bool)->Package
 {
     var package = Package{version: 1012}

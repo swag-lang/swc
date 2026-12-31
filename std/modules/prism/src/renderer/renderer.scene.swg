@@ -1332,7 +1332,9 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor)) |
                        (1_u64 << cast(u64, TextureSlot.Reflection)) |
                        (1_u64 << cast(u64, TextureSlot.ShaderColor0)) |
-                       (1_u64 << cast(u64, TextureSlot.ShaderColor1))
+                       (1_u64 << cast(u64, TextureSlot.ShaderColor1)) |
+                       (1_u64 << cast(u64, TextureSlot.ShaderColor2)) |
+                       (1_u64 << cast(u64, TextureSlot.ShaderColor3))
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 

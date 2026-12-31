@@ -45,10 +45,17 @@ enum TextureSlot: u32
     ShaderColor1                 // Second sRGB texture sampled by the material shader.
     ShaderData0                  // First linear texture sampled by the material shader.
     ShaderData1                  // Second linear texture sampled by the material shader.
+    ShaderColor2                 // Third sRGB texture sampled by the material shader.
+    ShaderColor3                 // Fourth sRGB texture sampled by the material shader.
+    ShaderData2                  // Third linear texture sampled by the material shader.
+    ShaderData3                  // Fourth linear texture sampled by the material shader.
+    ShaderData4                  // Fifth linear texture sampled by the material shader.
+    ShaderData5                  // Sixth linear texture sampled by the material shader.
+    ShaderData6                  // Seventh linear texture sampled by the material shader.
 }
 
 // Number of values of [[Prism.TextureSlot]], the length of [[Prism.Material.textures]].
-const TextureSlotCount = cast(u32, TextureSlot.ShaderData1) + 1
+const TextureSlotCount = cast(u32, TextureSlot.ShaderData6) + 1
 
 // Shading features beyond the metallic-roughness core that change a [[Prism.Material]]'s look.
 //

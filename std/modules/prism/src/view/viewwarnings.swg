@@ -166,6 +166,10 @@ internal impl ViewWarnings
             let message = Format.toString("Missing meshes %  textures %", memory.meshMissing, memory.imageMissing)
             .raise(MissingKey, message, .Warning, now)
         }
+        else
+        {
+            .clearKey(MissingKey)
+        }
 
         if budget and (usage > budget or (.has(DeviceMemoryKey) and usage * 100 > budget * 97))
         {
@@ -195,6 +199,10 @@ internal impl ViewWarnings
             let message = memory.imageWaitingCook ? Format.toString("Textures waiting for RAM: %", memory.imageWaitingCook) :
                           String.from("Texture cooking limited by RAM")
             .raise(TextureCookKey, message, .Warning, now)
+        }
+        else
+        {
+            .clearKey(TextureCookKey)
         }
 
         if evicting(ref .otherLimited, cook.otherCookLimited)

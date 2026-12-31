@@ -23,11 +23,13 @@ Materials can share the source with different parameters. Animation channels can
 parameter through [[Prism.AnimationPath.MaterialShaderParameter]].
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,
 `objectAxisY` and `objectAxisZ` are the model transform's world columns, including scale.
+`tangent` and `bitangent` complete the geometric normal frame in world space.
+`faceSign` is one on the front and minus one on the back.
 `objectNormal` is the unit geometric normal expressed in the draw's model space.
 `worldPositionDx`, `worldPositionDy`, `texCoordDx` and `texCoordDy` supply the changes across a
 pixel in screen X and Y. `shadingNormal` and its `Dx` and `Dy` fields describe the normal after
 the material's texture normal map. Call `sampleMaterialTexture(input, map, uv, dx, dy)` with a
-`SurfaceMap.ShaderColor0`, `ShaderColor1`, `ShaderData0` or `ShaderData1` binding and the UV
+`SurfaceMap` binding from `ShaderColor0` through `ShaderColor3` or `ShaderData0` through `ShaderData6` and the UV
 derivatives for that sample. The corresponding [[Prism.TextureSlot]] supplies the image and sampler. The
 shader supplies the coordinates, so the slot's UV set and transform do not affect sampling.
 Color samples decode sRGB into linear RGB. Data samples stay linear. An unbound slot reads white.

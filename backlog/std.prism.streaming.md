@@ -1660,3 +1660,21 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   separate encode, and a failed batch falls back to the CPU without rewriting the pages already written.
 - Evidence: the 8K fixture has 4,096 finest pages, each a separate CPU encode.
 - Related: std.prism.streaming.162, std.pixel.image.105, std.pixel.image.106
+
+### std.prism.streaming.183 — Size texture cook reservations by peak live workspace
+
+- Tags: #optim #memory #image #streaming
+- Evidence: `reserveTextureCook` charges twice the input size plus 32 bytes per source
+  pixel, or 48 for separate linear and sRGB mip chains. At 4096 × 4096 this reserves
+  512 or 768 MiB before input. These are estimates. One RGBA8 level takes 64 MiB.
+  A cold Swag Scope run on the isolated Electric Dreams rotten stump reserved up to
+  2.64 GiB across cooks. Two visible textures waited. All twelve images settled
+  at 240 MiB on the GPU. Device residency does not measure CPU scratch.
+- Next: Trace live allocations through source staging, decoder, conversion, filtering,
+  block encoder and asynchronous pack publication. Separate borrowed ranges from copies.
+  Use the peak of overlapping phases for each path. Transfer the remaining charge to
+  queued writers and release scratch promptly. Keep bounded coarse previews and retries.
+- Done when: Compare measured and reserved peaks, admission waits, frame p99 and time to
+  first preview and final mip on 4K and 8K inputs including masks, normals and split
+  chains. Preserve output bytes and enforce the process budget under concurrent cooks.
+- Related: std.prism.streaming.170, std.prism.streaming.180

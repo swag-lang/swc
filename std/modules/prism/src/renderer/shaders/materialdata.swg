@@ -30,9 +30,16 @@ enum SurfaceMap: u32
     ShaderColor1
     ShaderData0
     ShaderData1
+    ShaderColor2
+    ShaderColor3
+    ShaderData2
+    ShaderData3
+    ShaderData4
+    ShaderData5
+    ShaderData6
 }
 
-const MaterialTextureCount = cast(u32, SurfaceMap.ShaderData1) + 1
+const MaterialTextureCount = cast(u32, SurfaceMap.ShaderData6) + 1
 const FirstShaderTexture    = cast(u32, SurfaceMap.ShaderColor0)
 const ShaderTextureCount    = MaterialTextureCount - FirstShaderTexture
 

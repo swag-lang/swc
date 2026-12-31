@@ -107,7 +107,10 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     var warnings: ViewWarnings
     warnings.check({meshMissing: 16, imageMissing: 3}, 0)
     Swag.require(warnings.has(ViewWarnings.MissingKey))
-    warnings.check({}, ViewWarnings.HoldMs)
+    warnings.check({imageWaitingCook: 2}, 1, {textureCookLimited: 2})
+    Swag.require(warnings.has(ViewWarnings.TextureCookKey))
+    warnings.check({}, 2, {textureCookLimited: 2})
+    Swag.require(not warnings.has(ViewWarnings.TextureCookKey))
     Swag.require(not warnings.has(ViewWarnings.MissingKey))
     warnings = {}
     var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 3 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}

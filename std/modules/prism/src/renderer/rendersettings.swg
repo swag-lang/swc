@@ -219,6 +219,7 @@ struct AutoExposure
         localContrast:   Vector3                 // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
         shadowRange:     f32                     // Upper luminance of the shadow correction. Zero disables it.
         filmCurve:       Vector3                 // Optional log film slope, toe and shoulder for the neutral mapper. Zero keeps its standard curve.
+        meterSurfaces:   bool                    // Meter pixels with geometry when the frame provides single-sample depth.
         adaptationSpeed: f32     = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
 }

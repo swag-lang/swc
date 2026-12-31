@@ -1528,6 +1528,7 @@ private func addCoordinates(value, other: *const BakeValue, share: f32)->BakeVal
 struct MaterialBake
 {
     values:   [SurfaceInputCount] SurfaceValue
+    blockedProblem: [SurfaceInputCount] u32     // One-based problem index superseded by a translated shader output.
     known:    u32     // One bit per input of `values` the graph gives.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
@@ -1750,6 +1751,10 @@ private impl MaterialBaker
         if value.kind == .Blocked
         {
             result.problems.add(Format.toString("% needs %.", label, value.text))
+            if slot != .Unknown
+            {
+                result.blockedProblem[cast(u32, slot)] = cast(u32, result.problems.count)
+            }
             if not value.inherited
             {
                 return

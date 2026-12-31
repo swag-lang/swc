@@ -447,7 +447,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     let home  = homeWindow(ref host, false).home
     let place = home.layout()
     Swag.require(home.places.count == 2 and place.places.x == place.column.right() + ViewerHome.PlacesGap)
-    Swag.require(place.sideActions and place.line > home.actionRect(1).bottom() and place.places.y > place.line)
+    Swag.require(place.rowActions and place.places.y > home.actionRect(1).bottom())
     Swag.require(home.placeRect(0).x + ViewerHome.PlaceInset == place.places.x and home.actionRect(0).x == home.placeRect(0).x)
     Swag.require(place.scrollRange > 0 and home.scrollY == 0)
 
@@ -470,9 +470,12 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     tall.window.applyLayout()
     let narrow = tall.layout()
     Swag.require(narrow.places.x == narrow.column.x and narrow.places.y > narrow.column.bottom())
-    Swag.require(not narrow.sideActions and
-                 tall.openButton.isLocallyVisible() and
-                 tall.exploreButton.isLocallyVisible())
+    // The actions stay rows of the one column, between the reading and the places.
+    Swag.require(narrow.rowActions and
+                 not tall.openButton.isLocallyVisible() and
+                 not tall.exploreButton.isLocallyVisible())
+    Swag.require(tall.actionRect(0).y > narrow.column.bottom() and narrow.places.y > tall.actionRect(1).bottom())
+    Swag.require(tall.actionRect(0).x + ViewerHome.PlaceInset == narrow.column.x)
 }
 
 // Tab reaches the custom-drawn actions, recent tiles and places, and reveals an offscreen tile.

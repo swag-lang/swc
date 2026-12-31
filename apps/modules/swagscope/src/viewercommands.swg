@@ -1243,7 +1243,7 @@ impl ViewerWindow
 
             with let entry = section.addEntry(name, #move found)
             {
-                .glyph      = me.theme().fileGlyph(name, true, me.themeMetrics().menuPopup_IconSize)
+                .glyph      = me.theme().folderGlyph(folder, me.themeMetrics().menuPopup_IconSize)
                 .detail     = folder
                 .monoDetail = true
                 let exploring = me.isExploring()
@@ -1346,7 +1346,7 @@ impl ViewerWindow
     {
         entry.detail     = Path.directoryName(path) orelse ""
         entry.monoDetail = true
-        entry.glyph      = .theme().fileGlyph(entry.title, directory, .themeMetrics().menuPopup_IconSize)
+        entry.glyph      = .theme().fileGlyph(directory ? path : entry.title.toString(), directory, .themeMetrics().menuPopup_IconSize)
         entry.arguments.add(Format.toString("path: %", path))
         entry.openMenu = func|window = me|(row, point)
         {

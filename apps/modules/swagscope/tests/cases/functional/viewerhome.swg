@@ -51,6 +51,12 @@ func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocatio
     let places = ref home.places
     Swag.require(places.count >= 4 and places[0].group == .Pinned and places[1].group == .Pinned)
     Swag.require(not places[0].available)
+    // Every place listed has had its answer, so no spinner is left.
+    for ref place in places
+    {
+        Swag.require(place.checked)
+    }
+
     host.moveMouse(home.localToSurface(home.placeRect(0).center()))
     Swag.require(home.toolTip == appStrings().home_Unavailable)
     Swag.require(places[1].available and home.placeName(1) == "fixtures")

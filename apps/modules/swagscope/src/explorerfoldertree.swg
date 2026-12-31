@@ -1771,7 +1771,7 @@ impl ExplorerFolderTree
 
             if not row
             {
-                let icon = file ? .theme().fileGlyph(name, false, .list.iconSize) : .theme().icon(.Folder, .list.iconSize)
+                let icon = .theme().fileGlyph(file ? name : path.toString(), not file, .list.iconSize)
                 row = .addFolder(name, path, line, icon)
                 if file
                 {
@@ -1825,7 +1825,7 @@ impl ExplorerFolderTree
 
         entry.hidden = hidden
         let item = line.itemAt(0)
-        item.icon    = entry.file ? .theme().fileGlyph(item.name.text, false, .list.iconSize) : .theme().icon(.Folder, .list.iconSize)
+        item.icon    = .theme().fileGlyph(entry.file ? item.name.text : entry.path.toString(), not entry.file, .list.iconSize)
         item.colorFg = {}
         if hidden
         {
@@ -1860,7 +1860,7 @@ impl ExplorerFolderTree
         {
             let path = .chain[index - 1].toString()
             let row  = .rowAtPath(line.lines.toSlice(), path) orelse
-                       .addFolder(Path.fileName(path) orelse path, path, line, .theme().icon(.Folder, .list.iconSize))
+                       .addFolder(Path.fileName(path) orelse path, path, line, .theme().folderGlyph(path, .list.iconSize))
             rows.add(row)
         }
 

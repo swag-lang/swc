@@ -252,7 +252,7 @@ passes
   pass 37 "exposure" Compute, queue Graphics
     uses post source:Sampled, camera cut:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
-    push constants 2, bytes 112, sizes 48,64
+    push constants 2, bytes 128, sizes 64
     P31: 1 dispatches
     P32: 1 dispatches
   pass 38 "local exposure" Compute, queue Graphics

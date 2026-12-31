@@ -5,6 +5,9 @@ using Core
 // A small immutable instruction table can dispatch on its record index.
 // Each arm then knows the operand fields, and the original dispatch
 // still handles indexes that have no record in the table.
+//
+// In `release-safe`, tests stand between the start of the turn and the dispatch: the index is in the table, a
+// counter does not overflow. Each arm repeats them, and those that its constant index decides fold later.
 struct RecordDispatch
 {
     private
@@ -14,10 +17,16 @@ struct RecordDispatch
     }
 }
 
+private const MaxChecks = 4_u32     // Tests from the start of a turn to the dispatch
+
 private struct DispatchTable
 {
     address, selector, index, stride, count: u32
     base: u64
+
+    // Blocks of a turn up to the one that dispatches, each one going to the next when its test passes.
+    blocks: [MaxChecks + 1] u32
+    length: u32
 }
 
 impl RecordDispatch
@@ -32,46 +41,80 @@ impl RecordDispatch
         let defs = graph.describeValues(f)
         for head in graph.order where head and graph.predecessorsOf(head).count >= 2
         {
-            let branch = f.terminatorOf(head)
-            if branch.op != .Branch
+            var table = DispatchTable{}
+            table.blocks[0] = head
+            table.length    = 1
+            for
             {
-                continue
-            }
+                let at     = table.blocks[table.length - 1]
+                let branch = f.terminatorOf(at)
+                if branch.op != .Branch
+                {
+                    break
+                }
 
-            let eq = defs.instructionOf(f, branch.dst)
-            if not eq or eq.op != .Eq or eq.type != .I8 or f.blocks[head].count < 3 or
-               defs.at[branch.dst] != f.blocks[head].first + f.blocks[head].count - 2
-            {
-                continue
-            }
+                let eq = defs.instructionOf(f, branch.dst)
+                if eq and eq.op == .Eq and eq.type == .I8 and f.blocks[at].count >= (at == head ? 3 : 2) and
+                   defs.at[branch.dst] == f.blocks[at].first + f.blocks[at].count - 2
+                {
+                    let selector = defs.numberOf(f, eq.b, NoValue) <= 255 ? eq.a : eq.b
+                    if describeDispatch(f, defs, module, places, ref table, selector) and .findArms(f, graph, defs, at, table.selector)
+                    {
+                        .rewrite(f, graph, ref table, module.data.toSlice())
+                        return true
+                    }
+                }
 
-            let selector = defs.numberOf(f, eq.b, NoValue) <= 255 ? eq.a : eq.b
-            let table    = describeDispatch(f, defs, module, places, head, selector)
-            if not table.count or not .findArms(f, graph, defs, head, table.selector)
-            {
-                continue
-            }
+                // The dispatch can come after a test that leads to a stop.
+                let stopsFirst = isStop(f, branch.a)
+                if table.length > MaxChecks or stopsFirst == isStop(f, branch.b)
+                {
+                    break
+                }
 
-            .rewrite(f, graph, table, module.data.toSlice(), head)
-            return true
+                let next = stopsFirst ? branch.b : branch.a
+                if next == head or graph.predecessorsOf(next).count != 1
+                {
+                    break
+                }
+
+                table.blocks[table.length] = next
+                table.length += 1
+            }
         }
 
         return false
     }
 }
 
-private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: *const IrModule, places: [..] const KeptPlace, head, selector: u32)->DispatchTable
+private func isOneOf(blocks: [..] const u32, block: u32)->bool
 {
-    let load = defs.instructionOf(f, selector)
-    if not load or load.op != .Load or load.imm != 0 or defs.block[selector] != head
+    for part in blocks
     {
-        return {}
+        if part == block
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Tells which table `selector` is read from, and writes it in `into`.
+private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: *const IrModule, places: [..] const KeptPlace,
+                              into: *DispatchTable, selector: u32)->bool
+{
+    let chain = into.blocks[0 until into.length]
+    let load  = defs.instructionOf(f, selector)
+    if not load or load.op != .Load or load.imm != 0 or not isOneOf(chain, defs.block[selector])
+    {
+        return false
     }
 
     let address = defs.instructionOf(f, load.a)
     if not address or address.op != .Add
     {
-        return {}
+        return false
     }
 
     var base  = defs.instructionOf(f, address.a)
@@ -84,14 +127,14 @@ private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: 
     if not base or base.op != .GlobalAddress or base.detail != 1 or base.a == WholeData or not scale or
        scale.op != .Shl or scale.type != .I64
     {
-        return {}
+        return false
     }
 
     let shift = defs.numberOf(f, scale.b, NoValue)
     let place = KeptCode.findPlace(places, base.imm)
     if shift < 1 or shift > 5 or place == NoValue or places[place].offset != base.imm
     {
-        return {}
+        return false
     }
 
     let size   = places[place].size - 1
@@ -99,7 +142,7 @@ private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: 
     let count  = size / stride
     if count < 8 or count > 48 or size % stride or size > module.data.count or base.imm > module.data.count - size
     {
-        return {}
+        return false
     }
 
     let end = base.imm + size
@@ -107,7 +150,7 @@ private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: 
     {
         if it.offset >= base.imm or base.imm - it.offset < 8
         {
-            return {}
+            return false
         }
     }
 
@@ -115,33 +158,41 @@ private func describeDispatch(f: *IrFunction, defs: *const Definitions, module: 
     {
         if at >= base.imm or base.imm - at < 4
         {
-            return {}
+            return false
         }
     }
 
-    let block = f.blocks[head]
-    for at in block.first until defs.at[selector]
+    // Nothing but the dispatch can end a turn here with a list, and the index keeps its value until the read.
+    var isRead: bool
+    for part in chain
     {
-        let inst = ref f.code[at]
-        if traitsOf(inst) & .ReadsList or (writesValue(inst) and inst.dst == scale.a)
+        let block = f.blocks[part]
+        for at in block.first until block.first + block.count
         {
-            return {}
-        }
-    }
+            let inst = ref f.code[at]
+            if traitsOf(inst) & .ReadsList or (not isRead and writesValue(inst) and inst.dst == scale.a)
+            {
+                return false
+            }
 
-    for at in defs.at[selector] + 1 until block.first + block.count where traitsOf(ref f.code[at]) & .ReadsList
-    {
-        return {}
+            isRead = isRead or at == defs.at[selector]
+        }
     }
 
     // The address and the index must describe the field read on this turn.
-    if defs.block[load.a] != head or defs.block[scale.dst] != head or
+    if not isOneOf(chain, defs.block[load.a]) or not isOneOf(chain, defs.block[scale.dst]) or
        defs.at[scale.dst] > defs.at[selector]
     {
-        return {}
+        return false
     }
 
-    return {load.a, selector, scale.a, stride, cast(u32, count), base.imm}
+    into.address  = load.a
+    into.selector = selector
+    into.index    = scale.a
+    into.stride   = stride
+    into.count    = cast(u32, count)
+    into.base     = base.imm
+    return true
 }
 
 private impl RecordDispatch
@@ -176,7 +227,7 @@ private impl RecordDispatch
             if not eq or eq.op != .Eq or eq.type != .I8 or
                (eq.a != selector and eq.b != selector) or
                defs.block[branch.dst] != at or
-               (at != head and (f.blocks[at].count != 2 or graph.predecessorsOf(at).count != 1))
+               (at != head and (not .onlyCompares(f, at) or graph.predecessorsOf(at).count != 1))
             {
                 break
             }
@@ -206,11 +257,32 @@ private impl RecordDispatch
         return true
     }
 
-    mtd rewrite(f: *IrFunction, graph: *const FlowGraph, table: DispatchTable, data: [..] const u8, head: u32)
+    // Tells whether a block after the first comparison only compares: the arms skip it, so nothing else can read its values.
+    mtd onlyCompares(f: *const IrFunction, block: u32)->bool
     {
-        let origin = f.blocks[head]
-        let end    = deref f.terminatorOf(head)
-        let entry  = cast(u32, f.blocks.count)
+        let part = f.blocks[block]
+        if part.count < 2
+        {
+            return false
+        }
+
+        for at in part.first until part.first + part.count - 2
+        {
+            let inst = ref f.code[at]
+            if inst.op != .Const or .reads[inst.dst] != 1
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd rewrite(f: *IrFunction, graph: *const FlowGraph, table: *const DispatchTable, data: [..] const u8)
+    {
+        let head  = table.blocks[0]
+        let end   = deref f.terminatorOf(head)
+        let entry = cast(u32, f.blocks.count)
         for _ in table.count
         {
             discard f.addBlock()
@@ -229,25 +301,53 @@ private impl RecordDispatch
 
             f.beginBlock(start)
             var cursor = index
-            for at in origin.first until origin.first + origin.count - 2
+            var here   = start
+            for part, at in table.blocks[0 until table.length]
             {
-                var inst = f.code[at]
-                visitReads(f, ref inst)
+                // The last block loses its comparison, and each other one keeps its test.
+                let origin = f.blocks[part]
+                let isLast = at + 1 == table.length
+                for place in origin.first until origin.first + origin.count - (isLast ? 2 : 1)
                 {
-                    if deref operand == table.index
+                    var inst = f.code[place]
+                    visitReads(f, ref inst)
                     {
-                        deref operand = cursor
+                        if deref operand == table.index
+                        {
+                            deref operand = cursor
+                        }
                     }
-                }
-                if writesValue(ref inst) and inst.dst == table.index
-                {
-                    cursor = table.index
+                    if writesValue(ref inst) and inst.dst == table.index
+                    {
+                        cursor = table.index
+                    }
+
+                    .write(f, inst, table, data, record)
                 }
 
-                .write(f, inst, table, data, record)
+                if isLast
+                {
+                    break
+                }
+
+                var test   = deref f.terminatorOf(part)
+                let passed = f.addBlock()
+                if test.a == table.blocks[at + 1]
+                {
+                    test.a = passed
+                }
+                else
+                {
+                    test.b = passed
+                }
+
+                f.code.add(test)
+                f.blocks[here].count = cast(u32, f.code.count) - f.blocks[here].first
+                here = passed
+                f.beginBlock(here)
             }
 
-            .copyCase(f, graph, table, data, record, .arms[data[record]], head, entry, 0, start)
+            .copyCase(f, graph, table, data, record, .arms[data[record]], head, entry, 0, here)
         }
 
         for source in graph.predecessorsOf(head)
@@ -265,7 +365,7 @@ private impl RecordDispatch
         }
     }
 
-    mtd write(f: *IrFunction, inst: IrInst, table: DispatchTable, data: [..] const u8, record: u64)
+    mtd write(f: *IrFunction, inst: IrInst, table: *const DispatchTable, data: [..] const u8, record: u64)
     {
         let width = sizeOf(inst.type)
         if inst.op == .Load and inst.a == table.address and isInteger(inst.type) and
@@ -280,7 +380,7 @@ private impl RecordDispatch
         f.code.add(inst)
     }
 
-    mtd copyCase(f: *IrFunction, graph: *const FlowGraph, table: DispatchTable, data: [..] const u8, record: u64,
+    mtd copyCase(f: *IrFunction, graph: *const FlowGraph, table: *const DispatchTable, data: [..] const u8, record: u64,
                  block, origin, entry, depth, here: u32)
     {
         let part = f.blocks[block]

@@ -249,10 +249,10 @@ internal func testSetupEditorSurface(host: *Gui.Testing.HeadlessHost, dark: bool
 
         let leading  = main.taskStrip.leading
         let trailing = main.taskStrip.trailing
-        Swag.require(leading.children.count == 3 and trailing.children.count == 2)
+        Swag.require(leading.children.count == 2 and trailing.children.count == 2)
         Swag.require(leading.children[0].name == appStrings().act_CaptureArea)
-        Swag.require(leading.children[1] == main.taskStrip.captureChoice)
-        Swag.require(leading.children[2] == main.taskStrip.libraryButton)
+        Swag.require(leading.children[0] == main.taskStrip.captureButton)
+        Swag.require(leading.children[1] == main.taskStrip.libraryButton)
         Swag.require(not main.taskStrip.shortcutPanel.isLocallyVisible())
         Swag.require(not main.taskStrip.frozenPanel.isLocallyVisible())
         Swag.require(trailing.children[0].name == appStrings().act_SaveImage)

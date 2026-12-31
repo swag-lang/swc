@@ -140,7 +140,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                     if sortVisible
                     {
                         Swag.require(explorer.sortButton.text() == appStrings().explore_Modified)
-                        Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronDown))
+                        Swag.require(explorer.sortButton.arrowPosition == .RightDownward)
                     }
 
                     if open
@@ -336,11 +336,11 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     window.applyLayout()
     Swag.require(explorer.sortButton.isVisible())
     Swag.require(explorer.sortButton.text() == appStrings().explore_Name)
-    Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronUp))
+    Swag.require(explorer.sortButton.arrowPosition == .RightUpward)
 
     explorer.sortBy(3, true)
     Swag.require(explorer.sortButton.text() == appStrings().explore_Modified)
-    Swag.require(explorer.sortButton.icon.index == cast(s32, ThemeIcons.ChevronDown))
+    Swag.require(explorer.sortButton.arrowPosition == .RightDownward)
 
     explorer.setMode(.Details)
     window.applyLayout()

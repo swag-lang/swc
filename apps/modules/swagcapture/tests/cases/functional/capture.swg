@@ -67,9 +67,9 @@ func testAddMonitor(main: *MainWnd, idx: u32)
         Swag.require(host.dismissPopupMenu())
     }
 
-    host.click(main.taskStrip.captureChoice.surfaceRect().center())
+    host.click(main.taskStrip.captureButton.arrowRect().center())
     Swag.require(inspected)
-    Swag.require(not main.taskStrip.captureChoice.hasFocus())
+    Swag.require(not main.taskStrip.captureButton.hasFocus())
 }
 
 // Releasing the left button fixes the rectangle. Right click restarts a drag, while Escape

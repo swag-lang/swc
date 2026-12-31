@@ -37,7 +37,7 @@ using Swag, Core
         Swag.require(host.dismissPopupMenu())
     }
 
-    host.click(main.taskStrip.captureChoice.surfaceRect().center())
+    host.click(main.taskStrip.captureButton.arrowRect().center())
     Swag.require(captured)
     host.pump()
 }

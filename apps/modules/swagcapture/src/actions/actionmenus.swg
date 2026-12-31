@@ -54,7 +54,7 @@ impl IActionUI for ActionMenus
         let main = mainWndOf(cxt)
         switch cxt.id
         {
-        case .Capture: main.showCaptureMenu(main.taskStrip.captureChoice)
+        case .Capture: main.showCaptureMenu(main.taskStrip.captureButton)
         case .Size:    main.showSizeMenu(main.sizeReading)
         case .Zoom:    main.showZoomMenu(main.zoomReading)
         case .UnavailableShortcuts: main.showUnavailableShortcuts(main.taskStrip.shortcutWarning)

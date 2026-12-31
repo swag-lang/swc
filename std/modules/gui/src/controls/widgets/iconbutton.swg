@@ -24,6 +24,7 @@ enum IconButtonFlags
     Overlay           // Paints translucent interaction feedback over the content.
     Underline         // Draws a faint rule under the words and the arrow, as a choice set inside a sentence.
     Checkable         // Shows the checked state its owner sets, such as that of a command; activation leaves it as it is.
+    Split             // Gives a side chevron its own click, apart from the rest of the button. See [[Gui.IconButton.setSplit]].
 }
 
 // Selects arrow placement and direction around icon button content.
@@ -69,6 +70,7 @@ struct IconButton
 
         sigPopupClosed:    SigArray!{func||(*Wnd)}     // Emitted before the owned popup is destroyed.
         sigPopupRequested: SigArray!{func||(*Wnd)}     // Emitted when activation requests popup creation.
+        sigArrowPressed:   SigArray!{func||(*Wnd)}     // Emitted by a click on the chevron of a split button.
         sigCheckedChanged: SigArray!{func||(*Wnd)}     // Emitted after user activation changes checked state.
         iconPainter:       maybe func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags)     // Custom icon painter, or null for `icon`.
 
@@ -88,6 +90,13 @@ struct IconButton
 
     // Whether the button is a quiet control, whose chevron follows its words closely.
     quiet: bool
+
+    // A split button: its second tip, the part under the pointer, the part a press started on,
+    // and whether the command of the main part is unavailable while the chevron stays usable.
+    arrowToolTip:  String
+    overArrow:     bool
+    arrowPressing: bool
+    mainDisabled:  bool
 
     // The popup this button owns while it is open, and the background animation.
     aniBk: BlendColor     // Color animation of the background.
@@ -166,7 +175,7 @@ impl IWnd for IconButton
             break
 
         case .Left, .Right, .RightUpward, .RightDownward:
-            width  += arrowSize + arrowMargin + .arrowGap()
+            width  += arrowSize + arrowMargin + (width != 0 ? .arrowGap() : 0)
             height = Math.max(height, arrowSize)
 
         case .Top, .Bottom:
@@ -246,7 +255,22 @@ impl IWnd for IconButton
             .invalidate()
         }
 
+        // The command of a split button speaks for its main part only: the chevron stays usable.
+        let fields = evt.updatedFields
+        if .flags.has(.Split) and fields.has(.Disabled)
+        {
+            evt.accepted = true
+            if .mainDisabled != evt.disabled
+            {
+                .mainDisabled = evt.disabled
+                .invalidate()
+            }
+
+            evt.updatedFields.remove(.Disabled)
+        }
+
         .button.IWnd.onApplyStateEvent(evt)
+        evt.updatedFields = fields
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -254,7 +278,14 @@ impl IWnd for IconButton
         let bc         = evt.paintContext
         let clientRect = .clientRect()
         let shape      = .shapeRect()
-        let ink        = .stateInk(bc.isDisabled)
+        var ink        = .stateInk(bc.isDisabled)
+        let arrowInk   = ink.icon
+        if .mainDisabled
+        {
+            let colors = .themeColors()
+            ink.icon = colors.btnIcon_DisabledIcon
+            ink.text = colors.btnIcon_DisabledText
+        }
 
         // The form is the shape, so the focus ring follows it and a circular tool is never
         // marked with a box. It is published even for a flat button, which paints no box: the
@@ -276,6 +307,11 @@ impl IWnd for IconButton
             }
         }
 
+        if .flags.has(.Split) and .isHot and not bc.isDisabled
+        {
+            .paintSplit(bc.painter, clientRect, shape.radius, arrowInk)
+        }
+
         var icon = .displayedIcon()
         var pos  = .contentRect(icon)
         if .flags.has(.Underline) and not .name.isEmpty()
@@ -285,7 +321,7 @@ impl IWnd for IconButton
 
         if .arrowPosition != .None
         {
-            .paintArrow(bc.painter, ref pos, ink.icon)
+            .paintArrow(bc.painter, ref pos, arrowInk)
         }
 
         if .showsLabel()
@@ -317,6 +353,11 @@ impl IWnd for IconButton
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
+        if .flags.has(.Split) and .processSplitMouseEvent(evt)
+        {
+            return
+        }
+
         if .processMouseEvent(evt)
         {
             .activateFromUser()
@@ -326,8 +367,16 @@ impl IWnd for IconButton
     // Space or Enter activates the focused button.
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
+        // The down arrow is the keyboard's way to the chevron of a split button.
+        if .flags.has(.Split) and evt.kind == .Pressed and evt.key == .Down and evt.modifiers == .None
+        {
+            evt.accepted = true
+            .sigArrowPressed.call(me)
+            return
+        }
+
         evt.accepted = .isActivationKey(evt)
-        if evt.accepted
+        if evt.accepted and not .mainDisabled
         {
             .sigPressed.call(cast(*Button, me))
             .activateFromUser()
@@ -359,6 +408,99 @@ private func fitIcon(icon: *Icon, size, room: f32)
 
 private impl IconButton
 {
+    // Where the chevron part of a split button starts, in client coordinates.
+    mtd splitLeft()->f32
+    {
+        let content = .contentRect(.displayedIcon())
+        return content.right() - .themeMetrics().btnIcon_ArrowSize - .arrowGap() * 0.5
+    }
+
+    // Says the two parts of a split button apart under the pointer: the ground is cut through
+    // from edge to edge, and the part a click would reach takes a second wash. Each part keeps
+    // the rounded corners of the button and meets the cut square.
+    mtd paintSplit(painter: *Painter, rect: Math.Rectangle, radius: f32, ink: Color)
+    {
+        let left = Math.round(.splitLeft())
+        let cut  = 2 * painter.hairline(1)
+        painter.setParams(.Antialiased)
+        if .overArrow
+        {
+            painter.fillRoundRect({left, rect.y, rect.right() - left, rect.height}, 0, radius, radius, 0, ink.withAlpha(20))
+        }
+        else if not .mainDisabled
+        {
+            painter.fillRoundRect({rect.x, rect.y, left - rect.x, rect.height}, radius, 0, 0, radius, ink.withAlpha(20))
+        }
+
+        painter.fillRect({left - cut * 0.5, rect.y, cut, rect.height}, .themeColors().wnd_Bk)
+    }
+
+    // Handles what of a pointer event belongs to the chevron of a split button. Returns whether
+    // the event is finished; anything else goes on to the button as usual.
+    mtd processSplitMouseEvent(evt: *MouseEvent)->bool
+    {
+        let pos    = .surfaceToLocal(evt.surfacePos)
+        let onPart = .clientRect().contains(pos) and pos.x >= .splitLeft()
+        switch evt.kind
+        {
+        case .Leave:
+            .overArrow = false
+
+        case .Move:
+            if onPart != .overArrow
+            {
+                .overArrow = onPart
+                .showPartToolTip(evt.surfacePos)
+                .invalidate()
+            }
+
+        case .Pressed, .DoubleClick:
+            if evt.button != .Left
+            {
+                return false
+            }
+
+            if onPart
+            {
+                .arrowPressing = true
+                .captureMouse()
+                return true
+            }
+
+            // A main part with no command swallows its press: there is nothing to push down.
+            return .mainDisabled
+
+        case .Released:
+            if evt.button == .Left and .arrowPressing
+            {
+                .arrowPressing = false
+                .releaseMouse()
+                if onPart
+                {
+                    .sigArrowPressed.call(me)
+                }
+
+                return true
+            }
+
+        default:
+            break
+        }
+
+        return false
+    }
+
+    // Replaces the tip on screen by the one of the part now under the pointer.
+    mtd showPartToolTip(surfacePos: Math.Point)
+    {
+        .app().toolTip.hide()
+        let text: string = .overArrow ? .arrowToolTip.toString() : .toolTip
+        if text.count != 0
+        {
+            .app().toolTip.show(me, surfacePos, text)
+        }
+    }
+
     mtd const showsLabel()->bool => not .name.isEmpty() and not .flags.has(.IconOnly)
 
     // Width of the label as it is drawn. The measure and the paint read this one value: the
@@ -569,7 +711,7 @@ private impl IconButton
         switch #complete .arrowPosition
         {
         case .Left, .Right, .RightUpward, .RightDownward:
-            width  += metrics.btnIcon_ArrowSize + .arrowGap()
+            width  += metrics.btnIcon_ArrowSize + (width != 0 ? .arrowGap() : 0)
             height = Math.max(height, metrics.btnIcon_ArrowSize)
 
         case .Top, .Bottom:
@@ -818,6 +960,29 @@ impl IconButton
         }
     }
 
+    // Makes a button with a side chevron two targets in one control: the content acts, as the
+    // command of the button or [[Gui.Button.sigPressed]] says, and the chevron emits
+    // [[Gui.IconButton.sigArrowPressed]], usually to open the other choices. `arrowToolTip` names
+    // what the chevron does. A command that is unavailable disables the content alone.
+    mtd setSplit(arrowToolTip: string)
+        where ends .arrowToolTip
+    {
+        Swag.assert(.arrowPosition == .Right or .arrowPosition == .RightUpward or .arrowPosition == .RightDownward)
+        .arrowToolTip = arrowToolTip
+        if not .flags.has(.Split)
+        {
+            .updateFlags(.Split)
+        }
+    }
+
+    // Returns the surface rectangle of the chevron part of a split button.
+    mtd arrowRect()->Math.Rectangle
+    {
+        let rect = .surfaceRect()
+        let left = .splitLeft()
+        return {rect.x + left, rect.y, rect.width - left, rect.height}
+    }
+
     // Keep a popup clear of a compact floating bar's border as well as its button.
     // A large panel is ordinary context, not an extension of the opener.
     internal mtd menuAnchorGap(opensUp: bool)->f32
@@ -926,7 +1091,8 @@ impl IconButton
 
     // Returns the air between the content and a side chevron: one measure for every button, so a
     // word, a glyph and a value are all followed at the same distance.
-    internal mtd arrowGap()->f32 => .themeMetrics().btnIcon_SpacingArrowH
+    // A split button keeps that air on both sides of its cut.
+    internal mtd arrowGap()->f32 => .themeMetrics().btnIcon_SpacingArrowH * (.flags.has(.Split) ? 2 : 1)
 
     // Reports whether the content and its chevron stand together as one centered group, whatever
     // the width of the button. Only a painter that declares no size fills its button instead, and

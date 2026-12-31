@@ -21,7 +21,7 @@ struct TaskStrip
     {
         leading:         *StackLayoutCtrl     // Capture, its modes, and the library.
         trailing:        *StackLayoutCtrl     // Save and copy the picture, while the editor shows one.
-        captureChoice:   *IconButton          // The chevron that opens the capture modes.
+        captureButton:   *IconButton          // Takes the last capture again; its chevron opens the capture modes.
         libraryButton:   *IconButton          // Swaps between the editor and the library.
         saveButton:      *IconButton          // Saves the picture under a chosen name.
         shortcutPanel:   *FloatingPanel       // Unavailable capture keys, anchored below Capture.
@@ -39,7 +39,7 @@ impl IWnd for TaskStrip
         switch evt.kind
         {
         case .LanguageChanged:
-            .captureChoice.toolTip = appStrings().tip_CaptureModes
+            .captureButton.setSplit(appStrings().tip_CaptureModes)
             .frozenButton.setQuietText(appStrings().ui_Frozen)
             .shortcutWarning.setQuietText(appStrings().ui_ShortcutsUnavailable)
             .itf.onLayout()
@@ -192,21 +192,13 @@ impl TaskStrip
             .spacing         = main.themeMetrics().wnd_CaptionActionGap
         }
 
-        with let captureButton = IconButton.createQuiet(result.leading, ActionCapture.Repeat, menu: false)
+        // One control: its words take the last capture again, its chevron opens the capture modes.
+        with result.captureButton = IconButton.createQuiet(result.leading, ActionCapture.Repeat)
         {
             .owner       = main
             .focusPolicy = .None
-        }
-
-        // The chevron belongs to the capture control: it stands against its words, not one gap away.
-        with result.captureChoice = IconButton.createQuiet(result.leading, menu: false)
-        {
-            .owner       = main
-            .focusPolicy = .None
-            .margin.x    = -main.themeMetrics().wnd_CaptionActionGap
-            .toolTip     = appStrings().tip_CaptureModes
-            .setIcon(.theme().icon(.ChevronDown))
-            .sigPressed += func|main|(_) { main.sendCommandEvent(ActionMenus.Capture) }
+            .setSplit(appStrings().tip_CaptureModes)
+            .sigArrowPressed += func|main|(_) { main.sendCommandEvent(ActionMenus.Capture) }
         }
 
         with result.libraryButton = IconButton.createQuiet(result.leading, ActionGlobal.ShowLibrary, menu: false)

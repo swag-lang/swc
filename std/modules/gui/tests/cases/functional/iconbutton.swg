@@ -606,3 +606,28 @@ func iconButtonColorCount(image: *const Image, color: Color)->s32
     host.app.notifyPressedElsewhere()
     Swag.require(btn.popup == null)
 }
+
+// A split button is one control with two targets: its words and its chevron.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 80)
+    defer host.shutdown()
+
+    let split = IconButton.create(ref host.root, {}, {20, 20, 0, 32}, flags: .CenterContent)
+    split.setText("Capture")
+    split.setArrowPosition(.RightDownward)
+    split.setSplit("Choose")
+    split.resize(Math.ceil(split.itf.measureContent({}).x), 32)
+
+    var words, chevron = 0
+    split.sigPressed += func|ref words|(_) { words += 1 }
+    split.sigArrowPressed += func|ref chevron|(_) { chevron += 1 }
+    host.pump()
+
+    let rect = split.surfaceRect()
+    host.click({rect.x + 6, rect.vertCenter()})
+    Swag.require(words == 1 and chevron == 0, "the words act alone")
+    host.click(split.arrowRect().center())
+    Swag.require(words == 1 and chevron == 1, "the chevron has its own click")
+}

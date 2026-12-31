@@ -487,6 +487,7 @@ internal impl Renderer
 
         let prepared = ref .viewPreparation
         let eye      = prepared.frame.cameraPosition
+        .temporal.followCamera(cameraFrame)
         if .temporal.finished and .temporal.meshWindRevision != world.meshWindRevision
         {
             .temporal.reset()

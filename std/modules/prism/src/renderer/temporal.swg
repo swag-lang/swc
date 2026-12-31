@@ -19,6 +19,8 @@ using Core, Core.Math
 // slot freed since the previous frame did not move from where the old one was.
 struct TemporalState
 {
+    orbit:                  OrbitCamera
+    explicitCamera:         bool
     frameIndex:             u64     // Frames begun so far, this one included.
     width:                  u32     // Render size of this frame.
     height:                 u32
@@ -61,6 +63,33 @@ private struct TemporalPlacement
 
 impl TemporalState
 {
+    // Orbiting a fixed target translates the eye even when the centre
+    // stays in view. Test pan and zoom at a common orientation, then
+    // test whether the old forward direction leaves the vertical field.
+    private func jumped(previous, current: OrbitCamera)->bool
+    {
+        var aligned = previous
+        aligned.yaw = current.yaw
+        aligned.pitch = current.pitch
+        return StreamingOcclusion.isCut(aligned, current) or
+               previous.axes().back.dot(current.axes().back) < Math.cos(current.verticalFov.radians * 0.5)
+    }
+
+    // Depth reprojection cannot detect every cut, especially if most of
+    // the old view is off screen or the new one is mostly background.
+    // Direct projections still rely on the depth test for their motion.
+    mtd followCamera(frame: *const CameraFrame)
+    {
+        if .finished and (.explicitCamera != frame.explicitCamera or
+                          (not frame.explicitCamera and jumped(.orbit, frame.orbit)))
+        {
+            .reset()
+        }
+
+        .orbit = frame.orbit
+        .explicitCamera = frame.explicitCamera
+    }
+
     // Frames of the jitter sequence before it repeats, at the output size.
     const JitterPhases = 8_u32
 

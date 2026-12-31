@@ -2,6 +2,35 @@
 
 using Core, Core.Math
 
+// An orbit jump invalidates even the output-sized history. Gentle motion
+// keeps it, and the next completed view establishes a fresh reference.
+#test
+{
+    var frame: CameraFrame
+    frame.orbit.distance = 6
+    var state: TemporalState
+    state.followCamera(ref frame)
+    state.finished = true
+    state.valid = true
+    state.outputValid = true
+    frame.orbit.distance = 5.9
+    state.followCamera(ref frame)
+    Swag.require(state.finished and state.valid and state.outputValid)
+    frame.orbit.distance = 2
+    state.followCamera(ref frame)
+    Swag.require(not state.finished and not state.valid and not state.outputValid)
+    state.finished = true
+    state.followCamera(ref frame)
+    Swag.require(state.finished)
+    frame.orbit.yaw = Angle.fromDegrees(90)
+    state.followCamera(ref frame)
+    Swag.require(not state.finished)
+    state.finished = true
+    frame.explicitCamera = true
+    state.followCamera(ref frame)
+    Swag.require(not state.finished)
+}
+
 // Infinite perspective keeps a finite sky sample behind every surface depth.
 #test
 {

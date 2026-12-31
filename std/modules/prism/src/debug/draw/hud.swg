@@ -146,6 +146,7 @@ enum HudTargetKind: u8
     Badge           // The close mark of the badge `key`.
     ResetBadges     // The link after the title of the badges.
     Message         // The close mark of the log message `id`.
+    Warning         // The close mark of the warning `key`.
 }
 
 // A part of a [[Prism.DebugDraw.Hud]] that reacts to the pointer.
@@ -229,6 +230,7 @@ struct Hud
     groups:     Array!{HudGroup}
     badges:     HudBadges
     warnings:   Array!{HudWarning}
+    closedWarnings: Array!{String}
     heading:    String
     pointer:    Vector2
     pointing:   bool
@@ -458,6 +460,29 @@ impl Hud
         }
     }
 
+    // Closes the warning `key`: it stays out of sight, whatever sets it again, until
+    // [[Prism.DebugDraw.Hud.reopenWarnings]]. An error stays shown.
+    mtd closeWarning(key: string)
+        where ends .closedWarnings
+    {
+        Sync.scopedLock(ref .mutex)
+        if not .closedWarnings.contains(String.from(key))
+        {
+            .closedWarnings.add(String.from(key))
+        }
+    }
+
+    internal mtd const showsWarning(warning: *const HudWarning)->bool
+        => warning.severity == .Error or not .closedWarnings.contains(warning.key)
+
+    // Lets the closed warnings show again.
+    mtd reopenWarnings()
+        where ends .closedWarnings
+    {
+        Sync.scopedLock(ref .mutex)
+        .closedWarnings.clear()
+    }
+
     // Returns the number of warnings shown.
     mtd warningCount()->u64
     {
@@ -565,7 +590,11 @@ internal impl Hud
 
             content.groups   = .groups
             content.badges   = .badges
-            content.warnings = .warnings
+            content.warnings.clear()
+            for ref warning in .warnings where .showsWarning(warning)
+            {
+                content.warnings.add(warning)
+            }
             content.heading  = .heading
         }
 

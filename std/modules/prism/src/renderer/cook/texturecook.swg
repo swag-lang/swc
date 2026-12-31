@@ -836,6 +836,23 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
     }
 }
 
+// Tells why the cook of a texture failed.
+internal func reportTextureCookError(context: *Streaming.DecodeContext, activity: maybe *ViewActivityLog, error: any, generation: u64)
+{
+    if context.isCancelled()
+    {
+        return
+    }
+
+    var name: String = "Texture"
+    if let entry = context.entry
+    {
+        name = String.from(Path.fileName(entry.read.resource) orelse "Texture")
+    }
+
+    noteViewCookFailure(activity, name, Errors.message(error), generation)
+}
+
 // A failed header belongs to the queue. It must not decrement another
 // texture's running count.
 internal func reportTextureCookFailure(context: *Streaming.DecodeContext, activity: maybe *ViewActivityLog, generation: u64)
@@ -1848,7 +1865,11 @@ internal impl ImageStreaming
             let cook = TextureCook.fromDecode(context)
             let encoder = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
             defer #fail reportTextureCookFailure(context, activity, generation)
-            try rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder, activity, generation)
+            catch rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder, activity, generation) as error
+            {
+                reportTextureCookError(context, activity, error, generation)
+                fail error
+            }
         }
 
         image.mip0Retried = true

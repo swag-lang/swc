@@ -8,6 +8,7 @@ const ReflectionMapIndex = 20_u32
 struct MaterialShaderInput
 {
     worldPosition, geometricNormal, cameraPosition: F32x3
+    pixelDepth: f32
     tangent, bitangent: F32x3
     faceSign: f32
     texCoords: [4] F32x2
@@ -94,6 +95,7 @@ struct MaterialShaderSurface
     metallic, roughness, occlusion: f32
     emission: F32x3
     normal, tangentNormal: F32x3
+    opacity: f32
 }
 
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
@@ -707,6 +709,7 @@ struct SurfaceCore
     occlusion: f32       // In the material.
     shaderEmission: F32x3
     shaderScatter: F32x3
+    shaderOpacity: f32     // Negative when the material shader leaves the opacity of the material.
 }
 
 // Reads the retained film and the water that still covers it through one field sample.
@@ -836,6 +839,12 @@ impl SurfaceCore
                 color *= sampleDecal(material, .BaseColor, colorMap, uv, du, dv)
             }
 
+            let opacityMap = material.maps[cast(u32, SurfaceMap.Opacity)]
+            if opacityMap.x != 0
+            {
+                color.w *= sampleDecal(material, .Opacity, opacityMap, uv, du, dv).x
+            }
+
             let weight    = color.w * Swag.min(coverage, 1)
             let surface   = material.surface
             var factors   = surface.xy
@@ -861,6 +870,22 @@ impl SurfaceCore
 
 impl MaterialReader
 {
+    // Returns `color` under the decals of the scene, for a pass that shows the base color alone.
+    mtd const decaledColor(color, normal, place: F32x3)->F32x3
+    {
+        let decals = cast(u32, .material.attenuationColor.w)
+        if decals == 0
+        {
+            return color
+        }
+
+        let {dx, dy} = .placeSteps(place)
+        let face = normalize(normal) * (.isFront ? 1.0_f32 : -1.0_f32)
+        var core = SurfaceCore{baseColor: color, normal: face}
+        core.projectDecals(decals, .table, place, face, dx, dy)
+        return core.baseColor
+    }
+
     // Returns the normal of `map` on `frame`, or the one of the frame without a map.
     mtd const mappedNormal(map: SurfaceMap, frame: *const SurfaceFrame, scale: f32)->MappedNormal
     {
@@ -981,6 +1006,8 @@ impl MaterialReader
             {
                 mapped = .mappedNormal(.Normal, frame, values.z)
             }
+            // The W lane of the clip position is the distance along the view.
+            input.pixelDepth = transform(frameData.viewProjection, withAlpha(place, 1)).w
             input.tangent = frame.tangent
             input.bitangent = frame.bitangent
             input.faceSign = .isFront ? 1.0_f32 : -1.0_f32
@@ -1014,13 +1041,14 @@ impl MaterialReader
             var surface = MaterialShaderSurface{baseColor: result.baseColor, metallic: result.metallic,
                                                 specularTint: splat3(1), scatterTint: splat3(1),
                                                 roughness: result.roughness, occlusion: result.occlusion,
-                                                emission: .emission(), normal: result.normal}
+                                                emission: .emission(), normal: result.normal, opacity: -1}
             shadeMaterial(ref input, ref surface)
             result.baseColor = surface.baseColor
             result.metallic  = surface.metallic
             result.roughness = surface.roughness
             result.occlusion = clamp(surface.occlusion, 0.0_f32, 1.0_f32)
             result.shaderEmission = Swag.max(surface.emission, splat3(0))
+            result.shaderOpacity = Swag.min(surface.opacity, 1.0_f32)
             result.shaderScatter = Swag.max(surface.scatterTint, splat3(0))
             shaderSpecular = Swag.max(surface.specularTint, splat3(0))
             if not isRecorded

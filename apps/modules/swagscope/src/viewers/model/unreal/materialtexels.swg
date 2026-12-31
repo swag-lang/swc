@@ -69,8 +69,10 @@ struct TexelImage
 {
     path:       String
     color:      bool     // Read as a color, which its file may encode.
+    clamped:    bool     // Read without repeating outside one turn.
     coordinate: u32
     scale:      Vector2 = {1, 1}
+    rotation:   f32     // Radians, as a texture transform counts them.
     offset:     Vector2
 }
 
@@ -225,6 +227,17 @@ impl TexelProgram
             result += Format.toString("|%", image.path)
         }
 
+        if not .hasOneLayout()
+        {
+            for ref image in .images
+            {
+                result += Format.toString("|%,%,%,%,%,%", cast(u32, image.clamped),
+                                          cast #bit(u32, image.scale.x), cast #bit(u32, image.scale.y),
+                                          cast #bit(u32, image.offset.x), cast #bit(u32, image.offset.y),
+                                          cast #bit(u32, image.rotation))
+            }
+        }
+
         for ref node in .nodes
         {
             result += Format.toString("|%,%,%,%,%,%,%,%",
@@ -297,13 +310,41 @@ impl TexelProgram
         return #move result
     }
 
+    // Reports whether every texture and coordinate of the graph reads the same set.
+    mtd const hasOneSet()->bool
+    {
+        if .images.isEmpty()
+        {
+            return false
+        }
+
+        let set = .images[0].coordinate
+        for ref node in .nodes where node.operator == .Coordinate
+        {
+            if node.a != set
+            {
+                return false
+            }
+        }
+
+        for ref image in .images
+        {
+            if image.coordinate != set
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Reports whether one image can hold the result: its textures share a single layout.
     mtd const hasOneLayout()->bool
     {
         for ref node in .nodes where node.operator == .Coordinate
         {
             if .images.isEmpty() or .images[0].coordinate != node.a or
-               .images[0].scale != (Vector2{1, 1}) or .images[0].offset != (Vector2{0, 0})
+               .images[0].scale != (Vector2{1, 1}) or .images[0].rotation != 0 or .images[0].offset != (Vector2{0, 0})
             {
                 return false
             }
@@ -313,7 +354,9 @@ impl TexelProgram
         {
             let first = ref .images[0]
             if image.coordinate != first.coordinate or
+               image.clamped != first.clamped or
                image.scale != first.scale or
+               image.rotation != first.rotation or
                image.offset != first.offset
             {
                 return false
@@ -348,15 +391,33 @@ private func texelValueKey(value: Vector4)->String
 //
 // The result covers the largest image. The others are magnified with the wrapping filter a
 // repeated texture has.
-func computeTexels(program: *const TexelProgram, images: [..] const SourceTexture, usage: ImageUsage)->Pixel.Image fail
+func computeTexels(program: *const TexelProgram, images: [..] const SourceTexture, usage: ImageUsage, side = 0_s32)->Pixel.Image fail
 {
     // A short run keeps every register in the cache, and the operator out of the inner loop.
     const Run = 128_u64
+    let resampled = not program.hasOneLayout()
     var width, height = 1_s32
     for ref texture in images
     {
         width  = Math.max(width, texture.image.width)
         height = Math.max(height, texture.image.height)
+    }
+
+    var places: Array!{Prism.TextureTransform}
+    if resampled
+    {
+        for ref image in program.images
+        {
+            places.add({scale: image.scale, offset: image.offset, rotation: Angle.fromRadians(image.rotation)})
+        }
+
+        width  = composedSide(program, width)
+        height = composedSide(program, height)
+        if side > 0
+        {
+            width  = Math.min(width, side)
+            height = Math.min(height, side)
+        }
     }
 
     var linear: [256] f32
@@ -401,7 +462,7 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
                 let output = registers.toSlice()[index * Run until index * Run + count]
                 if node.operator == .Coordinate
                 {
-                    let v = (cast(f32, y) + 0.5) / cast(f32, height)
+                    let v = 1 - (cast(f32, y) + 0.5) / cast(f32, height)
                     for place in count
                     {
                         let u = (cast(f32, start + place) + 0.5) / cast(f32, width)
@@ -418,7 +479,15 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
                     let codes   = Swag.makeSlice(cast([*] const f32, texture.srgb ? ref linear[0] : ref even[0]), 256)
                     for place in count
                     {
-                        output[place] = decodeTexel(texture, start + place, y, width, height, codes, node.b)
+                        if resampled
+                        {
+                            let uv = places[node.a].apply({(cast(f32, start + place) + 0.5) / cast(f32, width), 1 - (cast(f32, y) + 0.5) / cast(f32, height)})
+                            output[place] = decodeTexel(texture, sampleTexel(texture, uv, program.images[node.a].clamped, codes), node.b)
+                        }
+                        else
+                        {
+                            output[place] = decodeTexel(texture, alignedTexel(texture, start + place, y, width, height, codes), node.b)
+                        }
                     }
 
                     continue
@@ -449,30 +518,62 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
     return #move result
 }
 
-private func decodeTexel(texture: *const SourceTexture, x, y: u64, width, height: s32, codes: [..] const f32, decoding: u32)->Vector4
+// Side of an image composed from textures of `side` texels: a repeated texture keeps more of
+// them, within a bound.
+func composedSide(program: *const TexelProgram, side: s32)->s32
 {
-    let image = ref texture.image
-    var value: Vector4
-    if image.width == width and image.height == height
+    var repeats: f32 = 1
+    for ref image in program.images
     {
-        value = readTexel(image, x, y, codes)
-    }
-    else
-    {
-        // Texel centers, so that a power of two of the size keeps its phase.
-        let across = (cast(f32, x) + 0.5) * image.width / width - 0.5
-        let down   = (cast(f32, y) + 0.5) * image.height / height - 0.5
-        let left   = Math.floor(across)
-        let top    = Math.floor(down)
-        let x0     = cast(u64, cast(s32, left) + image.width) % cast(u64, image.width)
-        let y0     = cast(u64, cast(s32, top) + image.height) % cast(u64, image.height)
-        let x1     = (x0 + 1) % cast(u64, image.width)
-        let y1     = (y0 + 1) % cast(u64, image.height)
-        let upper  = Vector4.lerp(readTexel(image, x0, y0, codes), readTexel(image, x1, y0, codes), across - left)
-        let lower  = Vector4.lerp(readTexel(image, x0, y1, codes), readTexel(image, x1, y1, codes), across - left)
-        value = Vector4.lerp(upper, lower, down - top)
+        repeats = Math.max(repeats, Math.max(Math.abs(image.scale.x), Math.abs(image.scale.y)))
     }
 
+    return cast(s32, Math.min(cast(f32, side) * Math.ceil(repeats), cast(f32, Math.max(2048, side))))
+}
+
+// The texel of an image as large as the result, or magnified into it.
+private func alignedTexel(texture: *const SourceTexture, x, y: u64, width, height: s32, codes: [..] const f32)->Vector4
+{
+    let image = ref texture.image
+    if image.width == width and image.height == height
+    {
+        return readTexel(image, x, y, codes)
+    }
+
+    // Texel centers, so that a power of two of the size keeps its phase.
+    let across = (cast(f32, x) + 0.5) * image.width / width - 0.5
+    let down   = (cast(f32, y) + 0.5) * image.height / height - 0.5
+    return filterTexels(image, across, down, false, codes)
+}
+
+// The texel of an image at the coordinates `uv`.
+private func sampleTexel(texture: *const SourceTexture, uv: Vector2, clamped: bool, codes: [..] const f32)->Vector4
+{
+    let image = ref texture.image
+    let u     = clamped ? Math.saturate(uv.x) : uv.x - Math.floor(uv.x)
+    let v     = clamped ? Math.saturate(uv.y) : uv.y - Math.floor(uv.y)
+    return filterTexels(image, u * image.width - 0.5, (1 - v) * image.height - 0.5, clamped, codes)
+}
+
+private func filterTexels(image: *const Pixel.Image, across, down: f32, clamped: bool, codes: [..] const f32)->Vector4
+{
+    let left = Math.floor(across)
+    let top  = Math.floor(down)
+    let x0   = texelPlace(cast(s32, left), image.width, clamped)
+    let y0   = texelPlace(cast(s32, top), image.height, clamped)
+    let x1   = texelPlace(cast(s32, left) + 1, image.width, clamped)
+    let y1   = texelPlace(cast(s32, top) + 1, image.height, clamped)
+    let upper = Vector4.lerp(readTexel(image, x0, y0, codes), readTexel(image, x1, y0, codes), across - left)
+    let lower = Vector4.lerp(readTexel(image, x0, y1, codes), readTexel(image, x1, y1, codes), across - left)
+    return Vector4.lerp(upper, lower, down - top)
+}
+
+private func texelPlace(place, size: s32, clamped: bool)->u64
+    => cast(u64, clamped ? Math.clamp(place, 0, size - 1) : (place + size) % size)
+
+private func decodeTexel(texture: *const SourceTexture, sampled: Vector4, decoding: u32)->Vector4
+{
+    var value = sampled
     if texture.flipGreen
     {
         value.y = 1 - value.y

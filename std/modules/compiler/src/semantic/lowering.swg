@@ -184,6 +184,7 @@ struct LoweredProgram
 
     // Calls that can omit checks in a standalone executable, either for private destinations or when no code holds a value.
     internal privateWriters: Array!{Semantic.PrivateWriter}
+    internal borrowRelays:   Semantic.BorrowRelays     // Values that the callers of a function can already hold
     internal freeWrites:     [3] u32 = [NoValue, NoValue, NoValue]
     internal lentCount:      u32     // First functions of the module, whose code is in the memory of a file
 }
@@ -876,9 +877,11 @@ internal impl Lowering
         Semantic.checkAssertionEffects(ref .program)
 
         var writers: Array!{Semantic.PrivateWriter}
-        Semantic.settleBorrows(ref .program, ref writers)
+        var relays:  Semantic.BorrowRelays
+        Semantic.settleBorrows(ref .program, ref writers, ref relays)
         var result = .conclude()
         result.privateWriters = #move writers
+        result.borrowRelays   = #move relays
         if keys != null
         {
             deref keys = .keys()

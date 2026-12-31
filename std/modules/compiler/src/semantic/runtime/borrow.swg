@@ -72,8 +72,13 @@ const BorrowText = """
     if __isInterpreted != 0 { __holdValue(record, address, size, location) }
     else
     {
-    __freeGuard     = ref __guardRelease
+    // Every thread reads them: writing them again at each call would take them from the other processors.
+    if __freeGuard != ref __guardRelease
+    {
     __forgetBorrows = ref __valueBorrowForget
+    __freeGuard     = ref __guardRelease
+    }
+
     __valueBorrowEnter(record, address, size, location)
     }
     }
@@ -301,7 +306,7 @@ func guardRange(body: *Body, address, count: IrValue, unit: u64, node: NodeId)
 // Writes
 
 // Tells where the addresses of a function come from.
-private struct AddressRoots
+struct AddressRoots
 {
     roots: Array!{u32}     // For each value, the stack variable or the parameter that it is an address in, or one of the next ones
 }
@@ -310,10 +315,10 @@ private struct AddressRoots
 private const UnknownRoot = Swag.U32.Max
 
 // The value can be any address.
-private const AnyRoot = Swag.U32.Max - 1
+const AnyRoot = Swag.U32.Max - 1
 
 // First number of the parameters, after those of the stack variables.
-private const ParamRoots = 0x4000_0000_u32
+const ParamRoots = 0x4000_0000_u32
 
 impl AddressRoots
 {
@@ -374,6 +379,9 @@ impl AddressRoots
             }
         }
     }
+
+    // Returns the number of what a value is an address in, which is no number of a variable or parameter when nothing tells it.
+    mtd const rootOf(value: IrValue)->u32 => .roots[value]
 
     // Returns the stack variable that a value is an address in, or `NoValue`.
     mtd const slotOf(value: IrValue)->u32 => .roots[value] < ParamRoots ? .roots[value] : NoValue
@@ -552,6 +560,7 @@ private struct BorrowReview
     sources: Array!{AddressRoots}      // Origins of the addresses, shared by all the calls to the same function
     missing: HashSet!{u32}             // Functions of the module whose code comes later, about which nothing is known
     writes:  Array!{bool}              // For each function of the module, whether it can write what its caller sees
+    uses:    AddressUses               // What they do with the addresses that they receive
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
     indexed: u32 = NoValue             // Caller whose definitions are known
     sites:   Array!{u32}               // Sole definition of each value of that caller
@@ -560,6 +569,8 @@ private struct BorrowReview
     guard:   u32                       // The one that asks whether a write is free
     range:   u32                       // The one that checks an explicit memory range
     leave:   u32                       // The one that gives a value back
+    lent:    HashTable!{u64, u64}      // Bytes that a call protects, by function and by value that it gives. Empty unless `relays` is there
+    relays:  maybe *BorrowRelays       // Receives the borrows that depend on the callers of a function
 }
 
 private impl BorrowReview
@@ -610,6 +621,14 @@ private impl BorrowReview
             .sources[i].find(code)
         }
 
+        var isMissing: Array!{bool}
+        isMissing.reserve(functions.count)
+        for ref code, i in functions
+        {
+            isMissing.add(.writes[i] or code.isReplaced)
+        }
+
+        .uses.build(functions.toSlice(), .sources.toSlice(), isMissing.toSlice(), [.enter, .guard, .range, .leave])
         var hasChanged = true
         while hasChanged
         {
@@ -741,7 +760,7 @@ private impl BorrowReview
             return false
 
         case .Store where origins.slotOf(inst.a) != NoValue and
-                          code.slots[origins.slotOf(inst.a)].isShown and
+                          code.slots[origins.slotOf(inst.a)].isCopy and
                           inst.type == .I64:
 
             // It tells a debugger where the parameter is.
@@ -773,6 +792,69 @@ private impl BorrowReview
         }
 
         return false
+    }
+
+    // Returns whether nothing can write in a stack variable while a call holds it, from the instruction `first` to those
+    // that give back `record`.
+    //
+    // Only the function and what it calls know the address of the variable when it does not escape.
+    mtd const isUntouched(code: *const IrFunction, origins: *const AddressRoots, first: u64, record, slot: u32)->bool
+    {
+        // Blocks to follow. A value is given back soon after the call, on each of its ways out.
+        const MaxBlocks = 32
+        var blocks: Array!{u32}
+        for ref block, i in code.blocks where first >= block.first and first - block.first < block.count
+        {
+            blocks.add(cast(u32, i))
+            break
+        }
+
+        for var i = 0_u64; i < blocks.count; i += 1
+        {
+            let block   = ref code.blocks[blocks[i]]
+            var isEnded = false
+            for at in (i == 0 ? first : cast(u64, block.first)) until block.first + block.count
+            {
+                let inst = code.code[at]
+                if inst.op == .Call and
+                   inst.a == .leave and
+                   origins.slotOf(code.arguments[inst.b]) == record
+                {
+                    isEnded = true
+                    break
+                }
+
+                if .uses.writesSlot(code, origins, inst, slot)
+                {
+                    return false
+                }
+            }
+
+            if isEnded
+            {
+                continue
+            }
+
+            for next in successorsOf(code.lastOf(block))
+            {
+                if next == blocks[0]
+                {
+                    return false
+                }
+
+                if not Slice.contains(blocks.toSlice(), next)
+                {
+                    blocks.add(next)
+                }
+            }
+
+            if blocks.count > MaxBlocks
+            {
+                return false
+            }
+        }
+
+        return blocks.count != 0
     }
 
     // Look up the addresses and sizes of all the calls in one pass over the caller.
@@ -1501,6 +1583,150 @@ private impl BorrowReview
         return true
     }
 
+    // Returns the number of bytes that a call holds, or the largest number when it is not a constant.
+    mtd heldSize(code: *const IrFunction, caller, size: u32)->u64
+    {
+        .indexCaller(code, caller)
+        var left  = Swag.U64.Max
+        let bytes = .definition(code, size, ref left)
+        return bytes.op == .Const ? bytes.imm : Swag.U64.Max
+    }
+
+    // Returns how many bytes of the stack variable `slot` follow an address in it, wherever a checked index leads. It is zero
+    // when the address can be outside.
+    mtd roomIn(code: *const IrFunction, caller, address, slot: u32)->u64
+    {
+        .indexCaller(code, caller)
+        var left   = Swag.U64.Max
+        let offset = .fieldOffset(code, address, slot, ref left, maximum: true)
+        let size   = cast(u64, code.slots[slot].size)
+        return offset < size ? size - offset : 0
+    }
+
+    // Forgets that a call protects `value`: something can still write there once the call has read it.
+    mtd forgetLoan(caller, value: u32)
+    {
+        if .relays
+        {
+            discard .lent.remove((cast(u64, caller) << 32) | value)
+        }
+    }
+
+    // Notes the borrows left in a function that hold a part of one of its parameters.
+    mtd findRelays(code: *const IrFunction, caller: u32)
+    {
+        let relays = .relays
+        if not relays
+        {
+            return
+        }
+
+        let roots = ref .sources[caller]
+        for ref inst, i in code.code where inst.op == .Call and inst.a == .enter
+        {
+            let param = roots.paramOf(code.arguments[inst.b + 1])
+            if param == NoValue
+            {
+                continue
+            }
+
+            .indexCaller(code, caller)
+            let bytes = .lent.tryFind((cast(u64, caller) << 32) | code.arguments[inst.b + 1])
+            let start = .paramOffset(code, code.arguments[inst.b + 1], param)
+            if not bytes or bytes.value == 0 or start > Swag.U64.Max - bytes.value
+            {
+                continue
+            }
+
+            let record = roots.slotOf(code.arguments[inst.b])
+            var relay  = ParamRelay{function: caller, at: cast(u32, i), param: param, firstEnd: cast(u32, relays.ends.count), bytes: start + bytes.value}
+            for ref last, at in code.code where last.op == .Call and last.a == .leave and roots.slotOf(code.arguments[last.b]) == record
+            {
+                relays.ends.add(cast(u32, at))
+            }
+
+            relay.endCount = cast(u32, relays.ends.count) - relay.firstEnd
+            relays.relays.add(relay)
+        }
+    }
+
+    // Returns the constant distance from the parameter `param` to an address in it, or the largest number.
+    mtd const paramOffset(code: *const IrFunction, value, param: u32)->u64
+    {
+        const MaxSteps = 8
+        var at     = value
+        var offset = 0_u64
+        var left   = Swag.U64.Max
+        for _ in MaxSteps
+        {
+            if at == param
+            {
+                return .sites[param] == NoValue ? offset : Swag.U64.Max
+            }
+
+            let base = .definition(code, at, ref left)
+            let step = base.op == .Add ? .definition(code, base.b, ref left) : IrInst{op: .Const}
+            if base.op != .Copy and base.op != .Add or step.op != .Const or step.imm > Swag.U32.Max
+            {
+                break
+            }
+
+            offset += step.imm
+            at     = base.a
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Finds the calls that protect the parameters of `relays`: those that hold the value, and those that give a stack
+    // variable which nothing can write meanwhile.
+    mtd findLoans()
+    {
+        let relays = .relays
+        if not relays
+        {
+            return
+        }
+
+        var isRelayed: Array!{bool}
+        isRelayed.resize(.uses.paramCount())
+        for ref it in relays.relays
+        {
+            isRelayed[.uses.indexOf(it.function, it.param)] = true
+        }
+
+        for ref code, caller in .program.module.functions
+        {
+            let roots    = ref .sources[caller]
+            var hasSlots = false
+            for ref inst, at in code.code where inst.op == .Call and not .isCheck(inst)
+            {
+                for param in cast(u32, inst.imm) where isRelayed[.uses.indexOf(inst.a, param)]
+                {
+                    let value = code.arguments[inst.b + param]
+                    let known = .lent.tryFind((cast(u64, caller) << 32) | value)
+                    var bytes = known ? known.value : 0_u64
+                    let slot  = roots.slotOf(value)
+                    if bytes == 0 and slot != NoValue
+                    {
+                        if not hasSlots
+                        {
+                            hasSlots = true
+                            .uses.readSlots(code, roots)
+                        }
+
+                        bytes = .uses.slotEscapes[slot] or .uses.writesSlot(code, roots, inst, slot) ? 0_u64 : .roomIn(code, cast(u32, caller), value, slot)
+                    }
+
+                    if bytes != 0
+                    {
+                        relays.loans.add({cast(u32, caller), cast(u32, at), inst.a, param, bytes})
+                    }
+                }
+            }
+        }
+    }
+
     // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
     mtd review(code: *IrFunction, caller: u32)
     {
@@ -1508,6 +1734,7 @@ private impl BorrowReview
         var free: Array!{u32}
         var left     = LocationBudget
         var hasRange = false
+        var hasSlots = false     // `uses` knows the stack variables of this function
         for i in code.code.count where code.code[i].op == .Call
         {
             let opening = code.code[i]
@@ -1519,7 +1746,24 @@ private impl BorrowReview
 
             let address = code.arguments[opening.b + 1]
             let record  = roots.slotOf(code.arguments[opening.b])
-            if .isQuiet(code, roots, i + 1, record)
+            let held    = roots.slotOf(address)
+            if .relays
+            {
+                let size = .heldSize(code, caller, code.arguments[opening.b + 2])
+                .lent.add((cast(u64, caller) << 32) | address, size == Swag.U64.Max ? 0 : size)
+            }
+
+            if held != NoValue and not hasSlots
+            {
+                hasSlots = true
+                .uses.readSlots(code, roots)
+            }
+
+            if .isQuiet(code, roots, i + 1, record) or
+               held != NoValue and
+               not .uses.slotEscapes[held] and
+               .roomIn(code, caller, address, held) >= .heldSize(code, caller, code.arguments[opening.b + 2]) and
+               .isUntouched(code, roots, i + 1, record, held)
             {
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
@@ -1563,10 +1807,18 @@ private impl BorrowReview
                 continue
             }
 
-            let target = code.code[j].a
-            let safe   = not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
-            if safe or .isSeparate(code, caller, i, j, place, ref left)
+            let target  = code.code[j].a
+            let isFree  = not .writes[target]
+            let isEarly = not isFree and
+                          .readsEarly(target, place) and
+                          (not isPair or .readsEarly(target, place + 1))
+            if isFree or isEarly or .isSeparate(code, caller, i, j, place, ref left)
             {
+                if isEarly
+                {
+                    .forgetLoan(caller, address)
+                }
+
                 free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
             }
@@ -1580,6 +1832,7 @@ private impl BorrowReview
             }
         }
 
+        .findRelays(code, caller)
         if (hasRange or not free.isEmpty()) and not .program.machine.isDevice
         {
             .indexCaller(code, caller)
@@ -1594,8 +1847,41 @@ struct PrivateWriter
     caller, at, target, guard: u32
 }
 
+// Holds what lets a program leave out the borrow of a parameter that a function gives to another one, because each call of
+// the function already protects it.
+//
+// A call that holds a value holds it until the function returns, and so during all the calls that the function makes. A
+// write in the value then stops the program at the same instruction with the borrow of the first call alone. When nothing
+// at all can write in the value during the first call, no borrow has anything to find.
+//
+// Only the native program knows all the calls of a function, once it has its entry points. See [[Compiler.dropRelays]].
+struct BorrowRelays
+{
+    loans:  Array!{ParamLoan}
+    relays: Array!{ParamRelay}
+    ends:   Array!{u32}       // Calls that give back the values of `relays`
+    enter:  u32 = NoValue     // The function that tells the runtime that a call holds a value
+    leave:  u32 = NoValue     // The one that gives it back
+}
+
+// A call whose argument `param` is protected until it returns.
+struct ParamLoan
+{
+    caller, at, target, param: u32
+    bytes: u64     // Those that are protected, from the argument on
+}
+
+// A call that holds a part of the parameter `param` of its function, up to its byte `bytes`.
+struct ParamRelay
+{
+    function, at, param, firstEnd, endCount: u32
+    bytes: u64
+}
+
 // Forgets the values that a call holds while nothing can write them, once all the functions are known.
-func settleBorrows(program: *Program, writers: maybe *Array!{PrivateWriter} = null)
+//
+// `writers` and `relays` receive the checks that depend on all the calls of a function.
+func settleBorrows(program: *Program, writers: maybe *Array!{PrivateWriter} = null, relays: maybe *BorrowRelays = null)
 {
     if not program.holdsValues
     {
@@ -1617,12 +1903,20 @@ func settleBorrows(program: *Program, writers: maybe *Array!{PrivateWriter} = nu
         discard judge.missing.add(program.function(end.function).target)
     }
 
+    if relays and program.isFile and not program.hasRuntime and not program.machine.isDevice
+    {
+        relays.enter = judge.enter
+        relays.leave = judge.leave
+        judge.relays = relays
+    }
+
     judge.findWrites()
     for ref code, i in program.module.functions
     {
         judge.review(code, cast(u32, i))
     }
 
+    judge.findLoans()
     if writers and
        program.isFile and
        not program.isLoaded and

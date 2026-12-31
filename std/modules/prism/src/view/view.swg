@@ -1076,7 +1076,8 @@ impl View
                 meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
                 textures: .activity.cooks[cast(u32, ViewCook.Textures)],
                 pipelines: pipelines, pipelineName: pipelineName, accelerationRestored: .activity.accelerationRestored,
-                bc1: .activity.bc1, bc5: .activity.bc5, cache: .activity.cache}
+                bc1: .activity.bc1, bc5: .activity.bc5, cache: .activity.cache,
+                loading: .activity.streaming}
     }
 
     // Draws with the shader files of Prism as soon as they are saved, in place of those of the program, which goes on.

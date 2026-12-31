@@ -1497,6 +1497,7 @@ private impl Renderer
             if cluster.place.chunk != ClusterPagePool.NoChunk
             {
                 cluster.uploadSequence   = device.transferSequence()
+                streaming.planner?.clusters.uploads.pushBack({{meshIndex, number}, cluster.uploadSequence})
                 streaming.reservedBytes += cluster.place.bytes
                 if cluster.mapped
                 {

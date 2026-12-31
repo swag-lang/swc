@@ -21,6 +21,7 @@ in the shader namespace supplied by Prism. Its inputs are `time` (animation seco
 and [[Prism.Material.extraShaderParameters]]).
 Materials can share the source with different parameters. Animation channels can drive each
 parameter through [[Prism.AnimationPath.MaterialShaderParameter]].
+`pixelDepth` is the distance to the eye along the view, in scene units.
 `objectCenter` is the world center of the placement bounds. `instanceRandom` is the value
 from [[Prism.Node.instanceRandom]], or zero without a supplied value.
 `objectOrigin` is the world position of the draw's local origin. `objectAxisX`,
@@ -42,7 +43,8 @@ texture or an index outside the material's range reads white.
 The function can read and replace `baseColor` (linear RGB), `metallic`, `roughness` and `occlusion`
 (each in [0, 1]) on the surface, and `emission` (linear RGB radiance). The initial values come
 from the material and its textures. `specularTint` and `scatterTint` multiply the specular reflectance and
-diffuse transmission respectively. Both default to white. A shader can also write a world-space `normal`, or set
+diffuse transmission respectively. Both default to white. `opacity` replaces the one of a blended
+material when it is not negative, its initial value. A shader can also write a world-space `normal`, or set
 `tangentNormal` to a nonzero signed normal in the surface tangent frame.
 
 The source can also define `func displaceMaterial(input: *const MaterialShaderInput)->F32x3`.

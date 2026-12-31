@@ -149,6 +149,21 @@ struct ViewCookStats
         bc1:                  u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:                  u32               // Successful image cooks that selected BC5, excluding cache hits.
         cache:                Cook.CacheStats   // Cook-cache counters from the last published frame.
+        loading:              bool              // Whether the last frame left geometry or images to read, decode or place.
+    }
+}
+
+impl ViewCookStats
+{
+    // Returns whether data that the scene waits for is being cooked, compiled or read.
+    mtd const isWorking()->bool
+    {
+        for count in [.shaders, .environment, .meshes, .textures, .pipelines] where count.queued or count.cooking
+        {
+            return true
+        }
+
+        return .loading
     }
 }
 
@@ -180,9 +195,11 @@ internal struct ViewActivityLog
     bc1:                  u32
     bc5:                  u32
     accelerationRestored: bool
+    streaming:            bool             // Whether the last frame left geometry or images to read, decode or place.
     cookGeneration:       u64              // Changes when the view replaces its source scene.
     cooks:                [ViewCookKinds] ViewCookCount     // Per [[Prism.ViewCook]], since the scene was set.
     group:                ViewPrepareGroup     // The log group of the work, while it lasts.
+    failures:             Array!{String}     // Why cooks failed, since the scene was set. The first ones only.
     pipelineWork:         Array!{ViewPipelineWork}
     pipelineTicket:       u64
 }
@@ -311,9 +328,31 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
     }
 }
 
-// A retry leaves no warning.
+// A retry leaves no warning. The HUD tells that meshes are degraded, and the failures tell why.
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string, generation: u64)
-    => reportViewCookProblem(log, .Meshes, name, message, generation: generation)
+{
+    if message.count
+    {
+        noteViewCookFailure(log, name, message, generation)
+        reportViewCookProblem(log, .Meshes, name, "some are degraded", generation: generation)
+    }
+}
+
+// Records why the cook of `name` failed, for [[Prism.View.cookFailures]].
+internal func noteViewCookFailure(log: maybe *ViewActivityLog, name, message: string, generation: u64)
+{
+    const MaximumFailures = 256_u64
+    if not log
+    {
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    if generation == log.cookGeneration and log.failures.count < MaximumFailures
+    {
+        log.failures.add(Format.toString("%: %", name, message))
+    }
+}
 
 internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever, generation = Swag.U64.Max)
 {
@@ -330,6 +369,12 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
 
     if let hud = log.hud where log.logs and message.count
     {
+        if lifetime == DebugDraw.Hud.Forever
+        {
+            hud.setWarning(cookWarningKey(kind), Format.toString("%: %", cookName(kind), message), .Warning)
+            return
+        }
+
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
         hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, lifetime)
     }
@@ -497,14 +542,18 @@ internal func resetViewCooks(log: *ViewActivityLog)->u64
     log.bc1 = 0
     log.bc5 = 0
     log.accelerationRestored = false
+    log.failures.clear()
     let queued  = log.cooks[cast(u32, ViewCook.Pipelines)].queued
     let shaders = log.cooks[cast(u32, ViewCook.Shaders)].cooking
+    // The device keeps its pipelines, those that failed too, when a complete scene replaces its first part.
+    let failed  = log.cooks[cast(u32, ViewCook.Pipelines)].failed
     for index in log.cooks.count
     {
         log.cooks[index] = {}
     }
 
     log.cooks[cast(u32, ViewCook.Pipelines)].queued = queued
+    log.cooks[cast(u32, ViewCook.Pipelines)].failed = failed
     log.cooks[cast(u32, ViewCook.Shaders)].cooking  = shaders
 
     log.group.reset(log.hud)

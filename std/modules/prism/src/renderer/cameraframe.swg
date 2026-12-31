@@ -141,7 +141,7 @@ impl CameraFrame
         }
 
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
-        if resolution.dynamic and resolution.targetMs > 0
+        if resolution.dynamic and resolution.targetMs > 0 and not resolution.still
         {
             if explicitCamera
             {
@@ -156,9 +156,13 @@ impl CameraFrame
             }
         }
 
-        .updateScale(resolution)
-        .lodPixels *= .resolution.detail.scale
-        let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
+        if not resolution.still
+        {
+            .updateScale(resolution)
+        }
+
+        let scale = resolution.still ? 1.0_f32 : .resolution.scale
+        let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(scale), Upscaler.supports(features))
         .width          = size.width
         .height         = size.height
         .clusterScale   = resolution.dynamic and .outputHeight > 0 ? Math.min(1.0_f32, cast(f32, .height) / .outputHeight) : 1
@@ -263,7 +267,6 @@ impl CameraFrame
         let resized = .resolution.resize(.outputWidth, .outputHeight, resolution)
         if not resolution.dynamic
         {
-            .resolution.detail = {}
             .resolution.reducedForTime = false
             let scale = .requestedScale > 0 ? .requestedScale : 1
             if DynamicResolution.snapped(scale, resolution) != .resolution.scale
@@ -284,24 +287,10 @@ impl CameraFrame
 
         if not resized
         {
-            // The cluster footprint already follows the render size. Do not
-            // apply the same overrun twice while the raster grid can shrink.
-            let resizedGrid = .resolution.updateMeasured(frameMs, outputMs, resolution)
-            if resizedGrid
-            {
-                .resolution.detail.over = 0
-                .resolution.detail.roomy = 0
-                .resolution.detail.settle = DynamicResolution.SettleFrames
-            }
-            else if .resolution.scale <= resolution.minScale or .resolution.detail.scale < 1 and frameMs <= resolution.targetMs
-            {
-                .resolution.detail.observe(frameMs - outputMs, resolution.targetMs - outputMs,
-                                           Math.max(.outputWidth, .outputHeight), .resolution.motionFrames != 0)
-            }
+            discard .resolution.updateMeasured(frameMs, outputMs, resolution)
         }
         else
         {
-            .resolution.detail = {}
             .resolution.reducedForTime = false
         }
     }

@@ -53,6 +53,7 @@ struct ImportReport
     missingTextures:    u64
     issues:             Array!{ImportIssue}
     unreportedCount:    u64
+    cookFailures:       Array!{String}     // Why Prism could not cook some of the resources.
 }
 
 impl ImportReport

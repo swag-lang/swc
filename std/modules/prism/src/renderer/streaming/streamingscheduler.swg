@@ -78,6 +78,9 @@ impl StreamingFrameBudget
     // Longest stretch of the time slices, so that one exceptional frame does not cause another.
     const MaxPace = 32.0_f64
 
+    // The same for a frame that a view waits for.
+    const MaxFramePace = 8.0_f64
+
     // Returns how much to stretch the time slices after a frame of `lastMs`. They are shares of the
     // target frame: kept fixed under a scene that misses it by far, they would leave streaming a
     // few calls a second, and the scene would wait minutes for the data that makes it cheaper.

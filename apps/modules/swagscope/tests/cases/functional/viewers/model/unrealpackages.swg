@@ -289,8 +289,8 @@ func editorPackageWithMeshImport(version: u32, ue5Version = 0_u32)->Array!{u8}
 
 #test
 {
-    // Wide images use independent horizontal strips. The final single-pixel strip has
-    // only one row band, while the two wider strips restart their predictors at row 64.
+    // Wide images use independent vertical strips, rounded up to 64 bytes. The last one has
+    // only one row band, while the first one restarts its predictor at row 64.
     const Stride = 1025 * 4_u64
     const Height = 128_u32
     const Rightmost = 1024 * 4_u64
@@ -303,12 +303,32 @@ func editorPackageWithMeshImport(version: u32, ue5Version = 0_u32)->Array!{u8}
     source[Stride * 65] = 3
     source[Rightmost] = 18
     source[Stride * 64 + Rightmost] = 20
-    copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height, delta: true)
+    copyUnrealDeltaRows(source.toSlice(), target.toSlice(), Stride, Height, 4, 1)
     Swag.require(target[Stride * 127] == 250 and target[Stride * 126] == 4)
     Swag.require(target[Stride * 63] == 31 and target[Stride * 62] == 34)
     Swag.require(target[Stride * 63 + Rightmost] == 38)
-    copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height, delta: false)
+    copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height)
     Swag.require(target[Stride * 126] == 10 and target[Stride * 63 + Rightmost] == 20)
+}
+
+#test
+{
+    // Samples of two and four bytes carry a bias.
+    let words: [2] u16 = [500, 0x8081]
+    var wide:  [2] u16
+    copyUnrealDeltaRows(Slice.asBytes(words), Slice.asMutableBytes(wide), 2, 2, 2, 2)
+    Swag.require(wide[1] == 500 and wide[0] == 501)
+
+    let longs: [2] u32 = [70000, 0x8080807F]
+    var wider: [2] u32
+    copyUnrealDeltaRows(Slice.asBytes(longs), Slice.asMutableBytes(wider), 4, 2, 4, 4)
+    Swag.require(wider[1] == 70000 and wider[0] == 69999)
+
+    // A gray image has one byte per pixel.
+    let grays: [2] u8 = [250, 10]
+    var gray:  [2] u8
+    copyUnrealDeltaRows(grays, gray, 1, 2, 1, 1)
+    Swag.require(gray[1] == 250 and gray[0] == 4)
 }
 
 #[Swag.TestTag("stress")]

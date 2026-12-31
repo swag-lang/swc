@@ -132,7 +132,7 @@ impl Package
 
         result.version = legacy <= -8 ? try reader.number!{u32}() : 0
         let version = result.version
-        if version and (version < 1003 or version > 1018)
+        if version and (version < 1000 or version > 1018)
         {
             fail UnsupportedFormatError{"This UE5 object version is outside the preview's supported range."}
         }

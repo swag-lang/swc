@@ -17,7 +17,6 @@ struct Texts
     ui_MissingUnrealMeshes:        string = "% unresolved Unreal mesh references"
     ui_SubstituteUnrealMeshes:     string = "% Unreal mesh references with substitute geometry"
     ui_MissingUnrealMaterials:    string = "% unresolved Unreal material or texture references"
-    ui_ApproximateUnrealMaterials: string = "% approximated materials"
     ui_Grid:                       string = "Grid"
     cmd_ShowGrid:                  string = "Show Grid"
     cmd_HideGrid:                  string = "Hide Grid"

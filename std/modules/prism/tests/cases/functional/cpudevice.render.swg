@@ -60,3 +60,39 @@ func square(material: Prism.Material)->Prism.Scene
     let center = frames[0].pixelColor(48, 48)
     Console.println(Format.toString("center % % % %", center.r, center.g, center.b, center.a))
 }
+
+// Returns the color at the center of a white square under a red decal, in neutral lighting.
+func colorUnderDecal(gpu: IDevice, opacity: u8, receives: bool)->Pixel.Color
+{
+    var scene = square(Prism.Material{ignoresDecals: not receives})
+    let texel: [4] u8 = [opacity, opacity, opacity, 255]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
+    scene.samplers.add(Prism.Sampler{})
+    scene.textures.add(Prism.Texture{image: 0, sampler: 0})
+
+    var paint = Prism.Material{alphaMode: .Blend, baseColor: {1, 0, 0, 1}}
+    paint.setTexture(.Opacity, {texture: 0})
+    scene.materials.add(paint)
+    scene.decals.add({boxToWorld: Matrix4x4.createScale({2, 2, 2}), material: 1})
+
+    var settings = cpuRenderSettings()
+    settings.neutralLighting = true
+    var frames: Array!{Pixel.Image}
+    expect renderScene(gpu, ref scene, 32, ref frames, ref settings, 1)
+    return frames[0].pixelColor(16, 16)
+}
+
+// Neutral lighting shows the decals of the scene, through their opacity map, on the materials that accept them.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+
+    let shown   = colorUnderDecal(gpu, 255, receives: true)
+    let clear   = colorUnderDecal(gpu, 0, receives: true)
+    let refused = colorUnderDecal(gpu, 255, receives: false)
+    Swag.require(shown.r > shown.g + 60, "the decal is missing")
+    Swag.require(clear.r == clear.g and clear.g == clear.b, "the opacity map is ignored")
+    Swag.require(refused.r == clear.r and refused.g == clear.g, "the material still shows the decal")
+}

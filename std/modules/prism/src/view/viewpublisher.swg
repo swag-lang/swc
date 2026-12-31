@@ -547,7 +547,7 @@ internal impl ViewOutput
         let goal = CameraFrame.renderSize(size.outputWidth, size.outputHeight, policy.clampScale(1), renderer.supportsUpscaling())
         let below = size.renderWidth < goal.width or size.renderHeight < goal.height
         let controller = renderer.dynamicResolution
-        .hudState.budgets.checkQuality(size, .hudState.settings.resolution and below and controller.reducedForTime, controller.detail.scale, now)
+        .hudState.budgets.checkQuality(size, .hudState.settings.resolution and below and controller.reducedForTime, now)
         .hudState.updateWarnings(ref view.hud, memory, now, cook, view.shaderReload().message)
         scope
         {
@@ -555,7 +555,7 @@ internal impl ViewOutput
             view.activity.cache = cook
         }
 
-        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty(), renderer.settings.resolution.still)
         view.publishMemory(memory, ref .hudState.budgets)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         if not view.borrowed
@@ -571,6 +571,12 @@ internal impl ViewOutput
         reportViewLoads(ref view.activity, renderer.meshStreaming ? .meshLoads : Streaming.LoaderStats{},
                         renderer.imageStreaming ? .imageLoads : Streaming.LoaderStats{})
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
+        scope
+        {
+            Sync.scopedLock(ref view.activity.mutex)
+            view.activity.streaming = imagesBusy or meshesBusy or (renderer.meshStreaming and (renderer.meshStreaming.planner?.clusters.hasLoads() orelse false))
+        }
+
         if record.failure.isEmpty()
         {
             view.snapshot.addFrame(record.request.serial, record.request.requestedAt, .imageLoads, .meshLoads)

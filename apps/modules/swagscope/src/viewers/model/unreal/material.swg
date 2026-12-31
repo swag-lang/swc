@@ -47,6 +47,9 @@ struct MaterialLibrary
     report:       ImportReport
     textureBytes: u64
     programs:     HashTable!{u32, TextureProgram}
+    clampedTextures: HashTable!{u32, u32}     // The clamped reading of a texture,
+    clampedSources:  HashTable!{u32, u32}     // and the texture it reads.
+    clampSampler:    u32 = Prism.NoSampler
     landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
     layerNames:   HashTable!{String, String}
     landscapeFailures: HashTable!{String, String}
@@ -288,8 +291,15 @@ impl MaterialLibrary
                 // Only a bound shader supersedes the corresponding bake failures.
                 // Keep all other diagnostics, including failures on unrelated pins.
                 let hadProblems = not input.problems.isEmpty()
+                let isWhole = shader.blockedNode.isEmpty()
                 for index in reversed(input.problems.count)
                 {
+                    if isWhole and index < 64 and (input.spatialProblems & (1_u64 << index)) != 0
+                    {
+                        input.problems.removeAtOrdered(index)
+                        continue
+                    }
+
                     for blocked, slot in input.blockedProblem where blocked == index + 1 and (shader.outputs & (1_u32 << cast(u32, slot)))
                     {
                         input.problems.removeAtOrdered(index)
@@ -438,9 +448,9 @@ impl MaterialLibrary
 
             if boundGraph and shader.missingDistanceField
             {
-                detail += " DistanceFieldApproxAO uses full visibility because no scene distance field is available."
+                detail += " No scene distance field is available, so its nodes read as far from every surface."
             }
-            if not boundGraph and not shader.blockedNode.isEmpty()
+            if not shader.blockedNode.isEmpty()
             {
                 detail += Format.toString(" % shader translation stopped at '%'.", shader.blockedInput, shader.blockedNode)
             }
@@ -466,6 +476,39 @@ impl MaterialLibrary
 
     private mtd texture(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage,
                         failure: maybe *String = null)->Prism.TextureRef
+    {
+        var result = .repeatedTexture(scene, mounts, value, usage, failure)
+        if value.clamped and result.isPresent()
+        {
+            result.texture = .clampedTexture(scene, result.texture)
+        }
+
+        return result
+    }
+
+    // The same image as `texture`, read without repeating.
+    private mtd clampedTexture(scene: *Prism.Scene, texture: u32)->u32
+    {
+        if let known = .clampedTextures.tryFind(texture)
+        {
+            return known.value
+        }
+
+        if .clampSampler == Prism.NoSampler
+        {
+            .clampSampler = cast(u32, scene.samplers.count)
+            scene.samplers.add({wrapS: .ClampToEdge, wrapT: .ClampToEdge})
+        }
+
+        let result = cast(u32, scene.textures.count)
+        scene.textures.add({name: scene.textures[texture].name, image: scene.textures[texture].image, sampler: .clampSampler})
+        .clampedTextures[texture] = result
+        .clampedSources[result]   = texture
+        return result
+    }
+
+    private mtd repeatedTexture(scene: *Prism.Scene, mounts: *ProjectMounts, value: *const SurfaceValue, usage: ImageUsage,
+                                failure: maybe *String)->Prism.TextureRef
     {
         if value.texture.isEmpty()
         {
@@ -655,7 +698,18 @@ impl MaterialLibrary
 
     mtd const program(texture: Prism.TextureRef)->maybe *const TextureProgram
     {
-        return texture.isPresent() ? ref (unwrap .programs.tryFind(texture.texture)).value : null
+        if not texture.isPresent()
+        {
+            return null
+        }
+
+        var index = texture.texture
+        if let source = .clampedSources.tryFind(index)
+        {
+            index = source.value
+        }
+
+        return ref (unwrap .programs.tryFind(index)).value
     }
 
     // Adds the image a program builds, left in its package for Prism to read when it needs it.

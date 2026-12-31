@@ -272,11 +272,9 @@ using Core, Core.Math
             reportViewCook(ref activity, kind, .Failed)
         }
 
-        Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
-        let line = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0]
-        Swag.require(line.category == labels[cast(u32, kind)] and
-                     line.closable and
-                     line.runs[0].text == "2 failed")
+        Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0 and hud.warningCount() == 1)
+        Swag.require(hud.warnings[0].severity == .Warning and
+                     hud.warnings[0].text == Format.toString("%: 2 failed", labels[cast(u32, kind)]))
     }
 }
 
@@ -386,17 +384,13 @@ using Core, Core.Math
     let failed  = beginViewPipeline(ref view.activity, "Reflection trace")
     let pending = beginViewPipeline(ref view.activity, "Reflection resolve")
     endViewPipeline(ref view.activity, failed, false)
-    let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
-    Swag.require(hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].category == "Reflection trace")
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
+    Swag.require(hud.warnings[0].text == "Reflection trace: 1 failed")
     endViewPipeline(ref view.activity, pending, true)
-    Swag.require(not hud.hasGroup(PrepareGroup) and
-                 lines.count == 1 and
-                 lines[0].expires == DebugDraw.Hud.Forever)
+    Swag.require(not hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
-    Swag.require(lines.count == 1 and
-                 lines[0].category == "Compiling shaders" and
-                 lines[0].runs[0].text == "2 failed")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "Compiling shaders: 2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
@@ -715,10 +709,10 @@ using Core, Core.Math
     let queueOld = unwrap old.queued
     queueOld()
     reportViewCookProblem(ref log, .Meshes, "Old mesh", "Previous scene warning", generation: log.cookGeneration)
-    Swag.require(hud.lineCount(.BottomRight) == 1)
+    Swag.require(hud.warningCount() == 1)
 
     let current = resetViewCooks(ref log)
-    Swag.require(hud.lineCount(.BottomRight) == 0)
+    Swag.require(hud.warningCount() == 0)
     var request: Streaming.RequestDesc
     trackViewCook(ref request, ref log, .Meshes, true, current)
     (unwrap request.queued)()
@@ -727,8 +721,22 @@ using Core, Core.Math
     reportViewCook(ref log, .Meshes, .Failed, generation: current - 1)
     reportViewCookProblem(ref log, .Meshes, "Old mesh", "Late warning", generation: current - 1)
     let meshes = ref log.cooks[cast(u32, ViewCook.Meshes)]
-    Swag.require(meshes.queued == 1 and meshes.failed == 0 and hud.lineCount(.BottomRight) == 0)
+    Swag.require(meshes.queued == 1 and meshes.failed == 0 and hud.warningCount() == 0)
 
     (unwrap request.skipped)(.Decode)
     Swag.require(meshes.queued == 0 and meshes.failed == 1)
+}
+
+// A closed warning stays out of sight when it is set again. An error cannot be closed.
+#test
+{
+    var hud: DebugDraw.Hud
+    hud.setWarning("materials", "3 approximated materials", .Warning)
+    hud.setWarning("device", "Device lost", .Error)
+    hud.closeWarning("materials")
+    hud.closeWarning("device")
+    hud.setWarning("materials", "4 approximated materials", .Warning)
+    Swag.require(not hud.showsWarning(ref hud.warnings[0]) and hud.showsWarning(ref hud.warnings[1]))
+    hud.reopenWarnings()
+    Swag.require(hud.showsWarning(ref hud.warnings[0]))
 }

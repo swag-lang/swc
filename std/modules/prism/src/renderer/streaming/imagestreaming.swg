@@ -717,7 +717,11 @@ internal impl ImageStreaming
                     digest = try Cook.VerifiedFileRead.setInput(context)
                 }
 
-                let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null, activity, generation)
+                let cooked = catch decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null, activity, generation) as error
+                {
+                    reportTextureCookError(context, activity, error, generation)
+                    fail error
+                }
                 if not context.cookMemory.hasValue()
                 {
                     return

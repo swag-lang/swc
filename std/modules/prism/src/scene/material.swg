@@ -404,6 +404,7 @@ struct Material
         reflectionSphereMap: bool                              // Reads the Reflection texture as a mirror-ball projection instead of a latitude-longitude panorama.
         terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
         wetnessResponse:     f32                               // Strength of the local wetness layer on an opaque lit surface, from 0 to 1. Zero opts out.
+        ignoresDecals:       bool                              // Keeps the decals of the scene off the surface.
     }
 }
 

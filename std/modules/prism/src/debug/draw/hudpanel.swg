@@ -120,7 +120,7 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
                 drawBadgePanel(draw, ref content.badges, placement)
 
             case anchor == .TopRight and (hasWarnings or not content.lines[index].isEmpty()):
-                drawStatsPanel(draw.writer, content, placement, style)
+                drawStatsPanel(draw, content, placement)
 
             case not content.lines[index].isEmpty():
                 drawTextPanel(draw.writer, content.lines[index].toSlice(), placement, style)
@@ -255,8 +255,11 @@ private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement:
 // Draws the top-right panel: the warnings of the exceeded budgets, each a band on the ground of its
 // severity, larger than the other text so that it is seen at once, then the heading and one row per
 // reading, with its icon and category on the left and its value aligned to the right, as in the log.
-private func drawStatsPanel(writer: *Writer, content: *const HudContent, placement: HudPanelPlacement, style: HudStyle)
+private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placement: HudPanelPlacement)
+    where ends any Array!{HudArea}.buffer
 {
+    let writer        = draw.writer
+    let style         = draw.style
     let lines         = content.lines[cast(u32, HudAnchor.TopRight)].toSlice()
     let warnings      = content.warnings.toSlice()
     let size          = style.size
@@ -273,6 +276,7 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let textInset     = bandPadX + bandText + style.gap * 1.5
     let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
     let bandChrome    = textInset + bandPadX
+    let closeRoom     = bandText + style.gap
     if placement.height < bandHeight
     {
         return
@@ -284,7 +288,7 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     for warning in warnings
     {
         let text = measureText(warning.text, {size: bandSize, padding: 0, face: .Bold}).x
-        wanted = Math.max(wanted, Math.ceil(text + bandChrome + inset * 2))
+        wanted = Math.max(wanted, Math.ceil(text + bandChrome + (warning.severity == .Error ? 0 : closeRoom) + inset * 2))
     }
 
     let width = Math.min(placement.width, Math.min(style.logWidth, wanted))
@@ -295,14 +299,14 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
 
     // The bands come first and keep their room; the readings take what is left. A warning wraps
     // on the lines it needs, and a band with no room for one more line ends the list.
-    let textRoom = width - inset * 2 - bandChrome
+    let textRoom = Math.max(0, width - inset * 2 - bandChrome)     // An error has no close mark.
     var bands:      u64
     var bandsBlock: f32
     for warning in warnings
     {
         let room  = placement.height - inset * 2 - bandsBlock - bandHeight
         let extra = cast(u64, Math.floor(Math.max(0, room) / bandText))
-        let lines = wrapHudText(warning.text, textRoom, bandSize, .Bold, extra + 1).count
+        let lines = wrapHudText(warning.text, warning.severity == .Error ? textRoom : textRoom - closeRoom, bandSize, .Bold, extra + 1).count
         let need  = bandHeight + cast(f32, lines - 1) * bandText
         if bandsBlock + need > placement.height - inset * 2
         {
@@ -340,7 +344,7 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     {
         let left    = bounds.x + inset
         let room    = placement.height - inset - (y - bounds.y) - bandHeight
-        let wrapped = wrapHudText(warning.text, textRoom, bandSize, .Bold, cast(u64, Math.floor(Math.max(0, room) / bandText)) + 1)
+        let wrapped = wrapHudText(warning.text, warning.severity == .Error ? textRoom : textRoom - closeRoom, bandSize, .Bold, cast(u64, Math.floor(Math.max(0, room) / bandText)) + 1)
         let band    = Rectangle{left, y, width - inset * 2, bandHeight + cast(f32, wrapped.count - 1) * bandText}
         let ground  = warning.severity == .Error ? style.errorGround : style.warningGround
         let icon    = warning.severity == .Error ? HudIcon.Error : HudIcon.Warning
@@ -350,6 +354,13 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
         {
             let runs: [1] HudRun = [{String.from(wrapped.lines[index]), .Bold}]
             drawHudRuns(writer, runs, {band.x + textInset, band.y + bandPadY + cast(f32, index) * bandText}, textRoom, bandSize, style.warningInk)
+        }
+
+        // An error stays: it cannot be closed.
+        if warning.severity != .Error
+        {
+            let target = HudTarget{kind: .Warning, key: warning.key}
+            draw.closeMark({band.right() - bandPadX * 0.5 - bandText, band.y + bandPadY, bandText, bandText}, target, 1)
         }
 
         y += band.height + style.gap
@@ -363,7 +374,7 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let left  = bounds.x + padX
     let right = bounds.right() - padX
     y = bounds.y + bandsBlock + padY
-    if heading.count
+    if headHeight > 0
     {
         let title: [1] HudRun = [{content.heading, .Bold}]
         drawHudRuns(writer, title, {left, y}, right - left, size, style.ink)
@@ -548,13 +559,6 @@ impl HudLogPanel
 
                 let icon = row.line.icon == .None ? HudIcon.Message : row.line.icon
                 writer.screenIcon(left, top + (textHeight - iconSize) * 0.5, icon, iconSize, fadedInk(hudIconColor(icon), row.opacity))
-                if showCategory
-                {
-                    let category: string     = row.line.category.isEmpty() ? "Log" : row.line.category.toString()
-                    let runs:     [1] HudRun = [{String.from(category)}]
-                    drawHudRuns(writer, runs, {bounds.x + categoryX, top}, categoryWidth, size, fadedInk(style.softInk, row.opacity))
-                }
-
                 var messageRight = textRight
                 if row.line.closable
                 {
@@ -563,9 +567,31 @@ impl HudLogPanel
                     draw.closeMark({textRight - markSize, top, markSize, markSize}, target, row.visible ? row.opacity : 0)
                 }
 
-                let ink     = row.line.fresh ? style.ink : style.softInk
-                let inked   = fadedInk(ink, row.opacity)
-                let start   = bounds.x + messageX
+                // A short value on one row leaves its room to the category.
+                var start = bounds.x + messageX
+                if showCategory
+                {
+                    let category: string = row.line.category.isEmpty() ? "Log" : row.line.category.toString()
+                    var width            = categoryWidth
+                    if row.span == 1
+                    {
+                        var value = 0.0_f32
+                        for ref run in row.line.runs
+                        {
+                            value += measureText(run.text, {size: size, padding: 0, face: run.face}).x
+                        }
+
+                        let needed = measureText(category, {size: size, padding: 0}).x
+                        width = Math.max(width, Math.min(Math.ceil(needed), messageRight - value - style.gap - bounds.x - categoryX))
+                        start = bounds.x + categoryX + width + style.gap
+                    }
+
+                    let runs: [1] HudRun = [{String.from(category)}]
+                    drawHudRuns(writer, runs, {bounds.x + categoryX, top}, width, size, fadedInk(style.softInk, row.opacity))
+                }
+
+                let ink   = row.line.fresh ? style.ink : style.softInk
+                let inked = fadedInk(ink, row.opacity)
                 let wrapped = wrapHudRuns(row.line.runs.toSlice(), messageRight - start, size, row.span)
                 if wrapped.count <= 1
                 {

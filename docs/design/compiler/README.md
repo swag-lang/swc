@@ -616,6 +616,14 @@ it, so discuss the contract before the code.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
   must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
   the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
+- `settleBorrows` removes the calls that tell the runtime what a call holds by address, when a proof on all the functions
+  shows that nothing can write there meanwhile. `AddressUses` tells what each function does with the addresses that it
+  receives: a variable of the stack whose address never escapes is written by its own function and by those that it gives
+  the address to, and by nothing else.
+- A function often gives a part of its own parameter to another one. `BorrowRelays` lists these calls, and
+  `dropRelays` removes their borrow in a native program once every call of the function is known to hold the parameter,
+  or to give a variable that nothing can write meanwhile. A write is stopped at the same instruction, and the message
+  names the first call that holds the value. A parameter that is only safe because it is read early protects nothing after that.
 
 ### Analysis of the values
 

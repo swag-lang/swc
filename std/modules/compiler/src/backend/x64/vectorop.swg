@@ -98,6 +98,7 @@ struct VectorOp
     isByteSum: bool       // A pair sum of two sums of byte counts, each with a multiplier of one
     isDirect:  bool       // A single step broadcasts this scalar straight into the result register
     isPooled:  bool       // `Constant` and `Broadcast`: the operations read it from memory
+    isFolded:  bool       // `Load`: its only reader takes it from memory
 
     // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the
     // high half of its lanes from `b`.

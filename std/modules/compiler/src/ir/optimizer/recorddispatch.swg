@@ -393,7 +393,9 @@ private impl RecordDispatch
 
         for at in part.first until part.first + part.count - 1
         {
-            .write(f, f.code[at], table, data, record)
+            // A copy: `write` appends to the code that holds the instruction.
+            let inst = f.code[at]
+            .write(f, inst, table, data, record)
         }
 
         var last = deref f.terminatorOf(block)

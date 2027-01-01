@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 // Starts a recursive function: returns the block that recurses, entered, after `result` was
 // returned for a first parameter of zero.
@@ -116,7 +117,11 @@ func beginRecursion(b: *IrBuilder, type: IrType, params: [..] const IrType, resu
     for v in VariantCount
     {
         let variant = compileVariant(ref b.module, v)
-        let address = cast(*u64, variant.program.dataAddress(0))
+        var address: *u64
+        #[Swag.Trusted("The IR reserves 8 bytes for the .I64 loop counter at data offset 0")]
+        {
+            address = cast(*u64, variant.program.dataAddress(0))
+        }
         deref address = 1_000_000
         discard variant.call(count, 0, 0, 0, 0)
         Swag.require(deref address == 0)

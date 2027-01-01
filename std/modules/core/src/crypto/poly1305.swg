@@ -22,7 +22,8 @@ private const IfmaBlockThreshold       = 20
 private const TileBlockBits            = 13
 private const TileBlocks               = 1 << TileBlockBits
 internal const Poly1305TileSize        = TileBlocks * Poly1305BlockSize
-internal const Poly1305TilesPerGroup   = 32_u64
+internal const MinPoly1305TilesPerGroup = 32_u64
+private alias Poly1305LimbSum = [5] u64
 private const IfmaOctetBlockThreshold  = 4096
 
 #[Swag.Inline]
@@ -1034,13 +1035,15 @@ public impl Poly1305
             advance = poly1305MultiplyReduced(advance, advance)
         }
 
-        var results: [Poly1305TilesPerGroup][5] u64
+        let maxTiles = cast(u64, Hardware.processorShare(cast(u32, MinPoly1305TilesPerGroup), 2))
+        var results: Array!{Poly1305LimbSum}
+        results.resize(maxTiles)
         var sum:     [5] u64
         var processed = 0_u64
         let tileCount = (Seal ? destination.count : bytes.count) / Poly1305TileSize
         while processed < tileCount
         {
-            let count = Math.min(tileCount - processed, Poly1305TilesPerGroup)
+            let count = Math.min(tileCount - processed, maxTiles)
             let begin = processed * Poly1305TileSize
             var sums  = Swag.partsOf(results[until count], 1)
             #static if Seal
@@ -1085,7 +1088,7 @@ public impl Poly1305
             processed += count
         }
 
-        secureClear(results)
+        secureClear(results.toSlice())
         secureClear(advance)
         secureClear(sum)
     }

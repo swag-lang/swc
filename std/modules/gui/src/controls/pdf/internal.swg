@@ -214,10 +214,14 @@ struct PdfParser
 // The cache exists to stop a repeated image being decoded once per page, not to hold a whole
 // document's rasters: past this, a document with many distinct large images would trade an
 // unbounded amount of memory for pages it has already left behind.
-const ImageCacheBudget = 64 * 1024 * 1024_u64
+const MinImageCacheBudget = 64 * 1024 * 1024_u64
+
+func imageCacheBudget()->u64 => Hardware.memoryShare(MinImageCacheBudget)
 
 // Limit the retained buffers and hash slots for decoded form contents.
-const FormContentCacheBudget = 4 * 1024 * 1024_u64
+const MinFormContentCacheBudget = 4 * 1024 * 1024_u64
+
+func formContentCacheBudget()->u64 => Hardware.memoryShare(MinFormContentCacheBudget)
 
 // Returns the cache key of one decoded image.
 func imageCacheKey(imageId, resourcesId: u32)->u64 => (cast(u64, imageId) << 32) | cast(u64, resourcesId)

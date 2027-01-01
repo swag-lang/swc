@@ -39,6 +39,7 @@ struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
     neutralLighting:       bool
+    directLighting:        bool            // Whether the surfaces are plain and show the direct light of the scene alone.
     environmentBackground: bool = true     // Whether the selected sky is active.
     exposureStops:         f32
     environmentRotation:   f32
@@ -102,7 +103,7 @@ const HudTexts: Texts = {}
 // background and the diagnostics. Their rows stay out of the options, where a change would not
 // show.
 const HostRenderSettings: [?] string = [
-    "exposure", "background", "neutralLighting", "hideSurfaces", "environmentIntensity",
+    "exposure", "background", "neutralLighting", "directLightOnly", "hideSurfaces", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
     "globalIllumination.debugView"]
 
@@ -314,6 +315,7 @@ enum ShowMode: u8
 {
     Lit
     Neutral
+    DirectLight
     AmbientOcclusion
 }
 
@@ -382,6 +384,7 @@ const RenderModes: [?] RenderModeChoice = [
     {"high",           .High,      .Lit},
     {"ultra",          .UltraHigh, .Lit},
     {"neutral",        .Low,       .Neutral},
+    {"direct",         .Low,       .DirectLight},
     {"ao",             .Low,       .AmbientOcclusion}]
 
 private func lightingLabel(mode: LightingMode)->string
@@ -484,6 +487,7 @@ func renderModeChoiceLabel(choice: RenderModeChoice)->string
     {
     case .Lit:              return qualityLabel(choice.quality)
     case .Neutral:          return strings.ui_NeutralLighting
+    case .DirectLight:      return strings.ui_DirectLight
     case .AmbientOcclusion: return strings.ui_AmbientOcclusion
     }
 }
@@ -546,7 +550,7 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
 }
 
 // Returns what Prism shows of the model when `displayView` is the buffer shown: the occlusion
-// alone, the surfaces alone for the neutral lighting, or the lit model.
+// alone, the surfaces alone for the neutral lighting, the lights alone, or the lit model.
 func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderMode
 {
     if displayView == .AmbientOcclusion
@@ -554,7 +558,12 @@ func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceD
         return .AmbientOcclusion
     }
 
-    return displayView == .None and settings.neutralLighting ? .Neutral : .Lit
+    if displayView != .None
+    {
+        return .Lit
+    }
+
+    return settings.neutralLighting ? .Neutral : settings.directLighting ? .DirectLight : .Lit
 }
 
 // Returns how the render thread lights and exposes the frames.
@@ -567,6 +576,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     // model. The mode strips the lighting; the quality of the options keeps its resolution.
     var result = base
     result.neutralLighting       = false
+    result.directLightOnly       = false
     result.hideSurfaces          = false
     result = result.inMode(renderMode(settings, displayView))
     result.screenSpace.debugView = displayView
@@ -596,7 +606,13 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         result.environmentIntensity = Math.max(0.35, sunlight * 0.07)
     }
 
-    let solar = sky and settings.solarSky
+    if result.directLightOnly
+    {
+        result.environmentIntensity = 0
+        result.background = .Color
+    }
+
+    let solar = sky and settings.solarSky and not result.directLightOnly
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
     {
@@ -608,7 +624,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
 
-    if not result.neutralLighting and displayView == .None
+    if not result.neutralLighting and not result.directLightOnly and displayView == .None
     {
         result.globalIllumination.debugView = settings.renderDebugView
     }
@@ -1307,7 +1323,7 @@ impl ModelView
     {
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
         result.useSceneEnvironmentIntensity = .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and
-                                              not result.neutralLighting and .renderView() == .None
+                                              not result.neutralLighting and not result.directLightOnly and .renderView() == .None
         result.useSceneAtmosphere = result.useSceneEnvironmentIntensity
         if not result.neutralLighting and .renderView() == .None
         {
@@ -1316,7 +1332,7 @@ impl ModelView
                 .unrealSkyAppearance.apply(ref result)
             }
 
-            if .unrealFog
+            if .unrealFog and not result.directLightOnly
             {
                 result.volumetricFog.enabled = true
             }
@@ -1972,6 +1988,8 @@ impl ModelView
         catch .resetSky(remember)
         .automationLighting = ""
         .settings = {}
+        .restore(RestoreShadows)
+        .restore(RestoreIndirect)
         .showInspection()
         .gridChanged(remember)
     }
@@ -2168,7 +2186,7 @@ impl ModelView
             return .Lit
         }
 
-        return .settings.neutralLighting ? .Neutral : .Lit
+        return .settings.neutralLighting ? .Neutral : .settings.directLighting ? .DirectLight : .Lit
     }
 
     // Reports whether `choice` is what the model shows now. A lit model checks the quality level
@@ -2213,6 +2231,7 @@ impl ModelView
         .settings.renderDebugView  = .None
         .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
         .settings.neutralLighting  = choice.mode == .Neutral
+        .settings.directLighting   = choice.mode == .DirectLight
         .showInspection()
         .gridChanged()
     }
@@ -2244,7 +2263,7 @@ impl ModelView
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        let shown = .renderView() == view and .showsNeutralLighting() == neutral
+        let shown = .renderView() == view and .showsNeutralLighting() == neutral and not .settings.directLighting
         if not .canShowRenderView(view) or shown
         {
             return
@@ -2252,6 +2271,7 @@ impl ModelView
 
         .settings.displayView     = view
         .settings.neutralLighting = neutral
+        .settings.directLighting  = false
         .gridChanged()
     }
 

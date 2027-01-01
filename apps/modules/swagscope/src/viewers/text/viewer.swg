@@ -1916,6 +1916,7 @@ impl Panel
         result.startReading()
         if result.isLog()
         {
+            result.logNavigation.eventLimit = logEventLimit()
             result.logNavigation.events = LogEvents.create(host, result)
             if g_LogsAtEnd and result.fileSize
             {

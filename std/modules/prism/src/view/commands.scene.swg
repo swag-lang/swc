@@ -68,6 +68,27 @@ struct SceneNodeList
     }
 }
 
+// A light of the scene, from [[Prism.ViewCommands.SceneLights]].
+struct SceneLightInfo
+{
+    public
+    {
+        node:      u64              // Index of the node that places the light in [[Prism.Scene.nodes]].
+        light:     Light            // The light, in the units of [[Prism.Light]].
+        position:  Math.Vector3     // Position in the world.
+        direction: Math.Vector3     // Direction in the world that a directional, spot, rect or disk light faces.
+    }
+}
+
+// The lights of the scene, from [[Prism.ViewCommands.SceneLights]].
+struct SceneLightList
+{
+    public
+    {
+        lights: Array!{SceneLightInfo}     // Every placed light, by node.
+    }
+}
+
 // A clip of the scene, from [[Prism.ViewCommands.AnimationState]].
 struct AnimationClipInfo
 {
@@ -123,11 +144,12 @@ struct SceneSummary
     {
         counts:      SceneCounts                   // What the scene holds.
         nodes:       Array!{SceneNodeInfo}         // Every node, by index.
+        lights:      Array!{SceneLightInfo}        // Every light that a node places, where the scene was imported.
         clips:       Array!{AnimationClipInfo}     // Every clip.
         variants:    Array!{String}                // Name of every material variant, by index.
         bounds:      Bounds                        // The bounds of the scene.
         cameras:     SceneCameras                  // Authored cameras with the tracks of their transforms and optics.
-        authored:    OrbitCamera                   // The view of the first camera of the scene, when it has one.
+        authored:    OrbitCamera                   // The view of the camera the scene opens on, when it has one.
         hasAuthored: bool                          // Whether `authored` is the view of a camera of the scene.
     }
 }
@@ -148,6 +170,17 @@ impl SceneSummary
                               node.camera == NoCamera ? -1 : cast(s64, node.camera), node.visible, node.children.count})
         }
 
+        if not scene.lights.isEmpty()
+        {
+            let worlds = scene.worldTransforms()
+            for node, index in scene.nodes where node.light != NoLight
+            {
+                let world = worlds[index]
+                result.lights.add({index, scene.lights[node.light], world.transformPoint({0, 0, 0}),
+                                   world.transformDirection({0, 0, -1}).normalized()})
+            }
+        }
+
         for clip, index in scene.animations
         {
             result.clips.add({index + 1, clip.name, clip.duration()})
@@ -158,6 +191,11 @@ impl SceneSummary
         if result.hasAuthored
         {
             result.authored = result.cameras.items[0].rest
+            for ref item in result.cameras.items where scene.openingCamera != NoCamera and scene.nodes[item.node].camera == scene.openingCamera
+            {
+                result.authored = item.rest
+                break
+            }
         }
         else
         {
@@ -209,7 +247,7 @@ struct FitArguments
 {
     public
     {
-        authored: bool     // Takes the view of the first camera of the scene.
+        authored: bool     // Takes the view of the camera the scene opens on.
     }
 }
 
@@ -272,7 +310,7 @@ impl ViewCommands
         name: "prism.view.camera.fit",
         title: "Fit Camera to Scene",
         description: "Move the camera so that the whole scene is in view, keeping its direction.",
-        argumentHelp: "Pass authored: true to take the view of the first camera of the scene instead.",
+        argumentHelp: "Pass authored: true to take the view of the camera the scene opens on instead.",
         argumentType: FitArguments}
 
     // Reads the [[Prism.SceneCounts]] of the scene.
@@ -288,6 +326,12 @@ impl ViewCommands
         description: "List the nodes of the scene by index, with their name, mesh, light, camera and visibility.",
         argumentHelp: "Pass offset: with the first node to list, from 0, and count: with how many, up to 1000. The default is the first 100.",
         argumentType: NodeListArguments}
+
+    // Lists the lights of the scene as a [[Prism.SceneLightList]].
+    const SceneLights = Commands.Spec{
+        name: "prism.scene.light.list",
+        title: "List Scene Lights",
+        description: "List the lights of the scene with their shape, intensity, range, size, position and direction, as they were imported."}
 
     // Reads the clips of the scene and the players of the view as an [[Prism.AnimationReport]].
     const AnimationState = Commands.Spec{
@@ -446,6 +490,15 @@ impl ViewCommands
                                               if receive
                                               {
                                                   try receive((unwrap provider.summary).counts)
+                                              }
+                                          }})
+            bindings.add(Commands.Binding{spec: SceneLights,
+                                          invoke: func|provider = me|(name, arguments, receive) fail
+                                          {
+                                              try requireNoArguments(name, arguments)
+                                              if receive
+                                              {
+                                                  try receive(SceneLightList{lights: (unwrap provider.summary).lights})
                                               }
                                           }})
             bindings.add(Commands.Binding{spec: SceneNodes,

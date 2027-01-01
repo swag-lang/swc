@@ -413,7 +413,18 @@ impl EnvironmentBaker
     // found there is read and uploaded instead of baked, and one that is not is baked, then read
     // back from the device, which waits for it, and written there.
     // Fails with [[Prism.Cook.MemoryBudgetError]] when the shared CPU cook workspace is busy or too small.
-    mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail => try .bakeImage(image, options, .cache.enabled())
+    //
+    // An image with the shape of a cubemap is read as [[Prism.Environment.cubePanorama]] does, with
+    // the default axes. Call that function first for a cubemap that looks another way.
+    mtd bake(image: Pixel.Image, options: EnvironmentOptions = {})->Environment fail
+    {
+        if Environment.isCubeImage(image)
+        {
+            return try .bakeImage(try Environment.cubePanorama(image), options, .cache.enabled())
+        }
+
+        return try .bakeImage(image, options, .cache.enabled())
+    }
 }
 
 internal impl EnvironmentBaker

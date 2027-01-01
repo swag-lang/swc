@@ -19,7 +19,7 @@ using Core, Gui, Viewers
         Swag.require(Utf8.contains(view.presentation.slides[299].title, "Slide") and view.presentation.slides[299].deferred)
 
         // The budget is already spent, so the opening slides go away when the last one arrives.
-        view.decodedBytes = Pptx.DecodedSlidesBytes * 4
+        view.decodedBytes = Pptx.decodedSlidesByteLimit() * 4
         view.sendCommandEvent("scope.pptx.last")
         Swag.require(view.slide == 299 and view.isLoading())
         finishDecoding(ref host, view)

@@ -31,9 +31,9 @@ struct StoredTexture
     flipGreen: bool
 }
 
-func readTexture(package: *const Package, object: ObjectExport, maximumPixels = Swag.U64.Max)->SourceTexture fail
+func readTexture(package: *const Package, object: ObjectExport, maximumPixels = Swag.U64.Max, cube = false)->SourceTexture fail
 {
-    let stored = try locateTexture(package, object)
+    var stored = try locateTexture(package, object, cube)
     if cast(u64, stored.source.width) * stored.source.height > maximumPixels
     {
         fail UnsupportedFormatError{"The Unreal texture exceeds the pixels its reader accepts."}
@@ -44,7 +44,9 @@ func readTexture(package: *const Package, object: ObjectExport, maximumPixels = 
 }
 
 // Reads what describes a texture and leaves its pixels in the package.
-func locateTexture(package: *const Package, object: ObjectExport)->StoredTexture fail
+//
+// With `cube`, a texture of six slices is described as one image that holds them from top to bottom.
+func locateTexture(package: *const Package, object: ObjectExport, cube = false)->StoredTexture fail
 {
     var result: StoredTexture
     let source = ref result.source
@@ -60,6 +62,12 @@ func locateTexture(package: *const Package, object: ObjectExport)->StoredTexture
         case "bFlipGreenChannel": result.flipGreen = property.truth
         default:                  break
         }
+    }
+
+    if cube and source.slices == 6 and source.height == source.width and source.height <= cast(u32, Swag.S32.Max) / 6
+    {
+        source.height *= 6
+        source.slices  = 1
     }
 
     if not source.width or

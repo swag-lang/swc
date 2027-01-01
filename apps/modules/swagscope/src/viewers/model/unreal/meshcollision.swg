@@ -5,6 +5,38 @@
 using Core, Core.Math, Core.Errors
 
 
+// Returns the region that the brush of a volume actor covers, in the space of its brush component.
+// A volume without a saved shape gives an invalid region.
+func readBrushBounds(package: *const Package, component: ObjectExport)->Prism.Bounds fail
+{
+    let reference = try package.objectReference(component, "BrushBodySetup")
+    if reference <= 0 or cast(u64, reference) > package.exports.count
+    {
+        return {}
+    }
+
+    var reader = try package.objectData(package.exports[cast(u64, reference - 1)])
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        if package.name(property.nameIndex) == "AggGeom"
+        {
+            var shapes    = Archive{bytes: property.data}
+            let primitive = try readCollisionShapes(package, ref shapes)
+            var result: Prism.Bounds
+            for position in primitive.positions
+            {
+                result.add(position)
+            }
+
+            return result
+        }
+    }
+
+    return {}
+}
+
 // Reads boxes, spheres and indexed convex shapes from the editor properties of a mesh's BodySetup.
 // The result is a preview of the saved collision, with no dependency on cooked physics data.
 func readMeshCollision(package: *const Package, objectIndex: u64)->ImportedMesh fail

@@ -405,7 +405,7 @@ impl Zip
     {
         if entry.isDebian
         {
-            if entry.uncompressedSize > PreviewLimit
+            if entry.uncompressedSize > previewLimit()
             {
                 fail Errors.UnsupportedFormatError{texts().err_DebianPreviewTooLarge}
             }
@@ -487,7 +487,7 @@ impl Zip
         let checkVersion = expectedVersion.sameFile(expectedVersion)
         if entry.isTar
         {
-            if entry.uncompressedSize > PreviewLimit
+            if entry.uncompressedSize > previewLimit()
             {
                 fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
@@ -558,12 +558,12 @@ impl Zip
             fail Errors.UnsupportedFormatError{texts().err_Encrypted}
         }
 
-        if entry.uncompressedSize > PreviewLimit
+        if entry.uncompressedSize > previewLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
         }
 
-        if entry.compressedSize > PreviewLimit
+        if entry.compressedSize > previewLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_PackedTooLarge}
         }
@@ -646,8 +646,8 @@ impl Zip
 
             if not cached
             {
-                let memberWork = Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
-                let work       = entry.isZstdTar ? ZstdTarWorkLimit : (entry.isGzip ? GzipWorkLimit : memberWork)
+                let memberWork = Math.min(entry.compressedSize, previewLimit()) + Math.min(entry.uncompressedSize, previewLimit())
+                let work       = entry.isZstdTar ? zstdTarWorkLimit() : (entry.isGzip ? gzipWorkLimit() : memberWork)
                 try pool.reserve(key, entry.uncompressedSize, work)
             }
         }
@@ -730,15 +730,15 @@ impl Zip
 private impl Zip
 {
     const GzipHeaderLimit = 1024 * 1024_u64
-    const GzipInputLimit  = PreviewLimit
 
     // The expanding byte array can double in capacity and Inflate can reserve SIMD padding.
-    const GzipWorkLimit      = GzipInputLimit + 2 * (PreviewLimit + #sizeof(Math.Simd.U8x16))
-    const ZstdTarInputLimit  = 64 * 1024 * 1024_u64
-    const ZstdTarOutputLimit = 128 * 1024 * 1024_u64
+    internal func previewLimit()->u64 => Hardware.memoryShare(256 * 1024 * 1024_u64)
+    internal func gzipWorkLimit()->u64 => previewLimit() + 2 * (previewLimit() + #sizeof(Math.Simd.U8x16))
+    func zstdTarInputLimit()->u64 => Hardware.memoryShare(64 * 1024 * 1024_u64)
+    func zstdTarOutputLimit()->u64 => Hardware.memoryShare(128 * 1024 * 1024_u64)
 
     // Covers decoded capacity growth, the member copy and Core's buffered frame batches.
-    const ZstdTarWorkLimit = ZstdTarInputLimit + 3 * ZstdTarOutputLimit + 16 * 1024 * 1024_u64
+    internal func zstdTarWorkLimit()->u64 => zstdTarInputLimit() + 3 * zstdTarOutputLimit() + Hardware.memoryShare(16 * 1024 * 1024_u64)
     const ArchiveCopyChunk = 1024 * 1024_u64
 
     struct GzipDocument
@@ -755,8 +755,7 @@ private impl Zip
     // Bounds that keep a hostile directory or entry from exhausting memory: the directory is read
     // whole, and an entry is inflated whole to be previewed.
     const EntryLimit            = 250_000_u64
-    const DirectoryLimit        = 512 * 1024 * 1024_u64
-    internal const PreviewLimit = 256 * 1024 * 1024_u64
+    func directoryLimit()->u64 => Hardware.memoryShare(512 * 1024 * 1024_u64)
     const LinkTargetLimit       = 32 * 1024_u64
 
     // Creator systems with POSIX mode bits in the high word of external attributes.
@@ -785,7 +784,7 @@ private impl Zip
         {
             try checkArchiveCancellation()
             let encoded   = bytes[offset to]
-            let remaining = PreviewLimit - result.bytes.count
+            let remaining = previewLimit() - result.bytes.count
             var failure: Swag.Error
             let member    = catch gzip.decompressMember(ref result.bytes, encoded, remaining, GzipHeaderLimit) into failure orelse {}
             if not failure.isEmpty()
@@ -879,20 +878,20 @@ private impl Zip
 
     func decodeGzipFile(file: *File.FileStream, version: File.Version)->GzipDocument fail
     {
-        let packed = try readCompressedFile(file, version, GzipInputLimit, texts().err_GzipTooLarge, texts().err_GzipEntryChanged)
+        let packed = try readCompressedFile(file, version, previewLimit(), texts().err_GzipTooLarge, texts().err_GzipEntryChanged)
         return try decodeGzip(packed.toSlice())
     }
 
     func decodeZstdTarFile(file: *File.FileStream, version: File.Version)->Array!{u8} fail
     {
-        let packed = try readCompressedFile(file, version, ZstdTarInputLimit, texts().err_ZstdTarTooLarge, texts().err_ArchiveChanged)
+        let packed = try readCompressedFile(file, version, zstdTarInputLimit(), texts().err_ZstdTarTooLarge, texts().err_ArchiveChanged)
         try checkArchiveCancellation()
         var decoded: Array!{u8}
         switch streamCodec(packed.toSlice())
         {
-        case 1:  decoded = #move try Compress.Bzip2.decompress(packed.toSlice(), ZstdTarOutputLimit)
-        case 2:  decoded = #move try Compress.Xz.decompress(packed.toSlice(), ZstdTarOutputLimit)
-        default: decoded = #move try Compress.Zstd.decompress(packed.toSlice(), ZstdTarOutputLimit)
+        case 1:  decoded = #move try Compress.Bzip2.decompress(packed.toSlice(), zstdTarOutputLimit())
+        case 2:  decoded = #move try Compress.Xz.decompress(packed.toSlice(), zstdTarOutputLimit())
+        default: decoded = #move try Compress.Zstd.decompress(packed.toSlice(), zstdTarOutputLimit())
         }
 
         try checkArchiveCancellation()
@@ -932,8 +931,9 @@ private impl Zip
             }
         }
 
-        let generation = pool ? try pool.reserveListingWork(ZstdTarWorkLimit) : 0_u64
-        defer pool?.releaseListingWork(ZstdTarWorkLimit)
+        let work = zstdTarWorkLimit()
+        let generation = pool ? try pool.reserveListingWork(work) : 0_u64
+        defer pool?.releaseListingWork(work)
         let size    = try file.size()
         var decoded = try decodeZstdTarFile(ref file, version)
         let codec   = try streamCodecOfFile(fileName)
@@ -1018,8 +1018,9 @@ private impl Zip
             }
         }
 
-        let generation = pool ? try pool.reserveListingWork(GzipWorkLimit) : 0_u64
-        defer pool?.releaseListingWork(GzipWorkLimit)
+        let work = gzipWorkLimit()
+        let generation = pool ? try pool.reserveListingWork(work) : 0_u64
+        defer pool?.releaseListingWork(work)
         var decoded = try decodeGzipFile(ref file, version)
         if Compress.Tar.isHeader(decoded.bytes.toSlice(), decoded.bytes.count)
         {
@@ -1091,7 +1092,7 @@ private impl Zip
                 }
 
                 // Entries own their targets, including repeated uses of a global PAX value.
-                if record.linkTarget.count > DirectoryLimit - linkBytes
+                if record.linkTarget.count > directoryLimit() - linkBytes
                 {
                     fail Errors.UnsupportedFormatError{texts().err_TarLinkLimit}
                 }
@@ -1244,7 +1245,7 @@ private impl Zip
             fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
         }
 
-        if directory.size > DirectoryLimit
+        if directory.size > directoryLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_DirectoryTooLarge}
         }

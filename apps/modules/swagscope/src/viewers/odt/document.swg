@@ -573,14 +573,14 @@ struct Preview
 // Projects a bounded portion of Writer's main body and retains an unstyled text fallback.
 func loadPreview(fileName: string)->Preview fail
 {
-    if Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
+    if Swag.isCancelled() or (try File.info(fileName)).size > richThumbnailPackageLimit()
     {
         return {}
     }
 
     let archive = try openText(fileName)
     let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let content = try parts.text("content.xml", limit: RichThumbnailXmlLimit)
+    let content = try parts.text("content.xml", limit: richThumbnailXmlLimit())
     var styled  = catch readStyledPreview(content, ref parts) orelse {}
     if styled.layoutWidth > 0
     {
@@ -602,7 +602,7 @@ private func openText(fileName: string)->Archive.Zip fail
 private func readStyledPreview(content: string, parts: *const Package.PartReader)->Preview fail
 {
     var styles: Odf.StyleCatalog
-    try styles.read(try parts.text("styles.xml", required: false, limit: RichThumbnailXmlLimit))
+    try styles.read(try parts.text("styles.xml", required: false, limit: richThumbnailXmlLimit()))
     try styles.read(Odf.contentHead(content))
     if styles.styles.count > PreviewStyleLimit or Swag.isCancelled()
     {
@@ -618,7 +618,7 @@ private func readStyledPreview(content: string, parts: *const Package.PartReader
     }
 
     reader.layOnPaper(ref document.html)
-    if document.html.count > RichThumbnailHtmlLimit
+    if document.html.count > richThumbnailHtmlLimit()
     {
         return {}
     }
@@ -762,7 +762,7 @@ private func scaledHeight(html: string, measure: f64)->f64
 
 private impl Reader
 {
-    mtd const htmlLimit()->u64 => .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
+    mtd const htmlLimit()->u64 => .textPreview ? richThumbnailHtmlLimit() : 32 * 1024 * 1024_u64
 
     mtd checkSize() fail
     {
@@ -3200,7 +3200,7 @@ private impl Reader
 
             try .readToken(ref token)
             if .textPreview and
-               .document.paragraphs >= RichThumbnailParagraphLimit and
+               .document.paragraphs >= richThumbnailParagraphLimit() and
                .tag.isEmpty() and
                .paused.isEmpty()
             {

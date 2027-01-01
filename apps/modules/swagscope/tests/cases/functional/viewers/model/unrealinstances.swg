@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Viewers.Model.Unreal
 
-func foliageComponentPayload(wide: bool, modern: bool)->Package
+func foliageComponentPayload(wide: bool, modern: bool, scripted = false, saved = true)->Package
 {
     var result = Package{editorVersion: 40}
     if modern
@@ -16,7 +16,13 @@ func foliageComponentPayload(wide: bool, modern: bool)->Package
     stream.writeLittleEndian(0_u32)     // UObject GUID flag.
     if modern
     {
-        stream.writeLittleEndian(0_u32)     // No native construction-script property overrides.
+        // The properties that the construction script changed: an owner, a name and a GUID each.
+        stream.writeLittleEndian(scripted ? 2_u32 : 0_u32)
+        for _ in scripted ? 14_u32 : 0
+        {
+            stream.writeLittleEndian(7_u32)
+        }
+
         stream.writeLittleEndian(2_u32)     // Two LOD records with unused lightmap GUIDs.
         for _ in 2
         {
@@ -35,7 +41,7 @@ func foliageComponentPayload(wide: bool, modern: bool)->Package
     stream.writeLittleEndian(0_u32)     // Cooked flag.
     if modern
     {
-        stream.writeLittleEndian(1_u32)     // Local instance matrices are serialized.
+        stream.writeLittleEndian(saved ? 1_u32 : 0_u32)     // Whether local instance matrices are serialized.
     }
     stream.writeLittleEndian(wide ? 128_u32 : 64_u32)
     stream.writeLittleEndian(2_u32)
@@ -108,5 +114,22 @@ func foliageComponentPayload(wide: bool, modern: bool)->Package
         }
 
         Swag.require(rejected)
+    }
+}
+
+// The component of a Blueprint can leave its placements to the template, and a construction script that
+// changed some of its properties does not hide the others.
+#test
+{
+    for scripted in [false, true]
+    {
+        let package = foliageComponentPayload(true, modern: true, scripted: scripted)
+        var inherited = false
+        let instances = expect readMeshInstances(ref package, {size: package.data.count}, 2, null, null, ref inherited)
+        Swag.require(instances.count == 2 and not inherited)
+
+        let placed = foliageComponentPayload(true, modern: true, scripted: scripted, saved: false)
+        let none   = expect readMeshInstances(ref placed, {size: placed.data.count}, 2, null, null, ref inherited)
+        Swag.require(none.isEmpty() and inherited)
     }
 }

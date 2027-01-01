@@ -215,7 +215,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     Swag.require(Archive.memberCompression(member, compact: true) == "ZSTD")
     Swag.require(member.sourceVersion.sameVersion(expect File.version(fileName)))
 
-    expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit - 1024)
+    expect pool.reserve(busy, 0, Archive.PreviewPool.workLimit() - 1024)
     defer pool.finish(busy, written: false, needsCleanup: false)
     var range = Archive.MemberRange{offset: 10, length: 10, known: true}
     expect Archive.Zip.extractEntry(fileName, member, output, ref range, ref pool)
@@ -276,7 +276,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let decoded = expect Archive.Zip.loadEntry(source, member)
     Swag.require(decoded.isEmpty())
 
-    expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit)
+    expect pool.reserve(busy, 0, Archive.PreviewPool.workLimit())
     defer pool.finish(busy, written: false, needsCleanup: false)
     var range = Archive.MemberRange{offset: 10, length: 10, known: true}
     expect Archive.Zip.extractEntry(source, member, output, ref range, ref pool)

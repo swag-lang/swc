@@ -24,11 +24,7 @@ const AllocatorSmallUnitShift  = 0_u32
 const AllocatorMediumUnitShift = 3_u32
 
 // One reservation covers a gibibyte of address space and costs no memory until a segment inside it is committed.
-//
-// A program that exhausts every reservation keeps working through the header path, so this bound degrades
-// throughput rather than failing an allocation.
 const AllocatorArenaSize = 1_u64 << 30
-const AllocatorMaxArenas = 16_u32
 
 // The host commit unit determines the segment-header prefix and every commit/decommit boundary.
 const AllocatorCommitGranularity = AllocatorHostCommitGranularity
@@ -158,10 +154,11 @@ struct AllocatorArena
 
     base:     u64     // First segment-aligned address.
     usedSize: u64     // Byte extent of initialized segments, relative to base.
+    next:     maybe *AllocatorArena
 }
 
-private var g_AllocatorArenas:     [AllocatorMaxArenas] AllocatorArena
-private var g_AllocatorArenaCount: u32
+private var g_AllocatorArenaFirst: maybe *AllocatorArena
+private var g_AllocatorArenaLast:  maybe *AllocatorArena
 
 // The emptied segments waiting for reuse, under the arena mutex.
 var g_AllocatorArenaMutex:  MutexRW
@@ -889,7 +886,8 @@ func allocatorReserveIdle(size: u64)->bool
 // Adds one address-space reservation. The caller holds the arena mutex.
 private func allocatorAddArena()->bool
 {
-    if g_AllocatorArenaCount >= AllocatorMaxArenas
+    let arena = cast(maybe *AllocatorArena, __bootstrapAlloc(#sizeof(AllocatorArena)))
+    if not arena
     {
         return false
     }
@@ -899,17 +897,28 @@ private func allocatorAddArena()->bool
     let reserved = allocatorOsReserve(AllocatorArenaSize + AllocatorSegmentSize)
     if not reserved
     {
+        __bootstrapFree(cast([*] void, arena))
         return false
     }
 
-    let arena = ref g_AllocatorArenas[g_AllocatorArenaCount]
     arena.reserveBase = reserved
     arena.base        = (cast(u64, reserved) + AllocatorSegmentSize - 1_u64) & ~(AllocatorSegmentSize - 1_u64)
     arena.usedSize    = 0
+    arena.next        = null
 
     // Publish the arena only once its bounds are readable, so a concurrent lookup never sees a
     // half-built entry.
-    discard Swag.atomicAdd(ref g_AllocatorArenaCount, 1)
+    let last = g_AllocatorArenaLast
+    if last
+    {
+        last.next = arena
+    }
+    else
+    {
+        g_AllocatorArenaFirst = arena
+    }
+
+    g_AllocatorArenaLast = arena
     return true
 }
 
@@ -932,14 +941,16 @@ private func allocatorArenaHasRoom(arena: *AllocatorArena)->bool
 private func allocatorCreateSegment(unitShift: u32)->maybe *AllocatorSegment
 {
     var chosen: maybe *AllocatorArena
-    for i in g_AllocatorArenaCount
+    var scan = g_AllocatorArenaFirst
+    while scan
     {
-        let arena = ref g_AllocatorArenas[i]
-        if allocatorArenaHasRoom(arena)
+        if allocatorArenaHasRoom(scan)
         {
-            chosen = arena
+            chosen = scan
             break
         }
+
+        scan = scan.next
     }
 
     if not chosen
@@ -949,13 +960,13 @@ private func allocatorCreateSegment(unitShift: u32)->maybe *AllocatorSegment
             return null
         }
 
-        chosen = ref g_AllocatorArenas[g_AllocatorArenaCount - 1]
+        chosen = g_AllocatorArenaLast
     }
 
     // Commit the page table before publishing the address range that contains it. A lookup only
     // ever reads within 'usedSize', so no thread can reach a segment whose header is not yet mapped -
     // not even one asked to free an address that never came from here.
-    let arena = chosen
+    let arena = unwrap chosen
     let base  = arena.base + arena.usedSize
     if not allocatorOsCommit(base, AllocatorSegmentHeaderBytes)
     {
@@ -1044,7 +1055,12 @@ func allocatorPageOf(address: u64)->maybe *AllocatorPage
     // An address below an arena wraps to a huge offset, so one comparison bounds both ends.
     // The first arena serves every program that stays under a gibibyte of small blocks, so it is
     // tested first without the loop.
-    let first = ref g_AllocatorArenas[0]
+    let first = g_AllocatorArenaFirst
+    if not first
+    {
+        return null
+    }
+
     if address - first.base < first.usedSize
     {
         return allocatorPageInSegment(address)
@@ -1057,16 +1073,21 @@ func allocatorPageOf(address: u64)->maybe *AllocatorPage
 #[Swag.NoInline, Swag.Safety(.Overflow, false)]
 private func allocatorPageInOtherArenas(address: u64)->maybe *AllocatorPage
 {
-    var index = 1_u32
-    while index < g_AllocatorArenaCount
+    let first = g_AllocatorArenaFirst
+    if not first
     {
-        let arena = ref g_AllocatorArenas[index]
+        return null
+    }
+
+    var arena = first.next
+    while arena
+    {
         if address - arena.base < arena.usedSize
         {
             return allocatorPageInSegment(address)
         }
 
-        index += 1
+        arena = arena.next
     }
 
     return null

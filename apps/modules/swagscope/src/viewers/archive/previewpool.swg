@@ -39,9 +39,9 @@ struct PreviewPool
 impl PreviewPool
 {
     const FileLimit     = 32_u64
-    const StorageLimit  = PreviewBudget.ByteLimit
-    const WorkLimit     = 1024 * 1024 * 1024_u64
-    const TarCacheLimit = 16 * 1024 * 1024_u64
+    func storageLimit()->u64 => PreviewBudget.byteLimit()
+    func workLimit()->u64 => Math.max(Hardware.memoryShare(1024 * 1024 * 1024_u64), Zip.gzipWorkLimit(), Zip.zstdTarWorkLimit())
+    func tarCacheLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
 
     mtd reserve(file: string, bytes, work: u64) fail
     {
@@ -84,13 +84,13 @@ impl PreviewPool
             fail Errors.BadParameterError{}
         }
 
-        let available = StorageLimit - .reservedStorage()
+        let available = .storageLimit() - .reservedStorage()
         if .reservations.count == FileLimit or bytes > available
         {
             fail PreviewLimit.SharedStorage
         }
 
-        if work > WorkLimit - .reservedWork()
+        if work > .workLimit() - .reservedWork()
         {
             fail PreviewLimit.SharedWork
         }
@@ -114,7 +114,7 @@ impl PreviewPool
     {
         .mutex.lock()
         defer .mutex.unlock()
-        if work > WorkLimit - .reservedWork()
+        if work > .workLimit() - .reservedWork()
         {
             fail PreviewLimit.SharedWork
         }
@@ -147,7 +147,7 @@ impl PreviewPool
     // Retains one small, validated TAR and its index. Child reservations can evict it.
     mtd storeTar(generation: u64, version: File.Version, bytes: *Array!{u8}, archive: *const Zip)
     {
-        if not version.sameFile(version) or bytes.capacity > TarCacheLimit or Swag.isCancelled()
+        if not version.sameFile(version) or bytes.capacity > .tarCacheLimit() or Swag.isCancelled()
         {
             return
         }
@@ -162,8 +162,8 @@ impl PreviewPool
         defer .mutex.unlock()
         if generation == .tarGeneration and
            not Swag.isCancelled() and
-           storage <= TarCacheLimit and
-           storage <= StorageLimit - .reservedStorage()
+           storage <= .tarCacheLimit() and
+           storage <= .storageLimit() - .reservedStorage()
         {
             .tar = {version, bytes: #move deref bytes, archive: deref archive, storage}
         }

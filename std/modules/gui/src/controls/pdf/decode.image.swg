@@ -3934,7 +3934,7 @@ private func cacheDecodedImage(parser: *PdfParser, nodeId, resourcesId: u32, dev
 
     let size   = image.byteCount + source.byteCount()
     var result = #move ImageReference.create(#move image, #move source, opaque and not interpolate)
-    if parser.imageCacheBytes + size <= ImageCacheBudget
+    if parser.imageCacheBytes + size <= imageCacheBudget()
     {
         parser.imageCacheBytes += size
         if deviceOnly
@@ -4218,8 +4218,12 @@ private func retainOpaqueJpxImage(parser: *PdfParser, nodeId, resourcesId: u32, 
 }
 
 // Separate byte and entry limits bound both decoded pixels and hash-table storage.
-private const MaxJpxPreviewBytes = 16 * 1024 * 1024_u64
-private const MaxJpxPreviews     = 256_u64
+private const MinJpxPreviewBytes = 16 * 1024 * 1024_u64
+private const MinJpxPreviews     = 256_u64
+
+private func maxJpxPreviewBytes()->u64 => Hardware.memoryShare(MinJpxPreviewBytes)
+
+private func maxJpxPreviews()->u64 => Hardware.itemShare(MinJpxPreviews, 1024 * 1024_u64)
 
 // A reduced image is shared by placements that select the same dimensions.
 internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u32, transform: Transform2)->ImageReference
@@ -4281,7 +4285,7 @@ internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u3
     let minimumHeight = cast(u32, targetHeight)
     var preview       = #move catch Jp2.loadPreview(bytes, width, height, minimumWidth, minimumHeight, {decodePixels: false, decodeMetadata: false}) orelse Image{}
     if not preview.width or
-       preview.byteCount > MaxJpxPreviewBytes or
+       preview.byteCount > maxJpxPreviewBytes() or
        (color == "DeviceGray" and preview.pixelFormat != .Gray8) or
        (color == "DeviceRGB" and preview.pixelFormat != .RGB8)
     {
@@ -4302,7 +4306,7 @@ internal func decodeJpxRasterPreview(parser: *PdfParser, nodeId, resourcesId: u3
     }
 
     let size = preview.byteCount
-    if parser.jpxPreviewCacheBytes + size > MaxJpxPreviewBytes or parser.jpxPreviewCache.count >= MaxJpxPreviews
+    if parser.jpxPreviewCacheBytes + size > maxJpxPreviewBytes() or parser.jpxPreviewCache.count >= maxJpxPreviews()
     {
         parser.jpxPreviewCache.clear()
         parser.jpxPreviewCacheBytes = 0
@@ -4382,7 +4386,7 @@ private func readStencilPlane(parser: *PdfParser, nodeId, resourcesId: u32, cach
     if cache and scratch.alpha.count <= 64 * 1024 and parser.stencilPlanes.count < 64
     {
         let size = scratch.alpha.capacity + 4 * #sizeof(HashTableEntry!{u32, SamplePlane})
-        if size <= ImageCacheBudget - parser.imageCacheBytes
+        if size <= imageCacheBudget() - parser.imageCacheBytes
         {
             let stored = parser.stencilPlanes.add(nodeId, #move deref scratch)
             parser.imageCacheBytes += size
@@ -4420,7 +4424,7 @@ private func decodeStencil(parser: *PdfParser, nodeId, resourcesId: u32, fill: C
     var result = #move ImageReference.create(#move image, #move encoded, sharp, true)
     if cache and
        parser.tintedStencils.count < 128 and
-       size <= ImageCacheBudget - parser.imageCacheBytes
+       size <= imageCacheBudget() - parser.imageCacheBytes
     {
         discard parser.tintedStencils.add(key, result)
         parser.imageCacheBytes += size

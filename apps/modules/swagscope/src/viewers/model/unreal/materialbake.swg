@@ -1034,6 +1034,17 @@ private impl MaterialBaker
     // The values written in the graph, or given by an instance of the material.
     mtd authored(package: *const Package, object: ObjectExport, kind: string, output: u32)->BakeValue fail
     {
+        if (kind == "ScalarParameter" or kind == "VectorParameter") and try graphFlag(package, object, "bUseCustomPrimitiveData")
+        {
+            let stored = try landscapeExpressionProperty(package, object, "PrimitiveDataIndex")
+            let index  = stored.count ? cast(u32, stored[0]) : 0_u32
+            var placed: Vector4
+            if .parameters.readPrimitive(index, kind == "ScalarParameter" ? 1 : 4, ref placed)
+            {
+                return kind == "ScalarParameter" ? scalarValue(placed.x) : .colorOutput(constantValue(placed, 4), output)
+            }
+        }
+
         if kind == "Constant" or kind == "ScalarParameter"
         {
             let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)

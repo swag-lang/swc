@@ -174,7 +174,7 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
         deref viewport = {}
     }
 
-    if Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
+    if Swag.isCancelled() or (try File.info(fileName)).size > thumbnailPackageLimit()
     {
         return {}
     }
@@ -186,8 +186,8 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
     }
 
     let parts         = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let presentation  = try parts.text("ppt/presentation.xml", limit: ThumbnailXmlLimit)
-    let relationships = try parts.text("ppt/_rels/presentation.xml.rels", limit: ThumbnailXmlLimit)
+    let presentation  = try parts.text("ppt/presentation.xml", limit: thumbnailXmlLimit())
+    let relationships = try parts.text("ppt/_rels/presentation.xml.rels", limit: thumbnailXmlLimit())
     let order         = try readSlides(presentation, relationships)
     let theme         = SlideTheme.defaults()
     let size          = previewSlideSize(presentation)
@@ -203,7 +203,7 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
             return {}
         }
 
-        let source = try parts.text(slide.path, limit: ThumbnailXmlLimit)
+        let source = try parts.text(slide.path, limit: thumbnailXmlLimit())
         var page   = try SlidePage.parse(source, ref theme, ref images, pageWidth: width)
         if page.hidden
         {
@@ -243,7 +243,7 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
                     return page
                 }
 
-                let styles = catch parts.text("ppt/tableStyles.xml", required: false, limit: ThumbnailXmlLimit) { return page }
+                let styles = catch parts.text("ppt/tableStyles.xml", required: false, limit: thumbnailXmlLimit()) { return page }
                 if previewHasUnresolvedStyle(styles)
                 {
                     return page
@@ -331,7 +331,7 @@ impl Presentation
                 return result
             }
 
-            deferred = deferred or index >= OpeningSlides or decodedBytes > DecodedSlidesBytes
+            deferred = deferred or index >= OpeningSlides or decodedBytes > decodedSlidesByteLimit()
             var page: SlidePage
             if deferred
             {

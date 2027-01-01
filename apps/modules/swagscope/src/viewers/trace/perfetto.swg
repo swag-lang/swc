@@ -138,7 +138,7 @@ func parsePerfettoCsv(source: string)->Document fail
         fields[columns - 1] = csvCell(Latin1.trim(line[position to]))
         if hasNodes and fields[0] == "flow"
         {
-            if connections.count >= EventLimit
+            if connections.count >= eventLimit()
             {
                 fail UnsupportedFormatError{texts().err_TooManyEvents}
             }
@@ -251,12 +251,12 @@ func loadPerfetto(fileName: string)->Document fail
         }
     }
 
-    const OutputLimit = 640 * 1024 * 1024_u64
+    let outputLimit = Hardware.memoryShare(640 * 1024 * 1024_u64)
     let start = Time.monotonicMilliseconds()
     while not (try child.tryWaitForExit(Time.Duration.fromMilliseconds(20)))
     {
         try checkCancelled()
-        if child.standardOutput().count > OutputLimit or Time.monotonicMilliseconds() - start > 120_000
+        if child.standardOutput().count > outputLimit or Time.monotonicMilliseconds() - start > 120_000
         {
             fail UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -268,7 +268,7 @@ func loadPerfetto(fileName: string)->Document fail
         fail InvalidFormatError{texts().err_Invalid}
     }
 
-    if child.standardOutput().count > OutputLimit
+    if child.standardOutput().count > outputLimit
     {
         fail UnsupportedFormatError{texts().err_TooLarge}
     }

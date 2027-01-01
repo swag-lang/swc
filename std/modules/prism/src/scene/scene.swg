@@ -115,6 +115,7 @@ struct Scene
         decals:             Array!{Decal}                 // World-space projections in paint order, last on top.
         waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:            Array!{Camera}                // Cameras placed by nodes.
+        openingCamera:      u32 = NoCamera                // Camera to open the scene on, [[Prism.NoCamera]] for the first visible one.
         drawAtmosphere:     bool                          // Use atmospheric directional lights to shade the visible sky.
         rayVisibility:      RayVisibility                 // Authored limits for secondary rays in a static single-camera [[Prism.View]].
         environmentIntensity: f32 = 1                    // Authored multiplier of the environment light, linear and nonnegative.

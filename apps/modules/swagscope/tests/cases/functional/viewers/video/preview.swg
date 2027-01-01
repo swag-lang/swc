@@ -7,7 +7,8 @@ using Core, Gui, Pixel, Video, Audio, Viewers
 {
     var tiles: Film.PreviewTiles
     let image = Image.create(256, 144, .RGB8)
-    let fits  = Film.PreviewBytesMax / image.pixels.count
+    let budget = Film.previewBytesMax()
+    let fits  = budget / image.pixels.count
     for place in fits
     {
         tiles.add(Film.PreviewTile{place: place, image: image})
@@ -15,7 +16,7 @@ using Core, Gui, Pixel, Video, Audio, Viewers
 
     Swag.require(tiles.tiles.count == fits and tiles.find(0) != null)
     tiles.add(Film.PreviewTile{place: fits, image: image})
-    Swag.require(tiles.bytes <= Film.PreviewBytesMax and tiles.tiles.count == fits)
+    Swag.require(tiles.bytes <= budget and tiles.tiles.count == fits)
     Swag.require(tiles.find(0) != null and tiles.find(1) == null and tiles.find(fits) != null)
 }
 

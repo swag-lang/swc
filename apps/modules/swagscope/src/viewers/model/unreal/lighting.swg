@@ -12,19 +12,24 @@ enum LightComponentKind
     Rect
 }
 
-private enum LightUnits
+enum LightUnits
 {
     Unitless
     Candelas
     Lumens
-    Luminance
+    Nits
+    Exposure
 }
+
+// FortniteMainBranchObjectVersion::RectLightFixedEVUnitConversion, which ends a product that Unreal keeps for older files.
+private const RectLightExposureFixed = 203
 
 struct LightSource
 {
     component:       Component
     light:           Prism.Light
     units:           LightUnits
+    legacyExposure:  bool     // Unreal multiplies the intensity of this rectangle by its exposure value.
     atmosphereSun:   bool
     atmosphereIndex: u32
     bakedGuid:       Guid128
@@ -69,24 +74,29 @@ impl ColorGrade
         {
             settings.autoExposure.saturation *= .look.saturation
         }
-        if .look.written & .Gain
+        // The look of Unreal has three ranges of luminance. The main correction of Prism takes the
+        // middle one, and its shadow correction the darkest.
+        let meter = ref settings.autoExposure
+        let white = whiteBalance(.look.temperature, .look.tint)
+        let gain  = meter.colorGain
+        let power = meter.colorPower
+        if .look.written & (.Shadows | .ShadowSaturation)
         {
-            settings.autoExposure.colorGain *= .look.gain
+            let dark = gradeRange(white, .look.contrast * .look.shadowContrast, .look.gamma * .look.shadowGamma, .look.gain * .look.shadowGain)
+            meter.shadowPower = power * dark.power
+            meter.shadowGain  = gain * dark.gain
+            meter.shadowRange = .look.shadowsMax
+            meter.shadowSaturation *= .look.shadowSaturation
         }
-        if .look.written & .Gamma
+        if .look.written & .Main
         {
-            settings.autoExposure.colorPower *= reciprocalGamma(.look.gamma)
-        }
-        if .look.written & (.ShadowGamma | .ShadowSaturation)
-        {
-            settings.autoExposure.shadowPower = settings.autoExposure.colorPower * reciprocalGamma(.look.shadowGamma)
-            settings.autoExposure.shadowGain = settings.autoExposure.colorGain
-            settings.autoExposure.shadowRange = .look.shadowsMax
-            settings.autoExposure.shadowSaturation *= .look.shadowSaturation
+            let middle = gradeRange(white, .look.contrast * .look.middleContrast, .look.gamma * .look.middleGamma, .look.gain * .look.middleGain)
+            meter.colorPower = power * middle.power
+            meter.colorGain  = gain * middle.gain
         }
         if .look.written & .Bloom
         {
-            settings.bloom.intensity = .look.bloom
+            settings.bloom.intensity = .look.bloom * BloomShare
         }
         if .look.written & .Vignette
         {
@@ -101,9 +111,8 @@ enum LookField: u8
 {
     None        = 0
     Saturation  = 1 << 0
-    Gain        = 1 << 1
-    Gamma       = 1 << 2
-    ShadowGamma = 1 << 3
+    Main        = 1 << 1     // The gain, gamma or contrast of every range, or of the middle one.
+    Shadows     = 1 << 2     // Those of the shadows.
     ShadowsMax  = 1 << 4
     Bloom       = 1 << 5
     Vignette    = 1 << 6
@@ -116,7 +125,15 @@ struct PostProcessLook
     saturation:  f32 = 1
     gain:        Vector3 = Vector3.One
     gamma:       Vector3 = Vector3.One
-    shadowGamma: Vector3 = Vector3.One
+    contrast:    Vector3 = Vector3.One
+    temperature: f32     = 6500
+    tint:        f32
+    middleGain:     Vector3 = Vector3.One
+    middleGamma:    Vector3 = Vector3.One
+    middleContrast: Vector3 = Vector3.One
+    shadowGain:     Vector3 = Vector3.One
+    shadowGamma:    Vector3 = Vector3.One
+    shadowContrast: Vector3 = Vector3.One
     shadowSaturation: f32 = 1
     shadowsMax:  f32 = 0.09
     bloom:       f32 = 0.675
@@ -134,9 +151,23 @@ private impl PostProcessLook
         let flags = source.written
         .written |= flags
         if flags & .Saturation  { .saturation  = Math.lerp(.saturation, source.saturation, w) }
-        if flags & .Gain        { .gain        += (source.gain - .gain) * w }
-        if flags & .Gamma       { .gamma       += (source.gamma - .gamma) * w }
-        if flags & .ShadowGamma { .shadowGamma += (source.shadowGamma - .shadowGamma) * w }
+        if flags & .Main
+        {
+            .gain           += (source.gain - .gain) * w
+            .gamma          += (source.gamma - .gamma) * w
+            .contrast       += (source.contrast - .contrast) * w
+            .temperature    = Math.lerp(.temperature, source.temperature, w)
+            .tint           = Math.lerp(.tint, source.tint, w)
+            .middleGain     += (source.middleGain - .middleGain) * w
+            .middleGamma    += (source.middleGamma - .middleGamma) * w
+            .middleContrast += (source.middleContrast - .middleContrast) * w
+        }
+        if flags & .Shadows
+        {
+            .shadowGain     += (source.shadowGain - .shadowGain) * w
+            .shadowGamma    += (source.shadowGamma - .shadowGamma) * w
+            .shadowContrast += (source.shadowContrast - .shadowContrast) * w
+        }
         if flags & .ShadowSaturation { .shadowSaturation = Math.lerp(.shadowSaturation, source.shadowSaturation, w) }
         if flags & .ShadowsMax  { .shadowsMax  = Math.lerp(.shadowsMax, source.shadowsMax, w) }
         if flags & .Bloom       { .bloom       = Math.lerp(.bloom, source.bloom, w) }
@@ -147,10 +178,79 @@ private impl PostProcessLook
 private func reciprocalGamma(gamma: Vector3)->Vector3 =>
     {1 / Math.max(gamma.x, 0.01), 1 / Math.max(gamma.y, 0.01), 1 / Math.max(gamma.z, 0.01)}
 
+// Unreal turns its contrast around 18% gray, before the gamma and the gain. Prism has no pivot: the gain takes it,
+// with the white balance, which comes first.
+private func gradeRange(white, contrast, gamma, gain: Vector3)->struct {power, gain: Vector3}
+{
+    const Pivot = 0.18_f32
+    let inverse = reciprocalGamma(gamma)
+    let pivot   = Vector3{Math.pow(Pivot, (1 - contrast.x) * inverse.x), Math.pow(Pivot, (1 - contrast.y) * inverse.y),
+                          Math.pow(Pivot, (1 - contrast.z) * inverse.z)}
+    let power   = contrast * inverse
+    let balance = Vector3{Math.pow(white.x, power.x), Math.pow(white.y, power.y), Math.pow(white.z, power.z)}
+    return {power, gain * pivot * balance}
+}
+
+// Returns the gains that turn a light of `temperature` kelvins and `tint` into the white of sRGB, as the white balance of
+// Unreal does: the daylight locus, or the Planckian one below 4000 K, moved along the isotherm by the tint, then the
+// Bradford adaptation to D65. Prism scales each channel alone, so what the adaptation leaks from one to another
+// counts for a gray.
+func whiteBalance(temperature, tint: f32)->Vector3
+{
+    let t      = temperature
+    let square = t * t
+    var u      = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * square) / (1 + 8.42420235e-4 * t + 7.08145163e-7 * square)
+    var v      = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * square) / (1 - 2.89741816e-5 * t + 1.61456053e-7 * square)
+    let locus  = chromaticity(u, v)
+    let du     = (-1.13758118e9 - 1.91615621e6 * t - 1.53177 * square) / Math.pow(1.41213984e6 + 1189.62 * t + square, 2)
+    let dv     = (1.97471536e9 - 705674.0 * t - 308.607 * square) / Math.pow(6.19363586e6 - 179.456 * t + square, 2)
+    let length = Math.sqrt(du * du + dv * dv)
+    u += dv / length * tint * 0.05
+    v -= du / length * tint * 0.05
+    var white = chromaticity(u, v)
+    if t >= 4000
+    {
+        // The constant of Planck changed since the daylight locus was measured.
+        let inverse = 1.438_f32 / (1.4388 * t)
+        let x       = 1 / inverse <= 7000 ?
+                      0.244063 + (99.11 + (2.9678e6 - 4.6070e9 * inverse) * inverse) * inverse :
+                      0.237040 + (247.48 + (1.9018e6 - 2.0064e9 * inverse) * inverse) * inverse
+        white += Vector2{x, -3 * x * x + 2.87 * x - 0.275} - locus
+    }
+
+    let source = coneResponse(white)
+    let target = coneResponse({0.3127, 0.3290})
+    let gray   = coneResponse({0.3127, 0.3290}) * target / source
+    let x      = 0.9869929 * gray.x - 0.1470543 * gray.y + 0.1599627 * gray.z
+    let y      = 0.4323053 * gray.x + 0.5183603 * gray.y + 0.0492912 * gray.z
+    let z      = -0.0085287 * gray.x + 0.0400428 * gray.y + 0.9684867 * gray.z
+    return {Math.max(0, 3.2404542 * x - 1.5371385 * y - 0.4985314 * z),
+            Math.max(0, -0.9692660 * x + 1.8760108 * y + 0.0415560 * z),
+            Math.max(0, 0.0556434 * x - 0.2040259 * y + 1.0572252 * z)}
+}
+
+// Returns the CIE 1931 chromaticity of a CIE 1960 one.
+private func chromaticity(u, v: f32)->Vector2
+{
+    let scale = 1 / (2 * u - 8 * v + 4)
+    return {3 * u * scale, 2 * v * scale}
+}
+
+// Returns the cone response of Bradford to a white of this chromaticity and a luminance of one.
+private func coneResponse(white: Vector2)->Vector3
+{
+    let x = white.x / white.y
+    let z = (1 - white.x - white.y) / white.y
+    return {0.8951 * x + 0.2664 - 0.1614 * z, -0.7502 * x + 1.7135 + 0.0367 * z, 0.0389 * x - 0.0685 + 1.0296 * z}
+}
+
+// Share of the frame that the six blurs of Unreal replace at an intensity of one: a sixth of the sum of their default tints.
+private const BloomShare = 0.1325_f32
+
 private const DefaultDirectionalIntensity = 10_f32
 private const DefaultFilmCurve = [0.88_f32, 0.55, 0.26]
 
-private struct FilmCurveOverride
+struct FilmCurveOverride
 {
     values:   [3] f32 = DefaultFilmCurve
     written:  [3] bool
@@ -159,7 +259,7 @@ private struct FilmCurveOverride
     order:    u64
 }
 
-private struct PostProcessVolume
+struct PostProcessVolume
 {
     meter:             Prism.AutoExposure
     priority:          f32
@@ -169,8 +269,13 @@ private struct PostProcessVolume
     gradeIntensity:    f32
     gradeReference:    s32
     overridesGrade:    bool
+    exposureBias:      bool
     film:              FilmCurveOverride
     look:              PostProcessLook
+    bounded:           bool             // Whether the volume acts in its brush alone.
+    bounds:            Prism.Bounds     // The brush, in the space of `node`.
+    node:              u32
+    blend:             f32              // Width of the transition around the brush, in meters.
 }
 
 struct LightingReader
@@ -187,9 +292,11 @@ struct LightingReader
     gradeAsset:       String
     filmOverrides:   Array!{FilmCurveOverride}
     lookOverrides:   Array!{PostProcessLook}
+    localVolumes:     Array!{PostProcessVolume}     // The volumes that act in their brush alone, in the order of the level.
     sky:              SkyGradient
     atmosphere:       SkyAppearance
-    bakedSky:         Pixel.Image
+    bakedSky:         Pixel.Image     // The sky that the level shows.
+    skyCube:          Pixel.Image     // The cubemap of the brightest sky light, which lights the level and stays unseen.
     hdriBackdrop:     bool
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
     bakedLights:      HashTable!{Guid128, u32}
@@ -207,8 +314,21 @@ func lightIntensity(source: *const LightSource, intensity: f32)->f32 fail
         case .Lumens:
             light.setPower(intensity)
 
-        case .Luminance:
-            light.intensity = Math.exp2(intensity - 3)
+        case .Exposure:
+            // The exposure value is the luminance of one square meter, so a candela count whatever
+            // the size of the light, and Unreal takes 1 cd/m2 at zero.
+            light.intensity = Math.exp2(intensity)
+            if source.legacyExposure
+            {
+                light.intensity *= Math.max(intensity, 0)
+            }
+
+        case .Nits:
+            // Unreal turns the luminance of a round light into candelas through its whole area.
+            if light.kind != .Rect
+            {
+                light.intensity *= light.area()
+            }
 
         case .Unitless, .Candelas:
             // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
@@ -216,11 +336,17 @@ func lightIntensity(source: *const LightSource, intensity: f32)->f32 fail
             {
                 light.intensity /= 625
             }
+        }
 
-            if light.kind == .Rect
+        if light.kind == .Rect
+        {
+            if source.units == .Exposure or source.units == .Unitless or source.units == .Candelas
             {
                 light.intensity /= light.area()
             }
+
+            // The scene proxy of Unreal divides by half the area, in every unit.
+            light.intensity *= 2
         }
     }
 
@@ -232,7 +358,90 @@ func lightIntensity(source: *const LightSource, intensity: f32)->f32 fail
     return light.intensity
 }
 
-func linearLightIntensity(source: *const LightSource)->bool => source.light.kind == .Directional or source.units != .Luminance
+func linearLightIntensity(source: *const LightSource)->bool => source.light.kind == .Directional or source.units != .Exposure
+
+// What a sky light says of its own cubemap. Editor packages omit the engine defaults.
+private struct SkyCubeSource
+{
+    cubemap:        s32
+    specified:      bool
+    replacesGround: bool    = true
+    ground:         Vector3
+    color:          Vector3 = Vector3.One
+    degrees:        f32
+}
+
+private impl SkyCubeSource
+{
+    mtd read(package: *const Package, object: ObjectExport) fail
+    {
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        var property: Property
+        while try package.readProperty(ref reader, ref property)
+        {
+            var value = Archive{bytes: property.data}
+            switch package.name(property.nameIndex)
+            {
+            case "SourceType":              .specified = (try package.readNumberedName(ref value)) == "SLS_SpecifiedCubemap"
+            case "Cubemap":                 .cubemap = try value.number!{s32}()
+            case "SourceCubemapAngle":      .degrees = try lightFloat(property.data)
+            case "bLowerHemisphereIsBlack": .replacesGround = property.truth
+            case "LowerHemisphereColor":    .ground = try fogColor(property.data)
+            case "LightColor":              .color = try lightColor(ref value)
+            default: break
+            }
+        }
+    }
+}
+
+private func lightColor(value: *Archive)->Vector3 fail
+{
+    let blue  = try value.number!{u8}()
+    let green = try value.number!{u8}()
+    let red   = try value.number!{u8}()
+    let color = Pixel.Color{r: red, g: green, b: blue, a: 255}.toLinear()
+    return {color.x, color.y, color.z}
+}
+
+// Returns the radiance of a texture cube as a longitude-latitude panorama of Prism.
+private func readTextureCube(mounts: *ProjectMounts, package: *const Package, reference: s32)->Pixel.Image fail
+{
+    var source: Package
+    var owner = package
+    var index = cast(s64, reference) - 1
+    if reference < 0
+    {
+        source = try loadMountedAsset(mounts, package.importPath(reference))
+        owner = ref source
+        let name = Path.fileNameWithoutExtension(source.path) orelse ""
+        for object, i in source.exports where source.className(object) == "TextureCube" and
+                                             source.name(object.nameIndex) == name
+        {
+            index = cast(s64, i)
+            break
+        }
+    }
+
+    if index < 0 or cast(u64, index) >= owner.exports.count or owner.className(owner.exports[cast(u64, index)]) != "TextureCube"
+    {
+        fail UnsupportedFormatError{"The sky does not refer to a local texture cube."}
+    }
+
+    var decoded = try readTexture(owner, owner.exports[cast(u64, index)], cube: true)
+    if Prism.Environment.isCubeImage(decoded.image)
+    {
+        // The second and third axes of Unreal are the third and second of Prism.
+        return try Prism.Environment.cubePanorama(decoded.image, {right: {1, 0, 0}, top: {0, 0, 1}, front: {0, 1, 0}})
+    }
+
+    if cast(s64, decoded.image.width) != cast(s64, decoded.image.height) * 2
+    {
+        fail UnsupportedFormatError{"The texture cube of a sky needs six faces or longitude-latitude source pixels."}
+    }
+
+    return decoded.image.pixelFormat == .RGBF32 ? #move decoded.image : decoded.image.convertedSamplesTo(.RGBF32)
+}
 
 func skyLightIntensity(package: *const Package, object: ObjectExport)->f32 fail
 {
@@ -305,12 +514,71 @@ impl LightingReader
                     .templates[key] = source
                 }
             }
+            else if package.name(object.nameIndex) == "LightComponent0"
+            {
+                // The light actors of Unreal turn their own component, and an editor package omits that rotation.
+                switch package.className(actor)
+                {
+                case "SpotLight":        source.component.rotation = {-90, 0, 0}
+                case "DirectionalLight": source.component.rotation = {-46, 0, 0}
+                default: break
+                }
+            }
         }
 
         try readLightProperties(package, object, ref source)
         try readComponent(package, object, ref source.component)
         source.light.name = String.from(package.name(object.nameIndex))
         return #move source
+    }
+
+    // Reads the radiance that a sky light takes from its own cubemap instead of the sky of the level.
+    // A light weaker than one that [[readSceneLighting]] has read changes nothing.
+    mtd readSkyCube(mounts: *ProjectMounts, package: *const Package, object: ObjectExport) fail
+    {
+        let intensity = try skyLightIntensity(package, object)
+        if intensity < 0 or (.skyLights and intensity <= .skyIntensity)
+        {
+            return
+        }
+
+        .skyCube = {}
+        var source: SkyCubeSource
+        try source.read(package, object)
+        if not source.specified or not source.cubemap
+        {
+            return
+        }
+
+        var image  = try readTextureCube(mounts, package, source.cubemap)
+        let width  = cast(u64, image.width)
+        let height = cast(u64, image.height)
+        let pixels = Swag.makeSlice(cast([*] Vector3, image.pixels.storage()), width * height)
+        for ref color in pixels
+        {
+            deref color = {color.x * source.color.x, color.y * source.color.y, color.z * source.color.z}
+        }
+
+        // The bottom half comes first in memory.
+        if source.replacesGround
+        {
+            Slice.fill(pixels[until width * (height / 2)], source.ground)
+        }
+
+        let turn = cast(s64, Math.round(source.degrees / 360 * cast(f32, image.width))) % cast(s64, width)
+        if turn
+        {
+            let shift = cast(u64, turn < 0 ? turn + cast(s64, width) : turn)
+            var saved: Array!{Vector3}
+            saved.add(pixels)
+            for ref color, index in pixels
+            {
+                let column = (index % width + shift) % width
+                deref color = saved[index - index % width + column]
+            }
+        }
+
+        .skyCube = #move image
     }
 
     mtd readHdriBackdrop(mounts: *ProjectMounts, package: *const Package, actor: ObjectExport) fail
@@ -326,33 +594,7 @@ impl LightingReader
             return
         }
 
-        var source: Package
-        var owner = package
-        var index = cast(s64, reference) - 1
-        if reference < 0
-        {
-            source = try loadMountedAsset(mounts, package.importPath(reference))
-            owner = ref source
-            let name = Path.fileNameWithoutExtension(source.path) orelse ""
-            for object, i in source.exports where source.className(object) == "TextureCube" and
-                                                 source.name(object.nameIndex) == name
-            {
-                index = cast(s64, i)
-                break
-            }
-        }
-
-        if index < 0 or cast(u64, index) >= owner.exports.count or owner.className(owner.exports[cast(u64, index)]) != "TextureCube"
-        {
-            fail UnsupportedFormatError{"The HDRIBackdrop does not refer to a local texture cube."}
-        }
-
-        var decoded = try readTexture(owner, owner.exports[cast(u64, index)])
-        if cast(s64, decoded.image.width) != cast(s64, decoded.image.height) * 2
-        {
-            fail UnsupportedFormatError{"The HDRIBackdrop texture needs longitude-latitude source pixels."}
-        }
-
+        var image     = try readTextureCube(mounts, package, reference)
         var intensity = 1_f32
         var reader = try package.objectData(actor)
         try package.beginObjectProperties(ref reader)
@@ -365,7 +607,7 @@ impl LightingReader
             }
         }
 
-        .bakedSky = decoded.image.pixelFormat == .RGBF32 ? #move decoded.image : decoded.image.convertedSamplesTo(.RGBF32)
+        .bakedSky = #move image
         if intensity != 1
         {
             let pixels = Swag.makeSlice(cast([*] Vector3, .bakedSky.pixels.storage()), cast(u64, .bakedSky.width) * cast(u64, .bakedSky.height))
@@ -441,6 +683,11 @@ impl LightingReader
         else
         {
             var volume = try readPostProcessVolume(package, ref reader, .extendedExposure)
+            if volume.bounded
+            {
+                return
+            }
+
             if volume.film.written[0] or volume.film.written[1] or volume.film.written[2]
             {
                 volume.film.order = .filmOverrides.count
@@ -457,6 +704,7 @@ impl LightingReader
             {
                 .exposurePriority = volume.priority
                 scene.metering    = volume.meter
+                scene.metering.compensation += MeterExposureStops + (volume.exposureBias ? 0 : DefaultExposureBias)
             }
 
             if volume.overridesGrade and volume.priority >= .gradePriority
@@ -487,8 +735,7 @@ impl LightingReader
                 }
             }
 
-            // Prism's film response anchors 18% gray and has fixed black and white clips.
-            result.filmCurve = {Math.max(values[0], 1e-4), Math.clamp(values[1], 0, 0.82), Math.clamp(values[2], 0.18, 1)}
+            result.filmCurve = supportedFilmCurve(values)
         }
 
         .lookOverrides.sort(func(a, b) => a.priority != b.priority ? a.priority <=> b.priority : a.order <=> b.order)
@@ -530,10 +777,71 @@ impl LightingReader
         return #move result
     }
 
+    // Keeps the volume `actor` when it acts in its brush alone, which `node` places.
+    mtd readLocalVolume(package: *const Package, actor, brush: ObjectExport, node: u32) fail
+    {
+        var reader = try package.objectData(actor)
+        try package.beginObjectProperties(ref reader)
+        var volume = try readPostProcessVolume(package, ref reader, .extendedExposure)
+        if volume.bounded
+        {
+            volume.bounds = try readBrushBounds(package, brush)
+            volume.node   = node
+            if not volume.bounds.isEmpty()
+            {
+                .localVolumes.add(volume)
+            }
+        }
+    }
+
+    // Meters `scene` as Unreal does without any setting, and gives it the volumes that act in their brush alone. Each one writes its own settings over those of the
+    // whole level: `grade`, which the view already applies, and the metering of the scene.
+    mtd finishMetering(scene: *Prism.Scene, grade: *const ColorGrade)
+    {
+        if not scene.metering.enabled
+        {
+            scene.metering = {enabled: true, compensation: MeterExposureStops + DefaultExposureBias}
+        }
+
+        let transforms = scene.worldTransforms()
+        var level: Prism.RenderSettings
+        grade.apply(ref level)
+        let shared = level.autoExposure
+        let meter  = scene.metering
+        .localVolumes.sort(func(a, b) => a.priority <=> b.priority)
+        for ref volume in .localVolumes
+        {
+            var local = ColorGrade{filmCurve: grade.filmCurve, look: grade.look}
+            local.look.blend(volume.look)
+            var curve = [local.filmCurve.x, local.filmCurve.y, local.filmCurve.z]
+            for i in curve.count where volume.film.written[i]
+            {
+                curve[i] += (volume.film.values[i] - curve[i]) * volume.film.weight
+            }
+
+            local.filmCurve = supportedFilmCurve(curve)
+            var settings: Prism.RenderSettings
+            local.apply(ref settings)
+            var result = settings.autoExposure
+            result.colorGain        /= shared.colorGain
+            result.colorPower       /= shared.colorPower
+            result.shadowGain       /= shared.colorGain
+            result.shadowPower      /= shared.colorPower
+            result.saturation       /= Math.max(shared.saturation, 1e-3)
+            result.shadowSaturation /= Math.max(shared.shadowSaturation, 1e-3)
+            result.localContrast     = meter.localContrast
+            result.enabled           = true
+            result.minEv100          = volume.exposureMin or volume.manualExposure ? volume.meter.minEv100 : meter.minEv100
+            result.maxEv100          = Math.max(result.minEv100, volume.exposureMax or volume.manualExposure ? volume.meter.maxEv100 : meter.maxEv100)
+            result.compensation      = volume.exposureBias ? volume.meter.compensation + MeterExposureStops : meter.compensation
+            scene.meteringVolumes.add({volume.bounds.transformed(transforms[volume.node]), volume.blend, result})
+        }
+    }
+
     mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource, keepUnlit = false) fail
     {
         if not source.component.visible or (not keepUnlit and source.light.intensity <= 0 and
-                                            (source.units != .Luminance or source.light.kind == .Directional))
+                                            (source.units != .Exposure or source.light.kind == .Directional))
         {
             return
         }
@@ -758,11 +1066,10 @@ private func readLightProperties(package: *const Package, object: ObjectExport, 
 
         case "LightColor":
             var value = Archive{bytes: property.data}
-            let blue  = try value.number!{u8}()
-            let green = try value.number!{u8}()
-            let red   = try value.number!{u8}()
-            let color = Pixel.Color{r: red, g: green, b: blue, a: 255}.toLinear()
-            result.light.color = {color.x, color.y, color.z}
+            result.light.color = try lightColor(ref value)
+
+        case "bLightRequiresBrokenEVMath":
+            result.legacyExposure = property.truth
 
         case "IntensityUnits": var value = Archive{bytes: property.data}
             let name = try package.readNumberedName(ref value)
@@ -770,14 +1077,23 @@ private func readLightProperties(package: *const Package, object: ObjectExport, 
             {
             case "ELightUnits::Candelas": result.units = .Candelas
             case "ELightUnits::Lumens":   result.units = .Lumens
-            case "ELightUnits::EV":       result.units = .Luminance
+            case "ELightUnits::Nits":     result.units = .Nits
+            case "ELightUnits::EV":       result.units = .Exposure
             default: result.units = .Unitless
             }
 
         default: break
         }
     }
+
+    if result.light.kind == .Rect and result.units == .Exposure and package.fortniteVersion < RectLightExposureFixed
+    {
+        result.legacyExposure = true
+    }
 }
+
+// SkyAtmosphereAffectsHeightFogWithBetterDefault of FUE5MainStreamObjectVersion.
+private const BlackFogColor = 47_s32
 
 private func readHeightFog(package: *const Package, reader: *Archive)->Prism.VolumetricFogSettings fail
 {
@@ -787,8 +1103,15 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
                                           heightFalloff: 0.2 * ToNaturalPerMeter, noiseStrength: 0}
 
     // Editor packages omit properties equal to the engine defaults.
-    fog.inscattering = {enabled: true, color: {0.447, 0.638, 1}, directionalColor: {0.25, 0.25, 0.125},
-                        directionalExponent: 4, directionalStartDistance: 100}
+    // Recent versions start from a black color, and the older ones from a blue one.
+    fog.inscattering = {enabled: true, directionalExponent: 4, directionalStartDistance: 100}
+    let isRecent = package.mainStreamVersion >= BlackFogColor
+    if not isRecent
+    {
+        fog.inscattering.color            = {0.447, 0.638, 1}
+        fog.inscattering.directionalColor = {0.25, 0.25, 0.125}
+    }
+
     var visible  = true
     var property = Property{}
     while try package.readProperty(reader, ref property)
@@ -797,8 +1120,10 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
         {
         case "FogDensity":                           fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
         case "FogHeightFalloff":                     fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
-        case "FogInscatteringColor":                 fog.inscattering.color = try fogColor(property.data)
-        case "DirectionalInscatteringColor":         fog.inscattering.directionalColor = try fogColor(property.data)
+        case "FogInscatteringColor" where not isRecent:         fog.inscattering.color = try fogColor(property.data)
+        case "DirectionalInscatteringColor" where not isRecent: fog.inscattering.directionalColor = try fogColor(property.data)
+        case "FogInscatteringLuminance":             fog.inscattering.color = try fogColor(property.data)
+        case "DirectionalInscatteringLuminance":     fog.inscattering.directionalColor = try fogColor(property.data)
         case "DirectionalInscatteringExponent":      fog.inscattering.directionalExponent = try lightFloat(property.data)
         case "DirectionalInscatteringStartDistance": fog.inscattering.directionalStartDistance = Math.max(0, try lightFloat(property.data)) * 0.01
 
@@ -835,6 +1160,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
     var enabled  = true
     var unbound  = false
     var weight   = 1_f32
+    var radius   = 100_f32
     var priority: f32
     var settings: [..] const u8 = []
     var property = Property{}
@@ -844,6 +1170,7 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         {
         case "bEnabled":    enabled = property.truth
         case "bUnbound":    unbound = property.truth
+        case "BlendRadius": radius = Math.max(0, try lightFloat(property.data))
         case "BlendWeight": weight = Math.saturate(try lightFloat(property.data))
         case "Priority":    priority = try lightFloat(property.data)
         case "Settings":    settings = property.data
@@ -851,13 +1178,26 @@ private func readPostProcessVolume(package: *const Package, reader: *Archive, ex
         }
     }
 
-    if not enabled or not unbound or not weight or not settings.count
+    if not enabled or not weight or not settings.count
     {
         return {}
     }
 
-    return try readPostProcessSettings(package, settings, extended, weight, priority)
+    var result = try readPostProcessSettings(package, settings, extended, weight, priority)
+    result.bounded = not unbound
+    result.blend   = radius / 100
+    return result
 }
+
+// Unreal maps the luminance it meters to 18% gray and a luminance of one to white at EV100 zero, where
+// Prism meters with the constant 12.5 and keeps the headroom of 1.2 of a saturation based speed. These
+// stops turn the limits and the exposure of Unreal into those of Prism.
+private const DefaultExposureBias = 1_f32          // Stops that Unreal adds when nothing overrides its exposure compensation.
+private const MeterLimitStops    = 0.526069_f32     // log2(8 * 0.18)
+private const MeterExposureStops = 0.789103_f32     // log2(1.2 * 8 * 0.18)
+
+// Prism's film response anchors 18% gray and has fixed black and white clips.
+private func supportedFilmCurve(values: [3] f32)->Vector3 => {Math.max(values[0], 1e-4), Math.clamp(values[1], 0, 0.82), Math.clamp(values[2], 0.18, 1)}
 
 func readCameraMetering(package: *const Package, settings: [..] const u8, extended: bool, weight: f32)->Prism.CameraMetering fail
 {
@@ -867,7 +1207,10 @@ func readCameraMetering(package: *const Package, settings: [..] const u8, extend
     }
 
     let post = try readPostProcessSettings(package, settings, extended, 1, 0)
-    return {compensation: post.meter.compensation * weight, fixed: post.manualExposure,
+    // The scene already has the stops between the two meters, which a fixed exposure replaces.
+    let bias         = post.exposureBias ? post.meter.compensation : DefaultExposureBias
+    let compensation = post.manualExposure ? bias * weight + MeterExposureStops : (bias - DefaultExposureBias) * weight
+    return {compensation: compensation, fixed: post.manualExposure,
             minEv100: post.meter.minEv100, maxEv100: post.meter.maxEv100,
             rangeWeights: {post.exposureMin ? weight : 0, post.exposureMax ? weight : 0}}
 }
@@ -916,9 +1259,11 @@ private func readPostProcessSettings(package: *const Package, settings: [..] con
         case "bOverride_ColorGradingIntensity": useGradeIntensity = property.truth
         case "ColorGradingIntensity":          gradeIntensity = Math.saturate(try lightFloat(property.data))
         case "bOverride_ColorSaturation":   if property.truth { look.written |= .Saturation }
-        case "bOverride_ColorGain":         if property.truth { look.written |= .Gain }
-        case "bOverride_ColorGamma":        if property.truth { look.written |= .Gamma }
-        case "bOverride_ColorGammaShadows": if property.truth { look.written |= .ShadowGamma }
+        case "bOverride_WhiteTemp", "bOverride_WhiteTint", "bOverride_ColorGain", "bOverride_ColorGamma", "bOverride_ColorContrast", "bOverride_ColorGainMidtones",
+             "bOverride_ColorGammaMidtones", "bOverride_ColorContrastMidtones":
+            if property.truth { look.written |= .Main }
+        case "bOverride_ColorGainShadows", "bOverride_ColorGammaShadows", "bOverride_ColorContrastShadows":
+            if property.truth { look.written |= .Shadows }
         case "bOverride_ColorSaturationShadows": if property.truth { look.written |= .ShadowSaturation }
         case "bOverride_ColorCorrectionShadowsMax": if property.truth { look.written |= .ShadowsMax }
         case "bOverride_BloomIntensity":    if property.truth { look.written |= .Bloom }
@@ -931,7 +1276,15 @@ private func readPostProcessSettings(package: *const Package, settings: [..] con
             look.shadowSaturation = color.dot({0.2126, 0.7152, 0.0722})
         case "ColorGain":                   look.gain = try gradeVector(property.data)
         case "ColorGamma":                  look.gamma = try gradeVector(property.data)
+        case "WhiteTemp":                   look.temperature = Math.clamp(try lightFloat(property.data), 1500, 15000)
+        case "WhiteTint":                   look.tint = Math.clamp(try lightFloat(property.data), -1, 1)
+        case "ColorContrast":               look.contrast = try gradeVector(property.data)
+        case "ColorGainMidtones":           look.middleGain = try gradeVector(property.data)
+        case "ColorGammaMidtones":          look.middleGamma = try gradeVector(property.data)
+        case "ColorContrastMidtones":       look.middleContrast = try gradeVector(property.data)
+        case "ColorGainShadows":            look.shadowGain = try gradeVector(property.data)
         case "ColorGammaShadows":           look.shadowGamma = try gradeVector(property.data)
+        case "ColorContrastShadows":        look.shadowContrast = try gradeVector(property.data)
         case "ColorCorrectionShadowsMax":   look.shadowsMax = Math.max(0, try lightFloat(property.data))
         case "BloomIntensity":              look.bloom = Math.saturate(try lightFloat(property.data))
         case "VignetteIntensity":           look.vignette = Math.saturate(try lightFloat(property.data))
@@ -968,8 +1321,9 @@ private func readPostProcessSettings(package: *const Package, settings: [..] con
         }
 
         result.manualExposure = true
-        meter.minEv100 = ev
-        meter.maxEv100 = ev
+        meter.minEv100 = ev + MeterLimitStops
+        meter.maxEv100 = meter.minEv100
+        result.exposureBias = useBias
         meter.compensation = useBias ? bias * weight : 0
         meter.enabled = true
         return result
@@ -977,16 +1331,17 @@ private func readPostProcessSettings(package: *const Package, settings: [..] con
 
     if useMinimum
     {
-        let value = extended ? minimum : Math.log2(Math.max(minimum, 1e-4) * 8)
+        let value = extended ? minimum + MeterLimitStops : Math.log2(Math.max(minimum, 1e-4) * 8)
         meter.minEv100 += (value - meter.minEv100) * weight
     }
 
     if useMaximum
     {
-        let value = extended ? maximum : Math.log2(Math.max(maximum, 1e-4) * 8)
+        let value = extended ? maximum + MeterLimitStops : Math.log2(Math.max(maximum, 1e-4) * 8)
         meter.maxEv100 += (value - meter.maxEv100) * weight
     }
 
+    result.exposureBias = useBias
     result.exposureMin = useMinimum
     result.exposureMax = useMaximum
     meter.maxEv100     = Math.max(meter.maxEv100, meter.minEv100)

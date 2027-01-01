@@ -49,7 +49,7 @@ using Core, Gui, Viewers
     discard expect File.writeAllText(markdown, "---\ndraft: true\n---\n")
     discard expect File.writeAllText(damaged, """{"nbformat": 4, "cells": [""")
     var file = expect File.openWrite(oversized)
-    expect file.resize(Notebook.PreviewFileLimit + 1)
+    expect file.resize(Notebook.previewFileLimit() + 1)
     file.close()
 
     let markdownThumbnail = unwrap MarkdownText.viewerPlugin().thumbnail

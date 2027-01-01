@@ -4,7 +4,7 @@
 
 using Core.Errors
 
-private const MaxInitialDecodeReserve = 128_u64 * 1024 * 1024
+private const MinInitialDecodeReserve = 128_u64 * 1024 * 1024
 
 func decodeFrames!{Output}(result: *Output, buffer: [..] const u8, limit: u64) fail
     where ends result
@@ -91,7 +91,7 @@ private func decodeFrame!{Output}(result: *Output, frame: [..] const u8, limit: 
     // Keep eager allocation bounded while avoiding repeated growth for small multi-block frames.
     #static if Output == Array!{u8}
     {
-        if header.known and header.size > MaxBlock and header.size <= MaxInitialDecodeReserve
+        if header.known and header.size > MaxBlock and header.size <= Hardware.memoryShare(MinInitialDecodeReserve)
         {
             result.reserve(start + header.size)
         }

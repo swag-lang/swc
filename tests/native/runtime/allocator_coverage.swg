@@ -994,8 +994,8 @@ func freeAddress(itf: IAllocator, address: u64)
 }
 
 // ----------------------------------------------------------------------------
-// The cache of freed large blocks keeps at most its entry count, evicting the
-// oldest first, and trim() gives every cached block back. A live block raises
+// The cache of freed large blocks follows its byte budget, evicting the oldest
+// first, and trim() gives every cached block back. A live block raises
 // the byte budget above what the entries hold, and the thread's front takes the
 // first blocks freed.
 // ----------------------------------------------------------------------------
@@ -1007,7 +1007,7 @@ func freeAddress(itf: IAllocator, address: u64)
     let anchor = allocOne(itf, 48 * 1024 * 1024)
     Swag.require(anchor != null)
 
-    const Count = AllocatorBlockCacheMaxCount + AllocatorBlockFrontCount + 6
+    const Count = 300 + AllocatorBlockFrontCount + 6
     var addresses: [Count] u64
     for i in Count
     {
@@ -1018,10 +1018,10 @@ func freeAddress(itf: IAllocator, address: u64)
         freeOne(itf, cast(*void, addresses[i]))
     }
 
-    Swag.require(alloc.cachedBlockCount == AllocatorBlockCacheMaxCount)
+    Swag.require(alloc.cachedBlockCount == Count)
     for i in alloc.cachedBlockCount
     {
-        Swag.require(alloc.cachedBlocks[i].stamp > 6)
+        Swag.require(Swag.testAllocatorCachedBlockAt(ref alloc, i).stamp > 0)
     }
 
     alloc.trim()
@@ -1121,12 +1121,12 @@ func writeAt(address: u64, value: u64)
     Swag.require(alloc.purgeDeadline != 0)
 
     // Age the cached block and the armed deadline rather than wait for them.
-    alloc.cachedBlocks[0].freedAt = 0
+    Swag.testAllocatorCachedBlockAt(ref alloc, 0).freedAt = 0
     alloc.purgeDeadline = 1
 
     freeOne(itf, allocOne(itf, 2_000_000))
     Swag.require(alloc.cachedBlockCount == 1)
-    Swag.require(alloc.cachedBlocks[0].reserved >= 2_000_000)
+    Swag.require(Swag.testAllocatorCachedBlockAt(ref alloc, 0).reserved >= 2_000_000)
     Swag.require(alloc.purgeDeadline == 0)
     alloc.releaseAll()
 }

@@ -146,21 +146,21 @@ func compressParallel(buffer: [..] const u8)->Array!{u8} fail
 private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator)
 {
     const ChunkBytes = 1024_u64 * 1024
-    const BatchSize  = 16_u64
+    const MinBatchSize = 16_u32
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
     var first      = 0_u64
     while first < chunkCount
     {
-        var packed: [BatchSize] Array!{u8}
-        let count = Math.min(BatchSize, chunkCount - first)
-        parallel for |ref packed, buffer, first, allocator| index in count
+        let batchSize = cast(u64, Hardware.processorShare(MinBatchSize))
+        var packed: Array!{Array!{u8}}
+        let count = Math.min(batchSize, chunkCount - first)
+        packed.resize(count)
+        for index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)
-            Memory.withAllocator(allocator)
-            {
-                encodeTags!{SnappyMatchFinder}(ref packed[index], buffer[start until start + size])
-            }
+            let packedChunk = encodeSnappyChunk(buffer[start until start + size], allocator)
+            packed.toSlice()[index] = #move packedChunk
         }
 
         var total = result.count
@@ -178,6 +178,16 @@ private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocat
 
         first += count
     }
+}
+
+private func encodeSnappyChunk(buffer: [..] const u8, allocator: Swag.IAllocator)->Array!{u8}
+{
+    var result: #returntype
+    Memory.withAllocator(allocator)
+    {
+        encodeTags!{SnappyMatchFinder}(ref result, buffer)
+    }
+    return result
 }
 
 private func writeSize(result: *Array!{u8}, sizeInBytes: u64)

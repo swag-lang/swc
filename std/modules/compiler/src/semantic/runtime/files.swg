@@ -228,12 +228,17 @@ private const PagesText = """
 
     func __closeArenas()
     {
-    for i in g_AllocatorArenaCount
+    var arena = g_AllocatorArenaFirst
+    while arena
     {
-    __hostPageRelease(g_AllocatorArenas[i].reserveBase, AllocatorArenaSize + AllocatorSegmentSize)
+    let next = arena.next
+    __hostPageRelease(arena.reserveBase, AllocatorArenaSize + AllocatorSegmentSize)
+    __bootstrapFree(cast([*] void, arena))
+    arena = next
     }
 
-    g_AllocatorArenaCount  = 0
+    g_AllocatorArenaFirst  = null
+    g_AllocatorArenaLast   = null
     g_AllocatorFreeSegment = null
     }
 

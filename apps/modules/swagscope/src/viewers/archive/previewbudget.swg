@@ -51,7 +51,8 @@ struct PreviewBudget
 impl PreviewBudget
 {
     const MemberLimit = 8_u32
-    const ByteLimit   = 512 * 1024 * 1024_u64
+
+    func byteLimit()->u64 => Hardware.memoryShare(512 * 1024 * 1024_u64)
 
     mtd const child(entry: *const ZipEntry)->PreviewBudget fail
     {
@@ -60,7 +61,8 @@ impl PreviewBudget
             fail PreviewLimit.Depth
         }
 
-        if .unpackedBytes > ByteLimit or entry.uncompressedSize > ByteLimit - .unpackedBytes
+        let byteLimit = byteLimit()
+        if .unpackedBytes > byteLimit or entry.uncompressedSize > byteLimit - .unpackedBytes
         {
             fail PreviewLimit.Bytes
         }

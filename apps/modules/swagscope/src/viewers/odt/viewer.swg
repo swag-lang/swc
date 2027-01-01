@@ -25,7 +25,7 @@ func viewerPlugin()->Viewer.Plugin
 
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    if not maxSide or Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
+    if not maxSide or Swag.isCancelled() or (try File.info(fileName)).size > richThumbnailPackageLimit()
     {
         return {}
     }

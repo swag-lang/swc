@@ -1863,7 +1863,7 @@ private impl DrawingPages
                 return {}
             }
 
-            deferred = deferred or index >= Pptx.OpeningSlides or decodedBytes > Pptx.DecodedSlidesBytes
+            deferred = deferred or index >= Pptx.OpeningSlides or decodedBytes > Pptx.decodedSlidesByteLimit()
             var page = try pages.decodePage(index, textPreview or deferred)
             if deferred
             {
@@ -1898,11 +1898,11 @@ impl DrawingPages
 }
 
 // The markup of one document fits a share of the memory that is free when it opens.
-private func contentLimit(preview: bool)->u64 => preview ? Pptx.ThumbnailXmlLimit : Package.documentMarkupLimit()
+private func contentLimit(preview: bool)->u64 => preview ? Pptx.thumbnailXmlLimit() : Package.documentMarkupLimit()
 
 private func previewTooLarge(fileName: string, preview: bool)->bool fail
 {
-    return Swag.isCancelled() or (preview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    return Swag.isCancelled() or (preview and (try File.info(fileName)).size > Pptx.thumbnailPackageLimit())
 }
 
 private func openPackagedPages(archive: #move Archive.Zip, fileName, invalid, tooLarge: string, graphics, textPreview, firstPage: bool)->Pptx.Presentation fail
@@ -1956,12 +1956,12 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
     {
         var stream = try File.openRead(fileName)
         let size   = try stream.size()
-        if size > Pptx.ThumbnailXmlLimit
+        if size > Pptx.thumbnailXmlLimit()
         {
             return {}
         }
 
-        content = try stream.readUtf8Chunk(Pptx.ThumbnailXmlLimit + 4)
+        content = try stream.readUtf8Chunk(Pptx.thumbnailXmlLimit() + 4)
         if content.count != size or (try stream.size()) != size
         {
             fail Errors.InvalidFormatError{invalid}

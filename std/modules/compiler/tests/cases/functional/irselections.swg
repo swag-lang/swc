@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -130,8 +131,15 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
             let found    = expect JitProgram.compile(ref module)
             for count in 1_u64 until 50
             {
-                let x = cast(Loop, expected.address(0))(ref numbers, count)
-                Swag.require(cast(Loop, found.address(0))(ref numbers, count) == x)
+                var expectedLoop, foundLoop: Loop
+                #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+                {
+                    expectedLoop = cast(Loop, expected.address(0))
+                    foundLoop    = cast(Loop, found.address(0))
+                }
+
+                let x = expectedLoop(ref numbers, count)
+                Swag.require(foundLoop(ref numbers, count) == x)
             }
         }
     }
@@ -213,7 +221,12 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
                 }
 
                 let code = expect JitProgram.compile(ref module)
-                let run  = cast(Test, code.address(0))
+                var run: Test
+                #[Swag.Trusted("IrWriter emits limit with the Test signature and C calling convention")]
+                {
+                    run = cast(Test, code.address(0))
+                }
+
                 Swag.require(run(0) == (reverse ? 0 : 1))
                 Swag.require(run(1) == (reverse == differs ? 1 : 0))
             }

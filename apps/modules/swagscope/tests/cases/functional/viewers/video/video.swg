@@ -1865,15 +1865,15 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     }
 }
 
-// Decoded run-ahead is sized by bytes: ordinary video keeps useful depth, while 4K pictures do
-// not multiply into a triple-digit-megabyte queue. Seeking never waits for more slots than exist.
+// Decoded run-ahead follows its byte budget, and seeking never waits for more slots than exist.
 #test
 {
-    Swag.require(Film.prefetchSlotCount(1920, 1080, true) == 12)
-    Swag.require(Film.prefetchSlotCount(3840, 2160, true) == 5)
-    Swag.require(Film.prefetchSlotCount(3840, 2160, false) == 2)
-    Swag.require(Film.rebufferPictureCount(2) == 2)
-    Swag.require(Film.rebufferPictureCount(8) == 4)
+    const ByteBudget = 64 * 1024 * 1024_u64
+    Swag.require(Film.prefetchSlotCount(ByteBudget / Film.videoPictureBytes(1920, 1080, true), 12) == 12)
+    Swag.require(Film.prefetchSlotCount(ByteBudget / Film.videoPictureBytes(3840, 2160, true), 12) == 5)
+    Swag.require(Film.prefetchSlotCount(ByteBudget / Film.videoPictureBytes(3840, 2160, false), 12) == 2)
+    Swag.require(Film.rebufferPictureCount(2, 4) == 2)
+    Swag.require(Film.rebufferPictureCount(8, 4) == 4)
 }
 
 // A delayed presentation interrupts preroll. The audio may start once the surface has had

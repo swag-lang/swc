@@ -1,6 +1,16 @@
 using Core, Video
 
-const TimelineVideoSlots = 5     // Five 4K YUV420 pictures stay below 64 MiB.
+const MinTimelineVideoSlots = 5_u32
+const MinTimelineVideoBytes = 64_u64 * 1024 * 1024
+
+func timelineVideoSlotCount(width, height: s32, frameCount: u64)->u32
+{
+    let frameBytes = cast(u64, width) * cast(u64, height) * 3 / 2
+    let byMemory   = Hardware.freeMemoryShare(MinTimelineVideoBytes) / frameBytes
+    let count      = frameCount ? Math.min(byMemory, frameCount) : byMemory
+    let minimum    = frameCount ? Math.min(cast(u64, MinTimelineVideoSlots), frameCount) : cast(u64, MinTimelineVideoSlots)
+    return cast(u32, Math.max(minimum, Math.min(count, cast(u64, Swag.U32.Max))))
+}
 
 // One decoded picture and the frame it shows.
 struct TimelineVideoSlot
@@ -16,9 +26,11 @@ struct TimelineVideoSlot
 // and a picture decoded for an older one is discarded.
 struct TimelineVideoDecoder
 {
-    slots:            [TimelineVideoSlots] TimelineVideoSlot
-    ready:            StaticArray!{u32, TimelineVideoSlots}     // Decoded slots, in frame order.
-    free:             StaticArray!{u32, TimelineVideoSlots}
+    slots:            Array!{TimelineVideoSlot}
+    ready:            Array!{u32}     // Decoded slots, in frame order.
+    free:             Array!{u32}
+    slotCount:        u32
+    pendingSlotCount: u32
     lock:             Swag.Mutex
     wake:             Sync.Event
     released:         Sync.Event
@@ -38,6 +50,20 @@ struct TimelineVideoDecoder
 
 impl TimelineVideoDecoder
 {
+    private mtd resizeSlots(count: u32)
+    {
+        .slots.resize(count)
+        .ready.clear()
+        .free.clear()
+        .ready.reserve(count)
+        .free.reserve(count)
+        .slotCount = count
+        for index in count
+        {
+            .free.add(cast(u32, index))
+        }
+    }
+
     // Starts the worker. `notifier` runs on the worker's thread once it has ended.
     mtd start(notifier: func||())
         where .task keeps notifier
@@ -68,19 +94,26 @@ impl TimelineVideoDecoder
     // previous passage.
     mtd request(capture: *Capture, frame: u64)
     {
+        let frameCount = capture.frames!.frameCount()
+        let slotCount  = timelineVideoSlotCount(capture.frames.width, capture.frames.height, frameCount)
         Sync.scopedLock(ref .lock)
         .generation += 1
         .path       = capture.mediaFile()
         .firstFrame = frame
         .nextFrame  = frame
-        .frameCount = capture.frames!.frameCount()
+        .frameCount = frameCount
         .active     = true
         .failed     = false
         .ready.clear()
         .free.clear()
-        for slot in TimelineVideoSlots where not .busy or slot != .busySlot
+        if .busy
         {
-            .free.add(cast(u32, slot))
+            .pendingSlotCount = slotCount
+        }
+        else
+        {
+            .pendingSlotCount = 0
+            .resizeSlots(slotCount)
         }
 
         .wake.signal()
@@ -150,7 +183,7 @@ impl TimelineVideoDecoder
     {
         Sync.scopedLock(ref .lock)
         let remaining = .frameCount - .firstFrame
-        return .ready.count >= Math.min(4_u64, remaining)
+        return .ready.count >= Math.min(cast(u64, Hardware.processorShare(4)), remaining)
     }
 
     // Shows on `capture` the newest decoded picture the clock has reached at frame `target`, and
@@ -279,7 +312,16 @@ private impl TimelineVideoDecoder
         .busy = false
         if generation != .generation
         {
-            .free.add(slot)
+            if .pendingSlotCount
+            {
+                .resizeSlots(.pendingSlotCount)
+                .pendingSlotCount = 0
+            }
+            else
+            {
+                .free.add(slot)
+            }
+
             return true
         }
 

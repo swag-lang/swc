@@ -23,15 +23,17 @@ impl RecentCachedCapture
 // A byte-bounded LRU of decoded recent pictures. The active document is never in this cache.
 struct RecentCaptureCache
 {
-    const MaxBytes = 128 * 1024 * 1024
+    const MinBytes = 128 * 1024 * 1024
 
     entries:  ArrayPtr!{RecentCachedCapture}
     bytes:    u64
-    maxBytes: u64 = MaxBytes
+    maxBytes: u64 = MinBytes
 }
 
 impl RecentCaptureCache
 {
+    mtd byteBudget()->u64 => .maxBytes ? Hardware.memoryShare(.maxBytes) : 0
+
     func sameRevision(a, b: File.FileInfo)->bool =>
         not a.fullName.isEmpty() and
         not b.fullName.isEmpty() and
@@ -91,7 +93,8 @@ impl RecentCaptureCache
             size += (assume cast(*FormImage, form)).image.byteCount
         }
 
-        if size > .maxBytes
+        let budget = .byteBudget()
+        if size > budget
         {
             Memory.delete(capture)
             return
@@ -107,7 +110,7 @@ impl RecentCaptureCache
         }
 
         .bytes += size
-        while .bytes > .maxBytes
+        while .bytes > budget
         {
             .bytes -= .entries[0]!.bytes
             .entries.deleteAt(0)

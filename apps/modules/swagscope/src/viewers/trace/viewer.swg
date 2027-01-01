@@ -5,7 +5,7 @@ using Core, Core.Errors, Gui, Pixel
 
 const ViewerKey         = "trace"
 const ProbeLimit        = 64 * 1024_u64
-private const FileLimit = 768 * 1024 * 1024_u64
+private func fileLimit()->u64 => Hardware.memoryShare(768 * 1024 * 1024_u64)
 
 func canTryFile(fileName: string)->bool
 {
@@ -27,7 +27,7 @@ func recognizes(head: [..] const u8)->bool
     return isTraceJson(head)
 }
 
-func loadDocument(fileName: string)->Document fail => try loadBoundedDocument(fileName, FileLimit)
+func loadDocument(fileName: string)->Document fail => try loadBoundedDocument(fileName, fileLimit())
 
 private func loadBoundedDocument(fileName: string, limit: u64)->Document fail
 {
@@ -79,13 +79,13 @@ private func loadBoundedDocument(fileName: string, limit: u64)->Document fail
 
 func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->Image fail
 {
-    const Limit = 16 * 1024 * 1024_u64
-    if not side or Swag.isCancelled() or (try File.info(fileName)).size > Limit
+    let limit = Hardware.memoryShare(16 * 1024 * 1024_u64)
+    if not side or Swag.isCancelled() or (try File.info(fileName)).size > limit
     {
         return {}
     }
 
-    var document = try loadBoundedDocument(fileName, Limit)
+    var document = try loadBoundedDocument(fileName, limit)
     if not document.count or Swag.isCancelled()
     {
         return {}

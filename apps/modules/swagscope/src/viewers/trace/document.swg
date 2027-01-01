@@ -5,7 +5,6 @@
 using Core, Core.Errors
 
 const NoIndex        = Swag.U32.Max
-const EventLimit     = 5_000_000_u64
 const OverviewBins   = 512_u32
 const NameColorCount = 4_u32
 
@@ -26,6 +25,8 @@ struct Event
     flowNode:   u32 = NoIndex
     wait, isFrame, gpuWork, submissionEnd: bool
 }
+
+func eventLimit()->u64 => Hardware.itemShare(5_000_000_u64, #sizeof(Event))
 
 impl Event
 {
@@ -564,7 +565,7 @@ impl Builder
     mtd add(track: u32, event: Event) fail
         where ends .document.tracks
     {
-        if .document.count >= EventLimit
+        if .document.count >= eventLimit()
         {
             fail UnsupportedFormatError{texts().err_TooManyEvents}
         }

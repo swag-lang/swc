@@ -276,6 +276,11 @@ impl TraceScene
             }
         }
 
+        if not result.isUnlit
+        {
+            result.baseColor = clamp(result.baseColor, splat3(0), splat3(1))
+        }
+
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
         if HasMaps and not result.isUnlit

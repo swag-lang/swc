@@ -83,6 +83,7 @@ struct Component
     castShadow:  bool    = true
     decals:      bool    = true     // Whether the decals of the level are projected onto it.
     overrides:   Array!{s32}
+    primitive:   Array!{f32}        // Custom primitive data that the materials read.
 }
 
 impl Component
@@ -118,6 +119,11 @@ impl Component
         {
             .decals = template.decals
         }
+
+        if not .primitive.count
+        {
+            .primitive = template.primitive
+        }
     }
 }
 
@@ -126,6 +132,9 @@ private struct BlueprintMesh
     placement:         Component
     mesh:              u32 = Prism.NoMesh
     meshWithMaterials: u32 = Prism.NoMesh
+    instances:         Array!{Transform3}     // Placements of an instanced component,
+    instanceSeed:      u32                    // the seed of their random values,
+    instanceEnd:       f32                    // and the distance that hides them, or 0.
 }
 
 // Takes a scene out of its argument.
@@ -201,6 +210,11 @@ private impl SceneReader
         }
 
         .result.colorGrade = try .lighting.readColorGrade(ref .mounts, ref .result.report, .mapsLoaded > 0)
+        if .mapsLoaded
+        {
+            .lighting.finishMetering(ref .result.scene, ref .result.colorGrade)
+        }
+
         try applySequenceCollections(ref .result.scene, ref .sequenceCollections,
                                      .materialLibrary.collectionUses.toSlice(), ref .result.report)
         if .lighting.skyLights > 1
@@ -215,7 +229,13 @@ private impl SceneReader
         {
             try .lighting.addDaylight(ref .result.scene)
         }
-        if .result.scene.environment.isValid()
+        if .lighting.skyCube.isValid() and not .result.scene.environment.isValid()
+        {
+            // Nothing shows this cubemap: the level has no sky of its own, and stays black behind its surfaces.
+            .result.scene.environment = #move .lighting.skyCube
+            .result.skyAppearance     = {present: true, luminance: {}}
+        }
+        else if .result.scene.environment.isValid()
         {
             if hasBakedSky
             {
@@ -635,7 +655,13 @@ private impl SceneReader
                     let node   = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
                     if .result.scene.nodes.count < MaximumSceneNodes
                     {
-                        attachMapCamera(ref .result.scene, cast(u32, node), #move camera)
+                        let scene = ref .result.scene
+                        if scene.openingCamera == Prism.NoCamera and try activatesForFirstPlayer(package, object)
+                        {
+                            scene.openingCamera = cast(u32, scene.cameras.count)
+                        }
+
+                        attachMapCamera(scene, cast(u32, node), #move camera)
                     }
                 } as error
                 {
@@ -666,7 +692,26 @@ private impl SceneReader
                     kind == "PostProcessVolume" or
                     (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")
             {
+                if kind == "SkyLightComponent"
+                {
+                    catch .lighting.readSkyCube(ref .mounts, package, object) as error
+                    {
+                        try checkCancellation()
+                        .result.report.add(package.name(object.nameIndex), .Lighting, .Unavailable, Errors.message(error))
+                    }
+                }
+
                 try .lighting.readSceneLighting(ref .result.scene, package, object, kind)
+                if kind == "PostProcessVolume"
+                {
+                    let brush = try package.objectReference(object, "BrushComponent")
+                    if brush > 0 and cast(u64, brush) <= package.exports.count
+                    {
+                        let index = cast(u64, brush - 1)
+                        let node  = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
+                        try .lighting.readLocalVolume(package, object, package.exports[index], cast(u32, node))
+                    }
+                }
             }
             else if kind == "VolumetricCloudComponent"
             {
@@ -788,8 +833,22 @@ private impl SceneReader
                 return
             }
 
-            var seed: u32
-            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances, ref target.instanceEndDistance, ref seed)
+            // A component that a Blueprint creates saves only what differs from its template there.
+            let template = try .blueprintMesh(package, object)
+            var seed      = template.instanceSeed
+            var inherited = false
+            target.instanceEndDistance = template.instanceEnd
+            var instances = try readMeshInstances(package, object, MaximumSceneInstances - .instances, ref target.instanceEndDistance, ref seed, ref inherited)
+            if inherited
+            {
+                if template.instances.count > MaximumSceneInstances - .instances
+                {
+                    fail OverflowError{"The Unreal Blueprint exceeds the scene instance limit."}
+                }
+
+                instances = template.instances
+            }
+
             if not instances.isEmpty()
             {
                 .instances       += cast(u32, instances.count)
@@ -887,9 +946,10 @@ private impl SceneReader
                      try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
                      rootNode
         var mesh   = try .placedMesh(package, object, className, ref component)
-        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals)
+        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals or component.primitive.count)
         {
-            mesh = try .applyOverrides(package, mesh, [], shadowless: not component.castShadow, decalless: not component.decals)
+            mesh = try .applyOverrides(package, mesh, [], shadowless: not component.castShadow, decalless: not component.decals,
+                                       primitiveData: component.primitive.toSlice())
         }
 
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
@@ -945,7 +1005,8 @@ private impl SceneReader
             return Prism.NoMesh
         }
 
-        if className != "StaticMeshComponent" or component.written & .Mesh
+        let inheritsMesh = (className == "StaticMeshComponent" or isInstancedMesh(className)) and not (component.written & .Mesh)
+        if not inheritsMesh
         {
             if className == "StaticMeshComponent" and try .captureSkyDome(package, component)
             {
@@ -1015,16 +1076,22 @@ private impl SceneReader
         var result: BlueprintMesh
         catch
         {
-            let index = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
+            let kind  = package.className(object)
+            let index = blueprintComponent(ref blueprint, name, kind)
             if index >= 0
             {
+                let export = blueprint.exports[cast(u64, index)]
                 var template: Component
-                try readComponent(ref blueprint, blueprint.exports[cast(u64, index)], ref template)
+                try readComponent(ref blueprint, export, ref template)
                 result.placement = {translation: template.translation, rotation: template.rotation,
-                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow, decals: template.decals}
+                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow, decals: template.decals, primitive: template.primitive}
                 // Mesh and slot references belong to the Blueprint, while attachments belong to the map.
                 result.mesh              = try .componentMesh(ref blueprint, template.mesh)
                 result.meshWithMaterials = try .applyOverrides(ref blueprint, result.mesh, template.overrides.toSlice())
+                if isInstancedMesh(kind)
+                {
+                    result.instances = try readMeshInstances(ref blueprint, export, MaximumSceneInstances, ref result.instanceEnd, ref result.instanceSeed)
+                }
             }
         } as error
         {
@@ -1210,9 +1277,10 @@ private impl SceneReader
         return index
     }
 
-    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false, decalless = false)->u32 fail
+    mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false, decalless = false,
+                       primitiveData: [..] const f32 = [])->u32 fail
     {
-        if mesh == Prism.NoMesh or (not references.count and not shadowless and not decalless)
+        if mesh == Prism.NoMesh or (not references.count and not shadowless and not decalless and not primitiveData.count)
         {
             return mesh
         }
@@ -1228,7 +1296,8 @@ private impl SceneReader
             let reference     = slot < references.count ? references[slot] : 0_s32
             let overrideIndex = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
             let surface       = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
-            let material      = .placedMaterial(surface, shadowless, decalless)
+            let placed        = .materialLibrary.primitiveMaterial(ref .result.scene, ref .mounts, surface, primitiveData)
+            let material      = .placedMaterial(placed, shadowless, decalless)
             changed = changed or material != primitive.material
             materials.add(material)
             key += Format.toString("/%", material)
@@ -1359,6 +1428,21 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         case "CastShadow":
             result.castShadow = property.truth
             result.written |= .CastShadow
+
+        case "CustomPrimitiveData":
+            var entry = Property{}
+            while try package.readProperty(ref value, ref entry)
+            {
+                if package.name(entry.nameIndex) == "Data"
+                {
+                    var data = Archive{bytes: entry.data}
+                    result.primitive.clear()
+                    for _ in try data.elements(4)
+                    {
+                        result.primitive.add(try finiteFloat(ref data))
+                    }
+                }
+            }
 
         case "bReceivesDecals":
             result.decals   = property.truth

@@ -80,7 +80,7 @@ private
     // clock on the first one it produces asks it for real time from a standing start: it falls
     // behind within the second and jumps again, which is a stutter that feeds itself. Waiting for a
     // few pictures costs a fraction of a second once and buys a queue to play out of.
-    const RebufferPictures = 4_u64
+    internal const MinRebufferPictures = 4_u32
 
     // Let intermittent compositor stalls settle before starting the audio clock.
     internal const StartupSteadyPaintUs  = 250_000_u64
@@ -92,9 +92,9 @@ private
     // which at 4K is well over a hundred milliseconds. The queue exists to cover exactly that gap,
     // so it is sized in bytes: a 4K stream gets the few pictures that cover it, and a small stream
     // gets a deeper one for the same memory.
-    const PrefetchBytes        = 64 * 1024 * 1024_u64
-    internal const PrefetchMax = 12_u64
-    internal const PrefetchMin = 2_u64
+    internal const MinPrefetchBytes = 64 * 1024 * 1024_u64
+    internal const MinPrefetchPictures = 2_u64
+    internal const MinWorkerQueuePictures = 12_u32
 
     // How many damaged ranges in a row a film can start with before the viewer gives up on it.
     internal const MaxDamagedStart = 8_u32
@@ -109,15 +109,12 @@ private
 }
 
 // Returns the decoded-picture count that fits the run-ahead budget.
-func prefetchSlotCount(width, height: s32, planar: bool)->u32
-{
-    let bytes = cast(u64, width) * cast(u64, height) * (planar ? 3 : 6) / 2
-    let count = bytes ? PrefetchBytes / bytes : PrefetchMax
-    return cast(u32, Math.clamp(count, PrefetchMin, PrefetchMax))
-}
+func videoPictureBytes(width, height: s32, planar: bool)->u64 => cast(u64, width) * cast(u64, height) * (planar ? 3 : 6) / 2
+
+func prefetchSlotCount(memorySlots, processorSlots: u64)->u32 => cast(u32, Math.max(MinPrefetchPictures, Math.min(memorySlots, Math.min(processorSlots, cast(u64, Swag.U32.Max)))))
 
 // Returns the queue depth required after a seek without exceeding the available slots.
-func rebufferPictureCount(slotCount: u32)->u64 => Math.min(RebufferPictures, cast(u64, slotCount))
+func rebufferPictureCount(slotCount, count: u32)->u64 => Math.min(cast(u64, count), cast(u64, slotCount))
 
 // Reports whether the samples indexed so far reach the movie time `seconds`.
 func soundCovers(sound: *const SoundFile, seconds: f64)->bool
@@ -287,8 +284,8 @@ struct Panel
     //
     // Both sides of this queue mutate it. Fixed storage keeps a decoder thread from reallocating
     // an array owned by the GUI allocator when the queue grows from two entries to four.
-    ready:       StaticArray!{u32, PrefetchMax}
-    freeSlots:   StaticArray!{u32, PrefetchMax}
+    ready:       Array!{u32}
+    freeSlots:   Array!{u32}
     nextDecode:  u64     // Frame the producer takes next.
     produceFrom: u64     // Frame the producer was last aimed at.
     inFlight:    u32     // Pictures being decoded right now.

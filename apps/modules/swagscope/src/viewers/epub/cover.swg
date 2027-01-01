@@ -3,8 +3,8 @@
 
 using Core, Pixel
 
-const CoverDocumentLimit       = 256 * 1024_u64
-private const CoverRasterLimit = 2 * 1024 * 1024_u64
+func coverDocumentLimit()->u64 => Hardware.memoryShare(256 * 1024_u64)
+private func coverRasterLimit()->u64 => Hardware.memoryShare(2 * 1024 * 1024_u64)
 
 enum CoverStatus
 {
@@ -241,7 +241,7 @@ func loadCoverFallback(fileName, coverPath, title: string, archive: *const Archi
         return {status: .Missing}
     }
 
-    if entry.compressedSize > CoverRasterLimit or entry.uncompressedSize > CoverRasterLimit
+    if entry.compressedSize > coverRasterLimit() or entry.uncompressedSize > coverRasterLimit()
     {
         return {status: .TooLarge}
     }
@@ -258,7 +258,7 @@ func loadCoverFallback(fileName, coverPath, title: string, archive: *const Archi
 
     let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {status: .Unreadable} }
     var options: DecodeOptions
-    options.maxInputBytes   = CoverRasterLimit
+    options.maxInputBytes   = coverRasterLimit()
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
     let raster = catch Image.decode(coverPath, bytes.toSlice(), options) { return {status: .Unreadable} }

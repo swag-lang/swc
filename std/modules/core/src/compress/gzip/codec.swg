@@ -69,19 +69,24 @@ impl Gzip
 
     // Compresses `buffer` into one gzip member using the runtime worker pool.
     //
-    // Large inputs use independent Deflate fragments inside the member. Small inputs,
-    // the stored level, serial runtimes and custom allocators use [[Core.Compress.Gzip.compress]].
+    // Large inputs use independent Deflate fragments inside the member. Small inputs use
+    // [[Core.Compress.Gzip.compress]].
     // The compressed member can differ from the serial form. Both forms decode to `buffer`.
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
     mtd compressParallel(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
-        let count = deflateFragmentCount(buffer.count, level)
+        if buffer.count > Swag.U32.Max
+        {
+            fail Errors.UnsupportedFormatError{}
+        }
+
+        let count = deflateFragmentCount(buffer.count)
         if count == 1
         {
             return try .compress(buffer, level)
         }
 
-        var parts: [MaxDeflateFragments] Array!{u8}
+        var parts: Array!{Array!{u8}}
         try encodeDeflateFragments(ref parts, buffer, level, .Default, count)
 
         var total: u64 = GzipHeader.count + 8

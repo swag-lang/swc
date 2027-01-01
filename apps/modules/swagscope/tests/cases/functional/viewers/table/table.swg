@@ -325,25 +325,26 @@ using Core, Pixel, Gui, Viewers
 
 #test
 {
+    let previewLimit = Table.cellPreviewBytes()
     var giant: String
-    giant.reserve(16 * 1024)
-    for _ in 8 * 1024
+    giant.reserve(2 * previewLimit + 6)
+    for _ in previewLimit
     {
         giant += "a"
     }
 
     giant += "needle"
-    for _ in 8 * 1024
+    for _ in previewLimit
     {
         giant += "z"
     }
 
     let leading = Table.cellPreviewRange(giant)
-    Swag.require(leading.start == 0 and leading.end <= Table.CellPreviewBytes)
+    Swag.require(leading.start == 0 and leading.end <= Table.cellPreviewBytes())
 
-    let focused = Table.cellPreviewRange(giant, 8 * 1024)
-    Swag.require(focused.start > 0 and focused.end - focused.start <= Table.CellPreviewBytes)
-    Swag.require(focused.start <= 8 * 1024 and focused.end >= 8 * 1024 + ("needle").count)
+    let focused = Table.cellPreviewRange(giant, previewLimit)
+    Swag.require(focused.start > 0 and focused.end - focused.start <= Table.cellPreviewBytes())
+    Swag.require(focused.start <= previewLimit and focused.end >= previewLimit + ("needle").count)
 
     var unicode = String.from("x")
     for _ in 400
@@ -365,7 +366,7 @@ using Core, Pixel, Gui, Viewers
     var line: ListLine
     view.fillLine(ref line, 0)
     let displayed = line.itemAt(0).name.text.toString()
-    Swag.require(displayed.count <= Table.CellPreviewBytes)
+    Swag.require(displayed.count <= Table.cellPreviewBytes())
 }
 
 // Generated headings follow the language; authored labels and selected rows remain intact.

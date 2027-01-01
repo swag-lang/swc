@@ -12,7 +12,7 @@ private const LogSliceSize      = 4 * 1024 * 1024_u64
 private const LogProbeSize = LogSliceSize
 
 // Events kept for one file, 32 bytes each.
-const LogEventLimit = 1024 * 1024_u64
+func logEventLimit()->u64 => Hardware.itemShare(1024 * 1024_u64, 32)
 
 const LogEventsCommand = "scope.text.log.show"
 const LogEventCommand  = "scope.text.log.goToEvent"
@@ -53,7 +53,7 @@ struct LogNavigation
     scanFrom:   LogCursor     // Where the slice being read starts; the worker borrows it.
     index:      LogIndex
     start:      u64     // First byte of the text the index was built from.
-    eventLimit: u64 = LogEventLimit
+    eventLimit: u64
     failure:    Viewer.FailureDiagnostic
     request:    LogJump
     jumping:    bool     // Whether `request` still waits for events that are not read yet.

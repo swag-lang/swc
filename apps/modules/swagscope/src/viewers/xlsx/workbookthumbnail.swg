@@ -3,12 +3,12 @@
 
 using Core, Pixel, Gui
 
-private const ThumbnailPackageLimit = 16 * 1024 * 1024_u64
+private func thumbnailPackageLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
 
 // Paints the opening sheet with the actual grid, including its visible drawings and charts.
 func renderWorkbookThumbnail(fileName: string, side: u32, colors: maybe *const ThemeColors, load: func(string)->Workbook fail)->Image fail
 {
-    if not side or Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
+    if not side or Swag.isCancelled() or (try File.info(fileName)).size > thumbnailPackageLimit()
     {
         return {}
     }

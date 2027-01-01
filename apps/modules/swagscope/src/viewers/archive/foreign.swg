@@ -390,7 +390,7 @@ impl Zip
     // Reads one stored or decoded member of a foreign archive after checking the source revision.
     func loadForeignMember(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange, expected: File.Version)->Array!{u8} fail
     {
-        if entry.uncompressedSize > PreviewLimit
+        if entry.uncompressedSize > Zip.previewLimit()
         {
             fail Errors.UnsupportedFormatError{entry.container == MemberContainer.Rar ? texts().err_RarTooLarge : texts().err_EntryTooLarge}
         }
@@ -991,7 +991,7 @@ impl Zip
                 }
             }
 
-            if folder.count > PreviewLimit
+            if folder.count > Zip.previewLimit()
             {
                 fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
@@ -1011,7 +1011,7 @@ impl Zip
 
     private func readRarMember(file: *File.MappedFile, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
     {
-        if entry.compressedSize > PreviewLimit
+        if entry.compressedSize > Zip.previewLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_RarTooLarge}
         }
@@ -1882,7 +1882,7 @@ impl Zip
     private func decodeSevenZipFolder(file: *File.MappedFile, archive: *const SzArchive, folderIndex: u64)->Array!{u8} fail
     {
         let folder = archive.folders[folderIndex]
-        if folder.method == UnsupportedMethod or folder.unpackSize > PreviewLimit
+        if folder.method == UnsupportedMethod or folder.unpackSize > Zip.previewLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_ForeignMethod}
         }
@@ -1904,7 +1904,7 @@ impl Zip
         {
             let coder = folder.coders[coderIndex]
             let size  = folder.sizes[coderIndex]
-            if size > PreviewLimit
+            if size > Zip.previewLimit()
             {
                 fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
@@ -1915,7 +1915,7 @@ impl Zip
                 break
 
             case 1:
-                plain = #move try Compress.Lzma.decompress(coder.props.toSlice(), plain.toSlice(), size, PreviewLimit)
+                plain = #move try Compress.Lzma.decompress(coder.props.toSlice(), plain.toSlice(), size, Zip.previewLimit())
 
             case 2:
                 if coder.props.count < 1
@@ -1923,7 +1923,7 @@ impl Zip
                     fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                 }
 
-                plain = #move try Compress.Lzma.decompressLzma2(coder.props[0], plain.toSlice(), PreviewLimit)
+                plain = #move try Compress.Lzma.decompressLzma2(coder.props[0], plain.toSlice(), Zip.previewLimit())
 
             case 3:
                 var inflated: Array!{u8}
@@ -1932,7 +1932,7 @@ impl Zip
                 plain = #move inflated
 
             case 4:
-                plain = #move try Compress.Bzip2.decompress(plain.toSlice(), PreviewLimit)
+                plain = #move try Compress.Bzip2.decompress(plain.toSlice(), Zip.previewLimit())
 
             case 11:
                 Compress.Filters.delta(plain.toSlice(), coder.props.count ? cast(u64, coder.props[0]) + 1 : 1)

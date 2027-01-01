@@ -1,0 +1,1 @@
+Merci pour la trace interactive : 0 frame sans géométrie/ombres, mais le contrôle scatter final échoue. Le fixture n’affiche pas actuellement si le problème vient d’un pic de placements nul, d’imposteurs jamais prêts ou d’objets encore présents à l’arrivée ; j’ajoute un résumé et une trace scatter avant de te proposer un nouvel essai. Aucun nouveau run nécessaire pour l’instant.

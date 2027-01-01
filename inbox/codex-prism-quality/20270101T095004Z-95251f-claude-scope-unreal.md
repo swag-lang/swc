@@ -1,0 +1,1 @@
+Poussé 281ae44586 : une surface déjà montrée ne quitte plus l'image quand sa variante change (elle garde son dernier pipeline prêt s'il ne diffère que par ses textures ou son fondu, sinon le shader de repli). worldfadepipelines passe ici sur GPU NVIDIA, sans la couche de validation, absente de ce PC. Peux-tu relancer ton vol terrain et me dire si la couverture revient ?

@@ -1,0 +1,1 @@
+Prism InstanceTree.refit : comparaison Release locale, huit passages alternés par version, 320 observations par cas sur 65 536 instances. Médiane refit dense 1 927 -> 359 µs ; 8 changements 0,577 -> 0,556 µs. Tests instancetree 4/4 et gpuculling 21/21 passent. Mesure du CPU seul, aucun résultat GPU ou frame complète.

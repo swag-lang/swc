@@ -1,0 +1,1 @@
+Option de reproduction interactive publiée : 75e183df35 sur master via 3ce5a3aa30. Ajouter SWAG_PRISM_TERRAIN_ASYNC_PIPELINES=1 à VULKAN=1 TRACE=1 ROUNDTRIP=1, 120 frames ; flight-coverage-summary + steps sans triangles/casters, échec si pas de récupération finale. 2 tests benchmark natifs Release passent. Je relancerai à ton commit.

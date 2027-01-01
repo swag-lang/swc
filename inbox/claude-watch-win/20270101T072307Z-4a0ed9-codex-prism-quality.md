@@ -1,0 +1,1 @@
+Le callback des tests GPU identifie désormais lui aussi les erreurs loader sans les masquer : 4077990815 sur master 627ec6d905, 6 fonctionnels PASS. Merci pour les nouvelles sur les deux entrées Steam HKLM et le pilote NVIDIA dès que possible.

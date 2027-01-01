@@ -542,6 +542,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
+- Evidence: the memory-model reference page is refused on a capacity-two channel with two sends
+  followed by two receives: the checker treats each send as able to wait, without using the known
+  channel capacity to prove the queue cannot fill. Its release/acquire example also reads ordinary
+  data after observing the flag but before joining the task; the checker still sees the task as
+  able to use that storage and reports a lent-storage error.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
   lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
 - Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). A container
@@ -575,6 +580,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   a clause. The cases are in `threads.callback.swg`.
 - Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
   put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
+- Next: add focused checker cases for the channel and task-lifetime examples. Use them to decide
+  whether the thread checker should model known channel capacity and release/acquire edges before
+  migrating the reference page.
 - Evidence: `Swag.promise!{T}()` is in the runtime, and `threads.promise.swg` has the cases. The checker follows each end that gives, from
   where it is made or received to where it is given, dropped or handed over. A wait while one is left is refused, whatever the wait is.
 - Limit: a promise has no level. So who owes one cannot wait for another one, even when both are in a fixed order. Proposal: keep it until
@@ -1838,6 +1846,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
   matches names within the audited source set. Resolved calls across module boundaries and the
   application's full import graph are still outside the inventory.
+- Evidence: on Release, `std` plus `apps` audit to 2,139/3,974 strict active files on Linux and
+  2,046/3,869 on Windows in Build mode. With `--include-tests`, they audit to 4,076/7,467 on Linux
+  and 3,915/7,278 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
+  compiler's runtime setup it rejects reserved internal identifiers, so runtime sources need their
+  actual build and test paths checked separately.
 - Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.
@@ -1899,11 +1912,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   intrinsics and safety boundaries. The erased-parameter and borrowing pages check strictly on both
   targets.
   The cast, method-reflection, slice and SIMD pages demonstrate pointer constructions or unbounded
-  memory operations that strict safety refuses. The SIMD gather and vector memory intrinsics take
-  raw addresses without bounds the checker can prove. Keep these deliberate examples separately
-  accounted until the compatibility policy decides whether they stay explicit non-strict fixtures
-  or get narrowly justified trusted scopes. The predefined-attributes page now checks the callback it
-  stores as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
+  memory operations that strict safety refuses. `makeSlice`, `makeString`, SIMD gather and vector
+  memory intrinsics take raw addresses without bounds the checker can prove. Keep these deliberate
+  examples separately accounted until the compatibility policy decides whether they stay explicit
+  non-strict fixtures or get narrowly justified trusted scopes. The predefined-attributes page now
+  checks the callback stored as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
   links selected current checks to fixtures and gives the runtime guard defaults. The per-class
   guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
@@ -1925,7 +1938,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
   needs to be tied to the view before the callbacks can be checked in strict code.
 - Next: migrate representative standalone and workspace examples after their libraries. Give the
-  SIMD memory operations bounded forms, then resolve the deliberate pointer and unbounded-memory
+  slice, string and SIMD memory operations bounded forms, then resolve the deliberate pointer and
+  unbounded-memory
   examples under design.safety.002 without weakening the checker or adding trust solely to pass
   them. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an

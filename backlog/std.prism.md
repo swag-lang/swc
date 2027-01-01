@@ -1894,6 +1894,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
   virtual-shadow cut can still select its coarser resident classic level at the normal shadow
   error. The seeded-caster depth discrepancy remains open.
+- Outcome: `clusterpages.swg` now waits for the finest drawn representation instead of every
+  classic level. Its zero-error paged frame still matches the quantized reference pixel for pixel,
+  and the test asserts that pages were drawn. On llvmpipe 25 with validation, all five tagged
+  cases pass; the former wait timed out after the shadow cut stopped loading unnecessary levels.
 - Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
   counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
   cascade empty despite an indirect command for 145 casters; after reordering, all four depths match

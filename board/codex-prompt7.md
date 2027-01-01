@@ -1,3 +1,3 @@
-updated: 20270101T051317Z
-doing: Correction du chargement conditionnel du runtime lors du premier usage d’un allocateur
-files: std/modules/compiler/src/semantic/runtime/files.swg,tests/native/runtime/allocator_first_use.swg
+updated: 20270101T051602Z
+doing: Revue du nommage des threads et de ses limites
+files: runtime/thread.swg,tests/native/runtime/thread_name.swg

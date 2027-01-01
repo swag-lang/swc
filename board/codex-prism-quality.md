@@ -1,3 +1,3 @@
-updated: 20270101T085121Z
-doing: Diagnostiquer les blocages à froid et les coûts de soumission en mouvement
-files: bench/render-benchmark/terrain; std/modules/prism/src/renderer/graph/rendergraph.swg et tests associés
+updated: 20270101T085605Z
+doing: Éviter une spécialisation Vulkan de copie au premier draw, mesurer les blocages à froid
+files: bench/render-benchmark/terrain; std/modules/prism/src/renderer/renderer.pipelines.swg; tests Vulkan pipeline.copy

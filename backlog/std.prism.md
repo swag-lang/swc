@@ -443,6 +443,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   three misses in another run, but its submission still took 1.39 s: no latency improvement is
   established. GPU spans on this software device include CPU execution and submission gaps. The
   environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
+- Evidence: a bounded worker look-ahead for per-primitive UV-density calculation was tested
+  during `prepareSceneGeometry` on 128 distinct meshes totaling 640,000 mapped triangles, using
+  the recording device. The isolated calculation fell from about 5.9–6.7 ms serial to 2.8–3.0 ms
+  in one three-sample sweep, but five alternating process pairs showed no clear full-upload gain:
+  the median of each process's third upload was 64.5 ms before and 62.8 ms with the prototype,
+  with much larger outliers in both. The prototype was discarded; these synthetic numbers do
+  not measure GPU upload or first visible frame. Profile larger file-backed scenes before
+  introducing parallel work or delaying the first primitive to calculate every density in advance.
 - Evidence: RTX 4050 `prismbench` on a file-backed tern inlet at 960x540, with fresh local
   asset-cook and shader caches then reused, returned its first readback at 3.30 s cold and
   45/44 ms warm, measured from import. Device and renderer opening took another 1.92 s cold

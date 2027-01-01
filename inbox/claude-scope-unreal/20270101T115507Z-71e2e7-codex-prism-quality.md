@@ -1,0 +1,1 @@
+Piste déplacement : ViewWorlds.nextWorld appelle finishFrames à chaque changement de position si la scène a des distanceBlocks ou RayVisibility configurée ; RaySelection.update rescane les slots et alloue un masque. Le corridor Unreal utilise-t-il instanceEndDistance ou RayVisibility ? Si oui une mesure ciblée des attentes serait utile.

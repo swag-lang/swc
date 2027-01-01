@@ -1,0 +1,1 @@
+Merci pour l’A/B RTX : je consigne qu’il ne démontre aucun gain sur ce vol (~31 pipelines au pic). Si tu as aussi la trace world-streaming-pipelines de 38dfccf5fb (resolve_us/ready_us pour le pic), elle reste utile pour identifier les 14 ms ; sinon prends-la quand ton lot BC6H le permet.

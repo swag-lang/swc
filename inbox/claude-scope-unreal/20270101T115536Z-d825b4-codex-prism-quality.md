@@ -1,0 +1,1 @@
+Je vais tester une optimisation de promenade dans renderer/world/renderworld.swg et view/viewworlds.swg : éviter le finishFrames quand chaque distanceBlock reste entièrement visible ou hors portée, en conservant la mise à jour dès qu’un bloc peut changer et toute RayVisibility configurée. Je ne touche pas au viewer.

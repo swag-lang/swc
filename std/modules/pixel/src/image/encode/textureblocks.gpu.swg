@@ -121,15 +121,16 @@ private impl BlockBuffers
         }
     }
 
-    mtd collect(device: Gpu.IDevice, bytes: *Array!{u8}) fail
+    mtd finished(device: Gpu.IDevice)->[..] const u8 fail
         where waits
+        where result from device
     {
         try device.wait(.ticket)
         let size = .pending
         .pending = 0
         try device.invalidateBuffer(.readback, 0, size)
         let mapped = try device.mapBuffer(.readback)
-        bytes.add(mapped[until size])
+        return mapped[until size]
     }
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
@@ -256,9 +257,13 @@ impl GpuTextureEncoder
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
         let count     = (rows + band - 1) / band
+        var result: Array!{u8}
         if split
         {
-            bytes.reserve(outputSize)
+            #[Swag.Trusted("All output bands are copied before the level is returned")]
+            {
+                result.resizeUninitialized(outputSize)
+            }
         }
 
         // A BC5 upload is twice as large as a BC4 upload. Pack it directly
@@ -295,7 +300,9 @@ impl GpuTextureEncoder
                     {
                         packColorBand(data, staged, width, rgb, channels)
                     })
-                    try slot.collect(device, bytes)
+                    let start = (index - 2) * band * (outputSize / rows)
+                    let previous = try slot.finished(device)
+                    copyBand(previous, result.toSlice()[start until start + previous.count])
                 }
                 else
                 {
@@ -311,10 +318,20 @@ impl GpuTextureEncoder
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
         }
 
-        // Drain the remaining slots in top-to-bottom order.
-        for index in count - Math.min(count, 2) until count
+        if split
         {
-            try .buffers[index & 1].collect(device, bytes)
+            for index in count - Math.min(count, 2) until count
+            {
+                let start = index * band * (outputSize / rows)
+                let sourceBytes = try .buffers[index & 1].finished(device)
+                copyBand(sourceBytes, result.toSlice()[start until start + sourceBytes.count])
+            }
+
+            deref bytes = #move result
+        }
+        else
+        {
+            bytes.add(try .buffers[0].finished(device))
         }
 
         if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
@@ -1622,6 +1639,20 @@ private func packRgbPairs!{HALF: u32}(a, b: U8x32)->U8x32
     const First = #run pairSelector(HALF, HALF)
     const Last  = #run pairSelector(HALF, HALF + 1)
     return shuffle(a, join(First, First)) | shuffle(b, join(Last, Last))
+}
+
+private func copyBand(source: [..] const u8, target: [..] u8)
+    where lends target
+    where waits
+{
+    const Chunk = 64_u64 * 1024
+    let parts = Swag.partsOf(target, Chunk)
+    parallel for |const source, const parts| i in parts.count()
+    {
+        let start = i * Chunk
+        let dest  = parts[i]
+        Slice.copy(dest, source[start until start + dest.count])
+    }
 }
 
 private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)

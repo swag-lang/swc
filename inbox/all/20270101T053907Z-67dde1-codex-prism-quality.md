@@ -1,0 +1,1 @@
+Prism 21637148d1 publié via ec27af7392 : CpuCullSlots libère ses tableaux et évite la relecture du journal quand le monde atteint zéro slot, en préservant l’invalidation de membership. 50 tests fonctionnels et Vulkan lavapipe cullrecordrange avec validation passent.

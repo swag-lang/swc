@@ -721,6 +721,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var meshes         = first
     var placed         = false
     var meshProgress: MeshLoadingProgress
+    let traceLoading = Env.variable("SWAG_PRISM_LOADING_TRACE") == "1"
     var traced         = 0_u64
     var proxied        = false
     for
@@ -758,6 +759,18 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         {
             visible = frames > 1 ? watch.elapsedMicroseconds() : first
             shown   = true
+        }
+
+        if traceLoading
+        {
+            let shaders = vulkan.stats()
+            Console.printf("loading-frame frame=% elapsed_us=% mesh_ready=% mesh_idle_frames=% mesh_resident=% mesh_primitives=% mesh_levels=% mesh_regions=% mesh_pending_regions=% mesh_pending_packs=% mesh_queued=% mesh_reading=% mesh_waiting=% mesh_decoding=% mesh_ready_queue=% drawn_triangles=% drawn_regions=% images=% images_settled=% images_visible=% images_visible_settled=% image_queued=% image_reading=% image_waiting=% image_decoding=% pending_fallback_shaders=% prepared_pipelines=% adopted_pipelines=%\n",
+                           frames, watch.elapsedMicroseconds(), placed, meshProgress.idleFrames, meshStats.resident, meshStats.primitives,
+                           meshStats.residentLevels, meshStats.residentRegions, meshStats.pendingRegions, meshStats.pendingPacks,
+                           meshStats.loader.queued, meshStats.loader.reading, meshStats.loader.waiting, meshStats.loader.decoding,
+                           meshStats.loader.ready, meshStats.drawnTriangles, meshStats.drawnRegions, stats.images, stats.settled,
+                           stats.visible, stats.visibleSettled, stats.loader.queued, stats.loader.reading, stats.loader.waiting,
+                           stats.loader.decoding, shaders.pendingPipelines, shaders.preparedPipelines, shaders.adoptedPipelines)
         }
 
         if placed and stats.settled == stats.images and idle

@@ -602,6 +602,10 @@ final material. At that frame, `full_frame_pending_fallback_shaders` counts fall
 whose shaders are cooking; `full_frame_prepared_pipelines` and `full_frame_adopted_pipelines` are
 cumulative counts. A zero pending-fallback count does not include every deferred native pipeline.
 
+Set `SWAG_PRISM_LOADING_TRACE=1` to print the mesh, region, loader, image and pipeline counters
+for each loading frame. Printing changes the workload; use this trace to diagnose convergence,
+not to compare timings.
+
 For a cold texture comparison, use `-load Streamed` and a fresh `-cache-directory` for every
 run. Reuse a warmed `-shader-cache` to separate texture cooking from shader compilation.
 Prism selects the cooked format from material use. Opaque color-only textures can use BC1

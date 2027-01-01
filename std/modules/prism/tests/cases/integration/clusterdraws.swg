@@ -2041,7 +2041,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         {
             // Compare with a CPU cut that keeps the same resident pages.
             renderer.settings.gpuCulling = false
-            renderer.shadows.retainedViews = 0
+            renderer.shadows.dropsViews = true
             culling.forceResidentClusters = true
             defer culling.forceResidentClusters = false
             expect renderer.render(ref world, camera, target, clear)

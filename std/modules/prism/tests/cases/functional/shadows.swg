@@ -696,3 +696,85 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(second.depth == 8 and second.level == NoLevel and not sameInstanceDraw(ref first, ref second))
     Swag.require(#sizeof(CasterDraw) == 12)
 }
+
+// A reserved tile leaves the rest of the atlas free, and no longer comes from an allocation.
+#test
+{
+    var atlas: ShadowAtlas
+    atlas.reset(1024)
+    let tile = AtlasTile{768, 256, 128}
+    Swag.require(atlas.reserve(tile) and not atlas.reserve(tile))
+    Swag.require(atlas.freeTexels() == 1024 * 1024 - 128 * 128)
+    Swag.require(not atlas.reserve({512, 0, 512}))
+    for _ in 63
+    {
+        let other = atlas.allocate(128)
+        Swag.require(other.size == 128 and (other.x != tile.x or other.y != tile.y))
+    }
+
+    Swag.require(atlas.allocate(128).size == 0)
+}
+
+// With an atlas that keeps its draws, every lamp in sight gets its shadow within a few frames, and a
+// camera that turns or exposes otherwise draws none of them again, even for lamps that left the view.
+#test
+{
+    const Lamps = 8
+    var world: RenderWorld
+    for index in Lamps
+    {
+        discard world.addLight({kind: .Point, intensity: 50, range: 3}, Matrix4x4.createTranslation({cast(f32, index) - 4, 1, -6}))
+    }
+
+    var grid: LightGrid
+    var maps: ShadowMaps
+    maps.atlasSize          = 2048
+    maps.retainsStaticWorld = true
+    var settings = ShadowSettings{cascadeCount: 0, localViews: 12, localMinSize: 64, localMaxSize: 512}
+    var casters  = Bounds{min: {-30, -1, -30}, max: {30, 8, 30}}
+    var view     = gridView()
+    let straight = view.view
+
+    // The view of the same eye, turned by `angle` radians.
+    let turned = func(angle: f32)->Matrix4x4
+    {
+        let eye = Vector3{0, 2, 10}
+        return Matrix4x4.createLookAt(eye, eye + {Math.sin(angle) * 10, -2, -Math.cos(angle) * 10}, {0, 1, 0})
+    }
+
+    // Draws a frame and returns the views it drew.
+    let draw = func|maps = ref maps, grid = ref grid, world = ref world, settings = ref settings, casters = ref casters|(view: LightView)->u32
+    {
+        grid.build(world, view)
+        maps.plan(grid, settings, casters)
+        var result = 0_u32
+        for index in maps.viewCount where not maps.views[index].retained
+        {
+            result += 1
+        }
+
+        maps.retainedViews = maps.viewCount
+        return result
+    }
+
+    for _ in Lamps * 6 / 12
+    {
+        Swag.require(draw(view) == 12)
+    }
+
+    Swag.require(maps.viewCount == Lamps * 6, "a lamp in sight has no shadow")
+    Swag.require(draw(view) == 0)
+    for turn in [0.05_f32, 0.1, 0.2, 0.1, 0]
+    {
+        view.view     = turned(turn)
+        view.exposure = 1 + turn
+        Swag.require(draw(view) == 0, "the camera alone drew a shadow again")
+    }
+
+    // Every lamp behind the camera, then in front of it again.
+    view.view = turned(3.14)
+    Swag.require(draw(view) == 0)
+    discard draw(view)
+    view.view = straight
+    Swag.require(draw(view) == 0 and maps.viewCount == Lamps * 6, "a lamp lost its shadow while out of sight")
+}

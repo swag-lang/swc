@@ -32,7 +32,7 @@ internal impl Renderer
         // Retry the whole set if a pipeline fails midway, even if the caller
         // changes back to the previous settings before the next frame.
         .shadowBiasValid       = false
-        .shadows.retainedViews = 0
+        .shadows.dropsViews = true
         .shadows.virtual.redrawDrawn()
         if not .device.features().dynamicDepthBias
         {
@@ -377,9 +377,10 @@ internal impl Renderer
     // levels are chosen from.
     //
     // A caster asks for its geometry where it is drawn. The views of a streamed scene thus draw
-    // [[ShadowView.SettledDraws]] frames before they are retained, together again every
-    // [[ShadowView.RetainedPlans]] plans, which keeps that demand alive, and always while a
-    // cluster waits for its read or the mesh memory is tight.
+    // [[ShadowView.SettledDraws]] times before they are retained, then again every
+    // [[ShadowView.RetainedPlans]] plans, sooner while a cluster waits for its read, which keeps that
+    // demand alive. Those of the local lights take turns, a few each frame: their tiles hold a
+    // complete shadow meanwhile. Nothing renews that demand while the mesh memory is tight.
     mtd retainSettledShadows(world: *const RenderWorld)
         where ends .shadows
     {
@@ -398,8 +399,7 @@ internal impl Renderer
         {
             let stale = short or
                         shadows.cutsOnGpu != .gpuCulling.cutsOnGpu or
-                        shadows.levelError != .meshShadowError or
-                        .isMeshMemoryTight()
+                        shadows.levelError != .meshShadowError
             shadows.cutsOnGpu  = .gpuCulling.cutsOnGpu
             shadows.levelError = .meshShadowError
             for ref view in views where not view.paged
@@ -416,25 +416,39 @@ internal impl Renderer
             .improvedCasters()
         }
 
-        .dropChangedCasters(world, views)
+        // The views of lights out of sight change with their casters too.
+        .dropChangedCasters(world, shadows.views.toSlice())
         let settled = streams ? ShadowView.SettledDraws : 1
         let plan    = streams ? streaming!.plans : 0
-        var due     = false
-        for ref view in views where not view.paged
+        let renews  = streams and not .isMeshMemoryTight()
+        let renewal = renews and streaming!.awaitsClusterReads() ? ShadowView.RetainedPlans / 4 : ShadowView.RetainedPlans
+        shadows.redraws.clear()
+        for ref view, index in views where view.retained and not view.paged
         {
-            view.retained = view.retained and view.draws >= settled
-            due = due or (view.retained and streams and plan - view.drawnPlan >= ShadowView.RetainedPlans)
+            if view.draws < settled or (renews and plan - view.drawnPlan >= renewal)
+            {
+                // What the tile of a lamp holds serves until its turn comes. A cascade moves with the
+                // camera: it has no such turn.
+                view.retained = streams and view.light != 0
+                if view.retained
+                {
+                    shadows.redraws.add(cast(u32, index))
+                }
+            }
         }
 
-        due = due or (streams and shadows.retainsViews() and streaming!.awaitsClusterReads())
-        for ref view in views where not view.paged
+        shadows.redraws.sort(func|views|(a, b: u32)->s32 => views[a].drawnFrame != views[b].drawnFrame ? views[a].drawnFrame <=> views[b].drawnFrame : a <=> b)
+        for index in Math.min(shadows.redraws.count, cast(u64, Math.max(.settings.shadows.localViews / ShadowView.RedrawShare, 1)))
         {
-            view.retained = view.retained and not due
-            if not view.retained
-            {
-                view.draws     += 1
-                view.drawnPlan = plan
-            }
+            views[shadows.redraws[index]].retained = false
+        }
+
+        shadows.frame += 1
+        for ref view in views where not view.paged and not view.retained
+        {
+            view.draws      += 1
+            view.drawnPlan  = plan
+            view.drawnFrame = shadows.frame
         }
     }
 
@@ -494,7 +508,8 @@ internal impl Renderer
             remaining += 1
         }
 
-        if not remaining
+        let moves = windChanged or materialChanged
+        if not remaining and not moves
         {
             return
         }
@@ -503,12 +518,15 @@ internal impl Renderer
         {
             let bent  = windChanged and world.windReach(slot) > 0
             var casts = false
+            var moved = bent
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
             {
                 let material = .primitives[primitive].material
+                let displaced = materialChanged and .materials[material].displaced
+                moved = moved or displaced
                 casts = casts or
                         (not .materials[material].castsNoShadow and
-                         (bent or (materialChanged and .materials[material].displaced) or changed.contains(primitive) or retextured.contains(material)))
+                         (bent or displaced or changed.contains(primitive) or retextured.contains(material)))
             }
 
             if not casts
@@ -516,13 +534,17 @@ internal impl Renderer
                 continue
             }
 
-            for ref view in views where view.draws and not view.paged
+            for ref view in views where (view.draws or moved) and not view.paged
             {
                 if view.planes.classify(world.boxes[slot]) != .Outside
                 {
-                    view.draws = 0
-                    remaining -= 1
-                    if not remaining
+                    // The shadow of a caster that moved is wrong at once. That of one which gained
+                    // detail serves until the view draws again.
+                    view.retained = view.retained and not moved
+                    view.drawn    = view.drawn and not moved
+                    remaining     -= view.draws ? 1 : 0
+                    view.draws    = 0
+                    if not remaining and not moves
                     {
                         return
                     }

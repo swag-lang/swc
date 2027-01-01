@@ -2519,7 +2519,7 @@ internal impl Renderer
     mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle,
                  submission: maybe *ViewSubmission = null, workers = 0_u32, executor: maybe *Swag.Executor = null) fail
     {
-        defer #fail .shadows.retainedViews = 0
+        defer #fail .shadows.dropsViews = true
 
         var d        = ViewDraw{world: world, request: request, cameraFrame: cameraFrame, picking: picking, job: job}
         let profiler = ref .frameProfiler

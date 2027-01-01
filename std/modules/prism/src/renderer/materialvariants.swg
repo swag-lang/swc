@@ -79,7 +79,7 @@ internal impl Renderer
         .dropRetainedShadows = true
         for slot in .views where slot.state
         {
-            slot.state.shadows.retainedViews = 0
+            slot.state.shadows.dropsViews = true
         }
 
         try .prepareMaterialPipelines(scene)

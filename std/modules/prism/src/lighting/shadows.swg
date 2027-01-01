@@ -31,7 +31,7 @@ struct ShadowSettings
         cascadeSize:     u32  = 1024               // Side of each cascade in texels, a power of two.
         cascadeDistance: f32                       // View depth where cascades finish fading. Zero covers the whole view.
         cascadeSplit:    f32  = 0.94               // Blend of logarithmic, at one, and uniform, at zero, cascade depths.
-        localViews:      u32  = 48                 // Most views drawn for point and spot lights in a frame.
+        localViews:      u32  = 48                 // Most views drawn for point and spot lights in a frame. Those drawn before serve without drawing them again.
         localMaxSize:    u32  = 1024               // Largest tile of a point or spot light view, a power of two.
         localMinSize:    u32  = 128                // Smallest tile of a point or spot light view, a power of two.
         depthBias:       f32  = 1                  // Constant depth bias of shadow casters, in depth steps.
@@ -196,6 +196,62 @@ internal impl ShadowAtlas
         return tile
     }
 
+    // Takes the square `tile`, and reports whether it was free.
+    mtd reserve(tile: AtlasTile)->bool
+    {
+        var level = 0_u64
+        while level < .free.count and (.size >> cast(u32, level)) >= Math.max(tile.size, 1)
+        {
+            let side = .size >> cast(u32, level)
+            for index in .free[level].count
+            {
+                var square = .free[level][index]
+                if square.x != tile.x - tile.x % side or square.y != tile.y - tile.y % side
+                {
+                    continue
+                }
+
+                // Split the free square down to the tile, and give back the other quarters.
+                .free[level].removeAt(index)
+                while square.size > tile.size
+                {
+                    let half = square.size / 2
+                    let next = AtlasTile{tile.x - tile.x % half, tile.y - tile.y % half, half}
+                    level += 1
+                    for quarter in 4_u32
+                    {
+                        let other = AtlasTile{square.x + (quarter & 1) * half, square.y + (quarter >> 1) * half, half}
+                        if other.x != next.x or other.y != next.y
+                        {
+                            .free[level].add(other)
+                        }
+                    }
+
+                    square = next
+                }
+
+                return true
+            }
+
+            level += 1
+        }
+
+        return false
+    }
+
+    // Returns the texels that are free.
+    mtd const freeTexels()->u64
+    {
+        var result = 0_u64
+        for level, index in .free
+        {
+            let side = cast(u64, .size >> cast(u32, index))
+            result += level.count * side * side
+        }
+
+        return result
+    }
+
     // Counts the tiles of `size` this atlas can still allocate, including splits of larger squares.
     mtd const capacity(size, limit: u32)->u32
     {
@@ -234,7 +290,9 @@ internal struct ShadowView
     viewProjection: Matrix4x4     // World to the clip space of the view, for row vectors.
     planes:         CullPlanes
     tile:           AtlasTile
-    retained:       bool                 // The last frame already drew this projection into this tile.
+    retained:       bool                 // An earlier frame already drew this projection into this tile, and this one keeps it.
+    drawn:          bool                 // The tile holds this projection, whether the frame shows it or not.
+    light:          u64                  // Identity of its local light, zero for another view.
     paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
     group:          u32 = VirtualShadowMaps.NoGroup     // For a paged view, its group of page slots ([[VirtualShadowMaps.groups]]).
     key:            u64                  // What the view draws, steadier than its index ([[ShadowView.pageKey]]); never zero.
@@ -254,6 +312,7 @@ internal struct ShadowView
     filterSlots:    u32             // Position of `filterKeys` in the frame's draw slot table.
     dynamicSlots:   u32             // Position of `dynamicKeys` in the frame's draw slot table.
     sortScratch:    Array!{u64}     // Shared by the depth and filter sorts of this view.
+    drawnFrame:     u64             // Shadow plan that last drew it.
     draws:          u32             // Frames in a row that drew what the view shows now, zero once something it shows changed ([[Renderer.retainSettledShadows]]).
     drawnPlan:      u32             // Plan of the mesh streaming at the last of them.
     texels:         f32             // Texels a world unit covered then, which choose the levels of its casters.
@@ -267,13 +326,17 @@ internal impl ShadowView
     // clusters settles between clusters and classic levels from what earlier frames read back.
     const SettledDraws = 6_u32
 
+    // Part of the views a frame may draw that renews those whose tiles still serve.
+    const RedrawShare = 4_u32
+
     // Plans of the mesh streaming a retained view lasts. Its casters ask for their geometry only
     // where they are drawn, and geometry nothing asks for leaves after
     // `MeshStreaming.RetainedPlans` plans.
     const RetainedPlans = 48_u32
 
-    // Marks the key of a page of a virtual shadow map.
-    const PageKey = 1_u64 << 63
+    // Marks the key of a page of a virtual shadow map, and that of a view of a local light.
+    const PageKey  = 1_u64 << 63
+    const LightKey = 1_u64 << 62
 
     // Returns the key of the view that draws page `x`, `y` of level `level` of the virtual shadow
     // map of the light of slot `light`: the same whatever the view's index among the frame's
@@ -380,6 +443,25 @@ internal struct ShadowRequest
     importance: f64     // Viewport-weighted intensity, including recent shadow admission.
 }
 
+// The tiles of a local light in the shadow atlas.
+internal struct LocalShadow
+{
+    light:  u64     // Identity of the light, zero for one that no frame can recognize.
+    bound:  u32     // Its index among the local lights of the grid.
+    faces:  u32     // Cube faces that have a view, one bit for a spot.
+    size:   u32     // Side of each tile, zero when the atlas has no room,
+    wanted: u32     // and the side that its footprint asks for.
+    reach:  f32     // Far plane of its views.
+    tiles:  [6] AtlasTile
+    held:   bool     // Whether it keeps the tiles of an earlier frame.
+}
+
+internal impl LocalShadow
+{
+    // Returns the texels of its tiles.
+    mtd const texels()->u64 => cast(u64, .size) * .size * Math.countOnes(.faces)
+}
+
 // The streamed geometry of a mesh, as the shadow views last drew it.
 internal struct CasterGeometry
 {
@@ -423,13 +505,19 @@ internal struct ShadowMaps
     materialTime:     f32      // Animation time of the retained material vertices.
     windRevision:     u64      // Time and origin of the wind that the retained views drew.
     meshWindRevision: u64      // Mesh responses that the retained views drew.
-    retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.
+    retainedViews:    u64      // Views that the last frame drew or kept, which still hold.
+    dropsViews:       bool     // Whether nothing of what the atlas holds serves the next plan,
+    renewsViews:      bool     // or whether all of it draws again, in turn, while it still serves.
     retainsStaticWorld: bool   // Whether this logical view can reuse its previous atlas draws.
     staticWorld:       ChangeCursor
     staticDepth:       u64
     staticMaterials:   u64
     requests:         Array!{ShadowRequest}
     admittedLocals:   HashSet!{u64}    // Identities admitted to this view's last local shadow plan.
+    localPlans:       Array!{LocalShadow}             // The local lights of the frame that ask for shadows, the most important first.
+    heldLocals:       HashTable!{u64, LocalShadow}    // Of each local light, by identity, the tiles that the atlas holds for it.
+    redraws:          Array!{u32}                     // Views whose tiles serve while they wait for a new draw.
+    frame:            u64                             // Shadow plans so far.
     localLightWorld:  u64              // World lifetime that owns the admission history.
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
@@ -482,8 +570,9 @@ internal impl ShadowMaps
     mtd resetPlacement()
     {
         .cascadeEyePlaced = false
-        .retainedViews    = 0
+        .dropsViews       = true
         .admittedLocals.clear()
+        .heldLocals.clear()
     }
 
     // A logical view owns its atlas. Keep its exact tiles only while the world
@@ -495,7 +584,7 @@ internal impl ShadowMaps
            cursor.serial != .staticWorld.serial or world.depthRevision != .staticDepth or
            world.materialRevision != .staticMaterials
         {
-            .retainedViews = 0
+            .dropsViews = true
         }
 
         .retainsStaticWorld = eligible
@@ -527,6 +616,21 @@ internal impl ShadowMaps
     // most `virtual.cascades` cascades.
     mtd plan(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, traced: TracedCascades = {}, virtual: VirtualShadowFrame = {})
     {
+        // The views past those of the last frame keep what they drew before, while nothing else
+        // takes their tiles.
+        for index in .views.count
+        {
+            let view = ref .views[index]
+            view.drawn = not .dropsViews and (index < .viewCount ? index < .retainedViews and not view.paged : view.drawn)
+            if .renewsViews
+            {
+                view.draws = 0
+            }
+        }
+
+        .dropsViews    = false
+        .renewsViews   = false
+        .retainedViews = 0
         .viewCount = 0
         .allocator.reset(.atlasSize)
         grid.shadowAtlas = .atlas
@@ -588,6 +692,7 @@ internal impl ShadowMaps
         else
         {
             .admittedLocals.clear()
+            .heldLocals.clear()
         }
 
         .addPageViews()
@@ -815,21 +920,38 @@ private impl ShadowMaps
     // Adds a view drawn into `tile` with `viewProjection`, and its record in `grid`. `texelSize`
     // is the world size of a texel, at distance one for a perspective view, and
     // `depthToDistance` turns a depth of the view back into a distance from the light.
-    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, filterGuard: f32 = 0)
+    //
+    // A view keeps what an earlier frame drew for it whatever its place among the views, which
+    // changes with the lights in sight. `light` is the identity of a local light and `face` the
+    // place of the view among its own.
+    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2, filterGuard: f32 = 0, light = 0_u64, face = 0_u32)
     {
         if .views.count == .viewCount
         {
             .views.add({})
         }
 
+        let index    = .findDrawn(viewProjection, tile)
+        let isStored = index != NotDrawn
+        if isStored
+        {
+            if index != .viewCount
+            {
+                swap(ref .views[index], ref .views[.viewCount])
+            }
+        }
+        else if .views[.viewCount].drawn
+        {
+            // Its tile can still serve a light out of view.
+            .views.add({})
+            swap(ref .views[.viewCount], ref .views[.views.count - 1])
+        }
+
         with let view = ref .views[.viewCount]
         {
-            .retained = me.viewCount < me.retainedViews and
-                        not .paged and
-                        .tile.x == tile.x and
-                        .tile.y == tile.y and
-                        .tile.size == tile.size and
-                        .viewProjection.m == viewProjection.m
+            .retained = isStored
+            .drawn    = .retained
+            .light    = light
             if not .retained
             {
                 .draws = 0
@@ -840,7 +962,7 @@ private impl ShadowMaps
             .tile           = tile
             .paged          = false
             .group          = VirtualShadowMaps.NoGroup
-            .key            = me.viewCount + 1
+            .key            = light ? (light * 8 + face) | ShadowView.LightKey : me.viewCount + 1
             .texelLimit     = 0
         }
 
@@ -952,10 +1074,17 @@ private impl ShadowMaps
             {
                 .views.add({})
             }
+            else if .views[.viewCount].drawn
+            {
+                .views.add({})
+                swap(ref .views[.viewCount], ref .views[.views.count - 1])
+            }
 
             with let view = ref .views[.viewCount]
             {
                 .retained       = false
+                .drawn          = false
+                .light          = 0
                 .draws          = 0
                 .paged          = true
                 .group          = cast(u32, index)
@@ -1130,7 +1259,7 @@ private impl ShadowMaps
         return Math.clamp(high / tangent - shift, -1.0, 1.0) - Math.clamp(low / tangent - shift, -1.0, 1.0)
     }
 
-    // Gives views to local lights, the most important first, within the budget.
+    // Gives views to local lights, the most important first.
     mtd planLocalLights(grid: *LightGrid, settings: ShadowSettings)
     {
         // A challenger must lead by more than this margin before it can displace an
@@ -1139,6 +1268,7 @@ private impl ShadowMaps
         if .localLightWorld != grid.lightWorld
         {
             .admittedLocals.clear()
+            .heldLocals.clear()
             .localLightWorld = grid.lightWorld
         }
 
@@ -1180,81 +1310,228 @@ private impl ShadowMaps
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
                        a.importance < b.importance ? 1 : a.bound <=> b.bound)
 
+        // Every requesting light gets tiles; the budget only bounds the views drawn in the frame, once
+        // the atlas keeps what it drew.
+        .planLocalTiles(grid, settings)
         var budget = settings.localViews
-        for request in .requests
+        var drawn  = 0_u32
+        for ref plan in .localPlans where plan.size
         {
-            let record = grid.locals[request.bound]
-            let faces  = record.kind == .Spot ? 1_u32 : litFaces(record)
-            let views  = Math.countOnes(faces)
-            if views > budget
+            let record = grid.locals[plan.bound]
+            let first  = cast(u32, grid.shadowViews.count)
+            let views  = Math.countOnes(plan.faces)
+            let asked  = .planLocalViews(grid, settings, record, plan, budget, .retainsStaticWorld and not drawn)
+            if asked == NotPlanned
             {
                 continue
             }
 
-            // A tile about as large as the light's footprint on screen, a power of two in range.
-            var size = Math.max(settings.localMinSize, 1)
-            while size < settings.localMaxSize and cast(f32, size) < request.pixels
+            if plan.light != 0
             {
-                size *= 2
+                discard .admittedLocals.add(plan.light)
             }
 
-            if record.kind != .Spot
-            {
-                size = Math.max(size / 2, settings.localMinSize)
-            }
-
-            let first = cast(u32, grid.shadowViews.count)
-            if not .planLocalViews(grid, settings, record, size, faces)
-            {
-                continue
-            }
-
-            let id = grid.localIds[request.bound]
-            if id != 0
-            {
-                discard .admittedLocals.add(id)
-            }
-
-            let light = grid.localLights[request.bound]
+            let light = grid.localLights[plan.bound]
             grid.gpuLights[light].shadow    = first
             grid.gpuLights[light].shadows.x |= views
             if record.kind != .Spot
             {
-                grid.gpuLights[light].shadows.y = faces
+                grid.gpuLights[light].shadows.y = plan.faces
             }
 
-            budget -= views
-            if budget == 0
+            drawn  += asked
+            budget -= Math.min(budget, asked)
+        }
+
+        .keepHiddenLocals()
+    }
+
+    // Gives a tile size to each request, and its tiles in the atlas: those it had while they fit.
+    //
+    // A light keeps the size and the reach it was drawn with through small changes of its footprint
+    // and of the exposure, so that the camera alone does not draw its shadow again.
+    mtd planLocalTiles(grid: *const LightGrid, settings: ShadowSettings)
+    {
+        let least = Math.max(settings.localMinSize, 1)
+        var total = 0_u64
+        .localPlans.clear()
+        for request in .requests
+        {
+            let record = grid.locals[request.bound]
+            let faces  = record.kind == .Spot ? 1_u32 : litFaces(record)
+            let pixels = record.kind == .Spot ? request.pixels : request.pixels * 0.5
+            let most   = record.kind == .Spot ? settings.localMaxSize : settings.localMaxSize / 2
+
+            // A tile about as large as the light's footprint on screen, a power of two in range.
+            var size = least
+            while size < most and cast(f32, size) < pixels
             {
-                break
+                size *= 2
             }
+
+            var plan = LocalShadow{light: grid.localIds[request.bound], bound: request.bound, faces: faces, size: size, wanted: size, reach: record.reach(grid.cutoff)}
+            if let held = .heldLocals.tryFind(plan.light) where plan.light != 0 and held.value.faces == faces
+            {
+                let last  = held.value.size
+                let grows = size > last and pixels > cast(f32, last) * 1.25
+                let drops = size < last and (pixels * 2.5 < cast(f32, last) or last > settings.localMaxSize)
+                plan.size   = drops ? size : last
+                plan.wanted = grows or drops ? size : last
+                plan.tiles  = held.value.tiles
+                plan.held   = plan.size == last
+                plan.reach  = plan.reach <= held.value.reach and held.value.reach <= plan.reach * 2 ? held.value.reach : plan.reach * 1.25
+            }
+
+            total += plan.texels()
+            .localPlans.add(plan)
+        }
+
+        // The least important lights give up resolution first, then their shadow once every tile is
+        // the smallest. What is left goes to those that want more, the most important first.
+        let room = .allocator.freeTexels()
+        while total > room
+        {
+            var shrinks = false
+            for place in .localPlans.count
+            {
+                let plan = ref .localPlans[.localPlans.count - 1 - place]
+                if total > room and plan.size > least
+                {
+                    total     -= plan.texels()
+                    plan.size /= 2
+                    plan.held = false
+                    total     += plan.texels()
+                    shrinks   = true
+                }
+            }
+
+            if not shrinks
+            {
+                total -= .localPlans.back().texels()
+                .localPlans.removeBack()
+            }
+        }
+
+        for ref plan in .localPlans
+        {
+            while plan.size < plan.wanted and total + plan.texels() * 3 <= room
+            {
+                total     += plan.texels() * 3
+                plan.size *= 2
+                plan.held = false
+            }
+        }
+
+        // The tiles that stay, then the others, the largest first. When the free squares are too
+        // scattered, every light takes new ones.
+        var fits = true
+        for ref plan in .localPlans where plan.held
+        {
+            for index in Math.countOnes(plan.faces)
+            {
+                fits = .allocator.reserve(plan.tiles[index]) and fits
+            }
+        }
+
+        if not fits or not .placeLocals()
+        {
+            .allocator.reset(.atlasSize)
+            for index in .viewCount
+            {
+                discard .allocator.reserve(.views[index].tile)
+            }
+
+            for ref plan in .localPlans
+            {
+                plan.held = false
+            }
+
+            discard .placeLocals()
         }
     }
 
-    // Allocates a tile of `size` texels, smaller when they do not fit, for each view of `light`:
-    // the spot's, one bit in `faces`, or the cube faces of `faces`. Adds those views and returns
-    // whether the light got all of them.
-    mtd planLocalViews(grid: *LightGrid, settings: ShadowSettings, light: RenderLight, size: u32, faces: u32)->bool
+    // Allocates the tiles of the plans that hold none, the largest first, and reports whether every
+    // one found its size. One that does not takes smaller tiles, or none.
+    mtd placeLocals()->bool
     {
-        let views = Math.countOnes(faces)
-        var tiles: [6] AtlasTile
-        var side  = size
-        while .allocator.capacity(side, views) < views
+        var result = true
+        var order: Array!{u64}
+        for plan, index in .localPlans where not plan.held
         {
-            if side <= Math.max(settings.localMinSize, 1)
+            order.add((cast(u64, Swag.U32.Max - plan.size) << 32) | index)
+        }
+
+        order.sort()
+        for entry in order
+        {
+            let plan  = ref .localPlans[entry & Swag.U32.Max]
+            let views = Math.countOnes(plan.faces)
+            while plan.size and .allocator.capacity(plan.size, views) < views
             {
-                return false
+                plan.size /= 2
+                result    = false
             }
 
-            side /= 2
+            for index in views where plan.size
+            {
+                plan.tiles[index] = .allocator.allocate(plan.size)
+            }
         }
 
-        for index in views
+        return result
+    }
+
+    // Remembers the tiles of the frame's lights, and those of the lights out of view that nothing
+    // took: their shadows serve again when the camera turns back.
+    mtd keepHiddenLocals()
+    {
+        var hidden: Array!{LocalShadow}
+        for _, plan in .heldLocals
         {
-            tiles[index] = .allocator.allocate(side)
+            hidden.add(plan)
         }
 
-        let reach = light.reach(grid.cutoff)
+        .heldLocals.clear()
+        for plan in .localPlans where plan.size and plan.light
+        {
+            .heldLocals.add(plan.light, plan)
+        }
+
+        for plan in hidden where not .heldLocals.contains(plan.light)
+        {
+            var fits = true
+            for index in Math.countOnes(plan.faces)
+            {
+                fits = .allocator.reserve(plan.tiles[index]) and fits
+            }
+
+            if fits
+            {
+                .heldLocals.add(plan.light, plan)
+            }
+        }
+
+        for index in .viewCount until .views.count
+        {
+            let view = ref .views[index]
+            view.drawn = view.drawn and view.light and .heldLocals.contains(view.light)
+        }
+    }
+
+    // Returned by [[findDrawn]] for a view that no tile holds.
+    const NotDrawn = Swag.U64.Max
+
+    // Returned by [[planLocalViews]] for a light that gets no view.
+    const NotPlanned = Swag.U32.Max
+
+    // Adds a view for each tile of `plan`: the spot's, one bit in its faces, or its cube faces.
+    // Returns how many of them the frame must draw, or `NotPlanned`, without adding any, when they
+    // are more than `budget`, unless `forced`.
+    mtd planLocalViews(grid: *LightGrid, settings: ShadowSettings, light: RenderLight, plan: *const LocalShadow, budget: u32, forced: bool)->u32
+    {
+        let views = Math.countOnes(plan.faces)
+        let side  = plan.size
+        let reach = plan.reach
 
         // Exposure and intensity extend the light's reach. They must not move
         // the near plane through a shade or a wall next to the bulb.
@@ -1264,6 +1541,9 @@ private impl ShadowMaps
         // Punctual lights never need the much wider soft-shadow search.
         let guard   = guardBand(settings, side, light.shadowRadius() > 0)
         let tanHalf = side / (side - 2 * guard)
+        var projections: [6] Matrix4x4
+        var texel      = 2 * tanHalf / side
+        var toDistance: Vector2
         if light.kind == .Spot
         {
             let cosOuter   = Math.clamp(-light.spotOffset / light.spotScale, 0.001, 1)
@@ -1272,24 +1552,58 @@ private impl ShadowMaps
             let up         = Math.abs(light.direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
             let view       = Matrix4x4.createLookAt(light.position, light.position + light.direction, up)
             let projection = Matrix4x4.createPerspective(fov, 1, near, reach)
-            let tile       = tiles[0]
-            .addView(grid, settings, view.multiplied(projection), tile, 2 * cone * tanHalf / tile.size, true, depthToDistance(projection, true))
-            return true
+            projections[0] = view.multiplied(projection)
+            texel          = 2 * cone * tanHalf / side
+            toDistance     = depthToDistance(projection, true)
         }
-
-        // The faces of `faces` in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
-        let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
-        let ups:        [6] Vector3 = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
-        let projection              = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
-        let toDistance              = depthToDistance(projection, true)
-        var tile                    = 0
-        for face in 6 where faces & (1 << face)
+        else
         {
-            let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])
-            .addView(grid, settings, view.multiplied(projection), tiles[tile], 2 * tanHalf / side, true, toDistance)
-            tile += 1
+            // The faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
+            let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
+            let ups:        [6] Vector3 = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
+            let projection              = Matrix4x4.createPerspective(2 * Math.atan(tanHalf), 1, near, reach)
+            toDistance                  = depthToDistance(projection, true)
+            var tile                    = 0
+            for face in 6 where plan.faces & (1 << face)
+            {
+                let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])
+                projections[tile] = view.multiplied(projection)
+                tile += 1
+            }
         }
 
-        return true
+        var result = 0_u32
+        for index in views where .findDrawn(projections[index], plan.tiles[index]) == NotDrawn
+        {
+            result += 1
+        }
+
+        if result > budget and not forced
+        {
+            return NotPlanned
+        }
+
+        for index in views
+        {
+            .addView(grid, settings, projections[index], plan.tiles[index], texel, true, toDistance, light: plan.light, face: cast(u32, index))
+        }
+
+        return result
+    }
+
+    // Returns the place of the view that an earlier frame drew into `tile` with `viewProjection`,
+    // among those that the frame has not taken, or `NotDrawn`.
+    mtd const findDrawn(viewProjection: Matrix4x4, tile: AtlasTile)->u64
+    {
+        for index in .viewCount until .views.count
+        {
+            let view = ref .views[index]
+            if view.drawn and view.tile.x == tile.x and view.tile.y == tile.y and view.tile.size == tile.size and view.viewProjection.m == viewProjection.m
+            {
+                return index
+            }
+        }
+
+        return NotDrawn
     }
 }

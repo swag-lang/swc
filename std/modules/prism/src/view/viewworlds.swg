@@ -130,7 +130,7 @@ internal impl ViewSceneWork
         // trusting tiles produced by the previous pipeline.
         if view.fallbacks and fallbacksChanged(vulkan, swappedPipelines)
         {
-            renderer.shadows.retainedViews = 0
+            renderer.shadows.renewsViews = true
         }
 
         return result

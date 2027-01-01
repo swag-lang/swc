@@ -507,7 +507,7 @@ internal impl ViewOutput
         // depth before trusting tiles produced by the previous pipeline.
         if view.fallbacks and fallbacksChanged(vulkan, ref .swappedPipelines)
         {
-            renderer.dropRetainedShadows = true
+            renderer.renewRetainedShadows = true
         }
 
         // The device thread is done with the frame before once its work returns.

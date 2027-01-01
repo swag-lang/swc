@@ -211,11 +211,18 @@ func clusterPoolTestPage(bytes: u64)->Array!{u8}
     var pages: [Chunks] ClusterPagePlace
     var fillers: [Chunks] ClusterPagePlace
     var driverBaseline = 0_u64
+    let request = ChunkBytes + cast(u64, ClusterPagePool.SpareWords) * 4
+    let least   = (expect gpu.bufferMemory({size: request, usage: .Storage | .Index})).size
     for index in Chunks
     {
+        let before = pool.committedBytes
         pages[index] = expect pool.place(gpu, small.toSlice())
         fillers[index] = expect pool.place(gpu, bulk.toSlice())
         Swag.require(pages[index].chunk == index and fillers[index].chunk == index)
+
+        // A chunk grows with the pool: no smaller than the first, and no larger than all those before.
+        let added = pool.committedBytes - before
+        Swag.require(added >= least and added <= (expect gpu.bufferMemory({size: Math.max(request, before), usage: .Storage | .Index})).size)
         var commands: CommandList
         expect gpu.wait(expect submitList(gpu, ref commands))
         if not index
@@ -226,8 +233,6 @@ func clusterPoolTestPage(bytes: u64)->Array!{u8}
     }
 
     let committed = pool.committedBytes
-    let request = ChunkBytes + cast(u64, ClusterPagePool.SpareWords) * 4
-    Swag.require(committed == Chunks * (expect gpu.bufferMemory({size: request, usage: .Storage | .Index})).size)
     Swag.require(pool.payloadBytes == Chunks * ChunkBytes)
     for filler in fillers
     {

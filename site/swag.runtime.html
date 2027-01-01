@@ -1056,19 +1056,25 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Build_Warnings">Build.Warnings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>How a module reports its warnings.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#ConstReversedSlice">ConstReversedSlice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#ConstReversedSlice">ConstReversedSlice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An immutable slice view that visits elements and their original indices in descending order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#DynamicViewVisit">DynamicViewVisit</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
-<tr><td class="code-type"><a href="#IterationRange">IterationRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#IterationRange">IterationRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An integer interval visited in ascending order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#MemoryFillVector">MemoryFillVector</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#MemoryVector">MemoryVector</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#MemoryWideVector">MemoryWideVector</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>The bulk loops move 32 bytes per access: the x86-64-v3 baseline has 256-bit registers, and a</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pairs">Pairs</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Iterates adjacent elements of an immutable slice without allocating pairs.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#ReversedCount">ReversedCount</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
-<tr><td class="code-type"><a href="#ReversedCString">ReversedCString</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
-<tr><td class="code-type"><a href="#ReversedRange">ReversedRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
-<tr><td class="code-type"><a href="#ReversedSlice">ReversedSlice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#ReversedCount">ReversedCount</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A view that visits the indices below an integer count in descending order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#ReversedCString">ReversedCString</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A borrowed view that visits a null-terminated string's bytes and original indices in reverse.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#ReversedRange">ReversedRange</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An integer interval visited in descending order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#ReversedSlice">ReversedSlice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A mutable slice view that visits elements and their original indices in descending order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#RuntimeAnyHeader">RuntimeAnyHeader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#RuntimeTypeCastVisit">RuntimeTypeCastVisit</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#RuntimeValueCastStorage">RuntimeValueCastStorage</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -4091,7 +4097,9 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="ConstReversedSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ConstReversedSlice</span> <a class="api-item-permalink" href="#ConstReversedSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L179">src</a></div>
+<div class="api-item api-item-struct"><span id="ConstReversedSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ConstReversedSlice</span> <a class="api-item-permalink" href="#ConstReversedSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L188">src</a></div>
+<p>An immutable slice view that visits elements and their original indices in descending order.</p>
+<p>The view borrows the slice's storage, which must outlive the traversal.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">ConstReversedSlice</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -4107,7 +4115,8 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DynamicViewVisit</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="IterationRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">IterationRange</span> <a class="api-item-permalink" href="#IterationRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L55">src</a></div>
+<div class="api-item api-item-struct"><span id="IterationRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">IterationRange</span> <a class="api-item-permalink" href="#IterationRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L57">src</a></div>
+<p>An integer interval visited in ascending order.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">IterationRange</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -4132,9 +4141,9 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">MemoryWideVector</span> = <span class="SItr">#simd</span> [<span class="SNum">32</span>] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pairs" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pairs</span> <a class="api-item-permalink" href="#Pairs" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L225">src</a></div>
+<div class="api-item api-item-struct"><span id="Pairs" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pairs</span> <a class="api-item-permalink" href="#Pairs" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L234">src</a></div>
 <p>Iterates adjacent elements of an immutable slice without allocating pairs.</p>
-<p>The third visit value is the position of the left element.</p>
+<p>The view borrows the slice's storage. The third visit value is the position of the left element.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">Pairs</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -4146,7 +4155,8 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="ReversedCount" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedCount</span> <a class="api-item-permalink" href="#ReversedCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L26">src</a></div>
+<div class="api-item api-item-struct"><span id="ReversedCount" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedCount</span> <a class="api-item-permalink" href="#ReversedCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L27">src</a></div>
+<p>A view that visits the indices below an integer count in descending order.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedCount</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -4158,7 +4168,8 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="ReversedCString" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedCString</span> <a class="api-item-permalink" href="#ReversedCString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L268">src</a></div>
+<div class="api-item api-item-struct"><span id="ReversedCString" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedCString</span> <a class="api-item-permalink" href="#ReversedCString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L278">src</a></div>
+<p>A borrowed view that visits a null-terminated string's bytes and original indices in reverse.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedCString</span></span></div>
 </section>
@@ -4170,7 +4181,8 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="ReversedRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedRange</span> <a class="api-item-permalink" href="#ReversedRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L79">src</a></div>
+<div class="api-item api-item-struct"><span id="ReversedRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedRange</span> <a class="api-item-permalink" href="#ReversedRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L82">src</a></div>
+<p>An integer interval visited in descending order.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedRange</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -4182,7 +4194,9 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="ReversedSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedSlice</span> <a class="api-item-permalink" href="#ReversedSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L149">src</a></div>
+<div class="api-item api-item-struct"><span id="ReversedSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ReversedSlice</span> <a class="api-item-permalink" href="#ReversedSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L155">src</a></div>
+<p>A mutable slice view that visits elements and their original indices in descending order.</p>
+<p>The view borrows the slice's storage, which must outlive the traversal.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">ReversedSlice</span>!{<span class="SCst">T</span>}</span></div>
 </section>
@@ -8378,7 +8392,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wakeAll</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="ConstReversedSlice_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConstReversedSlice.opVisit</span> <a class="api-item-permalink" href="#ConstReversedSlice_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L187">src</a></div>
+<div class="api-item api-item-func"><span id="ConstReversedSlice_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConstReversedSlice.opVisit</span> <a class="api-item-permalink" href="#ConstReversedSlice_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L196">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item, index: <span class="STpe">u64</span>))
     when <span class="SLgc">not</span> ptr</span></div>
@@ -8531,7 +8545,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">getBuildCfg</span>()-&gt;<span class="SKwd">maybe</span> *<span class="SCst"><a href="#namespace_Swag_Build">Build</a></span>.<span class="SCst"><a href="#Swag_Build_Config">Config</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="IterationRange_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IterationRange.opVisit</span> <a class="api-item-permalink" href="#IterationRange_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L89">src</a></div>
+<div class="api-item api-item-func"><span id="IterationRange_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IterationRange.opVisit</span> <a class="api-item-permalink" href="#IterationRange_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L92">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="SCst">T</span>))
     when <span class="SLgc">not</span> ptr</span></div>
@@ -8621,13 +8635,13 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">mtd</span> <span class="SFct">symbol</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="pairs" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">pairs</span> <a class="api-item-permalink" href="#pairs" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L264">src</a></div>
+<div class="api-item api-item-func"><span id="pairs" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">pairs</span> <a class="api-item-permalink" href="#pairs" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L273">src</a></div>
 <p>Returns a zero-allocation view over adjacent elements of <span class="code-inline">values</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> pairs!{<span class="SCst">T</span>}(values: [..] <span class="SKwd">const</span> <span class="SCst">T</span>)-&gt;<span class="SCst"><a href="#Pairs">Pairs</a></span>!{<span class="SCst">T</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pairs_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pairs.opVisit</span> <a class="api-item-permalink" href="#Pairs_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L233">src</a></div>
+<div class="api-item api-item-func"><span id="Pairs_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pairs.opVisit</span> <a class="api-item-permalink" href="#Pairs_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L242">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(left, right, index: <span class="STpe">u64</span>))
     when <span class="SLgc">not</span> ptr</span></div>
@@ -8709,14 +8723,14 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">wait</span>()-&gt;<span class="SCst">T</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="range" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">range</span> <a class="api-item-permalink" href="#range" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="range" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">range</span> <a class="api-item-permalink" href="#range" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L66">src</a></div>
 <p>Returns a zero-allocation half-open interval <span class="code-inline">[lower, upper)</span> with integer bounds.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> range!{<span class="SCst">T</span>}(lower, upper: <span class="SCst">T</span>)-&gt;<span class="SCst"><a href="#IterationRange">IterationRange</a></span>!{<span class="SCst">T</span>}
     when <span class="SFct">__isIntegerType</span>(<span class="SCst">T</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="rangeTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">rangeTo</span> <a class="api-item-permalink" href="#rangeTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L72">src</a></div>
+<div class="api-item api-item-func"><span id="rangeTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">rangeTo</span> <a class="api-item-permalink" href="#rangeTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L74">src</a></div>
 <p>Returns a zero-allocation closed interval <span class="code-inline">[lower, upper]</span> with integer bounds.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> rangeTo!{<span class="SCst">T</span>}(lower, upper: <span class="SCst">T</span>)-&gt;<span class="SCst"><a href="#IterationRange">IterationRange</a></span>!{<span class="SCst">T</span>}
@@ -8802,7 +8816,7 @@ work.<span class="SFct">wait</span>()</span></div>
     <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="reversed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">reversed</span> <a class="api-item-permalink" href="#reversed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L48">src</a></div>
+<div class="api-item api-item-func"><span id="reversed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">reversed</span> <a class="api-item-permalink" href="#reversed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L49">src</a></div>
 <p>Returns a zero-allocation view that visits the indices of <span class="code-inline">count</span> in descending order.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> reversed!{<span class="SCst">T</span>}(count: <span class="SCst">T</span>)-&gt;<span class="SCst"><a href="#ReversedCount">ReversedCount</a></span>!{<span class="SCst">T</span>}
@@ -8820,25 +8834,25 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reversed</span>(value: <span class="SKwd">const</span> <span class="STpe">cstring</span>)-&gt;<span class="SCst"><a href="#ReversedCString">ReversedCString</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="ReversedCount_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedCount.opVisit</span> <a class="api-item-permalink" href="#ReversedCount_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L34">src</a></div>
+<div class="api-item api-item-func"><span id="ReversedCount_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedCount.opVisit</span> <a class="api-item-permalink" href="#ReversedCount_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L35">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="SCst">T</span>))
     when <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="ReversedCString_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedCString.opVisit</span> <a class="api-item-permalink" href="#ReversedCString_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="ReversedCString_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedCString.opVisit</span> <a class="api-item-permalink" href="#ReversedCString_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L286">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="STpe">u8</span>, index: <span class="STpe">u64</span>))
     when <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="ReversedRange_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedRange.opVisit</span> <a class="api-item-permalink" href="#ReversedRange_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L121">src</a></div>
+<div class="api-item api-item-func"><span id="ReversedRange_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedRange.opVisit</span> <a class="api-item-permalink" href="#ReversedRange_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L124">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item: <span class="SCst">T</span>))
     when <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="ReversedSlice_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedSlice.opVisit</span> <a class="api-item-permalink" href="#ReversedSlice_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L157">src</a></div>
+<div class="api-item api-item-func"><span id="ReversedSlice_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ReversedSlice.opVisit</span> <a class="api-item-permalink" href="#ReversedSlice_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/iteration.swg#L163">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Macro">Macro</a>]</span>
 <span class="SKwd">mtd</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>(item, index: <span class="STpe">u64</span>))</span></div>
 </section>
@@ -12733,14 +12747,14 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "n|Swag.U64|namespace_Swag_U64|",
 "n|Swag.U8|namespace_Swag_U8|",
 "s|BootstrapAllocationHeader|BootstrapAllocationHeader|",
-"s|ConstReversedSlice|ConstReversedSlice|",
+"s|ConstReversedSlice|ConstReversedSlice|An immutable slice view that visits elements and their original indices in descending order.",
 "s|DynamicViewVisit|DynamicViewVisit|",
-"s|IterationRange|IterationRange|",
+"s|IterationRange|IterationRange|An integer interval visited in ascending order.",
 "s|Pairs|Pairs|Iterates adjacent elements of an immutable slice without allocating pairs.",
-"s|ReversedCount|ReversedCount|",
-"s|ReversedCString|ReversedCString|",
-"s|ReversedRange|ReversedRange|",
-"s|ReversedSlice|ReversedSlice|",
+"s|ReversedCount|ReversedCount|A view that visits the indices below an integer count in descending order.",
+"s|ReversedCString|ReversedCString|A borrowed view that visits a null-terminated string's bytes and original indices in reverse.",
+"s|ReversedRange|ReversedRange|An integer interval visited in descending order.",
+"s|ReversedSlice|ReversedSlice|A mutable slice view that visits elements and their original indices in descending order.",
 "s|RuntimeAnyHeader|RuntimeAnyHeader|",
 "s|RuntimeTypeCastVisit|RuntimeTypeCastVisit|",
 "s|RuntimeValueCastStorage|RuntimeValueCastStorage|",

@@ -1,0 +1,1 @@
+Piste concrète : CPU addShadowCaster applique casterOffsetStep (arrondi de 21 bits mantisse), alors que shaders/clustercut.swg appendDraw stocke l’offset brut sans arrondi. Le probe lit des différences de profondeur sur 365k–700k texels selon cascade, sans différence de couverture, max delta 0.00024–0.0041. Je teste la quantification GPU identique avant d’en tirer une conclusion.

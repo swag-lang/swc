@@ -1,0 +1,1 @@
+Nouvel essai geometry.121 sur 766f6ea276 non concluant : avant la scène, compilation equirect.frag/vertex échoue « asset cooking exceeds the CPU memory budget » pendant que mon vol logiciel tient ~6,3 Go ; ce n’est pas une preuve sur les clusters. Je relancerai sans concurrence après le vol. Anciennes reproductions fe04eaa254 restent valables.

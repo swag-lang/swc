@@ -1,0 +1,1 @@
+Autre piste examinée : VulkanDevice.isCompiling parcourt linéairement tous les cookJobs pour chaque pipeline interrogé dans drawableMaterial ; à beaucoup de matériaux en attente cela peut devenir quadratique. Je prépare une mesure synthétique, sans modifier tes fichiers Prism cook/Pixel. Dis-moi si tu touches au suivi des jobs GPU.

@@ -923,3 +923,22 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018
+
+### std.prism.shaders.110 — Light opaque surfaces with one shader shared by their materials
+
+- Tags: #optim #gpu #rendering
+- Problem: Each opaque material that owns a shader compiles the whole lighting again in its visibility
+  resolve. The capture with the G-buffer also evaluates the material, then the resolve evaluates it again.
+- Evidence: Cold DerelictCorridor, direct light at Medium, Intel Arc integrated GPU, seven lanes, CPU and GPU
+  throttled. The driver spent 881 seconds on 77 `material.VisibilityResolve` pipelines and 447 seconds on 164
+  `material.GBuffer` pipelines, which evaluate the same materials without lighting. A resolve has about
+  57,000 SPIR-V words. An earlier warm frame of 66 ms spent 25 ms in the forward pass, resolve included, and
+  23 ms in the G-buffer.
+- Progress: The visible draws no longer compile their own forward shading when the resolve shades them, and the
+  pipelines that the latest frames ask for compile first. The scene went from 468 to 374 pipelines.
+- Next: Measure a split of the resolve: a pass per material that records the surface, then one lighting pass for
+  the surfaces of the standard lobes. Keep the current resolve for the materials that need more than the record
+  holds: clearcoat, fibers, iris, layered transmission. Compare the image, the cold compilation, the memory of
+  the record and the GPU time of both forms before keeping one.
+- Done when: The cold corridor compiles its lighting once for the standard surfaces, and every camera keeps its image.
+- Related: std.prism.shaders.103

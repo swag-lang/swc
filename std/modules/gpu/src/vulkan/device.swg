@@ -466,6 +466,7 @@ struct VulkanDevice
     pipelineLanes:     Array!{*VulkanPipelineLane}
     pipelineLaneLimit: u32            // Lanes that may build at once.
     pipelineQueueOrder: u64          // Sequence of requests queued under the pipeline lock.
+    pipelineRound:      u64          // Submissions so far, on the device thread: tells the pipelines that draws still ask for.
     pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
     pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.

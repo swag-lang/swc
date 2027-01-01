@@ -196,6 +196,9 @@ struct Renderer
     occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.swg` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
+    visibilityWanted:                    bool                        // Whether the frames draw into it once every opaque draw has its pipelines for it.
+    visibilityJoinsGBuffer:              bool                        // Whether those frames capture it with the opaque surface ([[visibilityInGBuffer]]).
+    shadesForward:                       bool                        // Whether a frame had to leave the visibility buffer: its draws then keep their own forward shading ready.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages,
     meshRuns:                            u64                         // and how many of its CPU draws do ([[MeshClusterTable]]).
     visibilityDraws:                     ElementArray                // What the resolve reads of each draw of the frame, by position.

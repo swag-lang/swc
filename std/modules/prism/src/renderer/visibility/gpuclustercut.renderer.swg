@@ -531,13 +531,9 @@ impl Renderer
             }
 
             // The forward pass shades the level until its visibility resolve is ready.
-            if pipelines.visibility != PipelineCache.Missing
+            if not try .materialPipelineReady(pipelines.resolve, ref .pipelines, optional: true)
             {
-                let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
-                if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
-                {
-                    pipelines.resolve = resolve
-                }
+                pipelines.resolve = PipelineCache.Missing
             }
 
             result.pipelines[mirrored] = pipelines
@@ -818,12 +814,10 @@ impl Renderer
 
             // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
             // entry.
-            let candidate = visibility != PipelineCache.Missing ? try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false) : PipelineCache.Missing
-
-            var resolve = PipelineCache.Missing
-            if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
+            var resolve = pipelines.resolve
+            if not try .materialPipelineReady(resolve, ref .pipelines, optional: true)
             {
-                resolve = candidate
+                resolve = PipelineCache.Missing
             }
 
             // With mesh shaders, every pass of the camera draws the bucket through the task and
@@ -853,6 +847,7 @@ impl Renderer
                     drawable = true
                     let storage  = .clusterPages.chunks[chunk].storage
                     let resolved = resolve != PipelineCache.Missing and storage.isValid() ? resolve : PipelineCache.Missing
+                    .shadesForward = .shadesForward or not storage.isValid()
                     let meshBuffers: [3] u32 = [storage.index, 0, 0]
 
                     culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
@@ -888,7 +883,9 @@ impl Renderer
                     buckets.add({draws: {capacity: resident ? cast(u32, gate.slots[mirrored]) : 0}, instanced: true, cameraInstances: true})
                     if resident
                     {
-                        let resolve = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) ? pipelines.resolve : PipelineCache.Missing
+                        let isStored = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) != null
+                        let resolve  = isStored ? pipelines.resolve : PipelineCache.Missing
+                        .shadesForward = .shadesForward or (pipelines.resolve != resolve)
                         culling.buckets.add(CullBucket{primitive: gate.primitive, seededClassic: true, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
                                                        visibility: pipelines.visibility, resolve: resolve, level: entry})
                     }

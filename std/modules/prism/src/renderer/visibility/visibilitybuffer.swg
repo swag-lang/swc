@@ -467,6 +467,7 @@ impl Renderer
     mtd leaveVisibilityBuffer()
     {
         .visibilityFrame         = false
+        .shadesForward           = true
         .visibilityRaster.active = false
         for ref bucket in .gpuCulling.buckets
         {

@@ -115,7 +115,14 @@ internal impl Renderer
         else
         {
             discard try .pipelineFor(gpu, .Depth, false, deformed)
-            discard try .pipelineFor(gpu, .Opaque, false, deformed)
+            // The resolve of the visibility buffer shades it in place of the forward pass ([[cameraPipelines]]).
+            // Its variant depends on the lights and the passes of the view, which the first frame decides.
+            let isResolved = .supportsVisibilityBuffer() and not deformed
+            discard try .pipelineFor(gpu, .Opaque, false, deformed, baseOnly: isResolved)
+            if isResolved and .visibilityWanted
+            {
+                discard try .pipelineFor(gpu, .VisibilityResolve, false, false)
+            }
         }
     }
 

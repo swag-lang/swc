@@ -129,11 +129,27 @@ internal impl Renderer
     }
 
     // Resolves the coverage and color passes shared by classic and paged camera draws.
-    mtd cameraPipelines(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace, paged: bool, profileParent: ProfileJob = {})->CameraPipelines fail
+    //
+    // The resolve of the visibility buffer shades an undeformed opaque draw out of a cell fade. The forward
+    // pass then draws it with the base shading alone, until the resolve is there: its own one is by far the
+    // longest pipeline to build. With `forward`, the draw has its own forward shading as well.
+    mtd cameraPipelines(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace, paged: bool, forward = false, profileParent: ProfileJob = {})->CameraPipelines fail
     {
         let transparent = .materials[gpu.material].transparent
-        let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged, profileParent: profileParent)
+        var resolve     = PipelineCache.Missing
+        if .visibilityWanted and not transparent and not deformed and not cellFade
+        {
+            resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false, profileParent: profileParent)
+            if .deferredPipelines and try .deferredPipelines.hasPipelineStageFailure(.pipelines.handle(resolve))
+            {
+                resolve = PipelineCache.Missing
+            }
+        }
+
+        let isResolved = resolve != PipelineCache.Missing and not forward and not .shadesForward
+        let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged, baseOnly: isResolved, profileParent: profileParent)
         return {shading: shading,
+                resolve: .visibilityFrame ? resolve : PipelineCache.Missing,
                 depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged, profileParent: profileParent),
                 gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing,
                 visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing}
@@ -146,6 +162,7 @@ internal impl Renderer
                     try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
                     try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
                     try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional) and
+                    try .resolveReady(gpu, pipelines.resolve) and
                     .materialTexturesReady(gpu.material)
         if ready
         {
@@ -153,6 +170,26 @@ internal impl Renderer
         }
 
         return ready
+    }
+
+    // Reports whether a surface can enter the picture as regards its resolve `resolve`. The base shading
+    // stands in for a compilation alone, as in [[Renderer.drawableMaterial]].
+    private mtd resolveReady(gpu: *const GpuPrimitive, resolve: u32)->bool fail
+    {
+        return resolve == PipelineCache.Missing or
+               .materials[gpu.material].shown or
+               not .deferredPipelines or
+               (.pipelineAdoption and not .visibilityTiles.ready()) or
+               try .materialPipelineReady(resolve, ref .pipelines, optional: true) or
+               .deferredPipelines.isCompiling(.pipelines.handle(resolve))
+    }
+
+    // Reports whether the forward pipeline `shading` has the look of the material that `resolve` shades.
+    private mtd const isOwnShading(shading, resolve: u32)->bool
+    {
+        let own    = .pipelines.key(shading)
+        let wanted = .pipelines.key(resolve)
+        return own.materialShader == wanted.materialShader and own.features() == wanted.features()
     }
 
     // Reports whether no image of `material` is about to replace its neutral texel. A surface
@@ -326,6 +363,19 @@ internal impl Renderer
 
         .visibilityFrame               = false
         .visibilityInGBuffer           = false
+        if not pickOnly
+        {
+            .visibilityWanted = .supportsVisibilityBuffer() and
+                                VisibilityTiles.fitsPixels(width, height, .device.features().maxStorageBufferBytes)
+
+            // A fog-only view can keep its depth and fog passes alongside a separate visibility
+            // buffer. Use the combined material buffer when the screen-space lighting path needs it.
+            .visibilityJoinsGBuffer = screenSpace and
+                                      .settings.screenSpace.enabled and
+                                      .visibilityWanted and
+                                      .device.features().maxColorImages >= 4
+        }
+
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
         .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
@@ -336,15 +386,8 @@ internal impl Renderer
             try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
         }
 
-        .visibilityFrame = not pickOnly and .supportsVisibilityBuffer() and
-                           VisibilityTiles.fitsPixels(width, height, .device.features().maxStorageBufferBytes)
-
-        // A fog-only view can keep its depth and fog passes alongside a separate visibility
-        // buffer. Use the combined material buffer when the screen-space lighting path needs it.
-        .visibilityInGBuffer = screenSpace and
-                               .settings.screenSpace.enabled and
-                               .visibilityFrame and
-                               .device.features().maxColorImages >= 4
+        .visibilityFrame = not pickOnly and .visibilityWanted
+        .visibilityInGBuffer = .visibilityFrame and .visibilityJoinsGBuffer
         scope
         {
             let mark = .frameProfiler.beginJob("prepare visibility pipelines", profileParent)
@@ -425,7 +468,7 @@ internal impl Renderer
                 let bucket       = (cast(u64, item.primitive) ^ variant) & (readyPipelines.count - 1)
                 let cached       = ref readyPipelines[bucket]
                 let alreadyReady = cached.key == pipelineKey
-                pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged, drawsMark)
+                pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged, profileParent: drawsMark)
                 let ready = alreadyReady or try .cameraPipelinesReady(gpu, pipelines)
                 if not gpu.indexCount
                 {
@@ -445,16 +488,14 @@ internal impl Renderer
                 }
             }
 
-            let shading    = pipelines.shading
+            var shading    = pipelines.shading
             let depth      = pipelines.depth
             let gbuffer    = pipelines.gbuffer
             let visibility = pipelines.visibility
 
             // The resolve shades the draws whose triangles it can fetch: those of an undeformed
-            // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
-            // with the other passes, so that its permutation cooks with theirs and not only once
-            // they are ready.
-            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false, profileParent: drawsMark) : PipelineCache.Missing
+            // primitive, out of a cell fade, whatever level of detail draws them.
+            let resolve = pipelines.resolve
 
             if pageLevel != NoLevel
             {
@@ -466,7 +507,24 @@ internal impl Renderer
 
             // Use one complementary screen mask per group. Nested mesh transitions
             // keep advancing but draw only one of their levels during a cell fade.
-            let fading = choice.next != NoLevel and cellFade == 0
+            var fading = choice.next != NoLevel and cellFade == 0
+
+            // A draw the resolve cannot shade takes its own shading in the forward pass. Until that one
+            // is there, a mesh changes level at once: its look must not change for a fade.
+            let isStored = resolve != PipelineCache.Missing and .visibilityStorage(gpu, level) != null
+            if resolve != PipelineCache.Missing and (fading or not isStored)
+            {
+                let own = try .pipelineFor(gpu, .Opaque, mirrored, false, false, paged, profileParent: drawsMark)
+                if isStored and not .isOwnShading(own, resolve)
+                {
+                    fading = false
+                }
+                else
+                {
+                    shading = own
+                }
+            }
+
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
             .drawItems[kept] = deref item
             var key = 0_u64
@@ -511,9 +569,7 @@ internal impl Renderer
             // undeformed primitive or of one of its classic levels of detail, out of a crossfade.
             // The others, the packed cluster pages of the CPU's cut among them, keep their forward
             // shading.
-            if resolve != PipelineCache.Missing and
-               not fading and
-               .visibilityStorage(gpu, level)
+            if isStored and not fading
             {
                 if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
                 {

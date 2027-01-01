@@ -181,6 +181,12 @@ impl ShaderKey
             bits &= ~FiberBit
         }
 
+        // The visibility buffer already holds the level each pixel shows.
+        if pass == .VisibilityResolve
+        {
+            bits &= ~LevelFadeBit
+        }
+
         if pass == .ShadowFilter
         {
             // The filter reads opacity and tint from the table. The transmission feature

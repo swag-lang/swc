@@ -9,7 +9,8 @@ once memory runs low: a large scene would then build its pipelines one after ano
 the longest of them and behind every texture and mesh decode.
 
 A lane takes a waiting base material first so the scene can draw. Prepared passes and exact
-materials then share admission in enqueue order.
+materials then share admission in enqueue order. Among the exact materials, those that the
+latest frames ask for pass first: what the camera shows does not wait for what it left.
 */
 
 // One thread that builds pipelines, started with the first one it is given.
@@ -281,11 +282,13 @@ impl VulkanDevice
         return idle
     }
 
-    // Takes the oldest waiting material cook of one kind, those found in the cache first, called under the lock.
+    // Takes a waiting material cook of one kind, called under the lock: those found in the cache first, then
+    // those a draw asked for last ([[VulkanCookJob.askedRound]]), the oldest first.
     mtd nextCook(essential: bool)->maybe *VulkanCookJob
     {
         let compiles = .mayCompile()
         var chosen   = Swag.U64.Max
+        var latest   = 0_u64
         for job, index in .waitingCooks where job.essential == essential
         {
             let origin = job.stageOrigin()
@@ -299,7 +302,12 @@ impl VulkanDevice
             // as no other work may take its lane meanwhile: the lane waits for the lookup.
             if essential or (compiles and (origin == .Missing or not job.searched))
             {
-                chosen = Math.min(chosen, index)
+                let round = job.askedRound.load()
+                if chosen == Swag.U64.Max or round > latest
+                {
+                    chosen = index
+                    latest = round
+                }
             }
         }
 

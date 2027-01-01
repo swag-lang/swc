@@ -1579,32 +1579,24 @@ impl Renderer
                         continue
                     }
 
-                    let shading    = try .pipelineFor(gpu, .Opaque, mirrored == 1, false)
-                    let depth      = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
-                    let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
-                    let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
-
-                    if not try .cameraPipelinesReady(gpu, {depth: depth, shading: shading, gbuffer: gbuffer, visibility: visibility})
+                    let isStored  = .visibilityWanted and .visibilityStorage(gpu, level) != null
+                    let pipelines = try .cameraPipelines(gpu, mirrored == 1, false, false, screenSpace, false, forward: not isStored)
+                    if not try .cameraPipelinesReady(gpu, pipelines)
                     {
                         continue
                     }
 
                     // The resolve shades the bucket as it shades a CPU draw of the primitive.
-                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu, level) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
-
-                    var resolve = PipelineCache.Missing
-                    if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
-                    {
-                        resolve = candidate
-                    }
+                    let isResolved = isStored and pipelines.resolve != PipelineCache.Missing and
+                                     try .materialPipelineReady(pipelines.resolve, ref .pipelines, optional: true)
 
                     buckets.add(CullBucket{primitive: primitive,
                                            level: level,
-                                           depth: depth,
-                                           shading: shading,
-                                           gbuffer: gbuffer,
-                                           visibility: visibility,
-                                           resolve: resolve,
+                                           depth: pipelines.depth,
+                                           shading: pipelines.shading,
+                                           gbuffer: pipelines.gbuffer,
+                                           visibility: pipelines.visibility,
+                                           resolve: isResolved ? pipelines.resolve : PipelineCache.Missing,
                                            position: cast(u32, entries),
                                            capacity: cast(u32, capacity)})
                     mirrors.add(mirrored == 1)

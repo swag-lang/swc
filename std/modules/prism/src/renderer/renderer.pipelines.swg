@@ -177,7 +177,7 @@ internal impl Renderer
         // Clearcoat still needs the triangle's own normal-map derivatives.
         let normalMap = 1_u32 << cast(u32, TextureSlot.Normal)
         if pass == .VisibilityResolve and
-           .visibilityInGBuffer and
+           .visibilityJoinsGBuffer and
            key.textureMask() & normalMap and
            key.alphaMode() == .Opaque and
            not (key.features() & .Clearcoat)

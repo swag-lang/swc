@@ -74,6 +74,7 @@ struct VulkanCookJob
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
     queueOrder: u64
+    askedRound: Swag.AtomicValue!{u64}     // The [[VulkanDevice.pipelineRound]] in which a draw last asked for the pipeline.
     reloaded:   Array!{ReloadedStage}     // The stages of a pipeline whose shader files changed, in place of those above.
     folder:     u32     // The [[VulkanShaderReload.folder]] that they come from.
     reloadSave: u64     // The save that supplied these stage texts.
@@ -1129,6 +1130,7 @@ impl VulkanDevice
     // lanes to build their variants first.
     public mtd publishCompletedPipelines()
     {
+        .pipelineRound += 1
         let publishReload = not .reload.hasBatch or .prepareReloadPublication()
         var index = 0_u64
         while index < .cookJobs.count
@@ -1262,7 +1264,17 @@ impl VulkanDevice
             try pipeline.cookError.raise()
         }
 
-        return pipeline.layout != cast(VkPipelineLayout, 0)
+        if pipeline.layout != cast(VkPipelineLayout, 0)
+        {
+            return true
+        }
+
+        if let job = .cookIndex.find(handle.id, .cookJobs.toSlice())
+        {
+            job.askedRound.store(.pipelineRound)
+        }
+
+        return false
     }
 
     // Marks the cook of pipeline `pipeline` cancelled: its result is destroyed instead of swapped.

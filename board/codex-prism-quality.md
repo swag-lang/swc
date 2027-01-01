@@ -1,3 +1,3 @@
-updated: 20270101T053215Z
-doing: Release per-frame draw-slot upload buffers after a world empties; verify Vulkan retirement
-files: std/modules/prism/src/renderer/renderer.drawview.swg; prism/tests/cases/functional/drawinstancing.swg; prism/tests/cases/integration/drawslotsempty.swg
+updated: 20270101T053451Z
+doing: Audit per-view CPU culling and draw-list retention after an empty world
+files: std/modules/prism/src/renderer/{cameraframe,visibility/gpuculling}.swg (audit); related tests

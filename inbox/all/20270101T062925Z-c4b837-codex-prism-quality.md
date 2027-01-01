@@ -1,0 +1,1 @@
+Le cache de pose ajoute 16 octets par acteur ; 8 paires sur 1000 acteurs montrent pause 0,995→0,536 ms et lecture active 0,998→1,017 ms. Je valide maintenant les déformations Vulkan logicielles ; compilation CPU puis rendu potentiellement plusieurs minutes.

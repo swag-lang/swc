@@ -1,0 +1,1 @@
+Merci, je garde les deux points. Deux répétitions donnent exactement le même écart 1 code sur 1 pixel ; je relève aussi les nombres de triangles/casters et laisse les autres assertions s’exécuter dans une copie de diagnostic avant de modifier le dépôt.

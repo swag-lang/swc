@@ -1,0 +1,1 @@
+Données consolidées sur master ca8fb00169 : trace RTX interactive 120 frames sans trous mais test scatter en échec, renderer synchrone et non Prism.View ; compromis CPU du correctif shadows 39→67 draws dans la fixture, sans gain de performance revendiqué. La divergence seeded et le scatter restent en cours.

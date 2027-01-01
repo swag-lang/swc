@@ -258,10 +258,14 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
     var renderer = streamingRenderer(gpu, ref scene, true)
     renderer.settings.samples = 1
     let culling = ref renderer.viewState.gpuCulling
-    Threading.waitUntil("the sparse view reads back instance demand", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling|()->bool
+    // Demand can arrive before the asynchronous draw pipelines, when there is no bucket
+    // to occlude yet. Keep two-phase culling for a full set of slots before checking its readback.
+    var twoPhaseFrames = 0_u32
+    Threading.waitUntil("the sparse view reads back two-phase instance demand", func|renderer = ref renderer, world = ref world, camera = ref camera, target, culling, ref twoPhaseFrames|()->bool
     {
         expect renderer.render(world, deref camera, target, {})
-        return culling.measured
+        twoPhaseFrames = culling.measured and culling.instanceSecond ? twoPhaseFrames + 1 : 0
+        return twoPhaseFrames >= renderer.frames.count() + 2
     })
 
     var contributed = 0_u32

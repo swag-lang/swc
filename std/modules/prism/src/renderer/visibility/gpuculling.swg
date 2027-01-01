@@ -1811,7 +1811,9 @@ impl Renderer
                                                   demandWords: cast(u32, demandWords),
                                                   tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
                                                   scratch: cast(u32, base + outputWords + (sample ? 1 : 0))}
-            if frame.samples == 1 and frame.width and frame.height and me.device is VulkanDevice
+            // Streaming sums the coverage of all frustum-visible instances, including boxes
+            // that miss the sample centers individually. Do not remove them before measurement.
+            if not demands and frame.samples == 1 and frame.width and frame.height and me.device is VulkanDevice
             {
                 .constants.history |= Shading.CullSampleCenters
                 .constants.viewSize = [frame.width, frame.height]

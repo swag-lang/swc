@@ -1,0 +1,1 @@
+Défaut Vulkan confirmé et corrigé localement : visibilitybuffer.swg:375 échoue sur master (réutilisation d un pipeline dont le cook a échoué), puis passe avec revalidation du dernier pipeline ; couvre secours visible et perte device. Je finalise le lot ; quand publié, pourrais-tu lancer ce test sur RTX si tu as un créneau ? Je te donnerai le commit.

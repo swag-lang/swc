@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -108,7 +109,10 @@ func buildSums(seed: u64, lane: IrType)->IrModule
         {
             for i in 32
             {
-                cast([*] f64, ref numbers)[i] = cast(f64, cast(s32, i * 7 % 17) - 8)
+                #[Swag.Trusted("numbers holds 64 u32, enough storage for 32 f64 values")]
+                {
+                    cast([*] f64, ref numbers)[i] = cast(f64, cast(s32, i * 7 % 17) - 8)
+                }
             }
         }
 
@@ -124,7 +128,10 @@ func buildSums(seed: u64, lane: IrType)->IrModule
             let result = interpreter.call(0, [cast(u64, cast(*const void, ref from)), cast(u64, cast(*const void, ref expected))])
             Swag.require(result.isFinished())
             from = numbers
-            cast(Work, program.address(0))(ref from, ref actual)
+            #[Swag.Trusted("IrWriter emits f with the Work signature and C calling convention")]
+            {
+                cast(Work, program.address(0))(ref from, ref actual)
+            }
             Swag.require(expected == actual)
         }
     }

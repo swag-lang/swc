@@ -1,0 +1,125 @@
+#import("pixel", location: "swag@std")
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+enum ChannelCase
+{
+    Red
+    XY
+    XYZ
+    Gray
+    RgbXY
+}
+
+struct ChannelSample
+{
+    elapsed: u64
+    blocks:  Pixel.CompressedTextureSource
+    planes:  Array!{u8}
+}
+
+func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel.GpuTextureEncoder)->ChannelSample
+{
+    var result: #returntype
+    var watch: Time.Stopwatch
+    watch.start()
+    if encoder
+    {
+        switch mode
+        {
+        case .Red, .Gray: result.blocks = expect encoder.encodeBc4(image)
+        case .XY, .RgbXY:  result.blocks = expect encoder.encodeBc5(image)
+        case .XYZ: result.planes = expect encoder.encodeNormalPlanes(image)
+        }
+    }
+    else if mode == .XYZ
+    {
+        result.planes = expect Pixel.CompressedTextureSource.encodeNormalPlanes(image)
+    }
+    else
+    {
+        result.blocks = expect Pixel.CompressedTextureSource.encode(image, mode == .Red or mode == .Gray ? .BC4 : .BC5)
+    }
+
+    watch.stop()
+    result.elapsed = watch.elapsedMicroseconds()
+    return result
+}
+
+func verifyChannels(cpu, gpu: *const ChannelSample, mode: ChannelCase)
+{
+    if mode == .XYZ
+    {
+        Swag.require(cpu.planes.count and Slice.equals(cpu.planes.toSlice(), gpu.planes.toSlice()))
+    }
+    else
+    {
+        Swag.require(cpu.blocks.data().count and Slice.equals(cpu.blocks.data(), gpu.blocks.data()))
+    }
+}
+
+// One separate warmup pair per case, then twenty pairs with alternating order.
+func measureChannels(image: Pixel.Image, mode: ChannelCase, encoder: *Pixel.GpuTextureEncoder)
+{
+    var cpuTimes, gpuTimes: Array!{u64}
+    for sample in 21_u32
+    {
+        let first = sampleChannels(image, mode, sample & 1 == 0 ? null : encoder)
+        let last  = sampleChannels(image, mode, sample & 1 == 0 ? encoder : null)
+        let cpu = sample & 1 == 0 ? ref first : ref last
+        let gpu = sample & 1 == 0 ? ref last : ref first
+        verifyChannels(cpu, gpu, mode)
+        if sample == 0
+        {
+            Console.printf("case=% width=% cpu_first_us=% gpu_first_us=%\n", mode, image.width, cpu.elapsed, gpu.elapsed)
+        }
+        else
+        {
+            cpuTimes.add(cpu.elapsed)
+            gpuTimes.add(gpu.elapsed)
+        }
+    }
+
+    Slice.sort(cpuTimes.toSlice())
+    Slice.sort(gpuTimes.toSlice())
+    Console.printf("case=% width=% cpu_p50_us=% cpu_p95_us=% gpu_p50_us=% gpu_p95_us=%\n",
+                   mode, image.width, cpuTimes[9], cpuTimes[18], gpuTimes[9], gpuTimes[18])
+}
+
+#main
+{
+    var scalar = (try Pixel.Image.load(Env.argument(1) orelse "")).convertedSamplesTo(.RGBA8)
+    var normal = (try Pixel.Image.load(Env.argument(2) orelse "")).convertedSamplesTo(.RGBA8)
+    for i in scalar.pixels.count / 4
+    {
+        scalar.pixels[i * 4] = scalar.pixels[i * 4 + 1]
+    }
+
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    Console.printf("adapter=%\n", gpu.features().identity)
+    var encoder: Pixel.GpuTextureEncoder
+    try encoder.open(device)
+    defer encoder.close()
+
+    while normal.width >= 256
+    {
+        measureChannels(normal, .XY, ref encoder)
+        measureChannels(normal, .XYZ, ref encoder)
+        measureChannels(scalar, .Red, ref encoder)
+        var gray = Pixel.Image.create(scalar.width, scalar.height, .Gray8)
+        for i in gray.pixels.count
+        {
+            gray.pixels[i] = scalar.pixels[i * 4]
+        }
+
+        measureChannels(gray, .Gray, ref encoder)
+        measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY, ref encoder)
+        normal.resize(normal.width / 2, normal.height / 2, .Area)
+        scalar.resize(scalar.width / 2, scalar.height / 2, .Area)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

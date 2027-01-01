@@ -3,21 +3,6 @@
 
 using Core
 
-func checkChannels(encoder: *GpuTextureEncoder, image: Image)
-{
-    let red = expect encoder.encodeBc4(image)
-    let rg  = expect encoder.encodeBc5(image)
-    let rgb = expect encoder.encodeNormalPlanes(image)
-    let cpuRed = expect CompressedTextureSource.encode(image, .BC4)
-    let cpuRg  = expect CompressedTextureSource.encode(image, .BC5)
-    let cpuRgb = expect CompressedTextureSource.encodeNormalPlanes(image)
-    Swag.require(red.isTopDown() and rg.isTopDown() and not red.hasAlpha and not rg.hasAlpha)
-    Swag.require(red.format == .BC4 and rg.format == .BC5)
-    Swag.require(Slice.equals(red.data(), cpuRed.data()))
-    Swag.require(Slice.equals(rg.data(), cpuRg.data()))
-    Swag.require(Slice.equals(rgb.toSlice(), cpuRgb.toSlice()))
-}
-
 #test
 {
     let device = expect Gpu.CpuDevice.open({checkShaders: true})
@@ -31,8 +16,10 @@ func checkChannels(encoder: *GpuTextureEncoder, image: Image)
         image.pixels[i] = cast(u8, (i * 73 + i / 11) & 255)
     }
 
-    checkChannels(ref encoder, image)
-    checkChannels(ref encoder, image.convertedSamplesTo(.RGB8))
+    requireChannelBlocks(ref encoder, image)
+    requireChannelBlocks(ref encoder, image.convertedSamplesTo(.RGB8))
+    requireChannelBlocks(ref encoder, image.convertedSamplesTo(.Gray8))
+    requireChannelBlocks(ref encoder, Image.create(16, 5, .Gray8))
     var small = Image.create(4, 4, .RGBA8)
     for i in 16_u64
     {
@@ -41,6 +28,44 @@ func checkChannels(encoder: *GpuTextureEncoder, image: Image)
         small.pixels[4 * i + 2] = 123
     }
 
-    checkChannels(ref encoder, small)
-    checkChannels(ref encoder, Image.create(1, 1, .RGBA8))
+    // BC7 uses a device-local destination. Switching paths must also replace
+    // the readback binding when all the smaller levels fit the old buffers.
+    let before = expect encoder.encodeBc7(small)
+    requireChannelBlocks(ref encoder, small)
+    let after = expect encoder.encodeBc7(small)
+    Swag.require(Slice.equals(before.data(), after.data()))
+    requireChannelBlocks(ref encoder, Image.create(1, 1, .RGBA8))
+}
+
+// Row of blocks per span. Four texels fix the endpoints (including 0 and 255
+// for green), leaving twelve positions to sweep all offsets and ties.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    const Columns = (256 + 11) / 12
+    var image = Image.create(Columns * 4, 256 * 4, .RGBA8)
+    for span in 256
+    {
+        for column in Columns
+        {
+            for i in 16
+            {
+                let x = column * 4 + i % 4
+                let y = span * 4 + i / 4
+                let offset = (y * Columns * 4 + x) * 4
+                let sample = i < 4 ? 0 : column * 12 + i - 4
+                let value  = sample > span or i == 3 ? span : sample
+                image.pixels[offset] = cast(u8, value)
+                image.pixels[offset + 1] = i == 0 ? 0 : i == 1 ? 255 : cast(u8, Math.min(value, 253) + 1)
+                image.pixels[offset + 2] = cast(u8, 255 - value)
+            }
+        }
+    }
+
+    requireChannelBlocks(ref encoder, image)
 }

@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -117,14 +118,16 @@ private func requireResult(module: *const IrModule, arguments: [2] u64, expected
 }
 
 // Writes a function that gives the address of a variable to the next one, then uses another variable.
-private func addGiver(module: *IrModule)
+private func addGiver()->IrModule
 {
+    var module: IrModule
     module.data.resize(16)
-    var b     = IrWriter.start(module, "main", .I64, [.I64, .I64])
+    var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
     let first = addVariable(ref b, 0)
     let value = b.call(.Call, .I64, 1, [first])
     let other = addVariable(ref b, b.integer(.I64, 9))
     b.ret(b.op(.Add, .I64, value, b.op(.Load, .I64, other)))
+    return module
 }
 
 // A function that only reads or writes what it receives keeps nothing, but one that stores the address or returns it can.
@@ -132,8 +135,7 @@ private func addGiver(module: *IrModule)
 {
     for kind in 4
     {
-        var module: IrModule
-        addGiver(ref module)
+        var module = addGiver()
         if kind < 2
         {
             discard addAccess(ref module, kind == 1)
@@ -165,8 +167,7 @@ private func addGiver(module: *IrModule)
 {
     for isKept in [false, true]
     {
-        var module: IrModule
-        addGiver(ref module)
+        var module = addGiver()
         for i in 2_u32
         {
             var c   = IrWriter.start(ref module, i == 0 ? "even" : "odd", .I64, [.I64])

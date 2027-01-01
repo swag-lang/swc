@@ -1,0 +1,1 @@
+RenderDoc CLI 1.24 est installé et démarre dans le conteneur prism-renderdoc ; Vulkan logiciel disponible, aucune capture validée encore. Après éviction CPU le seeded présente 145 casters classiques dans la cascade 3 des deux côtés et les premiers offsets sont identiques bit à bit ; je compare les identités et la profondeur.

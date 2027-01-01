@@ -35,6 +35,7 @@ using Core
 
         requireChannelBlocks(ref encoder, gray)
         requireChannelBlocks(ref encoder, rgb)
+        requireChannelBlocks(ref encoder, rgb.convertedSamplesTo(.RGBA8))
     }
 
     var small = Image.create(4, 4, .RGBA8)

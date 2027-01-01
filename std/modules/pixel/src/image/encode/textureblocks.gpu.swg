@@ -1544,6 +1544,17 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
     return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
+// Gather four reds and four greens per 128-bit lane, then pair adjacent
+// groups so a single interleave per plane finishes the transpose.
+#[Swag.Inline]
+private func gatherRedGreen(a, b: U32x8)->U64x4
+{
+    const Pick: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
+    let left  = shuffle(cast #bit(U8x32, a), join(Pick, Pick))
+    let right = shuffle(cast #bit(U8x32, b), join(Pick, Pick))
+    return cast #bit(U64x4, interleaveLow(cast #bit(U32x8, left), cast #bit(U32x8, right)))
+}
+
 // RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
 // set contributes zero, so the three shuffles can be combined without blending.
 private func channelSelector(channel, vector: u32)->U8x16
@@ -1624,15 +1635,24 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let b = Slice.loadAt!{U32x8}(source, x * 4 + 32)
                 let c = Slice.loadAt!{U32x8}(source, x * 4 + 64)
                 let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
-                Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
-                #static if CHANNELS >= 2
+                #static if CHANNELS == 2
                 {
-                    Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+                    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
+                    let ab = gatherRedGreen(a, b)
+                    let cd = gatherRedGreen(c, d)
+                    let red   = permute(cast #bit(U32x8, interleaveLow(ab, cd)), Order)
+                    let green = permute(cast #bit(U32x8, interleaveHigh(ab, cd)), Order)
+                    Slice.storeAt(row, x, cast #bit(U8x32, red))
+                    Slice.storeAt(row, pitch + x, cast #bit(U8x32, green))
                 }
-
-                #static if CHANNELS == 3
+                else
                 {
-                    Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                    Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
+                    #static if CHANNELS == 3
+                    {
+                        Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+                        Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                    }
                 }
             }
 
@@ -1741,64 +1761,67 @@ private func fitNormals(push: NormalPush)
 
 private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, innerOffset: u32)->U32x2
 {
-    var best = 0xFFFFFFFF_u32
-    var first, second: u32
-    for trial in 2_u32
+    let whole = fitChannelPalette!{false}(rows, fits, 0)
+    if whole.z == 0 or ((whole.x & 255) != 255 and (whole.x & 0xFF00) != 0)
     {
-        let inner = trial == 1
-        var low   = 255_u32
-        var high  = 0_u32
-        for x in 4_u32
+        return whole.xy
+    }
+
+    let inner = fitChannelPalette!{true}(rows, fits, innerOffset)
+    return inner.z < whole.z ? inner.xy : whole.xy
+}
+
+// Specialize the two palettes so the common full-range fit needs no
+// reserved-code handling. The third word holds the total squared error.
+private func fitChannelPalette!{INNER: bool}(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, offset: u32)->U32x3
+{
+    var lows: U32x4  = [255, 255, 255, 255]
+    var highs: U32x4 = [0, 0, 0, 0]
+    for x in 4_u32
+    {
+        let v = (rows >> (8 * x)) & 255
+        #static if INNER
         {
-            let v = (rows >> (8 * x)) & 255
-            let a = inner ? Swag.vecSelect(v == 0, v + 255, v) : v
-            let b = inner ? Swag.vecSelect(v == 255, v & 0, v) : v
-            low  = Swag.min(low, Swag.min(Swag.min(a.x, a.y), Swag.min(a.z, a.w)))
-            high = Swag.max(high, Swag.max(Swag.max(b.x, b.y), Swag.max(b.z, b.w)))
+            lows  = Swag.min(lows, Swag.vecSelect(v == 0, v + 255, v))
+            highs = Swag.max(highs, Swag.vecSelect(v == 255, v & 0, v))
         }
-
-        if not inner and low == high
+        else
         {
-            first  = low * 257
-            second = 0
-            break
-        }
-
-        let span         = high - low
-        let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
-        var codes: U32x4 = [0, 0, 0, 0]
-        var error        = 0_u32
-        for x in 4_u32
-        {
-            let v             = (rows >> (8 * x)) & 255
-            let sample        = inner ? Swag.min(Swag.max(v, low), high) : v
-            let slots         = sample - low + row
-            let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
-            var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
-            if inner
-            {
-                score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
-                score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
-            }
-
-            let e = score >> 3
-            error += e.x + e.y + e.z + e.w
-            codes |= (score & 7) << (3 * x)
-        }
-
-        if error < best
-        {
-            best = error
-            let ends = inner ? low | (high << 8) : high | (low << 8)
-            first  = ends | (codes.x << 16) | (codes.y << 28)
-            second = (codes.y >> 4) | (codes.z << 8) | (codes.w << 20)
-        }
-
-        if best == 0 or (low != 0 and high != 255)
-        {
-            break
+            lows  = Swag.min(lows, v)
+            highs = Swag.max(highs, v)
         }
     }
 
-    return [first, second]
+    let low  = Swag.min(Swag.min(lows.x, lows.y), Swag.min(lows.z, lows.w))
+    let high = Swag.max(Swag.max(highs.x, highs.y), Swag.max(highs.z, highs.w))
+    if not INNER and low == high
+    {
+        return [low * 257, 0, 0]
+    }
+
+    let span          = high - low
+    let row           = span * (span + 1) / 2 + offset
+    var codes: U32x4  = [0, 0, 0, 0]
+    var errors: U32x4 = [0, 0, 0, 0]
+    for x in 4_u32
+    {
+        let v             = (rows >> (8 * x)) & 255
+        let sample        = INNER ? Swag.min(Swag.max(v, low), high) : v
+        let slots         = sample - low + row
+        let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
+        var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
+        #static if INNER
+        {
+            score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
+            score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
+        }
+
+        errors += score >> 3
+        codes  |= (score & 7) << (3 * x)
+    }
+
+    let ends = INNER ? low | (high << 8) : high | (low << 8)
+    return [ends | (codes.x << 16) | (codes.y << 28),
+            (codes.y >> 4) | (codes.z << 8) | (codes.w << 20),
+            errors.x + errors.y + errors.z + errors.w]
 }

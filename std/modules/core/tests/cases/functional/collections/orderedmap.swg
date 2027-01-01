@@ -28,6 +28,14 @@ func assertConstOrderedMapBorrowTypes(map: *const OrderedMap!{s32, String})
     }
 }
 
+#test
+{
+    var map: OrderedMap!{s32, s32}
+    let failed = Swag.catchPanic(func|ref map|() { map.add(1, 10) })
+    Swag.require(failed.raised and failed.message() == "ordered map has not been initialized with a comparator")
+    Swag.require(map.isEmpty())
+}
+
 struct OrderedMapKey
 {
     rank: s32

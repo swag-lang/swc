@@ -289,7 +289,7 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null, pickOnly = false) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null, pickOnly = false, profileParent: ProfileJob = {}) fail
     {
         let samples = frame?.samples orelse 0
         .drawSamples = samples ? samples : Math.max(.settings.samples, 1)
@@ -331,7 +331,7 @@ internal impl Renderer
         .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
         scope
         {
-            let expand = .frameProfiler.beginJob("expand cluster draws")
+            let expand = .frameProfiler.beginJob("expand cluster draws", profileParent)
             defer .frameProfiler.endJob(expand)
             try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
         }
@@ -345,28 +345,33 @@ internal impl Renderer
                                .settings.screenSpace.enabled and
                                .visibilityFrame and
                                .device.features().maxColorImages >= 4
-        if .deferredPipelines and .visibilityFrame and not try .visibilityDrawsReady(world, frame)
+        scope
         {
-            .visibilityFrame     = false
-            .visibilityInGBuffer = false
-        }
-
-        if let adoption = .pipelineAdoption where .visibilityFrame
-        {
-            let features = .device.features()
-            if features.compute and not .visibilityTiles.ready()
+            let mark = .frameProfiler.beginJob("prepare visibility pipelines", profileParent)
+            defer .frameProfiler.endJob(mark)
+            if .deferredPipelines and .visibilityFrame and not try .visibilityDrawsReady(world, frame)
             {
-                .visibilityTiles.adoptPipelines(adoption)
+                .visibilityFrame     = false
+                .visibilityInGBuffer = false
             }
 
-            if not .visibilityInGBuffer and
-               .settings.softwareRaster and
-               features.compute and
-               features.indirect and
-               features.fragmentInt64Atomics and
-               not .visibilityRaster.ready()
+            if let adoption = .pipelineAdoption where .visibilityFrame
             {
-                .visibilityRaster.adoptPipelines(adoption)
+                let features = .device.features()
+                if features.compute and not .visibilityTiles.ready()
+                {
+                    .visibilityTiles.adoptPipelines(adoption)
+                }
+
+                if not .visibilityInGBuffer and
+                   .settings.softwareRaster and
+                   features.compute and
+                   features.indirect and
+                   features.fragmentInt64Atomics and
+                   not .visibilityRaster.ready()
+                {
+                    .visibilityRaster.adoptPipelines(adoption)
+                }
             }
         }
 
@@ -385,6 +390,8 @@ internal impl Renderer
         .drawnRegions    = 0
         .shadowTriangles = 0
         var kept = 0_u64
+        let drawsMark = .frameProfiler.beginJob("build camera draws", profileParent)
+        defer .frameProfiler.endJob(drawsMark)
         // The views can bind different textures and attachments. Reuse selections only within this draw list.
         var readyPipelines: [16] struct {key: u64, value: CameraPipelines}
         for item, index in .drawItems where item.primitive < .primitives.count

@@ -1,0 +1,1 @@
+Diagnostic :609 confirmé dans renderer.draws.swg : drawnRegions est incrémenté pour pageLevel != NoLevel, donc le prédicat actuel attend précisément des pages, pas un LOD classique. Mon premier essai retraite des pages puis attendait encore drawnRegions et a naturellement expiré ; je remplace le prédicat par une inspection des pipelines dessinant un niveau classique.

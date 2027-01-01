@@ -341,8 +341,10 @@ internal impl Renderer
             return fallback
         }
 
-        // A surface keeps its look when only its textures or its dither change.
-        if deref last and cache.key(deref last - 1).sharesLook(key)
+        // A surface keeps its look when only its textures or its dither change, provided its
+        // last pipeline has not failed since it was drawn.
+        if deref last and cache.key(deref last - 1).sharesLook(key) and
+           try .materialPipelineReady(deref last - 1, cache, optional: true)
         {
             return deref last - 1
         }

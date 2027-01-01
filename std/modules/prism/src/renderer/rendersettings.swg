@@ -71,8 +71,8 @@ struct BloomSettings
         levels:    u32 = 6     // Levels from half resolution down at 1080 lines. Each additional level doubles the glow's reach. Ignored with `lobes`.
         #[Gui.Properties.Description("Adds the glow to the frame instead of replacing a share of the frame by it")]
         adds:      bool        // Adds the blur to the frame, which then keeps its own light, instead of replacing a share of it.
-        #[Gui.Properties.Hidden]
-        lobes:     [..] const BloomLobe = []     // Shape of the glow as a sum of blurs. Empty weighs every level alike. The settings borrow the slice.
+        #[Gui.Properties.Hidden, Serialization.NoSerialize]
+        lobes:     [..] const BloomLobe = []     // Shape of the glow as a sum of blurs. Empty weighs every level alike. The settings borrow the slice, and do not save it.
     }
 }
 

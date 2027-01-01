@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Odp
 
@@ -5,6 +6,7 @@ using Core
 
 // A notes frame contains the prose; notes-page images and page-number fields stay out.
 func readSpeakerNotes(source: string, styles: *const Odf.StyleCatalog)->String fail
+    where waits
 {
     var result: String
     var scan    = Package.Scanner.create(source)

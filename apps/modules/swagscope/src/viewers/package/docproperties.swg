@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Package
 
@@ -26,6 +27,7 @@ impl DocumentProperties
     // Reads the properties of the package `fileName`; a missing, oversized or damaged part leaves
     // its fields empty rather than failing.
     func read(fileName: string)->DocumentProperties
+        where waits
     {
         let archive = catch Archive.Zip.load(fileName) { return {} }
         return read(fileName, ref archive)
@@ -35,6 +37,7 @@ impl DocumentProperties
     // does on its loading worker; a missing, oversized or damaged part leaves its fields empty
     // rather than failing.
     func read(fileName: string, archive: *const Archive.Zip)->DocumentProperties
+        where waits
     {
         // Office Open XML keeps its core properties and the saving program apart.
         if let core = archive.tryFindEntry("docProps/core.xml")
@@ -138,6 +141,7 @@ impl DocumentProperties
 
 // Returns the text of one bounded package part, or nothing.
 private func readPart(fileName: string, entry: *const Archive.ZipEntry)->String
+    where waits
 {
     var result: #returntype
     if entry.uncompressedSize > DocumentPropertiesLimit

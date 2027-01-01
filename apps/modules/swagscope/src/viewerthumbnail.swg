@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Gui, Pixel
@@ -7,6 +8,7 @@ const ViewerThumbnailHeight = 720
 
 // Captures the same view tree as opening the file, at the proportions of an Explorer tile.
 func renderViewerThumbnail(side: u32, colors: *const ThemeColors, populate: func||(*Wnd))->Image fail
+    where waits
 {
     if not side or Swag.isCancelled()
     {

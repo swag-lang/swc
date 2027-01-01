@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Viewers.Pptx
 
@@ -5,6 +6,7 @@ using Core
 
 // Speaker prose belongs to its slide. Notes-page thumbnails, footers and counters do not.
 func readSpeakerNotes(source: string, theme: *const SlideTheme)->String fail
+    where waits
 {
     var result: String
     var scan   = Package.Scanner.create(source)

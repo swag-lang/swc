@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // Runs the loop on a hardware GPU when Vulkan can open a supported adapter.
 #import("gpu", location: "swag@std")
 

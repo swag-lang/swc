@@ -1882,7 +1882,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.037 — Bring the examples and reference to the strict contract
 
 - Tags: #test #doc #safety #language
-- Evidence: 97 of the 347 tracked example sources or scripts still lack the file attribute (250 carry it).
+- Evidence: 96 of the 347 tracked example sources or scripts still lack the file attribute (251 carry it).
   All 31 example module setup files and both reference module setup files are strict. The language
   reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
   memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback

@@ -43,6 +43,12 @@ using Core
     Swag.require(rooted == "file:/.//host/c")
     Swag.require(not (expect Url.parseReference(rooted)).hasAuthority)
 
+    // Removing the first relative segment keeps the slash before the following segment.
+    Swag.require((expect Url.resolve("x:a/b", "../g")) == "x:/g")
+    Swag.require((expect Url.resolve("x:a/b", "..")) == "x:/")
+    Swag.require((expect Url.resolve("x:a/b/c", "../g")) == "x:a/g")
+    Swag.require((expect Url.resolve("x:a/b", "../../g")) == "x:/g")
+
     for invalid in ["a b", "a#b#c", "%zz", "1:b", "/a[1]"]
     {
         requireError(try Url.parseReference(invalid), Errors.InvalidFormatError)

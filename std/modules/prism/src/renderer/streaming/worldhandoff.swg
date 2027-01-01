@@ -605,6 +605,7 @@ struct WorldHandoff
     windRevision:     u64               // Field, origin and time of the source at the last publish.
     catalogMeshes:    u64               // Meshes included in the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
+    emptyTrimmed:     bool              // Empty-world storage was released after all queued packets retired.
     captured:         HashSet!{u32}     // Placement slots already recorded in the packet.
     captureMasks:     Array!{u64}      // Dense placement slots to read in slot order.
     captureOrder:     Array!{u64}      // Slot number and its index in first-edit order.
@@ -754,6 +755,15 @@ impl WorldHandoff
 
     private mtd publishPacket(source: *const RenderWorld, views: [..] const RenderView, tick, originRevision: u64, captureViews: bool)->bool
     {
+        if source.slotCount()
+        {
+            .emptyTrimmed = false
+        }
+        else if not .emptyTrimmed
+        {
+            .trimEmpty()
+        }
+
         let cursor = source.changeCursor()
         if not captureViews and not Swag.atomicLoad(ref .snapshotRequested) and source.lifetime == .lifetime and
            cursor.origin == .cursor.origin and
@@ -844,6 +854,29 @@ impl WorldHandoff
         .writer = next
         Swag.atomicStore(ref .states[next], PacketWriting)
         return true
+    }
+
+    // Only the writer and free packets are ours. A ready packet remains intact until the reader
+    // resets it and publishes PacketFree. Retry on later publications while one is in flight.
+    private mtd trimEmpty()
+    {
+        .captured.free()
+        .captureMasks.free()
+        .captureOrder.free()
+        var waiting = false
+        for index in .packets.count
+        {
+            if index != .writer and Swag.atomicLoad(ref .states[index]) != PacketFree
+            {
+                waiting = true
+                continue
+            }
+
+            .packets[index].records.free()
+            .packets[index].deformation.free()
+        }
+
+        .emptyTrimmed = not waiting
     }
 
     // Publishes `source` and waits until the reader has applied every packet up to that state.

@@ -4,14 +4,16 @@ using Core, Core.Math.Simd
 
 // Fits texture blocks with compute shaders on a borrowed device.
 //
-// Open it once and keep it for a series of images, so that they share its pipelines. An encoder is
-// used from one thread at a time, as its device is. Close it before the device.
+// Open it once for a series of images. It keeps its pipelines and reuses the last image's buffers
+// when the input and output byte counts match. Use the encoder and its device from one thread
+// at a time. Close the encoder before the device.
 // [[Pixel.CompressedTextureSource.encode]] is the encoder of the CPU, which searches more modes.
 #[Swag.Opaque, Swag.NoCopy]
 public struct GpuTextureEncoder
 {
     device:  maybe Gpu.IDevice
     compute: Gpu.ComputeContext
+    buffers: BlockBuffers
 }
 
 public impl GpuTextureEncoder
@@ -29,9 +31,14 @@ public impl GpuTextureEncoder
         .device = device
     }
 
-    // Releases the pipelines. An encoder that is not open is left as it is.
+    // Releases the pipelines and buffers. An encoder that is not open is left as it is.
     mtd close()
     {
+        if let device = .device
+        {
+            .buffers.release(device)
+        }
+
         .compute.close()
         .device = null
     }
@@ -56,6 +63,49 @@ public impl GpuTextureEncoder
     }
 }
 
+private struct BlockBuffers
+{
+    input, output: ImageComputeBuffer
+    readback:      Gpu.BufferHandle
+    inputBytes:    u64
+    outputBytes:   u64
+}
+
+private impl BlockBuffers
+{
+    mtd release(device: Gpu.IDevice)
+    {
+        if .readback.id
+        {
+            device.destroyBuffer(.readback)
+            releaseImageComputeBuffer(device, .output)
+            releaseImageComputeBuffer(device, .input)
+            deref me = {}
+        }
+    }
+
+    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
+    {
+        if .inputBytes != pixels.count or .outputBytes != size
+        {
+            .release(device)
+            let handle = try device.createBuffer({size: pixels.count, usage: .Storage, memory: .Upload}, [])
+            defer #fail device.destroyBuffer(handle)
+            let descriptor = try device.createBufferDescriptor(handle, 0, pixels.count)
+            defer #fail device.destroyDescriptor(descriptor)
+            let output = try createImageComputeBuffer(device, size)
+            defer #fail releaseImageComputeBuffer(device, output)
+            let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+            deref me = {{handle, descriptor}, output, readback, pixels.count, size}
+        }
+
+        // The previous dispatch completed before encodeBc7 returned.
+        let mapped = try device.mapBuffer(.input.handle)
+        Slice.copy(mapped, pixels)
+        try device.flushBuffer(.input.handle, 0, pixels.count)
+    }
+}
+
 impl GpuTextureEncoder
 {
     private mtd encodeBc7On(device: Gpu.IDevice, image: Image)->CompressedTextureSource fail
@@ -77,12 +127,11 @@ impl GpuTextureEncoder
             fail ImageProcessingError{"the image exceeds the storage buffers of the device"}
         }
 
-        let input = try createImageComputeBuffer(device, pixels.count, pixels, .Storage)
-        defer releaseImageComputeBuffer(device, input)
-        let output = try createImageComputeBuffer(device, outputSize)
-        defer releaseImageComputeBuffer(device, output)
-        let readback = try device.createBuffer({size: outputSize, usage: .CopyDest, memory: .Readback}, [])
-        defer device.destroyBuffer(readback)
+        defer #fail .buffers.release(device)
+        try .buffers.prepare(device, pixels, outputSize)
+        let input    = .buffers.input
+        let output   = .buffers.output
+        let readback = .buffers.readback
 
         let width  = cast(u32, image.width)
         let height = cast(u32, image.height)
@@ -95,6 +144,7 @@ impl GpuTextureEncoder
         try .compute.dispatch(ref commands, fitBlock, push, (width + 3) / 4, (height + 3) / 4)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
         commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]

@@ -207,7 +207,8 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     expect encoder.open(device)
     defer encoder.close()
 
-    for size in [[1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
+    // Reuse both buffers, then change only one byte count at a time.
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
     {
         let image  = lineBlocksImage(size[0], size[1])
         let blocks = expect encoder.encodeBc7(image)

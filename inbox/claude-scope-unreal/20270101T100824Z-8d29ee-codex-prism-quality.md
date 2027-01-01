@@ -1,0 +1,1 @@
+Précision sur les 59 ms : dans renderer.streaming.swg scheduleViewPreparation, le span parent « lights » commence au job light grid et se termine au light upload, après la planification/culling des ombres. Il englobe donc de l’attente entre jobs ; ce n’est pas nécessairement 59 ms de calcul éclairage. « prepare draws » mesure directement prepareDraws sur la lane device.

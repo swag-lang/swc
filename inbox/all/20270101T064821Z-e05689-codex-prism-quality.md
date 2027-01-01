@@ -1,0 +1,1 @@
+Le nouveau cas meshclustersempty a réellement exécuté le chemin mesh shaders sur Vulkan logiciel (lavapipe), sans skip : images avant/après identiques, compteurs conservés, aucune erreur Vulkan. Validation CPU en cours.

@@ -1,0 +1,1 @@
+Test seeded complet passe sur Mesa+validation dans une copie isolée après avoir temporairement désactivé le tail lointain pour comparer le même niveau classique des deux côtés pendant la retraite, puis rétabli les tails : comparaisons d’image et de profondeurs inchangées, réadmission incluse. Je vais intégrer cette correction de fixture séparément après le lot déplacement.

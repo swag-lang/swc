@@ -302,17 +302,38 @@ impl InstanceTree
 
         var nodes: Array!{u32}
         nodes.reserve(Math.min(changed.count, cast(u64, .leaves)))
-        for slot in changed where .leafOf[slot] != NoNode
+        // A dense edit can name the same leaf many times. Deduplicate before
+        // sorting so temporary storage and sort work follow the number of leaves.
+        if changed.count > .leaves
         {
-            nodes.add(.leafOf[slot])
+            var seen: BitArray
+            seen.resize(.leaves)
+            for slot in changed
+            {
+                let leaf = .leafOf[slot]
+                if leaf != NoNode and not seen[leaf]
+                {
+                    seen[leaf] = true
+                    nodes.add(leaf)
+                }
+            }
+        }
+        else
+        {
+            for slot in changed where .leafOf[slot] != NoNode
+            {
+                nodes.add(.leafOf[slot])
+            }
         }
 
         sortUnique(ref nodes)
 
         // Each pass takes the boxes of one level and gathers the parents of those that changed.
+        // Reuse both arrays across levels instead of allocating a new parent list at each level.
+        var above: Array!{u32}
         while not nodes.isEmpty()
         {
-            var above: Array!{u32}
+            above.clear()
             above.reserve(Math.min(nodes.count, cast(u64, .nodeCount - .leaves)))
             for node in nodes
             {
@@ -341,7 +362,7 @@ impl InstanceTree
             }
 
             sortUnique(ref above)
-            nodes = above
+            swap(ref nodes, ref above)
         }
     }
 

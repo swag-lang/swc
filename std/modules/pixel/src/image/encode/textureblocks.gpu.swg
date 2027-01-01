@@ -1761,67 +1761,64 @@ private func fitNormals(push: NormalPush)
 
 private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, innerOffset: u32)->U32x2
 {
-    let whole = fitChannelPalette!{false}(rows, fits, 0)
-    if whole.z == 0 or ((whole.x & 255) != 255 and (whole.x & 0xFF00) != 0)
+    var best = 0xFFFFFFFF_u32
+    var first, second: u32
+    for trial in 2_u32
     {
-        return whole.xy
-    }
-
-    let inner = fitChannelPalette!{true}(rows, fits, innerOffset)
-    return inner.z < whole.z ? inner.xy : whole.xy
-}
-
-// Specialize the two palettes so the common full-range fit needs no
-// reserved-code handling. The third word holds the total squared error.
-private func fitChannelPalette!{INNER: bool}(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, offset: u32)->U32x3
-{
-    var lows: U32x4  = [255, 255, 255, 255]
-    var highs: U32x4 = [0, 0, 0, 0]
-    for x in 4_u32
-    {
-        let v = (rows >> (8 * x)) & 255
-        #static if INNER
+        let inner = trial == 1
+        var low   = 255_u32
+        var high  = 0_u32
+        for x in 4_u32
         {
-            lows  = Swag.min(lows, Swag.vecSelect(v == 0, v + 255, v))
-            highs = Swag.max(highs, Swag.vecSelect(v == 255, v & 0, v))
-        }
-        else
-        {
-            lows  = Swag.min(lows, v)
-            highs = Swag.max(highs, v)
-        }
-    }
-
-    let low  = Swag.min(Swag.min(lows.x, lows.y), Swag.min(lows.z, lows.w))
-    let high = Swag.max(Swag.max(highs.x, highs.y), Swag.max(highs.z, highs.w))
-    if not INNER and low == high
-    {
-        return [low * 257, 0, 0]
-    }
-
-    let span          = high - low
-    let row           = span * (span + 1) / 2 + offset
-    var codes: U32x4  = [0, 0, 0, 0]
-    var errors: U32x4 = [0, 0, 0, 0]
-    for x in 4_u32
-    {
-        let v             = (rows >> (8 * x)) & 255
-        let sample        = INNER ? Swag.min(Swag.max(v, low), high) : v
-        let slots         = sample - low + row
-        let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
-        var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
-        #static if INNER
-        {
-            score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
-            score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
+            let v = (rows >> (8 * x)) & 255
+            let a = inner ? Swag.vecSelect(v == 0, v + 255, v) : v
+            let b = inner ? Swag.vecSelect(v == 255, v & 0, v) : v
+            low  = Swag.min(low, Swag.min(Swag.min(a.x, a.y), Swag.min(a.z, a.w)))
+            high = Swag.max(high, Swag.max(Swag.max(b.x, b.y), Swag.max(b.z, b.w)))
         }
 
-        errors += score >> 3
-        codes  |= (score & 7) << (3 * x)
+        if not inner and low == high
+        {
+            first  = low * 257
+            second = 0
+            break
+        }
+
+        let span         = high - low
+        let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
+        var codes: U32x4 = [0, 0, 0, 0]
+        var error        = 0_u32
+        for x in 4_u32
+        {
+            let v             = (rows >> (8 * x)) & 255
+            let sample        = inner ? Swag.min(Swag.max(v, low), high) : v
+            let slots         = sample - low + row
+            let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
+            var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
+            if inner
+            {
+                score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
+                score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
+            }
+
+            let e = score >> 3
+            error += e.x + e.y + e.z + e.w
+            codes |= (score & 7) << (3 * x)
+        }
+
+        if error < best
+        {
+            best = error
+            let ends = inner ? low | (high << 8) : high | (low << 8)
+            first  = ends | (codes.x << 16) | (codes.y << 28)
+            second = (codes.y >> 4) | (codes.z << 8) | (codes.w << 20)
+        }
+
+        if best == 0 or (low != 0 and high != 255)
+        {
+            break
+        }
     }
 
-    let ends = INNER ? low | (high << 8) : high | (low << 8)
-    return [ends | (codes.x << 16) | (codes.y << 28),
-            (codes.y >> 4) | (codes.z << 8) | (codes.w << 20),
-            errors.x + errors.y + errors.z + errors.w]
+    return [first, second]
 }

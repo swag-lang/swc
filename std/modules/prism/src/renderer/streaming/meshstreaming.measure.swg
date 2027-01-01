@@ -110,8 +110,27 @@ internal impl Renderer
         }
     }
 
-    // Fills `streamMeasures` with the [[screenMeasure]] of each of the `items`, on the workers when
-    // there are many: a large scene draws hundreds of thousands of instances.
+    // An unstreamed primitive without streamed material images has no camera demand.
+    // Depth feedback is handled separately: it must still measure every candidate.
+    mtd const hasDrawDemand(primitive: u32)->bool
+    {
+        if let meshes = .meshStreaming where primitive < meshes.byPrimitive.count and
+                                           meshes.byPrimitive[primitive] != MeshStreaming.NotStreamed
+        {
+            return true
+        }
+
+        if let images = .imageStreaming where primitive < .primitives.count and primitive < images.texelScales.count
+        {
+            let material = .primitives[primitive].material
+            return material + 1 < images.useFirst.count and images.useFirst[material] != images.useFirst[material + 1]
+        }
+
+        return false
+    }
+
+    // Fills `streamMeasures` with the [[screenMeasure]] of the `items`, on workers when there
+    // are many. Without depth feedback, draws with no streaming demand need no measure.
     mtd measureDraws(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion)
         where ends .streamMeasures
     {
@@ -122,9 +141,21 @@ internal impl Renderer
         let depth    = cameraLodDepth(viewProjection)
         func measure(renderer: *const Renderer, world: *const RenderWorld, items: [..] const DrawItem, output: [..] DrawMeasure, eye: Vector3, depth: Vector4, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion)
         {
+            let allMeshes = renderer.meshStreaming and renderer.meshStreaming.meshes.count >= renderer.primitives.count
+            let filter = not feedback and not allMeshes and (renderer.meshStreaming != null or renderer.imageStreaming != null)
+            if not filter
+            {
+                for item, number in items
+                {
+                    output[number] = renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea, feedback)
+                }
+                return
+            }
+
             for item, number in items
             {
-                output[number] = renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea, feedback)
+                output[number] = renderer.hasDrawDemand(item.primitive) ?
+                                 renderer.screenMeasure(world, item.instance, item.primitive, eye, depth, pixels, screenArea, feedback) : DrawMeasure{}
             }
         }
 

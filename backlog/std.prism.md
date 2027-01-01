@@ -1544,6 +1544,13 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.210 — Keep Electric Dreams navigable from the first preview through streaming
 
 - Tags: #optim #investigate #gpu #rendering #streaming #3d #test
+- Progress: without a usable occlusion snapshot, camera demand skips the screen-space box
+  measure of a draw with neither a streamed mesh nor a streamed material image. The depth
+  feedback path still measures every candidate. A native synthetic replay with 200,000
+  distinct instances at the same transform and two primitives, one percent streamed, measured
+  three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
+  the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
+  frames; measure mixed and all-streamed Unreal views separately.
 - Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
   RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
   with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491

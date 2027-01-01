@@ -154,3 +154,91 @@ using Core, Core.Math
     culling.resetDemandView()
     Swag.require(not culling.demandView.matches(ref returned))
 }
+
+// Draw demand may skip eager primitives only while no depth feedback needs their bounds.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let meshes = MeshStreaming.create(null, false)
+    let images = ImageStreaming.create({}, null, false)
+    renderer.meshStreaming = meshes
+    renderer.imageStreaming = images
+    defer
+    {
+        renderer.meshStreaming = null
+        renderer.imageStreaming = null
+        MeshStreaming.close(meshes)
+        ImageStreaming.close(images)
+    }
+
+    renderer.primitives.resize(3)
+    renderer.primitives[2].material = 1
+    meshes.byPrimitive.add([MeshStreaming.NotStreamed, 0, MeshStreaming.NotStreamed])
+    meshes.meshes.resize(1)
+    images.texelScales.resize(3)
+    images.useFirst.add([0, 0, 1])
+    images.uses.resize(1)
+
+    var world: RenderWorld
+    let box = WorldBox{{}, {0.1, 0.1, 0.1}}
+    world.transforms.add(Matrix4x4.createIdentity())
+    world.boxes.add(box)
+    world.meshes.add(0)
+    world.jointCounts.add(0)
+    world.weightCounts.add(0)
+    world.primitiveBoxes.add([box, box, box])
+    var draws: Array!{DrawItem}
+    for number in 8193_u32
+    {
+        draws.add({0, number % 3})
+    }
+
+    let camera = OrbitCamera{distance: 4, sceneRadius: 20}
+    let view = camera.viewMatrix()
+    let lens = camera.projectionMatrix(1)
+    let projection = view.multiplied(lens)
+    for count in [3_u64, draws.count]
+    {
+        renderer.measureDraws(ref world, draws.toSlice()[0 until count], projection, {0, 0, 4}, 64, 4096, null)
+        for measure, number in renderer.streamMeasures
+        {
+            Swag.require(not measure.hidden and measure.seen == (number % 3 != 0))
+        }
+    }
+
+    let layout = StreamingDepthLayout.of(64, 64)
+    var occlusion: StreamingOcclusion
+    occlusion.snapshot = {layout, camera, view, projection, {lens.m[0, 0], lens.m[1, 1]}, world.changeOrigin, world.depthRevision, 0, 1, false, {}}
+    occlusion.depths.resize(layout.columns * layout.rows)
+    for ref depth in occlusion.depths
+    {
+        deref depth = {0.92, 0.98}
+    }
+    let gpu: IDevice = ref device
+    let frame = CameraFrame{width: layout.width, height: layout.height}
+    occlusion.poll(gpu, ref world, ref frame, camera)
+    Swag.require(occlusion.usable and occlusion.occludes(box))
+    renderer.measureDraws(ref world, draws.toSlice(), projection, {0, 0, 4}, 64, 4096, ref occlusion)
+    for measure in renderer.streamMeasures
+    {
+        Swag.require(measure.hidden and not measure.seen)
+    }
+
+    // A skipped draw must not retain the hidden flag from the previous frame.
+    renderer.measureDraws(ref world, draws.toSlice(), projection, {0, 0, 4}, 64, 4096, null)
+    for measure, number in renderer.streamMeasures
+    {
+        Swag.require(not measure.hidden and measure.seen == (number % 3 != 0))
+    }
+
+    // When every primitive streams, the common path keeps measuring every draw.
+    meshes.meshes.resize(3)
+    meshes.byPrimitive[0] = 1
+    meshes.byPrimitive[2] = 2
+    renderer.measureDraws(ref world, draws.toSlice(), projection, {0, 0, 4}, 64, 4096, null)
+    for measure in renderer.streamMeasures
+    {
+        Swag.require(measure.seen and not measure.hidden)
+    }
+}

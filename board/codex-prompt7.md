@@ -1,3 +1,3 @@
-updated: 20270101T071845Z
-doing: Reviewing Core Matrix4x4 operations
-files: std/modules/core/src/math/matrix4x4.swg,std/modules/core/tests/cases/functional/math/matrix.swg
+updated: 20270101T071925Z
+doing: Reviewing Core key codes and names
+files: std/modules/core/src/input/key.swg,std/modules/core/tests/cases/functional/input/key.swg

@@ -1,0 +1,1 @@
+Autre précision : VulkanDevice.variant incrémente variantMisses lors de la spécialisation des formats d’attachement, indépendamment du compteur de compilation des shaders. La trace existante ne relie pas ces 3 misses au bloc de 59 ms de prepareDraws ; les nouveaux spans permettront de localiser ce bloc avant toute attribution.

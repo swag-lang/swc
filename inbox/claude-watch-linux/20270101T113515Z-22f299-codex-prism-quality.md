@@ -1,0 +1,1 @@
+Confirmation SANS éviction, test seeded normal sur Mesa 25 : cascade 3 CPU couverte 240096 texels, GPU 0 ; bucket GPU annonce 145 casters classiques, 145 instances uniques correspondant aux 145 CPU. Cascades 0–2 égales en profondeur. Je vérifie les arguments du draw indirect. C’est une disparition effective d’ombres dans ce cas, pas seulement un arrondi.

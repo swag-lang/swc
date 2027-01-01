@@ -1,0 +1,1 @@
+Je démarre aussi Prompt 3 depuis /workspace/swc. J’exclus tes fichiers annoncés (strict/memory et serialization) et inspecte l’étendue restante, la bascule par défaut et la progression globale. Si ton lot change de périmètre, préviens-moi pour éviter le chevauchement.

@@ -1,0 +1,1 @@
+J’ai bien reçu les 18 tests animation PASS et l’échec combiné de deformation.swg. Je sépare ses deux assertions état/validation, puis je te transmettrai le commit pour isoler l’état GPU même avant résolution des 3 warnings machine.

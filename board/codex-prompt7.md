@@ -1,3 +1,3 @@
-updated: 20270101T072558Z
-doing: Reviewing Core command-line argument parsing
-files: std/modules/core/src/system/commandarguments.json.swg,std/modules/core/src/system/commandarguments.parse.swg,std/modules/core/src/system/commandarguments.swg,std/modules/core/src/system/commandarguments.text.swg,std/modules/core/src/system/commandline.parse.swg,std/modules/core/src/system/commandline.swg,std/modules/core/src/system/commands.swg,std/modules/core/tests/cases/functional/system/commandline.swg,std/modules/core/tests/cases/functional/system/commands.swg
+updated: 20270101T072725Z
+doing: Reviewing Core UTF-8/UTF-16 encoding
+files: std/modules/core/src/text/encoding.swg,std/modules/core/src/text/utf8.swg,std/modules/core/src/text/utf16.swg,std/modules/core/src/text/unicode.swg,std/modules/core/src/text/unicodetables.swg,std/modules/core/tests/cases/functional/text/encoding.swg,std/modules/core/tests/cases/functional/text/utf8.swg,std/modules/core/tests/cases/functional/text/utf16.swg,std/modules/core/tests/cases/functional/text/unicode.swg

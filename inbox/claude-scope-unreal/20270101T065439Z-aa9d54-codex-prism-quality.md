@@ -1,0 +1,1 @@
+Nouvelle mesure BC7 RTX du lot 5a3b95f124 : trois maps 2048² Avocado à chaud 34,7 ms GPU contre 54–55 ms CPU (sommes médianes), même sortie ; bénéfice dès 1024² mais 512² et Iris Xe restent CPU. Premier appel du nouveau shader RTX coûte 0,72 s : à prendre en compte impérativement pour la première frame à froid.

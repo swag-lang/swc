@@ -176,7 +176,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 
     var encoder = TextureCookDevice{validation: true, always: true}
-    let blocks  = encoder.tryEncode(image)
+    let blocks  = encoder.tryEncode(image, .Bc7)
     Swag.require(blocks.count == TextureFormat.Bc7.byteCount(Width, Height))
     let gpu: IDevice = unwrap encoder.device
     let texture      = expect gpu.createTexture({width: Width, height: Height, format: .Bc7, mipmaps: false}, blocks.toSlice())
@@ -472,4 +472,58 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 
     Swag.require(device.stats().stateMismatches == 0)
+}
+
+// A physical device must sample the BC6H blocks its compute encoder wrote as Pixel decodes them.
+#[Swag.TestTag("integration.image.compute.hardware")]
+#test
+{
+    const Width  = 16
+    const Height = 16
+    let device = openTestDevice({validation: true, shaderFallbacks: false, requireHardwareCompute: true})
+    defer closeTestDevice(device)
+    let gpu:     IDevice     = device
+    let compute: Gpu.IDevice = device
+    var encoder: Pixel.GpuTextureEncoder
+    expect encoder.open(compute)
+    defer encoder.close()
+
+    let pipeline = fetchPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: Width, height: Height, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    for signed in [false, true]
+    {
+        let format = signed ? TextureFormat.Bc6hSfloat : .Bc6hUfloat
+        Swag.require(gpu.features().samplesFormat(format), "the physical device cannot sample BC6H")
+        var image = Pixel.Image.create(Width, Height, .RGBAF32)
+        for y in Height
+        {
+            for x in Width
+            {
+                let offset = cast(u64, (y * Width + x) * 16)
+                let red    = signed ? cast(f32, x) / 4 - 2 : cast(f32, x) / 4
+                let green  = cast(f32, y) / 8 + 0.5
+                let blue   = cast(f32, x + y) / 16 + 1
+                Slice.storeAt(image.pixels.toSlice(), offset, red)
+                Slice.storeAt(image.pixels.toSlice(), offset + 4, green)
+                Slice.storeAt(image.pixels.toSlice(), offset + 8, blue)
+                Slice.storeAt(image.pixels.toSlice(), offset + 12, 1.0_f32)
+            }
+        }
+
+        let blocks  = expect encoder.encodeBc6h(image, signed)
+        let texture = expect gpu.createTexture({width: Width, height: Height, format: format, mipmaps: false}, blocks.data())
+        defer gpu.destroyTexture(texture)
+        let actual  = fetchTexels(gpu, pipeline, texture, output)
+        let decoded = (expect blocks.decode()).convertedTo(.RGBAF32)
+        let a       = assume cast([*] const f32, actual.pixels.buffer)
+        let e       = assume cast([*] const f32, decoded.pixels.buffer)
+        for i in Width * Height
+        {
+            Swag.require(a[i * 4] == e[i * 4] and a[i * 4 + 1] == e[i * 4 + 1] and a[i * 4 + 2] == e[i * 4 + 2],
+                         "hardware BC6H sampling differs from Pixel decoding")
+        }
+    }
 }

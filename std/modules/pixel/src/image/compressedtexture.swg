@@ -265,7 +265,8 @@ impl CompressedTextureSource
     // error. An opaque block decodes to alpha 255 and a transparent one to alpha 0 exactly. The
     // image is read as RGBA8. BC4 and BC5 also read RGB8 and Gray8 directly. Texels past an edge
     // that is not a multiple of four repeat the last column or row. Linear light keeps its sample
-    // values. Runs of blocks are encoded
+    // values. BC6H encodes RGB as unsigned or signed half floats in one subset per block, read as
+    // RGBAF16 without alpha; it writes the same blocks as [[GpuTextureEncoder.encodeBc6h]]. Runs of blocks are encoded
     // in parallel on the runtime pool. Another format fails with
     // [[Core.Errors.UnsupportedFormatError]], an empty image with
     // [[Core.Errors.InvalidFormatError]].
@@ -306,9 +307,26 @@ impl CompressedTextureSource
 
     private func encodeImage(image: Image, format: CompressedTextureFormat, error: maybe *TextureBlocks.Bc1Error = null)->CompressedTextureSource fail
     {
+        if format == .BC6HUnsigned or format == .BC6HSigned
+        {
+            let bytes  = try compressedBlockByteCount(format, image.width, image.height)
+            var result = encodedLevel(image, format)
+            result.blocks.resize(bytes)
+            var converted: Image
+            var source = ref image
+            if image.pixelFormat != .RGBAF16
+            {
+                converted = image.convertedSamplesTo(.RGBAF16)
+                source    = ref converted
+            }
+
+            encodeBc6hBlocks(source, result.blocks.toSlice(), format == .BC6HSigned)
+            return result
+        }
+
         if format != .BC1 and format != .BC4 and format != .BC5 and format != .BC7
         {
-            fail UnsupportedFormatError{"the texture encoder supports BC1, BC4, BC5, and BC7"}
+            fail UnsupportedFormatError{"the texture encoder supports BC1, BC4, BC5, BC6H, and BC7"}
         }
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)

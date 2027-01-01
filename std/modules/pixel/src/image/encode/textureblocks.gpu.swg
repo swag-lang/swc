@@ -2,7 +2,7 @@
 
 using Core, Core.Math.Simd
 
-// Fits BC7 texture blocks with compute shaders on a borrowed device.
+// Fits BC6H and BC7 texture blocks with compute shaders on a borrowed device.
 //
 // Open it once for a series of images. It keeps its pipelines and reuses buffers for images that
 // fit while memory permits. Use the encoder and its device from one thread
@@ -73,7 +73,7 @@ private struct BlockBuffers
 
 private impl BlockBuffers
 {
-    mtd release(device: Gpu.IDevice)
+    internal mtd release(device: Gpu.IDevice)
     {
         if .readback.id
         {
@@ -84,7 +84,7 @@ private impl BlockBuffers
         }
     }
 
-    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
+    internal mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
     {
         if .inputBytes < pixels.count or .outputBytes < size
         {
@@ -173,7 +173,7 @@ private struct BlockPush
     height:      u32
 }
 
-private const Mode6Weights: [16] s32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
+internal const Mode6Weights: [16] s32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 private const Mode5Weights: [4] s32  = [0, 21, 43, 64]
 private const Mode1Weights: [8] s32  = [0, 9, 18, 27, 37, 46, 55, 64]
 
@@ -319,13 +319,13 @@ private func fitEndpoint(numerator, determinant: s32)->s32
 }
 
 // The words of a block, filled from the first bit.
-private struct BlockWriter
+internal struct BlockWriter
 {
     words:    [4] u32
     position: u32
 }
 
-private impl BlockWriter
+impl BlockWriter
 {
     mtd mode6Endpoints(low, high: S32x4)
     {
@@ -340,7 +340,7 @@ private impl BlockWriter
         .put(cast(u32, high.x & 1), 1)
     }
 
-    mtd put(value, count: u32)
+    internal mtd put(value, count: u32)
     {
         let word  = .position / 32
         let shift = .position % 32

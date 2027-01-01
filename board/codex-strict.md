@@ -1,3 +1,3 @@
-updated: 20270101T100629Z
-doing: Prompt 3: migrate remaining pixel5 pages
-files: examples/modules/pixel5/src/pages
+updated: 20270101T100659Z
+doing: Prompt 3: migrate remaining pixel example pages
+files: examples/modules/pixel4/src/pages

@@ -1,3 +1,3 @@
-updated: 20270101T093649Z
-doing: Reviewing runtime reflection ownership and metadata contracts
-files: runtime/reflection.swg; runtime/attributes.swg
+updated: 20270101T094045Z
+doing: Reviewing runtime intrinsic and Linux host contracts
+files: runtime/intrinsics.swg; runtime/os.linux.swg; runtime/os.linux.symbols.swg

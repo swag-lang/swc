@@ -1,0 +1,1 @@
+Test matériau auteur corrigé, sur patch 1825 : sans ombres, permutation authored/storedSurface vérifiée après compilation, 7 pixels diffèrent, écart maximal 1 code RGB sur l’image non saturée ; la partie avec ombres tourne encore sous llvmpipe. Les captures sont dans /workspace/prism-quality/shader-split-authored-captures.

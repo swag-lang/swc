@@ -1,0 +1,1 @@
+Pour le pic handoff step 26, peux-tu aussi extraire flight-device step=26 (variant_misses/blocking_compiles/shader_compiles/awaited/pending) et les flight-job du frame associé ? Cela dira si la vérification des pipelines crée ou attend une variante pendant le handoff.

@@ -297,7 +297,8 @@ func run(args: [..] const string) fail
     let cache = Path.combine(output, "cache")
     if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
     {
-        let vulkan = try Prism.openVulkanDevice({cacheDirectory: cache, shaderFallbacks: false,
+        let fallback = Env.variable("SWAG_PRISM_TERRAIN_ASYNC_PIPELINES") == "1"
+        let vulkan = try Prism.openVulkanDevice({cacheDirectory: cache, shaderFallbacks: fallback,
                                            validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
         defer VulkanDevice.close(vulkan)
         let frames = args.count == 4 ? try StrConv.toU32(args[3]) : 96_u32

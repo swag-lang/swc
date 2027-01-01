@@ -175,6 +175,16 @@ shader compilations and pipeline preparation, adoption and publication, plus dev
 budget denials. `frame_known` says whether the step was matched to a completed timing sample.
 `dropped_jobs` on `flight-trace-frame` reports whether a frame's CPU trace is incomplete.
 
+For a Vulkan comparison with the interactive view's material-pipeline policy, set
+`SWAG_PRISM_TERRAIN_ASYNC_PIPELINES=1`. This enables shader fallbacks on the device and deferred
+material pipelines on the renderer. The default keeps the exact, synchronous policy used by
+the existing fixture. Compare the same camera path with separate cold caches and then with warm
+caches; the fallback can temporarily change the image while exact shaders are still cooking.
+The interactive mode reports frames with no drawn triangles or shadow casters in
+`flight-coverage-summary`, and fails if those counts have not recovered by the last frame.
+These are renderer counters, not a pixel-coverage test; inspect captured frames when diagnosing
+a missing surface. The initial camera warm-up is outside the flight timings even with a cold cache.
+
 The flight selects patch density from projected relief and the geometry budget.
 `peak_patch_bytes` includes buffers waiting for GPU retirement. `peak_patch_triangles`
 counts drawn patch triangles. The `flight-topology` line reports the generated

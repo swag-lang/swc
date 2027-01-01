@@ -131,14 +131,60 @@ struct TerrainMorph
     groups:   Array!{TerrainMorphGroup}
     pipeline: PipelineHandle
     ticket:   SubmitTicket
+    deferred: bool
+    checked:  bool
 }
 
 impl TerrainMorph
 {
-    func create(device: IDevice)->TerrainMorph fail
+    func pipelineDesc()->ComputePipelineDesc
+        => {shaders: TerrainMorphShaders, pushConstantBytes: #sizeof(Shading.TerrainMorphPush)}
+
+    func create(renderer: *Renderer)->TerrainMorph fail
     {
-        return {pipeline: try device.createComputePipeline({shaders: TerrainMorphShaders,
-                                                           pushConstantBytes: #sizeof(Shading.TerrainMorphPush)})}
+        let device = renderer.device
+        if renderer.pipelineAdoption and device is Gpu.IPipelineReadiness
+        {
+            if not renderer.hasFrameInFlight()
+            {
+                if device is Gpu.IPipelinePreparation as preparation
+                {
+                    preparation.prepareCompute(pipelineDesc())
+                }
+            }
+            return {deferred: true}
+        }
+
+        return {pipeline: try device.createComputePipeline(pipelineDesc())}
+    }
+
+    // Called at a frame boundary. A pending pipeline leaves the current cut in place.
+    mtd prepare(renderer: *Renderer)->bool fail
+    {
+        if .pipeline.isValid()
+        {
+            return true
+        }
+        if not .deferred or .checked
+        {
+            return false
+        }
+
+        .checked = true
+        let device = renderer.device
+        let readiness = catch cast(Gpu.IPipelineReadiness, device) { return false }
+        let adoption = unwrap renderer.pipelineAdoption
+        let desc = pipelineDesc()
+        let status = readiness.computePipelineStatus(desc)
+        if status == .Failed or status == .Unavailable
+        {
+            .pipeline = try device.createComputePipeline(desc)
+        }
+        else if status == .Ready
+        {
+            .pipeline = adoption.adoptComputePipeline(desc)
+        }
+        return .pipeline.isValid()
     }
 
     mtd const find(parent: u64)->u64
@@ -243,6 +289,7 @@ impl TerrainMorph
 
     mtd begin(cells: *WorldStreaming)
     {
+        .checked = false
         if not .ticket.isValid()
         {
             return

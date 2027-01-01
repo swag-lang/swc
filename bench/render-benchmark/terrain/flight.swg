@@ -613,7 +613,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
     var timings: Array!{FlightTiming}
     var trace: Array!{FlightTraceFrame}
     var deviceTrace: Array!{FlightDeviceTrace}
-    var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64})
+    let asyncPipelines = vulkan != null and Env.variable("SWAG_PRISM_TERRAIN_ASYNC_PIPELINES") == "1"
+    var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64,
+                                             deferMaterialPipelines: asyncPipelines})
     renderer.settings = renderSettings(.Alpine)
     let features   = gpu.features()
     let visibility = rasterMode != "forward" and features.primitiveIds and features.storageBuffers
@@ -629,6 +631,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
     let shadows = Env.variable("SWAG_PRISM_TERRAIN_SHADOWS") != "0"
     renderer.settings.shadows.enabled = shadows
     Console.printf("flight raster=%\n", compute ? "compute" : visibility ? "hardware" : "forward")
+    Console.printf("flight async_material_pipelines=%\n", asyncPipelines)
     renderer.settings.solarSky.hour                   = 11.35
     renderer.settings.shadows.atlasSize               = 1024
     renderer.settings.shadows.cascadeSize             = 256
@@ -716,6 +719,14 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
     var scatterStats: FlightScatterStats
     var peakPlaced: u32
     var peakImpostors: u32
+    var missingGeometryFrames, missingShadowFrames: u32
+    var missingGeometry, missingShadows: bool
+    var missingGeometrySteps, missingShadowSteps: Array!{u32}
+    if asyncPipelines
+    {
+        missingGeometrySteps.reserve(frames)
+        missingShadowSteps.reserve(frames)
+    }
     for i in frames
     {
         var before: VulkanDeviceStats
@@ -757,10 +768,25 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
         refined      = Math.max(refined, cut.refinedPatches)
         peakPatchBytes = Math.max(peakPatchBytes, cut.refinedBytes)
         peakPatchTriangles = Math.max(peakPatchTriangles, cut.refinedTriangles)
+        missingGeometry = meshes.drawnTriangles == 0
+        missingShadows  = shadows and meshes.shadowTriangles == 0
+        missingGeometryFrames += cast(u32, missingGeometry)
+        missingShadowFrames   += cast(u32, missingShadows)
+        if asyncPipelines and missingGeometry
+        {
+            missingGeometrySteps.add(i)
+        }
+        if asyncPipelines and missingShadows
+        {
+            missingShadowSteps.add(i)
+        }
         if cut.refinedPatches > 6 or cut.requested > FlightTiles or cut.newRequests > 16 or meshes.failed or images.failed or
-           meshes.drawnTriangles == 0 or (shadows and meshes.shadowTriangles == 0) or meshes.proxies == 0 or
+           ((missingGeometry or missingShadows) and not asyncPipelines) or meshes.proxies == 0 or
            images.drawable < 12 or meshes.residentBytes > FlightGeometry or images.resident > FlightTextures
         {
+            Console.printf("flight-coverage step=% patches=% requested=% new=% mesh_failed=% image_failed=% triangles=% shadow_triangles=% proxies=% images_drawable=% geometry_bytes=% texture_bytes=%\n",
+                           i, cut.refinedPatches, cut.requested, cut.newRequests, meshes.failed, images.failed, meshes.drawnTriangles,
+                           meshes.shadowTriangles, meshes.proxies, images.drawable, meshes.residentBytes, images.resident)
             fail Errors.BadParameterError{"flight lost material or terrain coverage or exceeded its streaming budget"}
         }
 
@@ -781,6 +807,23 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
                                scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready, cut.morphingGroups, cut.morphedSplits, cut.morphedMerges, meshes.drawnTriangles, meshes.shadowTriangles, meshes.proxies,
                                terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
             }
+        }
+    }
+
+    if asyncPipelines
+    {
+        Console.printf("flight-coverage-summary frames=% missing_geometry=% missing_shadows=%\n", frames, missingGeometryFrames, missingShadowFrames)
+        for step in missingGeometrySteps
+        {
+            Console.printf("flight-coverage-missing step=% kind=geometry\n", step)
+        }
+        for step in missingShadowSteps
+        {
+            Console.printf("flight-coverage-missing step=% kind=shadows\n", step)
+        }
+        if missingGeometry or missingShadows
+        {
+            fail Errors.BadParameterError{"the flight ended without its geometry or shadow coverage"}
         }
     }
 

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -7,6 +8,7 @@ using Core
 //
 // It is `Name`, `Name = value` or `Name: type = value`.
 func readTag(source: string, tag: *CompilerTag, id: *string)->String
+    where ends tag
 {
     let text   = Latin1.trim(source)
     let equal  = Utf8.indexOf(cast([..] const u8, text), '=')
@@ -15,7 +17,7 @@ func readTag(source: string, tag: *CompilerTag, id: *string)->String
     let colon  = Utf8.indexOf(cast([..] const u8, left), ':')
     let name   = colon == Swag.U64.Max or equal == Swag.U64.Max ? left : Latin1.trim(left[until colon])
     let type   = colon == Swag.U64.Max or equal == Swag.U64.Max ? "" : Latin1.trim(left[colon + 1 until left.count])
-    var reader = TagReader{text, name, type, tag}
+    var reader = TagReader{text, name, type, deref tag, id}
     if not name.count
     {
         reader.refuse("cmd_err_tag_missing_name", "compiler tag '%' has no name")
@@ -26,12 +28,14 @@ func readTag(source: string, tag: *CompilerTag, id: *string)->String
     }
     else
     {
-        tag.name = name
-        reader.read(value)
+        reader.tag.name = String.from(name)
+        let ownedValue = String.from(value)
+        reader.read(ownedValue.toString())
     }
 
-    deref id = reader.id
-    return reader.message
+    let message = #move reader.message
+    deref tag = reader.tag
+    return message
 }
 
 private struct TagReader
@@ -39,8 +43,9 @@ private struct TagReader
     source:  string     // The whole tag
     name:    string
     type:    string     // Its type, or nothing
-    tag:     *CompilerTag
-    id:      string = ""     // Identifier of the error
+    tag:     CompilerTag
+    #[Swag.View]
+    id:      *string     // Receives the identifier of an error
     message: String
 }
 
@@ -48,13 +53,13 @@ private impl TagReader
 {
     mtd refuse(id, message: string)
     {
-        .id      = id
+        deref .id = id
         .message = Format.toString(message, .source)
     }
 
     mtd refuseType(id, message: string)
     {
-        .id      = id
+        deref .id = id
         .message = Format.toString(message, .source, .type.count ? .type : "s32")
     }
 
@@ -84,7 +89,7 @@ private impl TagReader
         {
         case "string":
             .tag.kind = .Text
-            .tag.text = value
+            .tag.text = String.from(value)
 
         case "f32", "f64":
             .readFloat(value)

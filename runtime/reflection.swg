@@ -10,14 +10,18 @@ namespace Swag
     #[EnumFlags]
     enum TypeCmpFlags
     {
+        // Compare concrete types by their full scoped name.
         Strict   = 0
+        // Also accept a const reference to a value represented by `any`.
         CastAny  = 1
+        // Compare unscoped names instead of full scoped names.
         Unscoped = 2
     }
 
     // The kind of the typeinfo.
     enum TypeInfoKind: u8
     {
+        // No valid type descriptor.
         Invalid
         Native            // The typeinfo is a [[TypeInfoNative]]. See [[TypeInfoNativeKind]] for the underlying type.
         Namespace         // The typeinfo is a [[TypeInfoNamespace]]
@@ -44,21 +48,37 @@ namespace Swag
     // The native type described by a [[TypeInfoNative]], whose 'kind' is 'TypeInfoKind.Native'.
     enum TypeInfoNativeKind: u8
     {
+        // `void`.
         Void
+        // Signed 8-bit integer.
         S8
+        // Signed 16-bit integer.
         S16
+        // Signed 32-bit integer.
         S32
+        // Signed 64-bit integer.
         S64
+        // Unsigned 8-bit integer.
         U8
+        // Unsigned 16-bit integer.
         U16
+        // Unsigned 32-bit integer.
         U32
+        // Unsigned 64-bit integer.
         U64
+        // 32-bit floating-point number.
         F32
+        // 64-bit floating-point number.
         F64
+        // Boolean.
         Bool
+        // Unicode code point.
         Rune
+        // UTF-8 string.
         String
+        // Erased value with runtime type information.
         Any
+        // Zero-terminated UTF-8 string pointer.
         CString
     }
 
@@ -66,6 +86,7 @@ namespace Swag
     #[Swag.EnumFlags]
     enum TypeInfoFlags: u32
     {
+        // No properties are set.
         Zero                 = 0x00000000
         PointerTypeInfo      = 0x00000001     // This is a pointer to a [[TypeInfo]] struct
         Integer              = 0x00000002     // This is a native integer
@@ -114,8 +135,8 @@ namespace Swag
     {
         public
         {
-            invoke:  maybe *void
-            capture: [ClosureCaptureBufferSize] u8
+            invoke:  maybe *void     // Function entry point.
+            capture: [ClosureCaptureBufferSize] u8     // Inline storage for captured values.
         }
     }
 
@@ -134,7 +155,7 @@ namespace Swag
     {
         public
         {
-            type:   maybe *const TypeInfo
+            type:   maybe *const TypeInfo     // Descriptor of the attribute type.
             params: maybe [..] const AttributeParam     // Attribute parameters
         }
     }
@@ -143,8 +164,11 @@ namespace Swag
     #[EnumFlags]
     enum TypeValueFlags
     {
+        // No declaration properties are set.
         Zero = 0
+        // The compiler assigned the member's name automatically.
         AutoName
+        // The field forwards member access with `using`.
         HasUsing
         LateInit     // 'late' field: starts null, receives its value later
         ReadOnly     // 'readonly' field: read anywhere, written only by the declaring type
@@ -164,7 +188,7 @@ namespace Swag
             offset:      u32                            // Offset, in bytes
             crc:         u32                            // Unique CRC
             flags:       TypeValueFlags                 // Associated flags
-            padding:     u32
+            padding:     u32     // Reserved for descriptor layout.
         }
     }
 
@@ -173,9 +197,9 @@ namespace Swag
     {
         public
         {
-            name:        maybe string
-            pointedType: maybe *const TypeInfo
-            attributes:  maybe [..] const Attribute
+            name:        maybe string     // Parameter name, when present.
+            pointedType: maybe *const TypeInfo     // Parameter type.
+            attributes:  maybe [..] const Attribute     // Attributes in declaration order.
         }
     }
 
@@ -195,13 +219,13 @@ namespace Swag
     {
         public
         {
-            name:       maybe string
-            value:      maybe *const void
-            attributes: maybe [..] const Attribute
-            crc:        u32
+            name:       maybe string     // Member name.
+            value:      maybe *const void     // Address of the constant member value.
+            attributes: maybe [..] const Attribute     // Attributes in declaration order.
+            crc:        u32     // CRC of the member name.
         }
 
-        private padding: u32
+        private padding: u32     // Reserved for descriptor layout.
     }
 
     impl TypeEnumValue
@@ -320,7 +344,7 @@ namespace Swag
             crc:         u32                 // Stable type hash; collisions are possible
             flags = TypeInfoFlags.Zero       // Some additional flags
             kind  = TypeInfoKind.Invalid     // The kind of the type
-            padding:     [3] u8
+            padding:     [3] u8     // Reserved for descriptor layout.
             unqualified: maybe *const TypeInfo     // Compiler descriptor without outer const/nullability; null for user descriptions
         }
     }
@@ -346,8 +370,8 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
-            nativeKind: TypeInfoNativeKind = TypeInfoNativeKind.Void
+            using base: TypeInfo     // Common type name, size, flags and kind.
+            nativeKind: TypeInfoNativeKind = TypeInfoNativeKind.Void     // Concrete native type.
         }
     }
 
@@ -355,7 +379,7 @@ namespace Swag
     {
         public
         {
-            using base:  TypeInfo
+            using base:  TypeInfo     // Common type name, size, flags and kind.
             pointedType: *const TypeInfo     // The pointed type
         }
     }
@@ -364,7 +388,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             rawType:    *const TypeInfo     // The underlying type
         }
     }
@@ -373,7 +397,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             rawType:    *const TypeInfo     // The underlying type
         }
     }
@@ -393,7 +417,7 @@ namespace Swag
     {
         public
         {
-            using base:   TypeInfo
+            using base:   TypeInfo     // Common type name, size, flags and kind.
             opInit:       maybe func(maybe *void)                // Initialization hook; null when zero-initialization suffices or explicit initialization is required
             opDrop:       maybe func(maybe *void)                // Pointer to the function to drop an instance of that struct
             opPostCopy:   maybe func(maybe *void)                // Pointer to the function to call after a copy
@@ -455,7 +479,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             generics:   maybe [..] const TypeValue         // Generic parameters
             parameters: maybe [..] const TypeParameter     // Parameters
             returnType: maybe *const TypeInfo              // The return type, or 'null'
@@ -467,7 +491,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             values:     maybe [..] const TypeEnumValue     // All the values
             rawType:    maybe *const TypeInfo              // The underlying enum type
             attributes: maybe [..] const Attribute         // All the attributes
@@ -478,7 +502,7 @@ namespace Swag
     {
         public
         {
-            using base:  TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             pointedType: *const TypeInfo     // The underlying type
             finalType:   *const TypeInfo     // If this is an array with multiple dimensions, this will be the final type
             count:       u64                 // Number of elements in the array
@@ -490,7 +514,7 @@ namespace Swag
     {
         public
         {
-            using base:  TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             pointedType: *const TypeInfo     // The underlying type
         }
     }
@@ -499,7 +523,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             laneType:   *const TypeInfo     // The native type of one lane
             count:      u64     // Number of lanes in the vector
         }
@@ -509,7 +533,7 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
             rawType:    *const TypeInfo     // The underlying type
         }
     }
@@ -518,13 +542,13 @@ namespace Swag
     {
         public
         {
-            using base: TypeInfo
-            rawType:    *const TypeInfo
+            using base: TypeInfo     // Common type name, size, flags and kind.
+            rawType:    *const TypeInfo     // Generic type before specialization.
         }
     }
 
     struct TypeInfoNamespace
     {
-        public using base: TypeInfo
+        public using base: TypeInfo     // Common type name, size, flags and kind.
     }
 }

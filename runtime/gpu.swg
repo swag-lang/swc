@@ -37,7 +37,11 @@ public func of!{Push, Wanted: Stage}(entry: #code)->*const Code
 public struct LinkedStages
 {
     #[Swag.View]
-    public readonly vertex, fragment: *const Code
+    public readonly
+    {
+        vertex:   *const Code     // Vertex stage checked with the fragment stage.
+        fragment: *const Code     // Fragment stage checked with the vertex stage.
+    }
 }
 
 // Checks that every user input of the fragment has a compatible vertex output

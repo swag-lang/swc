@@ -37,49 +37,18 @@ using Core
     }
 }
 
-// Compare every offset in every span to the decoder palette, including
-// repeated entries and distances tied between two palette indices.
-#test
+// Reference search over the decoder's palette. The low three bits
+// break ties in favor of the earliest entry.
+func scalarFit(palette: u64, value: u32)->u32
 {
-    for mode in 2
+    var best = Swag.U32.Max
+    for code in 8_u32
     {
-        let inner = mode == 1
-        var slot  = 0_u64
-        for span in (inner ? 254 : 256)
-        {
-            var endpoints: [2] u8 = [cast(u8, span), 0]
-            if inner
-            {
-                endpoints = [1, cast(u8, span + 1)]
-            }
-
-            let words   = TextureBlocks.alphaPalette([endpoints[0], endpoints[1], 0, 0, 0, 0, 0, 0])
-            var palette: [8] u8
-            for ref entry, index in palette
-            {
-                deref entry = cast(u8, (words >> (index * 8)) & 0xFF)
-            }
-
-            for value in 0 to span
-            {
-                var bestError = Swag.S32.Max
-                var bestIndex = 0_u64
-                for code, index in palette
-                {
-                    let delta = cast(s32, value) + (inner ? 1 : 0) - code
-                    if delta * delta < bestError
-                    {
-                        bestError = delta * delta
-                        bestIndex = index
-                    }
-                }
-
-                let fit = inner ? TextureBlocks.bc4Fits().inner[slot] : TextureBlocks.bc4Fits().whole[slot]
-                Swag.require((fit & 7) == bestIndex and (fit >> 3) == bestError)
-                slot += 1
-            }
-        }
+        let delta = cast(s32, value) - cast(s32, (palette >> (code * 8)) & 255)
+        best = Math.min(best, (cast(u32, delta * delta) << 3) | code)
     }
+
+    return best
 }
 
 // A constant channel selects index zero even if other channels vary.
@@ -119,17 +88,37 @@ using Core
     }
 }
 
-// Compare packed selectors against the scalar fit table for every offset.
+// A mixed binary mask has no interior endpoints. The full palette fits
+// exactly, with selector zero for 255 and selector one for zero.
+#test
+{
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    for mask in 1_u32 until 65535
+    {
+        var expected = 255_u64
+        for i in 16_u32
+        {
+            let code = (mask >> i) & 1
+            pixels[i] = code == 0 ? 255 : 0
+            expected |= cast(u64, code) << (16 + 3 * i)
+        }
+
+        TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
+        Swag.require(TextureBlocks.loadAlphaBits(bytes) == expected)
+    }
+}
+
+// Compare packed selectors against the decoded palette for every offset.
 // Shift the endpoints off zero where possible to exercise the SIMD ranking.
 #test
 {
     var pixels: [16] u32
     var bytes:  [8] u8
-    let fits = TextureBlocks.bc4Fits()
     for span in 1_u32 to 253
     {
         let low  = 254_u32 - span
-        let row  = span * (span + 1) / 2
+        let palette = TextureBlocks.alphaPalette([254_u8, cast(u8, low), 0, 0, 0, 0, 0, 0])
         for start in 0_u32 to span
         {
             var expected = 254_u64 | (cast(u64, low) << 8)
@@ -137,7 +126,7 @@ using Core
             {
                 let offset = i == 0 ? 0_u32 : i == 1 ? span : (start + i) % (span + 1)
                 pixels[i] = (low + offset) << 8
-                expected |= cast(u64, fits.whole[row + offset] & 7) << (16 + 3 * i)
+                expected |= cast(u64, scalarFit(palette, low + offset) & 7) << (16 + 3 * i)
             }
 
             TextureBlocks.encodeBc4Block!{8}(pixels, bytes)
@@ -175,7 +164,6 @@ using Core
 // endpoints independently of the SIMD masks and keep the first fit on ties.
 #test
 {
-    let fits = TextureBlocks.bc4Fits()
     var pixels: [16] u32
     var bytes:  [8] u8
     for extremes in 1_u32 to 3
@@ -184,35 +172,37 @@ using Core
         {
             let low  = 1_u32 + (253 - span) / 2
             let high = low + span
-            for i in 16_u32
+            for start in 0_u32 to span
             {
-                pixels[i] = low + (i * 73 + span) % (span + 1)
-            }
+                for i in 16_u32
+                {
+                    pixels[i] = low + (start + i) % (span + 1)
+                }
 
-            pixels[0] = low
-            pixels[1] = high
-            pixels[2] = extremes & 1 ? 0 : low
-            pixels[3] = extremes & 2 ? 255 : high
-            let first = pixels[2]
-            let last  = pixels[3]
-            let range = last - first
-            let row   = range * (range + 1) / 2
-            let inner = span * (span + 1) / 2
-            var fullBits  = cast(u64, last | (first << 8))
-            var innerBits = cast(u64, low | (high << 8))
-            var fullError, innerError: u32
-            for value, i in pixels
-            {
-                let a = fits.whole[row + value - first]
-                let b = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[inner + value - low]
-                fullError  += a >> 3
-                innerError += b >> 3
-                fullBits   |= cast(u64, a & 7) << (16 + 3 * i)
-                innerBits  |= cast(u64, b & 7) << (16 + 3 * i)
-            }
+                pixels[0] = low
+                pixels[1] = high
+                pixels[2] = extremes & 1 ? 0 : low
+                pixels[3] = extremes & 2 ? 255 : high
+                let first = pixels[2]
+                let last  = pixels[3]
+                let full  = TextureBlocks.alphaPalette([cast(u8, last), cast(u8, first), 0, 0, 0, 0, 0, 0])
+                let inner = TextureBlocks.alphaPalette([cast(u8, low), cast(u8, high), 0, 0, 0, 0, 0, 0])
+                var fullBits  = cast(u64, last | (first << 8))
+                var innerBits = cast(u64, low | (high << 8))
+                var fullError, innerError: u32
+                for value, i in pixels
+                {
+                    let a = scalarFit(full, value)
+                    let b = scalarFit(inner, value)
+                    fullError  += a >> 3
+                    innerError += b >> 3
+                    fullBits   |= cast(u64, a & 7) << (16 + 3 * i)
+                    innerBits  |= cast(u64, b & 7) << (16 + 3 * i)
+                }
 
-            TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
-            Swag.require(TextureBlocks.loadAlphaBits(bytes) == (innerError < fullError ? innerBits : fullBits))
+                TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
+                Swag.require(TextureBlocks.loadAlphaBits(bytes) == (innerError < fullError ? innerBits : fullBits))
+            }
         }
     }
 }

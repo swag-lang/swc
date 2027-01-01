@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -38,6 +39,8 @@ impl SyntaxCache
 {
     // Prepares the cache of the module whose sources are in `source`. `stamp` is their state, or zero to look at it.
     mtd open(directory: string, options: *const Options, source: string, stamp: u64)
+        where ends .key
+        where ends .path
     {
         let compiler = stampOfFile(options.compiler)
         .stamp = stamp != 0 ? stamp : stampOfDirectory(source)
@@ -69,6 +72,8 @@ impl SyntaxCache
 
     // Reads the sources from the cache, and returns whether they are there and up to date.
     mtd const load(sources: *SourceSet, workers: u32)->bool
+        where ends sources.files
+        where ends sources.units
     {
         if not .isOpen() or not isOwned(.path)
         {

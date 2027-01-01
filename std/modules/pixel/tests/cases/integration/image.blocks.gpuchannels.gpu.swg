@@ -42,10 +42,18 @@ func verifyVulkanChannels(hardware: bool) fail
     let wide = lineBlocksImage(2563, 2049)
     for format in [PixelFormat.RGBA8, PixelFormat.RGB8]
     {
-        let source = wide.convertedSamplesTo(format)
-        let gpu    = expect encoder.encodeBc5(source)
-        let cpu    = expect CompressedTextureSource.encode(source, .BC5)
-        Swag.require(Slice.equals(gpu.data(), cpu.data()))
+        var source = wide.convertedSamplesTo(format)
+        for width in [2563, 2560]
+        {
+            if source.width != width
+            {
+                source.crop(0, 0, width, source.height)
+            }
+
+            let gpu = expect encoder.encodeBc5(source)
+            let cpu = expect CompressedTextureSource.encode(source, .BC5)
+            Swag.require(Slice.equals(gpu.data(), cpu.data()))
+        }
     }
 
     requireChannelBlocks(ref encoder, noisyBlocksImage())

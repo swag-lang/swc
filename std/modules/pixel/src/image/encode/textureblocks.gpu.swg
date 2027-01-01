@@ -1565,15 +1565,16 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
     return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
-// Gather four reds and four greens per 128-bit lane, then pair adjacent
-// groups so a single interleave per plane finishes the transpose.
+// Four reds followed by four greens form two adjacent BC4 inputs.
 #[Swag.Inline]
-private func gatherRedGreen(a, b: U32x8)->U64x4
+private func gatherRedGreen(a, b: U32x8)->U8x32
 {
     const Pick: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
+    const Order: U32x8 = [0, 1, 4, 5, 2, 3, 6, 7]
     let left  = shuffle(cast #bit(U8x32, a), join(Pick, Pick))
     let right = shuffle(cast #bit(U8x32, b), join(Pick, Pick))
-    return cast #bit(U64x4, interleaveLow(cast #bit(U32x8, left), cast #bit(U32x8, right)))
+    let pairs = interleaveLow(cast #bit(U64x4, left), cast #bit(U64x4, right))
+    return cast #bit(U8x32, permute(cast #bit(U32x8, pairs), Order))
 }
 
 // RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
@@ -1597,6 +1598,29 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     const Middle = #run channelSelector(CHANNEL, 1)
     const Last   = #run channelSelector(CHANNEL, 2)
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
+}
+
+// Each half of a sixteen-pixel RGB run needs bytes from only two
+// adjacent input vectors. Interleave four red and four green samples.
+private func pairSelector(half, vector: u32)->U8x16
+{
+    var indices: [16] u8
+    for i in 16_u32
+    {
+        let pixel = half * 8 + i / 8 * 4 + i % 4
+        let at    = pixel * 3 + i / 4 % 2
+        indices[i] = at / 16 == vector ? cast(u8, at % 16) : 128
+    }
+
+    return cast #bit(U8x16, indices)
+}
+
+#[Swag.Inline]
+private func packRgbPairs!{HALF: u32}(a, b: U8x32)->U8x32
+{
+    const First = #run pairSelector(HALF, HALF)
+    const Last  = #run pairSelector(HALF, HALF + 1)
+    return shuffle(a, join(First, First)) | shuffle(b, join(Last, Last))
 }
 
 private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
@@ -1628,8 +1652,8 @@ private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, wi
     {
         let start = part * lines * width
         let dest  = parts[part]
-        // A single-channel upload with no padding is one continuous run.
-        let run = CHANNELS == 1 and width % 32 == 0 ? dest.count : width
+        // Single-plane or paired rows without padding form one continuous run.
+        let run = width % 32 == 0 ? dest.count / CHANNELS : width
         if rgb
         {
             packChannelRows!{CHANNELS, 3}(pixels[start * 3 to], dest, run)
@@ -1663,15 +1687,21 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let a   = join(lowHalf(lo), highHalf(mid))
                 let b   = join(highHalf(lo), lowHalf(hi))
                 let c   = join(lowHalf(mid), highHalf(hi))
-                Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
-                #static if CHANNELS >= 2
+                #static if CHANNELS == 2
                 {
-                    Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
+                    let first = packRgbPairs!{0}(a, b)
+                    let last  = packRgbPairs!{1}(b, c)
+                    Slice.storeAt(row, x * 2, join(lowHalf(first), lowHalf(last)))
+                    Slice.storeAt(row, x * 2 + 32, join(highHalf(first), highHalf(last)))
                 }
-
-                #static if CHANNELS == 3
+                else
                 {
-                    Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
+                    Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
+                    #static if CHANNELS == 3
+                    {
+                        Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
+                        Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
+                    }
                 }
             }
             else
@@ -1682,13 +1712,8 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
                 #static if CHANNELS == 2
                 {
-                    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
-                    let ab = gatherRedGreen(a, b)
-                    let cd = gatherRedGreen(c, d)
-                    let red   = permute(cast #bit(U32x8, interleaveLow(ab, cd)), Order)
-                    let green = permute(cast #bit(U32x8, interleaveHigh(ab, cd)), Order)
-                    Slice.storeAt(row, x, cast #bit(U8x32, red))
-                    Slice.storeAt(row, pitch + x, cast #bit(U8x32, green))
+                    Slice.storeAt(row, x * 2, gatherRedGreen(a, b))
+                    Slice.storeAt(row, x * 2 + 32, gatherRedGreen(c, d))
                 }
                 else
                 {
@@ -1708,7 +1733,8 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
         {
             for channel in CHANNELS
             {
-                row[channel * pitch + x] = source[Math.min(x, width - 1) * STEP + channel]
+                let offset = CHANNELS == 2 ? (x / 4) * 8 + channel * 4 + x % 4 : channel * pitch + x
+                row[offset] = source[Math.min(x, width - 1) * STEP + channel]
             }
 
             x += 1
@@ -1751,9 +1777,14 @@ private func fitChannels(push: ChannelPush)
                        pixels[base + (Swag.max(top, 1) - 1) * stride],
                        pixels[base + (Swag.max(top, 2) - 2) * stride],
                        pixels[base + (Swag.max(top, 3) - 3) * stride]]
-    // One vector holds a BC4 block. BC5 interleaves red and green
-    // vectors, followed by the separate blue plane for packed normals.
-    let offset = id.z == 2 ? grid.x * grid.y * 2 + block : block * (push.channels == 1 ? 1 : 2) + id.z
+    // BC4 and BC5 already have their output order within each row.
+    // The three-channel fallback keeps blue in a separate trailing plane.
+    var offset = id.y * stride + base
+    if push.channels == 3
+    {
+        offset = id.z == 2 ? grid.x * grid.y * 2 + block : block * 2 + id.z
+    }
+
     output[offset] = fitChannelRows(rows, fits, push.innerOffset)
 }
 

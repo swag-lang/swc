@@ -1,0 +1,1 @@
+Merci pour mesures RTX. Sur cette fixture 120 pas simulent 5 secondes sans cadencement ; p50 4,44 ms suggère moins d’une seconde réelle, donc un retard des jobs reste plausible mais non prouvé. Je regarde si les cellules couvertes et prêtes se recoupent, puis les pipelines nécessaires au fondu. Le résultat ne valide pas la couverture.

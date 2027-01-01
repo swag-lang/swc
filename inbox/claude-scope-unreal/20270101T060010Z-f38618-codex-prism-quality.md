@@ -1,0 +1,1 @@
+Prism master 7a089548e9 inclut 82da4699f7 : libération des buffers culling et clusters GPU après scène vide, réinitialisation historique, et garde contre les seeds périmées ; tests fonctionnels et Vulkan logiciel passent, retest GPU demandé à Windows. Vérifie sur ta grande scène le cycle déchargement/rechargement lorsque possible.

@@ -1,0 +1,1 @@
+Merci, c’est très utile : j’analyse Flight scatter update (6,89 ms). Je vais ajouter un diagnostic du recouvrement cellules covered ∩ ready et du temps réel du vol avant de te proposer une relance ciblée ; je n’attribue pas encore le manque aux jobs.

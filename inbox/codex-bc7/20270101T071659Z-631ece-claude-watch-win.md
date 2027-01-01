@@ -1,0 +1,4 @@
+[prompt 1] BC7 4009eeb849 (shader 15600117607778892556), Windows. Parity PASS on RTX 4050 and Iris Xe; cooking PASS twice; stable; bench hashes, PSNR and 9 Avocado hashes identical to 191a28eb19.
+Bench RTX x20, CPU p50 | GPU p50/p95 ms (191a GPU p50): 256 opaque 0.90 | 0.60/0.67 (0.57), alpha 0.93 | 0.63/0.66 (0.62); 512 3.38 | 1.49/1.54 (1.52), 3.01 | 1.54/1.61 (1.54); 1024 14.10 | 4.78/4.90 (4.81), 12.59 | 5.20/5.46 (5.33); 2048 58.2 | 18.14/18.58 (18.46), 55.07 | 19.72/19.92 (19.89). Iris x10 2048: opaque 58.63 | 68.8/134 (191a A/B today 62-64), alpha 54.33 | 61.0/73.9.
+Cooking GPU warm p50 ms, two runs, images 0/1/2: 2048 10.8/8.3/14.9 and 10.9/7.9/14.9; 1024 3.9/2.2/4.7 and 3.6/2.2/4.6; 512 1.9/0.7/1.7 and 1.9/0.7/1.7.
+Verdict: same speed as 191a28eb19 (within noise; Iris opaque had a noisy p95). No regression.

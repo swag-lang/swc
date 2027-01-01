@@ -62,9 +62,9 @@ namespace Swag
         const NaN       = cast #bit (f32, 0x7F800001)
         const Inf       = cast #bit (f32, 0x7F800000)
         const NegInf    = cast #bit (f32, 0xFF800000)
-        const MantBits  = 23
-        const ExpBits   = 8
-        const Bias      = -127
+        const MantBits  = 23       // Stored fraction bits, excluding the implicit leading bit.
+        const ExpBits   = 8        // Bits in the stored exponent.
+        const Bias      = -127     // Add to the stored exponent to obtain a normal number's exponent.
     }
 
     namespace F64
@@ -75,8 +75,8 @@ namespace Swag
         const NaN       = cast #bit (f64, 0x7FF8000000000001)
         const Inf       = cast #bit (f64, 0x7FF0000000000000)
         const NegInf    = cast #bit (f64, 0xFFF0000000000000)
-        const MantBits  = 52
-        const ExpBits   = 11
-        const Bias      = -1023
+        const MantBits  = 52        // Stored fraction bits, excluding the implicit leading bit.
+        const ExpBits   = 11        // Bits in the stored exponent.
+        const Bias      = -1023     // Add to the stored exponent to obtain a normal number's exponent.
     }
 }

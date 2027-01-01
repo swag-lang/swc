@@ -278,3 +278,42 @@ over five warm samples for a full mip chain.
 
 The normal map gained about 30% at 2048 compared with the previous shader,
 but only the metallic roughness map beat the CPU at this size.
+
+## Constant blocks and final crossover check
+
+Windows tested `14d230a448` at `fd34486d3c` (shader `17463175572277246335`).
+The direct mode 6 path for constant blocks preserved all nine Avocado hashes
+and the generated benchmark output. Both GPUs passed parity. Generated input
+times were close to the previous shader on RTX. RTX runs used 20 warm samples,
+Iris Xe runs used five.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 1024 opaque | 14.70 | 12.64 / 12.95 |
+| RTX 1024 cutout | 12.82 | 12.85 / 13.20 |
+| RTX 1280 opaque | 21.65 | 16.78 / 17.25 |
+| RTX 1280 cutout | 20.64 | 17.17 / 17.67 |
+| RTX 2048 opaque | 58.25 | 36.83 / 38.26 |
+| RTX 2048 cutout | 53.64 | 38.35 / 39.51 |
+| Iris Xe 2048 opaque | 60.74 | 102.88 / 109.37 |
+| Iris Xe 2048 cutout | 51.83 | 97.67 / 105.83 |
+
+Two Prism runs on RTX gave the following 2048 × 2048 warm medians in ms
+(five samples per run, including the CPU-generated mip tail).
+
+| Avocado map | Run 1 CPU / hybrid | Run 2 CPU / hybrid | CPU / GPU base PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| Base color | 16.6 / 17.0 | 17.6 / 16.6 | 53.80 / 53.36 |
+| Metallic roughness | 16.0 / 13.1 | 16.3 / 13.0 | 50.46 / 50.45 |
+| Normal | 20.5 / 25.9 | 21.4 / 25.3 | 50.17 / 49.90 |
+
+The CPU won every 512 and 1024 chain. At 2048 the base color winner
+changed between runs. Only metallic roughness consistently benefited.
+Summing the three medians gives 53.1 / 56.0 ms and 55.3 / 54.9 ms.
+There is no consistent batch advantage even with a warm device.
+
+For these generated inputs on a warm RTX, 1280 × 1280 is the first tested
+size with a clear advantage for both input types. For Prism, retain the CPU
+default. Consider the GPU for repeated 2048 opaque data maps only after
+checking representative inputs on the target device. Neither an integrated
+GPU crossover nor a universal texture-size cutoff follows from these runs.

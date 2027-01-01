@@ -68,6 +68,7 @@ struct VulkanCookJob
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
     searched:   bool           // The job has a lookup, and no lane takes it before its end unless it is essential.
+    waiting:    bool           // In the lane queue, guarded by the device's pipelineLock.
     lookup:     Swag.Work      // Finds the stages in the cache before a lane takes the job.
     origin:     Swag.AtomicValue!{u32}     // A [[VulkanStageOrigin]].
     found:      VulkanStageWords     // The stages of a `Cached` job, owned by the lookup, then by the lane.
@@ -1023,6 +1024,7 @@ impl VulkanDevice
         .pipelineLock.lock()
         .pipelineQueueOrder += 1
         job.queueOrder = .pipelineQueueOrder
+        job.waiting = true
         .waitingCooks.add(job)
 
         if not job.built and job.reloaded.isEmpty()
@@ -1283,6 +1285,10 @@ impl VulkanDevice
         var jobs: Array!{*VulkanPreparedPipeline}
         .pipelineLock.lock()
         .pipelineLaneLimit = 0
+        for job in .waitingCooks
+        {
+            job.waiting = false
+        }
         .waitingCooks.clear()
         swap(ref jobs, ref .preparedJobs)
         for job in jobs

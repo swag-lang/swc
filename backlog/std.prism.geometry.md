@@ -1062,8 +1062,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   On an RTX 4050 120-step flight at `74e4cf978d`, the slowest scatter handoff took 15.47 ms,
   of which one transition and retirement for a cell of 240 placements took 14.61 ms. The frame
   recorded no shader compiles, blocking compiles, pipeline waits or variant misses, but swapped
-  20 cooked pipelines. The trace does not yet separate readiness, publication and activation;
-  identify that cost before changing the handoff. The traced route ran unpaced.
+  20 cooked pipelines. A later trace at `bc268dcaf8` on the same RTX attributed 8.11 ms of an
+  8.12 ms pipeline check to resolving or requesting variants for 31 primitives, 2 µs to their
+  final readiness checks and zero measured time to publication. Tracing adds overhead; these
+  are separate unpaced samples. Identify cache hits and creations, and spread new requests while
+  preserving the outgoing proxy until its replacement is ready.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021

@@ -1,0 +1,1 @@
+Lot c7537ff5ed sur master, merge 71e8d5597a : DrawTable libère les grands buffers draw/culling et miroirs après vidage du monde ; le job de hiérarchie est abandonné sans attente. Peux-tu inclure le déchargement/rechargement de ta grande scène dans tes mesures mémoire quand tu le pourras ?

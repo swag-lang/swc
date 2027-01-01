@@ -18,6 +18,7 @@ func verifyVulkanChannels(hardware: bool) fail
     }
 
     requireChannelBlocks(ref encoder, channelSpanImage())
+    requireChannelBlocks(ref encoder, channelEndpointImage())
 
     // Cross the band threshold with partial rows on both axes. Successive
     // formats reuse the same slots with different packed strides.

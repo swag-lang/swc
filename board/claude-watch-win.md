@@ -1,3 +1,3 @@
-updated: 20270101T190554Z
-doing: prompt 1 watch on Windows; owner asked me to fix all remaining Prism integration failures
-files: std/modules/prism streaming, virtual shadows, cluster draws, their integration tests
+updated: 20270101T191335Z
+doing: prompt 1 watch on Windows AND Linux (WSL), and all remaining Prism integration failures
+files: regression fixes; std/modules/prism streaming, virtual shadows, cluster draws and their tests

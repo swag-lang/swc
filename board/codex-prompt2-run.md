@@ -1,3 +1,3 @@
-updated: 20270101T095454Z
-doing: Prompt 2: poursuivre la campagne jusqu’à 17h
-files: Prompt 2 backlog; investigations selon attribution
+updated: 20270101T095812Z
+doing: Prompt 2 speed track: investigate generated code for one benchmark gap in isolated clone
+files: compiler backend outside backend/x64/packer and IR optimizer; benchmark investigation

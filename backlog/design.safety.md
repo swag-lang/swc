@@ -1028,10 +1028,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: runtime source preparation checks its comment stripping and line preservation in
   strict code over a bounded allocation. The raw allocation-to-slice adapter remains trusted.
   Its fixture covers CRLF, inline and whole-line comments and a final line without a newline.
-  With one Release compiler and four workers, three alternating `sema` runs of the compiler
-  on matched sources had median wall times 3.299 s before and 3.078 s after, process CPU
-  4.984 s and 4.868 s, and peak RSS 322,640 and 323,404 KiB. These samples do not establish
-  a speedup.
+  In a coordinated quiet window, one Release compiler with four workers compiled the same
+  compiler module in three alternating runs. Median wall time was 3.266 s before and 3.250 s
+  after; process CPU was 5.206 s and 5.150 s; peak RSS was 323,320 and 324,732 KiB. These
+  small samples do not establish a performance change.
 - Evidence: the compiler driver runtime fixtures check in strict code, including the test-module
   runtime source boundary. The path walk copies each parent before replacing its source string.
   Four cases pass natively on Linux and check on Windows; their shared driver remains outside

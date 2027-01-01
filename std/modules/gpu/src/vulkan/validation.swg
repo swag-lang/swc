@@ -267,6 +267,13 @@ private func copyValidationLabels(labels: maybe [*] const VkDebugUtilsLabelEXT, 
     return result
 }
 
+// The loader and validation layers share the messenger, but own different diagnostics.
+internal func validationMessageSource(types: VkDebugUtilsMessageTypeFlagsEXT, id: string)->string
+{
+    return types == .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT and id == "Loader Message" ?
+        "vulkan loader" : "vulkan validation"
+}
+
 #[Swag.CallingConvention(.C)]
 internal func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
                                   types: VkDebugUtilsMessageTypeFlagsEXT,
@@ -313,7 +320,7 @@ internal func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsE
     log.record(ref result)
     if not waived
     {
-        Console.printf("vulkan validation: %\n", message)
+        Console.printf("%: %\n", validationMessageSource(types, id), message)
     }
 
     return VK_FALSE

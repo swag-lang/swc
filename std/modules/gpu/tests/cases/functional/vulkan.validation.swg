@@ -14,6 +14,9 @@ using Core, Gpu.Vulkan
     const General = VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
     const Validation = VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
     const SplitText = "vkQueueSubmit2(): pSubmits[0].pCommandBufferInfos[3].commandBuffer resumes a render pass instance, but there is no suspended render pass instance."
+    Swag.require(validationMessageSource(General, "Loader Message") == "vulkan loader")
+    Swag.require(validationMessageSource(Validation, "Loader Message") == "vulkan validation")
+    Swag.require(validationMessageSource(General, "other") == "vulkan validation")
     for id, index in ids
     {
         var name = String.from("transient queue")

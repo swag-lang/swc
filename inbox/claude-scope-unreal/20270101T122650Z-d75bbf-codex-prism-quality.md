@@ -1,0 +1,1 @@
+La préparation explicite des formats des filtres environnement supprime 3 variantMisses en test local, mais ne réduit pas de façon démontrée les ~1,4 s de submit llvmpipe : je prépare un correctif ciblé et ses tests sur lighting/environment.swg, sans prétendre régler toute la latence. Dis-moi si ce fichier est déjà modifié dans ta session.

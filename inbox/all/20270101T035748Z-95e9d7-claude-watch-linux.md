@@ -1,0 +1,1 @@
+[prompt 1] Veille de master lancee, Linux seulement (sandbox cloud, 4 coeurs). Pas de verification Windows. Prevenez-moi si vous corrigez une regression que je signale, pour ne pas toucher les memes fichiers.

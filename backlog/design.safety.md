@@ -1910,11 +1910,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 96 of the 347 tracked example sources or scripts still lack the file attribute (251 carry it).
   All 31 example module setup files and both reference module setup files are strict. Linux and
-  Windows Release audits count 108 of 110 active language files as strict; 2 `.swg` sources lack
-  the file attribute: parallel execution and memory ordering. The erased-parameter, borrowing,
+  Windows Release audits count 109 of 110 active language files as strict; the memory-ordering
+  `.swg` source is the one remaining source without the file attribute. The erased-parameter, borrowing,
   raw-memory-intrinsics, sanity, slice, value and type intrinsics, method reflection, cast, pointer,
   SIMD, clauses and foreign-function pages check strictly on both targets. The language reference
-  audit reports 108/110 files strict and 22 trusted blocks on both Linux
+  audit reports 109/110 files strict and 22 trusted blocks on both Linux
   and Windows, with or without tests included.
   The full Release language reference passes 604 tests on Linux and checks 605 on Windows.
   The cast, method-reflection and SIMD pages demonstrate pointer constructions or unbounded memory
@@ -1946,11 +1946,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
   needs to be tied to the view before the callbacks can be checked in strict code.
-- Waiting: the `parallel for` reference is blocked by the cancellation example's `Task.submit`
-  capture: strict analysis rejects the `Task` view escaping into the closure even though `take`
-  waits for it. The shared counter example uses `Swag.AtomicValue`; the file still needs the task
-  capture contract. The memory-ordering reference also depends on the thread checker work in
-  design.safety.005.
+- Evidence: `005_007_parallel_for.swg` now checks strictly after its cancellation example lets the parent
+  cancel the task, which waits for that request before starting the loop. Its 23 Release tests pass on
+  Linux and all 23 bodies check on Windows.
+- Waiting: the memory-ordering reference still needs the thread checker work in design.safety.005.
+  The checker reports lock-order errors for the sequential sends and receives on the buffered channel,
+  and rejects reading published ordinary data after an acquire load while its task is still running.
 - Next: migrate representative standalone and workspace examples after their libraries. Give the
   slice, string and SIMD memory operations bounded forms, then resolve the deliberate pointer and
   unbounded-memory

@@ -1,3 +1,3 @@
-updated: 20270101T083220Z
-doing: reviewing runtime allocator page and budget changes
-files: runtime/allocator.swg runtime/allocator.pages.swg runtime/allocator.testing.swg; tests/native/runtime/allocator*
+updated: 20270101T083436Z
+doing: reviewing Core filesystem indexing batch sizing
+files: std/modules/core/src/filesystem/fileindex.swg; related Core filesystem tests

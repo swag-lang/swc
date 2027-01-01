@@ -1866,12 +1866,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
   the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 567 of 581. All three module
-  setup files are strict. Of 779 application test files, 492 remain unmarked. Scope's strict
+  setup files are strict. Of 782 application test files, 492 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Evidence: a strict probe of SwagCapture's `ActionFlatten` reports a missing keep clause for
+  `evt.icon.imageList` in `updateFromTable`, and missing `waits` clauses for icon construction and
+  `timeline.stop`. The marker was removed and the Release application build passes; the action
+  needs its GUI contracts before it can join the strict sources.
+- Evidence: the `Package.DocumentProperties.read` case is strict in `docproperties.read.swg` and
+  passes in Release on Linux. The `ViewerFileFacts.clipboardText` model test is strict in
+  `viewerfilefacts.model.swg`, and the Properties document parser test is strict in `properties.parse.swg`;
+  both also pass in Release on Linux. The remaining five `docproperties.swg` tests, two
+  `viewerfilefacts.swg` tests and the `properties.swg` UI test pass natively on Linux. Syntax audits
+  count Scope tests at 237/593 strict on Linux and 238/589 on Windows. The Windows semantic checks
+  for these three strict files are blocked before their test bodies by 74 Prism compile-time errors
+  in `#run` shader generation that calls `GetCurrentProcessId`, plus an unused parameter in
+  `visibilityraster.swg`; this does not establish a Windows test pass.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
   reading API tests pass natively in both Release configurations and check for Windows. The
   Linux Release application also builds. The encoding probes, reading-column layout, and

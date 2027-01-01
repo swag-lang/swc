@@ -1884,6 +1884,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   The separate seeded-caster case reached its classic-level assertion but still failed its
   fourth-cascade depth comparison after the offset fix; investigate that difference and the
   remaining cases independently.
+- Outcome: the CPU shadow cut also keeps clusters when the classic fallback it would select is
+  not resident, as the GPU gate already did. The first case now compares the depths of all four
+  cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
+  virtual-shadow cut can still select its coarser resident classic level at the normal shadow
+  error. The seeded-caster depth discrepancy remains open.
 
 ## Previous entry identifiers
 

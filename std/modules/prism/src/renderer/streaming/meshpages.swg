@@ -786,6 +786,20 @@ private impl Renderer
             classic -= 1
         }
 
+        // A hard virtual-shadow cut can use a finer error for its clusters than for its
+        // classic fallback. Match the GPU gate: compare only when the classic level it
+        // would actually draw is resident, without streaming it solely for this choice.
+        var drawable = classic
+        while .meshShadowError > view.error and drawable + 1 < streamed.levels.count and
+              streamed.levels[drawable + 1].error * scale <= .meshShadowError
+        {
+            drawable += 1
+        }
+        if drawable < .primitives[item.primitive].levelResident
+        {
+            return true
+        }
+
         let indexLimit = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }

@@ -156,6 +156,7 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(seededShadowViews(ref onGpu).views == onGpu.shadows.viewCount, "a shadow view does not seed its casters")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the casters the GPU cuts shadow other pixels than those the CPU cuts")
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "cluster cut")
     let buckets = culling.shadowBuckets.count
 
     // The casters' distances from the light, which the GPU's cut writes for each cluster, move

@@ -341,6 +341,12 @@ impl GpuTextureEncoder
                 let params = NormalPush{rgba, push.destination, width, height, fits, inner}
                 try .compute.dispatch(ref commands, fitNormals, params, columns, rows)
             }
+            else if channels == 2
+            {
+                let pairs  = try Gpu.Canvas.Elements!{U32x4}.fromDescriptor(output.descriptor)
+                let params = PairPush{push.source, pairs, width, height, fits, inner}
+                try .compute.dispatch(ref commands, fitPair, params, columns, rows)
+            }
             else
             {
                 let params = ChannelPush{push.source, push.destination, width, height, fits, inner, cast(u32, channels)}
@@ -1690,6 +1696,43 @@ private func fitChannels(push: ChannelPush)
     let words  = fitChannelRows(rows, fits, push.innerOffset)
     output[offset]     = words.x
     output[offset + 1] = words.y
+}
+
+private struct PairPush
+{
+    source:      Gpu.Canvas.ConstElements!{u32}
+    destination: Gpu.Canvas.Elements!{U32x4}
+    width:       u32
+    height:      u32
+    fits:        Gpu.Canvas.ConstElements!{u32}
+    innerOffset: u32
+}
+
+// Each invocation owns both halves of a BC5 block. Red and green share
+// row addresses and write one contiguous 16-byte result.
+#[Swag.Shader.Compute(32, 2)]
+private func fitPair(push: PairPush)
+{
+    let at      = Swag.Shader.globalInvocationId().xy
+    let columns = (push.width + 3) / 4
+    if at.x >= columns or at.y >= (push.height + 3) / 4
+    {
+        return
+    }
+
+    let pixels = push.source.items()
+    let output = push.destination.items()
+    let top    = push.height - 1 - at.y * 4
+    let stride = columns * 2
+    let a      = at.x + top * stride
+    let b      = at.x + (Swag.max(top, 1) - 1) * stride
+    let c      = at.x + (Swag.max(top, 2) - 2) * stride
+    let d      = at.x + (Swag.max(top, 3) - 3) * stride
+    let red: U32x4   = [pixels[a], pixels[b], pixels[c], pixels[d]]
+    let green: U32x4 = [pixels[a + columns], pixels[b + columns], pixels[c + columns], pixels[d + columns]]
+    let x = fitChannelRows(red, push.fits, push.innerOffset)
+    let y = fitChannelRows(green, push.fits, push.innerOffset)
+    output[at.y * columns + at.x] = [x.x, x.y, y.x, y.y]
 }
 
 private struct NormalPush

@@ -16,8 +16,8 @@ func preparedVertex()->PreparedVertex => {[0, 0, 0, 1]}
 #[Swag.Shader.Fragment]
 func preparedFragment()->F32x4 => [0, 1, 0, 1]
 
-// A pipeline whose shaders need no compilation passes before one that compiles, and is the only
-// one that a renderer waits for.
+// A pipeline whose shaders need no compilation passes before one that compiles, and is not
+// reported as compiling.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -34,12 +34,15 @@ func preparedFragment()->F32x4 => [0, 1, 0, 1]
     let compiled = expect device.queueMaterialPipeline(unknown, essential: false)
     defer gpu.destroyPipeline(compiled)
     Threading.waitUntil("the lookup of a missing shader ends", func|device|()->bool => not device.cookJobs[0].lookup.isPending())
-    Swag.require(not device.awaitsCachedPipelines(), "a compilation held the picture")
+    Swag.require(device.isCompiling(compiled))
 
-    let cached = expect device.queueMaterialPipeline(known, essential: false)
+    // The baked pair of a material, for a program without a compiler, changes nothing.
+    var material = known
+    material.fallback = {vertex: "//@swag bakedVertex\n", fragment: "//@swag bakedFragment\n"}
+    let cached = expect device.queueMaterialPipeline(material, essential: false)
     defer gpu.destroyPipeline(cached)
     Threading.waitUntil("the lookup of a known shader ends", func|device|()->bool => not device.cookJobs[1].lookup.isPending())
-    Swag.require(device.awaitsCachedPipelines())
+    Swag.require(not device.isCompiling(cached) and not (expect device.materialPipelineReady(cached)))
     scope
     {
         Sync.scopedLock(ref device.pipelineLock)
@@ -48,6 +51,10 @@ func preparedFragment()->F32x4 => [0, 1, 0, 1]
     }
 
     device.setPipelineConcurrency(1)
-    Threading.waitUntil("the known pipeline is ready", func|device|()->bool => not device.awaitsCachedPipelines())
-    Swag.require(expect device.materialPipelineReady(cached))
+    Threading.waitUntil("the known pipeline is ready", func|device, cached|()->bool
+    {
+        device.publishCompletedPipelines()
+        return expect device.materialPipelineReady(cached)
+    })
+    Swag.require(not device.isCompiling(cached))
 }

@@ -1569,10 +1569,7 @@ impl Renderer
                     let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
                     let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
 
-                    if not try .materialPipelineReady(shading, ref .pipelines) or
-                       not try .materialPipelineReady(depth, ref .pipelines) or
-                       not try .materialPipelineReady(gbuffer, ref .pipelines) or
-                       not try .materialPipelineReady(visibility, ref .pipelines)
+                    if not try .cameraPipelinesReady(gpu, {depth: depth, shading: shading, gbuffer: gbuffer, visibility: visibility})
                     {
                         continue
                     }

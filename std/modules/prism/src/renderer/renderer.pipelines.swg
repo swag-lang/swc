@@ -320,13 +320,27 @@ internal impl Renderer
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
 
-        // The lanes build the fallbacks first, whatever the order of the requests.
-        if not baseOnly and exact == missing
+        if baseOnly
         {
-            discard cache.add(key, try .compile(key))
+            return fallback
         }
 
-        return fallback
+        // The lanes build the fallbacks first, whatever the order of the requests.
+        let own = exact != missing ? exact : cache.add(key, try .compile(key))
+
+        // The fallback stands in for a compilation. A material whose shaders are in the cache only
+        // waits for the driver: the camera draws the surface once its own pipeline is there.
+        return isCameraPass(key.pass()) and not .deferredPipelines.isCompiling(cache.handle(own)) ? own : fallback
+    }
+
+    // Passes that draw a surface only once all its pipelines are ready ([[cameraPipelinesReady]]).
+    func isCameraPass(pass: ShadingPass)->bool
+    {
+        switch pass
+        {
+        case .Depth, .Opaque, .GBuffer, .Visibility, .Transparent: return true
+        default: return false
+        }
     }
 
     // Creates the forward pipeline of `pipelineKey`.

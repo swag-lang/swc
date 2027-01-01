@@ -139,12 +139,39 @@ internal impl Renderer
                 visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged) : PipelineCache.Missing}
     }
 
-    mtd cameraPipelinesReady(pipelines: CameraPipelines, optional = false)->bool fail
+    // Reports whether the camera can draw `gpu` with `pipelines`, and requests what is missing.
+    mtd cameraPipelinesReady(gpu: *const GpuPrimitive, pipelines: CameraPipelines, optional = false)->bool fail
     {
         return try .materialPipelineReady(pipelines.shading, ref .pipelines, optional) and
                try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
                try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
-               try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional)
+               try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional) and
+               .materialTexturesReady(gpu.material)
+    }
+
+    // Reports whether no image of `material` is about to replace its neutral texel. A surface
+    // enters the picture with its textures, unless one of them must be cooked or cannot be read.
+    mtd materialTexturesReady(material: u32)->bool
+    {
+        let state = ref .materials[material]
+        if state.texturesReady
+        {
+            return true
+        }
+
+        if let images = .imageStreaming
+        {
+            if material + 1 < images.useFirst.count
+            {
+                for use in images.uses.toSlice()[images.useFirst[material] until images.useFirst[material + 1]] where images.awaitsFirstLevel(use.image)
+                {
+                    return false
+                }
+            }
+        }
+
+        state.texturesReady = true
+        return true
     }
 
     // When a classic level can draw, all the paged coverage passes must be usable before it leaves.
@@ -156,7 +183,7 @@ internal impl Renderer
         }
 
         let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade, screenSpace, paged: true)
-        return try .cameraPipelinesReady(pipelines, optional: true)
+        return try .cameraPipelinesReady(gpu, pipelines, optional: true)
     }
 
     // Request each active capture variant once. An integrated capture also keeps the ordinary
@@ -386,7 +413,7 @@ internal impl Renderer
                 let cached       = ref readyPipelines[bucket]
                 let alreadyReady = cached.key == pipelineKey
                 pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
-                let ready = alreadyReady or try .cameraPipelinesReady(pipelines)
+                let ready = alreadyReady or try .cameraPipelinesReady(gpu, pipelines)
                 if not gpu.indexCount
                 {
                     .meshStreaming?.noteCameraBase(item.primitive, ready)

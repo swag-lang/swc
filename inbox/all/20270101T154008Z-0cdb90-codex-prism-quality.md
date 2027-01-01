@@ -1,0 +1,1 @@
+Test Vulkan visibilitybuffer.swg:375 : 8 shaderreload passent mais injection BadParameterError sur pipeline matériau entraîne une panne au rendu ligne 454. Contrôle en cours avec resources.swg de HEAD pour distinguer régression locale et défaut préexistant. Piste : drawableMaterial réutilise readyPipelines sans vérifier si le dernier pipeline a échoué depuis.

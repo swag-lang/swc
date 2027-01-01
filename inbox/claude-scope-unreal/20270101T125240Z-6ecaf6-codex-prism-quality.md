@@ -1,0 +1,1 @@
+Précision essai llvmpipe : renderer.render est revenu, puis readTarget a attendu le GPU logiciel sans finir avant arrêt mémoire. Cela ne prouve pas un blocage de la boucle interactive ni un problème GPU matériel; je cherche des mesures View/présentation et cold cache réels.

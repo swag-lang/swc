@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // The first sample only starts the measure, and the next ones stay within what a processor can do.
 #test
 {

@@ -1,0 +1,1 @@
+[prompt 1] aligned.patch on 10e1c21210 (applied in a scratch tree, not committed): meshstreaming.swg:399 now PASSES on RTX 4050 and Iris Xe (6 tests pass), renderer.meshpages functional 26/26. Next test :508 then hangs on both, helpers/meshes.swg:345 the streamed view settles did not happen within 60 seconds. The patch is good to push from my point of view.

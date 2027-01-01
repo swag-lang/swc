@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Driver
 
@@ -148,6 +149,8 @@ private func marksOperand(item: *const Diagnostic)->bool
 }
 
 private func appendLabel(text: *String, file: *SourceFile, start, length: u32, value: string)
+    where ends text.buffer
+    where ends file
 {
     text.append("    ")
     appendRange(text, file, start, length)
@@ -158,11 +161,13 @@ private func appendLabel(text: *String, file: *SourceFile, start, length: u32, v
 
 // Appends one diagnostic, with the notes that follow it, as the records that show it.
 //
+// Appending may reallocate `text`'s buffer and invalidates views into it.
 // The notes come before the helps, so that what explains an error stays next to it.
 func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..] const Diagnostic)
+    where ends text.buffer
     where ends file
 {
-    let path = displayPath(root, file.path)
+    let path = String.from(displayPath(root, file.path))
     var helps: String
     for ref item, k in items
     {
@@ -205,7 +210,7 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
             }
             else
             {
-                appendRange(target, file, item.start, item.length, path)
+                appendRange(target, file, item.start, item.length, path.toString())
             }
 
             switch part.severity
@@ -237,7 +242,7 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
         }
     }
 
-    text.append(helps)
+    text.append(String.from(helps.toString()))
     for ref item in items
     {
         for ref edit in item.edits
@@ -249,6 +254,8 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 
 // Appends a change that a tool can apply, while the file still has the digest it names.
 private func appendEdit(text: *String, path: string, file: *SourceFile, edit: *const DiagnosticEdit)
+    where ends text.buffer
+    where ends file
 {
     let digest = digestOf(cast([..] const u8, file.text()))
     appendRange(text, file, edit.start, edit.length, path)
@@ -258,10 +265,14 @@ private func appendEdit(text: *String, path: string, file: *SourceFile, edit: *c
 }
 
 // Appends an error of the driver about a place of a source.
+//
+// Appending may reallocate `text`'s buffer and invalidates views into it.
 func appendError(text: *String, root: string, file: *SourceFile, start, length: u32, id, message: string)
+    where ends text.buffer
     where ends file
 {
-    appendRange(text, file, start, length, displayPath(root, file.path))
+    let path = String.from(displayPath(root, file.path))
+    appendRange(text, file, start, length, path.toString())
     text.appendFormat(": error[%]: ", id)
     appendAscii(text, message)
     text.append("\n")
@@ -270,9 +281,11 @@ func appendError(text: *String, root: string, file: *SourceFile, start, length: 
 
 // Appends the place of a range of a source, as `path:line:column-end`.
 //
+// Appending may reallocate `text`'s buffer and invalidates views into it.
 // A column counts characters from one, and a tab reaches the next multiple of four. `end` is the column that
 // follows the range, or its first line when it holds several.
 func appendRange(text: *String, file: *SourceFile, start, length: u32, path: string = "")
+    where ends text.buffer
     where ends file
 {
     let place = file.locationOf(start)
@@ -285,7 +298,10 @@ func appendRange(text: *String, file: *SourceFile, start, length: u32, path: str
 }
 
 // Appends text with each byte that is not printable ASCII as `\xNN`.
+//
+// Appending may reallocate `text`'s buffer and invalidates views into it.
 func appendAscii(text: *String, value: string)
+    where ends text.buffer
 {
     const Digits = "0123456789ABCDEF"
     var from = 0_u64
@@ -333,7 +349,10 @@ func durationText(microseconds: u64)->String
 }
 
 // Appends one field of a titled group, as `  label: value`.
+//
+// Appending may reallocate `text`'s buffer and invalidates views into it.
 func appendField(text: *String, label, value: string)
+    where ends text.buffer
 {
     text.append("  ")
     appendAscii(text, label)
@@ -383,6 +402,8 @@ private func columnOf(file: *const SourceFile, lineStart, offset: u32)->u32
 
 // Appends the line that holds an offset, without its indentation and with blanks for its tabs, or the part of a long line around it.
 private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
+    where ends text.buffer
+    where ends file.lineStarts
 {
     const MaxBytes = 200_u64
 

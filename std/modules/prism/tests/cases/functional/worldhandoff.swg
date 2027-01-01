@@ -2020,3 +2020,47 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
     Swag.require(mirror.environmentIntensity == 2 and mirror.drawAtmosphere)
 }
+
+// View's render-only mirrors keep slot and ray identity, but not the producer's node pose work.
+#test
+{
+    var scene = rowScene(64)
+    var source, publicMirror, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    Swag.require(source.nodeWorlds.count == scene.nodes.count and source.nodeParents.count == scene.nodes.count)
+    let deformed = source.addDeformed(0, Matrix4x4.createIdentity(), jointCount: 2, weightCount: 4)
+    source.setMorphWeights(deformed, [0.25_f32])
+
+    var publicHandoff, handoff, relay: WorldHandoff
+    Swag.require(publicHandoff.publish(ref source) and publicHandoff.receive(ref publicMirror) == 1)
+    Swag.require(publicMirror.nodeWorlds.count == source.nodeWorlds.count and publicMirror.nodeParents.count == source.nodeParents.count)
+    Swag.require(handoff.publish(ref source) and handoff.receiveForRender(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(mirror.nodeWorlds.capacity == 0 and mirror.nodeParents.capacity == 0 and mirror.nodeReached.capacity == 0 and
+                 mirror.nodeShown.capacity == 0 and mirror.nodeRefreshes.capacity == 0)
+    Swag.require(mirror.placementSources.toSlice() == source.placementSources.toSlice() and
+                 mirror.placementNodes.toSlice() == source.placementNodes.toSlice() and
+                 mirror.nodePlacements.toSlice() == source.nodePlacements.toSlice())
+    Swag.require(relay.publish(ref mirror) and relay.receiveForRender(ref frame) == 1)
+    requireMirror(ref frame, ref source)
+    Swag.require(mirror.deformationData() == source.deformationData() and frame.deformationData() == source.deformationData())
+    Swag.require(frame.placementSources.toSlice() == source.placementSources.toSlice() and
+                 frame.placementNodes.toSlice() == source.placementNodes.toSlice() and
+                 frame.nodePlacements.toSlice() == source.nodePlacements.toSlice())
+
+    scene.nodes[5].translation.y = 3
+    discard source.refresh(ref scene, [5_u32])
+    source.setMorphWeights(deformed, [0.5_f32])
+    Swag.require(handoff.publish(ref source) and handoff.receiveForRender(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receiveForRender(ref frame) == 1)
+    requireMirror(ref mirror, ref source)
+    requireMirror(ref frame, ref source)
+    Swag.require(mirror.deformationData() == source.deformationData() and frame.deformationData() == source.deformationData())
+    Swag.require(source.nodeWorlds.count == scene.nodes.count)
+
+    // Replacing the producer requires another full snapshot with the same render-only contract.
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source) and handoff.receiveForRender(ref mirror) == 1)
+    Swag.require(mirror.nodeWorlds.capacity == 0 and mirror.nodeParents.capacity == 0)
+    requireMirror(ref mirror, ref source)
+}

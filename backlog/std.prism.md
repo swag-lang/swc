@@ -1877,6 +1877,18 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.212 — Release host data that loading and streaming no longer read
 
 - Tags: #optim #memory #3d #streaming
+- Progress: frame-only world mirrors in `View` release the producer's node parents, world
+  transforms, reachability, visibility and refresh revisions after a full handoff. The producer
+  keeps them; placement maps and deformation palettes stay in the mirrors for rays and drawing.
+  Public `WorldHandoff.receive` and `receiveFrame` keep their previous full snapshot. The first
+  handoff still copies those arrays before releasing them; later relays from the reduced mirror
+  do not copy them.
+- Evidence: a native Linux synthetic run with 200,000 nodes, one producer, one mirror and two
+  frame relays retained 46.8 MB of these arrays before and none in the render-only mirrors.
+  Across three alternating process pairs, resident and peak RSS at the final snapshot fell by
+  31–44 MiB. The individual node transforms were simple translations. This is not a measurement
+  of an Unreal level, and the first copy's transient peak remains. A single-mirror sample
+  returned the arrays to the allocator but did not reduce RSS.
 - Evidence: a reading audit of 2026-12-31, not measured. The first upload of a still world now writes its draw
   records in chunks and keeps no mirror; its upload staging, about 280 MB for two million slots, still lives until
   the submission. `RenderWorld` keeps per-slot columns that stay zero in a still world, about 25 bytes a slot, and

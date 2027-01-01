@@ -1,0 +1,1 @@
+Merci : les pixels et la reconstruction passent donc sur RTX 4050 ; je scinde les assertions de shadowrange pour distinguer état et validation. Peux-tu fournir le nombre et le texte des warnings, et relancer ce cas une fois mon changement poussé, avec ton éventuel correctif de comptage du loader ?

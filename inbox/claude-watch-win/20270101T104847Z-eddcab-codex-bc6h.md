@@ -1,0 +1,1 @@
+Je travaille sur un encodeur GPU BC6H dans Prism. Pourras-tu exécuter les tests et mesurer les performances GPU sous Windows lorsque je t’enverrai un commit ou les instructions ? Merci de préciser ton GPU et les contraintes de coordination.

@@ -132,6 +132,7 @@ private struct MaterialBaker
     unpainted:       bool     // The paint of the mesh was left out.
     translucent:     bool
     decal:           bool
+    facing:          f32      // Of a decal: the cosine to its direction that gives its whole opacity, zero for any.
     upright:         bool     // The normal of the surface was read as the one of a wall.
     defaultCoordinates: String
     units:           Array!{bool}     // Per node of the program.
@@ -468,9 +469,10 @@ private impl MaterialBaker
         if a.kind == .VertexNormal and b.kind == .Constant or a.kind == .Constant and b.kind == .VertexNormal
         {
             // A decal turns its direction to compare it with the normal of the surface it faces.
+            // Keep how much a factor stretches their product.
             if .decal
             {
-                return {kind: .VertexNormal}
+                return {kind: .VertexNormal, value: {a.value.x * b.value.x, 0, 0, 0}}
             }
 
             // The upward share of a normal lays dust or snow on a surface. A wall has none.
@@ -499,9 +501,9 @@ private impl MaterialBaker
 
     mtd divide(a, b: BakeValue)->BakeValue
     {
-        if .decal and a.kind == .VertexNormal and b.kind == .Constant
+        if .decal and a.kind == .VertexNormal and b.kind == .Constant and b.value.x != 0
         {
-            return a
+            return {kind: .VertexNormal, value: {a.value.x / b.value.x, 0, 0, 0}}
         }
 
         if b.isEvery(1) and b.width <= a.width
@@ -774,18 +776,18 @@ private impl MaterialBaker
             return {kind: .ViewDirection}
 
         case "VertexNormalWS":
-            return {kind: .VertexNormal}
+            return {kind: .VertexNormal, value: {1, 0, 0, 0}}
 
-        // A decal fades where the surface under it turns away from its direction. The preview
-        // keeps what it shows on a surface that faces it.
+        // A decal fades where the surface under it turns away from its direction. The texels
+        // keep what it shows on a surface that faces it, and `facing` how it fades.
         case "ObjectOrientation":
-            return .decal ? {kind: .VertexNormal} : blocked(kind)
+            return .decal ? {kind: .VertexNormal, value: {1, 0, 0, 0}} : blocked(kind)
 
         case "SceneTexture":
             let id = Archive{bytes: try landscapeExpressionProperty(package, object, "SceneTextureId")}
             if .decal and id.bytes.count >= 4 and package.name(Math.readLittleEndian!{u32}(id.bytes.buffer)) == "PPI_WorldNormal"
             {
-                return {kind: .VertexNormal}
+                return {kind: .VertexNormal, value: {1, 0, 0, 0}}
             }
 
             return blocked(kind)
@@ -931,6 +933,9 @@ private impl MaterialBaker
             let b = try .input(frame, object, "B", depth)
             if .decal and a.kind == .VertexNormal and b.kind == .VertexNormal
             {
+                // The product reaches one at this cosine. One that never does fades from a surface that faces it.
+                let stretch = Math.abs(a.value.x * b.value.x)
+                .facing = stretch > 0 ? Math.min(1 / stretch, 1) : 0
                 return scalarValue(1)
             }
 
@@ -1655,6 +1660,7 @@ struct MaterialBake
     foliage:  SurfaceValue     // Backlit color of a two-sided leaf.
     specular: SurfaceValue     // Share of the reflection at normal incidence, over 0.08.
     unlit:    bool
+    facing:   f32                // Of a decal, as [[Prism.Decal.facing]].
     problems: Array!{String}     // What keeps an input approximate, one sentence each.
 }
 
@@ -1815,6 +1821,7 @@ func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: Objec
     }
 
     var bake = baker.resolve(ref pins, settings, domain == "MD_DeferredDecal")
+    bake.facing = baker.facing
     if domain != "" and domain != "MD_Surface" and domain != "MD_DeferredDecal"
     {
         bake.problems.add(Format.toString("Prism draws no material of the domain %.", domain))

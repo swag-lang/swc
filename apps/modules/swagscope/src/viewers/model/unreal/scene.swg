@@ -899,6 +899,11 @@ private impl SceneReader
             target.rotation    = unrealRotation(placement.rotation)
             target.scale       = placement.scale
             target.visible     = placement.visible
+            if let facing = .materialLibrary.decalFacings.tryFind(material)
+            {
+                source.facing = facing.value
+            }
+
             .surfaces.addDecal(node, material, source)
         }
         else if .result.scene.nodes[node].visible

@@ -126,6 +126,7 @@ struct SurfaceSource
     phong:             PhongInputs
     liquid:            LiquidMedium     // Of a surface of water.
     isLiquid:          bool
+    facing:            f32              // Of a decal, as [[Prism.Decal.facing]].
     alphaMode:         Prism.AlphaMode
     cutoff:            f32 = 0.33333
     doubleSided:       bool
@@ -619,6 +620,7 @@ private func applyBake(result: *SurfaceSource, mounts: *ProjectMounts, package: 
         return
     }
 
+    result.facing = baked.bake.facing
     result.foliage = #move baked.bake.foliage
     result.blockedProblem = baked.bake.blockedProblem
     result.spatialProblems = baked.bake.spatialProblems

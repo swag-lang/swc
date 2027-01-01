@@ -10,6 +10,7 @@ struct DecalSource
     materialSet: bool
     size:        Vector3 = {1.28, 2.56, 2.56}
     order:       s32
+    facing:      f32     // As [[Prism.Decal.facing]].
 }
 
 private struct PlacedDecal
@@ -17,6 +18,7 @@ private struct PlacedDecal
     node, material: u32
     order: s32
     size:  Vector3
+    facing: f32
 }
 
 private struct PlacedWater
@@ -38,7 +40,7 @@ impl MapSurfaces
     mtd addDecal(node, material: u32, source: DecalSource)
         where ends .decals
     {
-        .decals.add({node, material, source.order, source.size})
+        .decals.add({node, material, source.order, source.size, source.facing})
     }
 
     mtd addWater(node: u32, local: Prism.Bounds, ocean: bool, requireAligned = false)
@@ -65,7 +67,7 @@ impl MapSurfaces
             let box  = axes.multiplied(transforms[decal.node])
             if Math.abs(box.determinant()) > 1e-12
             {
-                scene.decals.add({boxToWorld: box, material: decal.material, coversRelief: true})
+                scene.decals.add({boxToWorld: box, material: decal.material, facing: decal.facing, coversRelief: true})
             }
         }
 

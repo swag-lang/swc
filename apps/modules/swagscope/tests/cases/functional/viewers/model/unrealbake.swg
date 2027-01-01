@@ -678,7 +678,7 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     Swag.require((expect computeTexels(ref program, sources.toSlice(), .Data, 4)).width == 4)
 }
 
-// A decal keeps the opacity of a surface that faces it.
+// A decal keeps the opacity of a surface that faces it, and tells from which angle it fades.
 #test
 {
     var graph = GraphWriter.create()
@@ -686,7 +686,8 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     let normal = graph.end("MaterialExpressionVertexNormalWS")
     graph.begin()
     let direction = graph.end("MaterialExpressionObjectOrientation")
-    let turned    = graph.binary("MaterialExpressionMultiply", direction, graph.constant(-1))
+    let reversed  = graph.binary("MaterialExpressionMultiply", direction, graph.constant(-1))
+    let turned    = graph.binary("MaterialExpressionDivide", reversed, graph.constant(0.5))
     let facing    = graph.binary("MaterialExpressionDotProduct", normal, turned)
     let mask      = graph.texture("/Game/Mask", "SAMPLERTYPE_Masks")
     let opacity   = graph.binary("MaterialExpressionMultiply", mask, facing, 1)
@@ -697,6 +698,7 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
 
     let bake = graph.bake({alphaMode: .Blend, tangentNormal: true})
     Swag.require(bake.problems.isEmpty() and pinValue(ref bake, .Opacity).texture == "/Game/Mask")
+    Swag.require(bake.facing == 0.5)
 }
 
 // A parameter bound to the custom primitive data reads the numbers of the placed component, and

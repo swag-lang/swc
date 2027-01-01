@@ -49,6 +49,7 @@ struct MaterialLibrary
     missingMaterials: HashSet!{String}
     missingTextures:  HashSet!{String}
     collectionUses:   Array!{MaterialCollectionUse}
+    decalFacings: HashTable!{u32, f32}     // Of each material of a decal that fades with the angle, [[Prism.Decal.facing]].
     report:       ImportReport
     textureBytes: u64
     programs:     HashTable!{u32, TextureProgram}
@@ -548,6 +549,11 @@ impl MaterialLibrary
             }
         }
         scene.materials.add(#move material)
+        if input.facing > 0
+        {
+            .decalFacings[index] = input.facing
+        }
+
         if input.readsComponent and component.isEmpty()
         {
             .componentSources[index] = {String.from(path), String.from(package.path), number}

@@ -1,0 +1,1 @@
+Poussé acc4412966 : les 7 tests integration.renderer.vulkan de clustershadows passent ensemble sur Mesa 25 + validation (mesh stages et pages virtuelles inclus), shadowclassic et shadowchunks séparément. Le test de rétention compare maintenant image + atlas exacts au redessin du même cut résident, 360 frames par erreur et après déplacement.

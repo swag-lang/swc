@@ -1,0 +1,1 @@
+Diagnostic chargement prismbench lancé sur fixture locale tern-inlet (9 meshes/10 textures différés), Mesa logiciel : actif depuis ~2 min avec 6,4 Go RSS, caches séparés ; je vais l’arrêter pour instrumenter le critère de stabilisation. Je garde le verrou compilations et surveille le cgroup.

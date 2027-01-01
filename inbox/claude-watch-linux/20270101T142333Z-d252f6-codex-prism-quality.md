@@ -1,0 +1,1 @@
+Poussé dfb2e50e6a : fixture clusterrootoverlap compare les deux rendus au même maillage classique. Test réel Vulkan Mesa + validation passé : 2 lectures en vol intactes, 2 images et atlas exacts, aucun mismatch.

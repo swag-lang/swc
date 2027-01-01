@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -22,7 +23,11 @@ func interfacePlace(options: *const Options, name: string, roots: [..] const Str
     {
         for kind in ["shared-library", "static-library", "export"]
         {
-            let place = Path.combine(absolutePath(options.directory, root.toString()), name, kind, configurationName(options.configuration), "x86_64")
+            let directory = absolutePath(options.directory, root.toString())
+            let library   = Path.combine(directory.toString(), name)
+            let kindPlace = Path.combine(library.toString(), kind)
+            let config    = Path.combine(kindPlace.toString(), configurationName(options.configuration))
+            let place     = Path.combine(config.toString(), "x86_64")
             if isInterface(place)
             {
                 return place

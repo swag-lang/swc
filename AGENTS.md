@@ -57,6 +57,11 @@ The repository is public, so never write a secret, a credential or personal data
 `sessions` with this command is allowed to every session without asking; it authorizes no other push.
 A session that cannot push says so to its owner, and reads all the same.
 
+## Limits Follow The Machine
+
+Never hard-code a maximum for memory, bytes, threads, queues or work per frame. A fixed number may only be a minimum. See
+[modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md#never-hard-code-a-maximum).
+
 ## Campaign Prompts
 
 A request to run a prompt by its name or number, such as "lance le prompt release", asks for the campaign of that

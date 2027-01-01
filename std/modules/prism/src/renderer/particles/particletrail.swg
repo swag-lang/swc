@@ -34,25 +34,10 @@ struct ParticleTrailStrip
 
 internal impl ParticleTrailStrip
 {
-    const MaxPoints = 1024_u32
-    const MaxPointsPerView = 16384_u32
-
     func validateAll(strips: [..] const ParticleTrailStrip) fail
     {
-        var points = 0_u64
-        if strips.count > MaxPointsPerView
-        {
-            fail Errors.BadParameterError{"too many particle trails in this view"}
-        }
-
         for ref strip in strips
         {
-            if strip.points.count > MaxPoints or strip.points.count > MaxPointsPerView - points
-            {
-                fail Errors.BadParameterError{"particle trails accept 1024 points per strip and 16384 points per view"}
-            }
-
-            points += strip.points.count
             if not validAppearance(strip.emission, strip.softDistance)
             {
                 fail Errors.BadParameterError{"particle trail emission and fade distance must be finite and nonnegative"}
@@ -76,7 +61,7 @@ struct ParticleTrailSettings
 {
     public
     {
-        capacity:       u32 = 96     // Maximum number of points, from 2 to 1024.
+        capacity:       u32 = 96     // Maximum number of points, two at least.
         lifetime:       f32 = 0.5    // Time for each point to fade out, in seconds, positive.
         spacing:        f32 = 0.03   // Minimum distance between stored points on straight runs, in meters, positive.
         tailWidthScale: f32 = 0.15   // Width multiplier at the oldest age, from 0 to 1.
@@ -116,7 +101,7 @@ impl ParticleTrail
     // Creates an empty trail. Fails if any setting is outside its documented range.
     func create(settings: ParticleTrailSettings = {})->ParticleTrail fail
     {
-        if settings.capacity < 2 or settings.capacity > ParticleTrailStrip.MaxPoints or
+        if settings.capacity < 2 or
            not Math.isFinite(settings.lifetime) or settings.lifetime <= 0 or
            not Math.isFinite(settings.spacing) or settings.spacing <= 0 or
            not (settings.tailWidthScale >= 0 and settings.tailWidthScale <= 1) or

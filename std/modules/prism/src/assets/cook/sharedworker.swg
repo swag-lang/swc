@@ -139,7 +139,7 @@ internal impl CacheTier
                             return
                         }
 
-                        if not job.producer and block.total > MaxSharedIndexBytes
+                        if not job.producer and block.total > maxSharedIndexBytes()
                         {
                             return
                         }

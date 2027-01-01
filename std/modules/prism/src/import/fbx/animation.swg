@@ -3,7 +3,8 @@
 using Core, Core.Math
 
 // Numbers in all the baked keyframes of a scene.
-private const MaxBakedValues = 64 * 1024 * 1024_u64
+private const MinBakedValues = 64 * 1024 * 1024_u64
+private func maxBakedValues()->u64 => hostLimit(MinBakedValues, 4)
 
 // Pieces one span between two keys can be cut in.
 private const MaxPieces = 65536_f64
@@ -125,7 +126,7 @@ private struct ClipBuilder
 func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
 {
     var result: #returntype
-    var budget = BakeBudget{MaxBakedValues, MaxRepeatedKeys}
+    var budget = BakeBudget{maxBakedValues(), maxRepeatedKeys()}
     for ref object, index in builder.graph.objects where object.kind == .Stack
     {
         try checkImportCancellation("FBX")
@@ -151,7 +152,7 @@ private impl BakeBudget
     {
         if count > .values
         {
-            fail limitError("FBX animations exceed the limit of % baked values", MaxBakedValues)
+            fail limitError("FBX animations exceed the limit of % baked values", maxBakedValues())
         }
 
         .values -= count
@@ -355,7 +356,7 @@ private impl ClipBuilder
         var isRead: Array!{bool}
         curves.resize(objects.count)
         isRead.resize(objects.count)
-        let pieces = Math.min(objects.count, MaxWorkPieces)
+        let pieces = Math.min(objects.count, cast(u64, Swag.workerCount()) * 4)
         runPieces(pieces, func|graph, ref objects, ref curves, ref isRead, pieces|(piece)
         {
             for index in objects.count * piece / pieces until objects.count * (piece + 1) / pieces
@@ -616,16 +617,21 @@ private impl ClipBuilder
     // budget, and one that fails is baked again alone, which gives the error a single thread meets.
     mtd bakeAll(count: u64, bake: func||(u64, *BakeBudget, *Array!{BakedChannel}) fail) fail
     {
-        const ItemsAhead = 32_u64
         let isShared = .keyCount >= MinSharedKeys and Swag.workerCount() > 1
+
+        // Each thread has its next item ready. More would only divide the budget further.
+        let ahead = Math.max(cast(u64, Swag.workerCount()) * 2, 32)
         var first: u64
         while first < count
         {
             try checkImportCancellation("FBX")
-            let items = isShared ? Math.min(count - first, ItemsAhead) : 1_u64
-            var channels: [ItemsAhead] Array!{BakedChannel}
-            var isBaked:  [ItemsAhead] bool
-            var budgets:  [ItemsAhead] BakeBudget
+            let items = isShared ? Math.min(count - first, ahead) : 1_u64
+            var channels: Array!{Array!{BakedChannel}}
+            var isBaked:  Array!{bool}
+            var budgets:  Array!{BakeBudget}
+            channels.resize(items)
+            isBaked.resize(items)
+            budgets.resize(items)
             let share = BakeBudget{.budget.values / items, .budget.repeats / items}
             if items > 1
             {

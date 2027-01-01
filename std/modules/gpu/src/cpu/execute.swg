@@ -151,15 +151,9 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
     }
 }
 
-// Most threads a draw or a dispatch is shared between, each with a module of its own.
-const CpuMaxParts = 8_u32
-
 // Blocks of work a thread takes, one after the other, from the blocks it is dealt: more than one, so
 // that where the work is thick it is not all given to the same thread.
 const CpuBlocksPerPart = 4_u32
-
-// Most blocks a draw or a dispatch is cut into.
-const CpuMaxBlocks = CpuMaxParts * CpuBlocksPerPart
 
 // Fewest invocations a dispatch runs, by count, before its groups are shared between threads.
 const CpuMinParallelInvocations = 256_u64
@@ -174,8 +168,8 @@ const CpuMinBandRows = 8_u32
 const CpuMinParallelPixels = 512_f32
 
 // Returns the number of threads a draw or a dispatch is shared between: the workers of the pool and
-// the thread that waits.
-func cpuParts()->u32 => Math.min(CpuMaxParts, Swag.workerCount() + 1)
+// the thread that waits. Each one has a module of its own.
+func cpuParts()->u32 => Swag.workerCount() + 1
 
 // Decodes `words` again into modules until there are `wanted` of them: a module runs one entry
 // point at a time, so each part that runs at the same time as another needs its own.
@@ -270,7 +264,7 @@ struct CpuBandDraw
     bandRows:    s32     // Rows of a band, even.
     bands:       u32
     parts:       u32      // Threads the bands are dealt to.
-    lists:       [CpuMaxBlocks] Array!{u32}     // The indices of the triangles each band needs, when `binned`.
+    lists:       Array!{Array!{u32}}     // The indices of the triangles each band needs, when `binned`.
     binned:      bool     // Whether each band draws only the triangles of its list.
 }
 
@@ -325,7 +319,9 @@ impl CpuBandDraw
     {
         let height = .state.viewport.height
         let top    = .state.viewport.y
-        var tops: [CpuMaxBlocks + 1] s32
+        var tops: Array!{s32}
+        tops.resize(.bands + 1)
+        .lists.resize(.bands)
         for band in .bands
         {
             tops[band] = band ? Math.min((.firstRow + cast(s32, band) * .bandRows + 1) & ~1, .endRow) : .firstRow

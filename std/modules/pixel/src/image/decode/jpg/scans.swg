@@ -6,8 +6,8 @@
 
 using Swag, Core
 
-// Bounds the decoders kept for a stream that holds many small scans.
-private const MaxQueuedScans = 16
+// Decoders kept on any machine for a stream that holds many small scans. More workers keep more.
+private const MinQueuedScans = 16
 
 // The rows of a scan that later scans can refine.
 #[Swag.NoCopy]
@@ -100,7 +100,7 @@ private impl QueuedScan
 internal struct ScanQueue
 {
     scans:    Array!{QueuedScan}
-    progress: [MaxQueuedScans] ScanProgress
+    progress: Array!{ScanProgress}     // One for each scan that the queue may hold.
 }
 
 private impl ScanQueue
@@ -318,6 +318,7 @@ impl Decoder
     {
         let laneCount = .parallelLanes()
         var queue: ScanQueue
+        queue.progress.resize(Math.max(laneCount * 2, MinQueuedScans))
         for
         {
             var error: Swag.Error
@@ -329,7 +330,7 @@ impl Decoder
                          not .restartInterval and
                          .entropyStart >= 0 and
                          .entropyStart < .streamSize()
-            if not queued or queue.scans.count == MaxQueuedScans
+            if not queued or queue.scans.count == queue.progress.count
             {
                 try queue.flush(laneCount, me)
             }

@@ -9,10 +9,12 @@ const TicksPerSecond = 46186158000_f64
 // Times further than this from zero, about a year and a half, are refused.
 const MaxKeyTime = 1_s64 << 61
 
-private const MaxCurveKeys = 4 * 1024 * 1024_u64
+private const MinCurveKeys = 4 * 1024 * 1024_u64
+private func maxCurveKeys()->u64 => hostLimit(MinCurveKeys, 64)
 
 // Keys the repetitions of the curves of a scene may add.
-const MaxRepeatedKeys = 4 * 1024 * 1024_u64
+const MinRepeatedKeys = 4 * 1024 * 1024_u64
+func maxRepeatedKeys()->u64 => hostLimit(MinRepeatedKeys, 64)
 
 #[Swag.EnumFlags]
 private enum KeyFlags: u32
@@ -118,11 +120,11 @@ impl Curve
             return try readTake(graph, object)
         }
 
-        let times   = try document.integers(graph.member(object, "KeyTime"), MaxCurveKeys)
-        let values  = try document.reals(graph.member(object, "KeyValueFloat"), MaxCurveKeys)
-        let flags   = try document.integers(graph.member(object, "KeyAttrFlags"), MaxCurveKeys)
-        var data    = try document.reals(graph.member(object, "KeyAttrDataFloat"), MaxCurveKeys * 4)
-        let repeats = try document.integers(graph.member(object, "KeyAttrRefCount"), MaxCurveKeys)
+        let times   = try document.integers(graph.member(object, "KeyTime"), maxCurveKeys())
+        let values  = try document.reals(graph.member(object, "KeyValueFloat"), maxCurveKeys())
+        let flags   = try document.integers(graph.member(object, "KeyAttrFlags"), maxCurveKeys())
+        var data    = try document.reals(graph.member(object, "KeyAttrDataFloat"), maxCurveKeys() * 4)
+        let repeats = try document.integers(graph.member(object, "KeyAttrRefCount"), maxCurveKeys())
         if values.count != times.count
         {
             fail invalidError("FBX curve % has % values for % keys", graph.idOf(object), values.count, times.count)
@@ -206,9 +208,9 @@ impl Curve
         var result: #returntype
         while not values.isAtEnd()
         {
-            if result.keys.count >= MaxCurveKeys
+            if result.keys.count >= maxCurveKeys()
             {
-                fail limitError("FBX curve % exceeds the limit of % keys", graph.idOf(object), MaxCurveKeys)
+                fail limitError("FBX curve % exceeds the limit of % keys", graph.idOf(object), maxCurveKeys())
             }
 
             let time = document.integer(element, values.index, Swag.S64.Max)
@@ -659,7 +661,7 @@ impl Curve
             let count = cast(u64, farthest - nearest) + 1
             if count > deref budget / cycleTimes.count
             {
-                fail limitError("FBX animations repeat their curves beyond the limit of % keys", MaxRepeatedKeys)
+                fail limitError("FBX animations repeat their curves beyond the limit of % keys", maxRepeatedKeys())
             }
 
             deref budget -= count * cycleTimes.count

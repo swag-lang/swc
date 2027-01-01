@@ -745,10 +745,9 @@ private impl LosslessFrame
         let ranges    = try .restartRanges(intervals)
         let spans     = ranges.toSlice()
         let samples   = cast(u64, .width) * .height * .components
-        const MinParallelSamples = 4 * 1024 * 1024
-        const MaxLanes = 4_u32
-        let lanes = useWorkers and samples >= MinParallelSamples ?
-                    Math.min(ranges.count, cast(u64, Math.min(Swag.workerCount(), MaxLanes))) : 1_u64
+        const MinLaneSamples = 1024 * 1024
+        let lanes = useWorkers and samples >= 4 * MinLaneSamples ?
+                    Math.min(ranges.count, cast(u64, Swag.workerCount()), samples / MinLaneSamples) : 1_u64
         if lanes < 2
         {
             try .reconstructRestartRanges(destination, spans, rows, 0, ranges.count)

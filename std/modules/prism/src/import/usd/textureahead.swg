@@ -3,10 +3,10 @@
 using Core
 
 // Decoded bytes read ahead that can wait for a material. Beyond, textures are decoded on demand.
-private const MaxWaitingBytes = 256_u64 * 1024 * 1024
+private const MinWaitingBytes = 256_u64 * 1024 * 1024
 
-// Encoded bytes and images that one batch decodes, the images for each thread.
-private const MaxBatchBytes = 64_u64 * 1024 * 1024
+// Encoded bytes on any machine, and images for each thread, that one batch decodes.
+private const MinBatchBytes = 64_u64 * 1024 * 1024
 private const BatchImages   = 4_u64
 
 // Lets the importer read a file before it knows whether it needs it.
@@ -85,7 +85,7 @@ impl TexturesAhead
         }
 
         let first = index.value
-        if not .isTried[first] and .waitingBytes < MaxWaitingBytes
+        if not .isTried[first] and .waitingBytes < Cook.hostTransferBudget(MinWaitingBytes)
         {
             if builder.source is IReadAhead as source
             {
@@ -150,10 +150,11 @@ impl TexturesAhead
 
         var jobs: Array!{Job}
         let limit = (cast(u64, Swag.workerCount()) + 1) * BatchImages
+        let bytes = Math.max(MinBatchBytes, Cook.hostTransferBudget(MinWaitingBytes) / 4)
         var size  = 0_u64
         for index in first until cast(u32, .paths.count) where not .isTried[index]
         {
-            if jobs.count == limit or size >= MaxBatchBytes or Swag.isCancelled()
+            if jobs.count == limit or size >= bytes or Swag.isCancelled()
             {
                 break
             }

@@ -25,9 +25,6 @@ struct VulkanPipelineLane
 
 impl VulkanPipelineLane
 {
-    // Most lanes a device uses, whatever its processor.
-    const MaxCount = 8_u32
-
     // Lanes that build even when memory is low.
     const MinCount = 2_u32
 
@@ -39,7 +36,7 @@ impl VulkanPipelineLane
 
     // Returns how many pipelines a device builds at once: a third of the processor, so that
     // frames and streaming keep the rest. A compile-time run has no threads.
-    func defaultCount()->u32 => Swag.jit() ? 0 : Math.clamp(Hardware.processorCount() / 3, MinCount, MaxCount)
+    func defaultCount()->u32 => Swag.jit() ? 0 : Hardware.processorShare(MinCount, 3)
 
     mtd const isBusy()->bool => .cook != null or .prepared != null
 
@@ -70,15 +67,25 @@ impl VulkanDevice
     // Raising the limit admits waiting work under the device's memory policy.
     public mtd setPipelineConcurrency(limit: u32)
     {
-        let lanes = Math.min(limit, VulkanPipelineLane.MaxCount)
         .pipelineLock.lock()
-        let increased = lanes > .pipelineLaneLimit
-        .pipelineLaneLimit = lanes
+        let increased = limit > .pipelineLaneLimit
+        .pipelineLaneLimit = limit
+        .addPipelineLanes(limit)
         .pipelineLock.unlock()
 
         if increased
         {
             .startPipelines()
+        }
+    }
+
+    // Creates the lanes missing for `count` of them, called under the lock. A lane stays in place, as
+    // its thread holds its address.
+    mtd addPipelineLanes(count: u32)
+    {
+        while .pipelineLanes.count < count
+        {
+            .pipelineLanes.add(Memory.new!{VulkanPipelineLane}())
         }
     }
 
@@ -177,7 +184,7 @@ impl VulkanDevice
             return
         }
 
-        for ref lane in .pipelineLanes where lane.isBusy()
+        for lane in .pipelineLanes where lane.isBusy()
         {
             return
         }
@@ -229,7 +236,7 @@ impl VulkanDevice
 
         var idle: maybe *VulkanPipelineLane
         var busy = 0_u32
-        for ref lane, index in .pipelineLanes
+        for lane, index in .pipelineLanes
         {
             if lane.isBusy()
             {

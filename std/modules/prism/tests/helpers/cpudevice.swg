@@ -22,7 +22,7 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkS
         cache = String.from(testShaderDirectory())
     }
 
-    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: requireChecks or (checkShaders and testShaderChecks()), rayQuery: rayQuery, meshShaders: meshShaders})
+    let result = try Prism.openCpuDevice({heapSize: 4 * 1024 * 1024 * 1024, cacheDirectory: cache.toString(), checkShaders: requireChecks or (checkShaders and testShaderChecks()), rayQuery: rayQuery, meshShaders: meshShaders})
     result.useThreadPool(Env.variable("PRISM_CPU_SERIAL").count == 0)
     return result
 }

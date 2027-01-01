@@ -411,15 +411,13 @@ private func encodeTile(output: *ConcatBuffer, image: *const Image, plan: *const
 
 private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *const WritePlan) fail
 {
-    const MaxWorkers        = 4_u32
     const MinParallelPixels = 400_000_u64
-    const ScratchBudget     = 128_u64 * 1024 * 1024
     let count         = plan.tilesX * plan.tilesY
     let pixels        = cast(u64, plan.width) * plan.height
     let tilePixels    = cast(u64, Math.min(plan.tileSide, plan.width)) * Math.min(plan.tileSide, plan.height)
     let scratch       = tilePixels * (plan.channels * 4 + 8)
-    let budgetWorkers = cast(u32, ScratchBudget / scratch)
-    let workers       = Math.min(Math.min(count, budgetWorkers), Math.min(Swag.workerCount(), MaxWorkers))
+    let budgetWorkers = cast(u32, Math.min(scratchBudget() / scratch, Swag.U32.Max))
+    let workers       = Math.min(count, budgetWorkers, Swag.workerCount())
     let allocator     = Memory.workerAllocator()
     if pixels < MinParallelPixels or
        workers < 2 or
@@ -434,10 +432,10 @@ private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *cons
     }
 
     // The turns take the tiles one by one, and never more than the scratch budget allows at the same time.
-    const MaxBatch = MaxWorkers * 2
     let batch = Math.min(budgetWorkers, plan.tileSide <= 512 ? workers * 2 : workers)
-    var chunks: [MaxBatch] ConcatBuffer
+    var chunks: Array!{ConcatBuffer}
     var first:  u32
+    chunks.resize(batch)
     while first < count
     {
         let active = Math.min(batch, count - first)

@@ -771,12 +771,12 @@ impl Renderer
                 planner.nextDelivery = 0
                 meshes.delivered.clear()
                 // Let new urgent completions overtake the notifications still in the loader.
-                meshes.loader.pumpReady(ref meshes.delivered, 64)
+                meshes.loader.pumpReady(ref meshes.delivered, meshes.slice(64))
             }
 
             // Give older headers a turn and leave time for whole meshes and ready levels.
             while not planner.headers.deferred.isEmpty() and
-                  planner.headers.waiting.count < MeshHeaderQueue.MaxWaiting and
+                  planner.headers.waiting.count < meshes.slice(MeshHeaderQueue.FrameHeaders) and
                   clock.elapsedMicroseconds() < meshes.slice(950)
             {
                 meshes.deliver(planner.headers.deferred.popFront())

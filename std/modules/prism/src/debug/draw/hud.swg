@@ -20,9 +20,8 @@ const HudAnchorCount = 6
 /*
 How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
-Panels share the same type size, inset, padding, and background. The bottom-right log keeps its
-fixed width, while the top-right readings panel is narrower, within the space available at its
-anchor.
+Panels share the same type size, inset, padding, and background. The bottom-right log and the
+top-right readings panel have the same fixed width, within the space available at their anchor.
 Badges at the top left each take a panel of their own. The warnings stand in the top-right panel,
 each in a band on a ground of its severity.
 
@@ -47,6 +46,7 @@ struct HudStyle
         warningInk:    Vector4 = {1, 1, 1, 1}                 // Ink of a warning.
         warningGround: Vector4 = {0.86, 0.36, 0.06, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Warning]].
         errorGround:   Vector4 = {0.82, 0.09, 0.11, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Error]].
+        captureGround: Vector4 = {0.45, 0.2, 0.86, 0.95}      // Ground of the log line of a capture in progress, apart from those of the warnings.
     }
 }
 
@@ -85,7 +85,17 @@ struct HudMessage
         runs:        [..] const HudRun      // Message text, in display order, aligned to the right of the log.
         icon:        HudIcon = .Message     // Symbol beside the line in the log.
         dismissible: bool                   // Whether the log draws a close mark, which [[Prism.DebugDraw.Hud.hit]] reports.
+        ground:      HudGround              // What the log paints behind the line.
     }
+}
+
+// What the bottom-right log of a [[Prism.DebugDraw.Hud]] paints behind a line.
+enum HudGround: u8
+{
+    None        // The ground of the panel.
+    Warning     // [[Prism.DebugDraw.HudStyle.warningGround]].
+    Error       // [[Prism.DebugDraw.HudStyle.errorGround]].
+    Capture     // [[Prism.DebugDraw.HudStyle.captureGround]], for what must be seen at a glance while it runs.
 }
 
 // How far one kind of work of a log group has gone, in units such as files.
@@ -136,6 +146,8 @@ struct HudWarning
         key:      String     // Identity of the warning.
         text:     String     // What is exceeded, on one line.
         severity: HudSeverity = .Error
+        icon:     HudIcon     // What the warning is about, such as the memory; the symbol of its severity when it is none.
+        shownAt:  u64         // Monotonic milliseconds at which a text too long for its line starts to scroll.
     }
 }
 
@@ -169,11 +181,12 @@ Add it to a [[Prism.DebugDraw.Overlay]] with [[Prism.DebugDraw.Overlay.addEmitte
 may then change what it shows, the render thread draws it.
 
 Each panel shares the metrics and colors in [[Prism.DebugDraw.HudStyle]]. Panels fit inside the
-view. A warning, and a message of the bottom-right log written in one face, wraps between words
-when it exceeds its width; other text is cut with an ellipsis. Each entry expires on its own. The bottom-right
+view. A message of the bottom-right log written in one face wraps between words when it exceeds its
+width, and a warning scrolls on its only line; other text is cut with an ellipsis. Each entry expires on its own. The bottom-right
 log favors recently updated entries, up to [[Prism.DebugDraw.Hud.MaxLines]]. Visible entries
 keep their order of arrival, with newer entries nearer the bottom. The footer counts retained
-entries outside the panel. Rows move as the visible set changes, and outgoing rows fade.
+entries outside the panel. Rows move as the visible set changes, and outgoing rows fade. A message
+may stand on a [[Prism.DebugDraw.HudGround]] of its own.
 
 - [[Prism.DebugDraw.Hud.post]] adds a line; posting the same text again counts on that line
   (`Compiling shaders x3`) instead of adding one.
@@ -199,7 +212,7 @@ left and its value aligned to the right. Set a reading with [[Prism.DebugDraw.Hu
 
 Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the top of that panel, bold
 in a large band on a ground of its severity each, until [[Prism.DebugDraw.Hud.removeWarning]]: they tell that an
-important budget is exceeded.
+important budget is exceeded. They fade in and out, and those that stay slide to their new place.
 
 Badges, set with [[Prism.DebugDraw.Hud.setBadges]], list at the top left how the picture
 differs from its default, each with a close mark. The HUD reacts to a pointer: give its position
@@ -218,7 +231,7 @@ hud.post(.BottomRight, Prism.DebugDraw.HudMessage{category: "Material", runs: ru
 hud.openGroup("prepare", "Preparation")
 hud.setProgress("prepare", "textures", "Textures", {done: 12, active: 4, total: 40})
 hud.setHeading("Statistics")
-hud.setWarning("device-memory", "VRAM over budget: 7.40 GiB of 7.20 GiB")
+hud.setWarning("device-memory", "VRAM over budget: 7.40 GB of 7.20 GB", .Error, .VideoMemory)
 ```
 */
 #[Swag.NoCopy]
@@ -236,6 +249,8 @@ struct Hud
     pointing:   bool
     panelMutex: Swag.Mutex
     panel:      HudLogPanel
+    warningPanel: HudWarningPanel
+    animating:  bool     // Whether a warning of the last drawn frame still has to fade or move.
     areas:      Array!{HudArea}     // What reacts to the pointer in the last frame drawn.
 }
 
@@ -434,19 +449,35 @@ impl Hud
     // Shows `text` as the warning `key` at the top right, from the next frame until
     // [[Prism.DebugDraw.Hud.removeWarning]].
     //
-    // A key already shown changes in place; a new key goes above the others.
-    mtd setWarning(key, text: string, severity = HudSeverity.Error)
+    // A key already shown changes in place; a new key goes under the others. `icon` tells what the
+    // warning is about; without it, the warning carries the symbol of its severity.
+    mtd setWarning(key, text: string, severity = HudSeverity.Error, icon = HudIcon.None)
         where ends .warnings
     {
+        let now = Time.monotonicMilliseconds()
         Sync.scopedLock(ref .mutex)
         for ref warning in .warnings where warning.key == key
         {
+            // A count that changes while its line scrolls must not send the line back to its start.
+            if warning.text != text and now - Math.min(now, warning.shownAt) > WarningScrollMs
+            {
+                warning.shownAt = now
+            }
+
             warning.text     = text
             warning.severity = severity
+            warning.icon     = icon
             return
         }
 
-        .warnings.add({key: String.from(key), text: String.from(text), severity: severity})
+        .warnings.add({key: String.from(key), text: String.from(text), severity: severity, icon: icon, shownAt: now})
+    }
+
+    // Returns whether a warning of the last drawn frame fades, slides or scrolls, which needs further frames.
+    mtd isAnimating()->bool
+    {
+        Sync.scopedLock(ref .panelMutex)
+        return .animating
     }
 
     // Removes the warning `key`, if any.
@@ -603,7 +634,8 @@ internal impl Hud
         Sync.scopedLock(ref .panelMutex)
         .areas.clear()
         var draw = HudDraw{writer: writer, style: style, now: now, pointer: pointer, pointing: pointing, areas: ref .areas}
-        drawHudPanels(ref draw, content, width, height, ref .panel)
+        drawHudPanels(ref draw, content, width, height, ref .panel, ref .warningPanel)
+        .animating = draw.animating
     }
 }
 
@@ -725,6 +757,7 @@ struct HudLogLine
     runs:     Array!{HudRun}
     icon:     HudIcon
     closable: bool
+    ground:   HudGround
     id:       u64         // Identity across updates of the same line.
     repeats:  u32 = 1     // Posts of the same text the line stands for.
     serial:   u64         // Order of the last post that changed the line.
@@ -740,6 +773,7 @@ struct HudLine
     runs:     Array!{HudRun}
     icon:     HudIcon
     closable: bool
+    ground:   HudGround
     id:       u64
     serial:   u64
     fresh:    bool
@@ -863,7 +897,7 @@ impl HudLog
                 runs.add({Format.toString(" x%", line.repeats)})
             }
 
-            lines.add({key: line.key, category: #move category, runs: #move runs, icon: line.icon, closable: line.closable,
+            lines.add({key: line.key, category: #move category, runs: #move runs, icon: line.icon, closable: line.closable, ground: line.ground,
                        id: line.id, serial: line.serial, fresh: line.serial == .serial})
         }
     }
@@ -915,6 +949,7 @@ private impl HudLogLine
         .category = message.category
         .icon     = message.icon
         .closable = message.dismissible
+        .ground   = message.ground
         .runs.clear()
         .runs.add(message.runs)
     }
@@ -923,6 +958,7 @@ private impl HudLogLine
     {
         if .icon != message.icon or
            .closable != message.dismissible or
+           .ground != message.ground or
            .category != message.category or
            .runs.count != message.runs.count
         {

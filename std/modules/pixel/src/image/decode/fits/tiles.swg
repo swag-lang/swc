@@ -476,8 +476,9 @@ private func decodeLayer(target: [..] u8, data: [..] const u8, layout: *const La
 {
     let step     = layout.tile.size
     let firstRow = layer * grid.across * grid.down
-    var errors: [MaxTileWorkers] Swag.Error
-    let failures = Swag.partsOf(errors[0 to], 1)
+    var errors: Array!{Swag.Error}
+    errors.resize(jobs)
+    let failures = Swag.partsOf(errors.toSlice(), 1)
     let shared   = {data: data, layout: layout, grid: deref grid, firstRow: firstRow}
     if grid.across == 1
     {
@@ -522,8 +523,6 @@ private func decodeLayer(target: [..] u8, data: [..] const u8, layout: *const La
     }
 }
 
-private const MaxTileWorkers = 4_u32
-
 internal func decodeTiles(raster: [..] u8, data: [..] const u8, layout: *const Layout, nativeWords = false, doubleTiles = false) fail
     where lends raster
 {
@@ -531,11 +530,6 @@ internal func decodeTiles(raster: [..] u8, data: [..] const u8, layout: *const L
     const MinRasterBytes  = 4_u64 * 1024 * 1024
     const MinHRasterBytes = 1_u64 * 1024 * 1024
 
-    // Includes 64-bit coefficients, one inverse level, the trees and the tile raster.
-    const MaxHTileSamples = 64_u64 * 1024
-
-    // The inflated, shuffled and quantized tile buffers each fit this bound.
-    const MaxTileBytes = 1024_u64 * 1024
     let tiles       = ref layout.tile
     let step        = tiles.size
     let planes      = cast(u64, layout.planes)
@@ -547,8 +541,8 @@ internal func decodeTiles(raster: [..] u8, data: [..] const u8, layout: *const L
     let rasterBytes = layout.samples * planes * bytes
     let hcompress   = tiles.compression == .HCompress
     let gzip        = tiles.compression == .Gzip or tiles.compression == .ShuffledGzip
-    let eligible    = hcompress ? rasterBytes >= MinHRasterBytes and tileSamples <= MaxHTileSamples :
-                      gzip and rasterBytes >= MinRasterBytes and tileSamples * bytes <= MaxTileBytes
+    let eligible    = hcompress ? rasterBytes >= MinHRasterBytes :
+                      gzip and rasterBytes >= MinRasterBytes
     if not doubleTiles and planes > 1 and step[2] > 1
     {
         try decodeCubes(raster, data, layout, ref grid)
@@ -565,7 +559,11 @@ internal func decodeTiles(raster: [..] u8, data: [..] const u8, layout: *const L
        Swag.kindOf(allocator) == defaultAllocator and
        not Swag.jit()
     {
-        jobs = Math.min(perLayer, cast(u64, Math.clamp(Swag.workerCount(), 1, MaxTileWorkers)))
+        // HCOMPRESS keeps 64-bit coefficients, one inverse level, the trees and the tile raster. The others keep
+        // the inflated, shuffled and quantized tiles.
+        let laneBytes = Math.max(tileSamples * (hcompress ? 32_u64 : bytes * 3), 1)
+        let budget    = Hardware.freeMemoryShare(16 * 1024 * 1024, 32)
+        jobs = Math.clamp(Math.min(perLayer, budget / laneBytes), 1, Math.max(cast(u64, Swag.workerCount()), 1))
     }
 
     for layer in grid.layers

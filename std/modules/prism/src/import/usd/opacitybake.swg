@@ -3,7 +3,8 @@
 using Core, Core.Math
 
 // Texels of the largest image made from two others.
-private const MaxBakedTexels = 1_u64 << 28
+private const MinBakedTexels = 1_u64 << 28
+private func maxBakedTexels()->u64 => hostLimit(MinBakedTexels, 16)
 
 // Where a row or a column of a baked image reads one of its sources: between two texels.
 private struct TexelMix
@@ -86,7 +87,7 @@ private func bakeOpacity(color, opacity: Pixel.Image, sampler: Sampler, material
 {
     let width  = Math.max(color.width, opacity.width)
     let height = Math.max(color.height, opacity.height)
-    if cast(u64, width) * cast(u64, height) > MaxBakedTexels
+    if cast(u64, width) * cast(u64, height) > maxBakedTexels()
     {
         fail limitError("USD cannot store the unlit material \"%\": the product of its opacity textures has % x % texels", material, width, height)
     }

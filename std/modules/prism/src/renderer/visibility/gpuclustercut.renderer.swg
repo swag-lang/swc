@@ -1099,6 +1099,7 @@ impl Renderer
             visibility.resize(.meshFirst.count - 1)
             seeds.slots = world.slotCount()
             seeds.visibilityLimit = GpuClusterCut.visibilityLimit(.deviceMemory)
+            seeds.lateTestLimit   = GpuClusterCut.lateTestLimit(.deviceMemory)
             let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
             var ungatedSeeds, ungatedPool = 0_u64
             for mesh in .meshFirst.count - 1

@@ -4,8 +4,11 @@ using Core, Core.Math
 
 // Instances that get a node of their own to move, and keyframes over all of them, past which a set is
 // drawn as it starts.
-private const MaxMovingInstances = 16_384_u64
-private const MaxInstanceKeys    = 4_000_000_u64
+private const MinMovingInstances = 16_384_u64
+private func maxMovingInstances()->u64 => hostLimit(MinMovingInstances, 16384)
+
+private const MinInstanceKeys = 4_000_000_u64
+private func maxInstanceKeys()->u64 => hostLimit(MinInstanceKeys, 64)
 
 // One instance of a point instancer.
 private struct PointInstance
@@ -544,7 +547,7 @@ impl SceneReader
             if not canMove or
                not isStable or
                rests[slot] == 0 or
-               indices.count > MaxMovingInstances or
+               indices.count > maxMovingInstances() or
                not try .readTrack(property, path, indices.count, ref track)
             {
                 builder.ignore(Format.toString("UsdGeomPointInstancer.%.timeSamples", name))
@@ -630,7 +633,7 @@ impl SceneReader
     private mtd readTrack(property: *const Property, path: string, count: u64, track: *InstanceTrack)->bool fail
     {
         let width = cast(u64, track.path.components())
-        if property.sampleCount() > MaxInstanceKeys / count
+        if property.sampleCount() > maxInstanceKeys() / count
         {
             return false
         }

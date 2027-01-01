@@ -203,7 +203,7 @@ private func inverseHighpass(samples: [..] s64, lows: [..] const s64, width, hei
     where lends lows
 {
     let rows  = height / 4
-    let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
+    let lanes = Math.min(rows, cast(u64, Swag.workerCount()) + 1, width * height / 150_000)
     if lanes < 2 or width * height < 600_000
     {
         inverseHighpassRows(samples, lows, width, 0)

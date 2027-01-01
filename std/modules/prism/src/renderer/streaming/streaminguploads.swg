@@ -124,6 +124,13 @@ internal impl Renderer
     mtd pumpStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped: bool = false, viewDemandOnly = false, budget: StreamingFrameBudget = {}) fail
     {
         .streamUploads.clear()
+        .streamCopyBytes = 0
+        if .device is VulkanDevice as device where budget.clock.isRunning()
+        {
+            .streamCopyBytes = cast(u64, device.streamCopyRate() * budget.gpuNs * budget.pace)
+            .streamScheduler?.stagingBudget.setLimit(Cook.hostTransferBudget(Streaming.MinStagingBytes))
+        }
+
         var trim           = .streamTrim
         let trimming       = trim != .None
         var imageBaseReady = false
@@ -134,6 +141,9 @@ internal impl Renderer
         {
             // The previous planner is finished. Split the target streaming interval
             // across headers, requests and updates before starting the next one.
+            ready.uploads.budget = .streamCopyBytes * MappedUploadPool.LoanFrames
+            ready.copyBytes   = ready.untimed or .imageUploadFixed ? 0_u64 : .streamCopyBytes
+            ready.pace        = ready.untimed ? 1 : budget.pace
             ready.sliceMicros = cast(u64, budget.gpuNs * budget.pace / 3000)
             var published = false
             if let planner = ready.planner
@@ -170,6 +180,8 @@ internal impl Renderer
 
         if meshes
         {
+            meshes.pageUploads.budget = .streamCopyBytes * MappedUploadPool.LoanFrames
+
             let earlier = meshes.ready.count
             if .prepareMeshUploads(meshes, trimming)
             {
@@ -182,9 +194,9 @@ internal impl Renderer
 
             let count = meshes.ready.count
             let first = meshes.planner and count ? meshes.planner.nextUpload % count : 0
-            let batch = meshes.planner ? Math.min(count, 64) : count
+            let batch = meshes.planner ? Math.min(count, meshes.slice(64)) : count
             // Give freshly delivered bases a chance while the rotating window drains older work.
-            let recent = count > batch ? Math.min(count - earlier, 16_u64) : 0
+            let recent = count > batch ? Math.min(count - earlier, meshes.slice(16)) : 0
             for offset in batch + recent
             {
                 let fresh = offset >= batch
@@ -266,7 +278,7 @@ internal impl Renderer
                 }
 
                 var raise = textures.raises[upload.index]
-                if raise.fallback and raise.uploadBytes > .imageUploadBudget - Math.min(imageUploaded, .imageUploadBudget)
+                if raise.fallback and raise.uploadBytes > textures.frameUpload(.imageUploadBudget) - Math.min(imageUploaded, textures.frameUpload(.imageUploadBudget))
                 {
                     continue
                 }
@@ -399,7 +411,7 @@ internal impl Renderer
         {
             if let planner = meshes.planner
             {
-                for _ in Math.min(meshes.ready.count, 64)
+                for _ in Math.min(meshes.ready.count, meshes.slice(64))
                 {
                     if meshes.ready.isEmpty()
                     {

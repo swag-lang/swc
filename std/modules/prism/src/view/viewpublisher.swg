@@ -548,6 +548,10 @@ internal impl ViewOutput
         let below = size.renderWidth < goal.width or size.renderHeight < goal.height
         let controller = renderer.dynamicResolution
         .hudState.budgets.checkQuality(size, .hudState.settings.resolution and below and controller.reducedForTime, now)
+        let stats = ref record.stats
+        .hudState.clocks.update(renderer.device.features().adapterLuid, now)
+        .hudState.budgets.checkClocks(.hudState.clocks.cpu, .hudState.clocks.gpu,
+                                      stats.gpuTimed and stats.frameMs > 0 ? stats.gpuMs / stats.frameMs : 0, now)
         .hudState.updateWarnings(ref view.hud, memory, now, cook, view.shaderReload().message)
         scope
         {

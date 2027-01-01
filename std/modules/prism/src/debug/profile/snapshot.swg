@@ -544,7 +544,8 @@ impl ProfileSnapshot
     private mtd show(text: string)
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(text)}]
-        .hud?.set(.BottomRight, HudKey, {category: "Profile", runs: runs, dismissible: .status.phase.canStop()}, DebugDraw.Hud.Forever)
+        let capturing = .status.phase.canStop()
+        .hud?.set(.BottomRight, HudKey, {category: "Profile", runs: runs, icon: .Timing, dismissible: capturing, ground: capturing ? .Capture : .None}, DebugDraw.Hud.Forever)
     }
 
     private mtd finish(error: string)

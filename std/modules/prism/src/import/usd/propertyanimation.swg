@@ -3,7 +3,8 @@
 using Core, Core.Math
 
 // Numbers in all the baked keyframes of a scene.
-private const MaxBakedValues = 64 * 1024 * 1024_u64
+private const MinBakedValues = 64 * 1024 * 1024_u64
+private func maxBakedValues()->u64 => hostLimit(MinBakedValues, 4)
 
 // A span between two samples is halved where the converted value bends, down to pieces that last
 // one frame at 30 per second, and at most this many times.
@@ -18,7 +19,7 @@ private const BendTolerance = 2e-3_f32
 struct PropertyAnimation
 {
     clip: Animation
-    private values: u64     // Numbers in the samplers of `clip`, held under `MaxBakedValues`.
+    private values: u64     // Numbers in the samplers of `clip`, held under `maxBakedValues()`.
     private known:  HashTable!{u32, KnownTracks}     // Channels of the lights and cameras read so far, by prim.
 }
 
@@ -212,9 +213,9 @@ impl PropertyBaker
             }
         }
 
-        if .builder.animation.values + .sampler.values.count + values.count > MaxBakedValues
+        if .builder.animation.values + .sampler.values.count + values.count > maxBakedValues()
         {
-            fail limitError("USD animations exceed the limit of % baked values", MaxBakedValues)
+            fail limitError("USD animations exceed the limit of % baked values", maxBakedValues())
         }
 
         .sampler.times.add(seconds)

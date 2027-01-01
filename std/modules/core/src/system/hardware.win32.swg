@@ -5,8 +5,18 @@
 
 using Win32
 
-// Returns the number of logical processors available to the process.
-func processorCount()->u32 => cast(u32, Env.g_SysInfo.dwNumberOfProcessors)
+// Returns the number of logical processors of the machine, in all its processor groups.
+func processorCount()->u32
+{
+    const AllProcessorGroups = 0xFFFF
+    var count: u32
+    #[Swag.Trusted("The system counts its processors and touches no memory of the program")]
+    {
+        count = cast(u32, GetActiveProcessorCount(AllProcessorGroups))
+    }
+
+    return count ? count : cast(u32, Env.g_SysInfo.dwNumberOfProcessors)
+}
 
 // Returns the first adapter MAC address packed into the low bytes, or zero when unavailable.
 func macAddress()->u64

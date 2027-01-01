@@ -490,8 +490,7 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
     }
 
     let tileBytes = cast(u64, candidate.blocks.tileWidth) * candidate.blocks.rows * 6
-    const ScratchBudget = 16_u64 * 1024 * 1024
-    var scratch = ScratchBudget
+    var scratch   = Hardware.freeMemoryShare(16 * 1024 * 1024, 32)
     if options.maxDecodedBytes
     {
         let reserved = result.byteCount + (cast(u64, width) + cast(u64, height)) * #sizeof(DngLinearAxisSample)
@@ -512,7 +511,7 @@ internal func decodeDngLinearPreview(bytes: [..] const u8, candidate: *const Dng
     var lanes   = 1_u32
     if count > 1 and candidate.width * cast(u64, candidate.height) >= 1_000_000
     {
-        lanes = Math.max(1_u32, Math.min(count, Swag.workerCount(), 4_u32, cast(u32, scratch / tileBytes)))
+        lanes = Math.max(1_u32, Math.min(count, Swag.workerCount(), cast(u32, Math.min(scratch / tileBytes, Swag.U32.Max))))
     }
 
     try candidate.renderRaster(result.pixels.toSlice(), cast(u64, result.rowStride), ref axes, lanes)

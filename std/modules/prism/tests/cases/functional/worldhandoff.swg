@@ -982,7 +982,8 @@ func checkDuplicateTransforms(slotCount: u32)
         Swag.require(handoff.publish(ref source))
     }
 
-    for index in WorldLights.MaxLightChanges + 1
+    let wrapped = source.lights.changes.count
+    for index in wrapped + 1
     {
         source.setLightTransform(reused, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
     }
@@ -1008,7 +1009,7 @@ func checkDuplicateTransforms(slotCount: u32)
     Swag.require(relay.receive(ref relayed) == 1)
     Swag.require(cast(u64, relayed.lights.records.toSlice().buffer) == relayRecords)
     Swag.require(cast(u64, relayed.lights.generations.toSlice().buffer) == relayGenerations)
-    requireVector(relayed.lightPosition(reused), {cast(f32, WorldLights.MaxLightChanges), 0, 0})
+    requireVector(relayed.lightPosition(reused), {cast(f32, wrapped), 0, 0})
 
     source.setLightTransform(reused, moved)
     let resumed = handoff.writer

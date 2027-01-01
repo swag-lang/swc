@@ -645,13 +645,14 @@ impl Scene
     }
 }
 
-// Per-call limits for [[Prism.WorldStreaming.mountHlodStep]].
+// Per-call limits for [[Prism.WorldStreaming.mountHlodStep]]. By default, the time alone bounds a step, so
+// that a faster machine mounts more in each.
 struct HlodMountBudget
 {
     public
     {
-        maxPrimitives:   u32 = 256      // Primitive descriptors. One larger mesh can advance alone.
-        maxNodes:        u32 = 512      // Node placements to resolve after registering the meshes.
+        maxPrimitives:   u32 = Swag.U32.Max     // Primitive descriptors. One larger mesh can advance alone.
+        maxNodes:        u32 = Swag.U32.Max     // Node placements to resolve after registering the meshes.
         maxMicroseconds: u64 = 1000     // Soft elapsed time limit. Zero disables the clock.
     }
 }

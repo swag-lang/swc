@@ -18,6 +18,12 @@ enum HudIcon: u8
     Ready
     Warning
     Error
+    VideoMemory     // Memory of the graphics card.
+    Timing          // Duration of the frames.
+    Storage         // Disk and caches.
+    Materials
+    Processor       // Main processor.
+    Graphics        // Graphics processor.
     Close
 }
 
@@ -68,6 +74,26 @@ private const ErrorStrokes: [?] IconStroke = [
     {{11, 4}, {21, 4}}, {{21, 4}, {28, 11}}, {{28, 11}, {28, 21}}, {{28, 21}, {21, 28}},
     {{21, 28}, {11, 28}}, {{11, 28}, {4, 21}}, {{4, 21}, {4, 11}}, {{4, 11}, {11, 4}},
     {{11, 11}, {21, 21}}, {{21, 11}, {11, 21}}]
+private const VideoMemoryStrokes: [?] IconStroke = [
+    {{3, 9}, {29, 9}}, {{29, 9}, {29, 21}}, {{29, 21}, {3, 21}}, {{3, 21}, {3, 9}},
+    {{11, 13}, {11, 17}}, {{21, 13}, {21, 17}},
+    {{7, 21}, {7, 26}}, {{13, 21}, {13, 26}}, {{19, 21}, {19, 26}}, {{25, 21}, {25, 26}}]
+private const GraphicsStrokes: [?] IconStroke = [
+    {{4, 3}, {4, 29}}, {{4, 7}, {29, 7}}, {{29, 7}, {29, 24}}, {{29, 24}, {4, 24}},
+    {{14.5, 10.5}, {18.5, 10.5}}, {{18.5, 10.5}, {21.5, 13.5}}, {{21.5, 13.5}, {21.5, 17.5}}, {{21.5, 17.5}, {18.5, 20.5}},
+    {{18.5, 20.5}, {14.5, 20.5}}, {{14.5, 20.5}, {11.5, 17.5}}, {{11.5, 17.5}, {11.5, 13.5}}, {{11.5, 13.5}, {14.5, 10.5}}]
+private const TimingStrokes: [?] IconStroke = [
+    {{11, 4}, {21, 4}}, {{21, 4}, {28, 11}}, {{28, 11}, {28, 21}}, {{28, 21}, {21, 28}},
+    {{21, 28}, {11, 28}}, {{11, 28}, {4, 21}}, {{4, 21}, {4, 11}}, {{4, 11}, {11, 4}},
+    {{16, 9}, {16, 17}}, {{16, 17}, {21, 20}}]
+private const StorageStrokes: [?] IconStroke = [
+    {{4, 5}, {28, 5}}, {{28, 5}, {28, 14}}, {{28, 14}, {4, 14}}, {{4, 14}, {4, 5}},
+    {{4, 18}, {28, 18}}, {{28, 18}, {28, 27}}, {{28, 27}, {4, 27}}, {{4, 27}, {4, 18}},
+    {{9, 9.5}, {16, 9.5}}, {{23, 9.5}, {23, 9.5}}, {{9, 22.5}, {16, 22.5}}, {{23, 22.5}, {23, 22.5}}]
+private const MaterialStrokes: [?] IconStroke = [
+    {{11, 4}, {21, 4}}, {{21, 4}, {28, 11}}, {{28, 11}, {28, 21}}, {{28, 21}, {21, 28}},
+    {{21, 28}, {11, 28}}, {{11, 28}, {4, 21}}, {{4, 21}, {4, 11}}, {{4, 11}, {11, 4}},
+    {{9, 15}, {11, 11}}, {{11, 11}, {15, 9}}]
 private const CloseStrokes: [?] IconStroke = [{{9, 9}, {23, 23}}, {{23, 9}, {9, 23}}]
 
 private func iconStrokes(icon: HudIcon)->[..] const IconStroke
@@ -85,6 +111,12 @@ private func iconStrokes(icon: HudIcon)->[..] const IconStroke
     case .Ready:       return ReadyStrokes
     case .Warning:     return WarningStrokes
     case .Error:       return ErrorStrokes
+    case .VideoMemory: return VideoMemoryStrokes
+    case .Timing:      return TimingStrokes
+    case .Storage:     return StorageStrokes
+    case .Materials:   return MaterialStrokes
+    case .Processor:   return ShaderStrokes
+    case .Graphics:    return GraphicsStrokes
     case .Close:       return CloseStrokes
     }
 }

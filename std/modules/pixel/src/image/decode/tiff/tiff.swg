@@ -649,15 +649,15 @@ private func decodePageBlocks(reader: *const BlockReader, pixels: [..] u8, rowSt
 {
     // Compressed blocks need enough output to amortize worker dispatch.
     const MinParallelBytes = 256 * 1024
-    const MaxLanes         = 4
+    const MinBlocks        = 4
     let blocks     = reader.blockCount()
     let compressed = reader.compression != COMPRESSION_NONE and
                      reader.compression != COMPRESSION_PACKBITS and
                      (reader.compression != COMPRESSION_LZW or reader.samples.samples != 1)
     var lanes = 1_u64
-    if compressed and blocks >= MaxLanes and pixels.count >= MinParallelBytes
+    if compressed and blocks >= MinBlocks and pixels.count >= MinParallelBytes
     {
-        lanes = Math.min(cast(u64, Swag.workerCount()), cast(u64, MaxLanes))
+        lanes = Math.min(cast(u64, Swag.workerCount()), cast(u64, blocks), pixels.count / (MinParallelBytes / 4))
     }
 
     let tiles = reader.tiles(pixels, rowStride)

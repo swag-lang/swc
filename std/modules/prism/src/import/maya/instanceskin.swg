@@ -3,8 +3,11 @@
 using Core, Core.Math, Core.Errors
 
 // Copies of joint hierarchies that the additional DAG paths of skinned meshes add to the scene.
-private const MaxJointCopies     = 1024_u64 * 1024
-private const MaxJointCopyBytes  = 32_u64 * 1024 * 1024
+private const MinJointCopies = 1024_u64 * 1024
+private func maxJointCopies()->u64 => hostLimit(MinJointCopies, 128)
+
+private const MinJointCopyBytes = 32_u64 * 1024 * 1024
+private func maxJointCopyBytes()->u64 => hostLimit(MinJointCopyBytes, 1)
 
 private struct JointCopies
 {
@@ -68,9 +71,9 @@ impl SkinStore
                 }
 
                 totalJoints += binding.joints.count + 1
-                if totalJoints > MaxSkinJoints
+                if totalJoints > maxSkinJoints()
                 {
-                    fail limitError("Maya skins exceed the limit of % joints over all meshes", MaxSkinJoints)
+                    fail limitError("Maya skins exceed the limit of % joints over all meshes", maxSkinJoints())
                 }
 
                 try addPathSkin(scene, ref copies, scene.nodes[original].skin, target, toShape, binding, options)
@@ -142,9 +145,9 @@ private func addCopy(scene: *Scene, state: *JointCopies, node: Node, parent: u32
     state.count += 1
     state.bytes += node.name.count
     let maxNodes = Math.min(options.maxNodes, Swag.U32.Max)
-    if state.count > MaxJointCopies or state.bytes > MaxJointCopyBytes or scene.nodes.count >= maxNodes
+    if state.count > maxJointCopies() or state.bytes > maxJointCopyBytes() or scene.nodes.count >= maxNodes
     {
-        fail limitError("Maya skinned instances exceed the node limit of % joint copies", Math.min(maxNodes, MaxJointCopies))
+        fail limitError("Maya skinned instances exceed the node limit of % joint copies", Math.min(maxNodes, maxJointCopies()))
     }
 
     let index = cast(u32, scene.nodes.count)

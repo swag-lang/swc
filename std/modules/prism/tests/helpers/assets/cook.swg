@@ -102,6 +102,15 @@ impl CookWriteBurst
             .keys.add(builder.finish())
         }
 
+        // Leave room for eight packs beside those that the owner of the cache already queued.
+        var queued: u64
+        scope
+        {
+            Sync.scopedLock(ref cache.writes.mutex)
+            queued = cache.writes.pending
+            cache.packQueueLimit = cache.writes.bytes + 8 * cookPack(Cooker, .keys[0], "payload").count
+        }
+
         .worker.start()
         let burst = me
         .work.submit(func|burst, cache|()
@@ -127,7 +136,7 @@ impl CookWriteBurst
             {
                 // The worker waits for its turn, which leaves the receipts alone. Count them rather than
                 // the packs of the cache: its owner may have published another before the gate held any.
-                Swag.require(pending == 8)
+                Swag.require(pending == queued + 8)
                 for receipt in .receipts
                 {
                     Swag.require(receipt.state() == .Pending)

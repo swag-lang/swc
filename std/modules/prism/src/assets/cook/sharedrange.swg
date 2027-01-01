@@ -3,7 +3,8 @@
 
 using Core, Swag
 
-const MaxSharedIndexBytes = 64 * 1024 * 1024_u64
+// Returns the largest index read whole from a shared pack: a part of the memory of the machine, and 64 MiB at least.
+func maxSharedIndexBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024, 64)
 
 // Shared files are stored behind the worker even when their logical bytes can
 // be read in place. A blocked mount must never be opened by the render process.
@@ -80,7 +81,7 @@ func matchesSharedPack(path: string, producer, key: u64, progress: maybe *Atomic
     var header: [Streaming.Pack.HeaderSize] u8
     try reader.readRange(0, header, progress)
     let size = try Streaming.Pack.Index.indexSize(header)
-    if size < header.count or size > MaxSharedIndexBytes or size > reader.size
+    if size < header.count or size > maxSharedIndexBytes() or size > reader.size
     {
         return {false, false}
     }
@@ -114,7 +115,7 @@ impl Cache
         return local
     }
 
-    mtd readPackPrefix(path: string, limit = MaxSharedIndexBytes)->Array!{u8} fail
+    mtd readPackPrefix(path: string, limit = U64.Max)->Array!{u8} fail
     {
         if let tier = .packTier(path)
         {
@@ -122,7 +123,7 @@ impl Cache
             var header: [Streaming.Pack.HeaderSize] u8
             try readPackRange(source, path, 0, header)
             let size = try Streaming.Pack.Index.indexSize(header)
-            if size < header.count or size > Math.min(limit, MaxSharedIndexBytes)
+            if size < header.count or size > Math.min(limit, maxSharedIndexBytes())
             {
                 fail Errors.InvalidFormatError{}
             }

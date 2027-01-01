@@ -12,7 +12,9 @@ internal const MaxChannels    = 8_u32
 private const MinBlockSize    = 64_u32
 private const MaxBlockSize    = 8192_u32
 private const MaxCodewordBits = 32_u32
-internal const MaxPageWorkers = 3_u64
+
+// Workers that the packets of one page can keep busy, with eight packets each.
+private const PageWorkerCount = cast(u64, Ogg.MaxSegments) / 8 - 1
 
 // Vorbis transmits a codeword's first bit in the low bit of the packet window.
 private const PrefixBits  = 8_u32
@@ -2722,7 +2724,7 @@ private impl Codec
 {
     mtd createPageWorkers(config: [..] const u8) fail
     {
-        .pageWorkers.resize(Math.min(MaxPageWorkers, cast(u64, Swag.workerCount())))
+        .pageWorkers.resize(Math.min(PageWorkerCount, cast(u64, Swag.workerCount())))
         for ref worker in .pageWorkers
         {
             worker.decoder.isPrecise = .decoder.isPrecise

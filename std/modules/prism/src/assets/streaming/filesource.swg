@@ -27,8 +27,8 @@ struct FileSourceOptions
     public
     {
         backend:    FileSourceBackend = .Automatic     // How the reads are performed.
-        threads:    u32 = 2       // I/O threads of the `Threads` backend, at least one.
-        queueDepth: u32 = 256     // Entries of the ring, one of which waits for new work.
+        threads:    u32     // I/O threads of the `Threads` backend; zero for one per eight processors, two at least.
+        queueDepth: u32     // Entries of the ring, one of which waits for new work; zero for 16 per processor, 256 at least.
         direct:     bool          // Whether the ring reads aligned ranges past the page cache.
     }
 
@@ -109,7 +109,8 @@ impl FileSource
     {
         var result: #returntype
         result.options         = options
-        result.options.threads = Math.max(options.threads, 1)
+        result.options.threads    = options.threads ? options.threads : Hardware.processorShare(2, 8)
+        result.options.queueDepth = options.queueDepth ? options.queueDepth : Math.min(Hardware.processorShare(16) * 16, 32768)     // The kernel refuses a longer ring.
 
         if options.backend == .Threads
         {

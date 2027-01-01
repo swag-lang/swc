@@ -310,8 +310,8 @@ impl LandscapeReader
         let image = ref imported.image
         // A tile consumes its samples before requesting the next image. Evict
         // previous tiles instead of dropping the remaining terrain.
-        const Budget = 256 * 1024 * 1024_u64
-        if .bytes and image.pixels.count > Budget - Math.min(.bytes, Budget)
+        let budget = Hardware.freeMemoryShare(256 * 1024 * 1024)
+        if .bytes and image.pixels.count > budget - Math.min(.bytes, budget)
         {
             .images = {}
             .bytes = 0

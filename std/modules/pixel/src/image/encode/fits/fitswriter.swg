@@ -683,9 +683,6 @@ func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [..] 
     where ends buffer.firstBucket
     where drops Writer
 {
-    const MaxWorkers       = 4_u32
-    const MaxBatchTiles    = 128_u64
-    const BatchBytes       = 8_u64 * 1024 * 1024
     const MinParallelBytes = 512_u64 * 1024
     let allocator = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
@@ -704,19 +701,20 @@ func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [..] 
         return false
     }
 
-    let batch = Math.min(MaxBatchTiles, BatchBytes / largest)
+    let batch = Math.min(Math.max(cast(u64, Swag.workerCount()) * 16, 128), Hardware.freeMemoryShare(8 * 1024 * 1024, 64) / largest, tiles)
     if Math.min(batch, tiles) < 2
     {
         return false
     }
 
-    let workers = Math.min(Swag.workerCount(), MaxWorkers)
+    let workers = Swag.workerCount()
     if workers < 2
     {
         return false
     }
 
-    var packets: [MaxBatchTiles] Array!{u8}
+    var packets: Array!{Array!{u8}}
+    packets.resize(batch)
     for var start = 0_u64; start < tiles; start += batch
     {
         let count = Math.min(batch, tiles - start)

@@ -60,14 +60,15 @@ impl Part
 
         // Aligned and unique block starts make worker output rows disjoint. Each batch owns
         // its scratch and records its first error, so failures are reported in file order.
-        const MaxBatches = 8_u64
-        let batches = Math.min(chunks.count, Math.min(cast(u64, workers) * 2, MaxBatches))
+        let batches = Math.min(chunks.count, cast(u64, workers) * 2)
         let part    = me
         let table   = ref toLinear
         let work:   [..] const ScanlineChunk = chunks.toSlice()
-        var ends:   [MaxBatches + 1] u64
-        var errors: [MaxBatches] Swag.Error
-        .partitionScanlineBatches(work, compressedBytes, batches, ends)
+        var ends:   Array!{u64}
+        var errors: Array!{Swag.Error}
+        ends.resize(batches + 1)
+        errors.resize(batches)
+        .partitionScanlineBatches(work, compressedBytes, batches, ends.toSlice())
         parallel for |part, image, layout, table, work, ref ends, ref errors| batch in batches
         {
             var scratch: ScanlineScratch = {}
@@ -110,8 +111,7 @@ impl Part
     // is reported in file order.
     mtd const copyBatches(work: SampleWork) fail
     {
-        const MaxBatches = 8_u64
-        let batches = Math.min(work.chunks.count, Math.min(cast(u64, Swag.workerCount()) * 2, MaxBatches))
+        let batches = Math.min(work.chunks.count, cast(u64, Swag.workerCount()) * 2)
         let part    = me
         if batches <= 1
         {
@@ -120,7 +120,8 @@ impl Part
         }
 
         let shared = ref work
-        var errors: [MaxBatches] Swag.Error
+        var errors: Array!{Swag.Error}
+        errors.resize(batches)
         parallel for |part, shared, batches, ref errors| batch in batches
         {
             catch part.copyChunks(deref shared, shared.chunks.count * batch / batches, shared.chunks.count * (batch + 1) / batches) as e
@@ -140,7 +141,6 @@ impl Part
 // error in file order.
 func runDeepBatches(chunks: [..] const DeepChunk, task: func||(u64, u64) fail) fail
 {
-    const MaxBatches    = 8_u64
     const ParallelBytes = 128_u64 * 1024
     var packedBytes: u64
     for chunk in chunks
@@ -155,10 +155,11 @@ func runDeepBatches(chunks: [..] const DeepChunk, task: func||(u64, u64) fail) f
         return
     }
 
-    let batches = Math.min(chunks.count, Math.min(cast(u64, workers) * 2, MaxBatches))
+    let batches = Math.min(chunks.count, cast(u64, workers) * 2)
     let count   = chunks.count
     let run     = ref task
-    var errors: [MaxBatches] Swag.Error
+    var errors: Array!{Swag.Error}
+    errors.resize(batches)
     parallel for |run, count, batches, ref errors| batch in batches
     {
         catch (deref run)(count * batch / batches, count * (batch + 1) / batches) as e

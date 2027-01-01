@@ -740,3 +740,80 @@ using Core, Core.Math
     hud.reopenWarnings()
     Swag.require(hud.showsWarning(ref hud.warnings[0]))
 }
+
+private func drawHud(hud: *DebugDraw.Hud, now: u64)
+{
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer  = frame.writer()
+    let context = OverlayContext{width: 640, height: 360, outputWidth: 640, outputHeight: 360}
+    hud.emitAt(ref context, ref writer, now)
+}
+
+// A warning too long for its line scrolls to its end and back, then rests; a short one never moves. A text that changes
+// meanwhile keeps its place.
+#test
+{
+    var hud: DebugDraw.Hud
+    hud.setWarning("short", "Disk cache full", .Warning, .Storage)
+    drawHud(ref hud, hud.warnings[0].shownAt + 3000)
+    Swag.require(not hud.isAnimating())
+    hud.setWarning("long", "84 textures, 12 meshes and 7 environments waiting for the memory of the machine", .Warning, .Memory)
+    let shown = hud.warnings[1].shownAt
+    drawHud(ref hud, shown + 3000)
+    Swag.require(hud.isAnimating())
+    hud.setWarning("long", "83 textures, 12 meshes and 7 environments waiting for the memory of the machine", .Warning, .Memory)
+    Swag.require(hud.warnings[1].shownAt == shown)
+    settleHud(ref hud, shown + 31_000)
+    Swag.require(not hud.isAnimating())
+}
+
+// Draws enough frames from `now` for every fade and slide to end.
+private func settleHud(hud: *DebugDraw.Hud, now: u64)
+{
+    for frame in 60_u64
+    {
+        drawHud(hud, now + frame * 16)
+    }
+}
+
+// Warnings fade in and out, and those that stay slide up to the place of the one that left. A view
+// that stood still for long does not skip the animation.
+#test
+{
+    var hud: DebugDraw.Hud
+    drawHud(ref hud, 1000)
+    hud.setWarning("first", "Disk cache full", .Warning, .Storage)
+    hud.setWarning("second", "CPU throttled: 15% speed", .Warning, .Processor)
+    drawHud(ref hud, 1016)
+    let panel = ref hud.warningPanel
+    Swag.require(panel.rows.count == 2 and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 0.5 and hud.isAnimating())
+    settleHud(ref hud, 1032)
+    let below = panel.rows[1].top
+    Swag.require(panel.rows[0].opacity == 1 and panel.rows[0].top == 0 and below > 0 and not hud.isAnimating())
+
+    hud.removeWarning("first")
+    drawHud(ref hud, 60_000)
+    Swag.require(panel.rows.count == 2 and not panel.rows[0].visible and panel.rows[0].opacity < 1)
+    Swag.require(panel.rows[1].opacity == 1 and panel.rows[1].top > 0 and panel.rows[1].top < below and hud.isAnimating())
+    settleHud(ref hud, 60_016)
+    Swag.require(panel.rows.count == 1 and panel.rows[0].warning.key == "second" and panel.rows[0].top == 0 and not hud.isAnimating())
+
+    hud.removeWarning("second")
+    settleHud(ref hud, 90_000)
+    Swag.require(not panel.isVisible() and panel.height == 0 and not hud.isAnimating())
+}
+
+// A log line stands on the ground its message asks for, and loses it with its next message.
+#test
+{
+    var hud: DebugDraw.Hud
+    let runs: [1] DebugDraw.HudRun = [{String.from("Profiling, 12 frames")}]
+    hud.set(.BottomRight, "profile", {category: "Profile", runs: runs, ground: .Capture}, DebugDraw.Hud.Forever)
+    let now = Time.monotonicMilliseconds()
+    drawHud(ref hud, now)
+    Swag.require(hud.panel.rows.count == 1 and hud.panel.rows[0].line.ground == .Capture)
+    hud.set(.BottomRight, "profile", {category: "Profile", runs: runs}, DebugDraw.Hud.Forever)
+    drawHud(ref hud, now + 16)
+    Swag.require(hud.panel.rows[0].line.ground == .None)
+}

@@ -1899,7 +1899,7 @@ impl Decoder
         .groupMaps[0].clear()
         .groupMaps[1].clear()
         .releaseKeptSets()
-        .pipelineBandCount = .pipelineSingleSlice and not .interlaced ? Math.min(Swag.workerCount(), ReconstructionBands, cast(u32, sps.mbHeight)) : 0
+        .pipelineBandCount = .pipelineSingleSlice and not .interlaced ? Math.min(Swag.workerCount(), cast(u32, sps.mbHeight)) : 0
         .pipelineScheduled = 0
     }
 

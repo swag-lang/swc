@@ -9,7 +9,8 @@ private const RelationshipsPart      = "_rels/.rels"
 // Components nested in each other. Readers of the scene follow its hierarchy recursively.
 private const MaxComponentDepth = 128_u32
 
-private const MaxMaterials = 65536_u64
+private const MinMaterials = 65536_u64
+private func maxMaterials()->u64 => hostLimit(MinMaterials, 1024)
 
 // Triangles built between two checks for cancellation.
 private const CancellationTriangles = 65536_u64
@@ -1070,9 +1071,9 @@ private impl Builder
     // Adds a material, a dielectric unless display properties made it a metal.
     mtd addMaterial(material: #move Material)->u32 fail
     {
-        if .scene.materials.count == MaxMaterials
+        if .scene.materials.count == maxMaterials()
         {
-            fail limitError("3MF scene exceeds the limit of % materials", MaxMaterials)
+            fail limitError("3MF scene exceeds the limit of % materials", maxMaterials())
         }
 
         .scene.materials.add(#move material)

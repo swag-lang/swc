@@ -22,6 +22,13 @@ impl StreamingScheduler
     // The device owner checks for new work while waiting for presentation or another request.
     const PollIntervalMs = 4_u64
 
+    // Threads that read files. They mostly wait for the disk, and a machine with more processors feeds more decoders.
+    func readThreads()->u32 => Hardware.processorShare(4, 4)
+
+    // Reads given to the source at once: enough for each thread to find the next one ready, few enough to keep the order
+    // of urgency. The staging budget bounds their bytes.
+    func readsInFlight()->u32 => 8 * readThreads()
+
     mtd submit(work: *Swag.Work, body: func||())
         where .executor keeps work
         where work keeps body
@@ -75,19 +82,14 @@ impl StreamingFrameBudget
 {
     const GpuFrameShare = 0.15
 
-    // Longest stretch of the time slices, so that one exceptional frame does not cause another.
-    const MaxPace = 32.0_f64
-
-    // The same for a frame that a view waits for.
-    const MaxFramePace = 8.0_f64
-
     // Returns how much to stretch the time slices after a frame of `lastMs`. They are shares of the
     // target frame: kept fixed under a scene that misses it by far, they would leave streaming a
-    // few calls a second, and the scene would wait minutes for the data that makes it cheaper.
+    // few calls a second, and the scene would wait minutes for the data that makes it cheaper. Nothing bounds the stretch:
+    // streaming takes the same share of a frame of any length, so the time it adds cannot feed itself.
     func paceOf(lastMs, targetMs: f64)->f64
     {
         let target = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
-        return Math.isFinite(lastMs) ? Math.clamp(lastMs / target, 1, MaxPace) : 1
+        return Math.isFinite(lastMs) ? Math.max(lastMs / target, 1) : 1
     }
 
     // Returns the microseconds of a share `part` of the last frame, never less than `least`, so that work advances on any
@@ -129,7 +131,8 @@ impl Renderer
         {
             let scheduler = Memory.new!{StreamingScheduler}()
             scheduler.profileCapture = .profileCapture
-            scheduler.files = Streaming.FileSource.create({threads: 4})
+            scheduler.files = Streaming.FileSource.create({threads: StreamingScheduler.readThreads()})
+            scheduler.stagingBudget.setLimit(Cook.hostTransferBudget(Streaming.MinStagingBytes))
             scheduler.executor.start("Prism Stream")
             .streamScheduler = scheduler
         }

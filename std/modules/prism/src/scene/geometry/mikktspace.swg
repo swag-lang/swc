@@ -175,7 +175,7 @@ public impl Scene
         // A primitive too large to share the memory with others, or larger than the share of a
         // thread, is computed alone by all the threads. The others are computed side by side.
         let lanes = corners < SharedCorners ? 1 : tangentLanes()
-        let share = Math.max(Math.min(corners, MaxCornersTogether) / lanes, SharedCorners)
+        let share = Math.max(Math.min(corners, Hardware.itemShare(MinCornersTogether, 512)) / lanes, SharedCorners)
         var alone:    Array!{Job}
         var together: Array!{Job}
         for job in jobs
@@ -211,11 +211,8 @@ private const SharedCorners = 48 * 1024_u64
 // Decode jobs that generate tangents at this moment.
 private var tangentDecodes: AtomicValue!{u64}
 
-// Corners of the primitives computed side by side, all threads together, which bounds the memory they take.
-private const MaxCornersTogether = 6 * 1024 * 1024_u64
-
-// Threads computing tangents together at most.
-private const MaxTangentLanes = 32_u64
+// Corners of the primitives computed side by side, all threads together, which bounds the memory they take, on any machine.
+private const MinCornersTogether = 6 * 1024 * 1024_u64
 
 // Items of one weld partition, whose tables stay in the cache of a processor.
 private const WeldPartitionItems = 16 * 1024_u64
@@ -228,7 +225,7 @@ private const MaxScannedEdges = 32_u64
 private const ItemsPerPiece = 4096_u64
 
 // Returns the number of threads that can compute tangents together, the calling one included.
-private func tangentLanes()->u64 => Math.clamp(cast(u64, Swag.workerCount()), 1, MaxTangentLanes)
+private func tangentLanes()->u64 => Math.max(cast(u64, Swag.workerCount()), 1)
 
 // Runs `body` for every piece below `pieces`, on up to `lanes` threads that each take the next
 // piece left. The group passes on the cancellation of the calling work.

@@ -2,8 +2,11 @@
 
 using Core, Core.Math
 
-private const MaxInfluences  = 64 * 1024 * 1024_u64
-private const MaxFullWeights = 16 * 1024 * 1024_u64
+private const MinInfluences = 64 * 1024 * 1024_u64
+private func maxInfluences()->u64 => hostLimit(MinInfluences, 16)
+
+private const MinFullWeights = 16 * 1024 * 1024_u64
+private func maxFullWeights()->u64 => hostLimit(MinFullWeights, 8)
 
 // One bone of a skin.
 struct Cluster
@@ -64,9 +67,9 @@ impl PointWeights
                     fail limitError("FBX geometry % exceeds the limit of % joints", graph.idOf(object), Swag.U16.Max)
                 }
 
-                if points.count > MaxInfluences - influences.count
+                if points.count > maxInfluences() - influences.count
                 {
-                    fail limitError("FBX geometry % exceeds the limit of % joint influences", graph.idOf(object), MaxInfluences)
+                    fail limitError("FBX geometry % exceeds the limit of % joint influences", graph.idOf(object), maxInfluences())
                 }
 
                 let joint = cast(u32, result.clusters.count)
@@ -149,7 +152,7 @@ impl ShapeTarget
     // Adds the shapes of `channel` to `result`, by increasing percentage.
     private func readChannel(graph: *const ObjectGraph, channel: u32, result: *Array!{ShapeTarget}) fail
     {
-        let stated = try graph.document.reals(graph.member(channel, "FullWeights"), MaxFullWeights)
+        let stated = try graph.document.reals(graph.member(channel, "FullWeights"), maxFullWeights())
         var shapes: Array!{ShapeTarget}
         for link in graph.childrenOf(channel) where graph.objects[link.object].kind == .Geometry
         {
@@ -240,7 +243,7 @@ impl ShapeTarget
         if .isScaled
         {
             // One percentage per offset, in the order of the shape.
-            let scales = try document.reals(graph.member(.channel, "FullWeights"), MaxFullWeights)
+            let scales = try document.reals(graph.member(.channel, "FullWeights"), maxFullWeights())
             for ref offset, index in offsets where index / 3 < scales.count
             {
                 deref offset *= scales[index / 3] / 100

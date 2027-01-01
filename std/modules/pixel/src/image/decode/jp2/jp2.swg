@@ -43,6 +43,9 @@ private struct CoefficientJob
     roiShift: u32
 }
 
+// Returns the bytes that the tiles worked on together may take: a part of the free memory, and 128 MiB at least.
+internal func scratchBudget()->u64 => Hardware.freeMemoryShare(128 * 1024 * 1024, 16)
+
 // Counts the lanes of a step that covers the given pixels.
 internal func laneCount(pixels: u64)->u32
 {
@@ -51,8 +54,8 @@ internal func laneCount(pixels: u64)->u32
         return 1
     }
 
-    // The calling thread runs the first lane. The limit bounds the scratch buffers of the lanes.
-    return Math.min(Swag.workerCount() + 1, 16_u32)
+    // The calling thread runs the first lane.
+    return Swag.workerCount() + 1
 }
 
 // Runs a step whose lanes share a list of items, and reports the first failing item in file order.
@@ -621,8 +624,6 @@ private func reconstructTileLane(work: *TileWork, lane, lanes: u32) fail
 private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] const TileData, reduction: u32) fail
 {
     const MinParallelPixels = 2_000_000_u64
-    const MaxWorkers        = 16_u64
-    const ScratchBudget     = 128_u64 * 1024 * 1024
 
     let canvas     = stream.geometry.canvas
     let pixels     = cast(u64, canvas.width()) * canvas.height()
@@ -631,9 +632,8 @@ private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] 
 
     // Each worker owns the component planes and the wavelet's scratch for one tile at a time.
     let bytesPerTilePixel = stream.geometry.count * 4 + 8
-    let budgetWorkers     = (ScratchBudget / bytesPerTilePixel) / tilePixels
-    let workers           = Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaxWorkers),
-                                     Math.min(parts.count, budgetWorkers))
+    let budgetWorkers     = (scratchBudget() / bytesPerTilePixel) / tilePixels
+    let workers           = Math.min(cast(u64, Swag.workerCount()) + 1, parts.count, budgetWorkers)
     let distribute = not reduction and pixels >= MinParallelPixels
 
     // The tiles are disjoint rectangles in the already allocated output.
@@ -718,11 +718,10 @@ private func reconstructSyccLane!{Sample}(work: *SyccTileWork!{Sample}, lane, la
 private func syccWorkers(stream: *const Stream, parts: u64, reduction: u32, residentBytes: u64)->u64
 {
     const MinParallelPixels = 2_000_000_u64
-    const MaxWorkers        = 16_u64
-    const ScratchBudget     = 128_u64 * 1024 * 1024
     let canvas = stream.geometry.canvas
     let pixels = cast(u64, canvas.width()) * canvas.height()
-    if reduction or pixels < MinParallelPixels or residentBytes >= ScratchBudget
+    let budget = scratchBudget()
+    if reduction or pixels < MinParallelPixels or residentBytes >= budget
     {
         return 1
     }
@@ -732,8 +731,8 @@ private func syccWorkers(stream: *const Stream, parts: u64, reduction: u32, resi
 
     // Each worker owns a single component raster and wavelet scratch. Keep those allocations
     // within the existing parallel budget after accounting for the shared full-color planes.
-    let budgetWorkers = ((ScratchBudget - residentBytes) / 12) / tilePixels
-    return Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaxWorkers), Math.min(parts, budgetWorkers))
+    let budgetWorkers = ((budget - residentBytes) / 12) / tilePixels
+    return Math.min(cast(u64, Swag.workerCount()) + 1, parts, budgetWorkers)
 }
 
 private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, parts: [..] const TileData, reduction: u32) fail

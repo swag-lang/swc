@@ -6,10 +6,11 @@
 
 using Swag, Core
 
-internal const ScanLanes = 4
-
 // Smaller images decode before the workers can help.
 private const ParallelPixels = 256 * 1024
+
+// Pixels that a worker needs to repay its start.
+private const LanePixels = 64 * 1024
 
 // What the workers of restart chunks share.
 private struct RestartWork
@@ -26,12 +27,13 @@ impl Decoder
     // Returns how many workers share the image. A small image stays on the caller.
     mtd const parallelLanes()->u64
     {
-        if cast(u64, .imageSizeX) * cast(u64, .imageSizeY) < ParallelPixels
+        let pixels = cast(u64, .imageSizeX) * cast(u64, .imageSizeY)
+        if pixels < ParallelPixels
         {
             return 1
         }
 
-        return Math.min(cast(u64, Swag.workerCount()), ScanLanes)
+        return Math.min(cast(u64, Swag.workerCount()), pixels / LanePixels)
     }
 
     // Prepares a decoder that renders rows of the scan or of the coefficients of `source`.
@@ -121,18 +123,20 @@ impl Decoder
         where lends pixels
         where lends plan
     {
-        var places: [ScanLanes] Swag.Rect2
+        var places: Array!{Swag.Rect2}
+        places.resize(plan.count)
         let stride = .strideOf(keepGray)
         for chunk, index in plan
         {
             places[index] = .rowsOf(chunk.firstMcuRow * .maxMcuSizeY, chunk.lastMcuRow * .maxMcuSizeY, stride)
         }
 
-        let rects = try placeRects(pixels, stride, places[until plan.count], "JPEG spans of rows meet or exceed the image")
+        let rects = try placeRects(pixels, stride, places.toSlice(), "JPEG spans of rows meet or exceed the image")
 
         // The first damaged chunk of the file decides the error, whichever worker fails first.
-        var errors: [ScanLanes] Swag.Error
-        let slots  = Swag.partsOf(errors[0 to], 1)
+        var errors: Array!{Swag.Error}
+        errors.resize(plan.count)
+        let slots  = Swag.partsOf(errors.toSlice(), 1)
         let shared = RestartWork{me, plan, keepGray}
         let work   = ref shared
         parallel for |const rects, work, slots| index in rects.count()
@@ -167,10 +171,10 @@ impl Decoder
     {
         let source: *const Decoder = me
         let rows = cast(u64, .mcusPerCol)
-        const MaxBatches = ScanLanes * 4
-        let batches = Math.min(rows, Math.min(lanes * 4, MaxBatches))
+        let batches = Math.min(rows, lanes * 4)
         let stride  = .strideOf(keepGray)
-        var places: [MaxBatches] Swag.Rect2
+        var places: Array!{Swag.Rect2}
+        places.resize(batches)
         for batch in batches
         {
             let first = cast(s32, batch * rows / batches)
@@ -178,7 +182,7 @@ impl Decoder
             places[batch] = .rowsOf(first * .maxMcuSizeY, last * .maxMcuSizeY, stride)
         }
 
-        let rects = try placeRects(pixels, stride, places[until batches], "JPEG spans of rows meet or exceed the image")
+        let rects = try placeRects(pixels, stride, places.toSlice(), "JPEG spans of rows meet or exceed the image")
 
         try parallel for |const rects, source, joined, keepGray, rows, batches| batch in batches
         {

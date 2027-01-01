@@ -134,7 +134,7 @@ impl ModelView
             .stillness.rouse(now)
         }
 
-        return .stillness.advance(now, .cameraRevision, held)
+        return .stillness.advance(now, .cameraRevision, held) or .view.isHudAnimating()
     }
 
     private mtd isProfiling()->bool

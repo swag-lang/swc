@@ -79,7 +79,7 @@ func assertSamePixels(first, second: Image)
     let vertical = drawGaussian(ref cpu, source, mode: 1)
     assertSamePixels(vertical, drawGaussian(ref cpu, source, mode: 1))
     Swag.require(cpu.backdropCache[1].hits == 1)
-    Swag.require(cpu.backdropCache[0].retainedBytes() + cpu.backdropCache[1].retainedBytes() <= 2 * CpuBackdropCache.MaxBytes)
+    Swag.require(cpu.backdropCache[0].retainedBytes() + cpu.backdropCache[1].retainedBytes() <= 2 * CpuBackdropCache.maxBytes())
 }
 
 // Device scale and extent belong in the key. Clipped and translated draws use the general
@@ -126,11 +126,11 @@ func assertSamePixels(first, second: Image)
     }
 }
 
-// Both passes fit a 4K screen using useful texels, within a fixed total retention budget.
+// Both passes fit a 4K screen using useful texels, within a retention budget that follows the machine.
 #test
 {
     Swag.require(CpuBackdropCache.acceptsSize(3840, 2160))
-    Swag.require(not CpuBackdropCache.acceptsSize(4096, 4096))
+    Swag.require(CpuBackdropCache.maxBytes() >= 64 * 1024 * 1024)
     Swag.require(not CpuBackdropCache.acceptsSize(0, 10))
     Swag.require(not CpuBackdropCache.acceptsSize(Swag.S32.Max, Swag.S32.Max))
 }

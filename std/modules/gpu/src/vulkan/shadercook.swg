@@ -1171,10 +1171,13 @@ impl VulkanDevice
         }
 
         .cookJobs.clear()
-        for ref lane in .pipelineLanes
+        for lane in .pipelineLanes
         {
             lane.executor.close()
+            Memory.delete(lane)
         }
+
+        .pipelineLanes.clear()
 
         .pipelineSave.wait()
     }

@@ -14,6 +14,7 @@ struct DeviceFeatures
     {
         name:                              string = ""     // Backend and driver, for diagnostics.
         identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
+        adapterLuid:                       u64             // Locally unique identifier of the adapter, for [[Core.Hardware.graphicsClock]]; zero when the system gives none.
         compute:                           bool            // Compute pipelines and dispatches.
         maxDispatchGroups:                 [3] u32 = [65535, 65535, 65535]  // Largest direct dispatch grid, in workgroups along each axis.
         float32Rte:                        bool            // Round-to-nearest-even execution mode for 32-bit shader floats.

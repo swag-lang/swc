@@ -3,10 +3,12 @@
 using Core, Core.Math, Swag, Usd
 
 // Joints over all skins, one bind matrix each.
-private const MaxSkinJoints = 1024 * 1024_u64
+private const MinSkinJoints = 1024 * 1024_u64
+private func maxSkinJoints()->u64 => hostLimit(MinSkinJoints, 128)
 
 // Nodes that instances add, each of which copies a whole subtree of the document.
-private const MaxInstancedNodes = 1024 * 1024_u64
+private const MinInstancedNodes = 1024 * 1024_u64
+private func maxInstancedNodes()->u64 => hostLimit(MinInstancedNodes, 1024)
 
 private const ExternalReference = "COLLADA references to other files"
 
@@ -226,9 +228,9 @@ impl SceneBuilder
 
             if next.isInstanced
             {
-                if .instanced >= MaxInstancedNodes
+                if .instanced >= maxInstancedNodes()
                 {
-                    fail limitError("COLLADA instances exceed the limit of % nodes", MaxInstancedNodes)
+                    fail limitError("COLLADA instances exceed the limit of % nodes", maxInstancedNodes())
                 }
 
                 .instanced += 1
@@ -621,14 +623,14 @@ impl SceneBuilder
     private mtd addSkins() fail
     {
         var finder    = JointFinder{document: .document}
-        var remaining = MaxSkinJoints
+        var remaining = maxSkinJoints()
         for placement in .placements
         {
             let built = ref .skins[placement.skin]
             let count = built.binding.names.count + (built.ownJoint ? 1 : 0)
             if count > remaining
             {
-                fail limitError("COLLADA scene exceeds the limit of % skin joints", MaxSkinJoints)
+                fail limitError("COLLADA scene exceeds the limit of % skin joints", maxSkinJoints())
             }
 
             remaining -= count

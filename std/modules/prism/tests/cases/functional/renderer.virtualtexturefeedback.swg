@@ -350,6 +350,7 @@ func exerciseMaskedShadowFeedback(gpu: IDevice, virtual = false)
     let loader = Memory.new!{Streaming.Loader}()
     deref loader = Streaming.Loader.create({manual: true, stagingBudget: 8 * 1024 * 1024})
     renderer.virtualTextureLoader = loader
+    renderer.virtualTextureReads  = 32
 
     var demands: Array!{VirtualBaseColorDemand}
     for i in 8_u32

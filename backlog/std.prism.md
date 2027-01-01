@@ -1775,8 +1775,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   zero manual overcommit and no warnings. It still reported 314 meshes and 53 images missing.
   `cookStats` reported six mesh failures. Identify each asset and reason before attributing
   them to oversize cooks. These samples neither prove a leak nor show a local heap overrun.
-- Evidence: the 4 GiB default in `assets/cook/memory.swg` limits estimated concurrent cook
-  workspace. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
+- Evidence: `assets/cook/memory.swg` bounds the estimated concurrent cook workspace by the free RAM minus a
+  reserve. `CookOptions` can set a lower limit; none is set by default. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
   eighth of the local budget. Neither caps total host commit. Process, driver and Vulkan
   counters can overlap. Adding them would double count shared or mapped memory.
 - Next:

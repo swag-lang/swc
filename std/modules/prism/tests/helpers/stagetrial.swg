@@ -256,5 +256,5 @@ impl StageTrial
 // Opens a device that checks the shaders.
 func openStageDevice(rayQuery: bool = false)->*CpuDevice
 {
-    return expect Prism.openCpuDevice({cacheDirectory: testShaderDirectory(), checkShaders: testShaderChecks(), rayQuery: rayQuery})
+    return expect Prism.openCpuDevice({heapSize: 4 * 1024 * 1024 * 1024, cacheDirectory: testShaderDirectory(), checkShaders: testShaderChecks(), rayQuery: rayQuery})
 }

@@ -175,8 +175,8 @@ impl Primitive
     // Deferred, skinned or morphed input, invalid grids and work above the triangle budget fail.
     mtd const displaced(values: [..] const f32, width, height: u32, options: DisplacementOptions = {}, device: maybe IDevice = null)->Primitive fail
     {
-        const MaxVertices  = 1_000_000_u64
-        const MaxTriangles = 1_000_000_u64
+        let maxVertices  = hostLimit(1_000_000, 2048)
+        let maxTriangles = hostLimit(1_000_000, 2048)
         let count = .positions.count
         if not width or
            not height or
@@ -191,7 +191,7 @@ impl Primitive
            .influences.count or
            .targets.count or
            not count or
-           count > MaxVertices or
+           count > maxVertices or
            not .indices.count or
            .indices.count % 3 or
            .texCoords(options.texCoord).count != count or
@@ -201,7 +201,7 @@ impl Primitive
             fail Errors.BadParameterError{"invalid displacement grid or static primitive"}
         }
 
-        if .triangleCount() > MaxTriangles / (1_u64 << (2 * options.subdivisions))
+        if .triangleCount() > maxTriangles / (1_u64 << (2 * options.subdivisions))
         {
             fail Errors.BadParameterError{"displacement subdivision exceeds the triangle budget"}
         }
@@ -251,7 +251,7 @@ impl Primitive
         for _ in options.subdivisions
         {
             displacementSubdivide(ref result)
-            if result.positions.count > MaxVertices
+            if result.positions.count > maxVertices
             {
                 fail Errors.BadParameterError{"displacement subdivision exceeds the vertex budget"}
             }

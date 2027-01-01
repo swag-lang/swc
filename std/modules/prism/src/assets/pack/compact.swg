@@ -7,7 +7,9 @@ using Core, Swag, Prism.Streaming
 // their codec and bytes. The reserved field records the raw chunks packed for local storage.
 const CompactChunk = 1_u32
 const CompactPackMarker = 0x504D4F43_u32
-const CompactIndexLimit = 64 * 1024 * 1024_u64
+
+// Returns the largest index that is rewritten: a part of the memory of the machine, and 64 MiB at least.
+func compactIndexLimit()->u64 => Hardware.memoryShare(64 * 1024 * 1024, 64)
 
 func localRewriteIndexSize(source: string)->u64 fail
 {
@@ -19,7 +21,7 @@ func localRewriteIndexSize(source: string)->u64 fail
     }
 
     let size = try Index.indexSize(header)
-    if size < HeaderSize or size > CompactIndexLimit or size > try file.size()
+    if size < HeaderSize or size > compactIndexLimit() or size > try file.size()
     {
         fail Errors.InvalidFormatError{}
     }

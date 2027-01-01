@@ -47,6 +47,13 @@ impl DeviceMemory
         return result
     }
 
+    // Returns one `parts`th of the device-local heaps, in bytes, and `least` at least. A device that
+    // does not describe its heaps gives `least`.
+    //
+    // It is the same in every frame, unlike a part of [[localBudget]]. See [[Core.Hardware.memoryShare]]
+    // for the memory of the machine.
+    mtd const share(least, parts: u64)->u64 => Math.max(.localSize() / parts, least)
+
     // Returns the bytes the process can allocate from the device-local heaps now.
     mtd const localBudget()->u64
     {

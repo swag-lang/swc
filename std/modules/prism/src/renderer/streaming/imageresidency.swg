@@ -119,10 +119,8 @@ internal impl ImageStreaming
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
-        var retryIndex = Swag.U32.Max
         var pendingBytes = 0_u64
-        var room = 0_u64
-        var sampled = false
+        .cookRetries.clear()
         .keys.clear()
         for index in .active.items
         {
@@ -188,18 +186,7 @@ internal impl ImageStreaming
             case .WaitingCook:
                 if image.retryBytes and image.priority > 0 and image.demand != UnseenDemand and .cache
                 {
-                    // Recheck headroom without reading any files. Only wake the
-                    // most urgent admissible image before taking another sample.
-                    if not sampled
-                    {
-                        sampled = true
-                        room = Cook.availableCookMemory(.cache.options.cookMemoryBudget)
-                    }
-
-                    if image.retryBytes <= room - Math.min(room, pendingBytes) and (retryIndex == Swag.U32.Max or .headPriority(image) > .headPriority(ref .images[retryIndex]))
-                    {
-                        retryIndex = index
-                    }
+                    .cookRetries.add((cast(u64, ~orderedBits(.headPriority(image))) << 32) | index)
                 }
 
             case .Levels, .Complete:
@@ -211,10 +198,31 @@ internal impl ImageStreaming
             }
         }
 
-        // Later entries may have spent room seen by an earlier candidate.
-        if retryIndex != Swag.U32.Max and .images[retryIndex].retryBytes <= room - Math.min(room, pendingBytes)
+        // Recheck headroom without reading any files, and wake every image that fits, the most urgent first.
+        if let cache = .cache where not .cookRetries.isEmpty()
         {
-            .requestWhole(ref .images[retryIndex], retry: true)
+            let room = Cook.availableCookMemory(cache.options.cookMemoryBudget, .Textures)
+            var left = room - Math.min(room, pendingBytes)
+            var refused = false
+            Slice.sort(.cookRetries.toSlice())
+            for key in .cookRetries
+            {
+                let image = ref .images[cast(u32, key & 0xFFFF_FFFF)]
+                if image.retryBytes > left
+                {
+                    // An image held back by those just woken only waits for its turn.
+                    refused = refused or image.retryBytes > room
+                    continue
+                }
+
+                left -= image.retryBytes
+                .requestWhole(image, retry: true)
+            }
+
+            if refused
+            {
+                Cook.waitForCookMemory(.Textures)
+            }
         }
 
         Slice.sort(.keys.toSlice())
@@ -554,6 +562,9 @@ internal impl ImageStreaming
 
     // Selects ready image uploads by priority and groups the selected levels of each image
     // into one texture replacement. Returns the bytes to free before writing the uploads.
+    //
+    // The budget bounds what a frame starts. An image stays in the plan until its textures are made and its copy is
+    // over, which takes several frames: counted again in each, one 4K level would hold back all the others.
     mtd planRaises(uploadBudget, memoryBudget: u64)->u64
     {
         func compare(left, right: *const ImageDelivery)->s32
@@ -584,13 +595,15 @@ internal impl ImageStreaming
         }
 
         var resident = .residentBytes
-        var upload   = 0_u64
         var gpu      = 0_u64
+
+        // Bytes copied and bytes whose textures a worker starts to make. Without a worker, an image copies at once.
+        var spent = [0_u64, .uploads.device ? 0_u64 : uploadBudget]
         var fallback: PlannedRaise
         var fallbackVisits = 0_u32
         while not .ready.isEmpty()
         {
-            if upload >= uploadBudget and not .raises.isEmpty()
+            if Math.min(spent[0], spent[1]) >= uploadBudget and not .raises.isEmpty()
             {
                 if fallback.fallback or fallbackVisits >= 64
                 {
@@ -612,7 +625,11 @@ internal impl ImageStreaming
             let incoming = head.colorFirst != Swag.U32.Max ? bytes : payload * copiesOf(image)
             let held     = whole ? 0_u64 : image.residentBytes
             let tail = delivery.end == image.levels.levelCount
-            if upload and incoming > uploadBudget - Math.min(upload, uploadBudget)
+            let started = .startedLevel(image)
+            let waiting = started != NoLevel and delivery.first >= started and .awaitsDevice(image)
+            let charge  = waiting ? 0_u64 : incoming
+            let stage   = cast(u64, .uploads.device and not image.preparation ? 1 : 0)
+            if charge and spent[stage] and charge > uploadBudget - Math.min(spent[stage], uploadBudget)
             {
                 // A failed allocation or a pending transfer can leave all of this allowance
                 // unused. Keep one independent base ready to use it, without planning drops
@@ -638,8 +655,8 @@ internal impl ImageStreaming
                 resident -= image.residentBytes
             }
 
-            upload += incoming
-            gpu    += bytes
+            spent[stage] += charge
+            gpu          += bytes
             var raise = delivery.raise
             if raise == Swag.U32.Max
             {
@@ -654,7 +671,7 @@ internal impl ImageStreaming
 
             .raises[raise].uploadBytes   += incoming
             .raises[raise].residentBytes += bytes
-            if not whole and upload < uploadBudget
+            if not whole and (started != NoLevel ? delivery.first > started : spent[stage] < uploadBudget)
             {
                 .queueLevel(delivery.image, delivery.first, raise)
             }
@@ -692,6 +709,27 @@ internal impl ImageStreaming
         let total = resident + gpu
         return total > memoryBudget ? total - memoryBudget : 0
     }
+
+    // Returns the finest level of the raise that `image` already started, or `NoLevel`. Its textures keep that range, so
+    // finer levels wait for the next raise.
+    mtd const startedLevel(image: *const StreamedImage)->u32
+    {
+        if image.transfer.sequence and not image.transfer.dropping and image.transfer.serves(image)
+        {
+            return image.transfer.first
+        }
+
+        if image.preparation and not image.preparingDrop and image.preparingFrom == image.resident and image.preparingFirst >= image.target
+        {
+            return image.preparingFirst
+        }
+
+        return NoLevel
+    }
+
+    // Returns whether the started raise of `image` only waits, for its copy to end or for a worker to make its textures.
+    mtd const awaitsDevice(image: *const StreamedImage)->bool
+        => image.transfer.sequence != 0 or (image.preparation?.isPending() orelse false)
 
     // Only the next coarser prerequisite exposes a finer level to the upload budget.
     mtd queueLevel(index, end, raise: u32)

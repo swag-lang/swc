@@ -720,3 +720,39 @@ acting on an entry that proposes a boundary change.
   `ends result` is enough, since the output is the only buffer that `IEncoder` reaches.
 - Done when: a strict test encodes a record to JSON, XML and TagBin, and reads it back.
 - Related: design.safety.008.
+
+### std.core.099 — Read the clocks of the processors on Linux
+
+- Tags: #feature #linux #system
+- Evidence: `Hardware.ProcessorClock.sample` and `Hardware.graphicsClock` return zeros on Linux, so Prism never
+  warns there that heat or a power limit slows the machine.
+- Next: read `cpufreq/scaling_cur_freq` against `base_frequency` or `cpuinfo_max_freq`, and the load from
+  `/proc/stat`. For graphics, read `gt_act_freq_mhz` and `gt_RP0_freq_mhz` of i915 and xe, and
+  `pp_dpm_sclk` of amdgpu, with the PCI address of the adapter in place of the Windows identifier.
+- Done when: both report a ratio under load on one Intel and one AMD machine, and zeros where the files are absent.
+
+### std.core.100 — Derive the remaining maxima outside Prism from the machine
+
+- Tags: #optim #parallel #memory
+- Evidence: Prism, the GPU device and the picture, video and audio decoders size their work with
+  `Hardware.processorShare`, `memoryShare`, `itemShare`, `freeMemoryShare` and `DeviceMemory.share`. A search of the
+  other modules found fixed maxima that cap a large machine, or ignore the free memory of a small one.
+- Evidence, processors: `MaxDeflateFragments` 8 (gzip, zlib, PNG, TIFF, PDF); batches of 16 in zstd, LZ4 and raw Snappy,
+  and of 32 in framed Snappy; `MaxTiles` of Adler-32 (32) and AES-GCM (64), `Poly1305TilesPerGroup` 32;
+  `DirectoryLimit` 32 in `fileindex.swg`; 8 slices in the H.264 encoder and in `recorder.swg`; 8 workers in
+  `pdf/page.swg`, 8 streams in `tryDecodePageFlateStreams`; `HtmlImageParseLimit` 4; `MaxParallelFontReads` 4 (Linux).
+- Evidence, memory: 16 MiB buffered by the zstd and LZ4 decoders; `AllocatorMaxArenas` 16 and
+  `AllocatorBlockCacheMaxBytes` 256 MiB in the runtime; `ImageCacheBudget`, `FormContentCacheBudget`, `MaxJpxPreviews` and
+  the resident pages of PDF; `Movie.maxCacheBytes`; in Swag Capture `RecentCaptureCache.MaxBytes`, `TimelineVideoSlots` and
+  the two frames of `VideoCaptureEncoder`; in Swag Scope the picture, markup, table, trace, notebook, EPUB, spreadsheet and
+  archive preview limits, `PrefetchBytes`, `CellQueueBytes`, `KeptTextBytes`, `DecodedSlidesBytes`, `LogEventLimit` and the 128
+  cached thumbnails of the explorer.
+- Evidence, left alone: format and protocol limits, limits against hostile input, compile-time limits, latency and
+  quality settings, `PrefetchMax` 12 (depth of a queue, not a resource), `VulkanBlockSize` (a granularity).
+- Constraint: the number of Deflate fragments must depend on the input alone, so that every machine writes the same
+  bytes. The archive limits must stay the same in every run, and the work of one gzip or zstd TAR must fit `WorkLimit`.
+- Constraint: an array sized at run time that holds a result of a cipher is wiped like the stack array it replaces.
+- Next: convert them with the present values as minimums, and give the limits as parameters to the tests that check
+  exact numbers. Measure the ratio and the time of Deflate, and the allocator, before keeping these two.
+- Done when: no fixed number caps these operations on a larger machine, and their tests pass on any host.
+- Related: std.prism.streaming.184, runtime.allocator.005

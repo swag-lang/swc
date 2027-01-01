@@ -44,15 +44,15 @@ impl GpuParticleSystem
                AlphaResources.supports(features, 1, 1)
     }
 
-    // Allocates a system for up to `capacity` sprites, between 1 and 65,536 inclusive.
+    // Allocates a system for up to `capacity` sprites, at least one.
     //
     // Fails if the device lacks GPU sprite support, a buffer would exceed its storage limit,
     // or the pipeline or device storage cannot be created.
     func create(device: IDevice, capacity: u32)->GpuParticleSystem fail
     {
-        if not capacity or capacity > ParticleSprite.MaxPerView
+        if not capacity
         {
-            fail Errors.BadParameterError{"a GPU particle system needs a capacity between 1 and 65536"}
+            fail Errors.BadParameterError{"a GPU particle system needs a capacity of at least 1"}
         }
 
         let bytes = cast(u64, capacity) * #sizeof(Shading.GpuParticleState)

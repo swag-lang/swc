@@ -3,10 +3,12 @@
 using Core, Core.Math, Prism.Usd
 
 // Numbers in all the curves of a document.
-private const MaxCurveValues = 64_u64 * 1024 * 1024
+private const MinCurveValues = 64_u64 * 1024 * 1024
+private func maxCurveValues()->u64 => hostLimit(MinCurveValues, 4)
 
 // Evaluations of curves for all the clips of a scene, and numbers of their keyframes.
-private const MaxWork = 256_u64 * 1024 * 1024
+private const MinWork = 256_u64 * 1024 * 1024
+private func maxWork()->u64 => hostLimit(MinWork, 4)
 
 // Times a segment can be halved to follow a curve.
 private const MaxHalvings = 6_u32
@@ -114,9 +116,9 @@ impl AnimationSet
             try checkImportCancellation("COLLADA")
             var curve = try Curve.read(document, sampler)
             .total += curve.values.count
-            if .total > MaxCurveValues
+            if .total > maxCurveValues()
             {
-                fail limitError("COLLADA animations exceed the limit of % values", MaxCurveValues)
+                fail limitError("COLLADA animations exceed the limit of % values", maxCurveValues())
             }
 
             .curveOf.add(sampler, cast(u32, .curves.count))
@@ -346,9 +348,9 @@ impl AnimationSet
     private mtd charge(count: u64) fail
     {
         .work += count
-        if .work > MaxWork
+        if .work > maxWork()
         {
-            fail limitError("COLLADA animations exceed the limit of % baked values", MaxWork)
+            fail limitError("COLLADA animations exceed the limit of % baked values", maxWork())
         }
     }
 

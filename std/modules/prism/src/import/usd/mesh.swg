@@ -14,9 +14,14 @@ private const MaxLevelCount = 2_u32
 // Triangles that subdivision can give one mesh, all the meshes of a stage, and points it can give
 // the morph targets of one mesh. A control mesh too dense for them takes fewer levels, or none: it
 // is then close to its surface already.
-private const MaxRefinedTriangles = 1_000_000_u64
-private const MaxStageTriangles   = 4_000_000_u64
-private const MaxRefinedTargets   = 8_000_000_u64
+private const MinRefinedTriangles = 1_000_000_u64
+private func maxRefinedTriangles()->u64 => hostLimit(MinRefinedTriangles, 1024)
+
+private const MinStageTriangles = 4_000_000_u64
+private func maxStageTriangles()->u64 => hostLimit(MinStageTriangles, 512)
+
+private const MinRefinedTargets = 8_000_000_u64
+private func maxRefinedTargets()->u64 => hostLimit(MinRefinedTargets, 64)
 
 // The faces of a mesh, with every index checked against the points.
 struct Topology
@@ -833,9 +838,9 @@ impl SceneReader
         for level in MaxLevelCount
         {
             let quads = control.corners.count * spread
-            if quads * 2 <= MaxRefinedTriangles and
-               .stageCorners * spread * 2 <= MaxStageTriangles and
-               quads * targetCount <= MaxRefinedTargets and
+            if quads * 2 <= maxRefinedTriangles() and
+               .stageCorners * spread * 2 <= maxStageTriangles() and
+               quads * targetCount <= maxRefinedTargets() and
                builder.vertexCount + quads * 4 <= builder.options.maxVertices and
                builder.indexCount + quads * 6 <= builder.options.maxIndices
             {

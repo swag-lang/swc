@@ -1678,3 +1678,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   first preview and final mip on 4K and 8K inputs including masks, normals and split
   chains. Preserve output bytes and enforce the process budget under concurrent cooks.
 - Related: std.prism.streaming.170, std.prism.streaming.180
+
+### std.prism.streaming.184 — Remove the last fixed maxima of virtual textures and stream batches
+
+- Tags: #optim #gpu #memory #streaming
+- Evidence: the decoders, the read threads, the staging memory, the packs that wait for the disk and the bytes that a
+  frame uploads follow the processors, the free memory and the measured copy rate of the device. Two fixed maxima
+  remain. The feedback buffer of a view names 1,024 pages
+  (`VirtualFeedbackCapacity`), a size that the shaders share. Four transfer batches can be in flight
+  (`VulkanDevice.StreamBatchesInFlight`), whatever their size.
+- Next: size the feedback buffer from the output resolution. Measure on a discrete device whether a fifth transfer batch is ever needed.
+- Done when: no fixed number caps the work on a faster machine, and frame times while pages load stay within budget.
+- Related: std.prism.streaming.180, std.prism.streaming.183

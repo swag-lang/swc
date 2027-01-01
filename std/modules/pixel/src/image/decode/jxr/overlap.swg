@@ -160,8 +160,8 @@ private func filterRegion(values: [..] s64, stride, width, height: u64)
 {
     // The four corners and the inner strips occupy disjoint windows.
     let rows  = height / 4 - 1
-    let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
-    if lanes >= 2 and width * height >= 1_000_000
+    let lanes = Math.min(rows, cast(u64, Swag.workerCount()) + 1, width * height / 250_000)
+    if lanes >= 4 or (lanes >= 2 and width * height >= 1_000_000)
     {
         filterRegionParallel(values[2 * stride to], stride, width, rows, lanes)
     }

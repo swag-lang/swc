@@ -5,7 +5,8 @@ using Core, Core.Math, Core.Errors
 private const MaxUvSets = 4
 
 // Target offsets of every vertex of every morphed mesh, bounded over the whole file.
-private const MaxMorphVertices = 32 * 1024 * 1024_u64
+private const MinMorphVertices = 32 * 1024 * 1024_u64
+private func maxMorphVertices()->u64 => hostLimit(MinMorphVertices, 16)
 
 private struct Corner
 {
@@ -246,9 +247,9 @@ impl MeshBuilder
     private mtd addTargets(morph: *const MorphBinding, origins: [..] const u32, primitive: *Primitive) fail
     {
         let total = origins.count * morph.channels.count
-        if total > MaxMorphVertices - .morphed
+        if total > maxMorphVertices() - .morphed
         {
-            fail limitError("Maya scene exceeds the limit of % morph target offsets", MaxMorphVertices)
+            fail limitError("Maya scene exceeds the limit of % morph target offsets", maxMorphVertices())
         }
 
         .morphed += total

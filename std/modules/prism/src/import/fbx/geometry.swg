@@ -231,7 +231,8 @@ private impl Attribute
     {
         let vectors = Swag.makeSlice(cast([*] Vector3, .values.storage()), .values.count / 3)
         let pieces  = pieceCount(vectors.count)
-        var hasZero: [MaxWorkPieces] bool
+        var hasZero: Array!{bool}
+        hasZero.resize(pieces)
         runPieces(pieces, func|vectors, pieces, ref hasZero|(piece)
         {
             var isFound = false
@@ -831,7 +832,8 @@ private impl PartBuilder
 
         // Number the vertices, and note where the triangles of each piece go when none is flat.
         let pieces = pieceCount(corners)
-        var starts: [MaxWorkPieces] u64
+        var starts: Array!{u64}
+        starts.resize(pieces)
         var piece  = 0_u64
         .made.clear()
         var indexCount = 0_u64
@@ -857,7 +859,7 @@ private impl PartBuilder
         }
 
         var result: #returntype
-        .cut(polygons, starts[0 until pieces], indexCount, ref result.primitive.indices)
+        .cut(polygons, starts.toSlice(), indexCount, ref result.primitive.indices)
         .gather(ref result)
         for point in result.origins
         {
@@ -982,7 +984,8 @@ private impl PartBuilder
         setSize(indices, indexCount)
         let builder = me
         let output  = indices.toSlice()
-        var pieces: [MaxWorkPieces] CutPiece
+        var pieces: Array!{CutPiece}
+        pieces.resize(starts.count)
         runPieces(starts.count, func|builder, polygons, starts, output, ref pieces|(piece)
         {
             let source = builder.source

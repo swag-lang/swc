@@ -9,9 +9,6 @@ using Core, Core.Math
 // of work must have to itself.
 const NumbersPerPiece = 32 * 1024_u64
 
-// Pieces one step of a mesh is cut in.
-const MaxWorkPieces = 32_u64
-
 // Characters one job reads. A shorter text stays on the calling thread.
 private const BytesPerRun = 128 * 1024_u64
 
@@ -61,7 +58,7 @@ impl NumbersRead
 func pieceCount(count: u64)->u64
 {
     let workers = cast(u64, Swag.workerCount())
-    return workers < 2 ? 1 : Math.clamp(count / NumbersPerPiece, 1, Math.min(workers * 4, MaxWorkPieces))
+    return workers < 2 ? 1 : Math.clamp(count / NumbersPerPiece, 1, workers * 4)
 }
 
 // Runs `body` for every piece, the first one on the calling thread.

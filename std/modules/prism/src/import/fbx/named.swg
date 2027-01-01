@@ -24,7 +24,8 @@ private const TextureLayers: [..] const TextureLayer = [
     {element: "LayerElementTransparencyFactorTextures", property: "TransparencyFactor"}
     ]
 
-private const MaxTexturedPolygons = 16 * 1024 * 1024_u64
+private const MinTexturedPolygons = 16 * 1024 * 1024_u64
+private func maxTexturedPolygons()->u64 => hostLimit(MinTexturedPolygons, 16)
 
 private struct NamedReader
 {
@@ -311,7 +312,7 @@ private impl NamedReader
     {
         let document = .document
         let element  = .graph.objects[model].element
-        let limit    = MaxTexturedPolygons
+        let limit    = maxTexturedPolygons()
         let slots    = try document.integers(document.child(document.child(element, "LayerElementMaterial"), "Materials"), limit)
         for layer in TextureLayers
         {

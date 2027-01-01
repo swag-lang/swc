@@ -53,6 +53,7 @@ struct VulkanStreamRecording
 {
     pool:     VkCommandPool
     commands: VkCommandBuffer
+    stamps:   VkQueryPool     // Times of the start and the end of the copies, null on a queue without a clock.
 }
 
 #[Swag.NoCopy]
@@ -103,6 +104,14 @@ impl VulkanStreamBatch
         let begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
         try check(vk.vkd.vkBeginCommandBuffer(.commands, ref begin), "vkBeginCommandBuffer")
         .barrier()
+        let stamps = vk.streamRecordings[.recording].stamps
+        let timed  = stamps != cast(VkQueryPool, 0)
+        if timed
+        {
+            vk.vkd.vkCmdResetQueryPool(.commands, stamps, 0, 2)
+            vk.vkd.vkCmdWriteTimestamp2(.commands, .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamps, 0)
+        }
+
         for ref copy in .copies
         {
             if copy.bytes.count
@@ -174,6 +183,11 @@ impl VulkanStreamBatch
         }
 
         .barrier()
+        if timed
+        {
+            vk.vkd.vkCmdWriteTimestamp2(.commands, .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamps, 1)
+        }
+
         try check(vk.vkd.vkEndCommandBuffer(.commands), "vkEndCommandBuffer")
     }
 
@@ -332,6 +346,12 @@ impl VulkanDevice
         defer #fail .vkd.vkDestroyCommandPool(.device, created.pool, null)
         let allocation = VkCommandBufferAllocateInfo{commandPool: created.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
         try check(.vkd.vkAllocateCommandBuffers(.device, ref allocation, ref created.commands), "vkAllocateCommandBuffers")
+        if .queues[0].timestampMask
+        {
+            let query = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: 2}
+            try check(.vkd.vkCreateQueryPool(.device, ref query, null, ref created.stamps), "vkCreateQueryPool")
+        }
+
         deref recording = created
         return created.commands
     }
@@ -382,6 +402,38 @@ impl VulkanDevice
         if .streamFailure.isEmpty()
         {
             .streamFailure.capture(error)
+        }
+    }
+
+    // Returns the bytes that the last batches copied per nanosecond of GPU time, or zero while none was timed.
+    public mtd const streamCopyRate()->f64 => .streamCopiedNs > 0 ? .streamCopiedBytes / .streamCopiedNs : 0
+
+    // Adds the copies of a completed batch to the measured rate.
+    private mtd timeStreamCopies(batch: *const VulkanStreamBatch)
+    {
+        let pool = .streamRecordings[batch.recording].stamps
+        if pool == cast(VkQueryPool, 0)
+        {
+            return
+        }
+
+        var stamps: [2] u64
+        if .vkd.vkGetQueryPoolResults(.device, pool, 0, 2, #sizeof(stamps), ref stamps[0], #sizeof(u64), .VK_QUERY_RESULT_64_BIT) != .VK_SUCCESS
+        {
+            return
+        }
+
+        var bytes = 0_u64
+        for ref copy in batch.copies where copy.kind == .Buffer or copy.kind == .Image
+        {
+            bytes += copy.size
+        }
+
+        let ticks = (stamps[1] - #wrap stamps[0]) & .queues[0].timestampMask
+        if bytes and ticks
+        {
+            .streamCopiedBytes = .streamCopiedBytes / 2 + cast(f64, bytes)
+            .streamCopiedNs    = .streamCopiedNs / 2 + cast(f64, ticks) * .timestampPeriod
         }
     }
 
@@ -708,6 +760,7 @@ impl VulkanDevice
             if batch.submitted
             {
                 Swag.atomicStore(ref .streamCompleted, batch.sequence)
+                .timeStreamCopies(batch)
             }
 
             .streamRetired = batch.sequence
@@ -817,6 +870,7 @@ impl VulkanDevice
         for recording in .streamRecordings where recording.pool != cast(VkCommandPool, 0)
         {
             .vkd.vkDestroyCommandPool(.device, recording.pool, null)
+            .vkd.vkDestroyQueryPool(.device, recording.stamps, null)
         }
     }
 }

@@ -5,8 +5,11 @@ using Core, Core.Math, Core.Errors
 // Every DAG path past the first of a node is a copy of it, and each level of instanced parents
 // can double their number. Each copy gives the scene one more node with its name. Both bounds
 // hold whatever the file size is.
-private const MaxInstancedNodes     = 1024_u64 * 1024
-private const MaxInstancedNameBytes = 32_u64 * 1024 * 1024
+private const MinInstancedNodes = 1024_u64 * 1024
+private func maxInstancedNodes()->u64 => hostLimit(MinInstancedNodes, 1024)
+
+private const MinInstancedNameBytes = 32_u64 * 1024 * 1024
+private func maxInstancedNameBytes()->u64 => hostLimit(MinInstancedNameBytes, 1)
 
 // Several parent links of one parent lead to children with the same name.
 const AmbiguousChild = Missing - 1
@@ -229,7 +232,7 @@ impl Document
             paths[link.child] += 1
         }
 
-        let maxCopies = Math.min(options.maxNodes, MaxInstancedNodes)
+        let maxCopies = Math.min(options.maxNodes, maxInstancedNodes())
         var copies, copiedBytes: u64
         for parent, index in order
         {
@@ -246,9 +249,9 @@ impl Document
                 fail limitError("Maya DAG instance expansion exceeds the limit of % nodes", maxCopies)
             }
 
-            if copiedBytes > MaxInstancedNameBytes
+            if copiedBytes > maxInstancedNameBytes()
             {
-                fail limitError("Maya DAG instance names exceed the limit of %", Format.byteSize(MaxInstancedNameBytes))
+                fail limitError("Maya DAG instance names exceed the limit of %", Format.byteSize(maxInstancedNameBytes()))
             }
 
             for edge in children[parent]

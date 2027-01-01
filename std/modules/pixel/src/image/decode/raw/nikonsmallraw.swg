@@ -157,7 +157,7 @@ private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encod
     result.allocPixels()
     let rows  = cast(u32, result.height)
     let cols  = cast(u32, result.width)
-    let lanes = Math.min(Swag.workerCount(), 4_u32)
+    let lanes = Math.min(Swag.workerCount(), cast(u32, cast(u64, cols) * rows / 250_000), rows)
     if lanes <= 1 or cast(u64, cols) * rows < 1_000_000
     {
         try renderNikonSmallRawRows(result.pixels.toSlice(), cols, width, height, step, encoded, rows)

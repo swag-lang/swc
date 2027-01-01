@@ -387,14 +387,27 @@ private func texelValueKey(value: Vector4)->String
     return Format.toString("%,%,%,%", cast #bit(u32, value.x), cast #bit(u32, value.y), cast #bit(u32, value.z), cast #bit(u32, value.w))
 }
 
+// What the bands of [[computeTexels]] share.
+private struct TexelJob
+{
+    program:       *const TexelProgram
+    images:        [..] const SourceTexture = []
+    axes:          Array!{struct {u, v: Vector2}}     // Of each image, when the program places them itself.
+    width, height: u64
+    usage:         ImageUsage
+    resampled:     bool
+    linear:        [256] f32
+    even:          [256] f32
+    shades:        Array!{u8}
+}
+
 // Computes the texels of `program` from its images, one per entry of `program.images`.
 //
 // The result covers the largest image. The others are magnified with the wrapping filter a
 // repeated texture has.
 func computeTexels(program: *const TexelProgram, images: [..] const SourceTexture, usage: ImageUsage, side = 0_s32)->Pixel.Image fail
 {
-    // A short run keeps every register in the cache, and the operator out of the inner loop.
-    const Run = 128_u64
+    const BandRows = 16_u64
     let resampled = not program.hasOneLayout()
     var width, height = 1_s32
     for ref texture in images
@@ -403,12 +416,14 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
         height = Math.max(height, texture.image.height)
     }
 
-    var places: Array!{Prism.TextureTransform}
+    var job = TexelJob{program: program, images: images, usage: usage, resampled: resampled}
     if resampled
     {
         for ref image in program.images
         {
-            places.add({scale: image.scale, offset: image.offset, rotation: Angle.fromRadians(image.rotation)})
+            let cosine = Math.cos(image.rotation)
+            let sine   = Math.sin(image.rotation)
+            job.axes.add({u: {cosine * image.scale.x, sine * image.scale.y}, v: {-sine * image.scale.x, cosine * image.scale.y}})
         }
 
         width  = composedSide(program, width)
@@ -420,25 +435,43 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
         }
     }
 
-    var linear: [256] f32
-    var even:   [256] f32
-    for code in linear.count
+    for code in job.linear.count
     {
-        linear[code] = Pixel.Color{r: cast(u8, code)}.toLinear().x
-        even[code]   = code / 255.0
+        job.linear[code] = Pixel.Color{r: cast(u8, code)}.toLinear().x
+        job.even[code]   = code / 255.0
     }
 
     // The curve of a byte costs more than the graph. These steps are finer than any of its codes.
-    var shades: Array!{u8}
     if usage == .Color
     {
-        shades.resize(ShadeCount)
+        job.shades.resize(ShadeCount)
         for index in ShadeCount
         {
-            shades[index] = Pixel.linearToSrgbByte(cast(f32, index) / (ShadeCount - 1))
+            job.shades[index] = Pixel.linearToSrgbByte(cast(f32, index) / (ShadeCount - 1))
         }
     }
 
+    job.width  = cast(u64, width)
+    job.height = cast(u64, height)
+    var result = Pixel.Image.create(width, height, .RGBA8)
+    let bands  = Swag.partsOf(result.pixels.toSlice(), BandRows * job.width * 4)
+    let shared = ref job
+    try parallel for |const shared, const bands| band in bands.count()
+    {
+        try computeTexelRows(shared, band * BandRows, bands[band])
+    }
+
+    return #move result
+}
+
+// Computes the rows of `job` from `firstRow` that `pixels` holds.
+private func computeTexelRows(job: *const TexelJob, firstRow: u64, pixels: [..] u8) fail
+{
+    // A short run keeps every register in the cache, and the operator out of the inner loop.
+    const Run = 128_u64
+    let program = job.program
+    let width   = job.width
+    let height  = job.height
     var registers: Array!{Vector4}
     registers.resize(program.nodes.count * Run)
     for ref node, index in program.nodes where node.operator == .Constant
@@ -449,14 +482,13 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
         }
     }
 
-    var result = Pixel.Image.create(width, height, .RGBA8)
-    for y in cast(u64, height)
+    for y in firstRow until firstRow + pixels.count / (width * 4)
     {
         try checkCancellation()
-        for run in (cast(u64, width) + Run - 1) / Run
+        for run in (width + Run - 1) / Run
         {
             let start = run * Run
-            let count = Math.min(Run, cast(u64, width) - start)
+            let count = Math.min(Run, width - start)
             for ref node, index in program.nodes where node.operator != .Constant
             {
                 let output = registers.toSlice()[index * Run until index * Run + count]
@@ -475,19 +507,26 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
 
                 if node.operator == .Sample
                 {
-                    let texture = ref images[node.a]
-                    let codes   = Swag.makeSlice(cast([*] const f32, texture.srgb ? ref linear[0] : ref even[0]), 256)
+                    let texture = ref job.images[node.a]
+                    let codes   = Swag.makeSlice(cast([*] const f32, texture.srgb ? ref job.linear[0] : ref job.even[0]), 256)
+                    if not job.resampled
+                    {
+                        for place in count
+                        {
+                            output[place] = decodeTexel(texture, alignedTexel(texture, start + place, y, cast(s32, width), cast(s32, height), codes), node.b)
+                        }
+
+                        continue
+                    }
+
+                    let image = ref program.images[node.a]
+                    let axes  = ref job.axes[node.a]
+                    let v     = 1 - (cast(f32, y) + 0.5) / cast(f32, height)
                     for place in count
                     {
-                        if resampled
-                        {
-                            let uv = places[node.a].apply({(cast(f32, start + place) + 0.5) / cast(f32, width), 1 - (cast(f32, y) + 0.5) / cast(f32, height)})
-                            output[place] = decodeTexel(texture, sampleTexel(texture, uv, program.images[node.a].clamped, codes), node.b)
-                        }
-                        else
-                        {
-                            output[place] = decodeTexel(texture, alignedTexel(texture, start + place, y, width, height, codes), node.b)
-                        }
+                        let u  = (cast(f32, start + place) + 0.5) / cast(f32, width)
+                        let uv = Vector2{axes.u.x * u + axes.u.y * v + image.offset.x, axes.v.x * u + axes.v.y * v + image.offset.y}
+                        output[place] = decodeTexel(texture, sampleTexel(texture, uv, image.clamped, codes), node.b)
                     }
 
                     continue
@@ -505,17 +544,15 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
             let values = registers.toSlice()[program.result * Run until program.result * Run + count]
             for place in count
             {
-                let at    = (y * cast(u64, width) + start + place) * 4
-                let texel = encodeTexel(values[place], usage, shades.toSlice())
-                result.pixels[at]     = texel[0]
-                result.pixels[at + 1] = texel[1]
-                result.pixels[at + 2] = texel[2]
-                result.pixels[at + 3] = 255
+                let at    = ((y - firstRow) * width + start + place) * 4
+                let texel = encodeTexel(values[place], job.usage, job.shades.toSlice())
+                pixels[at]     = texel[0]
+                pixels[at + 1] = texel[1]
+                pixels[at + 2] = texel[2]
+                pixels[at + 3] = 255
             }
         }
     }
-
-    return #move result
 }
 
 // Side of an image composed from textures of `side` texels: a repeated texture keeps more of

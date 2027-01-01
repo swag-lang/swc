@@ -385,10 +385,9 @@ private func unpackSonyTileRun(bytes: [..] const u8, layout: *const SonySensorLa
 private func unpackSonyTiles(bytes: [..] const u8, layout: *const SonySensorLayout, target: [..] u16) fail
 {
     const MinParallelSamples = 1_000_000_u64
-    const MaxWorkers         = 4_u32
     let count   = cast(u32, layout.tiles.ranges.count)
     let samples = cast(u64, layout.width) * layout.height
-    let workers = Math.min(count, Math.min(MaxWorkers, Swag.workerCount()))
+    let workers = Math.min(count, Swag.workerCount(), cast(u32, samples / (MinParallelSamples / 4)))
     let tiles   = Swag.tilesOf(target[until samples], layout.width, layout.tiles.tileWidth, layout.tiles.rows)
     if workers < 2 or samples < MinParallelSamples
     {
@@ -471,13 +470,12 @@ internal func unpackSonySensor(bytes: [..] const u8, layout: *const SonySensorLa
     }
 
     const MinParallelSamples = 8_000_000_u64
-    const MaxWorkers         = 4_u32
     let curve   = buildSonyCurve(ref layout.curveBounds)
     let profile = ref curve
     let source  = bytes[layout.data.offset until layout.data.offset + layout.data.length]
     let width   = cast(u64, layout.width)
     let height  = layout.height
-    let workers = width * height >= MinParallelSamples ? Math.min(height, Math.min(MaxWorkers, Swag.workerCount())) : 1_u32
+    let workers = width * height >= MinParallelSamples ? Math.min(height, Swag.workerCount(), cast(u32, width * height / (MinParallelSamples / 4))) : 1_u32
     if workers < 2
     {
         try unpackSonyRows(source, target, width, profile, 0, height)

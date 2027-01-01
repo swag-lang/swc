@@ -12534,7 +12534,7 @@ impl Drawing
 
     private mtd blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
     {
-        let workers = Math.min(cast(u64, Swag.workerCount()), 8_u64)
+        let workers = cast(u64, Swag.workerCount())
         if workers < 2 or
            items.count < 512 or
            result.height < 64 or
@@ -12621,8 +12621,9 @@ impl Drawing
         let height     = result.height
         let bandHeight = Math.max(16, (height - 1) / cast(s32, workers * 4) + 1)
         let count      = cast(u64, (height - 1) / bandHeight + 1)
-        var indices:    [32] Array!{u32}
+        var indices:    Array!{Array!{u32}}
         var references: u64
+        indices.resize(count)
         for ref item, index in work
         {
             let first = cast(s32, item.tile.y) / bandHeight

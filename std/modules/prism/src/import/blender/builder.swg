@@ -4,7 +4,9 @@ using Core, Core.Math, Core.Errors
 
 private const MaxObjectDepth = 1024_u64
 private const MaxInstanceDepth  = 64_u64
-private const MaxInstancedNodes = 1024_u64 * 1024
+private const MinInstancedNodes = 1024_u64 * 1024
+private func maxInstancedNodes()->u64 => hostLimit(MinInstancedNodes, 1024)
+
 private const NoNode            = Swag.U32.Max
 
 private const MeshObject                   = 1_u64
@@ -612,7 +614,7 @@ impl Builder
     private mtd addDuplicateNode(parent: u32, name: String, matrix: Matrix4x4)->u32 fail
     {
         if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, NoNode)) or
-           .instancedNodes >= MaxInstancedNodes
+           .instancedNodes >= maxInstancedNodes()
         {
             fail limitError("Blender scene exceeds the output node limit")
         }
@@ -855,7 +857,7 @@ impl Builder
         var nodeLimit = Math.min(.options.maxNodes, cast(u64, NoNode))
         if instanced
         {
-            nodeLimit = Math.min(nodeLimit, .scene.nodes.count + (MaxInstancedNodes - .instancedNodes))
+            nodeLimit = Math.min(nodeLimit, .scene.nodes.count + (maxInstancedNodes() - .instancedNodes))
         }
 
         if .scene.nodes.count >= nodeLimit
@@ -1160,7 +1162,7 @@ impl Builder
         .usedIndices += primitive.indices.count
         var mesh: Mesh
         mesh.name = try .document.idName(record)
-        let morphBudget = MaxMorphOffsets - .usedMorphOffsets
+        let morphBudget = maxMorphOffsets() - .usedMorphOffsets
         var splitSurface: maybe *const Usd.Subdivision
         if isSubdivided
         {
@@ -1238,7 +1240,7 @@ impl Builder
             fail limitError("Blender tangent generation exceeds the output vertex limit")
         }
 
-        if offsets > MaxMorphOffsets - .usedMorphOffsets
+        if offsets > maxMorphOffsets() - .usedMorphOffsets
         {
             fail limitError("Blender tangent generation exceeds the morph offset limit")
         }

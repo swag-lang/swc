@@ -2,7 +2,9 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaxAnimationValues      = 64 * 1024 * 1024_u64
+private const MinAnimationValues = 64 * 1024 * 1024_u64
+private func maxAnimationValues()->u64 => hostLimit(MinAnimationValues, 4)
+
 private const MaxSegmentPieces        = 4096_u32
 private const MaxTransformStepDegrees = 45_f64
 private const SplinePieces            = 8_u32
@@ -61,7 +63,7 @@ struct AnimationBaker
         clip:            Animation
         start:           f64 = Swag.F64.Max
         stop:            f64 = -Swag.F64.Max
-        remainingValues: u64 = MaxAnimationValues
+        remainingValues: u64 = MinAnimationValues     // Set by [[build]] for the machine.
     }
 }
 
@@ -69,6 +71,7 @@ impl AnimationBaker
 {
     mtd build(output: [..] const u32) fail
     {
+        .remainingValues = maxAnimationValues()
         try .gather(output)
         if .nodes.isEmpty() and .weightCurves.isEmpty()
         {
@@ -330,7 +333,7 @@ impl AnimationBaker
 
             if sampler.values.count + morph.channels.count > .remainingValues
             {
-                fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+                fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
             }
 
             if not .addTime(ref sampler, time)
@@ -630,7 +633,7 @@ impl AnimationBaker
         // Composed samples count against the same budget, so that chains of blends stay bounded.
         if curve.keys.count > .remainingValues
         {
-            fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+            fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
         }
 
         .remainingValues -= curve.keys.count
@@ -644,7 +647,7 @@ impl AnimationBaker
     {
         if count > .remainingValues / 4
         {
-            fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+            fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
         }
     }
 
@@ -713,7 +716,7 @@ impl AnimationBaker
             let cycles = Math.ceil(room / span)
             if cycles * cast(f64, end - mark + 1) > cast(f64, .remainingValues / 4)
             {
-                fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+                fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
             }
 
             for cycle in 1 to cast(u64, cycles)
@@ -1183,7 +1186,7 @@ impl AnimationBaker
                 {
                     if times.count > limit
                     {
-                        fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+                        fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
                     }
 
                     continue
@@ -1210,7 +1213,7 @@ impl AnimationBaker
 
                     if times.count + pieces > limit
                     {
-                        fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+                        fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
                     }
 
                     for part in 1 until pieces
@@ -1249,7 +1252,7 @@ impl AnimationBaker
 
         if sampler.values.count > .remainingValues
         {
-            fail limitError("Maya animation exceeds the limit of % baked values", MaxAnimationValues)
+            fail limitError("Maya animation exceeds the limit of % baked values", maxAnimationValues())
         }
 
         .remainingValues -= sampler.values.count

@@ -283,13 +283,19 @@ private impl ScanLane
     }
 }
 
+// The DC predictors in front of a lane.
+internal struct LaneOffsets
+{
+    values: [MaxComponents] s16
+}
+
 // The lanes of one scan. Joining them gives the lane and the predictors of every MCU.
 internal struct JoinedLanes
 {
     lanes:   Array!{ScanLane}
-    firsts:  [ScanLanes] u64         // First MCU of each lane in step with the scan.
-    bases:   [ScanLanes + 1] u64     // Scan index of that MCU.
-    offsets: [ScanLanes][MaxComponents] s16     // DC predictors in front of each lane.
+    firsts:  Array!{u64}                       // First MCU of each lane in step with the scan.
+    bases:   Array!{u64}                       // Scan index of that MCU.
+    offsets: Array!{LaneOffsets}     // DC predictors in front of each lane.
 }
 
 private impl JoinedLanes
@@ -331,8 +337,8 @@ private impl JoinedLanes
                 .firsts[lane + 1] = index
                 for component in MaxComponents
                 {
-                    let total = .lanes[lane].predictors[component] + #wrap .offsets[lane][component]
-                    .offsets[lane + 1][component] = total - #wrap .lanes[lane + 1].starts[index].predictors[component]
+                    let total = .lanes[lane].predictors[component] + #wrap .offsets[lane].values[component]
+                    .offsets[lane + 1].values[component] = total - #wrap .lanes[lane + 1].starts[index].predictors[component]
                 }
             }
 
@@ -435,6 +441,9 @@ impl Decoder
         where joined.lanes keeps me
         where lends joined
         where ends joined.lanes
+        where ends joined.firsts
+        where ends joined.bases
+        where ends joined.offsets
         where lends me
         where lends file
     {
@@ -448,7 +457,8 @@ impl Decoder
         var stuffed: Array!{u64}
         let scan      = file[cast(u64, .entropyStart) to]
         let byteCount = scanLength(scan, ref stuffed)
-        if byteCount < MinLaneBytes * laneCount
+        let used      = Math.min(laneCount, byteCount / MinLaneBytes)
+        if used < Math.min(laneCount, 4)
         {
             return false
         }
@@ -456,10 +466,13 @@ impl Decoder
         let mcus      = cast(u64, .mcusPerRow) * cast(u64, .mcusPerCol)
         let dataBytes = byteCount - stuffed.count
         let tables: *const ScanTables = ref .tables
-        joined.lanes.resize(laneCount)
-        for index in laneCount
+        joined.lanes.resize(used)
+        joined.firsts.resize(used)
+        joined.bases.resize(used + 1)
+        joined.offsets.resize(used)
+        for index in used
         {
-            let origin = index * dataBytes / laneCount
+            let origin = index * dataBytes / used
             let stuffs = stuffedBefore(stuffed.toSlice(), origin)
             with joined.lanes[index]
             {
@@ -471,9 +484,9 @@ impl Decoder
         }
 
         let lanes = Swag.partsOf(joined.lanes.toSlice(), 1)
-        parallel for |lanes, laneCount, dataBytes, mcus| index in lanes.count()
+        parallel for |lanes, used, dataBytes, mcus| index in lanes.count()
         {
-            lanes[index][0].run((index + 1) * dataBytes / laneCount * 8, mcus)
+            lanes[index][0].run((index + 1) * dataBytes / used * 8, mcus)
         }
 
         try checkDecodeCancellation()
@@ -499,7 +512,7 @@ impl Decoder
                 lane += 1
             }
 
-            let offsets = joined.offsets[lane]
+            let offsets = joined.offsets[lane].values
             let current = ref joined.lanes[lane]
             let start   = current.starts[joined.firsts[lane] + mcu - joined.bases[lane]].token
             let last    = Math.min(rowEnd, joined.bases[lane + 1])

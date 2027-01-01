@@ -2,7 +2,9 @@
 
 using Core, Core.Math
 
-private const MaxMaterials         = 16384_u64
+private const MinMaterials = 16384_u64
+private func maxMaterials()->u64 => hostLimit(MinMaterials, 1024)
+
 private const MaxMaterialNameBytes = 4096_u64
 
 // Library lines read between two checks for cancellation.
@@ -394,9 +396,9 @@ impl MaterialLibrary
             fail limitError("OBJ material name exceeds the limit of %", Format.byteSize(MaxMaterialNameBytes))
         }
 
-        if .entries.count >= MaxMaterials
+        if .entries.count >= maxMaterials()
         {
-            fail limitError("OBJ exceeds the limit of % materials", MaxMaterials)
+            fail limitError("OBJ exceeds the limit of % materials", maxMaterials())
         }
 
         var entry: MaterialEntry

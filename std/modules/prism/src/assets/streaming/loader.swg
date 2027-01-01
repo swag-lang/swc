@@ -138,8 +138,8 @@ private struct LoadSubmission
 private struct ReadDispatcher
 {
     executor:     Executor
-    decoders:     [8] Executor
-    decoderBusy:  u32     // Slots reserved by the loader under its mutex.
+    decoders:     Array!{*Executor}
+    decoderBusy:  Array!{bool}     // Slots reserved by the loader under its mutex.
     decoderCount: u32
     work:         Work
     mutex:        Mutex
@@ -155,7 +155,7 @@ private struct ReadDispatcher
 #[Swag.NoCopy]
 internal struct StagingBudget
 {
-    limit:          u64 = 256 * 1024 * 1024
+    limit:          u64 = MinStagingBytes
     mutex:          Mutex
     used:           u64
     owners:         u64
@@ -166,6 +166,13 @@ internal struct StagingBudget
 
 internal impl StagingBudget
 {
+    // Follows the memory that the host has free.
+    mtd setLimit(limit: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        .limit = limit
+    }
+
     mtd addOwner()->u64
     {
         Sync.scopedLock(ref .mutex)
@@ -410,20 +417,31 @@ impl Loader
         result.options = options
         if not result.options.maxDecodesInFlight
         {
-            result.options.maxDecodesInFlight = Math.max(Hardware.processorCount(), 1)
+            result.options.maxDecodesInFlight = Hardware.processorShare(1)
         }
 
-        result.options.maxReadsInFlight = Math.max(result.options.maxReadsInFlight, 1)
+        if not result.options.stagingBudget
+        {
+            result.options.stagingBudget = Cook.hostTransferBudget(MinStagingBytes)
+        }
+
+        if not result.options.maxReadsInFlight
+        {
+            result.options.maxReadsInFlight = Hardware.processorShare(16)
+        }
+
         if options.submitOnWorker and not options.manual and not Swag.jit()
         {
             let dispatcher = Memory.new!{ReadDispatcher}()
             dispatcher.executor.start(dispatcherName)
             if decodeWorkers
             {
-                dispatcher.decoderCount = Math.min(decodeWorkers, Math.min(cast(u32, dispatcher.decoders.count), result.options.maxDecodesInFlight))
+                dispatcher.decoderCount = Math.min(decodeWorkers, result.options.maxDecodesInFlight)
                 result.options.maxDecodesInFlight = dispatcher.decoderCount
                 for index in dispatcher.decoderCount
                 {
+                    dispatcher.decoders.add(Memory.new!{Executor}())
+                    dispatcher.decoderBusy.add(false)
                     dispatcher.decoders[index].start(Format.toString("% Decode %", dispatcherName, index + 1), .Background)
                 }
             }
@@ -442,6 +460,9 @@ impl Loader
         {
             .sharedStaging = budget
             .stagingOwner  = budget.addOwner()
+
+            // The shared budget follows the free memory from here on.
+            .options.stagingBudget = Swag.U64.Max
         }
     }
 
@@ -517,6 +538,7 @@ impl Loader
             for index in dispatcher.decoderCount
             {
                 dispatcher.decoders[index].close()
+                Memory.delete(dispatcher.decoders[index])
             }
 
             .dispatcher = null
@@ -1604,7 +1626,7 @@ private impl Loader
     // that the loader never keeps more than its budget for reads to come.
     mtd trimStaging()
     {
-        let budget = .stagingReuse ? .options.stagingBudget : 0
+        let budget = .stagingReuse ? Math.min(.options.stagingBudget, MinStagingBytes) : 0
         .staging.trim(budget - Math.min(budget, .statistics.stagingBytes))
     }
 
@@ -2377,7 +2399,7 @@ private impl Loader
             var executor: maybe *Executor
             if let dispatcher = .dispatcher where dispatcher.decoderCount
             {
-                executor = ref dispatcher.decoders[entry.decodeWorker]
+                executor = dispatcher.decoders[entry.decodeWorker]
             }
 
             entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority, executor)
@@ -2395,10 +2417,15 @@ private impl Loader
         .decodesInFlight     += 1
         if let dispatcher = .dispatcher where dispatcher.decoderCount
         {
-            let open = ((1_u32 << dispatcher.decoderCount) - 1) & ~dispatcher.decoderBusy
-            Swag.assert(open != 0, "a reserved decode needs a free worker")
-            entry.decodeWorker     = Math.trailingZeros(open)
-            dispatcher.decoderBusy |= 1_u32 << entry.decodeWorker
+            entry.decodeWorker = Swag.U32.Max
+            for busy, index in dispatcher.decoderBusy where not busy
+            {
+                entry.decodeWorker = cast(u32, index)
+                break
+            }
+
+            Swag.assert(entry.decodeWorker != Swag.U32.Max, "a reserved decode needs a free worker")
+            dispatcher.decoderBusy[entry.decodeWorker] = true
         }
 
         return entry
@@ -2539,8 +2566,8 @@ private impl Loader
             .statistics.decoding -= 1
             if let dispatcher = .dispatcher where entry.decodeWorker < dispatcher.decoderCount
             {
-                dispatcher.decoderBusy &= ~(1_u32 << entry.decodeWorker)
-                entry.decodeWorker     = Swag.U32.Max
+                dispatcher.decoderBusy[entry.decodeWorker] = false
+                entry.decodeWorker = Swag.U32.Max
             }
 
             if entry.cancelled.isRaised()

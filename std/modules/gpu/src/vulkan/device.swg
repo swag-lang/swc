@@ -404,6 +404,7 @@ struct VulkanDevice
     caps:                       DeviceFeatures
     name:                       String
     identity:                   String
+    graphicsLuid:               u64
     counters:                   VulkanDeviceStats
     validationLog:              VulkanValidationLog
     options:                    VulkanDeviceSettings
@@ -461,7 +462,7 @@ struct VulkanDevice
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    pipelineLanes:     [VulkanPipelineLane.MaxCount] VulkanPipelineLane
+    pipelineLanes:     Array!{*VulkanPipelineLane}
     pipelineLaneLimit: u32            // Lanes that may build at once.
     pipelineQueueOrder: u64          // Sequence of requests queued under the pipeline lock.
     pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
@@ -505,6 +506,8 @@ struct VulkanDevice
     streamRetired:          u64            // Last transfer that stopped using its staging and resources.
     streamTimeline:         VkSemaphore
     streamSubmitted:        u64
+    streamCopiedBytes:      f64         // Bytes of the last timed batches, where each batch halves the weight of the earlier ones.
+    streamCopiedNs:         f64         // GPU time of the same batches.
     streamFailure:          Swag.Error
     flightLog:              VulkanFlightLog
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
@@ -769,6 +772,7 @@ impl VulkanDevice
             try result.createDevice(presentation)
             endStage("Create graphics device and queues")
             result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
+            result.addPipelineLanes(result.pipelineLaneLimit)
             result.imageExecutor.start("Prism Upload")
             let awaitingCache = cacheRead.isPending()
             cacheRead.wait()
@@ -1099,6 +1103,14 @@ internal impl VulkanDevice
         return Guid128.fromBytes(identity.deviceUUID)
     }
 
+    private mtd const physicalAdapterLuid(physical: VkPhysicalDevice)->u64
+    {
+        var identity: VkPhysicalDeviceIDProperties
+        var info = VkPhysicalDeviceProperties2{pNext: ref identity}
+        .vki.vkGetPhysicalDeviceProperties2(physical, ref info)
+        return identity.deviceLUIDValid ? Math.readLittleEndian!{u64}(identity.deviceLUID, 0) : 0
+    }
+
     // Ranks suitable adapters and records a prerequisite if no device qualifies.
     mtd pickPhysicalDevice(presentation: maybe *const void, windowRequirement: string) fail
     {
@@ -1405,6 +1417,7 @@ internal impl VulkanDevice
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
         .adapterType     = properties.deviceType
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .graphicsLuid    = .physicalAdapterLuid(.physical)
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
         #static if #os == Swag.TargetOs.Linux
         {
@@ -1832,6 +1845,7 @@ internal impl VulkanDevice
         {
             .name                  = me.name
             .identity              = me.identity
+            .adapterLuid           = me.graphicsLuid
             .compute               = true
             .maxDispatchGroups     = me.limits.maxComputeWorkGroupCount
             .float32Rte            = floatControls.shaderRoundingModeRTEFloat32 != 0

@@ -3,7 +3,8 @@
 
 using Core, Core.Math, Core.Errors
 
-const MaxMorphOffsets = 64_u64 * 1024 * 1024
+const MinMorphOffsets = 64_u64 * 1024 * 1024
+func maxMorphOffsets()->u64 => hostLimit(MinMorphOffsets, 16)
 
 private struct ShapeKey
 {
@@ -85,7 +86,7 @@ impl ShapeKeys
                 let group = try document.name(item, try document.field(item, "vgroup"))
                 shape.mask = try document.groupWeights(mesh, object, vertices, {group: group}, elements)
                 maskValues += shape.mask.count
-                if maskValues > MaxMorphOffsets
+                if maskValues > maxMorphOffsets()
                 {
                     fail limitError("Blender shape key masks exceed the morph offset limit")
                 }

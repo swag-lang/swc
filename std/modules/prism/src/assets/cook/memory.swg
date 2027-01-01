@@ -3,7 +3,7 @@
 
 using Swag, Core, Core.Math
 
-const DefaultMemoryBudget = 4 * 1024 * 1024 * 1024_u64
+const DefaultMemoryBudget = Swag.U64.Max
 
 // A synchronous asset preparation could not claim its estimated workspace.
 // A later request can retry when a temporary reservation has ended.
@@ -18,6 +18,19 @@ func addWorkingBytes(bytes, count, stride: u64)->u64
     return stride and count > (Swag.U64.Max - bytes) / stride ? Swag.U64.Max : bytes + count * stride
 }
 
+// The work that a charge serves. Meshes and textures wait for the same memory, and share it evenly while both do.
+enum MemoryUse: u8
+{
+    Other
+    Meshes
+    Textures
+}
+
+private const MemoryUses = cast(u64, MemoryUse.Textures) + 1
+
+// How long a refused request counts as waiting. A waiting asset asks again well within it.
+private const MemoryWaitMs = 1000_u64
+
 private struct ProcessCookMemory
 {
     mutex:    Mutex
@@ -26,6 +39,8 @@ private struct ProcessCookMemory
     used:     u64
     idle:     u64     // Share of `used` that holds the sources of cooks that wait for a workspace.
     limits:   Array!{u64}
+    usedBy:   [MemoryUses] u64     // Share of `used` of each kind of work.
+    waitedAt: [MemoryUses] u64     // When each kind was last refused memory, in milliseconds; zero for never.
     nextSample: u64
     available: u64 = Swag.U64.Max
     solo:      u64 = Swag.U64.Max
@@ -98,51 +113,87 @@ private func hostCookRoom()->u64
     return Math.max(processMemory.available, solo)
 }
 
+// Returns the bytes that transfers between the disk, the host and the device may hold at once: a part of the
+// free memory, so that a large machine keeps more reads in flight, and `least` at least, so that any machine advances.
+func hostTransferBudget(least: u64)->u64
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    updateCookHeadroom()
+    return processMemory.available == Swag.U64.Max ? least : Math.max(least, processMemory.available / 8)
+}
+
 func cookHeadroom(configured: u64)->u64
 {
     Sync.scopedLock(ref processMemory.mutex)
     return Math.min(configured, hostCookRoom())
 }
 
-private func remainingCookMemory(limit: u64)->u64
+private func remainingCookMemory(limit: u64, use = MemoryUse.Other)->u64
 {
-    var room = Math.min(limit, hostCookRoom())
+    var total = Math.min(limit, hostCookRoom())
     for active in processMemory.limits
     {
-        room = Math.min(room, active)
+        total = Math.min(total, active)
     }
-    return room - Math.min(room, processMemory.used)
+
+    var room = total - Math.min(total, processMemory.used)
+    if use != .Other
+    {
+        // Without a share of its own, the kind that asks most often takes each byte that the others wait for.
+        let other    = use == .Meshes ? MemoryUse.Textures : MemoryUse.Meshes
+        let waitedAt = processMemory.waitedAt[cast(u64, other)]
+        let half     = total / 2
+        if waitedAt and monotonicMilliseconds() - waitedAt < MemoryWaitMs and processMemory.usedBy[cast(u64, other)] < half
+        {
+            room = Math.min(room, half - Math.min(half, processMemory.usedBy[cast(u64, use)]))
+        }
+    }
+
+    return room
 }
 
 // Snapshot for planning a retry. The decoder still claims its workspace
 // under the same lock once the source has arrived.
-func availableCookMemory(limit: u64)->u64
+func availableCookMemory(limit: u64, use = MemoryUse.Other)->u64
 {
     Sync.scopedLock(ref processMemory.mutex)
-    return remainingCookMemory(limit)
+    return remainingCookMemory(limit, use)
+}
+
+// Records that work of kind `use` waits for memory.
+func waitForCookMemory(use: MemoryUse)
+{
+    Sync.scopedLock(ref processMemory.mutex)
+    processMemory.waitedAt[cast(u64, use)] = monotonicMilliseconds()
 }
 
 // The smallest budget of the participating cooks applies to their aggregate.
 // This also covers a synchronous cook that only borrows a scene, without a cache.
-func claimProcessCookMemory(bytes, limit: u64)->bool
+func claimProcessCookMemory(bytes, limit: u64, use = MemoryUse.Other)->bool
 {
     Sync.scopedLock(ref processMemory.mutex)
-    if not bytes or bytes > remainingCookMemory(limit)
+    if not bytes or bytes > remainingCookMemory(limit, use)
     {
+        if bytes
+        {
+            processMemory.waitedAt[cast(u64, use)] = monotonicMilliseconds()
+        }
+
         return false
     }
     processMemory.limits.add(limit)
     processMemory.used += bytes
+    processMemory.usedBy[cast(u64, use)] += bytes
     return true
 }
 
-func reserveProcessCookMemory(bytes, limit: u64)->Shared!{MemoryCharge}
+func reserveProcessCookMemory(bytes, limit: u64, use = MemoryUse.Other)->Shared!{MemoryCharge}
 {
-    if not claimProcessCookMemory(bytes, limit)
+    if not claimProcessCookMemory(bytes, limit, use)
     {
         return {}
     }
-    return Shared!{MemoryCharge}.create({bytes: bytes, processLimit: limit})
+    return Shared!{MemoryCharge}.create({bytes: bytes, processLimit: limit, use: use})
 }
 
 // Whether a running cook of the process holds memory, whose release changes the version below.
@@ -171,6 +222,7 @@ struct MemoryCharge
     cache:        maybe *Cache
     bytes:        u64
     processLimit: u64
+    use:          MemoryUse
     idle:         bool     // The charge holds the source of a cook that waits for its workspace.
 }
 
@@ -205,6 +257,7 @@ impl MemoryCharge
         {
             Sync.scopedLock(ref processMemory.mutex)
             processMemory.used -= released
+            processMemory.usedBy[cast(u64, .use)] -= released
             discard processMemory.revision.add(1)
             processMemory.changed.wakeAll()
         }
@@ -213,7 +266,7 @@ impl MemoryCharge
     // Takes over the bytes of `other`, a charge of the same cache, which keeps none.
     mtd absorb(other: *MemoryCharge)
     {
-        Swag.assert(.cache == other.cache and .processLimit == other.processLimit)
+        Swag.assert(.cache == other.cache and .processLimit == other.processLimit and .use == other.use)
         other.setIdle(false)
         .bytes += other.bytes
         other.bytes = 0
@@ -233,6 +286,7 @@ impl MemoryCharge
             {
                 processMemory.limits.removeAt(index)
                 processMemory.used -= .bytes
+                processMemory.usedBy[cast(u64, .use)] -= .bytes
                 discard processMemory.revision.add(1)
                 processMemory.changed.wakeAll()
                 return

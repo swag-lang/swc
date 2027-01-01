@@ -67,16 +67,15 @@ struct PackWrite
 }
 
 // A pack of this size is written from its layout on the thread that cooked it, unless a shared tier
-// needs it whole: it would fill most of the queue, as a second copy of its content.
+// needs it whole. It saves a second copy of its content on any machine.
 const DirectPackBytes = 64 * 1024 * 1024_u64
 
+// Bytes of the packs that wait for the disk.
+func packQueueBytes()->u64 => hostTransferBudget(128 * 1024 * 1024)
+
 // Assembly, queued packs and the write in flight share one budget. An oversized pack runs alone.
-func canQueuePack(count: u64, bytes, size: u64)->bool
-{
-    const ByteLimit = 128 * 1024 * 1024_u64
-    const PackLimit = 8_u64
-    return count == 0 or (count < PackLimit and size <= ByteLimit and bytes <= ByteLimit - size)
-}
+func canQueuePack(count: u64, bytes, size, limit: u64)->bool
+    => count == 0 or (size <= limit and bytes <= limit - size)
 
 #[Swag.NoCopy]
 struct PackWrites
@@ -95,7 +94,7 @@ struct PackWrites
 
 impl PackWrites
 {
-    private mtd reserve(size: u64, context: maybe *Streaming.DecodeContext)->bool
+    private mtd reserve(size, limit: u64, context: maybe *Streaming.DecodeContext)->bool
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -106,7 +105,7 @@ impl PackWrites
 
         let ticket = .next
         .next += 1
-        while ticket != .turn or not canQueuePack(.pending, .bytes, size)
+        while ticket != .turn or not canQueuePack(.pending, .bytes, size, limit)
         {
             .changed.wait(ref .mutex)
         }
@@ -176,7 +175,7 @@ impl PackWrites
             return publication
         }
 
-        if not writes.reserve(pack.size, context)
+        if not writes.reserve(pack.size, cache.packQueueLimit ? cache.packQueueLimit : packQueueBytes(), context)
         {
             return {}
         }

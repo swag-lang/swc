@@ -5,10 +5,12 @@ using Core, Core.Math, Core.Errors
 private const JointLimit = Swag.U16.Max
 
 // Every skinned mesh gives the scene a skin listing its joints, so meshes times joints is bounded.
-const MaxSkinJoints = 1024_u64 * 1024
+const MinSkinJoints = 1024_u64 * 1024
+func maxSkinJoints()->u64 => hostLimit(MinSkinJoints, 128)
 
 // Each cluster indexes the points of its source, so clusters that share one source multiply them.
-private const MaxSkinPoints = 16_u64 * 1024 * 1024
+private const MinSkinPoints = 16_u64 * 1024 * 1024
+private func maxSkinPoints()->u64 => hostLimit(MinSkinPoints, 32)
 
 // One skin cluster resolved to the source vertices of its undeformed shape and to DAG joint
 // nodes. Every visible mesh that draws the source through the cluster shares it.
@@ -342,9 +344,9 @@ impl Document
             else
             {
                 skinPoints += original.positions.count
-                if skinPoints > MaxSkinPoints
+                if skinPoints > maxSkinPoints()
                 {
-                    fail limitError("Maya skin clusters exceed the limit of % source points", MaxSkinPoints)
+                    fail limitError("Maya skin clusters exceed the limit of % source points", maxSkinPoints())
                 }
 
                 let source       = ref .skinStore.items[path.cluster]
@@ -377,9 +379,9 @@ impl Document
             }
 
             skinJoints += binding.joints.count + (binding.needsOwn ? 1 : 0)
-            if skinJoints > MaxSkinJoints
+            if skinJoints > maxSkinJoints()
             {
-                fail limitError("Maya skins exceed the limit of % joints over all meshes", MaxSkinJoints)
+                fail limitError("Maya skins exceed the limit of % joints over all meshes", maxSkinJoints())
             }
 
             discard .skinStore.meshBindings.add(mesh, bindingIndex)

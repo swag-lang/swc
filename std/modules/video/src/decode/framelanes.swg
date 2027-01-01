@@ -21,19 +21,20 @@ const NoFrameLane = Swag.U32.Max
 private const PixelsPerLane = 480_000_u64
 private const MinLanes      = 2_u32
 
-// How much memory the pictures in flight may use together. Past a handful of lanes a stream
-// already decodes several times faster than any clock asks for, so the budget buys back the
-// memory rather than the speed.
-private const LaneMemoryBudget = 640 * 1024 * 1024_u64
+// How much memory the pictures in flight may use together on any machine, and the part of the memory of a
+// larger one. Past a handful of lanes a stream already decodes several times faster than any clock
+// asks for, so the budget buys back the memory rather than the speed.
+private const MinLaneMemory   = 640 * 1024 * 1024_u64
+private const LaneMemoryShare = 32_u64
 
-// Returns how many of the `capacity` lanes a stream uses, from the pixels of one picture and the
+// Returns how many lanes a stream uses, from the pixels of one picture and the
 // memory that a lane needs to decode it.
 //
 // A lane has its own thread, outside the job pool, and the thread that asked for a picture only
 // waits for one. A lane that waits for rows of its reference uses no processor either, so two
 // lanes more than the job workers keep every processor busy on a stream whose B pictures wait
 // for the P picture after them.
-func frameLaneCount(pixels, laneBytes: u64, capacity: u32)->u32
+func frameLaneCount(pixels, laneBytes: u64)->u32
 {
     let processors = frameThreadProcessors()
     if processors <= 1
@@ -42,8 +43,8 @@ func frameLaneCount(pixels, laneBytes: u64, capacity: u32)->u32
     }
 
     let useful     = Math.max((pixels + PixelsPerLane - 1) / PixelsPerLane, cast(u64, MinLanes))
-    let affordable = laneBytes ? Math.max(LaneMemoryBudget / laneBytes, 1_u64) : Swag.U64.Max
-    return cast(u32, Math.min(Math.min(useful, affordable), cast(u64, Math.min(processors + 2, capacity))))
+    let affordable = laneBytes ? Math.max(Hardware.memoryShare(MinLaneMemory, LaneMemoryShare) / laneBytes, 1_u64) : Swag.U64.Max
+    return cast(u32, Math.min(Math.min(useful, affordable), cast(u64, processors + 2)))
 }
 
 // One picture and its display rank.
@@ -61,31 +62,48 @@ private struct QueuedLane
     rank: u64
 }
 
-// Decodes up to `Capacity` pictures of type `F` at once.
+// Decodes as many pictures of type `F` at once as [[FrameLanes.resize]] sets.
 //
 // A stream reserves a lane, prepares a picture with the decoder of that lane, submits the rest of
 // the work to [[FrameLanes.tasks]] and queues the lane. It takes the pictures back in the order it
 // queued them. Lanes have their own threads, outside the job pool, so the reconstruction and
 // deblocking of a picture can use every pool worker without waiting for a job that waits for them.
 #[Swag.NoCopy]
-struct FrameLanes!{F, Capacity: u32}
+struct FrameLanes!{F}
 {
-    tasks:     [Capacity] Swag.Task!{maybe *F}     // The picture each lane decodes, or its error.
-    executors: [Capacity] Swag.Executor
-    reserved:  [Capacity] bool
+    tasks:     Array!{Swag.Task!{maybe *F}}     // The picture each lane decodes, or its error.
+    executors: Array!{Swag.Executor}
+    reserved:  Array!{bool}
 
     // The queued lanes in decode order, as a ring.
-    queue:      [Capacity] QueuedLane
+    queue:      Array!{QueuedLane}
     head:       u32
     queued:     u32
     maxQueued:  u32         // Most lanes ever queued at once.
-    count:      u32 = 1     // How many lanes are in use.
+    count:      u32         // How many lanes are in use, at most those of [[FrameLanes.resize]].
     latest:     u32 = NoFrameLane     // The lane queued last, which holds the newest prediction state.
     hasThreads: bool
 }
 
 impl FrameLanes
 {
+    // Makes room for `count` lanes and uses them all. No lane has started yet.
+    mtd resize(count: u32)
+        where waits
+        where ends .tasks
+        where ends .executors
+        where ends .reserved
+        where ends .queue
+        where drops F
+    {
+        Swag.assert(not .hasThreads and not .queued)
+        .tasks.resize(count)
+        .executors.resize(count)
+        .reserved.resize(count)
+        .queue.resize(count)
+        .count = count
+    }
+
     // Starts the lane threads, the first time.
     //
     // They run below normal priority. Frame threading deliberately decodes far ahead of whatever
@@ -131,7 +149,7 @@ impl FrameLanes
     {
         for index in .queued
         {
-            .tasks[.queue[(.head + index) % Capacity].lane].wait()
+            .tasks[.queue[(.head + index) % cast(u32, .queue.count)].lane].wait()
         }
     }
 
@@ -153,7 +171,7 @@ impl FrameLanes
     // Queues the picture that a reserved lane decodes.
     mtd push(lane: u32, rank: u64)
     {
-        .queue[(.head + .queued) % Capacity] = {lane, rank}
+        .queue[(.head + .queued) % cast(u32, .queue.count)] = {lane, rank}
         .queued    += 1
         .maxQueued = Math.max(.maxQueued, .queued)
         .latest    = lane
@@ -164,7 +182,7 @@ impl FrameLanes
     {
         Swag.assert(.queued != 0)
         let oldest = .queue[.head]
-        .head   = (.head + 1) % Capacity
+        .head   = (.head + 1) % cast(u32, .queue.count)
         .queued -= 1
         .free(oldest.lane)
         return oldest

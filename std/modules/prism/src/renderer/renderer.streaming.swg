@@ -820,7 +820,7 @@ internal impl Renderer
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget()
+        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget() or (.imageStreaming?.uploads.exceedsIdle() orelse false)
         {
             return true
         }
@@ -987,6 +987,8 @@ internal impl Renderer
         }
 
         .meshStreaming?.pageUploads.reclaimCharges()
+        .meshStreaming?.pageUploads.trimIdle()
+        .imageStreaming?.uploads.trimIdle()
         if onlyPending
         {
             let clusterFeedbackPending  = try .collectLastClusterDemand()
@@ -1004,7 +1006,7 @@ internal impl Renderer
 
         if .streamScheduler
         {
-            try .publishStreaming(profiler, viewDemandOnly, onlyPending)
+            try .publishStreaming(profiler, viewDemandOnly)
             return true
         }
 
@@ -1015,7 +1017,7 @@ internal impl Renderer
         return .streamingNeedsService()
     }
 
-    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false) fail
+    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
         .meshStreaming?.pageUploads.reclaimCharges()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}
@@ -1049,18 +1051,21 @@ internal impl Renderer
         }
 
         // The slices follow the time that the last frame worked, on either side, and not the time between frames: a view at rest
-        // draws seldom. With no new view demand the scheduler can use the longer service slice. A frame that a view waits for
-        // stretches them less, so that a missed frame does not cause the next, yet enough for a heavy scene to reach the data
-        // that makes it cheaper.
+        // draws seldom. The shorter of the last two frames counts, so that one exceptional frame does not cause another.
         var lastMs: f64
         if .frameProfiler.hasFrameStats()
         {
             let last = .frameProfiler.frameStats()
-            lastMs = Math.max(last.cpuMs, last.gpuTimed ? last.gpuMs : 0)
+            if last.frameIndex != .streamPaceFrame
+            {
+                .streamPaceFrame = last.frameIndex
+                .streamPaceMs    = [Math.max(last.cpuMs, last.gpuTimed ? last.gpuMs : 0), .streamPaceMs[0]]
+            }
+
+            lastMs = Math.min(.streamPaceMs[0], .streamPaceMs[1])
         }
 
-        let longest = onlyPending ? StreamingFrameBudget.MaxPace : StreamingFrameBudget.MaxFramePace
-        let pace    = Math.min(StreamingFrameBudget.paceOf(lastMs, .settings.resolution.targetMs), longest)
+        let pace = StreamingFrameBudget.paceOf(lastMs, .settings.resolution.targetMs)
         let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs, pace)
         if let meshes = .meshStreaming
         {

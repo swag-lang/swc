@@ -8,8 +8,8 @@ using Core
 const ActorWindow = 512_u64
 
 // Source bytes of the meshes decoded together. A mesh decoded whole needs a workspace that follows
-// its source, so the meshes of a window are read in groups of this size.
-private const MeshGroupBytes = 512 * 1024 * 1024_u64
+// its source, so the meshes of a window are read in groups of this size, or larger on a machine with more free memory.
+private const MinMeshGroupBytes = 512 * 1024 * 1024_u64
 
 // The part of an import in progress.
 enum ImportStage: u32
@@ -157,7 +157,8 @@ private func readMeshes(meshes: [..] PreparedMesh, progress: maybe *ImportProgre
     {
         var last  = first
         var bytes = 0_u64
-        while last < meshes.count and (last == first or bytes + meshes[last].workspace <= MeshGroupBytes)
+        let budget = Hardware.freeMemoryShare(MinMeshGroupBytes)
+        while last < meshes.count and (last == first or bytes + meshes[last].workspace <= budget)
         {
             bytes += meshes[last].workspace
             last  += 1

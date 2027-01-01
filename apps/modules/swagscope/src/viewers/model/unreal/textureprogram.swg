@@ -55,7 +55,7 @@ impl Prism.IImageDecoder for TextureProgramDecoder
 impl TextureProgram
 {
     // Change it with the pixels any step produces.
-    private const Version = 2_u64
+    private const Version = 3_u64
 
     func fromSource(stored: *const StoredTexture)->TextureProgram
     {

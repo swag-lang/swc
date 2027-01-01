@@ -166,8 +166,6 @@ private func chromaDeblockTc(sps: *const Sps, slice: *const SliceDeblock, averag
     return tc
 }
 
-private const DeblockLanes = 8_u32
-
 private struct DeblockContext
 {
     decoder:   *Decoder
@@ -233,7 +231,7 @@ impl Decoder
         let sps       = unwrap .activeSps
         let stepY     = vertical ? 4_u32 : 8_u32
         let bandCount = (sps.height + stepY - 1) / stepY
-        let laneCount = Math.min(Swag.workerCount(), DeblockLanes, bandCount)
+        let laneCount = Math.min(Swag.workerCount(), bandCount)
 
         if laneCount > 1
         {

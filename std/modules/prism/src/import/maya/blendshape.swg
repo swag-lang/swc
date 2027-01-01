@@ -6,7 +6,8 @@ using Core, Core.Math, Core.Errors
 private const UnitItem        = 5000_s64
 private const ItemsPerWeight  = 1000_f64
 private const MaxBlendTargets = 4096_u64
-private const MaxBlendOffsets = 16 * 1024 * 1024_u64
+private const MinBlendOffsets = 16 * 1024 * 1024_u64
+private func maxBlendOffsets()->u64 => hostLimit(MinBlendOffsets, 16)
 
 // The data of one target or in-between of a blend shape, for one deformed geometry.
 struct BlendItem
@@ -311,9 +312,9 @@ func buildMorph(document: *Document, stages: [..] const BlendStage, links: [..] 
                 }
 
                 deref offsetCount += channel.offsets.count
-                if deref offsetCount > MaxBlendOffsets or result.channels.count >= MaxBlendTargets
+                if deref offsetCount > maxBlendOffsets() or result.channels.count >= MaxBlendTargets
                 {
-                    fail limitError("Maya blend shapes exceed the limit of % targets or % offsets", MaxBlendTargets, MaxBlendOffsets)
+                    fail limitError("Maya blend shapes exceed the limit of % targets or % offsets", MaxBlendTargets, maxBlendOffsets())
                 }
 
                 var at = 0_u64

@@ -170,12 +170,11 @@ internal impl Renderer
         return spent ? budget - Math.min(spent, budget) : Math.max(budget, MeshStreaming.MinUploadBytes)
     }
 
-    // Bytes of geometry this frame writes. A slow frame writes more, within what the staging
-    // memory of a few frames holds, or a scene that draws slowly would also load slowly.
+    // Bytes of geometry this frame writes. A slow frame writes more, or a scene that draws slowly would also load slowly.
     mtd const meshFrameUpload()->u64
     {
-        let pace = .meshStreaming ? Math.min(.meshStreaming.pace, MeshStreaming.MaxUploadPace) : 1
-        return cast(u64, cast(f64, .meshUploadBudget) * pace)
+        let pace = .meshStreaming?.pace orelse 1
+        return Math.max(cast(u64, cast(f64, .meshUploadBudget) * pace), .meshUploadFixed ? 0_u64 : .streamCopyBytes)
     }
 
     // What the cluster pages count as already written after `spent` bytes of levels. A level larger
@@ -625,7 +624,7 @@ internal impl Renderer
 
         let meshRoom   = .meshUploadHeadroom()
         let deviceRoom = .meshDeviceHeadroom()
-        for _ in Math.min(streaming.retryUploads.count, 16)
+        for _ in Math.min(streaming.retryUploads.count, streaming.slice(16))
         {
             streaming.nextUploadRetry %= streaming.retryUploads.count
             let retry = ref streaming.retryUploads[streaming.nextUploadRetry]

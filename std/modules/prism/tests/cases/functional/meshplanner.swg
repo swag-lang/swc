@@ -77,7 +77,7 @@ enum ClassicPolicyEdit
 {
     Swag.require(StreamingFrameBudget.paceOf(0, 16) == 1 and StreamingFrameBudget.paceOf(8, 16) == 1)
     Swag.require(StreamingFrameBudget.paceOf(160, 16) == 10)
-    Swag.require(StreamingFrameBudget.paceOf(1e9, 16) == StreamingFrameBudget.MaxPace)
+    Swag.require(StreamingFrameBudget.paceOf(16_000, 16) == 1000)
     Swag.require(StreamingFrameBudget.paceOf(Swag.F64.Inf, 16) == 1)
 
     var streaming: MeshStreaming
@@ -87,7 +87,7 @@ enum ClassicPolicyEdit
 }
 
 // A level that fills whole frames leaves a part of each to the cluster pages, and a slow frame
-// writes more bytes within a bound.
+// writes as many more bytes as it lasts longer.
 #test
 {
     var device: RecordingDevice
@@ -104,7 +104,7 @@ enum ClassicPolicyEdit
     streaming.pace = 2
     Swag.require(renderer.meshUploadRoom(1) == 1_999_999)
     streaming.pace = 30
-    Swag.require(renderer.meshUploadRoom(1) == 3_999_999)
+    Swag.require(renderer.meshUploadRoom(1) == 29_999_999)
 }
 
 // Before the root of a hierarchy is resident, every instance of its primitive asks for the root

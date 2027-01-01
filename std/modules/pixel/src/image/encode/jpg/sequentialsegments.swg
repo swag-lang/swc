@@ -71,17 +71,9 @@ impl Writer
         const UnitWidth     = Units == .Gray or Units == .Full ? 8_u64 : 16_u64
         const UnitHeight    = Units == .Quarter ? 16_u32 : 8_u32
         const BlocksPerUnit = Units == .Gray ? 1_u64 : Units == .Full ? 3_u64 : Units == .Half ? 4_u64 : 6_u64
-        const MaxWorkers    = 4_u32
-        const ScratchBytes  = 8_u64 * 1024 * 1024
 
         let allocator = Memory.workerAllocator()
         if not allocator or Swag.jit()
-        {
-            return false
-        }
-
-        let workers = Math.min(Swag.workerCount(), MaxWorkers)
-        if workers < 3
         {
             return false
         }
@@ -92,13 +84,17 @@ impl Writer
 
         // The bound includes one code plus amplitude per coefficient, each up to 27 bits.
         const BytesPerBlock = 64 * 27 / 8
-        let rowsPerBatch = cast(u32, ScratchBytes / (columns * BlocksPerUnit * BytesPerBlock))
-        if Math.min(rows, rowsPerBatch) < workers
+        let rowsPerBatch = cast(u32, Math.min(Hardware.freeMemoryShare(8 * 1024 * 1024, 64) / (columns * BlocksPerUnit * BytesPerBlock), rows))
+
+        // Each worker takes several rows, or joining its bits costs more than it saves.
+        let workers = Math.min(Swag.workerCount(), Math.max(rowsPerBatch / 8, 4))
+        if workers < 3 or rowsPerBatch < workers
         {
             return false
         }
 
-        var parts: [MaxWorkers] Writer
+        var parts: Array!{Writer}
+        parts.resize(workers)
         for ref part in parts
         {
             .sharePicture(part)

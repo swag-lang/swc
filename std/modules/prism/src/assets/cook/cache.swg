@@ -263,6 +263,7 @@ struct Cache
     maintenanceClosing: AtomicFlag
     nextMaintenance: u64
     promotion: LocalPromotion
+    packQueueLimit:   u64     // Test seam for a small queue of packs; zero follows the host.
     beforeLocalWrite: maybe func||(name: string)     // Test seam for a slow or suspended local tier.
 
     internal temporaryDirectory: String     // Private to this cache, removed once the workers have stopped.
@@ -639,7 +640,7 @@ impl Cache
 
     internal mtd const cookMemoryLimit()->u64 => cookHeadroom(.options.cookMemoryBudget)
 
-    internal mtd reserveCookMemory(bytes: u64)->Shared!{MemoryCharge}
+    internal mtd reserveCookMemory(bytes: u64, use = MemoryUse.Other)->Shared!{MemoryCharge}
     {
         let shared = not .options.devicePrerequisite
         let room   = .cookMemoryLimit()
@@ -652,7 +653,7 @@ impl Cache
             Sync.scopedLock(ref .mutex)
             if not bytes or
                bytes > room - Math.min(room, .counters.cookMemoryReserved) or
-               (shared and not claimProcessCookMemory(bytes, limit))
+               (shared and not claimProcessCookMemory(bytes, limit, use))
             {
                 return {}
             }
@@ -661,7 +662,7 @@ impl Cache
             .counters.cookMemoryPeak = Math.max(.counters.cookMemoryPeak, .counters.cookMemoryReserved)
         }
 
-        return Shared!{MemoryCharge}.create({cache: me, bytes: bytes, processLimit: shared ? limit : 0})
+        return Shared!{MemoryCharge}.create({cache: me, bytes: bytes, processLimit: shared ? limit : 0, use: use})
     }
 
     // Returns whether a tier of this cache is written for other machines, which takes the bytes of a pack.
@@ -2147,7 +2148,7 @@ internal impl Cache
         {
             Sync.scopedLock(ref tier.mutex)
             let start = monotonicMilliseconds()
-            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes)
+            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes, .packQueueLimit ? .packQueueLimit : packQueueBytes())
             {
                 let spent = monotonicMilliseconds() - start
                 if not waitForSpace or

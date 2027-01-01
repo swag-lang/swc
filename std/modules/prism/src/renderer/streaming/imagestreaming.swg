@@ -17,6 +17,7 @@ struct ImageStreamingStats
         visible:           u32     // Those the last frame drew.
         visibleSettled:    u32     // Those the last frame drew that are settled.
         visibleMissing:    u32     // Visible images with no drawable level.
+        visibleFailed:     u32     // Of those, images that could not be loaded.
         visibleCoarse:     u32     // Visible drawable images that need a finer mip for filtering before applying the memory budget.
         waitingCook:       u32     // Visible images waiting for CPU memory to cook their full chain.
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
@@ -307,11 +308,14 @@ internal struct ImageStreaming
     projections:       Array!{Decal}               // Projected materials have no draw of their own to request their maps.
     texelScales:       Array!{#type [4] f32}             // Texture units per local unit of each primitive, by coordinate set.
     steps:             Array!{PlanStep}            // Finer levels the plan weighs.
+    cookRetries:       Array!{u64}                 // Images that wait for memory to cook, as sortable keys.
     keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           MappedUploadPool
     untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
+    pace:              f64 = 1     // How much a slow frame stretches the bytes it writes ([[StreamingFrameBudget.paceOf]]), set like the next one.
+    copyBytes:         u64     // Bytes that the device copies in the share of this frame, zero when unknown.
     sliceMicros:       u64     // Time per admission stage, set before handing the plan to a worker.
     updateMicros:      u64
     headerMicros:      u64
@@ -369,9 +373,9 @@ internal impl ImageStreaming
         let workers = Hardware.processorCount()
         let minimumDecoders = gpuCook ? 2_u32 : 1_u32
         let decodes = gpuCook ? Math.max(workers, minimumDecoders) : 0_u32
-        let dedicated = scheduler ? Math.clamp(workers / 4, minimumDecoders, 4_u32) : 0_u32
+        let dedicated = scheduler ? Math.max(workers / 4, minimumDecoders) : 0_u32
         result.uploads.device = device
-        result.loader = Streaming.Loader.create({maxReadsInFlight: 32, maxDecodesInFlight: decodes, decodePriority: .Normal, submitOnWorker: device != null},
+        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), maxDecodesInFlight: decodes, decodePriority: .Normal, submitOnWorker: device != null},
                                                 "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
@@ -698,6 +702,7 @@ internal impl ImageStreaming
             // The key describes the current path, which can have replaced a file
             // whose handle the streaming source still holds open.
             desc.transientFile = not image.backing
+            let firstPixels = not retry and not image.repairing and not image.residentBytes
             let reuse = retained.isValid() and .loader.data(retained).count > #sizeof(Cook.VerifiedFileRead)
             if reuse
             {
@@ -706,7 +711,7 @@ internal impl ImageStreaming
                 desc.after    = dependency
             }
 
-            desc.decode = func|streaming, activity, generation, reuse|(context: *Streaming.DecodeContext) fail
+            desc.decode = func|streaming, activity, generation, reuse, firstPixels|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
@@ -717,7 +722,10 @@ internal impl ImageStreaming
                     digest = try Cook.VerifiedFileRead.setInput(context)
                 }
 
-                let cooked = catch decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null, activity, generation) as error
+                // An image shows its small levels at once while others have nothing to show; its full chain follows them.
+                let queue  = streaming.loader.stats()
+                let early  = firstPixels and queue.queued + queue.waiting > queue.decoding
+                let cooked = catch decodeCooked(context, cook, unwrap streaming.cache, encoder, reuse ? ref digest : null, activity, generation, early) as error
                 {
                     reportTextureCookError(context, activity, error, generation)
                     fail error
@@ -1060,7 +1068,12 @@ internal impl ImageStreaming
     // A whole-file retry with a drawable preview requests detail. Leave the
     // tail queue to the images still waiting for their first pixels.
     mtd const headPriority(image: *const StreamedImage)->f32
-        => image.retryBytes and image.residentBytes ? .need(image) : TailPriority + .baseBoost(image) + .need(image)
+        => image.retryBytes and image.residentBytes ? .need(image) : TailPriority + .baseBoost(image) + .need(image) - .cookCost(image)
+
+    // The first pixels of an image that is not cooked wait for its whole chain. An 8K source takes as long as sixty-four 1K
+    // ones and shows no more of the screen, so the need counts per side of the source: the light images come first.
+    mtd const cookCost(image: *const StreamedImage)->f32
+        => image.cook.enabled and not image.residentBytes ? 0.5 * Math.log2(cast(f32, Math.max(image.size, 1))) : 0
 
     // Coverage is needed to reveal the scene behind translucent and cutout surfaces.
     // Once the first mask is resident, detail competes at its normal projected size.
@@ -1213,6 +1226,7 @@ internal impl ImageStreaming
                 if not status.drawable
                 {
                     result.visibleMissing += 1
+                    result.visibleFailed  += status.failed ? 1 : 0
                 }
                 else if status.coarse
                 {
@@ -1250,7 +1264,7 @@ private func reserveImageDecode(context: *Streaming.DecodeContext, bytes, budget
     }
 
     let revision = Cook.processCookMemoryVersion()
-    let workspace = Cook.reserveProcessCookMemory(bytes, budget)
+    let workspace = Cook.reserveProcessCookMemory(bytes, budget, .Textures)
     if not workspace.hasValue()
     {
         context.retryAfterCookMemory(revision)
@@ -1398,10 +1412,12 @@ impl Renderer
     //
     // Ready levels that exceed the remaining budget can be admitted on a later frame. The first
     // eligible change can exceed the budget to allow large levels to progress. Admission is also
-    // subject to residency limits and availability of prepared resources. The default is 16 MiB.
+    // subject to residency limits and availability of prepared resources. By default, a frame writes what the
+    // device copies in the share of its time that streaming takes, and 16 MiB at least.
     mtd setImageUploadBudget(bytes: u64)
     {
         .imageUploadBudget = bytes
+        .imageUploadFixed  = true
     }
 
     // Changes how urgently image `image` of the uploaded scene streams in, among the images the
@@ -1670,7 +1686,7 @@ internal impl Renderer
         let profiler     = ref .frameProfiler
         streaming.prepareReads(memoryBudget, profiler, parent)
         let rank   = profiler.beginJob("texture rank", parent)
-        let needed = streaming.planRaises(.imageUploadBudget, memoryBudget)
+        let needed = streaming.planRaises(streaming.frameUpload(.imageUploadBudget), memoryBudget)
         profiler.endJob(rank)
         streaming.updates      = 0
         streaming.updateMicros = 0

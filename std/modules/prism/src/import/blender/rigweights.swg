@@ -8,7 +8,8 @@ private const MinDeformWeightBytes = 8_u64
 
 // Points, groups and weights read over one import. Objects that share a mesh read its weights
 // once each, so this bounds what a small file can ask for.
-const MaxDeformElements = 256_u64 * 1024 * 1024
+const MinDeformElements = 256_u64 * 1024 * 1024
+func maxDeformElements()->u64 => hostLimit(MinDeformElements, 8)
 
 // The vertex group of a modifier that limits its effect.
 struct DeformMask
@@ -47,7 +48,7 @@ impl Document
         if vertices.address
         {
             let total = try .countDeformWeights(vertices, points)
-            if points + total > MaxDeformElements - deref elements
+            if points + total > maxDeformElements() - deref elements
             {
                 fail limitError("Blender scene exceeds the deform weight limit")
             }
@@ -120,7 +121,7 @@ impl Document
         return result
     }
 
-    // `elements` adds up what the calls of one import read, and stays within `MaxDeformElements`.
+    // `elements` adds up what the calls of one import read, and stays within `maxDeformElements()`.
     mtd const rigWeights(mesh, object: Record, points: u64, rig: *const ArmatureRig, elements: *u64,
                          mask: DeformMask = {})->JointInfluences fail
     {
@@ -154,7 +155,7 @@ impl Document
 
         let total = try .countDeformWeights(vertices, points)
         let cost  = points + groups.count + total
-        if cost > MaxDeformElements - deref elements
+        if cost > maxDeformElements() - deref elements
         {
             fail limitError("Blender scene exceeds the deform weight limit")
         }

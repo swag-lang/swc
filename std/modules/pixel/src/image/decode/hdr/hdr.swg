@@ -469,17 +469,18 @@ private impl ScanlineLayout
         where lends samples
     {
         const MinParallelPixels = 64 * 1024
-        const MaxBatches        = 64
         if not .supportsPlanar or .lines * .width < MinParallelPixels or Swag.workerCount() < 2
         {
             return 0
         }
 
         // The packets give the length of a scanline, so only a walk over them finds the next one.
-        let batches = Math.min(cast(u64, Swag.workerCount()) * 4, MaxBatches, .lines)
-        var offsets: [MaxBatches] u64
-        var ends:    [MaxBatches] u64
+        let batches = Math.min(cast(u64, Swag.workerCount()) * 4, .lines)
+        var offsets: Array!{u64}
+        var ends:    Array!{u64}
         var line:    u64
+        offsets.resize(batches)
+        ends.resize(batches)
         for batch in batches
         {
             offsets[batch] = input.offset
@@ -492,19 +493,22 @@ private impl ScanlineLayout
             ends[batch] = Math.min(ends[batch], line)
         }
 
-        var places: [MaxBatches] Swag.Rect2
+        var places: Array!{Swag.Rect2}
+        places.resize(batches)
         for batch in batches
         {
             places[batch] = .placeOf(batch ? ends[batch - 1] : 0, ends[batch])
         }
 
-        let rects = try placeRects(samples, stride, places[until batches], "Radiance scanlines meet or exceed the image")
+        let rects = try placeRects(samples, stride, places.toSlice(), "Radiance scanlines meet or exceed the image")
         let layout: *const ScanlineLayout = me
         let bytes = input.bytes
-        try parallel for |const rects, layout, bytes, const offsets, const ends| batch in batches
+        let firsts = offsets.toSlice()
+        let lasts  = ends.toSlice()
+        try parallel for |const rects, layout, bytes, firsts, lasts| batch in batches
         {
-            var part = Input{bytes, offsets[batch]}
-            try layout.decodeLines(ref part, rects[batch], ends[batch] - (batch ? ends[batch - 1] : 0))
+            var part = Input{bytes, firsts[batch]}
+            try layout.decodeLines(ref part, rects[batch], lasts[batch] - (batch ? lasts[batch - 1] : 0))
         }
 
         return line

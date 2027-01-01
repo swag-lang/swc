@@ -12,8 +12,6 @@ internal struct Encoder {}
 // Rows encoded by one worker cover at most this many RGBE bytes.
 private const BandBytes = 512_u64 * 1024
 
-private const MaxBandWorkers = 16_u64
-
 private struct EncodeSource
 {
     #[Swag.View]
@@ -247,7 +245,7 @@ internal impl IImageEncoder for Encoder
             rows: rows}
 
         let source: *const EncodeSource = ref shape
-        let workers   = Math.clamp(cast(u64, Swag.workerCount()), 1_u64, MaxBandWorkers)
+        let workers   = Math.max(cast(u64, Swag.workerCount()), 1_u64)
         let bandBytes = Math.min(rows, height) * maxRowBytes(width)
         let workBytes = bandBytes + width * 4
 
@@ -258,7 +256,8 @@ internal impl IImageEncoder for Encoder
         for var start = 0_u64; start < height; start += rows * workers
         {
             let count = Math.min(workers, (height - start + rows - 1) / rows)
-            var bands: [MaxBandWorkers] BandResult
+            var bands: Array!{BandResult}
+            bands.resize(count)
             if count == 1
             {
                 let part = parts[0]

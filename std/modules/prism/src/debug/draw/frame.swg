@@ -48,20 +48,20 @@ struct Budget
 {
     public
     {
-        maxRecords: u32 = 1 << 20     // Records of one frame, all writers together; a shape takes two.
+        maxRecords: u32     // Records of one frame, all writers together; a shape takes two. Zero for a share of the memory of the machine, 1,048,576 records at least.
     }
 }
 
 impl Budget
 {
-    // Most records a budget may allow: 256 MiB of records.
-    const MaxRecords = 1_u32 << 23
+    // Records that a frame may hold on any machine.
+    const MinRecords = 1_u64 << 20
 
     // Returns the number of blocks the budget allows, at least one.
     mtd const blockCount()->u32
     {
-        let records = Math.clamp(.maxRecords, BlockRecords, MaxRecords)
-        return (records + BlockRecords - 1) / BlockRecords
+        let records = Math.max(.maxRecords ? cast(u64, .maxRecords) : Hardware.itemShare(MinRecords, 1024), BlockRecords)
+        return cast(u32, (records + BlockRecords - 1) / BlockRecords)
     }
 }
 

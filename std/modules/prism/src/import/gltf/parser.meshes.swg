@@ -216,6 +216,9 @@ impl Parser
     private mtd const dracoLimits(primitive: PrimitiveEntry)->Draco.Limits
     {
         var result: #returntype
+        result.maxPoints = cast(u32, hostLimit(result.maxPoints, 256))
+        result.maxFaces  = cast(u32, hostLimit(result.maxFaces, 64))
+        result.maxBytes  = hostLimit(result.maxBytes, 1)
         let vertices = Math.min(.document.accessors[primitive.attributes.position].count, .options.maxVertices)
         result.maxPoints = cast(u32, Math.min(Math.max(vertices, DracoClaimFloor), cast(u64, result.maxPoints)))
 

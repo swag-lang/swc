@@ -23,7 +23,8 @@ private const HoldForwardExtend = 1_u64
 private const NothingExtend     = 2_u64
 
 private const SeamOffset     = 1.0 / 1024     // Frames on each side of a discontinuity.
-const MaxTimelineSamples    = 1_u64 << 19
+const MinTimelineSamples = 1_u64 << 19
+func maxTimelineSamples()->u64 => hostLimit(MinTimelineSamples, 1024)
 
 // The value a channel takes before any strip writes it, and the way strips combine on it.
 private enum MixKind
@@ -569,7 +570,7 @@ impl NlaStack
     private mtd const sampleFrames(frames: *Array!{f64}, start, stop: f64)->bool fail
     {
         let halves = (stop - start) * 2
-        if not Math.isFinite(halves) or halves >= cast(f64, MaxTimelineSamples)
+        if not Math.isFinite(halves) or halves >= cast(f64, maxTimelineSamples())
         {
             return false
         }
@@ -623,7 +624,7 @@ impl NlaStack
                     }
 
                     repetition += 1
-                    if frames.count > MaxTimelineSamples or repetition > MaxTimelineSamples
+                    if frames.count > maxTimelineSamples() or repetition > maxTimelineSamples()
                     {
                         return false
                     }
@@ -634,7 +635,7 @@ impl NlaStack
         }
 
         frames.sort()
-        return frames.count <= MaxTimelineSamples * 2
+        return frames.count <= maxTimelineSamples() * 2
     }
 
     private mtd const evaluate(path: string, frame: f64)->[4] f64

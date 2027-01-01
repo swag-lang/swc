@@ -43,35 +43,38 @@ struct HudDraw
     pointing: bool
     #[Swag.View]
     areas:    maybe *Array!{HudArea}
+    animating: bool     // Whether a warning of this frame still has to fade or move.
 }
 
 impl HudDraw
 {
     mtd const hovers(bounds: Rectangle)->bool => .pointing and bounds.contains(.pointer.x, .pointer.y)
 
-    // Draws a close mark centered in `bounds`, and makes `bounds` react to the pointer as `target`.
-    mtd closeMark(bounds: Rectangle, target: HudTarget, opacity: f32)
+    // Draws a close mark centered in `bounds`, and makes `bounds` react to the pointer as `target`
+    // when it `reacts`.
+    mtd closeMark(bounds: Rectangle, target: HudTarget, opacity: f32, reacts = true)
         where ends any Array!{HudArea}.buffer
     {
         let size = Math.min(bounds.width, bounds.height) * 0.62
         var ink  = .style.softInk
-        if opacity >= 0.5 and .hovers(bounds)
+        if reacts and opacity >= 0.5 and .hovers(bounds)
         {
             .writer.screenRoundedRect(bounds.x, bounds.y, bounds.width, bounds.height, .style.radius * 0.7, fadedInk(.style.track, opacity))
             ink = .style.ink
         }
 
         .writer.screenIcon(bounds.x + (bounds.width - size) * 0.5, bounds.y + (bounds.height - size) * 0.5, .Close, size, fadedInk(ink, opacity))
-        if opacity >= 0.5 and .areas
+        if reacts and opacity >= 0.5 and .areas
         {
             .areas.add({bounds, target})
         }
     }
 }
 
-func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f32, logPanel: *HudLogPanel)
+func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f32, logPanel: *HudLogPanel, warningPanel: *HudWarningPanel)
     where ends any Array!{HudArea}.buffer
     where ends logPanel.rows
+    where ends warningPanel.rows
 {
     let style      = draw.style
     let inset      = style.margin
@@ -84,7 +87,7 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
 
     const Anchors: [HudAnchorCount] HudAnchor = [.TopLeft, .TopCenter, .TopRight, .BottomLeft, .BottomCenter, .BottomRight]
     let hasBadges   = not content.badges.items.isEmpty()
-    let hasWarnings = not content.warnings.isEmpty()
+    let hasWarnings = not content.warnings.isEmpty() or warningPanel.isVisible()
     for row in 2_u32
     {
         let first     = row * 3
@@ -119,8 +122,8 @@ func drawHudPanels(draw: *HudDraw, content: *const HudContent, width, height: f3
             case anchor == .TopLeft and hasBadges:
                 drawBadgePanel(draw, ref content.badges, placement)
 
-            case anchor == .TopRight and (hasWarnings or not content.lines[index].isEmpty()):
-                drawStatsPanel(draw, content, placement)
+            case anchor == .TopRight:
+                drawStatsPanel(draw, content, placement, warningPanel)
 
             case not content.lines[index].isEmpty():
                 drawTextPanel(draw.writer, content.lines[index].toSlice(), placement, style)
@@ -255,8 +258,11 @@ private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement:
 // Draws the top-right panel: the warnings of the exceeded budgets, each a band on the ground of its
 // severity, larger than the other text so that it is seen at once, then the heading and one row per
 // reading, with its icon and category on the left and its value aligned to the right, as in the log.
-private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placement: HudPanelPlacement)
+//
+// The bands are drawn over the readings, which make room for them while they fade in.
+private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placement: HudPanelPlacement, panel: *HudWarningPanel)
     where ends any Array!{HudArea}.buffer
+    where ends panel.rows
 {
     let writer        = draw.writer
     let style         = draw.style
@@ -266,57 +272,33 @@ private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placemen
     let padX          = style.padding.x * 0.75
     let padY          = style.padding.y * 0.75
     let textHeight    = hudTextHeight(size)
-    let iconSize      = Math.min(textHeight, size + padY * 0.5)
     let rowHeight     = textHeight + style.gap
     let bandSize      = size * 1.15
     let bandText      = hudTextHeight(bandSize)
     let bandPadX      = padX * 1.25
     let bandPadY      = padY * 1.1
     let bandHeight    = bandText + bandPadY * 2
-    let textInset     = bandPadX + bandText + style.gap * 1.5
     let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
-    let bandChrome    = textInset + bandPadX
-    let closeRoom     = bandText + style.gap
+    let bandChrome    = bandPadX * 2 + bandText + style.gap * 1.5
     if placement.height < bandHeight
     {
+        panel.clear(draw.now)
         return
     }
 
-    // Let warnings use the full log width when their text needs it.
-    let inset  = lines.count == 0 ? 0.0_f32 : style.gap
-    var wanted = style.logWidth * 0.78
-    for warning in warnings
-    {
-        let text = measureText(warning.text, {size: bandSize, padding: 0, face: .Bold}).x
-        wanted = Math.max(wanted, Math.ceil(text + bandChrome + (warning.severity == .Error ? 0 : closeRoom) + inset * 2))
-    }
-
-    let width = Math.min(placement.width, Math.min(style.logWidth, wanted))
+    // The panel stands above the log: the same width lines their edges up.
+    let inset = lines.count == 0 ? 0.0_f32 : style.gap
+    let width = Math.min(placement.width, style.logWidth)
     if width < bandChrome + ellipsisWidth
     {
+        panel.clear(draw.now)
         return
     }
 
-    // The bands come first and keep their room; the readings take what is left. A warning wraps
-    // on the lines it needs, and a band with no room for one more line ends the list.
-    let textRoom = Math.max(0, width - inset * 2 - bandChrome)     // An error has no close mark.
-    var bands:      u64
-    var bandsBlock: f32
-    for warning in warnings
-    {
-        let room  = placement.height - inset * 2 - bandsBlock - bandHeight
-        let extra = cast(u64, Math.floor(Math.max(0, room) / bandText))
-        let lines = wrapHudText(warning.text, warning.severity == .Error ? textRoom : textRoom - closeRoom, bandSize, .Bold, extra + 1).count
-        let need  = bandHeight + cast(f32, lines - 1) * bandText
-        if bandsBlock + need > placement.height - inset * 2
-        {
-            break
-        }
-
-        bandsBlock += need + style.gap
-        bands      += 1
-    }
-
+    // The bands come first and keep their room; the readings take what is left.
+    let bandRoom = placement.height - inset * 2 + style.gap
+    let bands    = Math.min(warnings.count, cast(u64, Math.floor(Math.max(0, bandRoom) / (bandHeight + style.gap))))
+    var bandsBlock = cast(f32, bands) * (bandHeight + style.gap)
     if bands != 0
     {
         bandsBlock += inset * 2 - style.gap
@@ -327,58 +309,75 @@ private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placemen
     let listRoom   = placement.height - bandsBlock - padY * 2 - headHeight
     let slots      = listRoom >= textHeight ? cast(u64, Math.floor((listRoom + style.gap) / rowHeight)) : 0
     let rows       = Math.min(lines.count, slots)
-    if bands == 0 and rows == 0
+    panel.advance(warnings[0 until bands], bandHeight + style.gap, bandsBlock, draw.now)
+    draw.animating = draw.animating or panel.moving
+    if rows == 0 and not panel.isVisible()
     {
         return
     }
 
     let listHeight = rows != 0 ? padY * 2 + headHeight + cast(f32, rows) * rowHeight - style.gap : 0.0_f32
-    let bounds     = placement.bounds(width, bandsBlock + listHeight)
+    let bounds     = placement.bounds(width, panel.height + listHeight)
     if rows != 0
     {
         writer.screenRoundedRect(bounds.x, bounds.y, bounds.width, bounds.height, style.radius, style.veil)
     }
 
-    var y = bounds.y + inset
-    for warning in warnings[0 until bands]
+    if rows != 0
     {
-        let left    = bounds.x + inset
-        let room    = placement.height - inset - (y - bounds.y) - bandHeight
-        let wrapped = wrapHudText(warning.text, warning.severity == .Error ? textRoom : textRoom - closeRoom, bandSize, .Bold, cast(u64, Math.floor(Math.max(0, room) / bandText)) + 1)
-        let band    = Rectangle{left, y, width - inset * 2, bandHeight + cast(f32, wrapped.count - 1) * bandText}
-        let ground  = warning.severity == .Error ? style.errorGround : style.warningGround
-        let icon    = warning.severity == .Error ? HudIcon.Error : HudIcon.Warning
-        writer.screenRoundedRect(band.x, band.y, band.width, band.height, style.radius, ground)
-        writer.screenIcon(band.x + bandPadX, band.y + bandPadY, icon, bandText, style.warningInk)
-        for index in wrapped.count
-        {
-            let runs: [1] HudRun = [{String.from(wrapped.lines[index]), .Bold}]
-            drawHudRuns(writer, runs, {band.x + textInset, band.y + bandPadY + cast(f32, index) * bandText}, textRoom, bandSize, style.warningInk)
-        }
-
-        // An error stays: it cannot be closed.
-        if warning.severity != .Error
-        {
-            let target = HudTarget{kind: .Warning, key: warning.key}
-            draw.closeMark({band.right() - bandPadX * 0.5 - bandText, band.y + bandPadY, bandText, bandText}, target, 1)
-        }
-
-        y += band.height + style.gap
+        drawReadings(writer, content.heading, lines[0 until rows], {bounds.x + padX, bounds.y + panel.height + padY, width - padX * 2, headHeight}, style)
     }
 
-    if rows == 0
+    // A band that leaves fades behind those that take its place.
+    for shown in [false, true]
     {
-        return
+        for ref row in panel.rows where row.visible == shown
+        {
+            drawWarningBand(draw, row, {bounds.x + inset, bounds.y + inset + row.top, width - inset * 2, bandHeight}, {bandPadX, bandPadY}, bandSize)
+        }
     }
+}
 
-    let left  = bounds.x + padX
-    let right = bounds.right() - padX
-    y = bounds.y + bandsBlock + padY
-    if headHeight > 0
+// Draws a warning on the ground of its severity: its icon, its text, and a close mark unless it is an error.
+private func drawWarningBand(draw: *HudDraw, row: *const HudWarningRow, band: Rectangle, padding: Vector2, size: f32)
+    where ends any Array!{HudArea}.buffer
+{
+    let style      = draw.style
+    let warning    = ref row.warning
+    let isError    = warning.severity == .Error
+    let textHeight = hudTextHeight(size)
+    let textInset  = padding.x + textHeight + style.gap * 1.5
+    let room       = Math.max(0, band.width - textInset - padding.x - (isError ? 0 : textHeight + style.gap))
+    let icon       = warning.icon != .None ? warning.icon : isError ? HudIcon.Error : HudIcon.Warning
+    let ground     = isError ? style.errorGround : style.warningGround
+    let ink        = fadedInk(style.warningInk, row.opacity)
+    draw.writer.screenRoundedRect(band.x, band.y, band.width, band.height, style.radius, fadedInk(ground, row.opacity))
+    draw.writer.screenIcon(band.x + padding.x, band.y + padding.y, icon, textHeight, ink)
+    drawWarningText(draw, warning, {band.x + textInset, band.y + padding.y}, room, size, ink)
+
+    // An error stays: it cannot be closed.
+    if not isError
     {
-        let title: [1] HudRun = [{content.heading, .Bold}]
-        drawHudRuns(writer, title, {left, y}, right - left, size, style.ink)
-        y += headHeight
+        let target = HudTarget{kind: .Warning, key: warning.key}
+        draw.closeMark({band.right() - padding.x * 0.5 - textHeight, band.y + padding.y, textHeight, textHeight}, target, row.opacity, row.visible)
+    }
+}
+
+// Draws the heading, when `place` gives it a height, then one row per reading down from it.
+private func drawReadings(writer: *Writer, heading: string, lines: [..] const HudLine, place: Rectangle, style: HudStyle)
+{
+    let size          = style.size
+    let textHeight    = hudTextHeight(size)
+    let iconSize      = Math.min(textHeight, size + style.padding.y * 0.375)
+    let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
+    let left          = place.x
+    let right         = place.right()
+    var y             = place.y
+    if place.height > 0
+    {
+        let title: [1] HudRun = [{String.from(heading), .Bold}]
+        drawHudRuns(writer, title, {left, y}, place.width, size, style.ink)
+        y += place.height
     }
 
     let categoryX     = left + iconSize + style.gap
@@ -386,7 +385,7 @@ private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placemen
     let categoryWidth = Math.min(size * 7.5, Math.min(textSpace * 0.40, textSpace - style.gap - ellipsisWidth))
     let showCategory  = categoryWidth >= ellipsisWidth
     let valueX        = showCategory ? categoryX + categoryWidth + style.gap : categoryX
-    for line in lines[0 until rows]
+    for ref line in lines
     {
         let icon = line.icon == .None ? HudIcon.Message : line.icon
         writer.screenIcon(left, y + (textHeight - iconSize) * 0.5, icon, iconSize, hudIconColor(icon))
@@ -397,7 +396,107 @@ private func drawStatsPanel(draw: *HudDraw, content: *const HudContent, placemen
         }
 
         drawHudRunsRight(writer, line.runs.toSlice(), {valueX, y}, right - valueX, size, style.ink)
-        y += rowHeight
+        y += textHeight + style.gap
+    }
+}
+
+// A warning of the top-right panel, as the last frame drew it.
+struct HudWarningRow
+{
+    warning: HudWarning
+    top:     f32     // Distance under the first band.
+    opacity: f32
+    visible: bool     // Whether the warning still holds; otherwise it fades away.
+}
+
+// Animation state of the warnings at the top right. Only the emitter accesses it.
+struct HudWarningPanel
+{
+    rows:    Array!{HudWarningRow}
+    height:  f32     // Room the bands take above the readings.
+    updated: u64
+    moving:  bool     // Whether the next frame differs from the last one.
+}
+
+impl HudWarningPanel
+{
+    mtd const isVisible()->bool => not .rows.isEmpty()
+
+    mtd clear(now: u64)
+        where ends .rows
+    {
+        .rows.clear()
+        .height  = 0
+        .moving  = false
+        .updated = now
+    }
+
+    // Brings the bands of `warnings`, `step` pixels apart, closer to their place, and their block to `height`.
+    //
+    // The first frame of a HUD shows them settled. A long time between two frames, as when the view
+    // stood still, does not skip the animation.
+    mtd advance(warnings: [..] const HudWarning, step, height: f32, now: u64)
+        where ends .rows
+    {
+        const LongestStepMs = 100_u64
+        let first   = .updated == 0
+        let elapsed = cast(f32, Math.min(now - Math.min(now, .updated), LongestStepMs))
+        let motion  = first ? 1.0_f32 : 1 - Math.exp(-elapsed / 70)
+        let fade    = first ? 1.0_f32 : elapsed / cast(f32, HudLogFadeMs)
+        .updated = Math.max(now, 1_u64)
+        .moving  = false
+        for ref row in .rows
+        {
+            row.visible = false
+        }
+
+        for ref warning, index in warnings
+        {
+            let target = cast(f32, index) * step
+            var found  = false
+            for ref row in .rows where row.warning.key == warning.key
+            {
+                row.warning = deref warning
+                row.visible = true
+                row.top     = .approach(row.top, target, motion)
+                row.opacity = Math.min(1, row.opacity + fade)
+                .moving     = .moving or row.opacity < 1
+                found       = true
+                break
+            }
+
+            if not found
+            {
+                .rows.add({warning: deref warning, top: target, opacity: Math.min(1, fade), visible: true})
+                .moving = .moving or fade < 1
+            }
+        }
+
+        for index in reversed(.rows.count) where not .rows[index].visible
+        {
+            let row = ref .rows[index]
+            row.opacity = Math.max(0, row.opacity - fade)
+            .moving     = true
+            if row.opacity == 0
+            {
+                .rows.removeAtOrdered(index)
+            }
+        }
+
+        .height = .approach(.height, height, motion)
+    }
+
+    // Returns `value` moved toward `target`, which it reaches within half a pixel.
+    private mtd approach(value, target, motion: f32)->f32
+    {
+        let next = Math.lerp(value, target, motion)
+        if Math.abs(next - target) < 0.5
+        {
+            return target
+        }
+
+        .moving = true
+        return next
     }
 }
 
@@ -557,8 +656,18 @@ impl HudLogPanel
                     continue
                 }
 
-                let icon = row.line.icon == .None ? HudIcon.Message : row.line.icon
-                writer.screenIcon(left, top + (textHeight - iconSize) * 0.5, icon, iconSize, fadedInk(hudIconColor(icon), row.opacity))
+                let icon     = row.line.icon == .None ? HudIcon.Message : row.line.icon
+                let grounded = row.line.ground != .None
+                if grounded
+                {
+                    // The ground reaches halfway to the next rows, and into the padding of the panel.
+                    let margin = Math.min(padX, style.gap * 1.5)
+                    let height = cast(f32, row.span) * rowHeight
+                    writer.screenRoundedRect(left - margin, top - style.gap * 0.5, textRight - left + margin * 2, height, style.radius, fadedInk(hudGroundColor(row.line.ground, style), row.opacity))
+                }
+
+                let iconInk = grounded ? style.warningInk : hudIconColor(icon)
+                writer.screenIcon(left, top + (textHeight - iconSize) * 0.5, icon, iconSize, fadedInk(iconInk, row.opacity))
                 var messageRight = textRight
                 if row.line.closable
                 {
@@ -587,10 +696,10 @@ impl HudLogPanel
                     }
 
                     let runs: [1] HudRun = [{String.from(category)}]
-                    drawHudRuns(writer, runs, {bounds.x + categoryX, top}, width, size, fadedInk(style.softInk, row.opacity))
+                    drawHudRuns(writer, runs, {bounds.x + categoryX, top}, width, size, fadedInk(grounded ? style.warningInk : style.softInk, row.opacity))
                 }
 
-                let ink   = row.line.fresh ? style.ink : style.softInk
+                let ink   = grounded ? style.warningInk : row.line.fresh ? style.ink : style.softInk
                 let inked = fadedInk(ink, row.opacity)
                 let wrapped = wrapHudRuns(row.line.runs.toSlice(), messageRight - start, size, row.span)
                 if wrapped.count <= 1
@@ -721,6 +830,17 @@ private func hudGroupOpacity(group: *const HudGroup)->f32
     return opacity
 }
 
+private func hudGroundColor(ground: HudGround, style: HudStyle)->Vector4
+{
+    switch #complete ground
+    {
+    case .None:    return {}
+    case .Warning: return style.warningGround
+    case .Error:   return style.errorGround
+    case .Capture: return style.captureGround
+    }
+}
+
 private func hudIconColor(icon: HudIcon)->Vector4
 {
     switch #complete icon
@@ -730,6 +850,9 @@ private func hudIconColor(icon: HudIcon)->Vector4
     case .Textures:    return {0.39, 0.81, 0.80, 1}
     case .Environment: return {0.95, 0.76, 0.48, 1}
     case .Ready:       return {0.50, 0.86, 0.64, 1}
+    case .VideoMemory, .Storage: return {0.94, 0.75, 0.25, 1}
+    case .Timing, .Processor, .Graphics: return {0.50, 0.71, 0.96, 1}
+    case .Materials:   return {0.76, 0.60, 0.92, 1}
     case .Memory:      return {0.94, 0.75, 0.25, 1}
     case .Resolution:  return {0.50, 0.71, 0.96, 1}
     case .Warning:     return {1, 0.73, 0.32, 1}
@@ -846,6 +969,62 @@ private func drawHudRuns(writer: *Writer, runs: [..] const HudRun, origin: Vecto
     if clipped
     {
         writer.screenText(x, origin.y, ellipsis, {size: size, color: color, padding: 0})
+    }
+}
+
+// How long a warning too long for its line scrolls before it rests, cut with an ellipsis. Without an
+// end, one long warning would keep a view that stands still drawing.
+const WarningScrollMs = 30_000_u64
+
+// Returns how far a line that exceeds its room by `excess` pixels has scrolled after `elapsed` milliseconds:
+// it holds, moves to its end at `speed` pixels per second, holds again and moves back.
+private func scrollOffset(elapsed: u64, excess, speed: f32)->f32
+{
+    const HoldMs = 1500.0_f32
+    let travel = excess / Math.max(speed, 1) * 1000
+    let phase  = cast(f32, elapsed % Math.max(cast(u64, (HoldMs + travel) * 2), 1))
+    return phase < HoldMs + travel ? Math.clamp((phase - HoldMs) / travel, 0, 1) * excess : (1 - Math.clamp((phase - HoldMs * 2 - travel) / travel, 0, 1)) * excess
+}
+
+// Draws the text of `warning` on one line of `width` pixels, and scrolls it when it is longer.
+//
+// The characters fade out across the edges: the overlay has no clip rectangle to cut them.
+private func drawWarningText(draw: *HudDraw, warning: *const HudWarning, origin: Vector2, width, size: f32, ink: Vector4)
+{
+    let style   = TextStyle{size: size, color: ink, padding: 0, face: .Bold}
+    let text    = warning.text.toString()
+    let excess  = measureText(text, style).x - width
+    let elapsed = draw.now - Math.min(draw.now, warning.shownAt)
+    if excess <= 0 or elapsed >= WarningScrollMs
+    {
+        let runs: [1] HudRun = [{warning.text, .Bold}]
+        drawHudRuns(draw.writer, runs, origin, width, size, style.color)
+        return
+    }
+
+    draw.animating = true
+    var x     = -scrollOffset(elapsed, excess, size * 4)
+    var start = 0_u64
+    while start < text.count
+    {
+        var next = start + 1
+        while next < text.count and (text[next] & 0xC0) == 0x80
+        {
+            next += 1
+        }
+
+        let glyph   = text[start until next]
+        let advance = measureText(glyph, style).x
+        let inside  = Math.min(x + advance, width - x) / Math.max(advance, 1)
+        if inside > 0
+        {
+            var faded = style
+            faded.color = fadedInk(style.color, Math.min(inside, 1))
+            draw.writer.screenText(origin.x + x, origin.y, glyph, faded)
+        }
+
+        x     += advance
+        start = next
     }
 }
 

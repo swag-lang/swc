@@ -672,7 +672,7 @@ private impl SoundFile
             let workers = Swag.workerCount()
             if workers > 1
             {
-                aacLanes = Math.min(Aac.MaxPacketBatchLanes, cast(u64, workers) + 1)
+                aacLanes = cast(u64, workers) + 1
                 aacEnd   = .packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
             }
         }

@@ -674,8 +674,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   external actors, 1,852 meshes, 1,994,278 instances and 393 images, imports without a missing
   dependency in about 2 s from a warm file cache, and in about 5 s when no file of the map is
   cached, on a 20-thread laptop without the renderer. Three of its meshes,
-  near 11.5 million triangles each, are estimated at 5.8 GiB, above the default 4 GiB cook
-  budget. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
+  near 11.5 million triangles each, are estimated at 5.8 GiB, which
+  a machine cooks only with that much free RAM beyond the reserve. Skeletal, recovered FBX, collision and USD stage meshes are still decoded at
   import. A map of at least 2,048 external actors first shows the scene of its first 512, without the
   lights and sky that later actors bring, and the complete scene replaces it once. Workers read the actor packages and the
   meshes they place in windows of 512, one window ahead of the scene (`unreal/prefetch.swg`). A mesh

@@ -301,7 +301,7 @@ private func packRows(work: *const PackWork, output: [..]u8, step: func(*const P
     where lends output
 {
     let height = cast(u64, work.stream.height)
-    let count  = height * work.stream.width >= 262144 ? Math.min(cast(u64, Swag.workerCount()) + 1, 16_u64) : 1_u64
+    let count  = height * work.stream.width >= 262144 ? cast(u64, Swag.workerCount()) + 1 : 1_u64
     if count == 1 or height < 2
     {
         step(work, output, 0, height)

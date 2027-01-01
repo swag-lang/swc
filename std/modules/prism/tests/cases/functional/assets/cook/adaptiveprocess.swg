@@ -79,7 +79,7 @@ func adaptiveChild(mode, directory, path, sandbox: string)->s32 fail
         }
         return false
     }
-    discard try Streaming.Pack.rewriteLocalPack(path, stage.path, true, Swag.U64.Max, Streaming.Pack.CompactIndexLimit, interrupted)
+    discard try Streaming.Pack.rewriteLocalPack(path, stage.path, true, Swag.U64.Max, Streaming.Pack.compactIndexLimit(), interrupted)
     return 2
 }
 

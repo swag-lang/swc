@@ -173,18 +173,17 @@ private func decodeDngLosslessRaster(destination: [..] u16, bytes: [..] const u8
     let blocks = ref layout.blocks
 
     // Each block resets JPEG prediction and writes a disjoint part of the final sample buffer.
-    // Share substantial decodes across at most four tasks. The calling thread can join a task.
-    var maxLanes = 4_u32
+    // Share substantial decodes across the workers. The calling thread can join a task.
+    var maxLanes = Swag.U64.Max
     if blocks.tileWidth and blocks.tileWidth != layout.rawWidth
     {
         // Full-width tiles only need temporary storage for the final padded tile.
         // Other tilings reserve one temporary raster per lane.
-        const ScratchBudget = 16_u64 * 1024 * 1024
         let tileBytes = cast(u64, blocks.tileWidth) * blocks.rows * 2
-        maxLanes = cast(u32, Math.clamp(ScratchBudget / tileBytes, 1_u64, 4_u64))
+        maxLanes = Math.max(Hardware.freeMemoryShare(16 * 1024 * 1024, 32) / tileBytes, 1_u64)
     }
 
-    let count = destination.count >= 1_000_000 ? cast(u64, Math.min(maxLanes, Swag.workerCount())) : 1_u64
+    let count = Math.clamp(Math.min(destination.count / 250_000, maxLanes), 1_u64, Math.max(cast(u64, Swag.workerCount()), 1))
     if blocks.tileWidth and blocks.tileWidth != layout.rawWidth
     {
         var runs   = Swag.tilesOf(destination, layout.rawWidth, blocks.tileWidth, blocks.rows).runs(count)

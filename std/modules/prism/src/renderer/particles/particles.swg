@@ -17,8 +17,6 @@ struct ParticleSprite
 
 internal impl ParticleSprite
 {
-    const MaxPerView = 65536_u32
-
     mtd const isValid()->bool
     {
         return Math.isFinite(.position.x) and
@@ -42,11 +40,6 @@ internal impl ParticleSprite
 
     func validateAll(sprites: [..] const ParticleSprite) fail
     {
-        if sprites.count > MaxPerView
-        {
-            fail Errors.BadParameterError{"a view accepts at most 65536 particle sprites"}
-        }
-
         for ref sprite in sprites where not sprite.isValid()
         {
             fail Errors.BadParameterError{"a particle sprite needs a finite position, positive radius, and valid color, emission, and fade distance"}
@@ -129,11 +122,6 @@ internal impl ParticleVolume
 
     func validateAll(volumes: [..] const ParticleVolume) fail
     {
-        if volumes.count > ParticleSprite.MaxPerView
-        {
-            fail Errors.BadParameterError{"a view accepts at most 65536 particle volume candidates"}
-        }
-
         for ref volume in volumes where not volume.isValid()
         {
             fail Errors.BadParameterError{"a particle volume needs a finite position, positive radius, and valid density, emission, and turbulence"}
@@ -188,12 +176,12 @@ impl ParticleSystem
 {
     // Creates an empty system with room for at most `capacity` live particles.
     //
-    // Fails when the capacity is zero or exceeds 65,536.
+    // Fails when the capacity is zero.
     func create(capacity: u32)->ParticleSystem fail
     {
-        if not capacity or capacity > ParticleSprite.MaxPerView
+        if not capacity
         {
-            fail Errors.BadParameterError{"a particle system needs a capacity between 1 and 65536"}
+            fail Errors.BadParameterError{"a particle system needs a capacity of at least 1"}
         }
 
         return {capacity: capacity}

@@ -85,10 +85,11 @@ internal struct CpuBackdropCacheKey
 
 internal impl CpuBackdropCache
 {
-    // Each of the two passes owns at most 64 MiB, counting both retained images.
-    const MaxBytes = 64_u64 * 1024 * 1024
+    // Returns the bytes that each of the two passes may retain, counting both images: a part of the memory of
+    // the machine, and 64 MiB at least.
+    func maxBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024, 64)
 
-    func acceptsSize(width, height: s32)->bool => width > 0 and height > 0 and cast(u64, width) <= MaxBytes / 8 / cast(u64, height)
+    func acceptsSize(width, height: s32)->bool => width > 0 and height > 0 and cast(u64, width) <= maxBytes() / 8 / cast(u64, height)
 
     mtd const retainedBytes()->u64 => .source.pixels.count + .result.pixels.count
 }
@@ -7631,9 +7632,8 @@ private impl RenderCpu
         }
 
         let transform = .deviceTransform()
-        const MaxBands = 8
-        let regularWorkers = Math.min(available, commands.count / 128, cast(u64, MaxBands))
-        let shortWorkers   = available >= 4 ? Math.min(commands.count / 32, 4_u64) : 0_u64
+        let regularWorkers = Math.min(available, commands.count / 128)
+        let shortWorkers   = available >= 4 ? Math.min(available, commands.count / 32) : 0_u64
         let measureArea    = shortWorkers > regularWorkers
         if regularWorkers < 2 and not measureArea
         {
@@ -7676,7 +7676,9 @@ private impl RenderCpu
             return true
         }
 
-        let workers = measureArea and surface >= 64 * 1024 ? shortWorkers : regularWorkers
+        // A band keeps some rows, and a surface that its worker needs to repay its start.
+        let shared  = Math.min(shortWorkers, cast(u64, surface / (16 * 1024)))
+        let workers = Math.min(measureArea and surface >= 64 * 1024 ? Math.max(shared, regularWorkers) : regularWorkers, cast(u64, Math.max(bottom - top, 0)) / 8)
         if bottom - top < 32 or workers < 2
         {
             return false
@@ -7684,8 +7686,9 @@ private impl RenderCpu
 
         let bandHeight = (bottom - top - 1) / cast(s32, workers) + 1
         let bandCount  = cast(u64, (bottom - top - 1) / bandHeight + 1)
-        var bands: [MaxBands] Array!{u32}
+        var bands: Array!{Array!{u32}}
         var references = 0_u64
+        bands.resize(bandCount)
         for ref item, index in work
         {
             let first = (item.top - top) / bandHeight
@@ -7705,7 +7708,7 @@ private impl RenderCpu
         // Each row job follows the original compositing order for the surface it owns.
         let contours = ScanContours{points: painter.scanPoints.toSlice(), ends: painter.scanContourEnds.toSlice()}
         let group    = ScanGroup{
-            state: ref .raster, contours: ref contours, transform: ref transform, fills: work.toSlice(), bands: bands[until bandCount],
+            state: ref .raster, contours: ref contours, transform: ref transform, fills: work.toSlice(), bands: bands.toSlice(),
             top: top, height: bandHeight, stencilDirty: .stencilBounds()}
         .targetPlanes(image).drawBands(ref group, {minX: 0, minY: top, maxX: 0, maxY: bottom - 1}, bandHeight)
         return true
@@ -8094,7 +8097,7 @@ private impl RenderCpu
         var samples: Array!{Math.Simd.F32x4}
         var prepared   = deref batch
         let pixelCount = cast(u64, width) * cast(u64, height)
-        if pixelCount >= 4096 and pixelCount <= CpuBackdropCache.MaxBytes / #sizeof(Math.Simd.F32x4)
+        if pixelCount >= 4096 and pixelCount <= CpuBackdropCache.maxBytes() / #sizeof(Math.Simd.F32x4)
         {
             samples.resize(pixelCount)
             for y in height

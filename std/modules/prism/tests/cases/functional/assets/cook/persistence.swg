@@ -60,11 +60,10 @@ using Core
 #test
 {
     const Limit = 128 * 1024 * 1024_u64
-    Swag.check(Cook.canQueuePack(1, Limit - 1, 1))
-    Swag.check(not Cook.canQueuePack(1, Limit - 1, 2))
-    Swag.check(not Cook.canQueuePack(8, 8, 1))
-    Swag.check(Cook.canQueuePack(0, 0, Limit + 1))
-    Swag.check(not Cook.canQueuePack(1, Limit + 1, 1))
+    Swag.check(Cook.canQueuePack(1, Limit - 1, 1, Limit))
+    Swag.check(not Cook.canQueuePack(1, Limit - 1, 2, Limit))
+    Swag.check(Cook.canQueuePack(0, 0, Limit + 1, Limit))
+    Swag.check(not Cook.canQueuePack(1, Limit + 1, 1, Limit))
 }
 
 // Hold the writer across a burst larger than the queue. The ninth producer waits outside

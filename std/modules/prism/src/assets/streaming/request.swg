@@ -3,14 +3,17 @@
 
 using Swag, Core
 
+// Staging memory that a loader has on any machine, and keeps between reads.
+internal const MinStagingBytes = 256 * 1024 * 1024_u64
+
 // Limits of a [[Prism.Streaming.Loader]].
 struct LoaderOptions
 {
     public
     {
-        maxReadsInFlight:   u32 = 16                            // Reads given to sources and not yet harvested.
+        maxReadsInFlight:   u32                                 // Reads given to sources and not yet harvested; zero for one per processor, 16 at least.
         maxDecodesInFlight: u32                                 // Decodes running at once; zero for one per processor.
-        stagingBudget:      u64 = 256 * 1024 * 1024             // Staged data and read reservations allowed before admission pauses, including temporary decompression buffers.
+        stagingBudget:      u64                                 // Staged data and read reservations allowed before admission pauses, including temporary decompression buffers. Zero for a share of the free memory, 256 MiB at least.
         submitOnWorker:     bool                                // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
         manual:             bool                                // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
         decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.

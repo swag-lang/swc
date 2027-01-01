@@ -371,7 +371,7 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     {
         if lifetime == DebugDraw.Hud.Forever
         {
-            hud.setWarning(cookWarningKey(kind), Format.toString("%: %", cookName(kind), message), .Warning)
+            hud.setWarning(cookWarningKey(kind), Format.toString("%: %", cookName(kind), message), .Warning, .Error)
             return
         }
 

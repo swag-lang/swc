@@ -38,6 +38,8 @@ internal impl MeshStreaming
     {
         .visible = 0
         .missing = 0
+        .missingWaiting = 0
+        .missingFailed  = 0
         .coarse  = 0
         for index in .active.items
         {
@@ -53,6 +55,8 @@ internal impl MeshStreaming
                 if not indexed and not classic and not paged
                 {
                     .missing += 1
+                    .missingWaiting += streamed.waitingCook ? 1 : 0
+                    .missingFailed  += streamed.stage == .Failed ? 1 : 0
                 }
                 else if streamed.resident and
                         streamed.resident < streamed.levels.count and

@@ -14,10 +14,12 @@ impl AlphaResources
 {
     const BytesPerPixel = 16_u64
 
-    func supports(features: DeviceFeatures, width, height: u32)->bool
+    // Parts of the memory of the device that the exact layers of a view take at most, unless 32 MiB is more.
+    const MemoryShare = 32_u64
+
+    func supports(features: DeviceFeatures, width, height: u32, memory = DeviceMemory{})->bool
     {
-        // Cap the exact layers of a view at 32 MiB, even on devices with larger storage descriptors.
-        let budget = Math.min(features.maxStorageBufferBytes, 32_u64 * 1024 * 1024)
+        let budget = Math.min(features.maxStorageBufferBytes, memory.share(32 * 1024 * 1024, MemoryShare))
         return features.fragmentInt64Atomics and
                features.compute and
                features.maxColorImages >= 2 and
@@ -90,7 +92,7 @@ impl Renderer
         return not settings.neutralLighting and
                samples == 1 and
                .alphaClearPipeline.isValid() and
-               AlphaResources.supports(features, width, height)
+               AlphaResources.supports(features, width, height, .deviceMemory)
     }
 
     // Both draw groups write the same layers. Unknown bounds use the full view, and large

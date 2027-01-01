@@ -7,8 +7,6 @@
 
 using Core, Core.Errors, Pixel
 
-// FFmpeg uses the same automatic ceiling for frame-threaded video decoders.
-private const AvcMaxFrameThreads = 16_u32
 private const AvcMaxReorder      = 34_u64
 private const AvcNoDisplayRank   = Swag.U32.Max     // Of a sample that is decoded and never shown.
 
@@ -18,16 +16,16 @@ private const AvcBytesPerLanePixel = 7_u64
 
 // Drives an indexed H.264 stream independently of its container.
 //
-// Up to sixteen complete decoder contexts run pictures concurrently. The owner publishes the
+// Several complete decoder contexts run pictures concurrently. The owner publishes the
 // prediction setup of picture N before its CABAC data starts, immediately prepares N+1 from that
 // state, then starts one frame job per context. A frame job waits only when reconstruction needs
 // pixels from an earlier reference picture. Stored decode order is joined before display order is
 // resolved, so the public reader contract remains deterministic.
 struct AvcStream
 {
-    decoders:     [AvcMaxFrameThreads] H264.Decoder
-    lanes:        FrameLanes!{H264.Frame, AvcMaxFrameThreads}
-    payloads:     [AvcMaxFrameThreads] Array!{u8}
+    decoders:     Array!{H264.Decoder}     // One for each lane.
+    lanes:        FrameLanes!{H264.Frame}
+    payloads:     Array!{Array!{u8}}
     frames:       Array!{SampleEntry}      // Samples in decode order.
     rankOfSample: Array!{u32}              // Display rank of each decode-order sample.
     sampleAtRank: Array!{u32}              // Decode-order sample of each display rank.
@@ -79,11 +77,9 @@ impl AvcStream
             fail InvalidFormatError{"H.264 track has no decoder configuration"}
         }
 
-        for ref decoder in .decoders
-        {
-            try decoder.configure(config)
-        }
-
+        .decoders.clear()
+        .decoders.resize(1)
+        try .decoders[0].configure(config)
         let sps = .decoders[0].firstSps()
         if not sps
         {
@@ -110,12 +106,18 @@ impl AvcStream
         }
 
         let pixels = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight) * 256
-        .lanes.count = frameLaneCount(pixels, pixels * AvcBytesPerLanePixel, AvcMaxFrameThreads)
 
         // Separate-colour pictures publish their state after all three planes decode.
-        if sps.separateColourPlanes
+        let lanes = sps.separateColourPlanes ? 1_u32 : frameLaneCount(pixels, pixels * AvcBytesPerLanePixel)
+
+        // The first decoder told how many a picture of this size needs. All of them start afresh.
+        .lanes.resize(lanes)
+        .payloads.resize(lanes)
+        .decoders.clear()
+        .decoders.resize(lanes)
+        for ref decoder in .decoders
         {
-            .lanes.count = 1
+            try decoder.configure(config)
         }
 
         try .installFrames(#move frames)

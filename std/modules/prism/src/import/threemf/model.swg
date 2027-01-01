@@ -15,7 +15,8 @@ const NoResource = 0_u32
 
 // Objects, property groups and textures of one model part. Each costs far more memory than the
 // few bytes that declare it.
-private const MaxResources = 262144_u64
+private const MinResources = 262144_u64
+private func maxResources()->u64 => hostLimit(MinResources, 1024)
 
 private const MaxNameBytes       = 4096_u64
 private const MaxPropertyLayers  = 16_u64      // Property groups one multiproperties element combines.
@@ -419,9 +420,9 @@ private impl ModelReader
             fail invalidError("3MF model \"%\" has a resource whose identifier % is zero or already used", .model.path, id)
         }
 
-        if .model.resources.count == MaxResources
+        if .model.resources.count == maxResources()
         {
-            fail limitError("3MF model \"%\" exceeds the limit of % resources", .model.path, MaxResources)
+            fail limitError("3MF model \"%\" exceeds the limit of % resources", .model.path, maxResources())
         }
 
         return id

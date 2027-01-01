@@ -142,8 +142,8 @@ internal func groupLanes(pixels, groups: u64)->u32
         return 1
     }
 
-    // The calling thread runs the first lane. The limit bounds the scratch buffers of the lanes.
-    return Math.max(1_u32, Math.min(Swag.workerCount() + 1, 16_u32, cast(u32, groups)))
+    // The calling thread runs the first lane.
+    return Math.max(1_u32, Math.min(Swag.workerCount() + 1, cast(u32, groups)))
 }
 
 // An opened codestream positioned on its first frame.

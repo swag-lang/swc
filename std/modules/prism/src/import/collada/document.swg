@@ -6,7 +6,8 @@ using Core, Core.Math, Prism.Usd
 const NoElement = Swag.U32.Max
 
 // Elements of one document.
-private const MaxElements = 4_u64 * 1024 * 1024
+private const MinElements = 4_u64 * 1024 * 1024
+private func maxElements()->u64 => hostLimit(MinElements, 128)
 
 // Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
 const MaxHierarchyDepth = 1024_u32
@@ -91,9 +92,9 @@ impl Document
             switch event
             {
             case .Start:
-                if .elements.count == MaxElements
+                if .elements.count == maxElements()
                 {
-                    fail limitError("COLLADA document exceeds the limit of % elements", MaxElements)
+                    fail limitError("COLLADA document exceeds the limit of % elements", maxElements())
                 }
 
                 if .elements.count % 65536 == 0

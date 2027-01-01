@@ -152,7 +152,8 @@ struct Document
 private const NoParent = 0xFFFF_u16
 
 // Keys over all the tracks of a file.
-private const MaxKeys = 16_u64 * 1024 * 1024
+private const MinKeys = 16_u64 * 1024 * 1024
+private func maxKeys()->u64 => hostLimit(MinKeys, 64)
 
 impl Document
 {
@@ -730,9 +731,9 @@ impl Document
         for _ in count
         {
             deref total += 1
-            if deref total > MaxKeys
+            if deref total > maxKeys()
             {
-                fail limitError("3DS file exceeds the limit of % keys", MaxKeys)
+                fail limitError("3DS file exceeds the limit of % keys", maxKeys())
             }
 
             var key: Key

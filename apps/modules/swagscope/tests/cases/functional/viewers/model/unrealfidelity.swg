@@ -964,3 +964,17 @@ private func verifyImportedBlend(custom: bool)
     Swag.require(normal.pixels[0] > 128 and normal.pixels[4] < 128 and normal.pixels[8] > 128)
     Swag.require(normal.pixels[5] == 128 and normal.pixels[6] > 200 and normal.pixels[7] == 255)
 }
+
+// Packed roughness and metalness writes every channel, so that the same sources always cook to the same bytes.
+#test
+{
+    var rough = Pixel.Image.create(2, 1, .RGBA8)
+    for index in rough.pixels.count
+    {
+        rough.pixels[index] = cast(u8, index * 10)
+    }
+
+    let packed = expect packRoughMetal(ref rough, null, 1, 0)
+    Swag.require(packed.width == 2 and packed.height == 1)
+    Swag.require(packed.pixels.toSlice() == [255_u8, 10, 255, 255, 255, 50, 255, 255])
+}

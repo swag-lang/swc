@@ -803,6 +803,7 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func GetVolumeNameForVolumeMountPointW(lpszVolumeMountPoint: LPCWSTR, lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->BOOL
 
     func GetSystemInfo(lpSystemInfo: *SYSTEM_INFO)
+    func GetActiveProcessorCount(GroupNumber: WORD)->DWORD
     func K32GetProcessMemoryInfo(hProcess: HANDLE, ppsmemCounters: *PROCESS_MEMORY_COUNTERS, cb: DWORD)->BOOL
     func GlobalAlloc(uFlags: UINT, dwBytes: SIZE_T)->HGLOBAL
     func GlobalFree(hMem: HGLOBAL)->HGLOBAL

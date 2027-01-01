@@ -4,11 +4,15 @@
 using Core, Core.Math
 
 // Points that the frames of one mesh can hold, and weights that its clip can.
-private const MaxFramePoints  = 8_000_000_u64
-private const MaxFrameWeights = 4_000_000_u64
+private const MinFramePoints = 8_000_000_u64
+private func maxFramePoints()->u64 => hostLimit(MinFramePoints, 16)
+
+private const MinFrameWeights = 4_000_000_u64
+private func maxFrameWeights()->u64 => hostLimit(MinFrameWeights, 16)
 
 // Vertices that the targets of a prim drawn with more of them than it has points can hold.
-private const MaxTargetVertices = 32_000_000_u64
+private const MinTargetVertices = 32_000_000_u64
+private func maxTargetVertices()->u64 => hostLimit(MinTargetVertices, 32)
 
 const AnimatedPointsFeature = "UsdGeomPointBased.points.timeSamples"
 
@@ -88,7 +92,7 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, s
         }
     }
 
-    if count > MaxFramePoints / points.count
+    if count > maxFramePoints() / points.count
     {
         builder.ignore(feature)
         return result
@@ -137,7 +141,7 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, s
         targets.add(isMoved ? cast(u32, result.codes.count) : 0)
     }
 
-    if result.codes.count > MaxFrameWeights / Math.max(targets.count, 1_u64)
+    if result.codes.count > maxFrameWeights() / Math.max(targets.count, 1_u64)
     {
         builder.ignore(feature)
         return {}
@@ -158,7 +162,7 @@ func readFramesOf(builder: *SceneBuilder, prim: u32, points: [..] const Vector3,
     where ends builder.scene.ignoredExtensions
 {
     let result = try readFrames(builder, prim, points, shaping)
-    if result.codes.count > MaxTargetVertices / Math.max(vertexCount, 1_u64)
+    if result.codes.count > maxTargetVertices() / Math.max(vertexCount, 1_u64)
     {
         builder.ignore(AnimatedPointsFeature)
         return {}

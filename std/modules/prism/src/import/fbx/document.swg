@@ -8,8 +8,11 @@ const Missing = Swag.U32.Max
 // Elements nested deeper than this are refused. Real files stay under ten levels.
 const MaxElementDepth = 64_u32
 
-private const MaxElements = 4 * 1024 * 1024_u64
-private const MaxValues   = 16 * 1024 * 1024_u64
+private const MinElements = 4 * 1024 * 1024_u64
+private func maxElements()->u64 => hostLimit(MinElements, 64)
+
+private const MinValues = 16 * 1024 * 1024_u64
+private func maxValues()->u64 => hostLimit(MinValues, 32)
 
 // Deflate cannot expand its input by more than about 1032 to 1.
 private const MaxInflateRatio = 1032_u64
@@ -65,9 +68,9 @@ impl Document
     mtd addElement(parent, previous: u32, name: string)->u32 fail
         where ends .elements
     {
-        if .elements.count >= MaxElements
+        if .elements.count >= maxElements()
         {
-            fail limitError("FBX document exceeds the limit of % elements", MaxElements)
+            fail limitError("FBX document exceeds the limit of % elements", maxElements())
         }
 
         if .elements.count % 4096 == 0
@@ -93,9 +96,9 @@ impl Document
     mtd addValue(element: u32, value: Value) fail
         where ends .values
     {
-        if .values.count >= MaxValues
+        if .values.count >= maxValues()
         {
-            fail limitError("FBX document exceeds the limit of % values", MaxValues)
+            fail limitError("FBX document exceeds the limit of % values", maxValues())
         }
 
         .values.add(value)

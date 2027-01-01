@@ -21,8 +21,8 @@ struct TerrainStreamingOptions
         refineDistance:    f32 = 1.5      // Refine within this many tile widths of the tile's bounds.
         hysteresis:        f32 = 0.5      // Extra tile widths retained after making a tile detailed.
         transitionSeconds: f32            // Optional dither duration for the cell-based update, in seconds.
-        maxTiles:          u32 = 256      // Maximum requested tiles, including hidden fallbacks.
-        requestsPerFrame:  u32 = 16       // Maximum new tile requests in a frame.
+        maxTiles:          u32            // Maximum requested tiles, including hidden fallbacks. Zero follows the memory of the machine, with 256 at least.
+        requestsPerFrame:  u32            // Maximum new tile requests in a frame. Zero follows the reads that the machine keeps in flight, 32 at least.
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
@@ -147,12 +147,14 @@ impl TerrainStreaming
     func create(renderer: *Renderer, world: *RenderWorld, origin: WorldCell, cellSize: u32, rootLevel: u8, options: TerrainStreamingOptions = {})->TerrainStreaming fail
         where ends renderer
     {
+        // A tile holds a few megabytes of geometry, maps and index.
+        const TileBytes = 4_u64 * 1024 * 1024
+        let maxTiles     = options.maxTiles ? options.maxTiles : cast(u32, Hardware.itemShare(256, TileBytes))
         let side         = 2_u32 * options.regionRadius + 1
         let tessellation = options.tessellation
         if not cellSize or
            rootLevel > 30 or
-           options.maxTiles < side * side or
-           not options.requestsPerFrame or
+           maxTiles < side * side or
            not Math.isFinite(options.refineDistance) or
            options.refineDistance < 1 or
            not Math.isFinite(options.hysteresis) or
@@ -181,6 +183,8 @@ impl TerrainStreaming
         var cells = try WorldStreaming.create(renderer, world)
         try cells.setGridOrigin(origin, cellSize)
         var policy   = options
+        policy.maxTiles         = maxTiles
+        policy.requestsPerFrame = options.requestsPerFrame ? options.requestsPerFrame : StreamingScheduler.readsInFlight()
         let features = renderer.device.features()
         if not features.compute or not features.storageBuffers or not tessellation.relief
         {

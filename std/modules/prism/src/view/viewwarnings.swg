@@ -12,6 +12,7 @@ struct ViewWarning
         key:      String     // Stable identity of the pressure warning.
         message:  String     // What is exceeded, on one line.
         severity: DebugDraw.HudSeverity = .Error
+        icon:     DebugDraw.HudIcon     // What the warning is about, such as the device memory or the disk.
     }
 }
 
@@ -30,7 +31,6 @@ internal struct ViewWarnings
     revision:       u64     // Changes with `items`.
     meshEvicted:    u64 = Swag.U64.Max     // Geometry levels evicted at the last check; none before the first.
     cookLimited:    u64
-    textureLimited: u64
     otherLimited:   u64
     cacheFull:      u64
     localPressure:  bool
@@ -47,10 +47,10 @@ internal impl ViewWarnings
 
     const DeviceMemoryKey    = "device-memory"
     const GeometryKey        = "geometry-budget"
-    const MissingKey         = "missing-visible-assets"
+    const FailedKey          = "failed-visible-assets"
     const ImageKey           = "image-budget"
     const MeshCookKey        = "mesh-cook-budget"
-    const TextureCookKey     = "texture-cook-budget"
+    const WaitingCookKey     = "waiting-cook-memory"
     const CookCacheKey       = "cook-cache-space"
     const CookWriteKey       = "cook-cache-write"
     const SharedCookReadKey  = "shared-cook-cache-read"
@@ -58,6 +58,8 @@ internal impl ViewWarnings
     const CookMemoryKey      = "cook-memory-budget"
     const ShaderReloadKey    = "shader-reload"
     const ResolutionKey      = "frame-resolution"
+    const ProcessorClockKey  = "processor-clock"
+    const GraphicsClockKey   = "graphics-clock"
 
     // Returns whether the warning `key` is shown.
     mtd const has(key: string)->bool
@@ -71,7 +73,7 @@ internal impl ViewWarnings
     }
 
     // Shows the warning `key` with `message` for at least [[HoldMs]] from `now`.
-    mtd raise(key, message: string, severity: DebugDraw.HudSeverity, now: u64)
+    mtd raise(key, message: string, severity: DebugDraw.HudSeverity, now: u64, icon: DebugDraw.HudIcon)
         where ends .items
     {
         for ref item in .items where item.warning.key == key
@@ -87,7 +89,7 @@ internal impl ViewWarnings
             return
         }
 
-        .items.add({warning: {key: String.from(key), message: String.from(message), severity: severity}, raisedAt: now})
+        .items.add({warning: {key: String.from(key), message: String.from(message), severity: severity, icon: icon}, raisedAt: now})
         .revision += 1
     }
 
@@ -108,7 +110,7 @@ internal impl ViewWarnings
     {
         if message.count
         {
-            .raise(ShaderReloadKey, shortShaderMessage(message), .Error, now)
+            .raise(ShaderReloadKey, shortShaderMessage(message), .Error, now, .Shaders)
             return
         }
 
@@ -131,12 +133,30 @@ internal impl ViewWarnings
     {
         if timed and size.isUpscaled()
         {
-            let runs = resolutionRuns(size)
-            .raise(ResolutionKey, Format.toString("Frame time: %", runs[0].text), .Warning, now)
+            let message = Format.toString("Slow frames: %x% -> %x%", size.renderWidth, size.renderHeight, size.outputWidth, size.outputHeight)
+            .raise(ResolutionKey, message, .Warning, now, .Timing)
         }
         else
         {
             .clearKey(ResolutionKey)
+        }
+    }
+
+    // Tells that the machine runs slower than it should, from heat or from a power limit: nothing in the scene explains it.
+    //
+    // An idle processor lowers its clock too, so only a busy one counts. `gpuLoad` is the share of the time that the
+    // graphics processor draws. Its highest clock is a boost that few hold for long, unlike the rated clock of the other.
+    mtd checkClocks(cpu, gpu: Hardware.ClockSpeed, gpuLoad: f64, now: u64)
+        where ends .items
+    {
+        if cpu.ratio > 0 and cpu.ratio < 0.6 and cpu.load >= 0.5
+        {
+            .raise(ProcessorClockKey, Format.toString("CPU throttled: % speed", clockPercent(cpu.ratio)), .Warning, now, .Processor)
+        }
+
+        if gpu.ratio > 0 and gpu.ratio < 0.5 and gpuLoad >= 0.8
+        {
+            .raise(GraphicsClockKey, Format.toString("GPU throttled: % speed", clockPercent(gpu.ratio)), .Warning, now, .Graphics)
         }
     }
 
@@ -151,76 +171,76 @@ internal impl ViewWarnings
         let device = memory.device
         let budget = device.localBudget()
         let usage  = device.localUsage()
-        if memory.meshMissing or memory.imageMissing
+
+        // What only loads needs no warning: the log shows its progress.
+        if memory.meshFailed or memory.imageFailed
         {
-            let message = Format.toString("Missing meshes %  textures %", memory.meshMissing, memory.imageMissing)
-            .raise(MissingKey, message, .Warning, now)
+            .raise(FailedKey, Format.toString("% failed to load", assetCounts(memory.imageFailed, memory.meshFailed)), .Warning, now, .Error)
         }
         else
         {
-            .clearKey(MissingKey)
+            .clearKey(FailedKey)
         }
 
         if budget and (usage > budget or (.has(DeviceMemoryKey) and usage * 100 > budget * 97))
         {
             let message = Format.toString("VRAM over budget: % of %", Format.byteSize(usage), Format.byteSize(budget))
-            .raise(DeviceMemoryKey, message, .Error, now)
+            .raise(DeviceMemoryKey, message, .Error, now, .VideoMemory)
         }
 
         if evicting(ref .meshEvicted, memory.meshEvicted) and memory.meshResident * 10 >= memory.meshBudget * 9
         {
-            let message = Format.toString("Geometry budget full: %", Format.byteSize(memory.meshBudget))
-            .raise(GeometryKey, message, .Warning, now)
+            .raise(GeometryKey, "Meshes simplified to fit VRAM", .Warning, now, .VideoMemory)
         }
 
         if evicting(ref .imageEvicted, memory.imageEvicted) and memory.imageResident * 10 >= memory.imageBudget * 9
         {
-            let message = Format.toString("Texture budget full: %", Format.byteSize(memory.imageBudget))
-            .raise(ImageKey, message, .Warning, now)
+            .raise(ImageKey, "Textures reduced to fit VRAM", .Warning, now, .VideoMemory)
         }
 
         if evicting(ref .cookLimited, cook.meshCookLimited)
         {
-            .raise(MeshCookKey, "RAM limit: mesh cooking reduced", .Warning, now)
+            .raise(MeshCookKey, "Meshes simplified to fit RAM", .Warning, now, .Memory)
         }
 
-        if evicting(ref .textureLimited, cook.textureCookLimited) or memory.imageWaitingCook
+        // An image that shows its small levels waits for its turn rather than for memory.
+        let images = Math.min(memory.imageWaitingCook, memory.imageMissing)
+        if images or memory.meshWaitingCook
         {
-            let message = memory.imageWaitingCook ? Format.toString("Textures waiting for RAM: %", memory.imageWaitingCook) :
-                          String.from("RAM limit: texture cooking")
-            .raise(TextureCookKey, message, .Warning, now)
+            let message = Format.toString("% waiting for RAM", assetCounts(images, memory.meshWaitingCook))
+            .raise(WaitingCookKey, message, .Warning, now, .Memory)
         }
         else
         {
-            .clearKey(TextureCookKey)
+            .clearKey(WaitingCookKey)
         }
 
         if evicting(ref .otherLimited, cook.otherCookLimited)
         {
-            .raise(CookMemoryKey, "RAM limit: asset cooking reduced", .Warning, now)
+            .raise(CookMemoryKey, "Assets simplified to fit RAM", .Warning, now, .Memory)
         }
 
         let full = evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
         if full or cook.localPressure and not .localPressure
         {
-            .raise(CookCacheKey, "Cook cache full: reduced detail", .Warning, now)
+            .raise(CookCacheKey, "Disk cache full: less detail", .Warning, now, .Storage)
         }
 
         .localPressure = cook.localPressure
         let writeErrors = cook.localWriteFailures - Math.min(cook.localWriteFailures, cook.localCacheFull)
         if evicting(ref .cacheWrites, writeErrors)
         {
-            .raise(CookWriteKey, "Cook cache write failed", .Warning, now)
+            .raise(CookWriteKey, "Disk cache not writable", .Warning, now, .Storage)
         }
 
         if evicting(ref .sharedTimeouts, cook.sharedTimeouts)
         {
-            .raise(SharedCookReadKey, "Shared cook cache not responding", .Warning, now)
+            .raise(SharedCookReadKey, "Shared cache not responding", .Warning, now, .Storage)
         }
 
         if evicting(ref .sharedWrites, cook.sharedWriteFailures + cook.sharedWriteSkipped)
         {
-            .raise(SharedCookWriteKey, "Shared cook cache write failed", .Warning, now)
+            .raise(SharedCookWriteKey, "Shared cache not writable", .Warning, now, .Storage)
         }
 
         .expire(now)
@@ -267,4 +287,19 @@ internal func shortShaderMessage(message: string)->String
     }
 
     return others == 0 ? String.from(first[start until first.count]) : Format.toString("% (and % more)", first[start until first.count], others)
+}
+
+// Rounds to a step of five, so that the message does not change with every sample.
+private func clockPercent(ratio: f32)->String
+{
+    let percent = Math.max(cast(u32, Math.round(ratio * 20)) * 5, 5)
+    return Format.toString("%{#0}%%", percent)
+}
+
+// Names how many textures and meshes a warning is about, such as `84 textures, 1 mesh`.
+private func assetCounts(textures, meshes: u32)->String
+{
+    let images   = Format.toString("% %", textures, textures == 1 ? "texture" : "textures")
+    let geometry = Format.toString("% %", meshes, meshes == 1 ? "mesh" : "meshes")
+    return not meshes ? images : not textures ? geometry : Format.toString("%, %", images, geometry)
 }

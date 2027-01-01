@@ -268,13 +268,12 @@ internal impl WorldLights
         .liveCount -= 1
     }
 
-    const MaxLightChanges = 4096_u64
-
-    // Bounds the retained edit count. Readers before a ring growth recover from the light table.
+    // Retains one edit per light, past which the light table costs no more to read.
+    // Readers before a ring growth recover from the light table.
     mtd reserveChanges()
         where ends .changes
     {
-        let needed = Math.min(.records.count, MaxLightChanges)
+        let needed = .records.count
         if needed <= .changes.count
         {
             return

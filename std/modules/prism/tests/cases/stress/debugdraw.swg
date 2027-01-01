@@ -202,7 +202,7 @@ using Core, Core.Math
 
     let built = Memory.new!{DebugDraw.Frame}()
     defer Memory.delete(built)
-    built.reset({maxRecords: DebugDraw.Budget.MaxRecords})
+    built.reset({maxRecords: 1_u32 << 23})
     var watch: Time.Stopwatch
     watch.start()
     var jobs: Threading.TaskGraph

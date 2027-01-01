@@ -24,9 +24,11 @@ internal struct VirtualTexturePageLoad
     id:        u32
 }
 
-private const VirtualTextureReadLimit = 32_u32
-private const VirtualTextureOffscreenReadLimit = 2_u32
-private const VirtualTextureUploadLimit = 4_u32
+// One part of the outstanding reads is for the demand outside the camera.
+private const VirtualTextureOffscreenShare = 16_u32
+
+// Pages that a service publishes before the copy rate of the device is known.
+private const MinVirtualTextureUploads = 4_u32
 
 impl Renderer
 {
@@ -34,9 +36,9 @@ impl Renderer
     //
     // Pass the zero handle for the default view. This consumes the same completed feedback as
     // [[Prism.Renderer.takeVirtualBaseColorFeedback]]. Reads run on a worker and camera demand
-    // takes priority over offscreen demand. One renderer holds at most 32 outstanding requests,
-    // including two offscreen requests. A call publishes up to four pages, across all views,
-    // only when the atlas can be overwritten safely. Vulkan queues copies behind the atlas's
+    // takes priority over offscreen demand, which holds a sixteenth of the outstanding requests. Their
+    // number follows the processors of the machine, and is 32 at least. A call publishes the pages that the
+    // device copies in its part of a frame, four at least across all views, only when the atlas can be overwritten safely. Vulkan queues copies behind the atlas's
     // earlier users. Devices without queue ordering defer writes while readers are in flight.
     //
     // Call on the renderer's thread between draws in a native executable. For automatic service at
@@ -98,15 +100,15 @@ internal impl Renderer
         if not .virtualTextureLoader
         {
             let loader = Memory.new!{Streaming.Loader}()
-            deref loader = Streaming.Loader.create({maxReadsInFlight: 4, maxDecodesInFlight: 2,
-                                                    stagingBudget: 8 * 1024 * 1024, submitOnWorker: true}, "Prism VT Read")
+            deref loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), maxDecodesInFlight: Hardware.processorShare(2, 4),
+                                                    submitOnWorker: true}, "Prism VT Read")
             .virtualTextureLoader = loader
         }
 
         var result: VirtualBaseColorStreaming
         let loader: *Streaming.Loader = .virtualTextureLoader
         let renderer = me
-        let viewLimit = Math.max(VirtualTextureReadLimit / views.count, 1)
+        let viewLimit = Math.max(.virtualTextureReadLimit() / views.count, 1)
         discard try loader.tryBatch(func|renderer, loader, views, viewLimit, ref result|() fail
         {
             var delivered: Array!{Streaming.Request}
@@ -167,8 +169,10 @@ internal impl Renderer
                         }
 
                         .noteVirtualTextureUsers(ref mount.atlas)
-                        if result.published == VirtualTextureUploadLimit or published == mount.atlas.fineLayers() or
-                           not try .publishVirtualTexturePage(mount, request, loader.data(load.request))
+                        let data    = loader.data(load.request)
+                        let uploads = Math.max(.streamCopyBytes / Math.max(data.count, 1), MinVirtualTextureUploads)
+                        if result.published >= uploads or published == mount.atlas.fineLayers() or
+                           not try .publishVirtualTexturePage(mount, request, data)
                         {
                             index += 1
                             continue
@@ -191,9 +195,10 @@ internal impl Renderer
 
     mtd requestVirtualTextureLoads(loader: *Streaming.Loader, view: RenderViewHandle, epoch: u64,
                                   demands: [..] VirtualBaseColorDemand, result: *VirtualBaseColorStreaming,
-                                  viewLimit = cast(u64, VirtualTextureReadLimit)) fail
+                                  viewLimit = Swag.U64.Max) fail
     {
         Slice.sort(demands, ref compareVirtualTextureDemands)
+        let limit     = .virtualTextureReadLimit()
         var offscreen = 0_u32
         var viewLoads = 0_u64
         for load in .virtualTextureLoads
@@ -204,7 +209,7 @@ internal impl Renderer
 
         for demand in demands
         {
-            if .virtualTextureLoads.count == VirtualTextureReadLimit or viewLoads >= viewLimit
+            if .virtualTextureLoads.count >= limit or viewLoads >= viewLimit
             {
                 break
             }
@@ -237,7 +242,7 @@ internal impl Renderer
                 continue
             }
 
-            if demand.offscreen and offscreen >= VirtualTextureOffscreenReadLimit
+            if demand.offscreen and offscreen >= Math.max(limit / VirtualTextureOffscreenShare, 1)
             {
                 continue
             }
@@ -259,6 +264,8 @@ internal impl Renderer
             viewLoads += 1
         }
     }
+
+    private mtd const virtualTextureReadLimit()->u32 => .virtualTextureReads ? .virtualTextureReads : StreamingScheduler.readsInFlight()
 
     private mtd const findVirtualTextureLoad(id: u32, view: RenderViewHandle)->u64
     {

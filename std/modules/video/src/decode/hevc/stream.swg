@@ -67,7 +67,6 @@ func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameter
 // The format allows sixteen pictures in the buffer, and a picture waiting for display holds one;
 // past that the stream is not reordering, it is malformed.
 private const MaxReorderDepth       = 17_u64
-private const HevcMaxFrameThreads   = 8_u32
 private const HevcNoDisplayRank     = Swag.U32.Max
 private const HevcCraRestart        = 2_u8
 private const HevcBytesPerLanePixel = 6_u64
@@ -80,9 +79,9 @@ private const HevcBytesPerLanePixel = 6_u64
 #[Swag.NoCopy]
 struct HevcStream
 {
-    decoders:     [HevcMaxFrameThreads] Decoder
-    lanes:        FrameLanes!{Frame, HevcMaxFrameThreads}
-    payloads:     [HevcMaxFrameThreads] Array!{u8}
+    decoders:     Array!{Decoder}     // One for each lane.
+    lanes:        FrameLanes!{Frame}
+    payloads:     Array!{Array!{u8}}
     config:       Array!{u8}
     lengthSize:   u32 = 4
     frames:       Array!{SampleEntry}     // Samples in decode order.
@@ -111,7 +110,7 @@ struct HevcStream
     skippedNonReference: u64
     readsAnnexB:         bool
     annexSets:           Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
-    laneSetEpoch:        [HevcMaxFrameThreads] u64
+    laneSetEpoch:        Array!{u64}
     width:               s32
     height:              s32     // Of a whole frame when the pictures are fields.
     showsFields:         bool
@@ -135,11 +134,9 @@ impl HevcStream
         .config.clear()
         .config.add(config)
         .readsAnnexB = readsAnnexB
-        for lane in HevcMaxFrameThreads
-        {
-            try .configure(ref .decoders[lane])
-            .laneSetEpoch[lane] = 0
-        }
+        .decoders.clear()
+        .decoders.resize(1)
+        try .configure(ref .decoders[0])
 
         let pixels    = cast(u64, .width) * cast(u64, .height)
         var laneBytes = pixels * HevcBytesPerLanePixel
@@ -151,7 +148,18 @@ impl HevcStream
             break
         }
 
-        .lanes.count = frameLaneCount(pixels, laneBytes, HevcMaxFrameThreads)
+        // The first decoder told how many a picture of this size needs. All of them start afresh.
+        let lanes = frameLaneCount(pixels, laneBytes)
+        .lanes.resize(lanes)
+        .payloads.resize(lanes)
+        .laneSetEpoch.clear()
+        .laneSetEpoch.resize(lanes)
+        .decoders.clear()
+        .decoders.resize(lanes)
+        for ref decoder in .decoders
+        {
+            try .configure(decoder)
+        }
 
         // Several lanes overlap pictures that predict from each other, which needs every picture
         // to publish its rows as they become final.
@@ -177,7 +185,7 @@ impl HevcStream
         .lanes.wait()
         me.IPictureTrack.releasePending()
         .clearLanes()
-        for lane in HevcMaxFrameThreads
+        for lane in .decoders.count
         {
             .decoders[lane].reset()
             try .configure(ref .decoders[lane])
@@ -554,7 +562,7 @@ impl HevcStream
             .forgetFailure()
             me.IPictureTrack.releasePending()
             .clearLanes()
-            for lane in HevcMaxFrameThreads
+            for lane in .decoders.count
             {
                 .decoders[lane].reset()
                 discard catch .configure(ref .decoders[lane])

@@ -125,6 +125,22 @@ local workaround merely because the original request exposed it indirectly.
 The backlog is not a promise that every observed lead will be implemented, and not a substitute for
 fixing a root cause that is already safe and in scope.
 
+## Never Hard-Code A Maximum
+
+A fixed number may be a **minimum**, so that work always advances on any machine. It is never a maximum of what a
+machine may do: a limit that suits one computer wastes a larger one and overloads a smaller one. This covers
+memory budgets, bytes or items per frame, threads, operations in flight, queue depths and cache sizes, on every
+operating system, processor, graphics device and amount of memory.
+
+- Derive each such limit from what the machine has or does: free memory (`Swag.workPressure`), processors
+  (`Hardware.processorCount`), the budget of the device heaps, or a measured rate such as
+  `VulkanDevice.streamCopyRate`. Keep the constant as its floor, and name it `Min…`.
+- Bound time by a share of the real frame, not by a count of items.
+- A limit that the user sets stays exactly what they set.
+- A number that no machine changes is not such a limit: a file format, a shader layout, a quality tolerance, the
+  largest input that a parser accepts from an untrusted file. Say in its comment what fixes it.
+- When you meet a hard-coded maximum in the code you change, remove it with the change, or record it in the backlog.
+
 ## Number Every Entry
 
 Every backlog entry carries a stable, file-scoped identifier in its heading:

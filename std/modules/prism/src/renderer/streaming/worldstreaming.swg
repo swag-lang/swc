@@ -43,7 +43,7 @@ struct WorldCellActivationBudget
 {
     public
     {
-        placements:   u64 = 4096     // Maximum number of placements still to prepare. Zero stops preparation.
+        placements:   u64 = Swag.U64.Max     // Maximum number of placements still to prepare, which the time alone bounds by default. Zero stops preparation.
         microseconds: u64 = 1000     // Soft time remaining, checked in batches. Zero stops preparation.
     }
 }
@@ -177,7 +177,7 @@ private struct MeshWindArguments
 private struct PrepareCellActivationArguments
 {
     cell:         u64
-    placements:   u64 = 4096
+    placements:   u64 = Swag.U64.Max
     microseconds: u64 = 1000
 }
 

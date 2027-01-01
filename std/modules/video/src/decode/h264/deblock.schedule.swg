@@ -6,8 +6,6 @@
 
 using Core, Core.Math
 
-private const DeblockLanes = 8_u32
-
 private struct DeblockContext
 {
     decoder:     *Decoder
@@ -19,7 +17,9 @@ private struct DeblockContext
 func deblockPicture(dec: *Decoder)
 {
     let sps       = unwrap dec.sps
-    let laneCount = Math.min(Swag.workerCount(), DeblockLanes, cast(u32, sps.mbHeight))
+
+    // Each row follows the one above two macroblocks behind, so a row keeps no more lanes busy than half its width.
+    let laneCount = Math.min(Swag.workerCount(), cast(u32, sps.mbWidth) / 2, cast(u32, sps.mbHeight))
     if laneCount <= 1
     {
         for mbY in sps.mbHeight

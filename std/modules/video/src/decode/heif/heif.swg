@@ -1422,9 +1422,10 @@ impl Container
             }
         }
 
-        let budget    = Math.max(1_u64, GridScratchBudget / grid.laneBytes)
-        let laneCount = grid.sharesSource ? 1_u64 : Math.min(grid.tiles.count, Math.min(MaxGridLanes, Math.min(budget, cast(u64, Swag.workerCount()) + 1)))
+        let budget    = Math.max(1_u64, Hardware.freeMemoryShare(256 * 1024 * 1024) / grid.laneBytes)
+        let laneCount = grid.sharesSource ? 1_u64 : Math.min(grid.tiles.count, budget, cast(u64, Swag.workerCount()) + 1)
         var context   = GridDecode{me, grid.tiles.toSlice(), layout, picture, mask, deep, options, grid.columns, grid.tileWidth, grid.tileHeight, laneCount}
+        context.colors.resize(laneCount)
         if deep
         {
             deep.resize(layout.width, layout.height, tile.chromaFormat, tile.bitDepth)
@@ -1530,9 +1531,6 @@ impl Container
     }
 }
 
-private const MaxGridLanes      = 8_u64
-private const GridScratchBudget = 256 * 1024 * 1024_u64
-
 struct TileRegion
 {
     left, top, width, height: s32
@@ -1601,7 +1599,7 @@ private struct GridDecode
     tileWidth:  s32
     tileHeight: s32
     lanes:      u64
-    colors:     [MaxGridLanes] TileColor
+    colors:     Array!{TileColor}     // What each lane found.
 }
 
 impl GridDecode

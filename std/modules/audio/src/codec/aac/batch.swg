@@ -9,8 +9,10 @@
 using Core, Core.Errors, Core.Math
 
 internal const MaxPacketBatchSize  = 512_u64
-internal const MaxPacketBatchLanes = 4_u64
-private const BatchStateCount      = 64_u64
+
+// Packets decoded together on any machine, and for each lane.
+private const MinBatchStates  = 64_u64
+private const BatchLaneStates = 8_u64
 
 // Reads the access units of a lane, whose first one is packet `first`.
 private func parseLane(states: [..] PacketDecoder, packets: [..] const ([..] const u8), first: u64) fail
@@ -284,8 +286,7 @@ internal func decodePacketBatch!{T}(decoder: IPacketCodec, packets: [..] const (
     let stride  = cast(u64, initial.channels) * FrameSamples
     if packets.count > MaxPacketBatchSize or
        output.count != packets.count * stride or
-       not laneCount or
-       laneCount > MaxPacketBatchLanes
+       not laneCount
     {
         fail BadParameterError{"AAC packet batch dimensions are invalid"}
     }
@@ -295,7 +296,7 @@ internal func decodePacketBatch!{T}(decoder: IPacketCodec, packets: [..] const (
         return
     }
 
-    let capacity = Math.min(packets.count, BatchStateCount)
+    let capacity = Math.min(packets.count, Math.max(laneCount * BatchLaneStates, MinBatchStates))
     var states: Array!{PacketDecoder}
     var heads:  Array!{f32}
     states.resize(capacity)

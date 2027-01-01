@@ -762,15 +762,18 @@ func packRoughMetal(rough, metal: maybe *const Pixel.Image, roughChannel, metalC
     let width  = Math.max(rough ? rough.width : 1, metal ? metal.width : 1)
     let height = Math.max(rough ? rough.height : 1, metal ? metal.height : 1)
     var result = Pixel.Image.create(width, height, .RGBA8)
-    for y in cast(u64, height)
+    let rows = Swag.partsOf(result.pixels.toSlice(), cast(u64, width) * 4)
+    try parallel for |const rough, const metal, const rows, width, height, roughChannel, metalChannel| y in rows.count()
     {
         try checkCancellation()
+        let row = rows[y]
         for x in cast(u64, width)
         {
-            let at = (y * cast(u64, width) + x) * 4
-            result.pixels[at + 1] = rough ? sampleChannel(rough, x, y, width, height, roughChannel) : 255
-            result.pixels[at + 2] = metal ? sampleChannel(metal, x, y, width, height, metalChannel) : 255
-            result.pixels[at + 3] = 255
+            let at = x * 4
+            row[at]     = 255     // The place of an occlusion, which the material reads elsewhere.
+            row[at + 1] = rough ? sampleChannel(rough, x, y, width, height, roughChannel) : 255
+            row[at + 2] = metal ? sampleChannel(metal, x, y, width, height, metalChannel) : 255
+            row[at + 3] = 255
         }
     }
 
@@ -823,39 +826,41 @@ func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const Su
         }
     }
 
-    for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
+    let rows  = Swag.partsOf(texture.image.pixels.toSlice(), cast(u64, texture.image.width) * 4)
+    let codes = Swag.makeSlice(ref table[0], table.count)
+    try parallel for |const rows, const codes, const input, usage| y in rows.count()
     {
-        if index % 65536 == 0
+        try checkCancellation()
+        let row = rows[y]
+        for index in row.count / 4
         {
-            try checkCancellation()
-        }
+            let pixel = index * 4
+            for channel in 4_u32
+            {
+                row[pixel + channel] = codes[row[pixel + channel]][channel]
+            }
 
-        let pixel = index * 4
-        for channel in 4_u32
-        {
-            texture.image.pixels[pixel + channel] = table[texture.image.pixels[pixel + channel]][channel]
-        }
+            if usage == .Color and input.singleChannel
+            {
+                let sample = row[pixel + input.channel]
+                row[pixel]     = sample
+                row[pixel + 1] = sample
+                row[pixel + 2] = sample
+                row[pixel + 3] = 255
+            }
 
-        if usage == .Color and input.singleChannel
-        {
-            let sample = texture.image.pixels[pixel + input.channel]
-            texture.image.pixels[pixel]     = sample
-            texture.image.pixels[pixel + 1] = sample
-            texture.image.pixels[pixel + 2] = sample
-            texture.image.pixels[pixel + 3] = 255
-        }
-
-        if usage == .Normal and input.flatten != 0
-        {
-            let scale = 1 - input.flatten
-            var n     = Vector3{(texture.image.pixels[pixel] * (2.0 / 255) - 1) * scale,
-                                (texture.image.pixels[pixel + 1] * (2.0 / 255) - 1) * scale,
-                                (texture.image.pixels[pixel + 2] * (2.0 / 255) - 1) * scale + input.flatten}
-            let length = n.length()
-            n = length > 1e-6 ? n / length : Vector3{0, 0, 1}
-            texture.image.pixels[pixel]     = byteSample(n.x * 0.5 + 0.5)
-            texture.image.pixels[pixel + 1] = byteSample(n.y * 0.5 + 0.5)
-            texture.image.pixels[pixel + 2] = byteSample(n.z * 0.5 + 0.5)
+            if usage == .Normal and input.flatten != 0
+            {
+                let scale = 1 - input.flatten
+                var n     = Vector3{(row[pixel] * (2.0 / 255) - 1) * scale,
+                                    (row[pixel + 1] * (2.0 / 255) - 1) * scale,
+                                    (row[pixel + 2] * (2.0 / 255) - 1) * scale + input.flatten}
+                let length = n.length()
+                n = length > 1e-6 ? n / length : Vector3{0, 0, 1}
+                row[pixel]     = byteSample(n.x * 0.5 + 0.5)
+                row[pixel + 1] = byteSample(n.y * 0.5 + 0.5)
+                row[pixel + 2] = byteSample(n.z * 0.5 + 0.5)
+            }
         }
     }
 }
@@ -873,24 +878,27 @@ func normalFromHeight(image: *const Pixel.Image, srgb: bool)->Pixel.Image fail
         samples[value] = srgb ? Pixel.Color{r: red}.toLinear().x : red / 255.0
     }
 
-    for y in height
+    let rows  = Swag.partsOf(result.pixels.toSlice(), width * 4)
+    let codes = Swag.makeSlice(ref samples[0], samples.count)
+    try parallel for |const image, const rows, const codes, width, height| y in rows.count()
     {
         try checkCancellation()
+        let output = rows[y]
         let above = (y == 0 ? height - 1 : y - 1) * width
         let below = (y + 1 == height ? 0 : y + 1) * width
         let row   = y * width
         for x in width
         {
-            let at = (row + x) * 4
+            let at = x * 4
             let left  = x == 0 ? width - 1 : x - 1
             let right = x + 1 == width ? 0 : x + 1
-            let du = samples[image.pixels[(row + left) * 4]] - samples[image.pixels[(row + right) * 4]]
-            let dv = samples[image.pixels[(above + x) * 4]] - samples[image.pixels[(below + x) * 4]]
+            let du = codes[image.pixels[(row + left) * 4]] - codes[image.pixels[(row + right) * 4]]
+            let dv = codes[image.pixels[(above + x) * 4]] - codes[image.pixels[(below + x) * 4]]
             let n  = Vector3{du * 0.5, dv * 0.5, 1}.normalized()
-            result.pixels[at]     = byteSample(n.x * 0.5 + 0.5)
-            result.pixels[at + 1] = byteSample(n.y * 0.5 + 0.5)
-            result.pixels[at + 2] = byteSample(n.z * 0.5 + 0.5)
-            result.pixels[at + 3] = 255
+            output[at]     = byteSample(n.x * 0.5 + 0.5)
+            output[at + 1] = byteSample(n.y * 0.5 + 0.5)
+            output[at + 2] = byteSample(n.z * 0.5 + 0.5)
+            output[at + 3] = 255
         }
     }
 

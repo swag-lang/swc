@@ -871,13 +871,15 @@ internal func reportTextureCookFailure(context: *Streaming.DecodeContext, activi
 }
 
 // Publish the full chain when possible. A temporary tail never enters the full pack.
+//
+// `early` asks for that tail first even when the memory is there, as others wait behind this cook.
 func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *TextureCookDevice,
                   verifiedDigest: maybe *const Hash.Md5.Digest = null, activity: maybe *ViewActivityLog = null,
-                  generation = Swag.U64.Max)->struct {format: TextureFormat, partial: bool} fail
+                  generation = Swag.U64.Max, early = false)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
     var admission: TextureAdmission
-    if cook.enabled and not try reserveTextureCook(context, cache, ref cook, ref admission)
+    if cook.enabled and not try reserveTextureCook(context, cache, ref cook, ref admission, early)
     {
         if admission.retryBytes
         {
@@ -1111,7 +1113,7 @@ private struct TextureAdmission
     retryBytes: u64
 }
 
-private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook, admission: maybe *TextureAdmission = null)->bool fail
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook, admission: maybe *TextureAdmission = null, early = false)->bool fail
 {
     let budget = cache.options.cookMemoryBudget
     if not budget or context.input.count > budget / 2
@@ -1127,10 +1129,17 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
     let workspacePerPixel = cook.splitColor ? 48_u64 : 32_u64
     let full = Cook.addWorkingBytes(input, pixels, workspacePerPixel)
     let revision = Cook.processCookMemoryVersion()
-    context.cookMemory = cache.reserveCookMemory(full)
-    if context.cookMemory.hasValue()
+
+    // A small image takes less time to encode whole than to read twice.
+    const EarlyPixels = 1024 * 1024_u64
+    let tailFirst = early and admission and pixels >= EarlyPixels
+    if not tailFirst
     {
-        return true
+        context.cookMemory = cache.reserveCookMemory(full, .Textures)
+        if context.cookMemory.hasValue()
+        {
+            return true
+        }
     }
 
     // A streamed image can return its source staging before the next
@@ -1142,7 +1151,11 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         return false
     }
 
-    cache.noteLimitedTextureCook(cacheSpace: false)
+    if not tailFirst
+    {
+        cache.noteLimitedTextureCook(cacheSpace: false)
+    }
+
     if admission
     {
         // Decode and filter before encoding. The source and conversion scratch
@@ -1161,7 +1174,7 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
             let native = Cook.addWorkingBytes(workspace, cast(u64, side) * side, workspacePerPixel)
             if native < preview
             {
-                context.cookMemory = cache.reserveCookMemory(native)
+                context.cookMemory = cache.reserveCookMemory(native, .Textures)
                 if context.cookMemory.hasValue()
                 {
                     admission.previewSide = cast(s32, side)
@@ -1176,7 +1189,7 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
 
         if preview < full
         {
-            context.cookMemory = cache.reserveCookMemory(preview)
+            context.cookMemory = cache.reserveCookMemory(preview, .Textures)
             if context.cookMemory.hasValue()
             {
                 admission.reduce = shift
@@ -1300,7 +1313,7 @@ private func cookedTextureLevels(index: *const Streaming.Pack.Index, cook: *cons
 }
 
 // Gives the renderer both the pack index and its source from a worker read.
-private func lookupTexturePack(context: *Streaming.DecodeContext, cache: *Cook.Cache, cooker: Cook.Cooker, key: Cook.Key, limit = Cook.MaxSharedIndexBytes) fail
+private func lookupTexturePack(context: *Streaming.DecodeContext, cache: *Cook.Cache, cooker: Cook.Cooker, key: Cook.Key, limit = Swag.U64.Max) fail
 {
     let lookup = cache.lookup(cooker, key, null, coalesceTouch: true, copyShared: false, allowEncodedShared: true)
     if not lookup.isHit()

@@ -299,7 +299,7 @@ private func unpackNikonHeSlices(bytes: [..] const u8, ranges: [..] const ByteRa
     where lends planes
 {
     let count = cast(u32, ranges.count)
-    let lanes = planes.count >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32
+    let lanes = planes.count >= 1_000_000 ? Math.min(count, Swag.workerCount(), cast(u32, planes.count / 250_000)) : 1_u32
 
     // Slice prediction resets, and each run of slices has its own rows of each plane. A plane is a row here, so that a run is a tile.
     let chunk   = (count + lanes - 1) / lanes

@@ -222,6 +222,7 @@ impl Streaming.ISource for PackedMeshStorage
 
     // The entire read cannot fit in the portion reserved for lookups. Keep the
     // bounded block hash and let the normal whole cook schedule a fresh read.
+    let wholeBudget = streaming.loader.options.stagingBudget
     streaming.loader.options.stagingBudget = 2 * Streaming.StagingArena.PageSize
     let fallbackReads = storage.reads.load()
     streaming.begin(0)
@@ -238,7 +239,7 @@ impl Streaming.ISource for PackedMeshStorage
     streaming.stop(0)
 
     // A hit drops the held range before it opens the cooked mesh's header.
-    streaming.loader.options.stagingBudget = Streaming.LoaderOptions{}.stagingBudget
+    streaming.loader.options.stagingBudget = wholeBudget
     streaming.begin(0)
     let warm = streaming.meshes[0].head
     streaming.loader.waitFor(warm)

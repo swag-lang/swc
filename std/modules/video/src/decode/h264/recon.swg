@@ -8,8 +8,6 @@
 
 using Core, Core.Errors
 
-const ReconstructionBands = 32_u32
-
 // Which samples around a macroblock intra prediction can read. The left edge is stated for the
 // upper and the lower half, which an adaptive frame can take from two macroblocks.
 struct IntraEdges

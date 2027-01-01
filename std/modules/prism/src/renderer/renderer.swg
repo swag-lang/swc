@@ -156,6 +156,7 @@ struct Renderer
     virtualTextureUsers:                 [3] SubmitTicket                    // Most recent atlas users, ordered on each queue.
     virtualTextureRanges:                Array!{VirtualTexturePageRange}     // Active shader page ID ranges, sorted by first page ID.
     virtualTextureLoader:                maybe *Streaming.Loader              // Reads fine virtual pages on a worker.
+    virtualTextureReads:                 u32                                  // Page requests outstanding at most, for the tests; zero to follow the machine.
     virtualTextureLoads:                 Array!{VirtualTexturePageLoad}      // Bounded claims from live views.
     virtualTextureEpoch:                 u64                                 // Discards feedback from earlier sets of mounts.
     nextVirtualTexturePage:              u32 = 1                             // Page ID zero always means no request.
@@ -230,7 +231,11 @@ struct Renderer
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
-    imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change. A minimum, unless the owner set it.
+    imageUploadFixed:                    bool     // The owner set `imageUploadBudget`.
+    streamPaceFrame:                     u64      // Frame that `streamPaceMs` starts with.
+    streamPaceMs:                        [2] f64  // Time that the last two frames worked, the last one first.
+    streamCopyBytes:                     u64      // Bytes that the device copies in the time of this frame that streaming may take. Zero until measured.
     instanceDemand:                      InstanceDemandBatch      // The last batch that measured streamed assets through instance culling.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
@@ -248,7 +253,8 @@ struct Renderer
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamMeasures:                      Array!{DrawMeasure}  // What the camera shows of each of its draws, for the demand of a frame.
     streamDepth:                         PipelineHandle
-    meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.
+    meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits. A minimum, unless the owner set it.
+    meshUploadFixed:                     bool     // The owner set `meshUploadBudget`.
     imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.
     imageBudgetSet:                      bool     // Whether [[Prism.Renderer.setImageMemoryBudget]] chose `imageMemoryBudget`.
     meshLevels:                          Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.

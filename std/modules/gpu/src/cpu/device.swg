@@ -49,8 +49,8 @@ struct CpuDeviceOptions
 
         // Bytes of the one memory heap the device reports ([[Gpu.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
-        // whatever this says.
-        heapSize: u64 = 4 * 1024 * 1024 * 1024_u64
+        // whatever this says. Zero takes a quarter of the memory of the machine, and 1 GiB at least.
+        heapSize: u64
 
         // Compiler identities Prism may reuse in addition to the active shader compiler.
         // With compilation disabled, a nonempty list selects the only eligible identities.
@@ -324,7 +324,7 @@ impl CpuDevice
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
-        result.heapSize      = options.heapSize
+        result.heapSize      = options.heapSize ? options.heapSize : Hardware.memoryShare(1024 * 1024 * 1024, 4)
         result.checkShaders  = options.checkShaders
         result.caps.rayQuery = options.rayQuery
         result.shaderCache   = shaderCache

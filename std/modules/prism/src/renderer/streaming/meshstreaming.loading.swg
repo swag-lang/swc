@@ -420,10 +420,10 @@ internal impl MeshStreaming
     {
         if let cache = .cache
         {
-            return cache.reserveCookMemory(bytes)
+            return cache.reserveCookMemory(bytes, .Meshes)
         }
 
-        return Cook.reserveProcessCookMemory(bytes, .decodeBudget)
+        return Cook.reserveProcessCookMemory(bytes, .decodeBudget, .Meshes)
     }
 
     // Schedules temporary geometry without filling the whole-source loader
@@ -856,6 +856,7 @@ internal impl MeshStreaming
     // Returns whether the streaming still owes work to the render thread or its loader.
     mtd const hasServiceWork()->bool
         => .pageUploads.chargedBytes or
+           .pageUploads.exceedsIdle() or
            .loader.needsService() or
            .pendingPacks or
            .pendingCooks or
@@ -980,7 +981,7 @@ internal impl MeshStreaming
 
             if ready
             {
-                if let planner = .planner where planner.headers.waiting.count >= MeshHeaderQueue.MaxWaiting
+                if let planner = .planner where planner.headers.waiting.count >= .slice(MeshHeaderQueue.FrameHeaders)
                 {
                     planner.headers.deferred.pushBack(request)
                     return

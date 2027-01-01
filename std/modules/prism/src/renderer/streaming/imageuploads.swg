@@ -20,7 +20,9 @@ struct MappedUploadPool
     device:       maybe *VulkanDevice
     buffers:      Array!{*MappedUpload}
     bytes:        u64
-    budget:       u64 = 64 * 1024 * 1024
+    least:        u64 = 64 * 1024 * 1024     // Bytes that the pool may hold on any machine, and keeps when nothing loads.
+    budget:       u64                        // Bytes that the device copies in the time a buffer stays lent, above `least` on a fast one.
+    acquiredAt:   u64                        // Millisecond of the last loan.
     shared:       maybe *Streaming.StagingBudget
     chargedBytes: u64
 }
@@ -40,6 +42,45 @@ impl MappedUploadPool
                 gpu.destroyBuffer(upload.buffer)
                 Memory.delete(upload)
             }
+        }
+    }
+
+    // Frames between the read of a buffer and the end of its copy on the device: the read, its delivery, the textures it
+    // fills, the copy and the frames in flight. Fewer buffers would leave the device waiting for the disk.
+    const LoanFrames = 8_u64
+
+    // Destroys what a finished load leaves above `least`.
+    mtd trimIdle()
+    {
+        if not .exceedsIdle() or Time.monotonicMilliseconds() - .acquiredAt < 1000
+        {
+            return
+        }
+
+        let device       = unwrap .device
+        let gpu: IDevice = device
+        .evict(gpu, device.graphicsCompleted(), .least)
+    }
+
+    // Returns whether the pool holds buffers that [[trimIdle]] gives back once nothing loads.
+    mtd const exceedsIdle()->bool => .device != null and .bytes > .least
+
+    private mtd evict(gpu: IDevice, completed, room: u64)
+    {
+        var index = 0_u64
+        while .bytes > room and index < .buffers.count
+        {
+            let upload = .buffers[index]
+            if not upload.released.isRaised() or upload.stagingCharge or upload.submitted > completed
+            {
+                index += 1
+                continue
+            }
+
+            .bytes -= upload.bytes.count
+            gpu.destroyBuffer(upload.buffer)
+            Memory.delete(upload)
+            .buffers.removeAt(index)
         }
     }
 
@@ -65,6 +106,7 @@ impl MappedUploadPool
         where ends .buffers
     {
         .reclaimCharges()
+        .acquiredAt = Time.monotonicMilliseconds()
         let device        = unwrap .device
         let gpu:  IDevice = device
         let completed     = device.graphicsCompleted()
@@ -103,23 +145,8 @@ impl MappedUploadPool
             return best
         }
 
-        let budget = Math.max(.budget, capacity)
-        var index  = 0_u64
-        while .bytes > budget - capacity and index < .buffers.count
-        {
-            let upload = .buffers[index]
-            if not upload.released.isRaised() or upload.stagingCharge or upload.submitted > completed
-            {
-                index += 1
-                continue
-            }
-
-            .bytes -= upload.bytes.count
-            gpu.destroyBuffer(upload.buffer)
-            Memory.delete(upload)
-            .buffers.removeAt(index)
-        }
-
+        let budget = Math.max(Math.max(.budget, .least), capacity)
+        .evict(gpu, completed, budget - capacity)
         if .bytes > budget - capacity
         {
             return null

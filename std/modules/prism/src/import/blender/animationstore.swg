@@ -2,7 +2,9 @@
 
 using Core, Core.Math, Core.Errors
 
-private const MaxBakedValues = 64_u64 * 1024 * 1024
+private const MinBakedValues = 64_u64 * 1024 * 1024
+private func maxBakedValues()->u64 => hostLimit(MinBakedValues, 4)
+
 private const NoNode         = Swag.U32.Max
 
 private struct AnimatedObject
@@ -71,7 +73,7 @@ struct AnimationStore
     private clipOf:     HashTable!{u64, u64}
     private parents:    Array!{u32}
     private prepared:   HashTable!{u32, bool}
-    private keyBudget:  u64 = MaxBakedValues
+    private keyBudget:  u64 = MinBakedValues     // Set by [[setTime]] for the machine.
     private usesNla:         bool
     private timelineSources: Array!{TimelineSource}
     private timelineViews:   Array!{TimelineView}
@@ -81,6 +83,7 @@ impl AnimationStore
 {
     mtd setTime(scene: Record) fail
     {
+        .keyBudget = maxBakedValues()
         if let field = .document.schema.find(scene.structure, "r")
         {
             let render = try .document.embedded(scene, deref field)
@@ -184,7 +187,7 @@ impl AnimationStore
             }
         }
 
-        var budget = MaxBakedValues
+        var budget = maxBakedValues()
         for ref source in .clips
         {
             if source.motions.isEmpty() and source.datablocks.isEmpty()
@@ -413,7 +416,7 @@ impl AnimationStore
             return
         }
 
-        if (last - first) * 2 >= cast(f64, MaxTimelineSamples)
+        if (last - first) * 2 >= cast(f64, maxTimelineSamples())
         {
             scene.noteIgnored("Blender NLA timeline longer than the sample limit")
             return

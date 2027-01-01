@@ -100,7 +100,10 @@ impl View
 
     // Shows the owner's `text` as the warning `key` at the top right, until
     // [[Prism.View.removeHudWarning]]; a warning that the user closed stays closed.
-    mtd setHudWarning(key, text: string, severity = DebugDraw.HudSeverity.Warning)->void => .hud.setWarning(key, text, severity)
+    mtd setHudWarning(key, text: string, severity = DebugDraw.HudSeverity.Warning, icon = DebugDraw.HudIcon.None)->void => .hud.setWarning(key, text, severity, icon)
+
+    // Returns whether a warning fades, slides or scrolls, which a view at rest must keep drawing.
+    mtd isHudAnimating()->bool => .hud.isAnimating()
 
     // Removes the owner's warning `key`, if any.
     mtd removeHudWarning(key: string)->void => .hud.removeWarning(key)
@@ -171,6 +174,7 @@ internal struct ViewHudState
     owner:         ViewBadges     // The badges of the owner, taken with their revision.
     ownerRevision: u64
     shown:         ViewBadges         // What the top-left panel shows.
+    clocks:        ClockWatch
     budgets:       ViewWarnings       // The budgets the frames exceed, shown or not.
     warningsShown: Array!{String}     // Keys of the warnings the HUD shows.
     shownRevision: u64                // Revision of `budgets` the HUD shows.
@@ -271,7 +275,7 @@ internal impl ViewHudState
         let lines   = memoryRuns(memory)
         if showDevice
         {
-            hud.set(.TopRight, MemoryKey, DebugDraw.HudMessage{category: "VRAM", runs: lines.device, icon: .Memory}, forever)
+            hud.set(.TopRight, MemoryKey, DebugDraw.HudMessage{category: "VRAM", runs: lines.device, icon: .VideoMemory}, forever)
         }
 
         if showMeshes
@@ -323,7 +327,8 @@ internal impl ViewHudState
             return
         }
 
-        for key in .warningsShown
+        // The warnings that stay keep their place, and the scrolling of their text.
+        for key in .warningsShown where not show or not .budgets.has(deref key)
         {
             hud.removeWarning(deref key)
         }
@@ -333,7 +338,7 @@ internal impl ViewHudState
         {
             for item in .budgets.items
             {
-                hud.setWarning(item.warning.key, item.warning.message, item.warning.severity)
+                hud.setWarning(item.warning.key, item.warning.message, item.warning.severity, item.warning.icon)
                 .warningsShown.add(item.warning.key)
             }
         }
@@ -362,19 +367,6 @@ internal func memoryRuns(memory: RendererMemory)->struct {device, geometry, imag
     let meshes = Format.toString("% / %", Format.byteSize(memory.meshResident), Format.byteSize(memory.meshBudget))
     let images = Format.toString("% / %", Format.byteSize(memory.imageResident), Format.byteSize(memory.imageBudget))
     return {[{vram}], [{meshes}], [{images}]}
-}
-
-// Returns the size the scene renders at, then the size of the target after upscaling; one size
-// when they are the same.
-internal func resolutionRuns(resolution: ViewResolution)->[1] DebugDraw.HudRun
-{
-    let output = Format.toString("%x%", resolution.outputWidth, resolution.outputHeight)
-    if not resolution.isUpscaled()
-    {
-        return [{output}]
-    }
-
-    return [{Format.toString("%x% -> %", resolution.renderWidth, resolution.renderHeight, output)}]
 }
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
@@ -522,7 +514,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         if count.failed > last.failed
         {
             let label = kind == .Pipelines and count.failed == 1 and failedPipeline.count ? failedPipeline : cookName(kind)
-            hud.setWarning(cookWarningKey(kind), Format.toString("%: % failed", label, count.failed), .Warning)
+            hud.setWarning(cookWarningKey(kind), Format.toString("%: % failed", label, count.failed), .Warning, .Error)
         }
 
         deref last = deref count

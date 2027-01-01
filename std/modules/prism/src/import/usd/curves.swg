@@ -6,7 +6,9 @@ private const CancellationCurve = 1024_u64
 
 // Triangles that the curves of a stage share, and those that each prim can use whatever the others
 // need, so that a rope stays round beside a head of hair.
-private const MaxCurveTriangles  = 2_000_000_u64
+private const MinCurveTriangles = 2_000_000_u64
+private func maxCurveTriangles()->u64 => hostLimit(MinCurveTriangles, 512)
+
 private const FairCurveTriangles = 20_000_u64
 
 // Highest order of a NURBS curve.
@@ -1119,7 +1121,7 @@ impl SceneReader
             }
         }
 
-        let share = MaxCurveTriangles * pointCount / Math.max(.stageCurvePoints, pointCount)
+        let share = maxCurveTriangles() * pointCount / Math.max(.stageCurvePoints, pointCount)
 
         // The ends of the tubes and the backs of the ribbons take as many indices again at most, and
         // two vertices per triangle.

@@ -175,7 +175,7 @@ impl Encoder
             let allocator = Memory.workerAllocator()
             if allocator
             {
-                partitions = Math.min(4_u32, Swag.workerCount())
+                partitions = Math.min(cast(u32, count / 1_500_000), Swag.workerCount())
             }
         }
 
@@ -208,16 +208,14 @@ impl Encoder
         where lends channels
         where lends pixels
     {
-        const MaxPartitions      = 4
         const PixelsPerPartition = 2_000_000_u64
-        const ScratchLimit       = 160_u64 * 1024 * 1024
 
         // An RGB literal uses up to 39 bits, a gray literal up to 15, and
         // alpha can add 15. Array growth may double the fragment capacity.
         const MaxLiteralBytes = Gray ? (Alpha ? 4_u64 : 2_u64) : (Alpha ? 7_u64 : 5_u64)
 
-        let estimated  = Math.min(cast(u64, MaxPartitions), pixels.count / PixelsPerPartition)
-        let canSplit   = estimated >= 3 and pixels.count <= ScratchLimit / (2 * MaxLiteralBytes)
+        let estimated  = pixels.count / PixelsPerPartition
+        let canSplit   = estimated >= 3 and pixels.count <= Hardware.freeMemoryShare(160 * 1024 * 1024) / (2 * MaxLiteralBytes)
         let partitions = canSplit ? Math.min(estimated, cast(u64, Swag.workerCount())) : 1
         let allocator  = Memory.workerAllocator()
         if partitions < 3 or
@@ -230,7 +228,8 @@ impl Encoder
 
         // Cut between unequal pixels. The run before each cut ends in that partition,
         // and the first pixel after the cut has the same literal as the serial stream.
-        var cuts: [MaxPartitions + 1] u64
+        var cuts: Array!{u64}
+        cuts.resize(partitions + 1)
         cuts[partitions] = pixels.count
         for partition in 1 until partitions
         {
@@ -243,9 +242,10 @@ impl Encoder
             cuts[partition] = end
         }
 
-        var fragments: [MaxPartitions] EncodeBitWriter
+        var fragments: Array!{EncodeBitWriter}
+        fragments.resize(partitions)
         let setup   = EncodeFragmentSetup{channels, alphaCodes}
-        var outputs = Swag.lanesOf(fragments, 1, MaxPartitions)
+        var outputs = Swag.lanesOf(fragments.toSlice(), 1, partitions)
         var tasks:     Swag.TaskGroup
         for partition in partitions
         {

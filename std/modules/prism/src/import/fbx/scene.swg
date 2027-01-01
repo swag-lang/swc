@@ -6,10 +6,12 @@ using Core, Core.Math, Swag
 private const MaxHierarchyDepth = 1024_u32
 
 // Joints over all skins, one bind matrix each.
-private const MaxSkinJoints = 1024 * 1024_u64
+private const MinSkinJoints = 1024 * 1024_u64
+private func maxSkinJoints()->u64 => hostLimit(MinSkinJoints, 128)
 
 // Entries over the material lists of all distinct meshes.
-private const MaxMaterialSlots = 16 * 1024 * 1024_u64
+private const MinMaterialSlots = 16 * 1024 * 1024_u64
+private func maxMaterialSlots()->u64 => hostLimit(MinMaterialSlots, 16)
 
 private const LightTypeProperty = "LightType"
 
@@ -438,7 +440,7 @@ impl SceneBuilder
         }
 
         .slots += slots.count
-        if .slots > MaxMaterialSlots or .built.count >= .options.maxNodes
+        if .slots > maxMaterialSlots() or .built.count >= .options.maxNodes
         {
             fail limitError("FBX scene holds too many distinct meshes or materials")
         }
@@ -590,14 +592,15 @@ impl SceneBuilder
     // `shapeOf` to build again when its turn comes, and to report.
     private mtd buildAhead(index: u32)
     {
-        const MaxShapes  = 64_u64
-        const MaxCorners = 1024 * 1024_u64     // Keeps what is built ahead small.
+        // Keep what is built ahead small beside the machine.
+        let maxShapes  = Math.max(cast(u64, Swag.workerCount()) * 4, 64)
+        let maxCorners = hostLimit(1024 * 1024, 2048)
         .shapes.clear()
         .nextShape = 0
         let graph   = .graph
         var corners = 0_u64
         var model   = Math.max(index, .nextModel)
-        while model < .models.count and .shapes.count < MaxShapes and corners < MaxCorners
+        while model < .models.count and .shapes.count < maxShapes and corners < maxCorners
         {
             let object = .models[model].object
             let slots  = .slotsOf(object)
@@ -678,14 +681,14 @@ impl SceneBuilder
     // Adds one skin per node placing a skinned mesh, once every bone has its node.
     private mtd addSkins() fail
     {
-        var remaining = MaxSkinJoints
+        var remaining = maxSkinJoints()
         for placement in .placements where not .built[placement.built].clusters.isEmpty()
         {
             let built = ref .built[placement.built]
             let count = built.clusters.count + (built.ownJoint ? 1 : 0)
             if count > remaining
             {
-                fail limitError("FBX scene exceeds the limit of % skin joints", MaxSkinJoints)
+                fail limitError("FBX scene exceeds the limit of % skin joints", maxSkinJoints())
             }
 
             remaining -= count

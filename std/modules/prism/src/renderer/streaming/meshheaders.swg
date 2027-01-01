@@ -100,7 +100,8 @@ struct MeshHeaderQueue
 
 impl MeshHeaderQueue
 {
-    const MaxWaiting = 64_u64
+    // Headers that wait for a target frame, in proportion for a longer one.
+    const FrameHeaders = 64_u64
 
     mtd clear()
     {

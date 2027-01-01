@@ -93,12 +93,13 @@ struct VulkanImageRetirement
 
 impl VulkanDevice
 {
-    const PendingImageLimit = 48
+    // Returns how many streamed images may be prepared, and how many retired, at the same time.
+    func pendingImageLimit()->u64 => 8 * cast(u64, Hardware.processorShare(6))
 
     public mtd prepareStreamedImage(descs: [3] TextureDesc)->maybe *VulkanImagePreparation
         where ends .imagePreparations
     {
-        if .imagePreparations.count >= PendingImageLimit
+        if .imagePreparations.count >= pendingImageLimit()
         {
             return null
         }

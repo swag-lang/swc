@@ -144,12 +144,15 @@ struct RendererMemory
         imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
         meshVisible:    u32              // Streamed primitives in the previous camera demand sample.
         meshMissing:    u32              // Of those, primitives without drawable geometry in at least one sampled view.
-        meshCoarse:     u32              // Of those, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
+        meshWaitingCook: u32             // Of the missing ones, primitives waiting for memory to finish cooking.
+        meshFailed:     u32              // Of the missing ones, primitives that could not be loaded.
+        meshCoarse:     u32              // Of the visible ones, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.
-        imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
+        imageFailed:    u32              // Of those, images that could not be loaded.
+        imageCoarse:    u32              // Of the visible ones, drawable images needing finer detail for filtering before the memory budget is applied.
         imageWaitingCook: u32            // Visible textures waiting for memory to finish cooking.
-        imageSettled:   u32              // Of those, images settled under the current budget, including failures.
+        imageSettled:   u32              // Of the visible ones, images settled under the current budget, including failures.
         streamingShare: u64              // Bytes available to streaming detail after fixed storage and the reserve, at the last device memory sample.
         manualOvercommit: u64            // Bytes by which manual detail allowances exceed that share, or zero when device memory is unknown.
         meshFixed:      u64              // Bytes of resident geometry held whole.
@@ -202,6 +205,8 @@ impl Renderer
             result.meshEvicted = meshes.evicted
             result.meshVisible = meshes.visible
             result.meshMissing = meshes.missing
+            result.meshWaitingCook = meshes.missingWaiting
+            result.meshFailed  = meshes.missingFailed
             result.meshCoarse  = meshes.coarse
         }
 
@@ -212,6 +217,7 @@ impl Renderer
             let sample = images.planner ? images.planner.stats : images.readStats()
             result.imageVisible = sample.visible
             result.imageMissing = sample.visibleMissing
+            result.imageFailed  = sample.visibleFailed
             result.imageCoarse  = sample.visibleCoarse
             result.imageSettled = sample.visibleSettled
             result.imageWaitingCook = sample.waitingCook

@@ -8,7 +8,6 @@ using Core, Core.Errors
 
 // At most 32 packets of PCM per lane are staged before delivering the next callback.
 private const ChunkPackets = 32_u64
-private const MaxLanes     = 4_u64
 
 // MPEG-1 at 320 kb/s and 32 kHz reaches this bound with padding.
 private const MaxFrameBytes   = 1441_u64
@@ -269,7 +268,7 @@ func decodeParallel!{T}(sound: *const SoundFile, firstFrame, frameCount: u64, co
         return false
     }
 
-    let lanes = Math.min(cast(u64, Swag.workerCount()), MaxLanes)
+    let lanes = Math.min(cast(u64, Swag.workerCount()), (endPacket - firstPacket) / ChunkPackets)
     if lanes < 2
     {
         return false
@@ -324,8 +323,9 @@ func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u6
         try planner.read(ref source, sound.packets[index], sampleRate, channels)
     }
 
-    var chunks: [MaxLanes] ChunkDecoder!{T}
+    var chunks: Array!{ChunkDecoder!{T}}
     var gap:    Array!{T}
+    chunks.resize(lanes)
     var index         = firstPacket
     var discardFrames = decodedTarget - sound.packetStarts[firstPacket]
     var remaining     = frameCount

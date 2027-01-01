@@ -328,7 +328,7 @@ impl ScanFill
                 let columns = cast(u64, Math.ceil((right - left) / cast(f32, tileSide)))
                 let rows    = cast(u64, Math.ceil((bottom - top) / cast(f32, tileSide)))
                 let count   = columns * rows
-                let jobs    = Math.min(4_u64, cast(u64, Swag.workerCount()), count)
+                let jobs    = Math.min(cast(u64, Swag.workerCount()), count)
                 var state   = {scan: me, paths: paths, transform: transform, result: result,
                                left: left, top: top, right: right, bottom: bottom, tileSide: cast(f32, tileSide),
                                columns: columns, count: count, jobs: jobs, color: color, evenOdd: evenOdd}

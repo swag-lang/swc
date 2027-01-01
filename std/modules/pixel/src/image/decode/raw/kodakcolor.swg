@@ -342,11 +342,11 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
     let samples = linear.toSlice()[left to]
     if pixels >= 256_000 and workers > 1 and (index.count or preview.layout == .RgbWord)
     {
-        const MaxBatches = 8_u32
-        let batches = Math.min(Math.min(cast(u32, workers), MaxBatches), bandCount)
+        let batches = Math.min(cast(u32, workers), bandCount)
         let bands   = (bandCount + batches - 1) / batches
         let parts   = Swag.partsOf(samples, stride * rowsPerBlock * bands)
-        var errors: [MaxBatches] Swag.Error
+        var errors: Array!{Swag.Error}
+        errors.resize(parts.count())
         parallel for |const rows, parts, bandCount, bands, blocksPerRow, rowsPerBlock, ref errors| batch in parts.count()
         {
             let end   = bandCount - cast(u32, batch) * bands

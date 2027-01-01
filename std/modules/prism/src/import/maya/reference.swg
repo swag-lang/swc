@@ -6,7 +6,8 @@ using Core, Core.Math, Core.Errors
 // several times is read, and counted, every time.
 private const MaxReferenceDepth = 16_u64
 private const MaxReferences     = 256_u64
-private const MaxReferenceBytes = 1024_u64 * 1024 * 1024
+private const MinReferenceBytes = 1024_u64 * 1024 * 1024
+private func maxReferenceBytes()->u64 => hostLimit(MinReferenceBytes, 1)
 
 // Every name of a referenced file repeats its namespace, and each edit can leave a note.
 private const MaxNamespaceBytes = 256_u64
@@ -28,7 +29,7 @@ struct References
     folder:    String           // Folder of the file being read, relative to the base.
     prefix:    String           // Prefix of the names of the file being read, such as `rig:`.
     bytes:     u64              // Bytes of the referenced files read so far.
-    budget:    u64 = MaxReferenceBytes
+    budget:    u64 = MinReferenceBytes
     selected:  string = ""      // Selected reference node, which holds the edits.
     notes:     Array!{String}
 
@@ -61,7 +62,7 @@ impl References
             .stack.add(String.from(Path.fileName(documentPath) orelse ""))
         }
 
-        .budget = Math.min(maxInputBytes - Math.min(rootBytes, maxInputBytes), MaxReferenceBytes)
+        .budget = Math.min(maxInputBytes - Math.min(rootBytes, maxInputBytes), maxReferenceBytes())
     }
 
     // Stores a text that lives as long as the document.

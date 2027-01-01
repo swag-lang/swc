@@ -8,7 +8,9 @@ const AccelerationRestoredBytes   = 40_u64
 const AccelerationReferenceCount  = 48_u64
 const AccelerationReferences      = 56_u64
 const AccelerationCopyAlignment   = 256_u32
-const AccelerationCookLimit       = 16_u64 * 1024 * 1024
+
+// Returns the bytes of the structures that one batch may copy: a part of the free memory, and 16 MiB at least.
+func accelerationCookLimit()->u64 => Hardware.freeMemoryShare(16 * 1024 * 1024, 32)
 
 #[Swag.NoCopy]
 public struct VulkanAccelerationRestore
@@ -280,16 +282,17 @@ impl VulkanDevice
 
     private func accelerationCopyBytes(sizes: [..] const u64)->u64 fail
     {
+        let limit = accelerationCookLimit()
         var total = 0_u64
         for size in sizes
         {
-            if size < AccelerationReferences or size > AccelerationCookLimit
+            if size < AccelerationReferences or size > limit
             {
                 fail Errors.InvalidFormatError{}
             }
 
             total += Memory.align(size, AccelerationCopyAlignment)
-            if total > AccelerationCookLimit
+            if total > limit
             {
                 fail Errors.InvalidFormatError{}
             }

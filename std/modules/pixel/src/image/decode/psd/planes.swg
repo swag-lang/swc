@@ -591,11 +591,10 @@ impl ColorLayout
     {
         // A batch has to repay its dispatch. Several batches for each worker balance rows that
         // do not pack equally well. Stored rows only need a conversion.
-        const MaxBatches = 64
         let minBatchBytes = planes[0].stored.count ? 256 * 1024_u64 : 64 * 1024
         let height        = cast(u64, image.height)
         let shape         = image.layout()
-        var batches       = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
+        var batches       = Math.min(image.byteCount / minBatchBytes, height)
         if batches >= 4
         {
             batches = Math.min(batches, cast(u64, Swag.workerCount()) * 4)
@@ -608,8 +607,10 @@ impl ColorLayout
         }
 
         // Each packed row starts where the previous one ends.
-        var planeParts: [MaxBatches * MaxPlanes] Plane
-        var errors:     [MaxBatches] Swag.Error
+        var planeParts: Array!{Plane}
+        var errors:     Array!{Swag.Error}
+        planeParts.resize(batches * MaxPlanes)
+        errors.resize(batches)
         let lanes = Swag.lanesOf(image.pixels.toSlice(), cast(u64, image.rowStride), batches)
         for batch in batches
         {
@@ -624,7 +625,7 @@ impl ColorLayout
 
         let layout: *const ColorLayout = me
         let count = planes.count
-        let parts = Swag.partsOf(planeParts, MaxPlanes)
+        let parts = Swag.partsOf(planeParts.toSlice(), MaxPlanes)
         parallel for |layout, const shape, const lanes, const parts, count, ref errors| lane in lanes.count()
         {
             // The image stores its rows from the bottom.

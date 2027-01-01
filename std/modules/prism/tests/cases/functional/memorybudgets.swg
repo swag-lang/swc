@@ -105,13 +105,18 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 #test
 {
     var warnings: ViewWarnings
+
+    // What only loads raises nothing; what waits for memory and what failed say so, each on its own.
     warnings.check({meshMissing: 16, imageMissing: 3}, 0)
-    Swag.require(warnings.has(ViewWarnings.MissingKey))
-    warnings.check({imageWaitingCook: 2}, 1, {textureCookLimited: 2})
-    Swag.require(warnings.has(ViewWarnings.TextureCookKey))
-    warnings.check({}, 2, {textureCookLimited: 2})
-    Swag.require(not warnings.has(ViewWarnings.TextureCookKey))
-    Swag.require(not warnings.has(ViewWarnings.MissingKey))
+    Swag.require(warnings.items.isEmpty())
+    warnings.check({meshMissing: 16, meshWaitingCook: 1, imageMissing: 84, imageWaitingCook: 84}, 1)
+    Swag.require(warnings.items.count == 1 and warnings.has(ViewWarnings.WaitingCookKey))
+    Swag.require(warnings.items[0].warning.message == "84 textures, 1 mesh waiting for RAM" and warnings.items[0].warning.icon == .Memory)
+    warnings.check({meshMissing: 2, meshFailed: 2}, 2)
+    Swag.require(warnings.items.count == 1 and warnings.has(ViewWarnings.FailedKey))
+    Swag.require(warnings.items[0].warning.message == "2 meshes failed to load")
+    warnings.check({}, 3)
+    Swag.require(warnings.items.isEmpty())
     warnings = {}
     var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 3 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}
     warnings.check(memory, 1000)
@@ -194,15 +199,6 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(runs.images[0].text == "300 MB / 2.00 GB")
 }
 
-// The resolution reading gives the render size and the final size, or one size without upscaling.
-#test
-{
-    let upscaled = resolutionRuns({renderWidth: 1707, renderHeight: 960, outputWidth: 2560, outputHeight: 1440})
-    Swag.require(upscaled[0].text == "1707x960 -> 2560x1440")
-    let native = resolutionRuns({renderWidth: 1280, renderHeight: 720, outputWidth: 1280, outputHeight: 720})
-    Swag.require(native[0].text == "1280x720")
-}
-
 // The statistics panel lists the readings of the top right under a heading. A budget whose warning
 // the HUD shows has no reading of its own, and takes it back once the warning goes.
 #test
@@ -218,6 +214,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     state.budgets.checkQuality(size, false, 1000)
     Swag.require(state.budgets.items.isEmpty())
     state.budgets.checkQuality(size, true, 1100)
+    Swag.require(state.budgets.items[0].warning.message == "Slow frames: 960x540 -> 1920x1080")
     state.updateWarnings(ref hud, memory, 1100)
     Swag.require(hud.warningCount() == 1)
     state.budgets.checkQuality(size, false, 1200)
@@ -527,9 +524,9 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(list.count == 3)
     Swag.require(list[0].key == ViewWarnings.ImageKey and
                  list[0].severity == .Warning and
-                 list[0].message == "Texture budget full: 1.00 GB")
+                 list[0].message == "Textures reduced to fit VRAM")
     Swag.require(list[1].key == ViewWarnings.DeviceMemoryKey and list[1].severity == .Error)
-    Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Geometry budget full: 512 MB")
+    Swag.require(list[2].key == ViewWarnings.GeometryKey and list[2].message == "Meshes simplified to fit VRAM")
 
     // The same frame again changes nothing that shows; a moved usage changes the message.
     let revision = warnings.revision
@@ -648,4 +645,18 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
                  state.budgets.has(ViewWarnings.SharedCookWriteKey))
     state.updateWarnings(ref hud, memory, 1000 + ViewWarnings.HoldMs, cooks)
     Swag.require(hud.warningCount() == 1 and hud.warnings[0].key == ViewWarnings.DeviceMemoryKey)
+}
+
+// A clock far under its reference warns only while the processor is busy, and never when the system does not tell it.
+#test
+{
+    var warnings: ViewWarnings
+    warnings.checkClocks({}, {}, 1, 1000)
+    warnings.checkClocks({ratio: 0.13, load: 0.1}, {ratio: 0.3}, 0.2, 1000)
+    warnings.checkClocks({ratio: 0.95, load: 1}, {ratio: 0.8}, 1, 1000)
+    Swag.require(warnings.items.isEmpty())
+    warnings.checkClocks({ratio: 0.13, load: 0.9}, {ratio: 0.34}, 0.95, 1000)
+    let list = warnings.list()
+    Swag.require(list.count == 2 and list[0].message == "CPU throttled: 15% speed" and list[1].message == "GPU throttled: 35% speed")
+    Swag.require(list[0].icon == .Processor and list[1].icon == .Graphics)
 }

@@ -184,6 +184,7 @@ impl ImageStreaming
         update(ref stats.visible, before.visible, after.visible)
         update(ref stats.visibleSettled, before.visibleSettled, after.visibleSettled)
         update(ref stats.visibleMissing, before.visible and not before.drawable, after.visible and not after.drawable)
+        update(ref stats.visibleFailed, before.visible and before.failed and not before.drawable, after.visible and after.failed and not after.drawable)
         update(ref stats.visibleCoarse, before.coarse, after.coarse)
         update(ref stats.bc1, before.format == .Bc1, after.format == .Bc1)
         update(ref stats.bc5, before.format == .Bc5, after.format == .Bc5)
@@ -389,7 +390,7 @@ impl ImageStreaming
         }
 
         .prepareReads(memoryBudget)
-        let needed = .planRaises(uploadBudget, memoryBudget)
+        let needed = .planRaises(.frameUpload(uploadBudget), memoryBudget)
         if needed and .evictable
         {
             .planDrops(needed)

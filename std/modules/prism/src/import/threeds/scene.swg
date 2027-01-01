@@ -5,7 +5,8 @@ using Core, Core.Math, Usd
 private const FramesPerSecond = 30_f64
 
 // Numbers in the keyframes of a scene.
-private const MaxBakedValues = 64_u64 * 1024 * 1024
+private const MinBakedValues = 64_u64 * 1024 * 1024
+private func maxBakedValues()->u64 => hostLimit(MinBakedValues, 4)
 
 // Nodes nested deeper than this are refused.
 private const MaxHierarchyDepth = 1024_u32
@@ -333,9 +334,9 @@ impl SceneBuilder
         }
 
         .baked += frames.count * width
-        if .baked > MaxBakedValues
+        if .baked > maxBakedValues()
         {
-            fail limitError("3DS animation exceeds the limit of % baked values", MaxBakedValues)
+            fail limitError("3DS animation exceeds the limit of % baked values", maxBakedValues())
         }
 
         frames.sort()

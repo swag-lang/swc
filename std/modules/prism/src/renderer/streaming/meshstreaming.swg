@@ -433,6 +433,8 @@ internal struct MeshStreaming
     released:        u32                           // Levels dropped as finer than the screen needs since the upload.
     visible:         u32                           // Camera demand at the previous sample.
     missing:         u32                           // No drawable geometry.
+    missingWaiting:  u32                           // Of those, held back until the cooks leave them memory.
+    missingFailed:   u32                           // Of those, that could not be loaded.
     coarse:          u32                           // Classic resident level exceeds the camera error.
     residentRegions: u32                           // Clusters currently on the GPU.
     loadedRegions:   u32                           // Clusters written since the upload.
@@ -473,9 +475,6 @@ internal impl MeshStreaming
 
     // The first upload can use one small batch even when its budget requests less.
     const MinUploadBytes = 128 * 1024_u64
-
-    // Most frame budgets one slow frame writes.
-    const MaxUploadPace = 4.0_f64
 
     // Marks a renderer primitive that does not stream.
     const NotStreamed = Swag.U32.Max
@@ -569,11 +568,11 @@ internal impl MeshStreaming
 
     // Keep decode and mesh cooking on dedicated workers for interactive
     // streaming. Frame graphs do not depend on these jobs completing.
-    func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
+    func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(),
                                                                                       decodePriority: .Normal,
                                                                                       submitOnWorker: submitOnWorker},
                                                                                      "Mesh Loader",
-                                                                                     decodeWorkers: submitOnWorker ? Math.clamp(Hardware.processorCount() / 2, 1_u32, 8_u32) : 0)
+                                                                                     decodeWorkers: submitOnWorker ? Hardware.processorShare(1, 2) : 0)
 
     // Waits for the loads in flight, then frees `streaming`.
     func close(streaming: *MeshStreaming)
@@ -680,6 +679,8 @@ internal impl MeshStreaming
         .clusterActivity += 1
         .visible         = 0
         .missing         = 0
+        .missingWaiting  = 0
+        .missingFailed   = 0
         .coarse          = 0
         .residentRegions = 0
         .loadedRegions   = 0
@@ -755,10 +756,12 @@ impl Renderer
     //
     // The renderer ranks ready geometry by demand and spreads large uploads across frames. The first
     // upload may use up to 128 KiB when the configured budget is smaller, so streaming always
-    // progresses. The default is 16 MiB.
+    // progresses. By default, a frame writes what the device copies in the share of its time that streaming
+    // takes, and 16 MiB at least.
     mtd setMeshUploadBudget(bytes: u64)
     {
         .meshUploadBudget = bytes
+        .meshUploadFixed  = true
     }
 
     // Changes how urgently the primitives of mesh `mesh` of the uploaded scene stream in, among
@@ -1011,7 +1014,7 @@ internal impl Renderer
             if .device is VulkanDevice as device
             {
                 .meshStreaming.pageUploads.device = device
-                .meshStreaming.pageUploads.budget = 4 * 1024 * 1024
+                .meshStreaming.pageUploads.least = 4 * 1024 * 1024
                 if let scheduler = .streamScheduler
                 {
                     .meshStreaming.pageUploads.shared = ref scheduler.stagingBudget

@@ -842,7 +842,7 @@ impl VulkanDevice
             let streaming = .garbage[index].streaming
             if not all and .garbage[index].preparedImage
             {
-                if .imageRetirements.count >= PendingImageLimit
+                if .imageRetirements.count >= pendingImageLimit()
                 {
                     index += 1
                     continue

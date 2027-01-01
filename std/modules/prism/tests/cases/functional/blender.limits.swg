@@ -180,7 +180,7 @@ func structureIndex(document: *const Blender.Document, name: string)->u64
         }
 
         Swag.require(elements > points)
-        var spent = Blender.MaxDeformElements - elements + 1
+        var spent = Blender.maxDeformElements() - elements + 1
         requireError(try document.rigWeights(mesh, object, points, ref rig, ref spent), Errors.OverflowError)
         checked = true
     }

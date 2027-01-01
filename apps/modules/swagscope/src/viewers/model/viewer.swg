@@ -1386,7 +1386,8 @@ impl ModelView
         if .approximateUnrealMaterials
         {
             // The HUD of the renderer speaks English only: its font has no accents.
-            .view.setHudWarning("approximated-materials", Format.toString("% approximated materials", .approximateUnrealMaterials))
+            .view.setHudWarning("approximated-materials", Format.toString("% % partly supported", .approximateUnrealMaterials,
+                                                                                .approximateUnrealMaterials == 1 ? "material" : "materials"), .Warning, .Materials)
         }
         else
         {

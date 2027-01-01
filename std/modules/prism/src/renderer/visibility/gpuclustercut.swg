@@ -146,6 +146,7 @@ struct ClusterSeeding
     tests:           u64     // Clusters those views may list for the second phase of occlusion.
     slots:           u64     // Instance slots of the world,
     slotWords:       u32     // and the words of the visibility of the seeded views of one slot.
+    lateTestLimit:   u64 = 8 * 1024 * 1024     // Most words of the late tests ([[GpuClusterCut.lateTestLimit]]).
     visibilityLimit: u64 = Swag.U64.Max     // Most words of that visibility ([[GpuClusterCut.visibilityLimit]]): past them, the cut does not occlude.
     drawTable:       u32     // Buffer table entry of the draw records, where the views read their transforms.
     cullTable:       u32     // Buffer table entry of the culling flags, where the history reads the slot generation.
@@ -384,15 +385,17 @@ impl GpuClusterCut
     // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
     const VisibilityHeader = 3_u64
 
-    // A late test holds a view and a cluster. Keep this optional list within 32 MiB
-    // and leave space for the parts of the cut that have to fit in the same binding.
+    // A late test holds a view and a cluster. This optional list leaves space for the parts of the cut
+    // that have to fit in the same binding.
     const LateTestWords = 2_u64
-    const LateTestBudgetWords = 32_u64 * 1024 * 1024 / #sizeof(u32)
 
-    private func fittingLateTests(requested, base, limitWords: u64)->u64
+    // Returns the most words of the late tests: a part of the memory of the device, and 32 MiB at least.
+    func lateTestLimit(memory: DeviceMemory)->u64 => memory.share(32 * 1024 * 1024, GatedPoolShare) / #sizeof(u32)
+
+    private func fittingLateTests(requested, base, limitWords: u64, budget = Swag.U64.Max)->u64
     {
         let room = limitWords - Math.min(base, limitWords)
-        return Math.min(requested, Math.min(room, LateTestBudgetWords) / LateTestWords)
+        return Math.min(requested, Math.min(room, budget) / LateTestWords)
     }
 
     const GroupSize = 64_u32
@@ -434,7 +437,7 @@ impl GpuClusterCut
     // finds no room there draws its classic level, while a buffer that holds every group of every
     // instance of a forest would not fit in the memory of the device.
     func gatedPoolLimit(memory: DeviceMemory)->u64
-        => memory.heapCount ? Math.max(memory.localSize() / GatedPoolShare / #sizeof(u32), 1024 * 1024) : Swag.U64.Max
+        => memory.heapCount ? memory.share(4 * 1024 * 1024, GatedPoolShare) / #sizeof(u32) : Swag.U64.Max
 
     // Returns the most seeds of the gated views: their resolved records take twice the room of a pool
     // of gated values. An instance that finds no seed draws its classic level, while a record for
@@ -672,7 +675,7 @@ impl GpuClusterCut
         let queueSize      = baseQueue + (occludes ? revisits : 0)
         let listBase       = queue + queueSize * 2
         let testBase       = mandatory + (occludes ? extra : 0)
-        tests = occludes ? fittingLateTests(Math.min(tests, LateTestBudgetWords) + (stride ? Math.min(seeding.tests, LateTestBudgetWords) : 0), testBase, limit) : 0
+        tests = occludes ? fittingLateTests(Math.min(tests, seeding.lateTestLimit) + (stride ? Math.min(seeding.tests, seeding.lateTestLimit) : 0), testBase, limit, seeding.lateTestLimit) : 0
         let words = testBase + tests * LateTestWords
         let outputCapacity = try GpuCullBuffer.grownWords(words, limit)
         if occludes

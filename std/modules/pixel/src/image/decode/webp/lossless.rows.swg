@@ -6,13 +6,11 @@
 
 using Swag, Core
 
-private const PartPixels      = 128 * 1024
-private const PredictionLanes = 4
+private const PartPixels = 128 * 1024
 
 // The blocks have to repay the wait of each one.
 private const BandRows     = 32
 private const MinSlabWidth = 256
-private const MaxSlabs     = 16
 
 // Returns how many parts share rows that need no result from each other.
 func losslessPartCount(width, rows: s32)->s32
@@ -61,9 +59,9 @@ func losslessInversePredictor(transform: *const LosslessTransform, pixels: *Arra
 
     let data   = losslessWords(pixels)
     let stride = cast(u64, width)
-    let slabs  = Math.min(width / MinSlabWidth, MaxSlabs)
+    let slabs  = Math.min(width / MinSlabWidth, Math.max(cast(s32, Swag.workerCount()) * 2, 16))
     let bands  = (height - 1) / BandRows + 1
-    let lanes  = Math.min(cast(s32, Swag.workerCount()), PredictionLanes, (slabs + 1) / 2, bands)
+    let lanes  = Math.min(cast(s32, Swag.workerCount()), (slabs + 1) / 2, bands)
     if lanes < 2 or stride * cast(u64, height) < 2 * PartPixels
     {
         losslessPredictFirst(data[0 until stride])

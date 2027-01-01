@@ -531,6 +531,13 @@ impl Assembler
         .op(0, 0x03 | (cast(u32, what) << 3), wide ? 0x48 : 0, dst, src)
     }
 
+    // Adds a word from a register or memory, keeping its carry flag.
+    mtd addWord(dst: Reg, src: Operand)
+        where ends .fixups
+    {
+        .op(0x66, 0x03, 0, dst, src)
+    }
+
     // `dst op= src`, where `dst` is in memory.
     mtd aluStore(what: Alu, wide: bool, dst: Mem, src: Reg)
         where ends .fixups

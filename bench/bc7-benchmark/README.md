@@ -30,7 +30,7 @@ $env:SWAG_VULKAN_ADAPTER = "NVIDIA"
 
 The `gpu` backend requires a physical Vulkan compute adapter and fails if none is available.
 Select the adapter using `SWAG_VULKAN_ADAPTER`; run once per adapter. Use `softgpu` with a
-small image for a correctness check, never as a physical GPU performance result. For example,
+small image for a correctness check. It prints `quality_only=true` and omits all timing fields. For example,
 on Linux from the repository root:
 
 ```sh

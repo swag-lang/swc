@@ -1,3 +1,3 @@
-updated: 20270101T085204Z
-doing: reviewing Hardware processor and memory share contracts
-files: std/modules/core/src/system/machineshare.swg; related Core tests
+updated: 20270101T085926Z
+doing: Prompt 7 code-health review and coverage
+files: std/modules/{core,gui,video,audio,net,screen,win32,linux,truetype}

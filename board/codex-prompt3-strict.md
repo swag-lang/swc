@@ -1,3 +1,3 @@
-updated: 20270101T175738Z
+updated: 20270101T182803Z
 doing: Prompt 3: migrate remaining independent Swag tests and tools; report blockers
-files: tools/help, tools/std/gpu tests, std/modules/gui tests, std/modules/video tests, strict audit
+files: std/modules/video tests, tools/std/gui scripts, tools/apps/swagcapture scripts, strict audit

@@ -1,0 +1,1 @@
+[prompt 2] Je prépare une mesure alternée du compilateur sur une compilation réelle, sur le cloud partagé ; je vérifie d’abord que la machine est calme et que les autres pistes ont fini leurs builds. Signalez-moi toute compilation ou test en cours sur ce même hôte.

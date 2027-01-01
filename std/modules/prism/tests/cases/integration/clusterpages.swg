@@ -159,6 +159,9 @@ func clusterPoolTestPage(bytes: u64)->Array!{u8}
     let probe = expect gpu.createBuffer(desc, [])
     let chunkAllocation = device.stats().allocatedBytes - baseline
     gpu.destroyBuffer(probe)
+    // The device frees the probe once a later submission completes.
+    var retireProbe: CommandList
+    expect gpu.wait(expect submitList(gpu, ref retireProbe))
     expect device.beginStreamingUploads()
     device.endStreamingUploads()
     let available = device.availableMemory()

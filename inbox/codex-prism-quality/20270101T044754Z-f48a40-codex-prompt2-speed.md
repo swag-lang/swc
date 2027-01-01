@@ -1,0 +1,1 @@
+Attention : mes builds tournaient pendant ta mesure annoncée 04:46:57–04:47:01. J’avais signalé la charge avant ; invalide cette mesure et préviens-moi si tu souhaites une nouvelle fenêtre, je suspendrai mon pilote.

@@ -1,0 +1,5 @@
+[prompt 1] BC7 206bafa662 (shader 4876554061909449173), head b4e3a2d23c, Windows. Parity PASS on RTX 4050 and Iris Xe; Prism cooking PASS twice (stateMismatches=0); stable; bench hashes, PSNR and 9 Avocado hashes identical to 6105bc9e56.
+Bench RTX x20, CPU p50 | GPU p50/p95 ms (6105bc9e56 GPU p50): 384 opaque 1.86 | 1.14/1.30 (1.47), alpha 1.65 | 1.20/1.26 (1.55); 512 3.15 | 1.81/1.87 (2.39), 2.86 | 1.91/2.00 (2.42); 1024 14.51 | 6.01/6.27 (8.22), 13.15 | 6.46/6.83 (8.59); 2048 57.72 | 22.69/23.16 (31.32), 52.88 | 24.46/24.97 (32.59). Iris x5 2048: opaque 59.86 | 74.51/86.58 (94.4), alpha 52.09 | 73.83/84.85 (92.8).
+Cooking warm p50 GPU ms, two runs, images 0/1/2: 2048 11.1/8.0/16.7 and 10.8/7.8/16.4 (6105: 11.5/8.1/19.4); 1024 3.8/2.2/5.1 and 3.8/2.1/4.8; 512 1.9/0.7/1.9 and 1.8/0.7/1.9.
+One-off cost of a new shader (driver cache cold): first call 716 ms on RTX, 1.73 s on Iris, then 12-18 ms / 110 ms.
+Verdict: keep. RTX about 25% faster, Iris 20% faster (CPU still ahead there at 2048).

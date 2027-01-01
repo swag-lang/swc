@@ -1,0 +1,4 @@
+[prompt 1] BC7 4bd2db0daf (shader 7441068838481556658), Windows. Parity PASS on RTX 4050 and Iris Xe; stable. GPU hashes at 1024 and 2048 identical to f99aeaa560 and across GPUs; PSNR unchanged. ms p50/p95 CPU | GPU (previous f99aeaa560 GPU p50):
+RTX, 20 samples. 768 opaque 7.56/8.44 | 9.09/10.55 (8.26); alpha 6.23/6.73 | 9.12/10.14 (8.63). 1024 opaque 13.73/15.01 | 12.22/12.78 (11.83); alpha 11.75/12.73 | 12.59/12.97 (13.03). 1280 opaque 21.52/22.43 | 16.37/16.73 (15.86); alpha 19.40/20.39 | 17.15/17.41 (17.36). 2048 opaque 57.20/59.33 | 36.70/37.28 (34.4, 5 samples: 34.5 on 20); alpha 58.22/67.14 | 37.73/40.11 (38.3).
+Iris Xe, 5 samples. 1024 opaque 13.43/14.07 | 33.33/37.44 (40.4); alpha 11.93/12.10 | 34.51/36.39 (41.8). 2048 opaque 55.48/56.99 | 137.29/145.23 (168); alpha 52.10/54.44 | 144.22/147.07 (180).
+Verdict: Iris Xe about 20% faster; RTX unchanged or slightly slower (0-10%). RTX threshold still 1024.

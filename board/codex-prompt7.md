@@ -1,3 +1,3 @@
-updated: 20270101T035618Z
-doing: Campagne prompt 7 : revue runtime et modules standard
-files: runtime/integertext.swg puis revue à déterminer
+updated: 20270101T035651Z
+doing: Revue du contrat et des limites de placement de calcul
+files: runtime/computeplacement.swg, tests/native/runtime/computeplacement.swg

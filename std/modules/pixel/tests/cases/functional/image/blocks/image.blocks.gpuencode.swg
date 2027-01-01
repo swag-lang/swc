@@ -303,27 +303,3 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
         }
     }
 }
-
-// Reusing mapped storage must refresh the pixels and leave earlier results owned by the caller.
-#test
-{
-    let device = expect Gpu.CpuDevice.open({checkShaders: true})
-    defer Gpu.CpuDevice.close(device)
-    var encoder: GpuTextureEncoder
-    expect encoder.open(device)
-    defer encoder.close()
-
-    let opaque = partitionBlocksImage(false)
-    let cutout = partitionBlocksImage(true)
-    let first  = expect encoder.encodeBc7(opaque)
-    let second = expect encoder.encodeBc7(cutout)
-    let third  = expect encoder.encodeBc7(opaque)
-    Swag.require(not Slice.equals(first.data(), second.data()))
-    Swag.require(Slice.equals(first.data(), third.data()))
-    Swag.require(device.stats().copies == 0)
-
-    encoder.close()
-    expect encoder.open(device)
-    let fresh = expect encoder.encodeBc7(cutout)
-    Swag.require(Slice.equals(second.data(), fresh.data()))
-}

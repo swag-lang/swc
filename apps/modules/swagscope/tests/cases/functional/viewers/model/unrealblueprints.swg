@@ -69,3 +69,18 @@ using Core, Core.Math, Viewers.Model.Unreal
     component.inheritPlacement(ref visibleTemplate)
     Swag.require(not component.visible and not component.castShadow and not component.decals)
 }
+
+// A decal reads its image across Unreal's Z and down Unreal's Y, which are Y and Z of an imported node.
+#test
+{
+    var scene: Prism.Scene
+    scene.materials.add({})
+    scene.nodes.add({})
+    var surfaces: MapSurfaces
+    surfaces.addDecal(0, 0, {size: {1, 2, 3}})
+    surfaces.finish(ref scene)
+    let box = scene.decals[0].boxToWorld
+    Swag.require(box.transformDirection({1, 0, 0}) == Vector3{1, 0, 0})
+    Swag.require(box.transformDirection({0, 0, 1}) == Vector3{0, 2, 0}, "U left the decal's vertical axis")
+    Swag.require(box.transformDirection({0, 1, 0}) == Vector3{0, 0, 3}, "V left the decal's lateral axis")
+}

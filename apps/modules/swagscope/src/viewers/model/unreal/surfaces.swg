@@ -60,7 +60,9 @@ impl MapSurfaces
         .decals.sort(func(a, b) => a.order != b.order ? a.order <=> b.order : a.node <=> b.node)
         for ref decal in .decals where scene.nodes[decal.node].visible
         {
-            let box = Matrix4x4.createScale(decal.size).multiplied(transforms[decal.node])
+            // Unreal maps U to the decal's Z axis and V to its Y axis, which the conversion of the axes exchanges.
+            let axes = Matrix4x4{m: [[decal.size.x, 0, 0, 0], [0, 0, decal.size.z, 0], [0, decal.size.y, 0, 0], [0, 0, 0, 1]]}
+            let box  = axes.multiplied(transforms[decal.node])
             if Math.abs(box.determinant()) > 1e-12
             {
                 scene.decals.add({box, decal.material, 0})

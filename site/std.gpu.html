@@ -1995,7 +1995,6 @@
 <li><a href="#Gpu_VulkanDevice_advanceStreamedImage">VulkanDevice.advanceStreamedImage</a></li>
 <li><a href="#Gpu_VulkanDevice_allocationStats">VulkanDevice.allocationStats</a></li>
 <li><a href="#Gpu_VulkanDevice_availableMemory">VulkanDevice.availableMemory</a></li>
-<li><a href="#Gpu_VulkanDevice_awaitsCachedPipelines">VulkanDevice.awaitsCachedPipelines</a></li>
 <li><a href="#Gpu_VulkanDevice_beginAccelerationRestore">VulkanDevice.beginAccelerationRestore</a></li>
 <li><a href="#Gpu_VulkanDevice_beginStreamingUploads">VulkanDevice.beginStreamingUploads</a></li>
 <li><a href="#Gpu_VulkanDevice_bufferAwaitingRetirement">VulkanDevice.bufferAwaitingRetirement</a></li>
@@ -2036,6 +2035,7 @@
 <li><a href="#Gpu_VulkanDevice_hasTransferWork">VulkanDevice.hasTransferWork</a></li>
 <li><a href="#Gpu_VulkanDevice_hasWarmedBottomStructures">VulkanDevice.hasWarmedBottomStructures</a></li>
 <li><a href="#Gpu_VulkanDevice_holdTransferBytes">VulkanDevice.holdTransferBytes</a></li>
+<li><a href="#Gpu_VulkanDevice_isCompiling">VulkanDevice.isCompiling</a></li>
 <li><a href="#Gpu_VulkanDevice_keepStreamPayload">VulkanDevice.keepStreamPayload</a></li>
 <li><a href="#Gpu_VulkanDevice_latestTransferSequence">VulkanDevice.latestTransferSequence</a></li>
 <li><a href="#Gpu_VulkanDevice_markAccelerationBuilt">VulkanDevice.markAccelerationBuilt</a></li>
@@ -5036,8 +5036,6 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_allocationStats">VulkanDevice.allocationStats</a></td><td><p>Snapshots allocation counters on the device owner without polling queues or the driver.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_availableMemory">VulkanDevice.availableMemory</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_awaitsCachedPipelines">VulkanDevice.awaitsCachedPipelines</a></td><td><p>Returns whether a pipeline that needs no compilation is still on its way. A renderer that</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_beginAccelerationRestore">VulkanDevice.beginAccelerationRestore</a></td><td><p>Starts a complete restore and relocates its TLAS references to the new BLAS addresses.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_beginStreamingUploads">VulkanDevice.beginStreamingUploads</a></td><td><p>Reclaims completed resources before admitting new streamed uploads.</p>
@@ -5108,6 +5106,8 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_hasWarmedBottomStructures">VulkanDevice.hasWarmedBottomStructures</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_holdTransferBytes">VulkanDevice.holdTransferBytes</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_isCompiling">VulkanDevice.isCompiling</a></td><td><p>Reports whether the shaders of <span class="code-inline">handle</span> are in no cache, so that its pipeline comes after a</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_keepStreamPayload">VulkanDevice.keepStreamPayload</a></td><td><p>Retains short generated tables whose source array would otherwise leave scope.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_latestTransferSequence">VulkanDevice.latestTransferSequence</a></td><td><p>Returns the last transfer ticket recorded by this device.</p>
@@ -10289,8 +10289,6 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_allocationStats">allocationStats</a></td><td><p>Snapshots allocation counters on the device owner without polling queues or the driver.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_availableMemory">availableMemory</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#Gpu_VulkanDevice_awaitsCachedPipelines">awaitsCachedPipelines</a></td><td><p>Returns whether a pipeline that needs no compilation is still on its way. A renderer that</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_beginAccelerationRestore">beginAccelerationRestore</a></td><td><p>Starts a complete restore and relocates its TLAS references to the new BLAS addresses.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_beginStreamingUploads">beginStreamingUploads</a></td><td><p>Reclaims completed resources before admitting new streamed uploads.</p>
@@ -10361,6 +10359,8 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_hasWarmedBottomStructures">hasWarmedBottomStructures</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_holdTransferBytes">holdTransferBytes</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Gpu_VulkanDevice_isCompiling">isCompiling</a></td><td><p>Reports whether the shaders of <span class="code-inline">handle</span> are in no cache, so that its pipeline comes after a</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_keepStreamPayload">keepStreamPayload</a></td><td><p>Retains short generated tables whose source array would otherwise leave scope.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gpu_VulkanDevice_latestTransferSequence">latestTransferSequence</a></td><td><p>Returns the last transfer ticket recorded by this device.</p>
@@ -28749,12 +28749,6 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">availableMemory</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_awaitsCachedPipelines" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.awaitsCachedPipelines</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_awaitsCachedPipelines" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L983">src</a></div>
-<p>Returns whether a pipeline that needs no compilation is still on its way. A renderer that draws meanwhile shows the fallback of a material whose shaders are in the cache.</p>
-<p>Call on the device thread. Publishes the pipelines that are ready.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">awaitsCachedPipelines</span>()-&gt;<span class="STpe">bool</span></span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_beginAccelerationRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.beginAccelerationRestore</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_beginAccelerationRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/structurecook.swg#L133">src</a></div>
 <p>Starts a complete restore and relocates its TLAS references to the new BLAS addresses. Checks the entire snapshot before recording the first deserialization command.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginAccelerationRestore</span>(handles: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Gpu_AccelerationStructureHandle">AccelerationStructureHandle</a></span>, blobs: [..] <span class="SKwd">const</span> ([..] <span class="SKwd">const</span> <span class="STpe">u8</span>), observer: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gpu_IPipelineObserver">IPipelineObserver</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gpu_VulkanAccelerationRestore">VulkanAccelerationRestore</a></span> <span class="SKwd">fail</span></span></div>
@@ -28960,6 +28954,11 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">holdTransferBytes</span>(bytes: <span class="SItr">#move</span> <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>})</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_isCompiling" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.isCompiling</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_isCompiling" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L980">src</a></div>
+<p>Reports whether the shaders of <span class="code-inline">handle</span> are in no cache, so that its pipeline comes after a compilation, or never does.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isCompiling</span>(handle: <span class="SCst"><a href="#Gpu_PipelineHandle">PipelineHandle</a></span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gpu_VulkanDevice_keepStreamPayload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.keepStreamPayload</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_keepStreamPayload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/streamtransfers.swg#L281">src</a></div>
 <p>Retains short generated tables whose source array would otherwise leave scope.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">keepStreamPayload</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span> <span class="SKwd">fail</span>
@@ -28976,7 +28975,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">markAccelerationBuilt</span>(handle: <span class="SCst"><a href="#Gpu_AccelerationStructureHandle">AccelerationStructureHandle</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_materialPipelineReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.materialPipelineReady</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_materialPipelineReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1181">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_materialPipelineReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.materialPipelineReady</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_materialPipelineReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1175">src</a></div>
 <p>A render pass may use this handle once its cook has been published.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">materialPipelineReady</span>(handle: <span class="SCst"><a href="#Gpu_PipelineHandle">PipelineHandle</a></span>, optional = <span class="SKwd">false</span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
@@ -29121,7 +29120,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">proxyRecordingComplete</span>(recording: *<span class="SCst"><a href="#Gpu_VulkanProxyRecording">VulkanProxyRecording</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_publishCompletedPipelines" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.publishCompletedPipelines</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_publishCompletedPipelines" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1071">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_publishCompletedPipelines" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.publishCompletedPipelines</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_publishCompletedPipelines" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1065">src</a></div>
 <p>Swaps in the pipelines whose shaders cooked, at the start of a submission: no compilation happens here. A pipeline that met formats on the frame path while it cooked goes back to the lanes to build their variants first.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">publishCompletedPipelines</span>()</span></div>
 </section>
@@ -29137,7 +29136,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">queueFamily</span>(kind: <span class="SCst"><a href="#Gpu_QueueKind">QueueKind</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_queueMaterialPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.queueMaterialPipeline</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_queueMaterialPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1138">src</a></div>
+<div class="api-item api-item-func"><span id="Gpu_VulkanDevice_queueMaterialPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.queueMaterialPipeline</span> <a class="api-item-permalink" href="#Gpu_VulkanDevice_queueMaterialPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gpu/src/vulkan/shadercook.swg#L1132">src</a></div>
 <p>Reserves a handle whose shaders and stated attachment variant are built by a pipeline lane.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">queueMaterialPipeline</span>(given: <span class="SCst"><a href="#Gpu_PipelineDesc">PipelineDesc</a></span>, essential = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Gpu_PipelineHandle">PipelineHandle</a></span> <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends .pipelines</span></div>
@@ -36670,7 +36669,6 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "f|Gpu.VulkanDevice.advanceStreamedImage|Gpu_VulkanDevice_advanceStreamedImage|Polls without waiting. Allocation belongs to the device thread so all prepared images,",
 "f|Gpu.VulkanDevice.allocationStats|Gpu_VulkanDevice_allocationStats|Snapshots allocation counters on the device owner without polling queues or the driver.",
 "f|Gpu.VulkanDevice.availableMemory|Gpu_VulkanDevice_availableMemory|",
-"f|Gpu.VulkanDevice.awaitsCachedPipelines|Gpu_VulkanDevice_awaitsCachedPipelines|Returns whether a pipeline that needs no compilation is still on its way. A renderer that",
 "f|Gpu.VulkanDevice.beginAccelerationRestore|Gpu_VulkanDevice_beginAccelerationRestore|Starts a complete restore and relocates its TLAS references to the new BLAS addresses.",
 "f|Gpu.VulkanDevice.beginStreamingUploads|Gpu_VulkanDevice_beginStreamingUploads|Reclaims completed resources before admitting new streamed uploads.",
 "f|Gpu.VulkanDevice.bufferAwaitingRetirement|Gpu_VulkanDevice_bufferAwaitingRetirement|Reports whether a buffer released by destroyTrackedBuffer still holds native memory.",
@@ -36711,6 +36709,7 @@ commands.<span class="SFct">dispatchInvocations</span>(shader, width, height)</s
 "f|Gpu.VulkanDevice.hasTransferWork|Gpu_VulkanDevice_hasTransferWork|Reports whether uploads or their deferred resource releases still need service.",
 "f|Gpu.VulkanDevice.hasWarmedBottomStructures|Gpu_VulkanDevice_hasWarmedBottomStructures|",
 "f|Gpu.VulkanDevice.holdTransferBytes|Gpu_VulkanDevice_holdTransferBytes|",
+"f|Gpu.VulkanDevice.isCompiling|Gpu_VulkanDevice_isCompiling|Reports whether the shaders of handle are in no cache, so that its pipeline comes after a",
 "f|Gpu.VulkanDevice.keepStreamPayload|Gpu_VulkanDevice_keepStreamPayload|Retains short generated tables whose source array would otherwise leave scope.",
 "f|Gpu.VulkanDevice.latestTransferSequence|Gpu_VulkanDevice_latestTransferSequence|Returns the last transfer ticket recorded by this device.",
 "f|Gpu.VulkanDevice.markAccelerationBuilt|Gpu_VulkanDevice_markAccelerationBuilt|",

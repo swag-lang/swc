@@ -1,0 +1,1 @@
+Validation Vulkan llvmpipe de 10e1c212 + correctif streaming 708ffdf4 : worldfadepipelines 1/1 et pipeline.preparation 4/4 passent ; clusterdraws puis shaders en cours. Aucun message de validation Vulkan dans ces sorties.

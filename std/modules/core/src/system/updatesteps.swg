@@ -41,8 +41,34 @@ impl UpdateProgress
     // The part done, from 0 to 100.
     mtd percent()->u32
     {
-        let total    = Atomic.add(ref .total, 0)
-        let received = Atomic.add(ref .received, 0)
-        return total ? cast(u32, Math.min(received, total) * 100 / total) : 0
+        let total   = Atomic.add(ref .total, 0)
+        let current = Atomic.add(ref .received, 0)
+        if not total
+        {
+            return 0
+        }
+
+        let received = Math.min(current, total)
+        let whole    = total / 100
+        let fraction = total % 100
+        var low      = 0_u32
+        var high     = 100_u32
+
+        // Compare exact percentage thresholds without multiplying the byte count by 100.
+        while low < high
+        {
+            let percent  = low + (high - low + 1) / 2
+            let required = whole * percent + (fraction * percent + 99) / 100
+            if received >= required
+            {
+                low = percent
+            }
+            else
+            {
+                high = percent - 1
+            }
+        }
+
+        return low
     }
 }

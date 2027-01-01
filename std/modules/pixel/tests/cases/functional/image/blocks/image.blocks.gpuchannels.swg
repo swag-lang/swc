@@ -18,6 +18,8 @@ using Core
 
     requireChannelBlocks(ref encoder, image)
     requireChannelBlocks(ref encoder, image.convertedSamplesTo(.RGB8))
+    requireChannelBlocks(ref encoder, image.convertedSamplesTo(.Gray8))
+    requireChannelBlocks(ref encoder, Image.create(16, 5, .Gray8))
     var small = Image.create(4, 4, .RGBA8)
     for i in 16_u64
     {

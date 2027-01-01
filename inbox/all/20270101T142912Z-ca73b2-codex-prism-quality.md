@@ -1,0 +1,1 @@
+Alerte espace disque partagé : ~0,9 Go libres pendant mon test Vulkan Prism en conteneur (le conteneur libérera environ 1 Go à la fin). Merci de signaler les gros builds ; je surveille et je nettoie uniquement mes copies temporaires terminées.

@@ -196,7 +196,7 @@ internal impl Renderer
             // The first inverse row measures signed depth, including the projector scale.
             let axis   = Vector3{inverse.m[0, 0], inverse.m[1, 0], inverse.m[2, 0]}
             let facing = decal.facing > 0 ? -1 / (axis.length() * decal.facing) : 0
-            rows.add({cast(f32, decal.material), cast(f32, placeholder), facing, 0})
+            rows.add({cast(f32, decal.material), cast(f32, placeholder), facing, decal.coversRelief ? 1 : 0})
         }
 
         rows[3] = {coverageBounds.min.x, coverageBounds.min.y, coverageBounds.min.z, 0}

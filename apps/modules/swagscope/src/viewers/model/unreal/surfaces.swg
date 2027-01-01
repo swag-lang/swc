@@ -65,7 +65,7 @@ impl MapSurfaces
             let box  = axes.multiplied(transforms[decal.node])
             if Math.abs(box.determinant()) > 1e-12
             {
-                scene.decals.add({box, decal.material, 0})
+                scene.decals.add({boxToWorld: box, material: decal.material, coversRelief: true})
             }
         }
 

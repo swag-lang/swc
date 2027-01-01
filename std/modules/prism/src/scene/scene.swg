@@ -7,13 +7,17 @@ using Core, Core.Math
 //
 // The box spans [-1, 1] on each axis. Local X is depth, Z and Y map to U and V.
 // The material's base alpha blends its color, roughness, metallic and optional normal map.
+// By default the slope of the normal map adds to the relief of the surface, as of a mark on it.
+// With `coversRelief`, the map lies in the plane of the projector instead and the blend replaces the
+// relief under it, as a puddle does.
 struct Decal
 {
     public
     {
-        boxToWorld: Matrix4x4     // Invertible transform of the projection volume.
-        material:   u32           // Index in [[Prism.Scene.materials]].
-        facing:     f32           // Cosine for full coverage facing against local X, fading to zero at grazing angles. Zero selects two-sided depth fading.
+        boxToWorld:   Matrix4x4     // Invertible transform of the projection volume.
+        material:     u32           // Index in [[Prism.Scene.materials]].
+        facing:       f32           // Cosine for full coverage facing against local X, fading to zero at grazing angles. Zero selects two-sided depth fading.
+        coversRelief: bool          // Replaces the normal of the surface by the one of the map, which faces against local X. Ignored without a map.
     }
 }
 

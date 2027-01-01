@@ -864,7 +864,18 @@ impl SurfaceCore
 
                 // Green points up the image, and V down.
                 let tilt = normalize(u.xyz) * slope.x - normalize(v.xyz) * slope.y
-                .normal = normalize(.normal + (tilt - .normal * Swag.vecDot(tilt, .normal)) * (weight * surface.z))
+                if projector.w != 0
+                {
+                    let bent = tilt * surface.z - normalize(depth.xyz) * Swag.sqrt(Swag.max(1 - Swag.vecDot(slope, slope), 0))
+                    let sum  = mix(.normal, normalize(bent), weight)
+
+                    // A surface that looks away from the projector can cancel its normal: keep it there.
+                    .normal = Swag.vecDot(sum, sum) > 1e-6 ? normalize(sum) : .normal
+                }
+                else
+                {
+                    .normal = normalize(.normal + (tilt - .normal * Swag.vecDot(tilt, .normal)) * (weight * surface.z))
+                }
             }
         }
     }

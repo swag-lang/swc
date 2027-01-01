@@ -204,14 +204,16 @@ impl GpuTextureEncoder
         let pixels = source.pixels.toSlice()
         let limit  = device.features().maxStorageBufferBytes
         let channels = format == .BC7 ? 4_u64 : blue ? 3_u64 : format == .BC5 ? 2_u64 : 1_u64
-        let inputSize = channels == 4 ? pixels.count : ((cast(u64, image.width) + 3) / 4) * 4 * cast(u64, image.height) * channels
+        // For complete RGBA rows the GPU can extract all three planes from one vector load per row.
+        let packedNormals = blue and source.pixelFormat == .RGBA8 and image.width % 4 == 0 and pixels.count <= limit
+        let inputSize = channels == 4 or packedNormals ? pixels.count : ((cast(u64, image.width) + 3) / 4) * 4 * cast(u64, image.height) * channels
         if inputSize > limit or outputSize > limit
         {
             fail ImageProcessingError{"the image exceeds the storage buffers of the device"}
         }
 
         defer #fail .buffers.release(device)
-        try .buffers.prepare(device, pixels, inputSize, outputSize, cast(u64, image.width), channels, source.pixelFormat)
+        try .buffers.prepare(device, pixels, inputSize, outputSize, cast(u64, image.width), packedNormals ? 4 : channels, source.pixelFormat)
         let input    = .buffers.input
         let output   = .buffers.output
         let readback = .buffers.readback
@@ -240,10 +242,19 @@ impl GpuTextureEncoder
                 .fits = try createImageComputeBuffer(device, data.count, data, .Storage)
             }
 
-            let params = ChannelPush{push.source, push.destination, width, height,
-                                     try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor),
-                                     cast(u32, tables.whole.count), cast(u32, channels)}
-            try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
+            let fits = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor)
+            let inner = cast(u32, tables.whole.count)
+            if packedNormals
+            {
+                let rgba = try Gpu.Canvas.ConstElements!{U32x4}.fromDescriptor(input.descriptor)
+                let params = NormalPush{rgba, push.destination, width, height, fits, inner}
+                try .compute.dispatch(ref commands, fitNormals, params, columns, rows)
+            }
+            else
+            {
+                let params = ChannelPush{push.source, push.destination, width, height, fits, inner, cast(u32, channels)}
+                try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
+            }
         }
 
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
@@ -1553,7 +1564,7 @@ private func fitChannels(push: ChannelPush)
     }
 
     let pixels = push.source.items()
-    let fits   = push.fits.items()
+    let fits   = push.fits
     let output = push.destination.items()
     let block  = id.y * grid.x + id.x
     let stride = grid.x * push.channels
@@ -1564,6 +1575,60 @@ private func fitChannels(push: ChannelPush)
                        pixels[base + (Swag.max(top, 2) - 2) * stride],
                        pixels[base + (Swag.max(top, 3) - 3) * stride]]
     let offset = id.z == 2 ? grid.x * grid.y * 4 + block * 2 : block * (push.channels == 1 ? 2 : 4) + id.z * 2
+    let words = fitChannelRows(rows, fits, push.innerOffset)
+    output[offset]     = words.x
+    output[offset + 1] = words.y
+}
+
+private struct NormalPush
+{
+    source:      Gpu.Canvas.ConstElements!{U32x4}
+    destination: Gpu.Canvas.Elements!{u32}
+    width:       u32
+    height:      u32
+    fits:        Gpu.Canvas.ConstElements!{u32}
+    innerOffset: u32
+}
+
+private func packNormalRow(row: U32x4)->u32
+{
+    return (row.x & 255) | ((row.y & 255) << 8) | ((row.z & 255) << 16) | (row.w << 24)
+}
+
+#[Swag.Shader.Compute(FitGroupSide, FitGroupSide)]
+private func fitNormals(push: NormalPush)
+{
+    let at = Swag.Shader.globalInvocationId().xy
+    let columns = push.width / 4
+    let height = (push.height + 3) / 4
+    if at.x >= columns or at.y >= height
+    {
+        return
+    }
+
+    let pixels = push.source.items()
+    let fits   = push.fits
+    let output = push.destination.items()
+    let block  = at.y * columns + at.x
+    let top    = push.height - 1 - at.y * 4
+    let a = pixels[at.x + top * columns]
+    let b = pixels[at.x + (Swag.max(top, 1) - 1) * columns]
+    let c = pixels[at.x + (Swag.max(top, 2) - 2) * columns]
+    let d = pixels[at.x + (Swag.max(top, 3) - 3) * columns]
+    for channel in 3_u32
+    {
+        let shift = channel * 8
+        let rows: U32x4 = [packNormalRow(a >> shift), packNormalRow(b >> shift),
+                           packNormalRow(c >> shift), packNormalRow(d >> shift)]
+        let words = fitChannelRows(rows, fits, push.innerOffset)
+        let offset = channel == 2 ? columns * height * 4 + block * 2 : block * 4 + channel * 2
+        output[offset]     = words.x
+        output[offset + 1] = words.y
+    }
+}
+
+private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, innerOffset: u32)->U32x2
+{
     var best = 0xFFFFFFFF_u32
     var first, second: u32
     for trial in 2_u32
@@ -1588,7 +1653,7 @@ private func fitChannels(push: ChannelPush)
         }
 
         let span = high - low
-        let row  = span * (span + 1) / 2 + (inner ? push.innerOffset : 0)
+        let row  = span * (span + 1) / 2 + (inner ? innerOffset : 0)
         var codes: U32x4 = [0, 0, 0, 0]
         var error = 0_u32
         for x in 4_u32
@@ -1623,6 +1688,5 @@ private func fitChannels(push: ChannelPush)
         }
     }
 
-    output[offset]     = first
-    output[offset + 1] = second
+    return [first, second]
 }

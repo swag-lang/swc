@@ -12,7 +12,8 @@ struct TextureCookDevice
 {
     mutex:      Swag.Mutex     // Serializes the cooks on the device.
     guard:      Swag.Mutex     // Protects the chooser, `opened`, and the publication of the device.
-    chooser:    EncodeChooser
+    chooser:    EncodeChooser  // For BC7.
+    hdrChooser: EncodeChooser  // For BC6H, whose cost per block differs.
     opened:     bool           // Whether an open has started.
     always:     bool           // Whether the device encodes every texture it is offered, for measures and tests.
     validation: bool
@@ -35,12 +36,14 @@ impl TextureCookDevice
         }
     }
 
-    // Returns a base level in top-first BC7 order, or empty when the CPU should encode it.
+    // Returns a base level in top-first blocks of `format`, or empty when the CPU should encode it.
+    // BC7 reads RGBA8 images and BC6H RGBAF16 ones.
     //
     // `required` asks for the device whatever the durations say, and waits for it: a detail level
     // must go on in the representation of its pack.
-    mtd tryEncode(image: Pixel.Image, required = false)->Array!{u8}
+    mtd tryEncode(image: Pixel.Image, format: TextureFormat, required = false)->Array!{u8}
     {
+        let chooser = .chooserOf(format)
         let blocks = blockCount(image)
         let forced = required or .always
         var predicted = 0_u64
@@ -48,7 +51,7 @@ impl TextureCookDevice
         {
             .guard.lock()
             defer .guard.unlock()
-            if not .opened and .chooser.shouldOpen()
+            if not .opened and chooser.shouldOpen()
             {
                 .startOpen()
             }
@@ -58,7 +61,7 @@ impl TextureCookDevice
                 return {}
             }
 
-            let choice = .chooser.beginGpu(blocks)
+            let choice = chooser.beginGpu(blocks)
             if not choice.accepted
             {
                 return {}
@@ -81,7 +84,14 @@ impl TextureCookDevice
         {
             catch
             {
-                let encoded = try .encoder.encodeBc7(image)
+                var encoded: Pixel.CompressedTextureSource
+                switch format
+                {
+                case .Bc6hUfloat: encoded = try .encoder.encodeBc6h(image)
+                case .Bc6hSfloat: encoded = try .encoder.encodeBc6h(image, true)
+                default:          encoded = try .encoder.encodeBc7(image)
+                }
+
                 result.add(encoded.data())
             }
         }
@@ -91,19 +101,22 @@ impl TextureCookDevice
         {
             .guard.lock()
             defer .guard.unlock()
-            .chooser.endGpu(blocks, predicted, result.isEmpty() ? 0 : Math.max(watch.elapsedMicroseconds() * 1000, 1))
+            chooser.endGpu(blocks, predicted, result.isEmpty() ? 0 : Math.max(watch.elapsedMicroseconds() * 1000, 1))
         }
 
         return result
     }
 
     // Records that the CPU encoded `image` in `microseconds`.
-    mtd reportCpu(image: Pixel.Image, microseconds: u64)
+    mtd reportCpu(image: Pixel.Image, format: TextureFormat, microseconds: u64)
     {
         .guard.lock()
         defer .guard.unlock()
-        .chooser.addCpu(blockCount(image), Math.max(microseconds * 1000, 1))
+        .chooserOf(format).addCpu(blockCount(image), Math.max(microseconds * 1000, 1))
     }
+
+    private mtd chooserOf(format: TextureFormat)->*EncodeChooser
+        => format == .Bc6hUfloat or format == .Bc6hSfloat ? ref .hdrChooser : ref .chooser
 
     private func blockCount(image: Pixel.Image)->u64
     {

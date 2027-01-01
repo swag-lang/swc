@@ -10,6 +10,10 @@ using Core, Core.Math
 // reduced part starts with the data blocks and ends with the color blocks. Its
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
+// Opaque color stored as floating point (EXR, Radiance HDR) cooks to BC6H blocks, so that radiance
+// above one survives the cook, when the renderer samples BC6H. The GPU and the processor write
+// the same blocks, and [[EncodeChooser]] takes the faster one.
+//
 // The packs are results of the texture cookers in the cook cache of the renderer
 // ([[Prism.Cook.Cache]], std.assets.001): its key hashes the content of the file, the format, the
 // filtering and the build. A cook is plain data, captured by the decode that cooks; the cache
@@ -23,6 +27,8 @@ struct TextureCook
     format:      TextureFormat     // Fallback when no candidate fits.
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
     linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
+    hdrBlocks:   bool              // Whether the renderer samples BC6H, so that color stored as floats may cook to it.
+    hdrDevice:   maybe *TextureCookDevice  // Encodes BC6H when that saves time; owned by the image streaming.
     splitColor:  bool              // Whether reduced levels carry distinct color and data mips.
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
     maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
@@ -76,6 +82,12 @@ impl TextureCook
         Swag.assert(context.parameters.count == #sizeof(result))
         Memory.copy(ref result, context.parameters.buffer, #sizeof(result))
         return result
+    }
+
+    // Whether the recipe cooks color stored as floats to BC6H blocks.
+    mtd const mayCookHdr()->bool
+    {
+        return .hdrBlocks and .linearLight and .candidate != .Bc5 and not .splitColor and .maskCutoffs.isEmpty()
     }
 
     // Returns the cooker of the texture packs.
@@ -191,6 +203,11 @@ impl TextureCook
             .maskCutoffs.addToRecipe(ref result)
         }
 
+        if .mayCookHdr()
+        {
+            result.addNumber("hdrBlocks", 1)
+        }
+
         if format == .Bc4
         {
             result.addNumber("bc4", 1)
@@ -226,7 +243,8 @@ impl TextureCook
         let format = head.format == cast(u32, .format) or
                      (.candidate != .Rgba8 and head.format == cast(u32, .candidate)) or
                      (not .maskCutoffs.isEmpty() and .format == .Bc7 and head.format == cast(u32, TextureFormat.Rgba8))
-        return format and
+        let hdr = .mayCookHdr() and (head.format == cast(u32, TextureFormat.Bc6hUfloat) or head.format == cast(u32, TextureFormat.Bc6hSfloat))
+        return (format or hdr) and
                head.width and
                head.height and
                head.levels == levelCountOf(head.width, head.height)
@@ -261,9 +279,34 @@ impl TextureCook
 
         var converted: Pixel.Image
         var level:     *const Pixel.Image = ref image
-        if image.pixelFormat != .RGBA8
+        if let format = baseFormat where deref format == .Bc6hUfloat or deref format == .Bc6hSfloat
         {
-            converted = image.convertedSamplesTo(.RGBA8)
+            if image.pixelFormat != .RGBAF16
+            {
+                converted = image.convertedSamplesTo(.RGBAF16)
+                level     = ref converted
+            }
+
+            return try .cookHdrLevels(level, deref format, context, baseOnly: true)
+        }
+
+        if not baseFormat and .mayCookHdr() and holdsFloats(image.pixelFormat)
+        {
+            if image.pixelFormat != .RGBAF16
+            {
+                converted = image.convertedSamplesTo(.RGBAF16)
+                level     = ref converted
+            }
+
+            if opaqueHalves(level)
+            {
+                return try .cookHdrLevels(level, hdrBlockFormatOf(level), context)
+            }
+        }
+
+        if level.pixelFormat != .RGBA8
+        {
+            converted = level.convertedSamplesTo(.RGBA8)
             level     = ref converted
         }
 
@@ -341,6 +384,60 @@ impl TextureCook
 
         let format = .candidate == .Bc5 ? TextureFormat.Bc5 : .format
         return try .cookLevels(level, format, encoder, context, blocks)
+    }
+
+    // Cooks the BC6H chain of an RGBAF16 image. The device and the processor write the same blocks,
+    // so the pack does not depend on which one encoded it.
+    private mtd const cookHdrLevels(source: *const Pixel.Image, format: TextureFormat, context: maybe *const Streaming.DecodeContext, baseOnly = false)->CookedLevels fail
+    {
+        var result: #returntype
+        result.format = format
+        result.width  = cast(u32, source.width)
+        result.height = cast(u32, source.height)
+        let count = baseOnly ? 1 : levelCountOf(result.width, result.height)
+        result.levels.reserve(count)
+
+        var filtered: Pixel.Image
+        var level = source
+        for index in count
+        {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
+            var bytes: Array!{u8}
+            var measured = false
+            if let device = .hdrDevice where index == 0
+            {
+                bytes = device.tryEncode(deref level, format)
+                measured = bytes.isEmpty()
+            }
+
+            if bytes.isEmpty()
+            {
+                var watch: Time.Stopwatch
+                watch.start()
+                let blocks = format == .Bc6hSfloat ? Pixel.CompressedTextureFormat.BC6HSigned : .BC6HUnsigned
+                let encoded = try Pixel.CompressedTextureSource.encode(deref level, blocks)
+                watch.stop()
+                if measured
+                {
+                    (unwrap .hdrDevice).reportCpu(deref level, format, watch.elapsedMicroseconds())
+                }
+
+                bytes.add(encoded.data())
+            }
+
+            result.levels.add(#move bytes)
+            if index + 1 < count
+            {
+                filtered = halveHdr(level)
+                level    = ref filtered
+            }
+        }
+
+        return result
     }
 
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
@@ -426,7 +523,7 @@ impl TextureCook
             var measured = false
             if encoder and format == .Bc7 and index == 0 and bytes.isEmpty() and opaqueRgba(level)
             {
-                bytes = encoder.tryEncode(deref level, required: baseOnly)
+                bytes = encoder.tryEncode(deref level, .Bc7, required: baseOnly)
                 result.gpuBc7 = not bytes.isEmpty()
                 measured = bytes.isEmpty()
             }
@@ -480,7 +577,7 @@ impl TextureCook
                 watch.stop()
                 if measured
                 {
-                    (unwrap encoder).reportCpu(deref level, watch.elapsedMicroseconds())
+                    (unwrap encoder).reportCpu(deref level, .Bc7, watch.elapsedMicroseconds())
                 }
 
                 if mask
@@ -910,12 +1007,26 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     var image = try cook.decodePixels(context.input, admission.previewSide)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     let adjustsMask = not cook.maskCutoffs.isEmpty()
+
+    // Float color stays in halves down to its blocks.
+    var hdr = false
+    if cook.mayCookHdr() and holdsFloats(image.pixelFormat)
+    {
+        var halves = image.convertedSamplesTo(.RGBAF16)
+        if opaqueHalves(ref halves)
+        {
+            image = #move halves
+            hdr   = true
+        }
+    }
+
     var partial = false
     var reducedMask: MaskCoverage
     var reducedColor: Pixel.Image
     if limit or admission.reduce
     {
-        let smallest = adjustsMask ? TextureFormat.Rgba8 :
+        let smallest = hdr ? TextureFormat.Bc6hUfloat :
+                       adjustsMask ? TextureFormat.Rgba8 :
                        cook.candidate == .Bc1 ? TextureFormat.Bc1 :
                        cook.candidate == .Bc5 ? TextureFormat.Bc5 : cook.format
         let curve = cook.linearLight ? ref g_SrgbTransfer : null
@@ -939,7 +1050,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
                 return {cook.format, partial}
             }
 
-            if image.pixelFormat != .RGBA8
+            if not hdr and image.pixelFormat != .RGBA8
             {
                 image = image.convertedSamplesTo(.RGBA8)
             }
@@ -956,7 +1067,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
             }
 
             admission.reduce -= Math.min(admission.reduce, 1)
-            image = halve(ref image, curve)
+            image = hdr ? halveHdr(ref image) : halve(ref image, curve)
             partial = true
         }
     }
@@ -987,7 +1098,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
     }
 
     // Converted here, the decoded samples are released before the cook rather than held beside their copy.
-    if image.pixelFormat != .RGBA8
+    if not hdr and image.pixelFormat != .RGBA8
     {
         image = image.convertedSamplesTo(.RGBA8)
     }
@@ -1298,7 +1409,15 @@ private func cookedTextureLevels(index: *const Streaming.Pack.Index, cook: *cons
     // The parts are the levels, smallest first, each of the size of its level.
     var descriptor: CookedTextureDescriptor
     Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
-    let format = descriptor.format == cast(u32, cook.format) ? cook.format : cook.candidate
+    var format = descriptor.format == cast(u32, cook.format) ? cook.format : cook.candidate
+    if descriptor.format == cast(u32, TextureFormat.Bc6hUfloat)
+    {
+        format = .Bc6hUfloat
+    }
+    else if descriptor.format == cast(u32, TextureFormat.Bc6hSfloat)
+    {
+        format = .Bc6hSfloat
+    }
     var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format, normalZ: format == .Bc5}
     let first = descriptor.levels > 1 ? 1_u32 : 0_u32
     if index.partCount(resource) != descriptor.levels - first

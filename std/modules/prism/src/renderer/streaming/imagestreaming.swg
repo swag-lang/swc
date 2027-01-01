@@ -383,7 +383,7 @@ internal impl ImageStreaming
         result.compression          = features.preferredTextureCompression()
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         // Cooks encode on a GPU of the machine when that saves time, whatever the renderer draws with.
-        if cache != null and features.samplesFormat(.Bc7)
+        if cache != null and (features.samplesFormat(.Bc7) or features.samplesFormat(.Bc6hUfloat))
         {
             result.cookDevice = Memory.new!{TextureCookDevice}()
         }
@@ -603,6 +603,9 @@ internal impl ImageStreaming
             image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
             image.cook.splitColor  = usage.color and usage.data
             image.cook.maskCutoffs = usage.cookMaskCutoffs()
+            let hdr = (1_u64 << cast(u64, TextureFormat.Bc6hUfloat)) | (1_u64 << cast(u64, TextureFormat.Bc6hSfloat))
+            image.cook.hdrBlocks = (.sampled & hdr) == hdr
+            image.cook.hdrDevice = .cookDevice
             let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
             if canSample and (candidate != .Bc5 or bc4)
             {

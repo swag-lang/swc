@@ -1822,7 +1822,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: 2026-12-31, Linux, Release, lavapipe under Xvfb, at 542c351cf7, with
   `python tools/tool.py std test prism -bc release --test-tag integration.renderer.vulkan`. The run stops at the
   first failure, so most of the suite had not run there before. Passing each failure in turn: `clusterdraws.swg`
-  lines 1308 and 1400 (instances short of room lose pixels), `clustershadows.swg` lines 151, 256 and 429 (GPU and
+  `clustershadows.swg` lines 151, 256 and 429 (GPU and
   CPU cuts shadow other pixels), `drawtable.pages.swg:136`, `geometry.admission.swg:387` (an abandoned trim retired
   a visible page), 60 s hangs at `gpustreaming.swg` lines 204 and 289 and on a streamed view settling,
   `meshstreaming.swg` lines 42 and 712, and `asset cooking exceeds the CPU memory budget` at `probeocclusion.swg:880`
@@ -1831,7 +1831,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run each failing file alone, and on a hardware device, to separate the software device from defects.
   Run the files after `profiler.swg`.
 - Done when: the suite passes on lavapipe, or each test that needs a hardware device says so.
-- Related: std.prism.geometry.121.
+- Regression: `clustershadows.swg` passes its seven cases on lavapipe at `swc-0.1.1202`; its line 147 still fails at
+  `77d2e2924d`, run alone.
 
 ## Previous entry identifiers
 

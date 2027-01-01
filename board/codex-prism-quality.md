@@ -1,3 +1,3 @@
-updated: 20270101T080300Z
-doing: Profiler streaming des pages et CPU pendant les déplacements en monde chargé
-files: audit en lecture : std/modules/prism/src/renderer/streaming/clusterplanner.swg,meshstreaming.demand.swg
+updated: 20270101T082942Z
+doing: Optimiser le relevé de demande des meshes pendant la promenade
+files: std/modules/prism/src/renderer/streaming/meshstreaming.swg,meshstreaming.demand.swg,meshstreaming.measure.swg; std/modules/prism/src/renderer/visibility/gpuclustercut.renderer.swg; tests meshplanner et renderer.meshlevels

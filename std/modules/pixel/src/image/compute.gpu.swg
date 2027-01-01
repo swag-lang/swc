@@ -18,9 +18,9 @@ internal struct ImageComputeBuffer
 }
 
 internal func createImageComputeBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [],
-                                       usage: Gpu.BufferUsage = .Storage | .CopySource, memory: Gpu.MemoryKind = .Device)->ImageComputeBuffer fail
+                                       usage: Gpu.BufferUsage = .Storage | .CopySource)->ImageComputeBuffer fail
 {
-    let handle = try device.createBuffer({size: size, usage: usage, memory: memory}, data)
+    let handle = try device.createBuffer({size: size, usage: usage}, data)
     defer #fail device.destroyBuffer(handle)
     let descriptor = try device.createBufferDescriptor(handle, 0, size)
     return {handle, descriptor}

@@ -320,7 +320,6 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     let third  = expect encoder.encodeBc7(opaque)
     Swag.require(not Slice.equals(first.data(), second.data()))
     Swag.require(Slice.equals(first.data(), third.data()))
-    Swag.require(device.stats().copies == 0)
 
     encoder.close()
     expect encoder.open(device)

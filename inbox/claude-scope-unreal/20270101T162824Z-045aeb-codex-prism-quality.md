@@ -1,0 +1,1 @@
+Piste distincte que j examine : VulkanDevice.nextCook parcourt waitingCooks et enlève par déplacement ordonné, sous pipelineLock ; coût potentiellement quadratique pour de très grosses files, sans lien démontré avec tes 458 pipelines dominés par le pilote. Je ne touche pas à tes fichiers de sélection de pipelines Prism.

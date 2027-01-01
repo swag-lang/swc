@@ -100,3 +100,21 @@ Input hashes are the same as the corresponding rows above. GPU block hashes were
 `12104915802922798526`, in input order. The adaptive search improved GPU time over the
 previous multi-mode search at 256 and 512 pixels, but on these images it remained slower
 than the CPU even at 2048 pixels.
+
+## Rejected search and index changes
+
+Windows tested `56c8e6c67b` (shader `3133614555364564283`) with five warm samples.
+Parity passed on both adapters with validation disabled. The table compares median
+GPU times against the adaptive search in `3dfd7b4318`.
+
+| Input | RTX 4050 adaptive / candidate (ms) | Iris Xe adaptive / candidate (ms) | CPU / candidate PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture | 4.76 / 6.0 | 12.04 / 6.9 | 44.25 / 44.34 |
+| 256 × 256 opaque | 7.30 / 13.4 | 9.13 / 10.6 | 41.23 / 41.21 |
+| 256 × 256 cutout | 6.67 / 12.7 | 9.52 / 23.4 | 39.97 / 39.90 |
+| 512 × 512 opaque | 15.68 / 38.3 | 30.38 / 27.5 | 40.73 / 40.76 |
+| 512 × 512 cutout | 14.97 / 36.5 | 24.83 / 24.9 | 39.44 / 39.39 |
+
+The RTX 4050 took over twice as long at 512 pixels. Iris Xe results varied by
+input. Testing stopped before 2048 pixels. Further experiments use the adaptive
+search as their baseline.

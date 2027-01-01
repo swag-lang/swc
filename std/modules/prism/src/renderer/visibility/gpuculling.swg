@@ -366,7 +366,7 @@ struct GpuCulling
     // for the camera, beyond those of its queued views, and the words of the camera's value pool;
     // the seeds the instance culling may append, which bound the views the cut resolves. Before a
     // frame asks, a primitive has room for a few clusters of `startCasters` instances in each
-    // shadow view ([[GpuCulling.casterRoomOf]]), and the camera for every cluster and seed of every instance slot. The last
+    // shadow view ([[GpuCulling.casterRoomOf]]), and for every cluster of as many instances in the camera. The last
     // frame read back drew `classicCasters` seeded casters at their classic level,
     // `overflowCasters` of them for lack of room, and `classicCameras` of the camera's seeded
     // instances at their classic level, `overflowCameras` of them for lack of room;
@@ -377,6 +377,7 @@ struct GpuCulling
     cameraRooms:     Array!{MeasuredRoom}
     cameraPool:      MeasuredRoom
     seedRoom:        MeasuredRoom
+    testRoom:        MeasuredRoom     // The clusters that the second phase of occlusion tests again. Past it, a cluster draws in the first phase.
     startCasters:    u32 = 4
     classicCasters:  u32
     overflowCasters: u32
@@ -505,7 +506,7 @@ impl GpuCulling
     {
         if .clusters
         {
-            return {.buckets.toSlice(), .cut.output(), .cut.frames[.cut.current].outputDescriptor.index, .entries}
+            return {.buckets.toSlice(), .cut.output(), .cut.buffer.descriptor.index, .entries}
         }
 
         if .buckets.isEmpty()
@@ -658,6 +659,7 @@ impl GpuCulling
         .casterPool = {}
         .cameraPool = {}
         .seedRoom   = {}
+        .testRoom   = {}
     }
 
     // Returns the draws each cluster bucket of primitive `primitive`, of `clusters` clusters, holds
@@ -691,8 +693,7 @@ impl GpuCulling
     }
 
     // Returns the draws each cluster bucket of primitive `primitive` holds for the camera's seeded
-    // instances: what earlier frames asked for, or `start`, every cluster of every instance slot
-    // that places it, before any did.
+    // instances: what earlier frames asked for, or `start` before any did.
     mtd const cameraRoomOf(primitive: u32, start: u64)->u64
     {
         return primitive < .cameraRooms.count ? .cameraRooms[primitive].of(start) : start
@@ -1684,7 +1685,7 @@ impl Renderer
         {
             base       = try culling.cut.reserveTail(.device, counted)
             output     = culling.cut.output()
-            descriptor = culling.cut.frames[culling.cut.current].outputDescriptor.index
+            descriptor = culling.cut.buffer.descriptor.index
         }
 
         // A primitive the GPU culls without a ready bucket is measured all the same, as the CPU

@@ -1006,30 +1006,30 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(expect GpuCullBuffer.grownWords(Large * 32, Swag.U32.Max) == Large * 34)
     Swag.require(expect GpuCullBuffer.grownWords(Large * 10, Large * 10) == Large * 10)
 
-    var frame = ClusterCutFrame{outputCapacity: Large * 10}
-    for _ in ClusterCutFrame.SpareFrames - 1
+    var frame = ClusterCutBuffer{capacity: Large * 10}
+    for _ in ClusterCutBuffer.SpareFrames - 1
     {
-        Swag.require(not frame.sparesOutput(Large))
+        Swag.require(not frame.isSpare(Large))
     }
 
-    Swag.require(not frame.sparesOutput(Large * 6) and not frame.sparesOutput(Large), "a frame that uses the room did not start over")
-    for _ in ClusterCutFrame.SpareFrames - 2
+    Swag.require(not frame.isSpare(Large * 6) and not frame.isSpare(Large), "a frame that uses the room did not start over")
+    for _ in ClusterCutBuffer.SpareFrames - 2
     {
-        Swag.require(not frame.sparesOutput(Large))
+        Swag.require(not frame.isSpare(Large))
     }
 
-    Swag.require(frame.sparesOutput(Large))
-    frame.tailWords   = Large * 5
-    frame.outputSpare = 0
-    for _ in ClusterCutFrame.SpareFrames * 2
+    Swag.require(frame.isSpare(Large))
+    frame.tailWords = Large * 5
+    frame.spare = 0
+    for _ in ClusterCutBuffer.SpareFrames * 2
     {
-        Swag.require(not frame.sparesOutput(Large))
+        Swag.require(not frame.isSpare(Large))
     }
 
-    frame = {outputCapacity: Large}
-    for _ in ClusterCutFrame.SpareFrames * 2
+    frame = {capacity: Large}
+    for _ in ClusterCutBuffer.SpareFrames * 2
     {
-        Swag.require(not frame.sparesOutput(1))
+        Swag.require(not frame.isSpare(1))
     }
 }
 

@@ -541,7 +541,7 @@ impl Renderer
 
         let clusters = cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
         result.primitive = primitive
-        result.room      = .gpuCulling.cameraRoomOf(primitive, (result.slots[0] + result.slots[1]) * clusters)
+        result.room      = .gpuCulling.cameraRoomOf(primitive, Math.min(result.slots[0] + result.slots[1], .gpuCulling.startCasters) * clusters)
         result.ready     = true
         return result
     }
@@ -1149,7 +1149,7 @@ impl Renderer
             seeds.visibilityLimit = GpuClusterCut.visibilityLimit(.deviceMemory)
             seeds.lateTestLimit   = GpuClusterCut.lateTestLimit(.deviceMemory)
             let poolLimit = GpuClusterCut.gatedPoolLimit(.deviceMemory)
-            var ungatedSeeds, ungatedPool = 0_u64
+            var ungatedSeeds, ungatedPool, cameraStart = 0_u64
             for mesh in .meshFirst.count - 1
             {
                 for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seedFlags.count and seedFlags[primitive] and .seedsClusterCut(primitive)
@@ -1193,11 +1193,12 @@ impl Renderer
                         // The views of a primitive that is not gated have room for every
                         // instance, past the room of the gated ones.
                         let words = slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
-                        seeds.tests += slots * cast(u64, entry.clusterCount)
+                        seeds.testsFull += slots * cast(u64, entry.clusterCount)
                         if gated
                         {
                             seeds.seeds     += slots
                             seeds.poolWords += words
+                            cameraStart     += Math.min(slots, culling.startCasters) * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
                         }
                         else
                         {
@@ -1274,10 +1275,11 @@ impl Renderer
             // the gated views cannot take them ([[ClusterSeeding.gatedSeeds]]). The same limits hold
             // for them: while the classic pipelines of a forest build, most of its instances wait
             // for a frame that gates them, rather than ask for gigabytes.
+            seeds.tests      = Math.min(seeds.testsFull, culling.testRoom.of(GpuClusterCut.StartTests))
             seeds.seedsFull  = seeds.seeds
             seeds.poolFull   = seeds.poolWords
             seeds.gatedSeeds = Math.min(culling.seedRoom.ofShare(seeds.seeds), GpuClusterCut.gatedSeedLimit(.deviceMemory))
-            seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords), poolLimit)
+            seeds.gatedPool  = Math.min(culling.cameraPool.ofShare(seeds.poolWords, cameraStart), poolLimit)
             seeds.seeds      = seeds.gatedSeeds + Math.min(ungatedSeeds, GpuClusterCut.gatedSeedLimit(.deviceMemory))
             seeds.poolWords  = seeds.gatedPool + Math.min(ungatedPool, poolLimit)
 
@@ -1568,6 +1570,13 @@ impl Renderer
         {
             culling.seedRoom.low = 0
             culling.cameraPool.low = 0
+            culling.testRoom.low = 0
+        }
+
+        // A frame without room for a test only draws a cluster early: nothing is repaired.
+        if last.testsFull
+        {
+            discard culling.testRoom.observe(Math.min(header[GpuClusterCut.TestedWord], last.testsFull), last.tests, GpuClusterCut.StartTests)
         }
 
         // The pages that wait ask for their seeds in the frames that draw them, not in those between.
@@ -1697,10 +1706,9 @@ impl Renderer
                     }
                 }
             }
-            else
-            {
-                streamed.noteCasterDemand(cast #bit (f32, feedback.texels), streaming.plans, caster.paged)
-            }
+
+            // A caster that found no room for its clusters draws a level that is already there. A finer one would
+            // hold the mesh in both forms, for the frames that its room takes to grow.
         }
 
         if shortSeeds or

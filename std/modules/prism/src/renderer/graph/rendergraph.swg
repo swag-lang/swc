@@ -322,6 +322,7 @@ struct GraphHeap
     queue:    QueueKind
     size:     u64
     active:   bool     // Whether new placements go in it; a heap too small for a frame is replaced.
+    lastFull: u64      // Last frame that filled more than half of it.
     released: bool     // Whether a resource placed in it was destroyed, whose accesses no pooled resource records.
 }
 
@@ -475,6 +476,9 @@ impl RenderGraph
 {
     // Frames a pooled target stays alive unused, enough for a few frames in flight.
     const RetainFrames = 3_u64
+
+    // Frames in a row that leave a heap half empty, or unused, before the graph replaces it.
+    const ShrinkFrames = 32_u64
 
     // Bytes a heap's size is a multiple of, so that a slightly larger frame reuses it.
     const HeapGranularity = 1024_u64 * 1024
@@ -2312,15 +2316,21 @@ private impl RenderGraph
             active = index
         }
 
-        if active == .heaps.count or .heaps[active].size < extent
+        // One that recent frames left half empty goes the same way.
+        let size = (extent + HeapGranularity - 1) & ~(HeapGranularity - 1)
+        if active != .heaps.count and size > .heaps[active].size / 2
+        {
+            .heaps[active].lastFull = .poolFrame
+        }
+
+        if active == .heaps.count or .heaps[active].size < extent or .poolFrame - .heaps[active].lastFull >= ShrinkFrames
         {
             if active != .heaps.count
             {
                 .heaps[active].active = false
             }
 
-            let size = (extent + HeapGranularity - 1) & ~(HeapGranularity - 1)
-            let heap = GraphHeap{handle: try device.createHeap(kind, size), kind: kind, queue: queue, size: size, active: true}
+            let heap = GraphHeap{handle: try device.createHeap(kind, size), kind: kind, queue: queue, size: size, active: true, lastFull: .poolFrame}
             active = .heaps.count
             for slot, index in .heaps where not slot.handle.isValid()
             {
@@ -2669,8 +2679,8 @@ private impl RenderGraph
             }
         }
 
-        // A replaced heap goes with the last resource placed in it.
-        for ref heap, heapIndex in .heaps where heap.handle.isValid() and not heap.active
+        // A replaced heap goes with the last resource placed in it, and one that no frame places anything in too.
+        for ref heap, heapIndex in .heaps where heap.handle.isValid() and (not heap.active or .poolFrame - heap.lastFull >= ShrinkFrames)
         {
             var used = false
             for pooled in .pool where pooled.heap == heapIndex + 1

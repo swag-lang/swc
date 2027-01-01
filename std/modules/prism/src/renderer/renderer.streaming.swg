@@ -986,9 +986,6 @@ internal impl Renderer
             try vulkan.checkStreamTransfers()
         }
 
-        .meshStreaming?.pageUploads.reclaimCharges()
-        .meshStreaming?.pageUploads.trimIdle()
-        .imageStreaming?.uploads.trimIdle()
         if onlyPending
         {
             let clusterFeedbackPending  = try .collectLastClusterDemand()
@@ -1019,7 +1016,8 @@ internal impl Renderer
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
-        .meshStreaming?.pageUploads.reclaimCharges()
+        .meshStreaming?.pageUploads.trimIdle()
+        .imageStreaming?.uploads.trimIdle()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}
         defer work.finish()
         let streaming = profiler.beginJob("streaming")

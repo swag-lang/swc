@@ -75,7 +75,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
     let output   = cut.output()
-    let size     = cut.frames[cut.current].outputCapacity * #sizeof(u32)
+    let size     = cut.buffer.capacity * #sizeof(u32)
     let readback = expect gpu.createBuffer(BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
 

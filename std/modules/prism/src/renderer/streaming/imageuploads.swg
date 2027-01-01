@@ -20,7 +20,7 @@ struct MappedUploadPool
     device:       maybe *VulkanDevice
     buffers:      Array!{*MappedUpload}
     bytes:        u64
-    least:        u64 = 64 * 1024 * 1024     // Bytes that the pool may hold on any machine, and keeps when nothing loads.
+    least:        u64 = 64 * 1024 * 1024     // Bytes that the pool may hold on any machine.
     budget:       u64                        // Bytes that the device copies in the time a buffer stays lent, above `least` on a fast one.
     acquiredAt:   u64                        // Millisecond of the last loan.
     shared:       maybe *Streaming.StagingBudget
@@ -49,9 +49,11 @@ impl MappedUploadPool
     // fills, the copy and the frames in flight. Fewer buffers would leave the device waiting for the disk.
     const LoanFrames = 8_u64
 
-    // Destroys what a finished load leaves above `least`.
+    // Destroys the buffers that a finished load leaves.
     mtd trimIdle()
     {
+        .reclaimCharges()
+        .reclaimCharges()
         if not .exceedsIdle() or Time.monotonicMilliseconds() - .acquiredAt < 1000
         {
             return
@@ -59,11 +61,11 @@ impl MappedUploadPool
 
         let device       = unwrap .device
         let gpu: IDevice = device
-        .evict(gpu, device.graphicsCompleted(), .least)
+        .evict(gpu, device.graphicsCompleted(), 0)
     }
 
     // Returns whether the pool holds buffers that [[trimIdle]] gives back once nothing loads.
-    mtd const exceedsIdle()->bool => .device != null and .bytes > .least
+    mtd const exceedsIdle()->bool => .device != null and .bytes != 0
 
     private mtd evict(gpu: IDevice, completed, room: u64)
     {

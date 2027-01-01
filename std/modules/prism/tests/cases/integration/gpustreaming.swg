@@ -537,7 +537,7 @@ func culledCubes(gpu: Prism.IDevice, renderer: *Prism.Renderer, bucket: Prism.Cu
 {
     let culled   = renderer.viewState.gpuCulling.captured()
     let cut      = ref renderer.viewState.gpuCulling.cut
-    let size     = cut.frames[cut.current].outputCapacity * 4
+    let size     = cut.buffer.capacity * 4
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
 

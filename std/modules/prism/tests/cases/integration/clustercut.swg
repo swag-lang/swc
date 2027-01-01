@@ -623,10 +623,10 @@ func checkAppendedClusterHeaders(meshes: u64, grows: bool)
             if not room
             {
                 let output   = cut.output()
-                let entry    = cut.frames[0].outputDescriptor
+                let entry    = cut.buffer.descriptor
                 let capacity = cut.constants.testCapacity
                 requireError(try cut.reserveTail(gpu, TailWords + 1), Errors.OverflowError)
-                Swag.require(cut.output() == output and cut.frames[0].outputDescriptor == entry)
+                Swag.require(cut.output() == output and cut.buffer.descriptor == entry)
                 Swag.require(cut.constants.testCapacity == capacity)
             }
 

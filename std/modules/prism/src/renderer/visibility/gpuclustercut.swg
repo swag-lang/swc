@@ -77,6 +77,7 @@ impl ClusterCutBucket
 struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
+    buffer:    ClusterCutBuffer     // The cut buffer. The GPU alone reads and writes it, one frame after the other: the frame slots share it.
     current:   u32
     pipelines: [ClusterCutTables.ModeCount] PipelineHandle         // Those of the tables.
     constants: Shading.ClusterCutPush     // Of the current frame.
@@ -143,7 +144,8 @@ struct ClusterSeeding
     seedsFull:       u64                                      // What the gated seeds, the gated values and the casters' values would be with room for every instance slot of every seeded view:
     poolFull:        u64                                      // the measured rooms are shares of them, which hold as the views a frame seeds come and go.
     casterPoolFull:  u64
-    tests:           u64     // Clusters those views may list for the second phase of occlusion.
+    tests:           u64     // Clusters those views may list for the second phase of occlusion: what earlier frames listed ([[GpuCulling.testRoom]]),
+    testsFull:       u64     // and every cluster of every view.
     slots:           u64     // Instance slots of the world,
     slotWords:       u32     // and the words of the visibility of the seeded views of one slot.
     lateTestLimit:   u64 = 8 * 1024 * 1024     // Most words of the late tests ([[GpuClusterCut.lateTestLimit]]).
@@ -182,17 +184,22 @@ struct ClusterOcclusion
     buckets:        u32     // Buckets of the first lists; their second lists follow, then the buckets of the shadow views.
 }
 
+// The GPU buffer where a cut writes.
+struct ClusterCutBuffer
+{
+    output:     BufferHandle
+    descriptor: Descriptor
+    capacity:   u64     // Words.
+    tailWords:  u64     // Words the last frame kept after its cut ([[GpuClusterCut.reserveTail]]).
+    spare:      u32     // Frames in a row that used less than half of a large buffer.
+}
+
 // The buffers of the cut of one frame slot.
 struct ClusterCutFrame
 {
     views:            BufferHandle
     viewsDescriptor:  Descriptor
     viewData:         [..] u32       = []     // The mapped views, then the bucket table.
-    output:           BufferHandle
-    outputDescriptor: Descriptor
-    outputSpare:      u32     // Frames in a row that used less than half of a large cut buffer.
-    tailWords:        u64     // Words the last frame kept after its cut ([[GpuClusterCut.reserveTail]]).
-    outputCapacity:   u64     // Words.
     used:             u64     // Words of the cut buffer the cut of the current frame fills; the instances culled beside it follow ([[GpuClusterCut.reserveTail]]).
     readback:         BufferHandle
     readbackData:     [..] const u32 = []
@@ -216,6 +223,8 @@ struct ClusterCutFrame
     casterPoolFull:   u64     // then what the casters' pool and the gated ones would have been with room for every instance slot of every seeded view.
     poolFull:         u64
     seedsFull:        u64
+    tests:            u64      // Clusters that frame could list for the second phase of occlusion,
+    testsFull:        u64      // and those of every view.
     retainsShadows:   bool     // Whether some shadow views or pages of that frame were not drawn: its casters do not measure the rooms of a whole frame.
 }
 
@@ -390,6 +399,9 @@ impl GpuClusterCut
     // that have to fit in the same binding.
     const LateTestWords = 2_u64
 
+    // Late tests of a frame before one counted them.
+    const StartTests = 65536_u64
+
     // Returns the most words of the late tests: a part of the memory of the device, and 32 MiB at least.
     func lateTestLimit(memory: DeviceMemory)->u64 => memory.share(32 * 1024 * 1024, GatedPoolShare) / #sizeof(u32)
 
@@ -455,6 +467,7 @@ impl GpuClusterCut
     // the clusters in view their normal cones left out, the most workgroups a step dispatched,
     // and the frames whose resident cuts needed a workgroup per view.
     const VisitedWord = #offsetof(Shading.CutHeader.visited) / #sizeof(u32)
+    const TestedWord  = #offsetof(Shading.CutHeader.tested) / #sizeof(u32)
     const AwayWord    = #offsetof(Shading.CutHeader.faced) / #sizeof(u32)
     const WidestWord  = #offsetof(Shading.CutHeader.widest) / #sizeof(u32)
     const PassesWord  = #offsetof(Shading.CutHeader.converged) / #sizeof(u32)
@@ -826,18 +839,18 @@ impl GpuClusterCut
         // A large buffer that the frames stopped filling, as after the load of a scene, gives its
         // memory back to the streamed geometry.
         var fresh = false
-        if frame.sparesOutput(words)
+        if .buffer.isSpare(words)
         {
-            frame.releaseOutput(device)
+            .buffer.release(device)
         }
 
-        frame.tailWords = 0
-        if frame.outputCapacity < words
+        .buffer.tailWords = 0
+        if .buffer.capacity < words
         {
-            frame.releaseOutput(device)
-            frame.output           = try device.createBuffer(BufferDesc{size: outputCapacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
-            frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
-            frame.outputCapacity   = outputCapacity
+            .buffer.release(device)
+            .buffer.output     = try device.createBuffer(BufferDesc{size: outputCapacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            .buffer.descriptor = try device.createBufferDescriptor(.buffer.output, 0, 0)
+            .buffer.capacity   = outputCapacity
             fresh                  = true
         }
 
@@ -875,11 +888,13 @@ impl GpuClusterCut
         frame.casterPoolFull  = seeding.casterPoolFull
         frame.poolFull        = seeding.poolFull
         frame.seedsFull       = seeding.seedsFull
+        frame.tests           = tests
+        frame.testsFull       = occludes and stride ? seeding.testsFull : 0
         frame.demandRevision  = tables.revision
         .constants            = {tables: tables.tables.descriptor.index,
                                  residency: tables.residency.descriptor.index,
                                  views: frame.viewsDescriptor.index,
-                                 outputs: frame.outputDescriptor.index,
+                                 outputs: .buffer.descriptor.index,
                                  viewCount: cast(u32, views.count),
                                  listBase: cast(u32, listBase),
                                  listCapacity: cast(u32, pairs),
@@ -931,19 +946,19 @@ impl GpuClusterCut
         let base     = mandatory + tests * LateTestWords
         let required = base + words
         let capacity = try GpuCullBuffer.grownWords(required, limit)
-        if frame.outputCapacity < required
+        if .buffer.capacity < required
         {
-            frame.releaseOutput(device)
-            frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
-            frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
-            frame.outputCapacity   = capacity
-            .constants.outputs     = frame.outputDescriptor.index
-            .constants.resetWords  = .constants.listBase
+            .buffer.release(device)
+            .buffer.output     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
+            .buffer.descriptor = try device.createBufferDescriptor(.buffer.output, 0, 0)
+            .buffer.capacity   = capacity
+            .constants.outputs = .buffer.descriptor.index
+            .constants.resetWords = .constants.listBase
         }
 
         .constants.testCapacity = cast(u32, tests)
         frame.used      = base
-        frame.tailWords = words
+        .buffer.tailWords = words
         return base
     }
 
@@ -1091,9 +1106,9 @@ impl GpuClusterCut
 
         .recordLateStep(commands, constants, .Clear, 0, QueueArgs)
         .recordLateStep(commands, constants, .Emit, 0, QueueArgs)
-        commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
-        commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
+        commands.barrier(Barrier.ofBuffer(.buffer.output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(.buffer.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
+        commands.barrier(Barrier.ofBuffer(.buffer.output, .CopySource, .ShaderWrite))
     }
 
     // Records step `step` of the second phase with argument `argument`, from `constants`, as
@@ -1115,7 +1130,7 @@ impl GpuClusterCut
         where ends commands.barrierData
         where ends commands.commands
     {
-        for buffer in [.frames[.current].output, .visibility]
+        for buffer in [.buffer.output, .visibility]
         {
             var barrier = Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite)
             barrier.beforeStages = .Compute
@@ -1211,9 +1226,9 @@ impl GpuClusterCut
             .recordStep(commands, .Clear, 0, QueueArgs)
         }
 
-        commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
-        commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
+        commands.barrier(Barrier.ofBuffer(.buffer.output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(.buffer.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
+        commands.barrier(Barrier.ofBuffer(.buffer.output, .CopySource, .ShaderWrite))
     }
 
     // Records step `step` of the cut with argument `argument`, once what the steps before wrote is
@@ -1223,7 +1238,7 @@ impl GpuClusterCut
         where ends commands.barrierData
         where ends commands.commands
     {
-        let output  = .frames[.current].output
+        let output  = .buffer.output
         var barrier = Barrier.ofBuffer(output, .ShaderWrite, .ShaderWrite)
         barrier.beforeStages = .Compute
         barrier.afterStages  = .Compute
@@ -1248,14 +1263,14 @@ impl GpuClusterCut
             return
         }
 
-        let output = .frames[.current].output
+        let output = .buffer.output
         commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .IndirectArgument))
         commands.dispatchIndirect(output, (cast(u64, constants.seedBase) + arguments) * #sizeof(u32))
         commands.barrier(Barrier.ofBuffer(output, .IndirectArgument, .ShaderWrite))
     }
 
     // Returns the cut buffer of the current frame.
-    mtd const output()->BufferHandle => .frames.count ? .frames[.current].output : {}
+    mtd const output()->BufferHandle => .buffer.output
 
     // Returns the word of the cut buffer of the current frame where the values of the groups of its
     // view `view` start; whether its resident cut refines each group follows them.
@@ -1271,11 +1286,11 @@ impl GpuClusterCut
         for ref frame in .frames
         {
             frame.releaseViews(device)
-            frame.releaseOutput(device)
             frame.releaseReadback(device)
         }
 
         .frames.clear()
+        .buffer.release(device)
         .demand.clear()
 
         for ref pipeline in .pipelines
@@ -1289,10 +1304,37 @@ impl GpuClusterCut
     }
 }
 
-impl ClusterCutFrame
+impl ClusterCutBuffer
 {
     const SpareFrames = 32_u32     // Frames in a row that must leave a cut buffer half empty before it shrinks.
 
+    // Counts one more frame whose cut takes `words` words, and reports whether the cut buffer has
+    // been large and less than half used, its tail included, for `SpareFrames` frames in a row.
+    mtd isSpare(words: u64)->bool
+    {
+        let used  = words + .tailWords
+        let large = .capacity > GpuCullBuffer.GrowthWords * 2 and .capacity / 2 > used
+        .spare = large ? .spare + 1 : 0
+        return .spare >= SpareFrames
+    }
+
+    mtd release(device: IDevice)
+    {
+        .spare = 0
+        if .output.isValid()
+        {
+            device.destroyDescriptor(.descriptor)
+            device.destroyBuffer(.output)
+        }
+
+        .output     = {}
+        .descriptor = {}
+        .capacity   = 0
+    }
+}
+
+impl ClusterCutFrame
+{
     mtd clearFeedback()
     {
         .pending.clear()
@@ -1313,30 +1355,6 @@ impl ClusterCutFrame
         .views           = {}
         .viewsDescriptor = {}
         .viewData        = []
-    }
-
-    // Counts one more frame whose cut takes `words` words, and reports whether the cut buffer has
-    // been large and less than half used, its tail included, for `SpareFrames` frames in a row.
-    mtd sparesOutput(words: u64)->bool
-    {
-        let used  = words + .tailWords
-        let large = .outputCapacity > GpuCullBuffer.GrowthWords * 2 and .outputCapacity / 2 > used
-        .outputSpare = large ? .outputSpare + 1 : 0
-        return .outputSpare >= SpareFrames
-    }
-
-    mtd releaseOutput(device: IDevice)
-    {
-        .outputSpare = 0
-        if .output.isValid()
-        {
-            device.destroyDescriptor(.outputDescriptor)
-            device.destroyBuffer(.output)
-        }
-
-        .output           = {}
-        .outputDescriptor = {}
-        .outputCapacity   = 0
     }
 
     mtd releaseReadback(device: IDevice)

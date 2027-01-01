@@ -265,7 +265,7 @@ internal impl Renderer
     // away from the light: its level is chosen from the size of the view's texels at the caster,
     // with the rule of the camera and the error of [[Prism.Renderer.setMeshShadowLevelError]], and
     // switched rather than faded; the caster moves by the error of that level, in world units.
-    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->struct {level: u32, offset: f32}
+    mtd shadowLevel(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32, streams = true)->struct {level: u32, offset: f32}
     {
         var result: #returntype
         result.level = NoLevel
@@ -281,8 +281,8 @@ internal impl Renderer
         result.level  = gpu.levelFirst + level
         result.offset = .casterOffsets ? levels[level].error * measure.worldScale : 0
 
-        // The levels shadows ask for stream beside the camera's.
-        if let streaming = .meshStreaming
+        // The levels shadows ask for stream beside the camera's, with `streams`.
+        if let streaming = .meshStreaming where streams
         {
             if primitive < streaming.byPrimitive.count and streaming.byPrimitive[primitive] != MeshStreaming.NotStreamed
             {

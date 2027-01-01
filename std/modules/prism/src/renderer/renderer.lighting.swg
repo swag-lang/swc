@@ -900,7 +900,9 @@ private impl Renderer
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, mirrored, deformed)
             if try .materialPipelineReady(pipeline, cache)
             {
-                let level = .shadowLevel(world, view, item.instance, item.primitive)
+                // A caster that waits for its clusters asks for no finer level.
+                let waits = paged != PipelineCache.Missing and .gpuCulling.cutsOnGpu
+                let level = .shadowLevel(world, view, item.instance, item.primitive, streams: not waits)
                 .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters, moving: moving)
             }
             else

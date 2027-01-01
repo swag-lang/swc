@@ -1552,3 +1552,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: Record the requested and reserved camera seed counts and feedback by frame, including
   delayed readback and overflow, and reproduce before changing admission or capacity growth.
 - Done when: Repeated physical-GPU runs converge without camera seed overflow or lost coverage.
+
+### std.prism.geometry.125 — Give each instance only the visibility words of its own mesh
+
+- Tags: #optimize #gpu #3d #memory
+- Evidence: The visibility of the clusters reserves, for every scene slot, the words of the largest
+  mesh. In DerelictCorridor, 20,900 slots take 1,244 words each, 115 MB, while the sum of the words
+  that each instance needs is 3.56 million, 14 MB.
+- Next: Allocate on the GPU the words of the seeds in view, with a table from slot and primitive to
+  their place, and alternate between two halves so that a frame reads the places of the previous one.
+  The header that names the slot, the mesh and the stamp already validates an entry.
+- Done when: The memory follows the clusters in view, occlusion keeps its two phases when the camera
+  moves and when a slot is reused, and a shortage of room draws an instance as newly visible.
+- Related: std.prism.geometry.124

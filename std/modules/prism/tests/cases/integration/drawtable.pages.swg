@@ -125,7 +125,7 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let allocation = renderer.drawTable().buffer.buffer
     let beforeTrim = expect Prism.readTarget(gpu, target)
-    for slot in 448 until instances.count
+    for slot in 384 until instances.count
     {
         world.remove(instances[slot])
     }
@@ -136,7 +136,7 @@ using Core, Core.Math
     Swag.require(renderer.drawTable().binding() & Shading.PagedDrawRecords == 0)
     Swag.require(differingPixels(beforeTrim, trimmed) > 0)
 
-    for slot in 448 until instances.count
+    for slot in 384 until instances.count
     {
         let scale = Matrix4x4.createScale({slot % 2 ? -0.28 : 0.28, 0.22, 0.35})
         let x = slot == 511 ? 1.5 : 900 + cast(f32, slot)

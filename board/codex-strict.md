@@ -1,3 +1,3 @@
-updated: 20270101T050924Z
-doing: Prompt 3 : vérification strict de la préparation des sources runtime embarquées
-files: std/modules/compiler/src/semantic/runtime/sourcetext.swg, std/modules/compiler/tests/cases/functional/driver.runtime.swg, backlog/design.safety.md
+updated: 20270101T051822Z
+doing: Prompt 3 : réduire le contrat wait natif et la provenance des vues possédées
+files: std/modules/compiler/src/semantic/strict/{memory,threads}, tests/strict/open/memory.variadic_owned.swg, backlog/design.safety.md

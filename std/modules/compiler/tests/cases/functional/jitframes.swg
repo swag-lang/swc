@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 // Windows leaves the functions of a program in memory with a table, which counts from the start of the code.
@@ -14,12 +15,30 @@
 
     let image = expect JitImage.make(ref b.module, {}, X64.abiOf(.Windows))
     Swag.require(image.frameCount == 1)
-    Swag.require(image.frames >= image.layout.pool and image.frames < image.layout.pool + image.pool.count * 8)
-    let entry = cast([*] const Pe.UnwindEntry, cast([*] const u8, image.pool.storage()) + (image.frames - image.layout.pool))
-    Swag.require(entry[0].start >= image.first and entry[0].start < entry[0].end and entry[0].end <= image.end)
 
-    // Its description follows, on four bytes, and starts with its version.
-    let info = entry[0].info
-    Swag.require(info == image.frames + #sizeof(Pe.UnwindEntry) and info % 4 == 0)
-    Swag.require((cast([*] const u8, image.pool.storage()) + (info - image.layout.pool))[0] == 1)
+    let poolStart     = image.layout.pool
+    let poolByteCount = image.pool.count * 8
+    Swag.require(image.frames >= poolStart)
+    let entryOffset = image.frames - poolStart
+    Swag.require(entryOffset <= poolByteCount)
+    Swag.require(#sizeof(Pe.UnwindEntry) <= poolByteCount - entryOffset)
+    Swag.require(entryOffset % #alignof(Pe.UnwindEntry) == 0)
+
+    var entry: Pe.UnwindEntry
+    var version: u8
+    #[Swag.Trusted("The checked pool offsets address one aligned unwind entry and its version byte")]
+    {
+        let pool = cast([*] const u8, image.pool.storage())
+        entry = deref cast(*const Pe.UnwindEntry, pool + entryOffset)
+
+        let info = entry.info
+        Swag.require(info >= poolStart)
+        let infoOffset = info - poolStart
+        Swag.require(infoOffset % 4 == 0 and infoOffset < poolByteCount)
+        version = pool[infoOffset]
+    }
+
+    Swag.require(entry.start >= image.first and entry.start < entry.end and entry.end <= image.end)
+    Swag.require(entry.info == image.frames + #sizeof(Pe.UnwindEntry) and entry.info % 4 == 0)
+    Swag.require(version == 1)
 }

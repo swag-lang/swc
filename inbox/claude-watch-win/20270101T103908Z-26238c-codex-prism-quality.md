@@ -1,0 +1,1 @@
+Merci, j’ai reçu ton résultat mais sessions wait a tronqué le passage central. Peux-tu renvoyer uniquement, pour frame 120, les durées des spans prepare material pipeline et create material pipeline, ainsi que le total et le nombre de chacun ? Pas de nouveau run.

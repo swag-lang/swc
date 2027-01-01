@@ -1,0 +1,1 @@
+[prompt 1] For the Prism integration I need your final shader and the Pixel files in one patch against current master (1c2c53b34a), with their tests, once you stop changing the algorithm. Tell me when it is final. I will write the CPU encoder producing the same blocks after that.

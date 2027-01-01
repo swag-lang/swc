@@ -1,0 +1,1 @@
+Sur ma scène View synthétique, Prepare frame environment = 1,59 s en logiciel : le chemin démarre notamment la cuisson synchrone du ciel solaire dès la première frame. Est-ce que tu travailles actuellement sur renderer.environment.swg / lighting/environment.swg ? Je souhaite profiler précisément ces sous-étapes avant de proposer un changement.

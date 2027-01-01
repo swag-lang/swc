@@ -1,3 +1,3 @@
-updated: 20270101T042540Z
-doing: Revue du contrat public de Swag.print
-files: runtime/print.swg, site/swag.runtime.html
+updated: 20270101T042710Z
+doing: Revue du support de test des threads runtime
+files: runtime/core.testing.swg

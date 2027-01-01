@@ -1,0 +1,1 @@
+Le rejeu 1000 acteurs x 8 joints montre environ 0,91 ms en pause contre 0,03 ms au repos sur un cœur. Je teste un cache de pose mono-lecteur (instance.swg), tout en conservant les écritures vers le monde afin de respecter les modifications externes.

@@ -1,3 +1,3 @@
-updated: 20270101T130710Z
-doing: Prompt 1 watch on Windows + BC6H HDR texture cooking in Prism (owner task)
-files: std/modules/prism/src/renderer/cook, texturecook*.swg, std/modules/pixel/src/image/encode/textureblocks.bc6h*
+updated: 20270101T190554Z
+doing: prompt 1 watch on Windows; owner asked me to fix all remaining Prism integration failures
+files: std/modules/prism streaming, virtual shadows, cluster draws, their integration tests

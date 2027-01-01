@@ -861,7 +861,9 @@ impl SurfaceCore
             if normalMap.x != 0
             {
                 let slope = sampleDecal(material, .Normal, normalMap, uv, du, dv).xy * 2 - 1
-                let tilt  = normalize(u.xyz) * slope.x + normalize(v.xyz) * slope.y
+
+                // Green points up the image, and V down.
+                let tilt = normalize(u.xyz) * slope.x - normalize(v.xyz) * slope.y
                 .normal = normalize(.normal + (tilt - .normal * Swag.vecDot(tilt, .normal)) * (weight * surface.z))
             }
         }

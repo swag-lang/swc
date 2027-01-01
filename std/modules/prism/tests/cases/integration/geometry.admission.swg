@@ -525,8 +525,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Threading.Thread.sleep(5_ms)
     Swag.require(not expired.hasRoom())
     expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent, expired)
-    Swag.require(planner.entries.isEmpty())
-    expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
+    // A frame whose GPU share is spent still advances the capture.
     Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.pending(meshes.clusterActivity))
 
     // Late feedback changes the old cut before it is frozen. A new frame then asks

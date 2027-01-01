@@ -1,3 +1,3 @@
-updated: 20270101T100612Z
-doing: Prompt 3: migrate small GUI example pages
-files: examples/modules/gui2/src/pages
+updated: 20270101T100629Z
+doing: Prompt 3: migrate remaining pixel5 pages
+files: examples/modules/pixel5/src/pages

@@ -255,7 +255,7 @@ impl GpuTextureEncoder
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
         let count     = (rows + band - 1) / band
-        var staging: Array!{u8}
+        var staging, upcoming: Array!{u8}
         if split
         {
             bytes.reserve(outputSize)
@@ -263,6 +263,10 @@ impl GpuTextureEncoder
             #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
             {
                 staging.resizeUninitialized(capacity)
+                if count > 1
+                {
+                    upcoming.resizeUninitialized(capacity)
+                }
             }
         }
 
@@ -275,40 +279,52 @@ impl GpuTextureEncoder
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if staging.count
+            if split
             {
-                let staged = staging.toSlice()[until uploadSize]
                 let rgb = source.pixelFormat == .RGB8
-                if index >= 2
+                if index == 0
                 {
-                    // Prepare the next upload while the caller waits for this
-                    // slot and copies its previous result. Join before upload.
-                    var jobs: Swag.TaskGroup
-                    jobs.spawn(func|data, staged, width, rgb, channels|()
-                    {
-                        packColorBand(data, staged, width, rgb, channels)
-                    })
-                    try slot.collect(device, bytes)
+                    packColorBand(data, staging.toSlice(), width, rgb, channels)
                 }
                 else
                 {
-                    packColorBand(data, staged, width, rgb, channels)
+                    swap(ref staging, ref upcoming)
                 }
-
-                try slot.prepare(device, staged, uploadSize, size, width, channels, .Gray8)
             }
             else
             {
                 try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
             }
+
+            // Only the calling thread touches device mappings. Overlap the next
+            // band's packing with this upload, submission and previous readback.
+            var jobs: Swag.TaskGroup
+            if index + 1 < count
+            {
+                let end    = Math.min(last + band * 4, height)
+                let stride = cast(u64, source.rowStride)
+                let next   = pixels[(height - end) * stride until (height - last) * stride]
+                let target = upcoming.toSlice()[until inputSize / height * (end - last)]
+                let rgb    = source.pixelFormat == .RGB8
+                jobs.spawn(func|next, target, width, rgb, channels|()
+                {
+                    packColorBand(next, target, width, rgb, channels)
+                })
+            }
+
+            if split
+            {
+                try slot.prepare(device, staging.toSlice()[until uploadSize], uploadSize, size, width, channels, .Gray8)
+            }
+
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
+            if index != 0
+            {
+                try .buffers[(index - 1) & 1].collect(device, bytes)
+            }
         }
 
-        for index in count - Math.min(count, 2) until count
-        {
-            try .buffers[index & 1].collect(device, bytes)
-        }
-
+        try .buffers[(count - 1) & 1].collect(device, bytes)
         if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
         {
             .buffers[0].release(device)

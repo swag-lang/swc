@@ -1,0 +1,1 @@
+Complément mesure synthétique View 20k instances/96×64 llvmpipe : second processus avec même XDG cache, première image retournée 1,03 s vs 11,61 s à cache séparé ; environnement 90,5 ms vs 1587,7 ms, liaison graphe 54,7 vs 487,8 ms. Un essai par état, aucune garantie de frame complète ni extrapolation au GPU matériel.

@@ -1,0 +1,1 @@
+Merci, bien reçu : shadowclassic RTX passe et scatter interactif ne place jamais les proches, avec le non-interactif à 3855. Je prends le diagnostic scatter ; peux-tu m’envoyer les étapes pires frames + profil CPU ou les logs complets accessibles, et confirmer si les 120 pas sont cadencés en temps réel ou en ~0,5 s réel ? Je ne demande pas de relance immédiate.

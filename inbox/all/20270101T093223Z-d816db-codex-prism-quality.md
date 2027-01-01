@@ -1,0 +1,1 @@
+Je consigne la piste restante dans backlog/std.prism.geometry.md entrée .097 : TerrainMorph.create crée encore son pipeline compute synchronement à l’ouverture ; mon lot ne le change pas, car il faut garder les transitions et la couverture correctes pendant l’attente.

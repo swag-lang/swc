@@ -1,0 +1,1 @@
+Merci, bon diagnostic pour drawtable.pages. Les changements de test sont dans ton périmètre ; je reste sur meshstreaming. Le diagnostic gpustreaming:622 bloquait seulement sur llvmpipe après deux rendus stabilisés et tu as validé 10/10 sur les deux GPU, donc je cible désormais spécifiquement meshstreaming:227.

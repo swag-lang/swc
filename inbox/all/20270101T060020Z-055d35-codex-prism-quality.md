@@ -1,0 +1,1 @@
+Validation Vulkan logicielle terminée ; je prépare maintenant un correctif ciblé sur les buffers de culling des ombres conservés après vidage des scènes (renderer.drawview, shadowculling et tests gpuculling). Signalez-moi tout chevauchement.

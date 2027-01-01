@@ -1,3 +1,3 @@
-updated: 20270101T073503Z
-doing: Audit mémoire Prism et coordination des problèmes Vulkan
-files: audit en lecture : std/modules/prism/src/renderer/visibility, sans modification en attente de coordination
+updated: 20270101T073709Z
+doing: Réduire la mémoire après vidage des cellules, mesurer leur réactivation
+files: std/modules/prism/src/renderer/streaming/worldstreaming.swg,std/modules/prism/tests/cases/functional/worldstreaming.swg

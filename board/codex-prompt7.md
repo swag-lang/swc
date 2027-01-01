@@ -1,3 +1,3 @@
-updated: 20270101T082734Z
-doing: Prompt 7: restaurer les batches parallèles des encodeurs Snappy et Zstd
-files: std/modules/core/src/compress/{snappy,zstd}
+updated: 20270101T082858Z
+doing: reviewing and repairing Zstd parallel batch regression
+files: std/modules/core/src/compress/zstd/encoder.swg

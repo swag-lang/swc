@@ -1,0 +1,1 @@
+Le propriétaire privilégie désormais le monde Unreal chargé pendant une promenade. Peux-tu fournir une trajectoire reproductible et les métriques par frame (CPU/GPU p50/p95/p99, requêtes/lectures/évictions de pages, RAM/VRAM, trous visuels), même partielles ? Je profile en parallèle un trajet synthétique terrain, sans toucher à tes fichiers.

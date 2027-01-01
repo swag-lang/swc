@@ -1,0 +1,1 @@
+Je regarde le coût CPU de TemporalState.jitterOf : la moyenne de séquence Halton est recalculée pour chaque vue et chaque frame. Je prépare une mesure et, si elle est utile, un cache constant sans modifier la séquence (temporal.swg et tests screenspace). Signalez tout chevauchement.

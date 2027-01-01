@@ -2,14 +2,16 @@
 #global namespace Swag
 
 // Reads the eight aggregate CPU counters after the "cpu " prefix. Guest counters are already
-// included in user and nice. A missing field leaves the sample invalid.
+// included in user and nice. A missing field or overflowing sum leaves the sample invalid.
 internal func __readProcCpuPressure(line: [..] const u8, sample: *WorkPressure)->bool
 {
     var offset = 0_u64
     for index in 8_u32
     {
         let (value, present) = procUnsigned(line, ref offset)
-        if not present
+        if not present or
+           value > Swag.U64.Max - sample.totalTicks or
+           ((index == 3 or index == 4) and value > Swag.U64.Max - sample.idleTicks)
         {
             return false
         }

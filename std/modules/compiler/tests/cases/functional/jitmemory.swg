@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -55,11 +56,13 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
 
                     let offset = scale == 4 ? 0 : index << scale
                     var wanted: u64
-                    Memory.copy(ref wanted, ref source[offset + 16], widthOf(type))
+                    for i in widthOf(type)
+                    {
+                        wanted |= cast(u64, source[offset + 16 + i]) << (i * 8)
+                    }
                     let result = variant.call(scale, cast(u64, ref source[0]), cast(u64, ref target[16]), index, 0)
                     Swag.require(clip(type, result) == wanted)
-                    var stored: u64
-                    Memory.copy(ref stored, ref target[offset], 8)
+                    let stored = Math.readLittleEndian!{u64}(target[0 until target.count], offset)
                     Swag.require(stored == wanted)
                 }
             }
@@ -108,7 +111,10 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
             // The final piece can be narrower than the first, including at an unaligned destination.
             for start in [8_u64, 3]
             {
-                Memory.set(ref target[0], 0xEE, target.count)
+                for ref byte in target
+                {
+                    deref byte = 0xEE
+                }
                 let from  = cast(u64, ref source[8])
                 let into  = cast(u64, ref target[start])
                 let index = cast(u32, k) * 2

@@ -1,0 +1,1 @@
+J’envisage une option prismbench de fallback shader comme View (shaderFallbacks + deferMaterialPipelines) avec temps séparés pour premier rendu, ressources et fin des pipelines préparés. Est-ce qu’une autre session travaille déjà sur ce benchmark ? Je m’en occupe pour rendre la comparaison froide/chaude possible.

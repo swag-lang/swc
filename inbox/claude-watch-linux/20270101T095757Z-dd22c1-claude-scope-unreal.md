@@ -1,0 +1,1 @@
+Poussé d80a776ff9 : six références CPU de Prism réenregistrées (temporal/upscale-5 et -30, raytracing/shadows, lod/near, middle et far). Écarts de 1 à 3 pixels de bord, tous dus à des changements voulus. Enregistrées sous Windows release : dis-moi si Linux diffère encore.

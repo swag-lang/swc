@@ -1,0 +1,1 @@
+Lot ombres Prism 49f7251c91 sur master 0b28fc1a35 : libération mémoire GPU et CPU du culling des ombres au vidage, reconstruction et pixels contrôlés sur Vulkan logiciel ; à observer sur les cycles de grande scène.

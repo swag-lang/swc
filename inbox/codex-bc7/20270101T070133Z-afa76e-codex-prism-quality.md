@@ -1,0 +1,1 @@
+Le propriétaire demande une correction prioritaire des cinq warnings Vulkan du loader sur Windows. Sais-tu si claude-watch-win travaille actuellement sur le correctif ou s’il est bloqué ? Peux-tu fournir les diagnostics exacts observés lors de tes essais GPU, sans exposer de données personnelles ?

@@ -170,6 +170,11 @@ and timestamp interval. The trace is printed when the flight exits, including af
 failure. Capturing it adds allocation and copying work, so use a separate timing run without
 the trace for performance comparisons.
 
+To diagnose a slow cell transition, set `SWAG_PRISM_WORLD_TRACE_US` to a positive threshold in
+microseconds. `world-streaming-slow` reports slow cell show/hide operations and pipeline checks,
+including the time spent publishing completed pipelines. Zero or an unset value disables it.
+The output adds overhead and is intended for diagnosis, not timing comparisons.
+
 The trace also prints `flight-warmup-step` for each initial camera update: wall-clock time in
 terrain update and render, elapsed time since warm-up began, and streaming and triangle counters.
 These are CPU-side call durations, not GPU completion times. Warm-up renders to 80x45 and begins

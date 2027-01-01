@@ -443,6 +443,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   three misses in another run, but its submission still took 1.39 s: no latency improvement is
   established. GPU spans on this software device include CPU execution and submission gaps. The
   environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
+- Evidence: a bounded worker look-ahead for per-primitive UV-density calculation was tested
+  during `prepareSceneGeometry` on 128 distinct meshes totaling 640,000 mapped triangles, using
+  the recording device. The isolated calculation fell from about 5.9–6.7 ms serial to 2.8–3.0 ms
+  in one three-sample sweep, but five alternating process pairs showed no clear full-upload gain:
+  the median of each process's third upload was 64.5 ms before and 62.8 ms with the prototype,
+  with much larger outliers in both. The prototype was discarded; these synthetic numbers do
+  not measure GPU upload or first visible frame. Profile larger file-backed scenes before
+  introducing parallel work or delaying the first primitive to calculate every density in advance.
 - Evidence: RTX 4050 `prismbench` on a file-backed tern inlet at 960x540, with fresh local
   asset-cook and shader caches then reused, returned its first readback at 3.30 s cold and
   45/44 ms warm, measured from import. Device and renderer opening took another 1.92 s cold
@@ -1551,6 +1559,20 @@ window samples the scene texture directly. Headless callers can request CPU read
   three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
   the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
   frames; measure mixed and all-streamed Unreal views separately.
+- Evidence: `Renderer.streamingAllowsOverlap` rejects early preparation whenever any image or
+  mesh streaming entry is active, including fully resident entries. The functional renderer test
+  confirms that an active cell disables overlap and that it resumes after the last cell retires.
+  This is a conservative ownership boundary: publication at handover can change the resources
+  and lists that early preparation reads. Separate or snapshot those reads and mutations before
+  allowing a loaded streamed world to overlap frames; measure the effect on a moving `View`
+  with identical poses and residency. The test proves the scheduling choice, not its cost.
+- Evidence: a native Linux probe of `RaySelection.update` with one million slots compared the
+  existing temporary bitmap with an in-place bitmap and atomic change flag. Across five
+  alternating process pairs, each reporting three 20-update averages, the median stable-selection
+  cost was 1.46 ms before and 1.49 ms after; when half the slots changed each update it was
+  2.82 ms before and 3.12 ms after. The in-place variant was discarded. Avoiding only the
+  125,000-byte temporary bitmap did not improve this scan; investigate spatial selection or
+  reuse across small camera moves, preserving boundary changes and ray identity.
 - Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
   RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
   with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491
@@ -1877,6 +1899,18 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.212 — Release host data that loading and streaming no longer read
 
 - Tags: #optim #memory #3d #streaming
+- Progress: frame-only world mirrors in `View` release the producer's node parents, world
+  transforms, reachability, visibility and refresh revisions after a full handoff. The producer
+  keeps them; placement maps and deformation palettes stay in the mirrors for rays and drawing.
+  Public `WorldHandoff.receive` and `receiveFrame` keep their previous full snapshot. The first
+  handoff still copies those arrays before releasing them; later relays from the reduced mirror
+  do not copy them.
+- Evidence: a native Linux synthetic run with 200,000 nodes, one producer, one mirror and two
+  frame relays retained 46.8 MB of these arrays before and none in the render-only mirrors.
+  Across three alternating process pairs, resident and peak RSS at the final snapshot fell by
+  31–44 MiB. The individual node transforms were simple translations. This is not a measurement
+  of an Unreal level, and the first copy's transient peak remains. A single-mirror sample
+  returned the arrays to the allocator but did not reduce RSS.
 - Evidence: a reading audit of 2026-12-31, not measured. The first upload of a still world now writes its draw
   records in chunks and keeps no mirror; its upload staging, about 280 MB for two million slots, still lives until
   the submission. `RenderWorld` keeps per-slot columns that stay zero in a still world, about 25 bytes a slot, and

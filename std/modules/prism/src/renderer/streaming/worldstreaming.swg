@@ -152,6 +152,7 @@ struct WorldStreaming
     origin:        WorldCell
     cellSize:      u32 = 1
     windResponses: HashTable!{u32, f32}
+    traceThresholdUs: u64     // Optional slow-transition diagnostic; zero leaves it disabled.
 }
 
 private struct SetWindArguments
@@ -283,7 +284,28 @@ impl WorldStreaming
         }
 
         renderer.resizeCellAssetRefs()
-        return {renderer, world, Atomic.add(ref g_MountId, 1)}
+        var result = WorldStreaming{renderer, world, Atomic.add(ref g_MountId, 1)}
+        result.traceThresholdUs = catch StrConv.toU64(Env.variable("SWAG_PRISM_WORLD_TRACE_US")) orelse 0
+        return #move result
+    }
+
+    // Emits only operations that exceed the opt-in threshold. The trace itself costs time.
+    private mtd traceSlow(stage: string, id, start: u64, publicationTicks: u64 = 0)
+    {
+        let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - start) / 1000
+        if elapsed >= .traceThresholdUs
+        {
+            var grid = false
+            var coordinate: WorldCell
+            if let found = .cells.tryFind(id)
+            {
+                grid = found.value.onGrid
+                coordinate = found.value.coordinate
+            }
+            Console.printf("world-streaming-slow stage=% cell=% grid=% x=% z=% elapsed_us=% publication_us=%\n",
+                           stage, id, grid, coordinate.x, coordinate.z, elapsed,
+                           Gpu.monotonicTicksToNanoseconds(publicationTicks) / 1000)
+        }
     }
 
     // Releases the registered cells and their instances when the controller is dropped.
@@ -831,6 +853,8 @@ impl WorldStreaming
     mtd setVisible(id: u64, visible: bool)->bool
         where ends any RenderWorld.freeSlots
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
+        defer if started { .traceSlow(visible ? "show" : "hide", id, started) }
         let found = .cells.tryFind(id)
         if not found
         {
@@ -990,6 +1014,8 @@ impl WorldStreaming
     mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
         where ends any RenderWorld.freeSlots
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
+        defer if started { .traceSlow("transition", proxy, started) }
         if not children.count
         {
             return false
@@ -1158,6 +1184,9 @@ impl WorldStreaming
     // a switch needs the normal variants on the side that will remain visible.
     private mtd detailPipelinesReady(proxy: u64, children: [..] const u64, detailed, fading: bool)->bool
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
+        var publicationTicks = 0_u64
+        defer if started { .traceSlow("pipelines", proxy, started, publicationTicks) }
         let renderer = unwrap .renderer
         if let device = renderer.deferredPipelines
         {
@@ -1166,7 +1195,12 @@ impl WorldStreaming
                 return false
             }
 
+            let publishing = started ? Time.monotonicTicks() : 0_u64
             device.publishCompletedPipelines()
+            if publishing
+            {
+                publicationTicks = Time.monotonicTicks() - publishing
+            }
             let camera = ref renderer.frameSlots[renderer.frameSlot].camera
             var ready = true
             if fading or not detailed
@@ -1344,6 +1378,7 @@ impl WorldStreaming
     mtd remove(id: u64)->bool
         where ends any RenderWorld.freeSlots
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
         let found = .cells.tryFind(id)
         if not found
         {
@@ -1358,6 +1393,11 @@ impl WorldStreaming
 
         let entry = unwrap .cells.tryFind(id)
         .releaseCell(ref entry.value)
+        // Record while the cell's grid coordinates are still available.
+        if started
+        {
+            .traceSlow("release", id, started)
+        }
         .cells.remove(id)
         return true
     }

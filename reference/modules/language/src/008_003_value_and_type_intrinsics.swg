@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Counts and Data Pointers
@@ -26,12 +27,15 @@ must not outlive its backing memory.
 {
     var bytes = ['S'_u8, 'w'_u8, 'a'_u8, 'g'_u8]
 
-    let slice = Swag.makeSlice(ref bytes[0], bytes.count)
-    let text  = Swag.makeString(ref bytes[0], bytes.count)
+    #[Swag.Trusted("Both views use the four-byte array, which stays alive through their reads")]
+    {
+        let slice = Swag.makeSlice(ref bytes[0], bytes.count)
+        let text  = Swag.makeString(ref bytes[0], bytes.count)
 
-    #assert(#typeof(slice) == #type [..] u8)
-    Swag.require(slice.count == 4)
-    Swag.require(text == "Swag")
+        #assert(#typeof(slice) == #type [..] u8)
+        Swag.require(slice.count == 4)
+        Swag.require(text == "Swag")
+    }
 }
 
 /**
@@ -47,11 +51,14 @@ so like 'Swag.makeSlice' above, it must not outlive the storage it points at.
 #test
 {
     var value = 42
-    let view  = Swag.makeAny(ref value, s32)
+    #[Swag.Trusted("The any view refers to the live local s32 value")]
+    {
+        let view = Swag.makeAny(ref value, s32)
 
-    Swag.require(Swag.kindOf(view) == s32)
-    Swag.require(view.buffer == ref value)
-    Swag.require(assume cast(s32, view) == 42)
+        Swag.require(Swag.kindOf(view) == s32)
+        Swag.require(view.buffer == ref value)
+        Swag.require(assume cast(s32, view) == 42)
+    }
 }
 
 /**

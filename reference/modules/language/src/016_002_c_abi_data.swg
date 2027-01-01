@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Data at a C ABI Boundary
@@ -12,10 +13,13 @@ trailing zero; take its data pointer before casting that pointer to 'cstring'.
 #test
 {
     let literal = "Swag"
-    let text    = cast(const cstring, literal.buffer)
-    Swag.require(text.count == 4)
-    Swag.require(text[0] == 'S'_u8)
-    Swag.require(text[3] == 'g'_u8)
+    #[Swag.Trusted("The string literal has a trailing zero and four readable bytes")]
+    {
+        let text = cast(const cstring, literal.buffer)
+        Swag.require(text.count == 4)
+        Swag.require(text[0] == 'S'_u8)
+        Swag.require(text[3] == 'g'_u8)
+    }
 }
 
 /**

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Swag
 
@@ -411,8 +412,11 @@ eight values through eight indices.
     Swag.require(ints[0] == 1 and ints[1] == -1 and ints[2] == 32767 and ints[3] == -32768)
 
     var lookup: [5] s32 = [10, 20, 30, 40, 50]
-    let found = cast([4] s32, Swag.vecGather(lookup.buffer, cast(#simd [4] u32, [4, 0, 3, 1])))
-    Swag.require(found[0] == 50 and found[1] == 10 and found[2] == 40 and found[3] == 20)
+    #[Swag.Trusted("All four gather indices are within the five-element lookup array")]
+    {
+        let found = cast([4] s32, Swag.vecGather(lookup.buffer, cast(#simd [4] u32, [4, 0, 3, 1])))
+        Swag.require(found[0] == 50 and found[1] == 10 and found[2] == 40 and found[3] == 20)
+    }
 }
 
 /**
@@ -555,7 +559,10 @@ read. A zero group count leaves the state untouched. Guard this overload with
         state[3, 6] = 3
         input[15]   = 17
         input[255]  = 19
-        Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
+        #[Swag.Trusted("One group reads exactly 256 bytes from input and writes within the six-row state")]
+        {
+            Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
+        }
         Swag.require(state[0, 0] == (10 ^ 17))
         Swag.require(state[3, 6] == (6 ^ 19))
     }
@@ -575,7 +582,10 @@ this overload with '.CarrylessMultiply512'.
         state[0, 0] = 5
         state[4, 0] = 2
         input[0]    = 17
-        Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
+        #[Swag.Trusted("One group reads exactly 256 bytes from input and writes within the five-row state")]
+        {
+            Swag.vecCarrylessMul2XorQuad(ref state, input.buffer, 1)
+        }
         Swag.require(state[0, 0] == (10 ^ 17))
     }
 }
@@ -596,7 +606,10 @@ prefix by 64 times the previous lane's byte sum. Both output rows wrap modulo
         input[0]   = 3
         input[64]  = 5
         weights[0] = 2
-        Swag.vecWeightedByteSums(ref result, input.buffer, ref weights, 2)
+        #[Swag.Trusted("Two groups read 128 input bytes and 64 weights, and write within the two output rows")]
+        {
+            Swag.vecWeightedByteSums(ref result, input.buffer, ref weights, 2)
+        }
         Swag.require(result[0, 0] == 8)
         Swag.require(result[1, 0] == 208)
     }

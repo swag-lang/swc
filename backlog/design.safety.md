@@ -951,8 +951,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
   All 13 standard module setup files have the file-level annotation. The target-aware
-  inventory with tests counts 1,792 of 3,196 production files and 1,117 of 2,741 test files
-  strict for Linux. It counts 1,706 of 3,098 production files and 1,080 of 2,653 test files
+  inventory with tests counts 1,793 of 3,196 production files and 1,117 of 2,741 test files
+  strict for Linux. It counts 1,707 of 3,098 production files and 1,080 of 2,653 test files
   strict for Windows.
 
   | Area | Unmarked source files | Unmarked test files |
@@ -960,7 +960,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 78 of 351 |
+  | `core` | 57 of 407 | 78 of 351 |
   | `net` | 3 of 30 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
@@ -1366,6 +1366,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `HANDLE` of `win32` is `maybe *const void`, so that safe code can give any address as a handle. The searches, the views and the timers of the
   system keep their state at it, and their functions say `Swag.NeedsTrust`. A type of its own for each sort of handle would let most of these go.
   The wrappers of `kernel32` that wait (`WaitForSingleObject`, `WaitForMultipleObjects`, `GetOverlappedResult`) do not say `waits`.
+- Evidence: `serialization/tagbin/serializer.swg` now checks strictly. Its named-value insertion
+  states the ownership fact that encoded keys and values cannot retain the receiving serializer.
+  Core's 1,991 Release tests pass on Linux and 2,014 check for Windows.
 - Next: complete strict coverage of the allocation and destruction helpers in `core/src/memory`.
   `free` and `delete` already declare the ended storage and `never writes`. Close the lifetime contract
   of allocations through the context under design.safety.032 and validate the calls from container drops.
@@ -1907,16 +1910,22 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 96 of the 347 tracked example sources or scripts still lack the file attribute (251 carry it).
   All 31 example module setup files and both reference module setup files are strict. Linux and
-  Windows Release audits count 97 of 110 active language files as strict; 11 `.swg` sources lack
-  the file attribute, including pages that demonstrate raw pointers, foreign calls, memory
-  intrinsics and safety boundaries. The erased-parameter and borrowing pages check strictly on both
-  targets.
-  The cast, method-reflection, slice and SIMD pages demonstrate pointer constructions or unbounded
-  memory operations that strict safety refuses. `makeSlice`, `makeString`, SIMD gather and vector
-  memory intrinsics take raw addresses without bounds the checker can prove. Keep these deliberate
-  examples separately accounted until the compatibility policy decides whether they stay explicit
-  non-strict fixtures or get narrowly justified trusted scopes. The predefined-attributes page now
-  checks the callback stored as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
+  Windows Release audits count 108 of 110 active language files as strict; 2 `.swg` sources lack
+  the file attribute: parallel execution and memory ordering. The erased-parameter, borrowing,
+  raw-memory-intrinsics, sanity, slice, value and type intrinsics, method reflection, cast, pointer,
+  SIMD, clauses and foreign-function pages check strictly on both targets. The language reference
+  audit reports 108/110 files strict and 22 trusted blocks on both Linux
+  and Windows, with or without tests included.
+  The full Release language reference passes 604 tests on Linux and checks 605 on Windows.
+  The cast, method-reflection and SIMD pages demonstrate pointer constructions or unbounded memory
+  operations that strict safety refuses. `makeSlice`, `makeString`, SIMD gather and vector memory
+  intrinsics take raw addresses without bounds the checker can prove. Keep these deliberate
+  examples separately accounted until the compatibility policy decides how they should be
+  expressed. The trusted scopes in the raw-memory, sanity, cast, pointer, SIMD, C ABI, foreign
+  function, type-intrinsic, method reflection and slice examples state local bounds, allocation
+  facts or representation invariants for operations those pages explicitly teach. The
+  predefined-attributes page
+  now checks the callback stored as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
   links selected current checks to fixtures and gives the runtime guard defaults. The per-class
   guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
@@ -1937,6 +1946,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
   needs to be tied to the view before the callbacks can be checked in strict code.
+- Waiting: the `parallel for` reference is blocked by the cancellation example's `Task.submit`
+  capture: strict analysis rejects the `Task` view escaping into the closure even though `take`
+  waits for it. The shared counter example uses `Swag.AtomicValue`; the file still needs the task
+  capture contract. The memory-ordering reference also depends on the thread checker work in
+  design.safety.005.
 - Next: migrate representative standalone and workspace examples after their libraries. Give the
   slice, string and SIMD memory operations bounded forms, then resolve the deliberate pointer and
   unbounded-memory

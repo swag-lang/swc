@@ -277,7 +277,7 @@ internal impl WorldChanges
 
     // Brings `target` to the state the packet describes, and its change log to the point of the
     // source's log the packet ends at.
-    mtd apply(target: *RenderWorld)
+    mtd apply(target: *RenderWorld, renderOnly = false)
     {
         if .full
         {
@@ -285,6 +285,16 @@ internal impl WorldChanges
             deref target        = #move .world
             target.changeOrigin = .logOrigin
             target.changeStart  = .logStart
+            if renderOnly
+            {
+                // The producer evaluates the hierarchy and deformation. Frame worlds only read
+                // the resulting slots and palettes; their ray seeds still use the placement maps.
+                target.nodeParents.free()
+                target.nodeWorlds.free()
+                target.nodeReached.free()
+                target.nodeShown.free()
+                target.nodeRefreshes.free()
+            }
         }
         else if .meshBoxes.count
         {
@@ -1004,14 +1014,15 @@ impl WorldHandoff
         return .receivePackets(target, frame)
     }
 
-    // Takes the tick from the last applied packet without taking its view input lists.
-    internal mtd receiveWithTick(target: *RenderWorld, simulationTick: *SimulationTick)->u64
+    // View's frame worlds never evaluate scene nodes. Keep placement maps for ray identity,
+    // but release the producer-only node state after receiving a complete snapshot.
+    internal mtd receiveForRender(target: *RenderWorld, simulationTick: maybe *SimulationTick = null)->u64
     {
-        return .receivePackets(target, null, simulationTick)
+        return .receivePackets(target, null, simulationTick, renderOnly: true)
     }
 
     private mtd receivePackets(target: *RenderWorld, frame: maybe *WorldFrameSnapshot,
-                               simulationTick: maybe *SimulationTick = null)->u64
+                               simulationTick: maybe *SimulationTick = null, renderOnly = false)->u64
     {
         let first = .consumed
         var result: u64
@@ -1057,7 +1068,7 @@ impl WorldHandoff
             .consumed = expected + 1
             if applied
             {
-                packet.apply(target)
+                packet.apply(target, renderOnly)
                 target.handoffOrigin = .origin
                 target.handoffNext   = .consumed
                 .waitingForSnapshot  = false

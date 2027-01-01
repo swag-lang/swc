@@ -550,16 +550,16 @@ OR in the count or write '_ in' before the count to mark where it begins.
 */
 #test
 {
-    var total = 0_u64
+    var total: Swag.AtomicValue!{u64}
     let low   = 1_u64
     let high  = 2_u64
 
     parallel for |ref total, step = (low | high)| 8
     {
-        discard Swag.atomicAdd(ref total, step)
+        total.add(step)
     }
 
-    Swag.require(total == 24)
+    Swag.require(total.load() == 24)
 }
 
 /**

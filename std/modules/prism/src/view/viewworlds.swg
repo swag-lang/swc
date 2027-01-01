@@ -248,7 +248,7 @@ internal impl ViewWorlds
                     .source     = handoff
                 }
 
-                .received += handoff.receiveWithTick(ref .mirror, ref .mirrorTick)
+                .received += handoff.receiveForRender(ref .mirror, ref .mirrorTick)
             }
         }
         else if not .posed
@@ -268,7 +268,7 @@ internal impl ViewWorlds
             let relaying = profiler.beginJob("relay")
             let target   = ref .slots[.slot]
             discard target.relay.publish(.world(mirrored))
-            discard target.relay.receive(ref target.world)
+            discard target.relay.receiveForRender(ref target.world)
             target.relayed = true
             profiler.endJob(relaying)
         }

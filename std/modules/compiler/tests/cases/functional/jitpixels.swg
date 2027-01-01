@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
 using Core
@@ -255,7 +256,10 @@ private alias DivideWork = func(*void, *void, u32)
                     from[4 + i] = cast(u8, value & 0xFF)
                 }
 
-                cast(DivideWork, program.address(0))(ref result[0], ref from[0], 0)
+                #[Swag.Trusted("The JIT function reads eight input bytes and writes four output bytes, which these arrays hold")]
+                {
+                    cast(DivideWork, program.address(0))(ref result[0], ref from[0], 0)
+                }
                 for i in 4_u32
                 {
                     let whole = isLarge ? from[i] * 257_u32 + from[4 + i] : start * 4 + i
@@ -296,7 +300,10 @@ private alias ProductWork = func(*void, *void, u32)
         {
             let from = [cast(u8, value), 255, 128, 127, 255, cast(u8, value), 255, 254]
             var result: [4] u8
-            cast(ProductWork, program.address(0))(ref result[0], ref from[0], 0)
+            #[Swag.Trusted("The JIT function reads eight input bytes and writes four output bytes, which these arrays hold")]
+            {
+                cast(ProductWork, program.address(0))(ref result[0], ref from[0], 0)
+            }
             for i in 4
             {
                 let whole = from[i] * cast(u32, factor) * (from[4 + i] * 100_u32)

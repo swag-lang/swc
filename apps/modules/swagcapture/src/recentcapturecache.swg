@@ -27,12 +27,12 @@ struct RecentCaptureCache
 
     entries:  ArrayPtr!{RecentCachedCapture}
     bytes:    u64
-    maxBytes: u64 = MinBytes
+    maxBytes: u64 = Swag.U64.Max     // A lower cap than the share of the machine; zero caches nothing.
 }
 
 impl RecentCaptureCache
 {
-    mtd byteBudget()->u64 => .maxBytes ? Hardware.memoryShare(.maxBytes) : 0
+    mtd byteBudget()->u64 => Math.min(.maxBytes, Hardware.memoryShare(MinBytes))
 
     func sameRevision(a, b: File.FileInfo)->bool =>
         not a.fullName.isEmpty() and

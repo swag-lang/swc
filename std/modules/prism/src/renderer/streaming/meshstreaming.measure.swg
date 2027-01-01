@@ -50,6 +50,10 @@ internal impl Renderer
                 continue
             }
 
+            if not streaming.meshes[index].seen
+            {
+                streaming.touchCameraDemand(index)
+            }
             let streamed = ref streaming.meshes[index]
             if planner and not streamed.seen and streaming.active.positions[index]
             {

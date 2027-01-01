@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -504,7 +505,11 @@ alias CheckedProduct = func(*const s32, *const s32)->s64
         Swag.require(verifyModule(ref module).isValid())
         Swag.require(countChecked(ref module) == (shared ? 0 : 1))
         let program = expect JitProgram.compile(ref module)
-        let run     = cast(CheckedProduct, program.address(0))
+        var run: CheckedProduct
+        #[Swag.Trusted("The JIT program holds a function emitted with the CheckedProduct signature")]
+        {
+            run = cast(CheckedProduct, program.address(0))
+        }
         for xValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
         {
             for yValue in [Swag.S32.Min, -46341, -1, 0, 1, 46340, Swag.S32.Max]
@@ -543,7 +548,11 @@ alias SampleProduct = func(s64, s64)->s64
         Swag.require(verifyModule(ref module).isValid())
         Swag.require(countChecked(ref module) == (shared ? 0 : 1))
         let program = expect JitProgram.compile(ref module)
-        let run     = cast(SampleProduct, program.address(0))
+        var run: SampleProduct
+        #[Swag.Trusted("The JIT program holds a function emitted with the SampleProduct signature")]
+        {
+            run = cast(SampleProduct, program.address(0))
+        }
         const Last = 3037000499_s64
         for x in [Swag.S64.Min, -Last - 1, -Last, -1, 0, 1, Last, Last + 1, Swag.S64.Max]
         {
@@ -581,7 +590,11 @@ alias SampleProduct = func(s64, s64)->s64
             Swag.require(verifyModule(ref module).isValid())
             Swag.require(countChecked(ref module) == (bias >= first and bias <= last ? 1 : 0))
             let program = expect JitProgram.compile(ref module)
-            let run     = cast(SampleProduct, program.address(0))
+            var run: SampleProduct
+            #[Swag.Trusted("The JIT program holds a function emitted with the SampleProduct signature")]
+            {
+                run = cast(SampleProduct, program.address(0))
+            }
             for value in [0_s64, 1, mask - 1, mask]
             {
                 for gain in [Swag.S32.Min, -1, 0, 1, Swag.S32.Max]
@@ -820,7 +833,11 @@ alias SampleProduct = func(s64, s64)->s64
     b.ret(sum)
     Swag.require(verifyModule(ref module).isValid())
     let program = expect JitProgram.compile(ref module)
-    let run     = cast(func(u32, u32)->u32, program.address(0))
+    var run: func(u32, u32)->u32
+    #[Swag.Trusted("The JIT program holds a function emitted with two u32 arguments and a u32 result")]
+    {
+        run = cast(func(u32, u32)->u32, program.address(0))
+    }
     Swag.require(run(3, 5) == 8)
     Swag.require(run(0x7FFF_FFFF, 1) == 0x7FFF_FFFE)
     Swag.require(run(0x8000_0000, 0x8000_0000) == 0)

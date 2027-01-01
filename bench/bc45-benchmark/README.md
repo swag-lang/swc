@@ -24,6 +24,12 @@ inputs. The probe tiles each Avocado image twice on each axis. This keeps
 the same four-by-four blocks and measures scaling on a larger buffer. It
 does not add new source content.
 
+Run `python bench/bc45-benchmark/run.py --rgba` for a short comparison of
+BC5 (XY) and BC4 (Red) from RGBA8 only. It measures the tiled 4096 maps
+first and the native 2048 maps second. The pair count, output checks and
+timing boundaries are unchanged. Compare runs using the same mode because
+the order and amount of work can affect results.
+
 Run `python bench/bc45-benchmark/run.py --sweep` to measure the four color
 cases from 2048 to 4096 in steps of 256. Each input is a top-left crop
 of the tiled image. The crop keeps the original texels and block alignment,

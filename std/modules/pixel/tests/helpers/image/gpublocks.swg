@@ -169,6 +169,33 @@ func channelSpanImage()->Image
     return image
 }
 
+// Mix narrow and full-range blocks within a workgroup. Exercise every
+// starting value for the exact palette, its first inexact span and ties.
+func channelEndpointImage()->Image
+{
+    var image = Image.create(256 * 4, 10 * 4, .RGBA8)
+    for row in 10
+    {
+        for base in 256
+        {
+            let span = (row + base) % 10
+            let low  = Math.min(base, 255 - span)
+            for i in 16
+            {
+                let x = base * 4 + i % 4
+                let y = row * 4 + i / 4
+                let pos = (y * 256 * 4 + x) * 4
+                let value = low + (i + base) % (span + 1)
+                image.pixels[pos]     = cast(u8, value)
+                image.pixels[pos + 1] = cast(u8, 255 - value)
+                image.pixels[pos + 2] = cast(u8, (i * 17 + base) & 255)
+            }
+        }
+    }
+
+    return image
+}
+
 func requireChannelBlocks(encoder: *GpuTextureEncoder, image: Image)
     where waits
 {

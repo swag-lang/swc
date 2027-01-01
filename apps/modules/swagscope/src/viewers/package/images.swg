@@ -145,7 +145,7 @@ impl ImageCatalog
 }
 
 // A page holds pictures up to its shared byte budget; larger files are read and drawn smaller.
-private func embeddedPictureBytes()->u64 => Hardware.memoryShare(2 * 1024 * 1024_u64)
+private func embeddedPictureBytes()->u64 => 2 * 1024 * 1024_u64
 private func largePictureBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024_u64)
 private func catalogBytes()->u64 => Hardware.memoryShare(8 * 1024 * 1024_u64)
 private func largePicturePixelLimit()->u64 => Hardware.memoryShare(48 * 1024 * 1024_u64) / 4

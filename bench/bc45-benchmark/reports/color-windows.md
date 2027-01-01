@@ -274,3 +274,189 @@ and 1.11–1.12 on Iris. The CPU won all RGBA8 comparisons. At 2048 only
 one RTX BC4 RGB8 pair favored the GPU. These measurements support trying
 the GPU on large RGB8 inputs on this host. They do not establish an exact
 crossover, particularly for native 4096 assets or different CPUs.
+
+## Selecting band counts at 2048
+
+P at `1461b59fa3`, one Windows run per adapter and band count with
+`python bench/bc45-benchmark/run.py --bands 2 3 4 5 6 8`. Each pair is
+GPU / CPU p50 in µs. Every byte comparison passed.
+
+| Adapter | Format | Source | 2 bands | 3 bands | 4 bands | 5 bands | 6 bands | 8 bands |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RTX | BC5 | RGBA8 | 1842 / 1023 | 1917 / 1048 | 1725 / 1001 | 1730 / 1189 | 1493 / 1024 | 1597 / 1015 |
+| RTX | BC4 | RGBA8 | 940 / 632 | 903 / 633 | 882 / 644 | 1039 / 698 | 927 / 649 | 1010 / 649 |
+| RTX | BC5 | RGB8 | 1870 / 1399 | 1850 / 1337 | 1770 / 1377 | 1551 / 1397 | 1525 / 1364 | 1612 / 1389 |
+| RTX | BC4 | RGB8 | 967 / 943 | 983 / 963 | 926 / 941 | 1019 / 962 | 1071 / 948 | 1139 / 931 |
+| Iris | BC5 | RGBA8 | 2214 / 1053 | 2104 / 1078 | 1931 / 1091 | 2199 / 1062 | 2031 / 1018 | 1979 / 1018 |
+| Iris | BC4 | RGBA8 | 1072 / 676 | 975 / 663 | 929 / 670 | 958 / 653 | 1036 / 666 | 1182 / 674 |
+| Iris | BC5 | RGB8 | 2522 / 1526 | 2462 / 1433 | 2090 / 1454 | 2500 / 1458 | 1870 / 1409 | 2722 / 1373 |
+| Iris | BC4 | RGB8 | 1082 / 989 | 1062 / 952 | 1031 / 1003 | 1081 / 999 | 1093 / 982 | 1364 / 973 |
+
+Four bands gave the lowest BC4 times in all four cases. Six bands gave
+the lowest BC5 times for both inputs on RTX and for RGB8 on Iris. Iris
+favored four bands for BC5 from RGBA8. Even the fastest GPU runs trailed
+their paired CPU times except for a 15 µs lead on RTX BC4 from RGB8.
+
+## Deferring the BC5 staging copy
+
+Q (`956317cfaf`, measured at `24f5a93d0e`) packed BC5 directly into both
+initial upload slots. After that, workers prepared each band while the
+caller collected the preceding result in its slot. All bytes matched in
+two `--large` runs per adapter. Entries are GPU / CPU p50 in µs.
+
+| Adapter | Side | Source | Run 1 | Run 2 |
+| --- | ---: | --- | ---: | ---: |
+| RTX | 2048 | RGBA8 | 1539 / 990 | 1538 / 942 |
+| RTX | 2048 | RGB8 | 1574 / 1349 | 1630 / 1344 |
+| RTX | 4096 | RGBA8 | 5435 / 3970 | 5524 / 4047 |
+| RTX | 4096 | RGB8 | 5294 / 6441 | 5175 / 6252 |
+| Iris | 2048 | RGBA8 | 1984 / 1002 | 1761 / 1006 |
+| Iris | 2048 | RGB8 | 2416 / 1414 | 2171 / 1372 |
+| Iris | 4096 | RGBA8 | 5834 / 4093 | 5582 / 4019 |
+| Iris | 4096 | RGB8 | 5687 / 6312 | 5649 / 6398 |
+
+Compared with P at 2048, the mean of the two RTX GPU medians dropped
+from 1737 to 1538.5 µs for RGBA8 and from 1854 to 1602 µs for RGB8.
+Iris RGB8 showed no clear improvement at that size.
+
+R (`2f138cc8eb`) tried minimum band counts based on this laptop's 2048
+measurements. The minima were removed because this sweep cannot establish
+the best queue depth for other machines. S (`b8522c03ef`) keeps P's band
+sizing and uses the actual pending readback to trigger BC5 staging. The
+first such band determines the allocation size. BC4 packing is unchanged.
+
+## Size sweep with pending-slot staging
+
+S at `3a8a577995`, two runs per adapter with
+`python bench/bc45-benchmark/run.py --sweep`. Each cell lists GPU / CPU
+p50 in µs. The benchmark visits sizes in ascending order, using aligned
+crops of the repeated Avocado maps. All byte checks passed, with zero
+device state mismatches.
+
+### RGB8
+
+| Adapter | Side | BC4 run 1 | BC4 run 2 | BC5 run 1 | BC5 run 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX | 2048 | 1034 / 1040 | 987 / 964 | 1765 / 1436 | 1762 / 1474 |
+| RTX | 2304 | 1299 / 1361 | 1283 / 1373 | 2047 / 1962 | 2069 / 1847 |
+| RTX | 2560 | 1594 / 1851 | 1617 / 1836 | 2505 / 2460 | 2476 / 2378 |
+| RTX | 2816 | 1856 / 2312 | 1605 / 2176 | 2933 / 3143 | 2874 / 2956 |
+| RTX | 3072 | 2158 / 2809 | 2101 / 2934 | 3285 / 3757 | 3517 / 4181 |
+| RTX | 3328 | 2354 / 3452 | 2194 / 3314 | 3927 / 4735 | 3917 / 4429 |
+| RTX | 3584 | 2635 / 3980 | 2679 / 3927 | 4484 / 5282 | 4463 / 5197 |
+| RTX | 3840 | 2912 / 4566 | 2934 / 4556 | 4930 / 6015 | 4845 / 5916 |
+| RTX | 4096 | 3399 / 5316 | 3295 / 5192 | 5683 / 7357 | 5922 / 6738 |
+| Iris | 2048 | 981 / 1000 | 904 / 980 | 1916 / 1506 | 1726 / 1438 |
+| Iris | 2304 | 1191 / 1421 | 1145 / 1417 | 2299 / 1937 | 2122 / 1872 |
+| Iris | 2560 | 1403 / 1840 | 1294 / 1855 | 2672 / 2463 | 2732 / 2482 |
+| Iris | 2816 | 1733 / 2262 | 1756 / 2321 | 3315 / 3078 | 3313 / 3022 |
+| Iris | 3072 | 1864 / 2767 | 1833 / 2807 | 3711 / 3739 | 3654 / 3700 |
+| Iris | 3328 | 2172 / 3258 | 2196 / 3306 | 4134 / 4413 | 4214 / 4416 |
+| Iris | 3584 | 2705 / 3990 | 2577 / 3954 | 4960 / 5270 | 4981 / 5155 |
+| Iris | 3840 | 3047 / 4476 | 2957 / 4571 | 6996 / 5997 | 6242 / 6277 |
+| Iris | 4096 | 3259 / 5095 | 3520 / 5199 | 8679 / 6790 | 7467 / 6733 |
+
+Both adapters won both BC4 runs from 2304 through 4096. RTX won both BC5
+runs from 2816 through 4096. Iris was close to parity at 3072, won at
+3328 and 3584, split the two 3840 runs and lost both at 4096.
+
+### RGBA8
+
+The CPU won at all nine sizes on both adapters. The endpoints below use
+the same GPU / CPU convention.
+
+| Adapter | Side | BC4 run 1 | BC4 run 2 | BC5 run 1 | BC5 run 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RTX | 2048 | 939 / 633 | 930 / 648 | 1680 / 1033 | 1603 / 966 |
+| RTX | 4096 | 3541 / 2905 | 3676 / 2844 | 5850 / 4483 | 5658 / 4108 |
+| Iris | 2048 | 1010 / 699 | 1036 / 619 | 1918 / 1071 | 1879 / 1037 |
+| Iris | 4096 | 3757 / 2794 | 3228 / 2834 | 8203 / 4139 | 6039 / 4333 |
+
+### Measuring 4096 first on Iris
+
+Two additional Iris runs at `2fcd6e032b` used `--large`, which starts with
+4096. Both passed the same byte checks.
+
+| Source | BC4 run 1 | BC4 run 2 | BC5 run 1 | BC5 run 2 |
+| --- | ---: | ---: | ---: | ---: |
+| RGB8 | 2889 / 4933 | 2950 / 5212 | 6367 / 6358 | 5821 / 6473 |
+| RGBA8 | 3249 / 2685 | 3204 / 2615 | 5744 / 4045 | 5693 / 3901 |
+
+The first RGB8 BC5 pair was within 9 µs and the second favored the GPU.
+The ascending sweep ended with two losses. The runs do not isolate the
+cause of this variability. Both adapters share one laptop and the larger
+images reuse the same source maps. No device-specific tuning or automatic
+CPU/GPU routing follows from these results.
+
+## Exact palettes for narrow channel ranges
+
+T (`851da8bcd9`, measured at `c74df89a51`) replaces sixteen per-texel
+score lookups with a packed selector word when the channel range is one
+through seven. The palette covers all integer offsets in that range.
+The table takes the first matching selector, as the CPU does.
+
+About 89% of roughness blocks and 39% of each normal channel's blocks
+in the original Avocado maps have ranges from one through seven. Other
+textures can use this path much less often.
+
+Two Windows runs per adapter with `--large`. All bytes matched. Each
+cell gives GPU / CPU p50 in µs including transfers.
+
+| Adapter | Side | Format | Source | Run 1 | Run 2 |
+| --- | ---: | --- | --- | ---: | ---: |
+| RTX | 4096 | BC5 | RGBA8 | 6467 / 4098 | 5241 / 3909 |
+| RTX | 4096 | BC4 | RGBA8 | 3759 / 2691 | 3251 / 2675 |
+| RTX | 4096 | BC5 | RGB8 | 6213 / 6303 | 5162 / 6291 |
+| RTX | 4096 | BC4 | RGB8 | 3422 / 4913 | 3189 / 5021 |
+| RTX | 2048 | BC5 | RGBA8 | 1771 / 950 | 1582 / 971 |
+| RTX | 2048 | BC4 | RGBA8 | 1054 / 614 | 928 / 626 |
+| RTX | 2048 | BC5 | RGB8 | 1896 / 1322 | 1718 / 1466 |
+| RTX | 2048 | BC4 | RGB8 | 1103 / 907 | 961 / 968 |
+| Iris | 4096 | BC5 | RGBA8 | 5386 / 4013 | 5467 / 3991 |
+| Iris | 4096 | BC4 | RGBA8 | 2983 / 2668 | 3000 / 2666 |
+| Iris | 4096 | BC5 | RGB8 | 5410 / 6576 | 5032 / 6346 |
+| Iris | 4096 | BC4 | RGB8 | 2745 / 5121 | 3042 / 5402 |
+| Iris | 2048 | BC5 | RGBA8 | 1848 / 1023 | 1888 / 1209 |
+| Iris | 2048 | BC4 | RGBA8 | 1055 / 765 | 771 / 678 |
+| Iris | 2048 | BC5 | RGB8 | 1971 / 1629 | 1736 / 1413 |
+| Iris | 2048 | BC4 | RGB8 | 896 / 1143 | 805 / 998 |
+
+Both RGB8 cases beat the CPU in both 4096 runs on each adapter. Only
+Iris BC4 from RGB8 won both 2048 runs. The CPU was faster from RGBA8.
+The RTX runs varied considerably. These measurements precede U's packed
+offset arithmetic (`5adba53b52`).
+
+## Packed offsets and sharing upload work
+
+U (`5adba53b52`, measured at `4db2f0506e`) computes four offsets with
+one subtraction. Each byte is at least the minimum, so no borrow can
+cross a byte boundary. V (`1af77acfc8`, measured at `61bb107aba`) also
+packed a share of each band directly on the caller while workers packed
+the remaining rows in host storage.
+
+Each cell is GPU / CPU p50 in µs for one Windows `--large` run. Every
+output matched. Both adapters share the same Intel Core i7-13700H laptop.
+
+| Adapter | Side | Format | Source | U run 1 | U run 2 | V run 1 | V run 2 |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Iris | 2048 | BC4 | RGB8 | 865 / 984 | 840 / 1009 | 844 / 1095 | 896 / 1051 |
+| Iris | 2048 | BC4 | RGBA8 | 910 / 619 | 737 / 681 | 854 / 734 | 849 / 675 |
+| Iris | 2048 | BC5 | RGB8 | 1995 / 1374 | 1751 / 1385 | 2427 / 1432 | 2146 / 1460 |
+| Iris | 2048 | BC5 | RGBA8 | 1517 / 981 | 1536 / 994 | 2026 / 1330 | 2100 / 1009 |
+| Iris | 4096 | BC4 | RGB8 | 2675 / 4903 | 2792 / 4984 | 2863 / 5262 | 2729 / 4968 |
+| Iris | 4096 | BC4 | RGBA8 | 3031 / 2611 | 3167 / 2739 | 3010 / 2727 | 2937 / 2670 |
+| Iris | 4096 | BC5 | RGB8 | 4826 / 6303 | 4893 / 6396 | 5280 / 6428 | 5050 / 6380 |
+| Iris | 4096 | BC5 | RGBA8 | 5451 / 3922 | 5649 / 3998 | 5506 / 4033 | 5905 / 3952 |
+| RTX | 2048 | BC4 | RGB8 | 966 / 978 | 968 / 1021 | 1064 / 961 | 951 / 979 |
+| RTX | 2048 | BC4 | RGBA8 | 931 / 626 | 1010 / 675 | 1026 / 656 | 924 / 648 |
+| RTX | 2048 | BC5 | RGB8 | 1593 / 1358 | 1691 / 1427 | 1758 / 1383 | 1549 / 1344 |
+| RTX | 2048 | BC5 | RGBA8 | 1714 / 1050 | 1714 / 1023 | 1806 / 1063 | 1551 / 1015 |
+| RTX | 4096 | BC4 | RGB8 | 3346 / 5294 | 3335 / 5206 | 3695 / 5151 | 3401 / 5014 |
+| RTX | 4096 | BC4 | RGBA8 | 3328 / 2617 | 3428 / 2627 | 3818 / 2759 | 3359 / 2649 |
+| RTX | 4096 | BC5 | RGB8 | 5426 / 6561 | 5594 / 6772 | 5942 / 6685 | 5192 / 6250 |
+| RTX | 4096 | BC5 | RGBA8 | 5544 / 3959 | 5543 / 3986 | 6105 / 4083 | 5371 / 3937 |
+
+U reduced the mean of the two Iris BC5 RGBA8 medians at 2048 from
+1868 to 1526.5 µs relative to T. V raised it to 2063 µs. At 4096 the
+RTX results varied considerably between V runs. Neither version beat the
+CPU from RGBA8. V was discarded.

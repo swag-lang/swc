@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
 
 using Core
@@ -66,7 +67,11 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                         wanted[i] = bytes[i]
                     }
 
-                    let last = cast(Loop, program.address(0))(ref bytes[0], ref bytes[distance], count)
+                    var last: u64
+                    #[Swag.Trusted("The JIT loop reads and writes within these two 200-element arrays for every tested count and distance")]
+                    {
+                        last = cast(Loop, program.address(0))(ref bytes[0], ref bytes[distance], count)
+                    }
                     var i    = 0_u64
                     for
                     {
@@ -122,7 +127,10 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         for last in 1_u64 until 70
         {
             var numbers: [72] s32
-            discard cast(Numbers, program.address(0))(1000, ref numbers, last)
+            #[Swag.Trusted("The JIT loop writes at most the 70 tested numbers in this 72-element array")]
+            {
+                discard cast(Numbers, program.address(0))(1000, ref numbers, last)
+            }
             for i in 72_u32
             {
                 Swag.require(numbers[i] == (i < last ? 1000 + #wrap cast(s32, i) * #wrap step : 0))
@@ -162,7 +170,10 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                 from[i] = cast(u8, i ^ 5)
             }
 
-            discard cast(Loop, program.address(0))(ref from, ref into, 0)
+            #[Swag.Trusted("The JIT loop reads and writes the 160 bytes held by each array")]
+            {
+                discard cast(Loop, program.address(0))(ref from, ref into, 0)
+            }
             for i in 160_u64
             {
                 let k = i / size
@@ -200,7 +211,10 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         {
             var numbers: [Count] u64
             let start = Swag.U64.Max - 9
-            discard cast(Numbers, program.address(0))(start, ref numbers, last)
+            #[Swag.Trusted("The JIT loop writes at most Count numbers in this Count-element array")]
+            {
+                discard cast(Numbers, program.address(0))(start, ref numbers, last)
+            }
             for i in Count
             {
                 let wanted = (start + #wrap i * #wrap cast #bit(u64, step)) ^ i
@@ -234,7 +248,10 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
     let program = expect JitProgram.compile(ref module)
     var from: [64] s32
     var into: [65] s32
-    discard cast(Loop, program.address(0))(cast([*] u8, ref from), cast([*] u8, ref into), 0)
+    #[Swag.Trusted("The JIT loop reads 64 s32 values and writes 64 s32 values in these arrays")]
+    {
+        discard cast(Loop, program.address(0))(cast([*] u8, ref from), cast([*] u8, ref into), 0)
+    }
     for i in 64
     {
         Swag.require(into[i] == 99 - cast(s32, i), Format.toString("element %", i).toString())
@@ -286,7 +303,11 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
                         wanted[i] = bytes[i]
                     }
 
-                    let last   = cast(Loop, program.address(0))(ref bytes[offset], ref bytes[0], count)
+                    var last: u64
+                    #[Swag.Trusted("The JIT loop reads and writes within the 160-element array for these counts and offsets")]
+                    {
+                        last = cast(Loop, program.address(0))(ref bytes[offset], ref bytes[0], count)
+                    }
                     var cursor = count + 1
                     let stop   = (fixedLimit ? 1_u64 : count & 1) + (inclusive ? 0_u64 : 1)
                     while cursor > stop

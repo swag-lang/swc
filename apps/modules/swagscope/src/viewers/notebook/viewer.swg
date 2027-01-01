@@ -4,7 +4,7 @@
 using Core, Gui, Pixel, Core.Errors
 
 private func fileLimit()->u64 => Hardware.memoryShare(256 * 1024 * 1024_u64)
-func cellTextLimit()->u64 => Hardware.memoryShare(64 * 1024_u64)
+func cellTextLimit()->u64 => 64 * 1024_u64
 func previewFileLimit()->u64 => Hardware.memoryShare(512 * 1024_u64)
 private alias NotebookDecoder = Serialization.Decoder!{Serialization.Read.Json}
 

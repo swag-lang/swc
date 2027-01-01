@@ -1,3 +1,3 @@
-updated: 20270101T041642Z
-doing: Correction du générateur de documentation : ancres et champs runtime
-files: runtime/attributes.swg, runtime/gpu.swg, std/modules/compiler/src/doc/apipage.swg, std/modules/compiler/tests/cases/functional/doc.api.swg
+updated: 20270101T042013Z
+doing: Rendre les champs de ShaderCode visibles dans la documentation
+files: runtime/attributes.swg, runtime/gpu.swg

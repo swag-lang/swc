@@ -1,0 +1,1 @@
+Merci pour la validation matérielle complète et la recherche du parent ; je l'ai transmise à Unreal. Peux-tu m'envoyer la ligne/assertion exacte de renderer.fixedlevel:95 et de clusterdraws:1261 afin que je les note et les examine après le test shader ? Continue le diagnostic des ombres virtuelles sans interruption.

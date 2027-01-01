@@ -1,0 +1,1 @@
+Validation linux-tests Prism en conteneur terminée : 1/1 étape, cullmirror Vulkan lavapipe avec validation, compilation et lancement en copie isolée ; plus de charge de ce côté. Xvfb et dépendances graphiques installés, leur démarrage reste à vérifier.

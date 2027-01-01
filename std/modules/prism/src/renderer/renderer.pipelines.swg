@@ -482,6 +482,42 @@ internal impl Renderer
         return try .device.createComputePipeline(desc)
     }
 
+    // Counts the material pipelines of this renderer by state. The observer of the device cannot tell
+    // the views that share it apart.
+    mtd countPipelines()->struct {pending, ready, failed: u32}
+    {
+        var result: #returntype
+        let device = .deferredPipelines
+        if not device
+        {
+            return result
+        }
+
+        for cache in [ref .pipelines, ref .meshPipelines]
+        {
+            for index in cast(u32, cache.count()) where cache.canonicalIndex(index) == index
+            {
+                let handle = cache.handle(index)
+                let failed = catch device.hasPipelineStageFailure(handle) orelse true
+                let ready  = failed ? false : catch device.materialPipelineReady(handle, optional: true) orelse false
+                if failed
+                {
+                    result.failed += 1
+                }
+                else if ready
+                {
+                    result.ready += 1
+                }
+                else
+                {
+                    result.pending += 1
+                }
+            }
+        }
+
+        return result
+    }
+
     mtd materialPipelineReady(index: u32, cache: *const PipelineCache, optional = false)->bool fail
     {
         if optional and

@@ -141,7 +141,7 @@ impl CameraFrame
         }
 
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
-        if resolution.dynamic and resolution.targetMs > 0 and not resolution.still
+        if resolution.dynamic and resolution.targetMs > 0
         {
             if explicitCamera
             {
@@ -156,12 +156,9 @@ impl CameraFrame
             }
         }
 
-        if not resolution.still
-        {
-            .updateScale(resolution)
-        }
+        .updateScale(resolution)
 
-        let scale = resolution.still ? 1.0_f32 : .resolution.scale
+        let scale = .resolution.scale
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(scale), Upscaler.supports(features))
         .width          = size.width
         .height         = size.height

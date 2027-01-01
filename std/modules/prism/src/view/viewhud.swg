@@ -102,9 +102,6 @@ impl View
     // [[Prism.View.removeHudWarning]]; a warning that the user closed stays closed.
     mtd setHudWarning(key, text: string, severity = DebugDraw.HudSeverity.Warning, icon = DebugDraw.HudIcon.None)->void => .hud.setWarning(key, text, severity, icon)
 
-    // Returns whether a warning fades, slides or scrolls, which a view at rest must keep drawing.
-    mtd isHudAnimating()->bool => .hud.isAnimating()
-
     // Removes the owner's warning `key`, if any.
     mtd removeHudWarning(key: string)->void => .hud.removeWarning(key)
 
@@ -237,7 +234,7 @@ internal impl ViewHudState
     // frame rate at the bottom left.
     //
     // A budget whose warning the HUD shows has no reading of its own: the band replaces it.
-    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, rendered: bool, still: bool = false)
+    mtd updateReadings(hud: *DebugDraw.Hud, stats: *const FrameStats, memory: RendererMemory, rendered: bool)
     {
         let now        = Time.monotonicMilliseconds()
         let visible    = .settings.visible
@@ -294,7 +291,7 @@ internal impl ViewHudState
 
         if showRate
         {
-            let runs = frameRateRuns(stats, .submissionPeriod(stats), still)
+            let runs = frameRateRuns(stats, .submissionPeriod(stats))
             hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown = true
         }
@@ -374,11 +371,9 @@ internal func memoryRuns(memory: RendererMemory)->struct {device, geometry, imag
 }
 
 // Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-//
-// A picture that stands still has no cadence, as frames come only when something changes.
-internal func frameRateRuns(stats: *const FrameStats, period: f64, still: bool = false)->[2] DebugDraw.HudRun
+internal func frameRateRuns(stats: *const FrameStats, period: f64)->[2] DebugDraw.HudRun
 {
-    let rate   = still ? String.from("Still") : period > 0 ? Format.toString("%{f1} fps", 1000 / period) : String.from("-- fps")
+    let rate   = period > 0 ? Format.toString("%{f1} fps", 1000 / period) : String.from("-- fps")
     let cpu    = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
     let gpu    = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
     return [{rate, .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]

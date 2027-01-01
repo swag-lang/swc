@@ -153,20 +153,6 @@ struct ViewCookStats
     }
 }
 
-impl ViewCookStats
-{
-    // Returns whether data that the scene waits for is being cooked, compiled or read.
-    mtd const isWorking()->bool
-    {
-        for count in [.shaders, .environment, .meshes, .textures, .pipelines] where count.queued or count.cooking
-        {
-            return true
-        }
-
-        return .loading
-    }
-}
-
 // Work that started on a render or streaming thread since the last [[Prism.View.takeActivity]].
 #[Swag.EnumFlags]
 enum ViewActivity
@@ -393,6 +379,22 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     }
 
     count.cooked = cooked
+    log.showCooks()
+}
+
+// Shows the pipelines of a view that borrows its device, which no observer reports to it.
+internal func reportViewPipelines(log: *ViewActivityLog, sample: ViewCookCount)
+    where ends any DebugDraw.Hud.groups
+{
+    Sync.scopedLock(ref log.mutex)
+    let count = ref log.cooks[cast(u32, ViewCook.Pipelines)]
+    if count.queued == sample.queued and count.cooking == sample.cooking and
+       count.cooked == sample.cooked and count.failed == sample.failed
+    {
+        return
+    }
+
+    deref count = sample
     log.showCooks()
 }
 

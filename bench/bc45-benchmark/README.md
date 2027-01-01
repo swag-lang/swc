@@ -24,6 +24,13 @@ inputs. The probe tiles each Avocado image twice on each axis. This keeps
 the same four-by-four blocks and measures scaling on a larger buffer. It
 does not add new source content.
 
+Run `python bench/bc45-benchmark/run.py --sweep` to measure the four color
+cases from 2048 to 4096 in steps of 256. Each input is a top-left crop
+of the tiled image. The crop keeps the original texels and block alignment,
+but the relative frequency of blocks changes with size. Compare repeated
+runs on each adapter before choosing a crossover. This option replaces
+the usual size series and cannot be combined with `--large`.
+
 To compare band counts, run
 `python bench/bc45-benchmark/run.py --bands 2 4 8`. The override applies only
 to large BC4 and BC5 color inputs. Bands are groups of complete block rows,

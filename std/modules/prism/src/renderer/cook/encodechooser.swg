@@ -10,9 +10,10 @@
 // The owner serializes the calls.
 struct EncodeChooser
 {
-    // Encoding time spent on the CPU before a device is worth opening: opening one takes over a
-    // second, which a scene of a few textures never gets back.
-    const OpenAfterNs = 500_000_000_u64
+    // Encoding time spent on the CPU before a device is worth opening. A device beside the one of a
+    // renderer opens in about 100 ms; the first one of a process takes over a second, in the
+    // background.
+    const OpenAfterNs = 100_000_000_u64
 
     const RemeasureEvery = 32_u32
     const ClassCount     = 32

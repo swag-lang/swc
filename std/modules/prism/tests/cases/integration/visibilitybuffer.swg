@@ -600,6 +600,26 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
     return result
 }
 
+// Keep the classic fallback after a cluster becomes unavailable.
+func holdClassicLevels(renderer: *Prism.Renderer)
+{
+    renderer.finishFrames()
+    let stream = unwrap renderer.meshStreaming
+    let index = stream.byPrimitive[0]
+    renderer.retireMeshClusters(stream, index)
+    stream.meshes[index].clustersFailed = true
+}
+
+// Only a drawn classic level covers the subject of this test.
+func drawsClassicLevel(renderer: *Prism.Renderer)->bool
+{
+    for state in renderer.recordedDraws.pipelines where state.level != NoLevel and not renderer.meshLevels[state.level].packed
+    {
+        return true
+    }
+    return false
+}
+
 // The CPU's draws of the classic levels of detail of a streamed primitive enter the visibility
 // buffer and the resolve shades them (std.prism.098), from storage entries that follow the
 // buffers of each level and the first index of the level in their records: over a grid of
@@ -636,9 +656,11 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
     }
 
     let camera  = Prism.OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
-    let drawn   = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0
+    let drawn   = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0 or drawsClassicLevel(renderer)
     var forward = levelRenderer(gpu, ref scene, directory.toString(), false, false)
     drawMeshesUntil(ref forward, ref world, camera, target, drawn)
+    holdClassicLevels(ref forward)
+    drawMeshesUntil(ref forward, ref world, camera, target, ref drawsClassicLevel)
     let expected = expect Prism.readTarget(gpu, target)
     for software in [false, true]
     {
@@ -650,6 +672,8 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
         var renderer = levelRenderer(gpu, ref scene, directory.toString(), true, software)
         expect renderer.visibilityTiles.setCounting(gpu, true)
         drawMeshesUntil(ref renderer, ref world, camera, target, drawn)
+        holdClassicLevels(ref renderer)
+        drawMeshesUntil(ref renderer, ref world, camera, target, ref drawsClassicLevel)
         let image  = expect Prism.readTarget(gpu, target)
         let pixels = expect renderer.visibilityTiles.readCounters(gpu)
 

@@ -391,11 +391,11 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
     Swag.require(trapped.status == .Trapped and trapped.trap == .Bounds)
     Swag.require(trapped.function == 6 and trapped.position == 77)
 
-    interpreter.budget = 1000
+    interpreter.setBudget(1000)
     Swag.require(interpreter.call(5, []).status == .OutOfBudget)
     Swag.require(interpreter.budget == 0)
     Swag.require(interpreter.call(7, []).status == .OutOfBudget)
-    interpreter.budget = 1000
+    interpreter.setBudget(1000)
 
     Swag.require(interpreter.call(7, [1]).status == .BadArguments)
     Swag.require(interpreter.call(100, []).status == .BadArguments)

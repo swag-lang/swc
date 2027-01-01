@@ -690,7 +690,7 @@ func observe(module: *const IrModule, a, b: u64)->IrObservation
     var observation: IrObservation
     var interpreter: Interpreter
     requireLoaded(ref interpreter, module)
-    interpreter.budget = 2_000_000
+    interpreter.setBudget(2_000_000)
 
     let calls = ref observation.calls
     interpreter.bindHost(0, func|calls|(call)

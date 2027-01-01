@@ -203,7 +203,7 @@ private func runFunctions(module: *const IrModule, functions: [..] const u32, mo
         }
 
         Swag.require(interpreter.load(module, {trustsAddresses: isForeign}).isValid(), "the interpreter refuses the module", caller)
-        interpreter.budget = 50_000_000
+        interpreter.setBudget(50_000_000)
         for ref host, i in module.hosts where host.name == "Swag.__StopWithPanic"
         {
             interpreter.bindHost(cast(u32, i), func(call)

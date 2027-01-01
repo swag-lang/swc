@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
 
 #[Swag.CallingConvention(.C)]
@@ -54,7 +55,11 @@ private func buildScan(module: *IrModule, isCursor: bool)
         }
 
         let program = expect JitProgram.compile(ref module)
-        let run     = cast(Scan, program.address(0))
+        var run: Scan
+        #[Swag.Trusted("IrWriter emits scan with the Scan signature and C calling convention")]
+        {
+            run = cast(Scan, program.address(0))
+        }
         Swag.require(run(cast(*const u8, text)) == index * 1000 + count)
     }
 }

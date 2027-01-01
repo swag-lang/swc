@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -57,8 +58,13 @@ private func checkSaturation!{T}(type: IrType, low, high: s64)
         requireValid(ref module)
         Swag.require(countVectorLoops(ref module) == 1, name.toString())
         let program = expect JitProgram.compile(ref module)
+        var run: Loop
+        #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+        {
+            run = cast(Loop, program.address(0))
+        }
         var into: [Count] T
-        Swag.require(cast(Loop, program.address(0))(ref from[0], ref into[0], Count) == Count)
+        Swag.require(run(ref from[0], ref into[0], Count) == Count)
         for value, i in from
         {
             // Limits in the wrong order give the one that applies last.

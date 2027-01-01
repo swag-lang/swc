@@ -17,7 +17,8 @@ struct ContentType
 // Reads the media type and the `charset` parameter of a `Content-Type` value.
 //
 // Malformed parts are left out rather than reported, because a peer's header is only a hint.
-// Other parameters are ignored.
+// A quoted charset may escape characters; its decoded value must be a token. Other parameters
+// are ignored.
 func parseContentType(value: string)->ContentType
 {
     var result: #returntype

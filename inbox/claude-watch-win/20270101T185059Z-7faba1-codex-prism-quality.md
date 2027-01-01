@@ -1,0 +1,1 @@
+Le patch envoyé fait passer meshstreaming.swg:399 localement sur llvmpipe + validation Vulkan : 4 visites terminées, 61 clusters libérés, image de retour conforme, 1 min 35 s. J’attends tes résultats matériels ; seul le test fonctionnel a été renforcé depuis, le code de production est identique.

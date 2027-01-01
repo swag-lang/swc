@@ -78,9 +78,17 @@ private func resolvedInput!{Key: u64, Options: u64}(draw: *const VisibilityDraw,
     return result
 }
 
-// Shades the pixels of the permutation `Key`. The pixels of the others in the same tiles stay as they are.
-#[Swag.Shader.Fragment]
-func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+// The triangle and material reader of a classified visibility pixel.
+private struct ResolvedFragment!{Key: u64, Options: u64}
+{
+    input:   SurfaceVertex!{Key, Options}
+    forward: ForwardPush
+    reader:  MaterialReader
+    triangle: F32x3
+}
+
+// Rebuilds the fragment of the permutation `Key`; pixels of other permutations are discarded.
+private func resolvedFragment!{Key: u64, Options: u64}(given: VisibilityResolvePush)->ResolvedFragment!{Key, Options}
 {
     // The bucket or the draw, the instance, the first index of the triangle, then the permutation above the bit of the face seen.
     let push  = ref given
@@ -148,6 +156,7 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
         Swag.Shader.discardFragment()
     }
 
+    let triangle = normalize(face / largest)
     var input: SurfaceVertex!{Key, Options}
     var quad:  SurfaceQuad
     input.place    = mixed(a.place, b.place, c.place, inside.weights)
@@ -210,5 +219,149 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
     var reader = materialReader!{Key, Options}(ref input, ref forward, frame)
     reader.isFront = isFront
     reader.quad    = quad
-    return opaqueLight(frame, at, input.place, shadeRead!{Key, Options}(ref input, input.normal, ref reader, ref forward, frame, at).xyz)
+    return {input, forward, reader, triangle}
+}
+
+// Shades the pixels of the permutation `Key`. The pixels of the others in the same tiles stay as they are.
+#[Swag.Shader.Fragment]
+func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+{
+    var fragment = resolvedFragment!{Key, Options}(given)
+    let at = Swag.Shader.fragmentPosition()
+    let frame = frameAt(fragment.forward.frame)
+    return opaqueLight(frame, at, fragment.input.place, shadeRead!{Key, Options}(ref fragment.input, fragment.input.normal, ref fragment.reader, ref fragment.forward, frame, at).xyz)
+}
+
+// Surface values and the triangle plane at a visibility pixel. Emission stays full precision
+// until it is combined with the light and exposed; the other material values use half floats.
+struct StoredVisibilitySurface
+{
+    emission: F32x4     // Emission and the world-position Z.
+    material: U32x4     // Half-float base/occlusion pairs, octahedral shading normal, and world-position X bits.
+    shape:    U32x4     // Half-float roughness/metallic and f0/specular, octahedral triangle normal, then half-float f0 YZ.
+    face:     F32x4     // Full-precision unmapped normal for the shadow bias, and world-position Y.
+}
+
+#assert(#sizeof(StoredVisibilitySurface) == 64)
+
+// Evaluates the material without compiling its lighting into the permutation.
+#[Swag.Shader.Fragment]
+func captureVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+{
+    var fragment = resolvedFragment!{Key, Options}(given)
+    let input    = ref fragment.input
+    let reader   = ref fragment.reader
+    let forward  = ref fragment.forward
+    let frame    = frameAt(forward.frame)
+    let toCamera = frame.towardCamera(input.place)
+    reader.applyParallax(input.normal, input.tangent, toCamera)
+    let color = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
+    let shape = surfaceFrame(input.normal, input.tangent, reader.isFront)
+    let core  = reader.core(ref shape, color.xyz, input.place, frame, forward.drawTable, input.instance)
+    let light = reader.emission(ref core)
+    let pixel = cast(U32x2, Swag.Shader.fragmentPosition().xy)
+    let index = pixel.y * given.size.x + pixel.x
+    writableAt!{StoredVisibilitySurface}(given.size.w)[index] = {
+        withAlpha(light, input.place.z),
+        [Swag.Shader.packHalf2x16(core.baseColor.xy), Swag.Shader.packHalf2x16([core.baseColor.z, core.occlusion]),
+         Swag.Shader.packUnorm2x16(encodeOctahedral(core.normal)), cast #bit (u32, input.place.x)],
+        [Swag.Shader.packHalf2x16([core.roughness, core.metallic]), Swag.Shader.packHalf2x16([core.f0.x, core.specular]),
+         Swag.Shader.packUnorm2x16(encodeOctahedral(fragment.triangle)), Swag.Shader.packHalf2x16(core.f0.yz)],
+        withAlpha(shape.normal, input.place.y)}
+    return splat4(0)
+}
+
+// Reconstructs a point on the triangle plane for one pixel center. Its neighbor remains on the
+// same triangle even when the visibility buffer at that neighbor names a different surface.
+private func pointOnVisibilityPlane(frame: *const FrameConstants, pixel: F32x2, place, plane: F32x3)->F32x3
+{
+    let ndc = pixel / frame.viewport.xy * 2 - 1
+    let near = transform(frame.inverseViewProjection, [ndc.x, ndc.y, -1, 1])
+    let far = transform(frame.inverseViewProjection, [ndc.x, ndc.y, 0, 1])
+    if near.w == 0 or far.w == 0
+    {
+        return place
+    }
+
+    let origin = near.xyz / near.w
+    let ray = far.xyz / far.w - origin
+    let denominator = Swag.vecDot(plane, ray)
+    return denominator == 0 ? place : origin + ray * (Swag.vecDot(plane, place - origin) / denominator)
+}
+
+// Lights a recorded standard surface. Other pixels in the shared tiles stay untouched.
+#[Swag.Shader.Fragment]
+func lightVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+{
+    discard Key
+    let at    = Swag.Shader.fragmentPosition()
+    let pixel = cast(U32x2, at.xy)
+    if Swag.vecAny(pixel >= given.size.xy)
+    {
+        Swag.Shader.discardFragment()
+    }
+
+    let index = pixel.y * given.size.x + pixel.x
+    let bits  = given.tiles.w
+    var seen: U32x4
+    if bits != 0
+    {
+        let packed = bufferAt!{PackedVisibilityPixel}(given.visibility.x)[index]
+        seen = [packed.key >> bits, packed.instance, packed.firstIndex, packed.key & ((1_u32 << bits) - 1)]
+    }
+    else
+    {
+        seen = bufferAt!{U32x4}(given.visibility.x)[index]
+    }
+
+    if (seen.w >> 1) == 0
+    {
+        Swag.Shader.discardFragment()
+    }
+
+    let draw   = bufferAt!{VisibilityDraw}(given.visibility.y)[seen.x]
+    if not (draw.flags & VisibilityDraw.StoredSurface)
+    {
+        Swag.Shader.discardFragment()
+    }
+    let stored = bufferAt!{StoredVisibilitySurface}(given.size.w)[index]
+    var forward = given.forward
+    forward.material = draw.material
+    let frame = frameAt(forward.frame)
+    let place: F32x3 = [cast #bit (f32, stored.material.w), stored.face.w, stored.emission.w]
+    let face = stored.face.xyz
+    let plane = decodeOctahedral(Swag.Shader.unpackUnorm2x16(stored.shape.z))
+    let side = 1 - 2 * cast(F32x2, pixel & 1)
+    var input: SurfaceVertex!{0, Options}
+    input.place = place
+    input.normal = face
+    input.instance = seen.y
+    var core: SurfaceCore
+    let baseRG = Swag.Shader.unpackHalf2x16(stored.material.x)
+    let baseBO = Swag.Shader.unpackHalf2x16(stored.material.y)
+    let material = Swag.Shader.unpackHalf2x16(stored.shape.x)
+    let dielectric = Swag.Shader.unpackHalf2x16(stored.shape.y)
+    let dielectricYZ = Swag.Shader.unpackHalf2x16(stored.shape.w)
+    core.baseColor = [baseRG.x, baseRG.y, baseBO.x]
+    core.occlusion = baseBO.y
+    core.normal = decodeOctahedral(Swag.Shader.unpackUnorm2x16(stored.material.z))
+    core.roughness = material.x
+    core.metallic = material.y
+    core.f0 = [dielectric.x, dielectricYZ.x, dielectricYZ.y]
+    core.specular = dielectric.y
+    if frame.showsDirectLight()
+    {
+        core.baseColor = splat3(0.5)
+        core.normal = face
+        core.metallic = 0
+        core.specular = 0
+    }
+
+    var shape: SurfaceFrame
+    shape.normal = face
+    var reader = materialReader!{0, Options}(ref input, ref forward, frame)
+    reader.key.bits = draw.flags & VisibilityDraw.NormalMap ? 1_u64 << cast(u64, SurfaceMap.Normal) : 0
+    reader.quad.placeDx = (pointOnVisibilityPlane(frame, at.xy + [side.x, 0], place, plane) - place) * side.x
+    reader.quad.placeDy = (pointOnVisibilityPlane(frame, at.xy + [0, side.y], place, plane) - place) * side.y
+    return opaqueLight(frame, at, input.place, shadePrepared!{0, Options, true}(ref input, ref shape, ref core, 1, ref reader, ref forward, frame, at, stored.emission.xyz).xyz)
 }

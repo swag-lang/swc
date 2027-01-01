@@ -92,6 +92,10 @@ struct Renderer
     device:                              IDevice
     pipelines:                           PipelineCache
     meshPipelines:                       PipelineCache     // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
+    splitLightPipelines:                 PipelineCache     // Shared visibility lighting variants.
+    requestedVisibilityLights:           Array!{ShaderKey} // Variants already queued for preparation.
+    splitVisibility:                     bool = true       // Whether standard visibility surfaces use shared lighting.
+    splitVisibilityActive:               bool              // The current view can store and shade those surfaces.
     toneMapPipeline:                     PipelineHandle
     colorLutTexture:                     TextureHandle
     colorLutEntry:                       Descriptor
@@ -543,6 +547,7 @@ impl Renderer
 
         .pipelines.release(.device)
         .meshPipelines.release(.device)
+        .splitLightPipelines.release(.device)
         .marks.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyDescriptor(.colorLutEntry)

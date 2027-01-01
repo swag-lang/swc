@@ -603,6 +603,8 @@ struct ForwardPass
     materialBuffer:   GraphResource             // G-buffer that captured the same visible surface as its draw ID.
     visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
     visibilityTiles:  VisibilityTileFrame       // Its pixels, decoded and classified by permutation.
+    splitSurface:     GraphResource             // Material records of the visibility pixels.
+    splitLights:      [..] const PipelineHandle = [] // Shared lighting per selected permutation.
     pyramid:          GraphResource             // Depth pyramid the task stage tests the clusters of the CPU cut against, when the frame has one,
     occlusion:        MeshOcclusion             // and how it reads it, but for its texture table entry.
 }
@@ -671,7 +673,7 @@ impl IRenderPass for ForwardPass
         let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
         if .visibility.isValid() and end > drawn + background
         {
-            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles, .materialBuffer)
+            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles, .materialBuffer, .splitSurface, .splitLights)
         }
 
         let first = Math.min(expanded.first, draws)

@@ -176,7 +176,9 @@ func recordVisibilityResolve(renderer: *const Renderer,
                              commands: *CommandList,
                              frameRecord: u32,
                              tiles: VisibilityTileFrame,
-                             materialBuffer: GraphResource)
+                             materialBuffer: GraphResource,
+                             surface: GraphResource = {},
+                             splitLights: [..] const PipelineHandle = [])
     where ends commands.commands
 {
     if not tiles.isValid()
@@ -190,6 +192,10 @@ func recordVisibilityResolve(renderer: *const Renderer,
     constants.visibility    = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
     constants.tiles         = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, tiles.packedBits]
     constants.size          = [tiles.width, tiles.height, 0, 0]
+    if surface.isValid()
+    {
+        constants.size[3] = graph.bufferDescriptor(surface).index
+    }
     if materialBuffer.isValid()
     {
         constants.visibility[3] = graph.colorDescriptor(materialBuffer, 0).index
@@ -197,12 +203,72 @@ func recordVisibilityResolve(renderer: *const Renderer,
     }
 
     let arguments = graph.buffer(tiles.arguments)
+    var sharedLight: PipelineHandle
     for pipeline, group in draws.visibilityGroups
     {
         constants.visibility[2] = cast(u32, group + 1)
+        if group < splitLights.count and splitLights[group].isValid()
+        {
+            Swag.assert(not sharedLight.isValid() or sharedLight.id == splitLights[group].id, "one view shares its lighting variant")
+            sharedLight = splitLights[group]
+            continue
+        }
+
+        Swag.require(not renderer.pipelines.key(pipeline).storedSurface, "a stored surface needs its shared lighting pass")
         renderer.pipelines.bind(commands, pipeline)
         commands.setPushConstants(constants)
         commands.drawIndirect(arguments, cast(u64, group) * 16, 1)
+    }
+
+    if sharedLight.isValid()
+    {
+        Swag.assert(tiles.lightingGroup != 0, "recorded surfaces have a shared tile list")
+        constants.visibility[2] = tiles.lightingGroup
+        commands.setPipeline(sharedLight)
+        commands.setPushConstants(constants)
+        commands.drawIndirect(arguments, cast(u64, tiles.lightingGroup - 1) * 16, 1)
+    }
+}
+
+// Records the materials of the selected visibility permutations into the surface buffer.
+struct VisibilitySurfacePass
+{
+    renderer:       *const Renderer
+    frame:          Shading.FrameConstants
+    color:          GraphResource
+    materialBuffer: GraphResource
+    surface:        GraphResource
+    tiles:          VisibilityTileFrame
+    pipelines:      [..] const PipelineHandle = []
+}
+
+impl IRenderPass for VisibilitySurfacePass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        let draws = ref .renderer.recordedDraws
+        let frame = ForwardPass.shadingRecord(.renderer, .frame)
+        var constants = Shading.VisibilityResolvePush{forward: draws.constants}
+        constants.forward.frame = graph.writeRecord(commands, frame)
+        constants.visibility = [graph.bufferDescriptor(.tiles.decoded).index, draws.visibilityDraws, 0, 0]
+        constants.tiles = [graph.bufferDescriptor(.tiles.lists).index, .tiles.tiles, .tiles.tilesPerRow, .tiles.packedBits]
+        constants.size = [.tiles.width, .tiles.height, 0, graph.bufferDescriptor(.surface).index]
+        Swag.require(constants.size.w != 0, "the visibility surface buffer has a descriptor")
+        if .materialBuffer.isValid()
+        {
+            constants.visibility[3] = graph.colorDescriptor(.materialBuffer, 0).index
+            constants.size[2] = .renderer.screenSpace.nearest.index
+        }
+
+        commands.resumePass(graph.target(.color))
+        for pipeline, group in .pipelines where pipeline.isValid()
+        {
+            constants.visibility[2] = cast(u32, group + 1)
+            commands.setPipeline(pipeline)
+            commands.setPushConstants(constants)
+            commands.drawIndirect(graph.buffer(.tiles.arguments), group * 16, 1)
+        }
+        commands.endPass()
     }
 }
 
@@ -293,6 +359,14 @@ impl Renderer
                                         firstIndex: firstIndex}
 
             let shader = renderer.pipelines.key(resolve)
+            if shader.storedSurface
+            {
+                result.flags |= VisibilityDraw.StoredSurface
+                if shader.textureMask() & (1_u32 << cast(u32, TextureSlot.Normal))
+                {
+                    result.flags |= VisibilityDraw.NormalMap
+                }
+            }
             if shader.has(ShaderKey.MirroredBit)
             {
                 result.flags |= VisibilityDraw.Mirrored
@@ -440,7 +514,10 @@ impl Renderer
             blocks.add(0)
         }
 
-        if not VisibilityTiles.layout(width, height, .visibilityGroups.count, .visibilityRecords.count, range).bytes or
+        let lightingGroup = .visibilityLightingGroup()
+        let groups = .visibilityGroups.count + (lightingGroup != 0 ? 1_u64 : 0_u64)
+        if groups > Swag.U32.Max or
+           not VisibilityTiles.layout(width, height, cast(u32, groups), .visibilityRecords.count, range).bytes or
            .visibilityRecords.count > range / #sizeof(VisibilityDraw) or
            blocks.count > range / #sizeof(u32)
         {
@@ -460,6 +537,16 @@ impl Renderer
                 bucket.secondSoftware = false
             }
         }
+    }
+
+    // The last tile list is shared by the recorded materials, when at least one uses them.
+    mtd const visibilityLightingGroup()->u64
+    {
+        for pipeline in .visibilityGroups where .pipelines.key(pipeline).storedSurface
+        {
+            return .visibilityGroups.count + 1
+        }
+        return 0
     }
 
     // Turns the current frame back to the depth prepass and the forward shading of every opaque

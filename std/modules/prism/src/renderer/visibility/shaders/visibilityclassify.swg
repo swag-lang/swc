@@ -28,6 +28,7 @@ struct VisibilityTilePush
     groups:      u32     // Resolve permutations.
     counters:    Elements!{u32}     // Descriptor of the counters of the classification, zero for none.
     packedBits:  u32                 // Width of the permutation and face bits, zero for wide records.
+    lightingGroup: u32               // One-based list shared by recorded surfaces, zero for none.
 }
 
 private impl VisibilityTilePush
@@ -109,6 +110,23 @@ private func bucketOfEntry(push: *const VisibilityTilePush, listed: u32)->u32
 // path beyond the first 2048 groups.
 private groupshared var TileMask: [VisibilityTileInvocations] u32
 
+// Marks a permutation in the workgroup mask, or directly in the global mask beyond it.
+private func markVisibilityGroup(push: *const VisibilityTilePush, group: u32)
+{
+    let word = (group - 1) / 32
+    let bit = 1_u32 << ((group - 1) % 32)
+    if word < VisibilityTileInvocations
+    {
+        discard Swag.Shader.atomicOr(ref TileMask[word], bit)
+    }
+    else
+    {
+        let corner = Swag.Shader.workgroupId()
+        let tile = corner.y * push.tilesPerRow + corner.x
+        discard Swag.Shader.atomicOr(ref writableAt!{u32}(push.masks)[tile * push.maskWords + word], bit)
+    }
+}
+
 // Returns what the resolves read of a pixel, and marks its permutation in the mask of its tile.
 private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place: u32)->U32x4
 {
@@ -182,17 +200,10 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
         return [0, 0, 0, 0]
     }
 
-    let word = (group - 1) / 32
-    let bit  = 1_u32 << ((group - 1) % 32)
-    if word < VisibilityTileInvocations
+    markVisibilityGroup(push, group)
+    if draw.flags & VisibilityDraw.StoredSurface and push.lightingGroup != 0
     {
-        discard Swag.Shader.atomicOr(ref TileMask[word], bit)
-    }
-    else
-    {
-        let corner = Swag.Shader.workgroupId()
-        let tile   = corner.y * push.tilesPerRow + corner.x
-        discard Swag.Shader.atomicOr(ref writableAt!{u32}(push.masks)[tile * push.maskWords + word], bit)
+        markVisibilityGroup(push, push.lightingGroup)
     }
 
     var instance   = draw.instance

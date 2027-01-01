@@ -214,22 +214,27 @@ internal impl Renderer
             key.bits |= ShaderKey.PagedBit
         }
 
-        if .globalIllumination.active and shades
+        key.storedSurface = .splitVisibilityActive and not .materials[gpu.material].displaced and key.storesStandardSurface()
+        if key.storedSurface and .materialTable[gpu.material].iris.x > 0
+        {
+            key.storedSurface = false
+        }
+        if .globalIllumination.active and shades and not key.storedSurface
         {
             key.bits |= ShaderKey.ProbesBit
         }
 
-        if .punctualOnly and shades
+        if .punctualOnly and shades and not key.storedSurface
         {
             key.bits |= ShaderKey.PunctualOnlyBit
         }
 
-        if .thinShadows and shades
+        if .thinShadows and shades and not key.storedSurface
         {
             key.bits |= ShaderKey.FilteredLightBit
         }
 
-        if .lighting and shades and not .settings.shadows.enabled
+        if .lighting and shades and not key.storedSurface and not .settings.shadows.enabled
         {
             key.bits |= ShaderKey.NoShadowMapsBit
             if .pointLightsOnly
@@ -281,7 +286,7 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader, key.storedSurface}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, material, shown, normal, original, baseOnly, profileParent)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
@@ -366,9 +371,22 @@ internal impl Renderer
     // pipeline, while that of `key` is built, provided it has not failed since it was drawn.
     private mtd keepsLast(last: u32, cache: *const PipelineCache, key: ShaderKey)->bool fail
     {
-        return last != 0 and
-               cache.key(last - 1).sharesLook(key) and
-               try .materialPipelineReady(last - 1, cache, optional: true)
+        if last == 0
+        {
+            return false
+        }
+
+        let previous = cache.key(last - 1)
+        var wanted = key
+        if not previous.storedSurface and key.storedSurface
+        {
+            // The stored key omits lighting: compare an older complete resolve against this view's lighting.
+            let lighting = ShaderKey.ProbesBit | ShaderKey.FilteredLightBit | ShaderKey.PunctualOnlyBit |
+                           ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
+            wanted.bits |= .visibilityLightKey(key).bits & lighting
+            wanted.storedSurface = false
+        }
+        return previous.sharesLook(wanted) and try .materialPipelineReady(last - 1, cache, optional: true)
     }
 
     // Passes that draw a surface only once all its pipelines are ready ([[cameraPipelinesReady]]).
@@ -389,7 +407,7 @@ internal impl Renderer
     {
         let preparation = profileParent.isValid() ? .frameProfiler.beginJob("prepare material pipeline", profileParent) : ProfileJob{}
         defer .frameProfiler.endJob(preparation)
-        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader}
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader, pipelineKey.storedSurface}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
         let neutralLayout   = not key.materialShader and (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
@@ -398,9 +416,14 @@ internal impl Renderer
                                neutralLayout and
                                (.deferredPipelines?.usesFallbackShaders() orelse false))
         let queue   = deferredSamples != 0
-        let shaders = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh, doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
+        var shaders = key.storedSurface ? surfaceStages(key, false, false, .device.features().fragmentStores, false, false, capture: true) :
+                      .forwardShaders(fallbackOnly ? key.fallback() : key, mesh, doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
+        if key.storedSurface and key.materialShader
+        {
+            linkMaterialShader(ref shaders.fragment, .materialShaderSources[key.materialShader - 1].toString())
+        }
         var neutral: ShaderTexts
-        if not mesh and not fallbackOnly and not key.fallback().matches(key)
+        if not key.storedSurface and not mesh and not fallbackOnly and not key.fallback().matches(key)
         {
             neutral = .forwardShaders(key.fallback())
         }
@@ -475,6 +498,12 @@ internal impl Renderer
             desc.depthTest         = false
             desc.depthWrite        = false
             desc.pushConstantBytes = #sizeof(Shading.VisibilityResolvePush)
+            if key.storedSurface
+            {
+                desc.attachments = {color: .Rgba16Float, samples: 1}
+                desc.colorWrite = false
+                desc.shaders.name = "visibility.surface"
+            }
         }
 
         if pass == .Picking
@@ -670,6 +699,90 @@ private impl Renderer
 
 internal impl Renderer
 {
+    // The light variant is a property of the view and draw-table layout, not of a material.
+    mtd const visibilityLightKey(source: ShaderKey)->ShaderKey
+    {
+        var key = source
+        key.bits &= ShaderKey.VisibilityBit | (7_u64 << ShaderKey.PassShift)
+        key.virtualBaseColor = false
+        key.materialShader = 0
+        key.storedSurface = false
+        if .globalIllumination.active
+        {
+            key.bits |= ShaderKey.ProbesBit
+        }
+        if .punctualOnly
+        {
+            key.bits |= ShaderKey.PunctualOnlyBit
+        }
+        if .thinShadows
+        {
+            key.bits |= ShaderKey.FilteredLightBit
+        }
+        if .lighting and not .settings.shadows.enabled
+        {
+            key.bits |= ShaderKey.NoShadowMapsBit
+            if .pointLightsOnly
+            {
+                key.bits |= ShaderKey.PointLightsOnlyBit
+            }
+        }
+
+        return key
+    }
+
+    private func visibilityLightDesc(shaders: *const ShaderTexts)->PipelineDesc
+    {
+        return {shaders: {vertex: shaders.vertex.toString(), fragment: shaders.fragment.toString(), name: "visibility.light"},
+                attachments: {color: .Rgba16Float, samples: 1}, cullMode: .None,
+                depthTest: false, depthWrite: false, pushConstantBytes: #sizeof(Shading.VisibilityResolvePush)}
+    }
+
+    // Starts the view's shared light variant while the material pipelines are prepared.
+    mtd prepareVisibilityLight()
+    {
+        let service = catch cast(maybe Gpu.IPipelinePreparation, .device) orelse null
+        if not service
+        {
+            return
+        }
+
+        var source = ShaderKey.forPass(0, .VisibilityResolve, false, false)
+        source.drawPages = .viewPreparation.drawPages
+        let key = .visibilityLightKey(source)
+        if .splitLightPipelines.find(key) != PipelineCache.Missing
+        {
+            return
+        }
+        for requested in .requestedVisibilityLights where requested.matches(key)
+        {
+            return
+        }
+
+        let shaders = surfaceStages(key, false, .lighting, .device.features().fragmentStores, false, false, storedLighting: true)
+        service.prepareGraphics(visibilityLightDesc(ref shaders))
+        .requestedVisibilityLights.add(key)
+    }
+
+    // Creates a lighting pipeline shared by all standard visibility materials of this view.
+    mtd splitVisibilityPipeline(source: ShaderKey)->PipelineHandle fail
+    {
+        let key = .visibilityLightKey(source)
+
+        let cache = ref .splitLightPipelines
+        let found = cache.find(key)
+        if found != PipelineCache.Missing
+        {
+            return cache.handle(found)
+        }
+
+        let features = .device.features()
+        let shaders = surfaceStages(key, false, .lighting, features.fragmentStores, false, false, storedLighting: true)
+        let pipeline = try .device.createPipeline(visibilityLightDesc(ref shaders))
+        discard cache.add(key, pipeline)
+        return pipeline
+    }
+
     // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
     // when `mesh` is set. The neutral task still needs the two-sided raster state for cone culling.
     mtd forwardShaders(key: ShaderKey, mesh = false, doubleSidedTask = false)->ShaderTexts

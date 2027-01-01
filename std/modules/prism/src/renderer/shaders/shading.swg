@@ -196,9 +196,20 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         core.specular  = 0
     }
 
+    return shadePrepared!{Key, Options, false}(input, ref shape, ref core, baseColor.w, reader, push, frame, at, splat3(0))
+}
+
+// Lights a material whose core and surface frame have already been evaluated.
+func shadePrepared!{Key: u64, Options: u64, StoredEmission: bool}(input: *const SurfaceVertex!{Key, Options}, shape: *const SurfaceFrame, core: *SurfaceCore, opacity: f32, reader: *MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4, storedEmission: F32x3)->F32x4
+{
+    let key       = StoredEmission ? SurfaceKey{reader.key.bits & (1_u64 << cast(u64, SurfaceMap.Normal))} : SurfaceKey{Key}
+    let options   = SurfaceOptions{Options}
+    let isBlended = options.isBlended()
+    let toCamera  = frame.towardCamera(input.place)
+    let plain     = frame.showsDirectLight()
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
     let draw    = drawRecordAt(push.drawTable, input.instance)
-    var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
+    var surface = LitSurface.seen(key, deref core, shape.normal, input.place, normalize(toCamera), sky)
     #static if SurfaceKey{Key}.has(SurfaceKey.Specular)
     {
         surface.setIris(reader.material.iris, reader.material.dielectric.x, draw)
@@ -206,7 +217,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
 
     if key.isLayered() and not plain
     {
-        surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
+        surface.layers = reader.layers(shape, core, input.tangent.xyz, surface.view)
         let layers = ref surface.layers
         if key.has(SurfaceKey.DiffuseTransmission) and reader.material.subsurfaceRadius.w > 0
         {
@@ -220,7 +231,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
             layers.subsurfaceColor = albedo / (1 + (index * index - 1) * (1 - albedo))
         }
 
-        reader.finish(layers, ref core, sky, surface.view, surface.nv)
+        reader.finish(layers, core, sky, surface.view, surface.nv)
     }
 
     let field  = ProbeField{volume: push.probeVolume, data: push.probeData}
@@ -303,6 +314,15 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         }
     }
 
-    let emission = reader.emission(ref core)
-    return withAlpha(color + (key.has(SurfaceKey.Clearcoat) ? emission * (1 - surface.layers.coat) : emission), baseColor.w)
+    var emission: F32x3
+    #static if StoredEmission
+    {
+        emission = storedEmission
+    }
+    else
+    {
+        discard storedEmission
+        emission = reader.emission(core)
+    }
+    return withAlpha(color + (key.has(SurfaceKey.Clearcoat) ? emission * (1 - surface.layers.coat) : emission), opacity)
 }

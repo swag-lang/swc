@@ -20,7 +20,7 @@ struct CpuPipeline
     depthTest:       bool
     depthWrite:      bool
     depthCompare:    CompareOp
-    colorWriteMask:  ColorWriteMask
+    colorWriteMasks: [MaxColorImages] ColorWriteMask
     alphaToCoverage: bool
     blend:           BlendMode
     depthBias:       f32
@@ -333,7 +333,10 @@ impl CpuDevice
             .depthTest       = desc.depthTest
             .depthWrite      = desc.depthWrite
             .depthCompare    = desc.depthCompare
-            .colorWriteMask  = desc.writtenChannels()
+            for index in MaxColorImages
+            {
+                .colorWriteMasks[index] = desc.writtenChannels(index)
+            }
             .alphaToCoverage = desc.alphaToCoverage
             .blend           = desc.blend
             .depthBias       = desc.depthBias

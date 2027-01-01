@@ -453,6 +453,7 @@ internal impl CpuDevice
             .sharedInt64Atomics                = true
             .fragmentInt64Atomics              = true
             .fragmentStores                    = true
+            .independentColorWrites            = true
             .primitiveIds                      = true
             .storageBuffers                    = true
             .maxStorageBufferBytes             = cast(u64, Swag.U32.Max)

@@ -1628,6 +1628,75 @@ internal impl Renderer
         }
     }
 
+    // Declares the visible materials before screen-space lighting.
+    mtd declareViewSurfaces(d: *ViewDraw) fail
+        where ends .graph
+        where ends any ViewPasses.recorders
+    {
+        let passes = unwrap d.passes
+        let forwardPass = ref passes.forwardPass
+        let recorders = ref passes.recorders
+        with let graph = ref .graph
+        {
+            forwardPass.splitSurface     = {}
+            forwardPass.splitLights      = []
+
+            // Select the standard permutations whose complete surface can be recorded.
+            let features = me.device.features()
+            let pixelCount = cast(u64, d.width) * d.height
+            if d.tiles.lightingGroup != 0
+            {
+                Swag.require(d.sceneColorDesc.format == .Rgba16Float and features.fragmentStores and
+                             pixelCount <= features.maxStorageBufferBytes / #sizeof(Shading.StoredVisibilitySurface),
+                             "recorded visibility surfaces need their selected target and storage")
+                let captures = ref passes.visibilityCaptures
+                let lights   = ref passes.visibilityLights
+                captures.resize(me.visibilityGroups.count)
+                lights.resize(me.visibilityGroups.count)
+                var selected = false
+                for pipeline, group in me.visibilityGroups
+                {
+                    let key = me.pipelines.key(pipeline)
+                    if not key.storedSurface
+                    {
+                        continue
+                    }
+
+                    captures[group] = me.pipelines.handle(pipeline)
+                    lights[group] = try me.splitVisibilityPipeline(key)
+                    selected = true
+                }
+
+                if selected
+                {
+                    forwardPass.splitLights = lights.toSlice()
+                    forwardPass.splitSurface = .createBuffer("visibility surface", {size: pixelCount * #sizeof(Shading.StoredVisibilitySurface), usage: .Storage})
+                    let surfacePass = ref passes.visibilitySurface
+                    deref surfacePass = {renderer: me, frame: forwardPass.frame, color: d.sceneColor, materialBuffer: me.visibilityInGBuffer ? d.gbuffer : {},
+                                         surface: forwardPass.splitSurface, tiles: d.tiles, pipelines: captures.toSlice()}
+                    let surface = .addPass("visibility surface", recordSlots: 1)
+                    me.useVirtualTextureFeedback(d, surface)
+                    readViewTextures(graph, surface, d.inputs.toSlice())
+                    readViewTextures(graph, surface, d.wetnessInputs.toSlice())
+                    readCulledDraws(graph, surface, d.culled)
+                    .read(surface, d.sceneColor)
+                    .read(surface, d.visibility)
+                    .read(surface, d.tiles.decoded)
+                    .read(surface, d.tiles.lists)
+                    .use(surface, d.tiles.arguments, .IndirectArgument)
+                    .read(surface, d.tiles.arguments)
+                    if me.visibilityInGBuffer
+                    {
+                        .read(surface, d.gbuffer)
+                    }
+                    .write(surface, forwardPass.splitSurface)
+                    .write(surface, d.sceneColor)
+                    recorders.add(surfacePass)
+                }
+            }
+        }
+    }
+
     // Declares the forward pass that shades the opaque scene.
     mtd declareViewForward(d: *ViewDraw) fail
         where ends .graph
@@ -1646,6 +1715,7 @@ internal impl Renderer
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
             forwardPass.occlusion        = {0, me.gpuCulling.pyramidSize, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidDepthSize}
+
             let atmosphere = forwardPass.atmosphere.enabled != 0 and me.settings.background == .Environment
             let shaded = .addPass("forward", recordSlots: atmosphere ? 2 : 1)
             me.useVirtualTextureFeedback(d, shaded)
@@ -1674,6 +1744,11 @@ internal impl Renderer
                 .read(shaded, d.tiles.lists)
                 .use(shaded, d.tiles.arguments, .IndirectArgument)
                 .read(shaded, d.tiles.arguments)
+            }
+
+            if forwardPass.splitSurface.isValid()
+            {
+                .read(shaded, forwardPass.splitSurface)
             }
 
             if d.atlas.isValid()
@@ -2475,6 +2550,7 @@ internal impl Renderer
     {
         let profiler = ref .frameProfiler
         let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)
+        try .declareViewSurfaces(d)
         try .declareViewEmissiveLighting(d)
         try .declareViewScreenSpace(d)
         try .declareViewTracedReflections(d)

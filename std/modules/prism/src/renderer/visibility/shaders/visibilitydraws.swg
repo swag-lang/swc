@@ -43,6 +43,8 @@ impl VisibilityDraw
     const Software    = 4_u32      // A bucket whose first list the software rasterization draws,
     const Second      = 8_u32      // and whose second list of occlusion it draws too.
     const Masked      = 16_u32     // Its material tests its alpha against a cutoff.
+    const StoredSurface = 32_u32   // Its material is recorded for the shared lighting pass.
+    const NormalMap     = 64_u32   // The resolve's shading key uses a normal map.
 
     // Returns the chunks of each instance or cluster of a bucket.
     mtd const entryChunks()->u32 => (.triangles + VisibilityChunkTriangles - 1) / VisibilityChunkTriangles

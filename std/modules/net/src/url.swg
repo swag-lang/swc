@@ -276,7 +276,7 @@ private func isValidIpv4Tail(address: string)->bool
         let c = index == address.count ? '.' : address[index]
         if c == '.'
         {
-            if digits == 0 or digits > 3 or value > 255
+            if digits == 0 or value > 255
             {
                 return false
             }
@@ -288,7 +288,7 @@ private func isValidIpv4Tail(address: string)->bool
         }
         else
         {
-            if not Latin1.isDigit(cast(u8, c))
+            if not Latin1.isDigit(cast(u8, c)) or digits == 3
             {
                 return false
             }

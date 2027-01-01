@@ -1,3 +1,3 @@
-updated: 20270101T045756Z
-doing: Continued Prism quality, CPU/GPU memory and frame-time audit; coordinate Windows and Unreal measurements
-files: Prism renderer audit, specific changes to be announced
+updated: 20270101T045840Z
+doing: Audit and fix draw-table memory retained after world empties; verify culling and repopulation
+files: std/modules/prism/src/renderer/world/drawtable.swg; std/modules/prism/tests/cases/functional/gpuculling.swg

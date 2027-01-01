@@ -49,16 +49,15 @@ func bc4Fits()->*const Bc4Fits
     return g_Bc4Fits.get(func()->Bc4Fits => {buildBc4Fits([7, 0, 6, 5, 4, 3, 2, 1], 7), buildBc4Fits([0, 5, 1, 2, 3, 4], 5)})
 }
 
-private func fitBc4Range!{SHIFT: u32}(fits: *const Bc4Fits, pixels: [16] u32, high, low: u8)->struct {bits: u64, error: s32}
+private func fitBc4Range(fits: *const Bc4Fits, pixels: [16] u8, high, low: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2
     var result: #returntype
     result.bits = cast(u64, high) | (cast(u64, low) << 8)
-    for pixel, texel in pixels
+    for value, texel in pixels
     {
-        let value = (pixel >> SHIFT) & 255
-        let fit   = fits.whole[row + value - low]
+        let fit = fits.whole[row + value - low]
         result.error += cast(s32, fit >> 3)
         result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
     }
@@ -68,16 +67,15 @@ private func fitBc4Range!{SHIFT: u32}(fits: *const Bc4Fits, pixels: [16] u32, hi
 
 // The two reserved codes fit 0 and 255 exactly. All other samples lie between
 // the inner endpoints and are closer to those than to either reserved code.
-private func fitBc4Inner!{SHIFT: u32}(fits: *const Bc4Fits, pixels: [16] u32, low, high: u8)->struct {bits: u64, error: s32}
+private func fitBc4Inner(fits: *const Bc4Fits, pixels: [16] u8, low, high: u8)->struct {bits: u64, error: s32}
 {
     let span = cast(u32, high) - low
     let row  = span * (span + 1) / 2
     var result: #returntype
     result.bits = cast(u64, low) | (cast(u64, high) << 8)
-    for pixel, texel in pixels
+    for value, texel in pixels
     {
-        let value = (pixel >> SHIFT) & 255
-        let fit   = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[row + value - low]
+        let fit = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[row + value - low]
         result.error += cast(s32, fit >> 3)
         result.bits  |= cast(u64, fit & 7) << (16 + 3 * texel)
     }
@@ -171,8 +169,13 @@ func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [..] u8)
     let c      = cast #bit(Simd.S32x4, (Slice.loadAt!{Simd.U32x4}(pixels, 8) >> SHIFT) & 255)
     let d      = cast #bit(Simd.S32x4, (Slice.loadAt!{Simd.U32x4}(pixels, 12) >> SHIFT) & 255)
     let values = Simd.packUnsigned(Simd.packSigned(a, b), Simd.packSigned(c, d))
-    let low    = Simd.minimum(values)
-    let high   = Simd.maximum(values)
+    encodeBc4Samples(values, target)
+}
+
+func encodeBc4Samples(values: Simd.U8x16, target: [..] u8)
+{
+    let low  = Simd.minimum(values)
+    let high = Simd.maximum(values)
     let ends = cast(u64, high) | (cast(u64, low) << 8)
     if low == high
     {
@@ -190,15 +193,16 @@ func encodeBc4Block!{SHIFT: u32}(pixels: [16] u32, target: [..] u8)
         return
     }
 
-    let fits = bc4Fits()
-    var fit  = fitBc4Range!{SHIFT}(fits, pixels, high, low)
+    let pixels = cast([16] u8, values)
+    let fits   = bc4Fits()
+    var fit    = fitBc4Range(fits, pixels, high, low)
     if fit.error
     {
         // A block of only extremes already fit exactly, so at least one
         // interior sample remains to define the alternate palette.
         let innerLow  = Simd.minimum(values | (values == 0))
         let innerHigh = Simd.maximum(values & (values != 255))
-        let alternate = fitBc4Inner!{SHIFT}(fits, pixels, innerLow, innerHigh)
+        let alternate = fitBc4Inner(fits, pixels, innerLow, innerHigh)
         if alternate.error < fit.error
         {
             fit = alternate

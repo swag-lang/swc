@@ -216,3 +216,34 @@ using Core
         }
     }
 }
+
+// Compare complete RGBA runs and runs crossing a row or a partial block
+// against the RGB loader. The separate blue plane must follow the same order.
+#test
+{
+    for width in [4, 252, 255, 256, 257, 260, 511, 512]
+    {
+        var image = Image.create(width, 13, .RGBA8)
+        var blue  = Image.create(width, 13, .Gray8)
+        for ref value, i in blue.pixels
+        {
+            deref value = cast(u8, (i * 43 + i / 13) & 255)
+            image.pixels[i * 4]     = cast(u8, (i * 7 + i / 17) & 255)
+            image.pixels[i * 4 + 1] = cast(u8, (i * 23 + i / 19) & 255)
+            image.pixels[i * 4 + 2] = deref value
+            image.pixels[i * 4 + 3] = 255
+        }
+
+        let rgb = image.convertedSamplesTo(.RGB8)
+        let red = expect CompressedTextureSource.encode(image, .BC4)
+        let rg  = expect CompressedTextureSource.encode(image, .BC5)
+        let planes = expect CompressedTextureSource.encodeNormalPlanes(image)
+        let expectedRed  = expect CompressedTextureSource.encode(rgb, .BC4)
+        let expectedPair = expect CompressedTextureSource.encode(rgb, .BC5)
+        let expectedBlue = expect CompressedTextureSource.encode(blue, .BC4)
+        Swag.require(Slice.equals(red.data(), expectedRed.data()))
+        Swag.require(Slice.equals(rg.data(), expectedPair.data()))
+        Swag.require(Slice.equals(planes.toSlice()[until rg.data().count], expectedPair.data()))
+        Swag.require(Slice.equals(planes.toSlice()[rg.data().count to], expectedBlue.data()))
+    }
+}

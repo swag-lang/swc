@@ -748,12 +748,15 @@ private func compressFrames(result: *Array!{u8}, buffer: [..] const u8, level: C
         var frames: Array!{Array!{u8}}
         let count = Math.min(batchSize, chunkCount - first)
         frames.resize(count)
-        for index in count
+        let frameSlots = frames.toSlice()
+        parallel for |frameSlots, buffer, first, level, allocator| index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)
-            let frame = compressChunkWithAllocator(buffer[start until start + size], level, allocator)
-            frames.toSlice()[index] = #move frame
+            Memory.withAllocator(allocator)
+            {
+                compressChunk(ref frameSlots[index], buffer[start until start + size], level)
+            }
         }
 
         var size = result.count
@@ -770,16 +773,6 @@ private func compressFrames(result: *Array!{u8}, buffer: [..] const u8, level: C
 
         first += count
     }
-}
-
-private func compressChunkWithAllocator(chunk: [..] const u8, level: CompressionLevel, allocator: Swag.IAllocator)->Array!{u8}
-{
-    var result: #returntype
-    Memory.withAllocator(allocator)
-    {
-        compressChunk(ref result, chunk, level)
-    }
-    return result
 }
 
 private func compressChunk(frame: *Array!{u8}, chunk: [..] const u8, level: CompressionLevel)

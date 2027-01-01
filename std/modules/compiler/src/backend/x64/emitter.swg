@@ -2312,6 +2312,15 @@ private impl Emitter
 
     mtd emitAlu(inst: *const Inst, what: Alu)
     {
+        if inst.type == .I16 and inst.form == .Checked and what == .Add and inst.flags & .ImmB
+        {
+            let target = .intTarget(inst.dst)
+            .load(target, inst.a)
+            .asm.addWordImm(target, cast #wrap(s32, inst.imm))
+            .storePlace(inst.dst, target)
+            return
+        }
+
         let wide  = inst.type == .I64
         let dst   = .regOf(inst.dst)
         let left  = .regOf(inst.a)

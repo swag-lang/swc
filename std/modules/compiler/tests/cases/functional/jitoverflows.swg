@@ -140,6 +140,125 @@ func countChecked(module: *const IrModule)->u32
     return count
 }
 
+// The carry of a word addition tells whether the unsigned result wrapped.
+#test
+{
+    for increment in [1_u64, 127, 128, 32768, 65535]
+    {
+        for unrelated in [false, true]
+        {
+            var module: IrModule
+            var b        = IrWriter.start(ref module, "narrowSum", .I64, [.I64, .I64])
+            let overflow = b.addBlock()
+            let done     = b.addBlock()
+            let left     = b.op(.Truncate, .I16, 0)
+            let other    = unrelated ? b.op(.Truncate, .I16, 1) : left
+            let sum      = b.op(.Add, .I16, left, b.integer(.I16, cast(s64, increment)))
+            b.branch(b.op(.LtU, .I16, sum, other), overflow, done)
+            b.begin(overflow)
+            b.ret(b.integer(.I64, 65536))
+            b.begin(done)
+            b.ret(b.op(.ExtendU, .I64, sum))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countChecked(ref module) == (unrelated ? 0 : 1))
+            for variant in VariantCount
+            {
+                let compiled = compileVariant(ref module, variant)
+                for value in [0_u64, 1, 127, 128, 32767, 32768, 65534, 65535]
+                {
+                    let result = (value + increment) & 0xFFFF
+                    let limit  = unrelated ? 12345_u64 : value
+                    let wanted = result < limit ? 65536_u64 : result
+                    Swag.require(compiled.call(0, value, limit, 0, 0) == wanted)
+                    Swag.require(compiled.call(0, value | 0xABCD_0000, limit | 0x1234_0000, 0, 0) == wanted)
+                }
+            }
+        }
+    }
+}
+
+// The fused operation reports overflow before the protected store.
+#test
+{
+    const Position = 313_u32
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "narrowTrap", .I64, [.I64, .I64])
+    let stop = b.addBlock()
+    let done = b.addBlock()
+    let left = b.op(.Truncate, .I16, 1)
+    let sum  = b.op(.Add, .I16, left, b.integer(.I16, 1))
+    b.branch(b.op(.LtU, .I16, sum, left), stop, done)
+    b.begin(stop)
+    b.emit({op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow), position: Position})
+    b.begin(done)
+    b.store(.I16, 0, sum)
+    b.ret(b.op(.ExtendU, .I64, sum))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 1)
+    for variant in VariantCount
+    {
+        let compiled = compileVariant(ref module, variant)
+        var stored   = 17_u16
+        let address  = cast(u64, ref stored)
+        Swag.require(compiled.call(0, address, 65534, 0, 0) == 65535)
+        Swag.require(compiled.program.trap().reason == .None and stored == 65535)
+        stored = 17
+        discard compiled.call(0, address, 65535, 0, 0)
+        let trapped = compiled.program.trap()
+        Swag.require(trapped.reason == .Trap and trapped.code == .Overflow and trapped.position == Position)
+        Swag.require(stored == 17)
+    }
+}
+
+// A narrow negation still uses its comparison: a 32-bit negation has different overflow flags.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "narrowNegation", .I64, [.I64])
+    let stop  = b.addBlock()
+    let done  = b.addBlock()
+    let value = b.op(.Truncate, .I16, 0)
+    b.branch(b.op(.Eq, .I16, value, b.integer(.I16, 32768)), stop, done)
+    b.begin(stop)
+    b.trap(.Overflow)
+    b.begin(done)
+    b.ret(b.op(.ExtendS, .I64, b.op(.Neg, .I16, value)))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 0)
+    for index in VariantCount
+    {
+        let compiled = compileVariant(ref module, index)
+        discard compiled.call(0, 32768, 0, 0, 0)
+        Swag.require(compiled.program.trap().code == .Overflow)
+        Swag.require(compiled.call(0, 1, 0, 0, 0) == Swag.U64.Max)
+        Swag.require(compiled.program.trap().reason == .None)
+    }
+}
+
+// An unsigned carry does not answer a signed comparison of a narrow sum.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "signedNarrowSum", .I64, [.I64])
+    let less = b.addBlock()
+    let more = b.addBlock()
+    let left = b.op(.Truncate, .I16, 0)
+    let sum  = b.op(.Add, .I16, left, b.integer(.I16, 1))
+    b.branch(b.op(.LtS, .I16, sum, left), less, more)
+    b.begin(less)
+    b.ret(b.integer(.I64, 1))
+    b.begin(more)
+    b.ret(b.integer(.I64, 0))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 0)
+    for index in VariantCount
+    {
+        let compiled = compileVariant(ref module, index)
+        Swag.require(compiled.call(0, 32767, 0, 0, 0) == 1)
+        Swag.require(compiled.call(0, 65535, 0, 0, 0) == 0)
+    }
+}
+
 // Most tests read the flags of the operation, and none changes what the function computes.
 #test
 {

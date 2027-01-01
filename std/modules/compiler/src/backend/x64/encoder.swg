@@ -666,6 +666,23 @@ impl Assembler
         }
     }
 
+    // Adds a word, retaining its carry flag for a checked operation.
+    mtd addWordImm(dst: Reg, imm: s32)
+    {
+        let short = cast(s32, cast #wrap(s16, imm))
+        if fits8(short)
+        {
+            .op(0x66, 0x83, 0, cast(u8, Alu.Add), regOperand(dst), 1)
+            .byte(cast #wrap(u8, short))
+        }
+        else
+        {
+            .op(0x66, 0x81, 0, cast(u8, Alu.Add), regOperand(dst), 2)
+            .byte(cast #wrap(u8, short))
+            .byte(cast #wrap(u8, short >> 8))
+        }
+    }
+
     // `dst op= amount`, a count below the width.
     mtd shiftImm(what: Shift, wide: bool, dst: Operand, amount: u8)
         where ends .fixups

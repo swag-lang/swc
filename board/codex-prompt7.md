@@ -1,3 +1,3 @@
-updated: 20270101T091529Z
-doing: Prompt 7 Pixel BC45 source review and cross-module validation
-files: std/modules/pixel/src/image/encode/textureblocks.gpu.swg; Pixel GPU tests
+updated: 20270101T092314Z
+doing: Fixing Linux thread attribute initialization failure
+files: runtime/os.linux.process.swg; tests/native/runtime/executor.swg

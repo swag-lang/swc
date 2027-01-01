@@ -186,16 +186,27 @@ impl ShadowCulling
             buffer.release(device)
         }
 
-        .buffers.clear()
-        .buckets.clear()
-        .ordinals.clear()
-        .whole.clear()
-        .empty.clear()
-        .seeds.clear()
+        .buffers.free()
+        .buckets.free()
+        .ordinals.free()
+        .whole.free()
+        .empty.free()
+        .seeds.free()
         .source   = 0
         .cpuSlots = {}
-        .ordered.clear()
+        .ordered.free()
         .orderedAt = 0
+    }
+
+    // An empty world has no casters or eligibility lists to retain.
+    mtd releaseEmpty(device: IDevice)
+    {
+        .release(device)
+        .primitives.free()
+        .meshes.free()
+        .active   = false
+        .seedsCut = false
+        .declared = false
     }
 }
 

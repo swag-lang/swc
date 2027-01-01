@@ -297,6 +297,7 @@ internal impl Renderer
         if not d.world.slotCount()
         {
             .drawSlots.release(.device)
+            .viewState.shadowCulling.releaseEmpty(.device)
             .gpuCulling.release(.device)
             .gpuCulling.history = false
             .gpuCulling.cutsOnGpu = false

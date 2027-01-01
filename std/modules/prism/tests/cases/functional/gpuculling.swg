@@ -732,10 +732,27 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
         recorded = draws.commands
     }
 
+    // Empty views retire the shadow lists, then rebuild them when casters return.
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(not culling.buffers.isEmpty())
+    world.clear()
+    var camera: OrbitCamera
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.buffers.isEmpty() and culling.buffers.capacity == 0)
+    Swag.require(culling.ordered.capacity == 0 and culling.cpuSlots.slots.capacity == 0)
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0.5}, {0, 1, 0}).inverted()
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+    discard world.addLight(Light{kind: .Spot, intensity: 50, range: 40}, Matrix4x4.createLookAt({8, 12, -8}, {8, 0, -8}, {0, 0, 1}).inverted())
+    grid.clear()
+    grid.add(addGrid(ref world, 0, 0, 16).toSlice())
+    camera.fit(world.bounds())
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.active and not culling.buffers.isEmpty() and livePasses(ref renderer, "shadow culling") == 1)
+
     // Without the shadow sub-option, the CPU culls and draws every caster again.
     renderer.settings.gpuShadowCulling = false
     world.setTransform(grid[0], Matrix4x4.createTranslation({0, 1, 0}))
-    var camera: OrbitCamera
     camera.fit(world.bounds())
     let first = device.submissions.count
     expect renderer.render(ref world, camera, target, {})

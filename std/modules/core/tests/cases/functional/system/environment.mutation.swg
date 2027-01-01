@@ -9,13 +9,17 @@ using Swag
     expect Env.removeVariable(Name)
     defer discard catch Env.removeVariable(Name)
 
-    Swag.require(Env.currentEnvironment().value(Name) == null)
+    let beforeSet = Env.currentEnvironment()
+    Swag.require(beforeSet.value(Name) == null)
     expect Env.setVariable(Name, "")
     Swag.require(Env.variable(Name) == "")
     Swag.require(Env.currentEnvironment().value(Name) == "")
+    Swag.require(beforeSet.value(Name) == null)
 
+    let beforeUpdate = Env.currentEnvironment()
     expect Env.setVariable(Name, "updated")
     Swag.require(Env.variable(Name) == "updated")
+    Swag.require(beforeUpdate.value(Name) == "")
     Swag.require(Env.variable("SWAG_CORE_ENVIRONMENT_MUTATION_TEST\u0000SUFFIX") == "")
     expect Env.removeVariable(Name)
     Swag.require(Env.currentEnvironment().value(Name) == null)

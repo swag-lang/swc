@@ -1903,6 +1903,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   selecting it on one side made the two frames differ despite matching shadow depths. The test
   temporarily excludes those tails for the fallback comparison and restores them before root
   re-admission; its exact image and depth checks pass on llvmpipe 25 with validation.
+- Outcome: the retained-shadow test compares a retained frame and atlas with a fresh draw by the
+  same renderer, so its residency cannot differ between the two sides. It also checks the retained
+  image over 360 frames per error and compares a moved instance with a fresh draw. On llvmpipe 25
+  with validation the selected case passes; two independent renderers had different resident levels
+  and produced different depths, while forcing a redraw of the retained cut changed none at either error.
+  The seven `integration.renderer.vulkan` cases of `clustershadows.swg` pass together, including
+  mesh stages and virtual pages; `shadowclassic` and `shadowchunks` pass separately.
 - Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
   counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
   cascade empty despite an indirect command for 145 casters; after reordering, all four depths match

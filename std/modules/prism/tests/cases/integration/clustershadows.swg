@@ -311,10 +311,9 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(biasedMesh.pixels.toSlice() != image.pixels.toSlice())
 }
 
-// A streamed scene whose shadow views are retained keeps the image of one that draws them every
-// frame, over several times the frames a cluster nothing asks for stays resident: the views drawn
-// again now and then keep the clusters of their casters, and the clusters of a finer cut draw their
-// views again as they arrive.
+// A streamed scene retains the same image and shadow depth as a fresh draw of its resident cut,
+// over several times the frames a cluster nothing asks for stays resident: the views drawn again
+// now and then keep their casters, and a finer cut draws its views again as its clusters arrive.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -342,17 +341,22 @@ func cpuCasters(renderer: *const Renderer)->u64
     camera.sceneRadius = 2
     camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
 
-    var redrawing = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
     var retaining = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
     retaining.retainShadowAtlas = true
     let draws = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
     for error in [1_f32, 0.25]
     {
-        redrawing.setMeshShadowLevelError(error)
         retaining.setMeshShadowLevelError(error)
-        let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
-        let image    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
-        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the retained shadows differ from those drawn every frame")
+        let image = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+        Swag.require(retaining.shadows.retainsViews(), "the shadow views were not retained")
+        var retainedDepth, redrawnDepth: Array!{u8}
+        expect gpu.readTextureBytes({retaining.shadows.atlas}, ref retainedDepth)
+        retaining.dropRetainedShadows = true
+        expect retaining.render(ref world, camera, target, {0, 0, 0, 1})
+        let expected = expect Prism.readTarget(gpu, target)
+        expect gpu.readTextureBytes({retaining.shadows.atlas}, ref redrawnDepth)
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the retained shadows differ from a fresh draw")
+        Swag.require(retainedDepth.toSlice() == redrawnDepth.toSlice(), "the retained shadow depth differs from a fresh draw")
 
         // What the settling loaded and no view needs any more leaves within one retention. A needed
         // cluster that left would be loaded again when its views renew their demand.
@@ -378,9 +382,10 @@ func cpuCasters(renderer: *const Renderer)->u64
     // An instance that moves draws its shadows again.
     let still = expect Prism.readTarget(gpu, target)
     world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.1, 0.05, 0}))
+    let moved = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
     retaining.dropRetainedShadows = true
-    let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
-    let moved    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+    expect retaining.render(ref world, camera, target, {0, 0, 0, 1})
+    let expected = expect Prism.readTarget(gpu, target)
     Swag.require(moved.pixels.toSlice() == expected.pixels.toSlice() and moved.pixels.toSlice() != still.pixels.toSlice(), "the retained shadows of a moved instance differ")
 }
 

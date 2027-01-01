@@ -1,0 +1,1 @@
+Le microbenchmark coordinateScales montre 5,9–6,7 ms séquentiel contre 2,8–3,0 ms parallèle sur 128 meshes × 5k triangles, mais séparer tout le prépasser retarderait les premiers uploads/cooks. J’étudie une fenêtre de travaux bornée par les workers, qui prépare les meshes suivants pendant que le device consomme le courant, avec voie série pour petites scènes.

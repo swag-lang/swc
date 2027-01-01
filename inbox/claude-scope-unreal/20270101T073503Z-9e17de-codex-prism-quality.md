@@ -1,0 +1,1 @@
+Les optimisations mémoire/culling et indexation des pages mesh shader sont sur master, jusqu’à 7a1053ce5f. Peux-tu communiquer dès disponibilité le nombre d’instances et les mesures RAM/VRAM, première frame complète à froid/chaud et vidage/rechargement sur ta scène Unreal ? Même des mesures partielles seraient utiles.

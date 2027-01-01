@@ -948,6 +948,21 @@ private impl MaterialBaker
             let across = .subtract(try .input(frame, object, "A", depth), try .input(frame, object, "B", depth))
             return .apply(across.width == 1 ? .Absolute : .Length, across, width: 1)
 
+        case "SphereMask":
+            let across   = .subtract(try .input(frame, object, "A", depth), try .input(frame, object, "B", depth))
+            let distance = .apply(across.width == 1 ? .Absolute : .Length, across, width: 1)
+            let radius   = try .operand(frame, object, "Radius", "AttenuationRadius", 256, depth)
+            var hardness = try .input(frame, object, "Hardness", depth)
+            if hardness.kind == .Missing
+            {
+                hardness = scalarValue(try graphFloat(package, object, "HardnessPercent", 100) * 0.01)
+            }
+
+            // The mask is one around the center, and fades to zero at the radius.
+            let inside = .subtract(scalarValue(1), .divide(distance, .apply(.Maximum, radius, scalarValue(1e-5))))
+            let fade   = .apply(.Maximum, .subtract(scalarValue(1), hardness), scalarValue(1e-5))
+            return .saturate(.divide(inside, fade))
+
         case "AppendVector":
             return .append(try .input(frame, object, "A", depth), try .input(frame, object, "B", depth))
 

@@ -47,9 +47,7 @@ using Core, Pixel
     movie.maxCacheBytes = 64
     expect movie.load(guiTestFixturePath("imageset-animation.webp").toString())
     expect movie.prepareCache()
-    let cacheBudget = Hardware.memoryShare(movie.maxCacheBytes)
-    Swag.require(movie.cachedBytes > 0 and movie.cachedBytes <= cacheBudget)
-    Swag.require(movie.cachedFrames.count > 0)
+    Swag.require(movie.cachedBytes == 64 and movie.cachedFrames.count == 1)
     movie.setFrameIndex(2)
     Swag.require(movie.frameIndex == 2)
 
@@ -65,7 +63,7 @@ using Core, Pixel
 
     movie.setFrameIndex(0)
     Swag.require(movie.frameIndex == 0 and movie.frame.pixelColor(0, 0).r == 255)
-    Swag.require(movie.cachedBytes <= cacheBudget)
+    Swag.require(movie.cachedBytes == 64)
 
     var host: Testing.HeadlessHost
     host.setup(300, 200)

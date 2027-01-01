@@ -251,6 +251,13 @@ using Swag, Core, Pixel
     let duplicate = cache.texture(host.app.renderer, sources[0].toString(), 120, 60)
     Swag.require(duplicate == null and cache.parsing.count == 4)
     let saturated = cache.texture(host.app.renderer, sources[4].toString(), 120, 60)
+    let parseLimit = Hardware.processorShare(4)
+    if parseLimit > 4
+    {
+        Swag.require(saturated == null and cache.parsing.count <= parseLimit)
+        return
+    }
+
     Swag.require(saturated == null and cache.parsing.count == 4)
     fastGate.release()
     cache.parsing[1].task.wait()

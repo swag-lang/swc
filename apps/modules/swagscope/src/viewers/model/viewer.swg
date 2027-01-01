@@ -809,7 +809,6 @@ struct ModelView
     commandProvider:            Prism.ViewCommands
     summary:                    Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
     sceneStarted:               u64     // Origin of the water and material shader clock.
-    stillness:                  Stillness     // Whether neutral lighting has a new picture to draw.
     commandPlayers:             Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
     view:                       maybe *Prism.View
     settings:                   ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
@@ -1410,11 +1409,9 @@ impl ModelView
             .view.removeHudWarning("approximated-materials")
         }
 
-        var settings = .frameSettings()
-        settings.resolution.still = .stillness.detailed
-        .view.setRenderSettings(settings)
+        .view.setRenderSettings(.frameSettings())
         let camera    = .frameCamera()
-        let sceneTime = cast(f64, .stillness.clock(Time.monotonicMilliseconds()) - .sceneStarted) * 0.001
+        let sceneTime = cast(f64, Time.monotonicMilliseconds() - .sceneStarted) * 0.001
         // The requested target is brought near the eye; the panes keep turning around the orbit's.
         .view.setPanePivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, sceneTime)
@@ -1458,7 +1455,6 @@ impl ModelView
             .preparing       = .preparing and not first
             .inFlight        = .collectedFrame != .requestedFrame
             .framesShown     += 1
-            .stillness.frames += 1
             .collectedCamera = .frameCameras[.collectedFrame % .frameCameras.count]
             .invalidate()
 
@@ -1484,11 +1480,6 @@ impl ModelView
                 .reportFailure()
                 return
             }
-        }
-
-        if not .needsFrame()
-        {
-            return
         }
 
         let playing = .isAnimationPlaying()
@@ -2783,7 +2774,6 @@ impl IWnd for ModelView
     {
         if .stale
         {
-            .wake()
             .requestFrame()
         }
 

@@ -559,12 +559,18 @@ internal impl ViewOutput
             view.activity.cache = cook
         }
 
-        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty(), renderer.settings.resolution.still)
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         if not view.borrowed
         {
             reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
+        }
+        else if let device = renderer.deferredPipelines
+        {
+            let counts  = renderer.countPipelines()
+            let cooking = Math.min(counts.pending, device.pipelineConcurrency())
+            reportViewPipelines(ref view.activity, {counts.pending - cooking, cooking, counts.ready, counts.failed})
         }
 
         let imagesBusy = renderer.imageStreaming and renderer.imageStreaming.loader.needsService(ref .imageLoads)

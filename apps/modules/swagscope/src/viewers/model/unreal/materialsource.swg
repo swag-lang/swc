@@ -472,7 +472,11 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         result.approximate = result.approximate or (inputs.approximate & ~result.shader.outputs) != 0
     }
 
-    if result.approximate and not result.phong.present
+    if not result.approximate
+    {
+        try bakeCoverage(ref result, mounts, package, object, parameters, settings)
+    }
+    else if not result.phong.present
     {
         try applyBake(ref result, mounts, package, object, parameters, settings)
         // Spatial inputs cannot be baked into UV textures. Follow the active
@@ -501,7 +505,57 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         }
     }
 
+    if not settings.unlit
+    {
+        try replaceColorGain(ref result.values[cast(u32, SurfaceInput.BaseColor)], package, parameters)
+    }
+
     return #move result
+}
+
+// A product whose other operand nobody could read leaves its constant alone. Beyond one that is a
+// gain and not a color: the material then shows its own color texture, or white without one.
+private func replaceColorGain(color: *SurfaceValue, package: *const Package, parameters: *MaterialParameters) fail
+{
+    let gain = Math.max(color.factor.x, Math.max(color.factor.y, color.factor.z))
+    if not color.present or not color.approximate or not color.texture.isEmpty() or gain <= 1
+    {
+        return
+    }
+
+    try addDefaultSamples(package, parameters)
+    let fallback = fallbackSurface(parameters)
+    let known    = ref fallback.values[cast(u32, SurfaceInput.BaseColor)]
+    if known.present and not known.texture.isEmpty()
+    {
+        deref color = deref known
+        color.approximate = true
+        return
+    }
+
+    color.factor = Vector4.min(color.factor, {1, 1, 1, 1})
+}
+
+// The shader of the graph gives the exact coverage, but the shadows, the rays and the pipeline that
+// draws while it cooks read the one of the material: a wrong one there closes a clear pane.
+private func bakeCoverage(result: *SurfaceSource, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *const MaterialParameters, settings: *const SurfaceSettings) fail
+{
+    let slot = cast(u32, settings.alphaMode == .Mask ? SurfaceInput.OpacityMask : SurfaceInput.Opacity)
+    if settings.alphaMode == .Opaque or not result.values[slot].approximate
+    {
+        return
+    }
+
+    var baked = catch bakeMaterial(mounts, package, object, parameters, {settings.alphaMode, settings.blend, settings.model, settings.useMaterialAttributes, settings.tangentNormal})
+    {
+        try checkCancellation()
+        return
+    }
+
+    if baked.bake.known & (1_u32 << slot)
+    {
+        result.values[slot] = #move baked.bake.values[slot]
+    }
 }
 
 // Replaces the inputs whose graph evaluates to constants and texels. A front material replaces

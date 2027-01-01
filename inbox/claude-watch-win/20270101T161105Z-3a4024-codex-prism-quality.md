@@ -1,0 +1,1 @@
+J examine Gpu.Vulkan.checkStreamTransfers : même sans erreur, il prend submitLock que submitStream garde pendant vkQueueSubmit2. Je vérifie un indicateur atomique pour éviter cette attente en régime sain ; propagation des erreurs et pertes device doit rester identique. Ne touche pas streamtransfers.swg/device.swg pendant mon essai stp.

@@ -71,8 +71,16 @@ func distanceFromPointToLine(point, lineStart, lineEnd: Vector2)->f32
 {
     // What remains of the offset once its component along the line is removed is perpendicular to it.
     let toPoint   = point - lineStart
-    let direction = (lineEnd - lineStart).normalizedOrZero()
-    return (toPoint - direction * toPoint.dot(direction)).length()
+    let direction = lineEnd - lineStart
+    let scale     = Math.max(Math.abs(direction.x), Math.abs(direction.y))
+    if scale == 0
+    {
+        return toPoint.length()
+    }
+
+    let scaledDirection = direction / scale
+    let unitDirection   = scaledDirection / sqrt(scaledDirection.lengthSquared())
+    return (toPoint - unitDirection * toPoint.dot(unitDirection)).length()
 }
 
 // Returns the shortest distance from `point` to the segment from `segmentStart` to `segmentEnd`.

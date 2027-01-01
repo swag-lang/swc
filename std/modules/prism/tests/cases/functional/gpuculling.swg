@@ -68,6 +68,41 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
 }
 
+// An empty world releases the CPU slot set without replaying its old change log.
+// Its next world must build the same membership, including reused slot numbers.
+#test
+{
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 128)
+    let meshes: [1] bool = [false]
+    let filter = CullFilter{active: true, meshes: meshes, revision: 1}
+    var slots: CpuCullSlots
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == world.slotCount() and slots.position.capacity >= world.slotCount())
+    let membership = slots.membership
+
+    world.clear()
+    slots.refresh(ref world, filter)
+    Swag.require(slots.membership != membership and slots.slots.capacity == 0 and
+                 slots.position.capacity == 0 and slots.changes.capacity == 0)
+    let emptyMembership = slots.membership
+    slots.refresh(ref world, filter)
+    Swag.require(slots.membership == emptyMembership and slots.cursor == world.changeCursor())
+
+    world.extract(ref scene)
+    let fresh = world.instanceOf(0)
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == 1 and slots.slots[0] == fresh.slot)
+    world.remove(fresh)
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.capacity == 0 and slots.position.capacity == 0)
+    let reused = world.add(0, Matrix4x4.createIdentity())
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == 1 and slots.slots[0] == reused.slot)
+}
+
 // CPU culling alone does not keep a GPU culling mirror. A cluster cut can request the
 // CPU copy independently, and changing either requirement rebuilds the correct records.
 #test

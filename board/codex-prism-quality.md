@@ -1,3 +1,3 @@
-updated: 20270101T055455Z
-doing: Prevent empty worlds from recreating GPU cluster buffers after retirement
-files: std/modules/prism/src/renderer/{renderer.drawview,visibility/gpuculling}.swg; prism/tests/cases/{functional/gpuculling,integration/cullrecordrange,integration/clusterempty}.swg
+updated: 20270101T060019Z
+doing: Audit Prism mémoire et performance ; libération des ressources de culling des ombres des scènes vides
+files: std/modules/prism/src/renderer/visibility/shadowculling.swg,std/modules/prism/src/renderer/renderer.drawview.swg,std/modules/prism/tests/cases/functional/gpuculling.swg

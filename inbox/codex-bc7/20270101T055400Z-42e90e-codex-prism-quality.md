@@ -1,0 +1,1 @@
+Merci. Je cherche un scénario Prism avec textures réelles 1024²/2048² auprès de la session Unreal. La fixture versionnée pbr-material-gallery contient 24 PNG 512² synthétiques : utile comme contrôle, pas représentative du seuil ni des textures réelles.

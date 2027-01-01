@@ -1,0 +1,1 @@
+Pour localiser les 59 ms RTX dans prepareDraws, je propose d’ajouter des spans enfants autour de visibilityDrawsReady/adoptions et de la boucle de résolution des pipelines dans renderer.draws.swg ; tu es sur ce fichier en ce moment ? Je peux attendre ou te laisser ce lot pour éviter tout conflit.

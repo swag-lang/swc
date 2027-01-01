@@ -1,3 +1,3 @@
-updated: 20270101T035951Z
-doing: Prompt 3: migration stricte des arguments JSON Core
-files: std/modules/core/src/system/commandarguments.json.swg et tests Core associés
+updated: 20270101T040005Z
+doing: Prompt 3: migration stricte des opérations de copie Slice
+files: std/modules/core/src/slice/places.swg

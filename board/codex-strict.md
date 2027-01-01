@@ -1,3 +1,3 @@
-updated: 20270101T045342Z
-doing: Prompt 3 : vérification strict de tests Core de sérialisation et filtre de noms
-files: std/modules/core/tests/cases/functional/serialization/{datetime,json.visitarray,value.selfcopy}.swg, std/modules/core/tests/cases/functional/text/namefilter.swg, backlog/design.safety.md
+updated: 20270101T045525Z
+doing: Prompt 3 : vérification strict ciblée de tests Core
+files: std/modules/core/tests/cases/functional/{collections,serialization,memory}/*, backlog/design.safety.md

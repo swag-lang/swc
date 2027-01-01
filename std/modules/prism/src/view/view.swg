@@ -139,10 +139,11 @@ struct View
     sceneUploaded:    bool     // Whether a scene was taken for upload.
     overlays:         Array!{IRenderOverlay}
     overlaysSet:      bool            // Whether `overlays` changed since the worker last took them.
+    renderOverlaysVisible: bool = true // Whether overlays are drawn over the unsplit view.
     players:          Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
-    panes:            Array!{ViewPane}            // Panes following frames are split into; empty for one.
-    panesSet:         bool                        // Whether the panes changed since the worker last took them.
-    panePivot:        f32                         // Distance of the point the derived panes turn around, or zero.
+    renderViews:      Array!{RenderViewConfig}            // Camera renders in the output, empty when it draws one view.
+    renderViewsSet:   bool                                // Whether the rendered views changed since the worker last took them.
+    renderViewPivot:  f32                                 // Distance of the point the derived cameras turn around, or zero.
     playersSet:       bool            // Whether `players` changed since the worker last took them.
     environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
     extractSun:       bool
@@ -559,6 +560,11 @@ impl View
         .overlays.clear()
         .overlays.add(overlays)
         .overlaysSet = true
+        .renderOverlaysVisible = true
+        for ref renderedView in .renderViews
+        {
+            renderedView.overlaysVisible = true
+        }
     }
 
     // Poses the scene of the frames requested from now on with `players`, clips of the scene's

@@ -673,7 +673,7 @@ internal func pickRenderedFrame(view: *View,
     result.inBounds  = result.available and not rendered.pickRegion.noCamera and
                        pick.x < request.width and pick.y < request.height
 
-    // A split frame answers in the pane of its camera only, as a frame of the size of that pane.
+    // A split frame answers in the renderedView of its camera only, as a frame of the size of that renderedView.
     let region = rendered.pickRegion.camera
     var x      = pick.x
     var y      = pick.y

@@ -33,8 +33,8 @@ func viewerPlugin()->Viewer.Plugin
 
 // Rendering and display settings for one open model.
 //
-// Every field is also a setting of the commands `scope.model.settings.get` and
-// `scope.model.settings.set`, found by reflection: a new field reaches the lens and MCP as is.
+// Every field is also a setting of the commands `prism.view.settings.get` and
+// `prism.view.settings.set`, found by reflection: a new field reaches the lens and MCP as is.
 struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
@@ -201,8 +201,8 @@ const InspectionSwitches: [?] ViewSwitch = [.Bounds, .Normals]
 /*
 A page of the options sheet. The first page keeps to what a reader of a model changes: the
 light, what the model shows, the grid, the playback and the quality. The
-renderer's own diagnostics are not offered there: they are commands of the lens and of
-automation, `scope.model.setDiagnostic`, until Prism describes them itself.
+renderer diagnostics are available through the Prism view command surface, including
+`prism.view.render.diagnostic.set`.
 */
 enum OptionsPage: u8
 {
@@ -258,10 +258,10 @@ func switchWording(option: ViewSwitch)->SwitchWording
     let strings = texts()
     switch option
     {
-    case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "scope.model.environmentBackground"}
+    case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "prism.view.environment.background.toggle"}
     case .Grid:      return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .GroundGrid, .G, ModelCommands.Grid}
-    case .Bounds:    return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
-    case .Normals:   return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
+    case .Bounds:    return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "prism.view.overlay.bounds.toggle"}
+    case .Normals:   return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "prism.view.overlay.normals.toggle"}
     }
 }
 
@@ -307,7 +307,7 @@ func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 6
 
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 
-// One quality level, as `scope.model.setQuality quality:` names it. It says how well the model is drawn,
+// One quality level, as `prism.view.render.set quality:` names it. It says how well the model is drawn,
 // whatever the render mode shows of it.
 struct QualityChoice
 {
@@ -321,7 +321,7 @@ const QualityChoices: [?] QualityChoice = [
     {"high",   .High},
     {"ultra",  .UltraHigh}]
 
-// One picture of the model, as `scope.model.setRenderMode mode:` names it. It says what is drawn, at the
+// One picture of the model, as `prism.view.render.mode.set mode:` names it. It says what is drawn, at the
 // quality level of the options.
 struct RenderModeChoice
 {
@@ -348,22 +348,22 @@ const ViewArrangements: [?] ViewArrangementChoice = [
     {"split",  .Split},
     {"quad",   .Quad}]
 
-private const SplitPanes: [?] Prism.ViewPane = [
+private const SplitViews: [?] Prism.RenderViewConfig = [
     {region: {0, 0, 0.5, 1}, projection: .Camera},
     {region: {0.5, 0, 0.5, 1}, projection: .Top}]
 
-private const QuadPanes: [?] Prism.ViewPane = [
+private const QuadViews: [?] Prism.RenderViewConfig = [
     {region: {0, 0, 0.5, 0.5}, projection: .Top},
     {region: {0.5, 0, 0.5, 0.5}, projection: .Camera},
     {region: {0, 0.5, 0.5, 0.5}, projection: .Front},
     {region: {0.5, 0.5, 0.5, 0.5}, projection: .Right}]
 
-func arrangementPanes(arrangement: ViewArrangement)->[..] const Prism.ViewPane
+func arrangementViews(arrangement: ViewArrangement)->[..] const Prism.RenderViewConfig
 {
     switch arrangement
     {
-    case .Split: return SplitPanes
-    case .Quad:  return QuadPanes
+    case .Split: return SplitViews
+    case .Quad:  return QuadViews
     default:     return []
     }
 }
@@ -407,17 +407,17 @@ private struct RenderViewChoice
 // The two lightings that have a key, then what a reader inspects on a model, as a material
 // inspector of a 3D viewer offers it: the shading normals, the roughness and the occlusion.
 private const RenderViews: [?] RenderViewChoice = [
-    {.None, .D1, "scope.model.naturalLighting"},
-    {.None, .D0, "scope.model.neutralLighting", true},
-    {.Normals, .None, "scope.model.renderView.normals"},
-    {.Roughness, .None, "scope.model.renderView.roughness"},
-    {.Clusters, .None, "scope.model.renderView.clusters"},
-    {.AmbientOcclusion, .None, "scope.model.renderView.ambientOcclusion"}]
+    {.None, .D1, "prism.view.lighting.natural"},
+    {.None, .D0, "prism.view.lighting.neutral", true},
+    {.Normals, .None, "prism.view.render.view.normals"},
+    {.Roughness, .None, "prism.view.render.view.roughness"},
+    {.Clusters, .None, "prism.view.render.view.clusters"},
+    {.AmbientOcclusion, .None, "prism.view.render.view.ambientOcclusion"}]
 
 // What the Inspect page offers, the shaded model first.
 private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion, .Clusters]
 
-// A diagnostic of the renderer, as `scope.model.setDiagnostic view:` names it: a screen-space
+// A diagnostic of the renderer, as `prism.view.render.diagnostic.set view:` names it: a screen-space
 // buffer, or a view of the probes or of the instance BVH.
 struct RendererDiagnostic
 {
@@ -835,7 +835,6 @@ struct ModelView
     displayedSize:              struct {width: u32, height: u32}
     commandTarget:              String
     timingNotice:               maybe *Toast
-    resetNotice:                maybe *Toast
     profileNotice:              maybe *Toast
     profileReport:              String
     profileTimeline:            String
@@ -951,7 +950,8 @@ impl ModelView
             .prism.bind(view, g_RendererDefaults.options)
             hideHostSettings(ref .prism)
             .prism.sigChanged.add(func|owner = result|(_) { owner.rendererChanged() })
-            .commandProvider = {view: view, camera: ref .camera, cameraChanged: func|owner = result|()->Prism.CameraChange
+            .commandProvider = {view: view, camera: ref .camera, options: ref .prism,
+                                cameraChanged: func|owner = result|()->Prism.CameraChange
             {
                 return owner.submitCommandCamera()
             }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
@@ -1391,8 +1391,8 @@ impl ModelView
         .view.setRenderSettings(.frameSettings())
         let camera    = .frameCamera()
         let sceneTime = cast(f64, Time.monotonicMilliseconds() - .sceneStarted) * 0.001
-        // The requested target is brought near the eye; the panes keep turning around the orbit's.
-        .view.setPanePivot(.camera.distance)
+        // The requested target is brought near the eye; the renderedViews keep turning around the orbit's.
+        .view.setRenderViewPivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, sceneTime)
         .frameCameras[serial % .frameCameras.count] = .cameraRevision
         .requestedFrame  = serial
@@ -2022,21 +2022,6 @@ impl ModelView
         .gridChanged()
     }
 
-    // Restores Scope's factory rendering and inspection options for this view.
-    mtd resetOptions()
-    {
-        .prism.options = Prism.RenderOptions{hud: ScopeHud}
-        .resetRendering(remember: false)
-        .prism.apply()
-
-        if not .resetNotice
-        {
-            .resetNotice = Toast.create(me, "scope.model.resetNotice")
-        }
-
-        .resetNotice.show(texts().ui_ViewSettingsReset)
-    }
-
     // Returns the light, the inspection and the drawings to the factory settings, under the
     // built-in sky: the picture shows no badge then. The camera and the playback stay.
     mtd resetRendering(remember = true)
@@ -2106,9 +2091,9 @@ impl ModelView
                        func|view = me|() { view.sendCommandEvent(Viewer.GeneralOptionsCommand) },
                        closesSheet: true,
                        icon: .theme().icon(.Options, themeRowIconSize(.themeMetrics())))
-        let reset = .sendComputeCommandStateEvent(ModelCommands.Reset)
+        let reset = .sendComputeCommandStateEvent(ModelCommands.CleanRender)
         page.addAction(reset.name,
-                       func|view = me|() { view.sendCommandEvent(ModelCommands.Reset) },
+                       func|view = me|() { view.sendCommandEvent(ModelCommands.CleanRender) },
                        disabled: reset.disabled,
                        closesSheet: true,
                        icon: reset.icon)
@@ -2209,12 +2194,12 @@ impl ModelView
         for view in InspectionViews
         {
             let available = .canShowRenderView(view)
-            let id        = view == .None ? "scope.model.naturalLighting" : renderViewId(view)
+            let id        = view == .None ? "prism.view.lighting.natural" : renderViewId(view)
             page.addChoice(view == .None ? texts().ui_Shaded : renderViewLabel(view),
                            selected == view,
                            func|owner = me, id, view|()
                            {
-                               owner.sendCommandEvent(view == .None and owner.showsNeutralLighting() ? "scope.model.neutralLighting" : id)
+                               owner.sendCommandEvent(view == .None and owner.showsNeutralLighting() ? "prism.view.lighting.neutral" : id)
                            },
                            detail: available ? null : texts().ui_GraphicsUnavailable,
                            disabled: not available)
@@ -2249,7 +2234,7 @@ impl ModelView
     }
 
     // Offers what the model shows, then how well it is drawn: two choices, each with its own check. Their
-    // entries are the named commands `scope.model.setRenderMode` and `scope.model.setQuality`, as the lens
+    // entries are the Prism render-mode command and the Prism render settings command, as the lens
     // and automation run them.
     mtd showRenderModeMenu()
         where ends any SurfaceWnd.children
@@ -2267,8 +2252,8 @@ impl ModelView
         for choice in QualityChoices
         {
             let label    = Format.toString(texts().ui_QualityLevel, qualityLabel(choice.quality))
-            let argument = Format.toString("quality: %", choice.name)
-            menu.addItem(label.toString(), ModelCommands.Quality, checked: choice.quality == .prism.quality).setArguments([argument.toString()])
+            let argument = Format.toString("quality: %", choice.quality)
+            menu.addItem(label.toString(), "prism.view.render.set", checked: choice.quality == .prism.quality).setArguments([argument.toString()])
         }
 
         discard menu.doModal(.modeButton, autoDestroy: true)
@@ -2377,15 +2362,15 @@ impl ModelView
         let rotation = .settings.environmentRotation
         let minute   = .settings.solarMinute
         let mode     = .lightingMode()
-        page.addChoice(lightingLabel(.Normal), mode == .Normal, func|view = me|() { view.sendCommandEvent("scope.model.naturalLighting") })
-        page.addChoice(lightingLabel(.Neutral), mode == .Neutral, func|view = me|() { view.sendCommandEvent("scope.model.neutralLighting") })
+        page.addChoice(lightingLabel(.Normal), mode == .Normal, func|view = me|() { view.sendCommandEvent("prism.view.lighting.natural") })
+        page.addChoice(lightingLabel(.Neutral), mode == .Neutral, func|view = me|() { view.sendCommandEvent("prism.view.lighting.neutral") })
         page.addHeading(strings.ui_Sky)
         page.addChoice(strings.ui_Off,
                        not .settings.environmentBackground,
                        func|view = me|() { view.sendCommandEvent(ModelCommands.DisableSky) })
         page.addChoice(strings.ui_ProceduralSky,
                        .settings.environmentBackground and .settings.solarSky,
-                       func|view = me|() { view.sendCommandEvent("scope.model.enableSolarSky") })
+                       func|view = me|() { view.sendCommandEvent("prism.view.environment.solarSky.enable") })
         page.addChoice(strings.ui_TextureSky,
                        .settings.environmentBackground and not .settings.solarSky,
                        func|view = me|() { view.sendCommandEvent(ModelCommands.TextureSky) })
@@ -2394,7 +2379,7 @@ impl ModelView
         {
             page.addStepper(strings.ui_SolarTime,
                             solarTimeText(minute),
-                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.earlierSolarTime" : "scope.model.laterSolarTime") },
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "prism.view.environment.solarTime.earlier" : "prism.view.environment.solarTime.later") },
                             minute > SolarTimeStart,
                             minute < SolarTimeEnd)
         }
@@ -2406,14 +2391,14 @@ impl ModelView
                          icon: .theme().icon(.FileImage, themeRowIconSize(.themeMetrics())))
             page.addStepper(strings.ui_EnvironmentRotation,
                             Format.toString(strings.ui_Degrees, rotation),
-                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.environmentRight" : "scope.model.environmentLeft") })
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "prism.view.environment.rotateRight" : "prism.view.environment.rotateLeft") })
         }
 
         if mode == .Normal
         {
             page.addStepper(strings.ui_Exposure,
                             exposureText(stops),
-                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "scope.model.exposureDown" : "scope.model.exposureUp") },
+                            func|view = me|(step) { view.sendCommandEvent(step < 0 ? "prism.view.exposure.decrease" : "prism.view.exposure.increase") },
                             stops > -ExposureMax,
                             stops < ExposureMax)
         }
@@ -2446,7 +2431,7 @@ impl ModelView
     mtd applyArrangement()
     {
         let view = unwrap .view
-        view.setPanes(arrangementPanes(.arrangement))
+        view.setRenderedViews(arrangementViews(.arrangement))
     }
 
     mtd setArrangement(arrangement: ViewArrangement)
@@ -2562,7 +2547,7 @@ impl ModelView
 
         let strings = texts()
         let stops   = .settings.exposureStops
-        for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.FrameTimings]
+        for id in [ModelCommands.Options, ModelCommands.CleanRender, ModelCommands.Recenter, ModelCommands.FrameTimings]
         {
             entries.addCommand(id, me)
         }
@@ -2645,7 +2630,7 @@ impl ModelView
         let solarSky = .settings.solarSky
         if not skyOn or not solarSky
         {
-            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(view.settings.solarMinute) }, bindId: "scope.model.enableSolarSky")
+            entries.add(strings.cmd_EnableSolarSky, .Appearance, func|view = me|() { view.setSolarTime(view.settings.solarMinute) }, bindId: "prism.view.environment.solarSky.enable")
         }
 
         if not skyOn or solarSky
@@ -2662,19 +2647,19 @@ impl ModelView
         entries.addCommand(ModelCommands.ResetSky, me)
         if skyOn and not solarSky
         {
-            entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
-            entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
+            entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "prism.view.environment.rotateLeft")
+            entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "prism.view.environment.rotateRight")
         }
         else if skyOn and solarSky
         {
-            entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "scope.model.earlierSolarTime")
-            entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "scope.model.laterSolarTime")
+            entries.add(strings.cmd_EarlierSolarTime, .Minus, func|view = me|() { view.stepSolarTime(-1) }, disabled: minute <= SolarTimeStart, bindId: "prism.view.environment.solarTime.earlier")
+            entries.add(strings.cmd_LaterSolarTime, .Plus, func|view = me|() { view.stepSolarTime(1) }, disabled: minute >= SolarTimeEnd, bindId: "prism.view.environment.solarTime.later")
         }
 
         if lighting != .Neutral
         {
-            entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
-            entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
+            entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "prism.view.exposure.increase")
+            entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "prism.view.exposure.decrease")
         }
 
         for option in DisplaySwitches
@@ -2688,7 +2673,7 @@ impl IWnd for ModelView
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = Utf8.startsWith(evt.id, "scope.model.") and
+        evt.accepted = (Utf8.startsWith(evt.id, "scope.model.") or Utf8.startsWith(evt.id, "prism.view.")) and
                        Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
     }
 
@@ -3294,7 +3279,7 @@ func createViewer(host: Viewer.Host)
     }
 }
 
-const ModelTuning = "scope.model.configure"
+const ModelTuning = "prism.view.configure"
 
 struct ModelTuningOptions
 {
@@ -3375,7 +3360,7 @@ private impl ModelView
         }
 
         // A view of a renderer buffer that is not an inspection view, offered to whoever
-        // searches for it, as `scope.model.setDiagnostic` offers it to automation.
+        // searches for it, as `prism.view.render.diagnostic.set` offers it to automation.
         let shown = .diagnostic()
         for ref entry in Diagnostics where entry.screen == .None or not Slice.contains(InspectionViews, entry.screen)
         {

@@ -56,7 +56,7 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
                    "the first frame needs the factory renderer settings")
 
         expect view.runViewCommand("prism.view.render.set", ["render.globalIllumination.probeSpacing: 2"])
-        view.sendCommandEvent(ModelCommands.Reset)
+        view.sendCommandEvent(ModelCommands.CleanRender)
         Swag.require(view.prism.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == Prism.HighQualitySettings.toneMapper)
         Swag.require(workspace.activeDocument().runCommand(ViewerCommands.Reload))
         let reloaded = waitForModel(ref app, workspace)

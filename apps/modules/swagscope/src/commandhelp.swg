@@ -11,27 +11,27 @@ func commandHelp(id: string)->string
     switch id
     {
     case "scope.model.options":                     return appStrings().help_ModelOptions
-    case "scope.model.configure":                   return appStrings().help_ModelConfigure
-    case "scope.model.naturalLighting":             return appStrings().help_ModelNaturalLighting
-    case "scope.model.neutralLighting":             return appStrings().help_ModelNeutralLighting
-    case "scope.model.renderView.normals":          return appStrings().help_ModelRenderNormals
-    case "scope.model.renderView.clusters":         return appStrings().help_ModelRenderClusters
-    case "scope.model.renderView.roughness":        return appStrings().help_ModelRenderRoughness
-    case "scope.model.renderView.ambientOcclusion": return appStrings().help_ModelRenderOcclusion
-    case "scope.model.enableSolarSky":              return appStrings().help_ModelSolarSky
-    case "scope.model.environment.off":             return appStrings().help_ModelDisableSky
-    case "scope.model.environmentLeft":             return appStrings().help_ModelEnvironmentLeft
-    case "scope.model.environmentRight":            return appStrings().help_ModelEnvironmentRight
-    case "scope.model.exposureUp":                  return appStrings().help_ModelExposureUp
-    case "scope.model.exposureDown":                return appStrings().help_ModelExposureDown
-    case "scope.model.grid":                        return appStrings().help_ModelGrid
-    case "scope.model.bounds":                      return appStrings().help_ModelBounds
-    case "scope.model.normals":                     return appStrings().help_ModelNormals
-    case "scope.model.resetOptions":                return appStrings().help_ModelResetOptions
-    case "scope.model.environmentBackground":       return appStrings().help_ModelEnvironmentBackground
-    case "scope.model.environment.texture":         return appStrings().help_ModelTextureSky
-    case "scope.model.earlierSolarTime":            return appStrings().help_ModelEarlierSolarTime
-    case "scope.model.laterSolarTime":              return appStrings().help_ModelLaterSolarTime
+    case "prism.view.configure":                   return appStrings().help_ModelConfigure
+    case "prism.view.lighting.natural":             return appStrings().help_ModelNaturalLighting
+    case "prism.view.lighting.neutral":             return appStrings().help_ModelNeutralLighting
+    case "prism.view.render.view.normals":          return appStrings().help_ModelRenderNormals
+    case "prism.view.render.view.clusters":         return appStrings().help_ModelRenderClusters
+    case "prism.view.render.view.roughness":        return appStrings().help_ModelRenderRoughness
+    case "prism.view.render.view.ambientOcclusion": return appStrings().help_ModelRenderOcclusion
+    case "prism.view.environment.solarSky.enable":              return appStrings().help_ModelSolarSky
+    case "prism.view.environment.disable":             return appStrings().help_ModelDisableSky
+    case "prism.view.environment.rotateLeft":             return appStrings().help_ModelEnvironmentLeft
+    case "prism.view.environment.rotateRight":            return appStrings().help_ModelEnvironmentRight
+    case "prism.view.exposure.increase":                  return appStrings().help_ModelExposureUp
+    case "prism.view.exposure.decrease":                return appStrings().help_ModelExposureDown
+    case "prism.view.overlay.grid.toggle":                        return appStrings().help_ModelGrid
+    case "prism.view.overlay.bounds.toggle":                      return appStrings().help_ModelBounds
+    case "prism.view.overlay.normals.toggle":                     return appStrings().help_ModelNormals
+    case "prism.view.render.clean":          return appStrings().help_ModelResetOptions
+    case "prism.view.environment.background.toggle":       return appStrings().help_ModelEnvironmentBackground
+    case "prism.view.environment.texture":         return appStrings().help_ModelTextureSky
+    case "prism.view.environment.solarTime.earlier":            return appStrings().help_ModelEarlierSolarTime
+    case "prism.view.environment.solarTime.later":              return appStrings().help_ModelLaterSolarTime
     case "scope.open":                              return appStrings().help_Open
     case "scope.explore":                           return appStrings().help_Explore
     case "scope.print":                             return appStrings().help_Print

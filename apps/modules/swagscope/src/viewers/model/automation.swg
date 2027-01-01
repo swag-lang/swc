@@ -30,11 +30,6 @@ struct RenderModeRequest
     mode: String
 }
 
-struct QualityRequest
-{
-    quality: String
-}
-
 struct AnimationRequest
 {
     #[CommandLine.ArgParams(help: "Play the animation, or pause it.")]
@@ -63,9 +58,8 @@ private struct SceneCameraReport
 
 impl ModelView
 {
-    // Registers the commands of the view on `catalog`: those of its Prism view, once it has one,
-    // then the two that read and change its settings and the two of Prism that read and change
-    // its renderer options, which the view has before its Prism view is ready.
+    // Registers this viewer's commands on `catalog`, with Prism owning the rendered-view commands
+    // once its view is ready.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
         where ends .commandPlayers
         where ends catalog
@@ -83,12 +77,12 @@ impl ModelView
         }
 
         let strings = texts()
-        try Commands.addSettings(catalog, .commandTarget, label, "scope.model.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
-        try .prism.registerCommands(catalog, .commandTarget, label)
-        let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
-                                            description: "Restore the default model and renderer options."},
-                                     invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
-        try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
+        try Commands.addSettings(catalog, .commandTarget, label, "prism.view.settings", ref .settings, me, strings.cmd_ShowSettings, strings.cmd_ChangeSettings)
+        if not .view
+        {
+            try .prism.registerCommands(catalog, .commandTarget, label)
+        }
+        try catalog.join(.commandTarget, label, [.selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
         try catalog.join(.commandTarget, label, [.captureImageBinding(), .captureFramesBinding()])
         if not .unrealReport.file.isEmpty()
@@ -192,7 +186,7 @@ impl ModelView
 
     private mtd captureImageBinding()->Commands.Binding
     {
-        return {spec: {name: "prism.captureImage", title: "Capture Prism Image",
+        return {spec: {name: "prism.view.capture.image", title: "Capture Prism Image",
                        description: "Render the current model view to a lossless PNG at the requested pixel size.",
                        argumentHelp: "Use file: with the PNG path and width: and height: in pixels.",
                        argumentRequired: true, argumentType: CaptureImageRequest},
@@ -214,7 +208,7 @@ impl ModelView
 
     private mtd captureFramesBinding()->Commands.Binding
     {
-        return {spec: {name: "prism.captureFrames", title: "Capture Prism Frames",
+        return {spec: {name: "prism.view.capture.frames", title: "Capture Prism Frames",
                        description: "Write a numbered lossless PNG sequence from consecutive model frames.",
                        argumentHelp: "Use directory: and prefix: for output names, width: and height: in pixels, and frames: for the number of images.",
                        argumentRequired: true, argumentType: CaptureFramesRequest},
@@ -335,19 +329,6 @@ impl ModelView
         }
 
         fail BadParameterError{"Unknown render mode"}
-    }
-
-    mtd setQualityCommand(arguments: [..] const string) fail
-    {
-        var input: QualityRequest
-        discard try Commands.parse(ref input, arguments)
-        for choice in QualityChoices where input.quality == choice.name
-        {
-            .setQuality(choice.quality)
-            return
-        }
-
-        fail BadParameterError{"Unknown render quality"}
     }
 
     mtd setDiagnosticCommand(arguments: [..] const string) fail

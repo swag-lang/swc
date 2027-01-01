@@ -8,17 +8,16 @@ struct ModelCommands {}
 impl ModelCommands
 {
     const Options         = "scope.model.options"
-    const RenderModes     = "scope.model.renderModes"       // Opens the menu of the render modes and of the quality levels.
-    const RenderMode      = "scope.model.setRenderMode"     // Shows the picture `mode:` names.
-    const Quality         = "scope.model.setQuality"        // Draws at the quality level `quality:` names.
-    const Reset           = "scope.model.resetOptions"
-    const Recenter        = "scope.model.resetCamera"
-    const ViewLayout      = "scope.model.setViewLayout"       // Splits the frame between cameras as `layout:` names.
-    const Grid            = "scope.model.grid"
-    const SelectCamera    = "scope.model.camera.select"
-    const ReadCameras     = "scope.model.camera.get"
+    const RenderModes     = "prism.view.render.menu"       // Opens the menu of the render modes and of the quality levels.
+    const RenderMode      = "prism.view.render.mode.set"       // Shows the picture `mode:` names.
+    const CleanRender     = Prism.ViewCommands.CleanRender.name
+    const Recenter        = "prism.view.camera.recenter"
+    const ViewLayout      = "prism.view.layout.set"       // Splits the frame between cameras as `layout:` names.
+    const Grid            = "prism.view.overlay.grid.toggle"
+    const SelectCamera    = "prism.view.scene.camera.select"
+    const ReadCameras     = "prism.view.scene.camera.get"
     const UnrealReport    = "scope.model.unreal.report"
-    const ReplayAnimation = "scope.model.animation.replay"
+    const ReplayAnimation = "prism.view.animation.replay"
 
     const MoveCamera            = Prism.ViewCommands.MoveCamera.name
     const SetCamera             = Prism.ViewCommands.Camera.name
@@ -28,15 +27,15 @@ impl ModelCommands
     const OpenProfileReport     = "scope.model.openProfileReport"
     const OpenProfileTimeline   = "scope.model.openProfileTimeline"
     const RevealProfileTimeline = "scope.model.revealProfileTimeline"
-    const Animation             = "scope.model.setAnimation"
-    const Diagnostic            = "scope.model.setDiagnostic"
-    const LoadSky               = "scope.model.environment.load"
-    const ResetSky              = "scope.model.environment.reset"
-    const ForgetSkies           = "scope.model.environment.forgetRecent"
-    const TextureSky            = "scope.model.environment.texture"
-    const DisableSky            = "scope.model.environment.off"
+    const Animation             = "prism.view.animation.set"
+    const Diagnostic            = "prism.view.render.diagnostic.set"
+    const LoadSky               = "prism.view.environment.load"
+    const ResetSky              = "prism.view.environment.reset"
+    const ForgetSkies           = "prism.view.environment.forgetRecent"
+    const TextureSky            = "prism.view.environment.texture"
+    const DisableSky            = "prism.view.environment.disable"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, Quality, SelectCamera, SelectVariant, ViewLayout]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -56,7 +55,7 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings, .ToggleProfile,
+        case .Options, .RenderModes, .CleanRender, .Recenter, .FrameTimings, .ToggleProfile,
              .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline,
              .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
@@ -163,12 +162,6 @@ impl IActionUI for ModelCommands
                 evt.argumentHelp = "Use mode: with lit, neutral, direct, directUntextured, or ao."
                 evt.argumentType = RenderModeRequest
 
-            case .Quality:
-                evt.name         = "Set Render Quality"
-                evt.help         = "Draw the model at another quality level, in the same render mode."
-                evt.argumentHelp = "Use quality: with low, medium, high, or ultra."
-                evt.argumentType = QualityRequest
-
             case .ViewLayout:
                 evt.name         = "Set View Layout"
                 evt.help         = "Show the model through one camera or through several views at once."
@@ -211,8 +204,8 @@ impl IActionUI for ModelCommands
                 evt.toolTip = Format.toString("%: %", evt.name, renderModeLabel(view.showMode()))
                 glyph       = .Eye
 
-            case .Reset:
-                evt.name = strings.cmd_ResetModelOptions
+            case .CleanRender:
+                evt.name = strings.cmd_CleanRender
                 glyph    = .Undo
 
             case .Recenter:
@@ -254,9 +247,9 @@ impl IActionUI for ModelCommands
         case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline:         catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
         case .Animation:                                                               catch view.setAnimationCommand(cxt.arguments) { return true }
         case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return true }
-        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .CleanRender:                                                            catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .LoadSky, .ResetSky, .ForgetSkies:                                       catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
         case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return true }
-        case .Quality:                                                                 catch view.setQualityCommand(cxt.arguments) { return true }
         case .ViewLayout:                                                              catch view.setViewLayoutCommand(cxt.arguments) { return true }
         case .Options:                                                                 view.showOptions()
         case .RenderModes:                                                             view.showRenderModeMenu()

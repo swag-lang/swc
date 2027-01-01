@@ -3,7 +3,7 @@
 
 using Core, Gui
 
-// Settings the badges of the HUD name, as `scope.model.configure restore:` returns them to their
+// Settings the badges of the HUD name, as `prism.view.configure restore:` returns them to their
 // factory value. `all` returns every one of them.
 const RestoreLighting   = "lighting"
 const RestoreView       = "view"
@@ -86,7 +86,10 @@ impl ModelView
 
         for option in [ViewSwitch.Normals, .Bounds, .Grid] where .settings.isOn(option)
         {
-            .addBadge(switchRestoreKey(option), hudSwitchLabel(option))
+            let command = option == .Grid ? ModelCommands.Grid :
+                          option == .Bounds ? "prism.view.overlay.bounds.toggle" :
+                          "prism.view.overlay.normals.toggle"
+            .addBadge(switchRestoreKey(option), hudSwitchLabel(option), command: command)
         }
 
         let factory = Prism.RenderOptions.preset(.prism.quality)
@@ -126,13 +129,15 @@ impl ModelView
         }
         else
         {
-            .addBadge(switchRestoreKey(.EnvironmentBackground), hudSwitchLabel(.EnvironmentBackground), HudTexts.ui_Off, .Setting)
+            .addBadge(switchRestoreKey(.EnvironmentBackground), hudSwitchLabel(.EnvironmentBackground), HudTexts.ui_Off, .Setting,
+                      command: "prism.view.environment.background.toggle")
         }
     }
 
-    private mtd addBadge(key, label: string, value: string = "", tone = Prism.DebugDraw.HudBadgeTone.Inspection)
+    private mtd addBadge(key, label: string, value: string = "", tone = Prism.DebugDraw.HudBadgeTone.Inspection, command: string = "")
     {
-        .badges.add({key: String.from(key), label: String.from(label), value: String.from(value), tone: tone})
+        .badges.add({key: String.from(key), label: String.from(label), value: String.from(value),
+                     command: String.from(command), shortcut: .keyShortcutName(command), tone: tone})
     }
 
     // Returns `setting`, a badge of the HUD, to its factory value. See `collectBadges`.

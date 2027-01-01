@@ -33,6 +33,10 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .hudSettings = hud
+        for ref renderedView in .renderViews
+        {
+            renderedView.hudVisible = hud.visible
+        }
         scope
         {
             Sync.scopedLock(ref .activity.mutex)

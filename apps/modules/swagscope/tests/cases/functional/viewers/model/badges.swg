@@ -43,6 +43,21 @@ private func findHudTarget(view: *ModelView, kind: Prism.DebugDraw.HudTargetKind
     return point
 }
 
+private func runCleanRenderLens(host: *Testing.HeadlessHost, view: *ModelView)
+{
+    let title = texts().cmd_CleanRender
+    var results = Testing.lensResults(title)
+    var entries = Viewer.LensEntries.create(ref results, "3D model", host.theme)
+    view.describeLens(ref entries)
+    for ref entry in results.sections[0]!.entries where entry.title == title
+    {
+        entry.run!()
+        return
+    }
+
+    Swag.require(false, title)
+}
+
 // Runs frames until the HUD shows the badge of `key`, then returns a point of it. Frames already
 // in flight still draw the former badges, and their number depends on the render thread.
 private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView, key: string)->Math.Point
@@ -60,7 +75,7 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
 // Each way the picture differs from the factory settings is a badge over the model, which
 // names the setting that returns it. The settings the reader leaves are those the next model
 // opens with.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.clean")]
 #test
 {
     var host: Testing.HeadlessHost
@@ -76,10 +91,23 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
     view.setSwitch(.EnvironmentBackground, false)
     view.collectBadges()
     let sky = switchRestoreKey(.EnvironmentBackground)
-    Swag.require(view.badges.count == 1 and view.badges[0].key == sky)
+    Swag.require(view.badges.count == 1 and view.badges[0].key == sky and
+                 view.badges[0].command == "prism.view.environment.background.toggle")
     view.restore(sky)
     view.collectBadges()
     Swag.require(view.settings.environmentBackground and view.badges.isEmpty())
+
+    view.setSwitch(.Grid, true)
+    view.collectBadges()
+    var foundGrid = false
+    for badge in view.badges where badge.command == ModelCommands.Grid
+    {
+        foundGrid = true
+        Swag.require(badge.shortcut == Input.formatKeyShortcut(.None, .G),
+                     Format.toString("grid shortcut was '%'", badge.shortcut))
+    }
+    Swag.require(foundGrid)
+    view.restore("grid")
 
     // The exposure does not change a neutral picture.
     view.setSwitch(.Bounds, true)
@@ -97,6 +125,30 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
                  view.badges[1].tone == .Setting)
     view.restore("bounds")
     Swag.require(not view.settings.boundsVisible and view.settings.exposureStops != 0)
+
+    view.setSwitch(.Bounds, true)
+    view.stepExposure(2)
+    runCleanRenderLens(ref host, view)
+    Swag.require(view.settings.mode == .Lit and not view.settings.gridVisible and
+                 view.settings.boundsVisible and not view.settings.normalsVisible,
+                 "clean changed Scope's render controls")
+    Swag.require(not view.prism.hud.visible and view.prism.quality == .High,
+                 "clean did not hide the HUD and restore high render quality")
+
+    view.setArrangement(.Single)
+    view.setArrangement(.Split)
+    view.setQuality(.Low)
+    discard expect view.runViewCommand(ModelCommands.CleanRender, ["view: 2"])
+    Swag.require(view.prism.quality == .Low and not view.prism.hud.visible)
+    discard expect view.runViewCommand(ModelCommands.CleanRender, ["views: 1,2"])
+    Swag.require(view.prism.quality == .High and not view.prism.hud.visible)
+
+    var rejected = false
+    catch view.runViewCommand(ModelCommands.CleanRender, ["views: 1,3"])
+    {
+        rejected = true
+    }
+    Swag.require(rejected, "clean accepted a rendered view that does not exist")
 
     view.setSwitch(.Normals, true)
     view.restore(RestoreAll)

@@ -179,6 +179,41 @@ private func drawTextPanel(writer: *Writer, lines: [..] const HudLine, placement
 }
 
 // Draws the title of the badges and its link, then one panel per badge, down from the top left.
+private func keyCapsWidth(shortcut: string, size, gap: f32)->f32
+{
+    let style = TextStyle{size: size, padding: 0}
+    let inset = size * 0.35
+    var width = 0_f32
+    for key in Tokenize.split(shortcut, ' '_u8) where key.count
+    {
+        width += measureText(key, style).x + inset * 2
+        width += gap
+    }
+
+    return Math.max(0, width - gap)
+}
+
+private func drawKeyCaps(writer: *Writer, shortcut: string, x, y, height, size, gap: f32, style: HudStyle)->f32
+{
+    let textStyle = TextStyle{size: size, padding: 0}
+    let inset     = size * 0.35
+    let keyHeight = Math.min(height, hudTextHeight(size) + size * 0.4)
+    let top       = y + (height - keyHeight) * 0.5
+    var left      = x
+    for key in Tokenize.split(shortcut, ' '_u8) where key.count
+    {
+        let label = key[key.count - 1] == ',' ? key[until key.count - 1] : key
+        let width = measureText(label, textStyle).x + inset * 2
+        writer.screenRoundedRect(left, top, width, keyHeight, Math.min(style.radius * 0.55, keyHeight * 0.25),
+                                 fadedInk(style.accent, 0.18))
+        writer.screenText(left + inset, y + (height - hudTextHeight(size)) * 0.5, label,
+                          {size: size, color: style.accent, padding: 0})
+        left += width + gap
+    }
+
+    return Math.max(0, left - x - gap)
+}
+
 private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement: HudPanelPlacement)
 {
     let style      = draw.style
@@ -226,9 +261,10 @@ private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement:
         }
 
         let valueWidth = badge.value.isEmpty() ? 0 : measureText(badge.value, titleStyle).x + style.gap
+        let shortcutWidth = badge.shortcut.isEmpty() ? 0 : keyCapsWidth(badge.shortcut, size, style.gap * 0.6) + style.gap
         let markRoom   = badge.dismissible ? markSize + style.gap * 0.5 : 0
         let labelWidth = measureText(badge.label, titleStyle).x
-        let content    = dot + style.gap * 1.5 + labelWidth + valueWidth + markRoom
+        let content    = dot + style.gap * 1.5 + labelWidth + valueWidth + shortcutWidth + markRoom
         let width      = Math.min(placement.width, content + padX * 2 - (badge.dismissible ? padX * 0.6 : 0))
         let bounds     = placement.bounds(width, rowHeight)
         draw.writer.screenRoundedRect(bounds.x, y, bounds.width, rowHeight, style.radius, style.veil)
@@ -239,11 +275,19 @@ private func drawBadgePanel(draw: *HudDraw, badges: *const HudBadges, placement:
         let markX    = bounds.right() - (badge.dismissible ? padX * 0.4 + markSize : padX)
         let textRoom = Math.max(0, markX - (badge.dismissible ? style.gap * 0.5 : 0) - textX)
         let labelRuns: [1] HudRun = [{String.from(badge.label)}]
-        drawHudRuns(draw.writer, labelRuns, {textX, y + padY}, Math.max(0, textRoom - valueWidth), size, style.ink)
-        if valueWidth > 0 and textRoom > valueWidth
+        let labelRoom = Math.max(0, textRoom - valueWidth - shortcutWidth)
+        drawHudRuns(draw.writer, labelRuns, {textX, y + padY}, labelRoom, size, style.ink)
+        let labelShown = Math.min(labelWidth, labelRoom)
+        if valueWidth > 0 and textRoom > valueWidth + shortcutWidth
         {
             let valueRuns: [1] HudRun = [{String.from(badge.value)}]
-            drawHudRuns(draw.writer, valueRuns, {textX + Math.min(labelWidth, textRoom - valueWidth) + style.gap, y + padY}, valueWidth - style.gap, size, style.softInk)
+            drawHudRuns(draw.writer, valueRuns, {textX + labelShown + style.gap, y + padY}, valueWidth - style.gap, size, style.softInk)
+        }
+
+        if shortcutWidth > 0 and textRoom > shortcutWidth
+        {
+            let shortcutX = textX + labelShown + (valueWidth > 0 ? valueWidth : style.gap)
+            discard drawKeyCaps(draw.writer, badge.shortcut, shortcutX, y, rowHeight, size, style.gap * 0.6, style)
         }
 
         if badge.dismissible

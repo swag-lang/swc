@@ -449,7 +449,8 @@ using Core, Core.Math
     var hud:     DebugDraw.Hud
     let emitter: DebugDraw.IEmitter     = ref hud
     let badges:  [2] DebugDraw.HudBadge = [
-        {key: String.from("wireframe"), label: String.from("Wireframe")},
+        {key: String.from("wireframe"), label: String.from("Wireframe"),
+         command: String.from("prism.view.render.view.normals"), shortcut: String.from("Ctrl B")},
         {key: String.from("exposure"), label: String.from("Exposure"), value: String.from("+1 EV"), tone: .Setting}]
     hud.setBadges("Modified rendering", "Reset all", badges)
     let runs: [1] DebugDraw.HudRun = [{String.from("hangar.hdr not found")}]

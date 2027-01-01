@@ -139,7 +139,8 @@ func afterName(bytes: *const Array!{u8}, name: string, from = 0_u64)->u64
     Swag.require(bytes[entry + 27] == 48)
     bytes[entry + 27] = 46
     var reader = expect Reader.openMemory("rows.mp4", bytes.toSlice())
-    Swag.require(reader.height() == 46 and videoPlanesDigest(ref reader) == "AB3C478C207229C02A14CF11F3E6DAA4")
+    Swag.require(reader.height() == 46)
+    Swag.require(videoPlanesDigest(ref reader) == "AB3C478C207229C02A14CF11F3E6DAA4")
 
     // A size that would hide a whole macroblock row is an error of the container.
     bytes[entry + 27] = 16

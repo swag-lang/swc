@@ -88,9 +88,7 @@ interface IPictureTrack
     // Releases every picture that waits for its display turn.
     mtd releasePending()
         where ends me
-        where locks Core
-    {
-    }
+        where locks Core {}
 }
 
 // Reports a stored sample that shows nothing and that no other picture misses. The decode goes on
@@ -334,7 +332,7 @@ impl PictureStream
 
             .avc.prefix.clear()
             .avc.prefix.add(prefix)
-            try .avc.open(config, #move owned)
+            try .avc.open(config, #move owned, width, height)
         }
     }
 

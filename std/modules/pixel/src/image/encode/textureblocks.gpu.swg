@@ -121,15 +121,16 @@ private impl BlockBuffers
         }
     }
 
-    mtd collect(device: Gpu.IDevice, bytes: *Array!{u8}) fail
+    mtd finished(device: Gpu.IDevice)->[..] const u8 fail
         where waits
+        where result from device
     {
         try device.wait(.ticket)
         let size = .pending
         .pending = 0
         try device.invalidateBuffer(.readback, 0, size)
         let mapped = try device.mapBuffer(.readback)
-        bytes.add(mapped[until size])
+        return mapped[until size]
     }
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
@@ -256,9 +257,13 @@ impl GpuTextureEncoder
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
         let count     = (rows + band - 1) / band
+        var result: Array!{u8}
         if split
         {
-            bytes.reserve(outputSize)
+            #[Swag.Trusted("All output bands are copied before the level is returned")]
+            {
+                result.resizeUninitialized(outputSize)
+            }
         }
 
         // A BC5 upload is twice as large as a BC4 upload. Pack it directly
@@ -295,7 +300,9 @@ impl GpuTextureEncoder
                     {
                         packColorBand(data, staged, width, rgb, channels)
                     })
-                    try slot.collect(device, bytes)
+                    let start = (index - 2) * band * (outputSize / rows)
+                    let previous = try slot.finished(device)
+                    copyBand(previous, result.toSlice()[start until start + previous.count])
                 }
                 else
                 {
@@ -311,10 +318,20 @@ impl GpuTextureEncoder
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
         }
 
-        // Drain the remaining slots in top-to-bottom order.
-        for index in count - Math.min(count, 2) until count
+        if split
         {
-            try .buffers[index & 1].collect(device, bytes)
+            for index in count - Math.min(count, 2) until count
+            {
+                let start = index * band * (outputSize / rows)
+                let sourceBytes = try .buffers[index & 1].finished(device)
+                copyBand(sourceBytes, result.toSlice()[start until start + sourceBytes.count])
+            }
+
+            deref bytes = #move result
+        }
+        else
+        {
+            bytes.add(try .buffers[0].finished(device))
         }
 
         if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
@@ -330,16 +347,16 @@ impl GpuTextureEncoder
         let output   = slot.output
         let readback = slot.readback
 
-        let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                             try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                             width,
-                             height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4
         let rows    = (height + 3) / 4
         if format == .BC7
         {
+            let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                 try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                                 width,
+                                 height}
             try .compute.dispatch(ref commands, fitBlock, push, columns, rows)
         }
         else
@@ -354,15 +371,17 @@ impl GpuTextureEncoder
 
             let fits  = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor)
             let inner = cast(u32, tables.whole.count)
+            let blocks = try Gpu.Canvas.Elements!{U32x2}.fromDescriptor(output.descriptor)
             if packedNormals
             {
                 let rgba   = try Gpu.Canvas.ConstElements!{U32x4}.fromDescriptor(input.descriptor)
-                let params = NormalPush{rgba, push.destination, width, height, fits, inner}
+                let params = NormalPush{rgba, blocks, width, height, fits, inner}
                 try .compute.dispatch(ref commands, fitNormals, params, columns, rows)
             }
             else
             {
-                let params = ChannelPush{push.source, push.destination, width, height, fits, inner, cast(u32, channels)}
+                let source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor)
+                let params = ChannelPush{source, blocks, width, height, fits, inner, cast(u32, channels)}
                 try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
             }
         }
@@ -1563,15 +1582,17 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
     return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
-// Gather four reds and four greens per 128-bit lane, then pair adjacent
-// groups so a single interleave per plane finishes the transpose.
+private const RedGreenBytes: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
+
+// Four reds followed by four greens form two adjacent BC4 inputs.
 #[Swag.Inline]
-private func gatherRedGreen(a, b: U32x8)->U64x4
+private func gatherRedGreen(a, b: U32x8)->U8x32
 {
-    const Pick: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
-    let left  = shuffle(cast #bit(U8x32, a), join(Pick, Pick))
-    let right = shuffle(cast #bit(U8x32, b), join(Pick, Pick))
-    return cast #bit(U64x4, interleaveLow(cast #bit(U32x8, left), cast #bit(U32x8, right)))
+    const Order: U32x8 = [0, 1, 4, 5, 2, 3, 6, 7]
+    let left  = shuffle(cast #bit(U8x32, a), join(RedGreenBytes, RedGreenBytes))
+    let right = shuffle(cast #bit(U8x32, b), join(RedGreenBytes, RedGreenBytes))
+    let pairs = interleaveLow(cast #bit(U64x4, left), cast #bit(U64x4, right))
+    return cast #bit(U8x32, permute(cast #bit(U32x8, pairs), Order))
 }
 
 // RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
@@ -1597,6 +1618,43 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
 }
 
+// Each half of a sixteen-pixel RGB run needs bytes from only two
+// adjacent input vectors. Interleave four red and four green samples.
+private func pairSelector(half, vector: u32)->U8x16
+{
+    var indices: [16] u8
+    for i in 16_u32
+    {
+        let pixel = half * 8 + i / 8 * 4 + i % 4
+        let at    = pixel * 3 + i / 4 % 2
+        indices[i] = at / 16 == vector ? cast(u8, at % 16) : 128
+    }
+
+    return cast #bit(U8x16, indices)
+}
+
+#[Swag.Inline]
+private func packRgbPairs!{HALF: u32}(a, b: U8x32)->U8x32
+{
+    const First = #run pairSelector(HALF, HALF)
+    const Last  = #run pairSelector(HALF, HALF + 1)
+    return shuffle(a, join(First, First)) | shuffle(b, join(Last, Last))
+}
+
+private func copyBand(source: [..] const u8, target: [..] u8)
+    where lends target
+    where waits
+{
+    const Chunk = 64_u64 * 1024
+    let parts = Swag.partsOf(target, Chunk)
+    parallel for |const source, const parts| i in parts.count()
+    {
+        let start = i * Chunk
+        let dest  = parts[i]
+        Slice.copy(dest, source[start until start + dest.count])
+    }
+}
+
 private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
     where lends target
     where waits
@@ -1615,16 +1673,26 @@ private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, wi
     where lends target
     where waits
 {
-    let rows = Swag.partsOf(target, ((width + 3) & ~3_u64) * CHANNELS)
-    parallel for |pixels, const rows, width, rgb| y in rows.count()
+    // Keep consecutive full block rows together. The final part may
+    // contain fewer rows, including a partial block at the image edge.
+    let stride = ((width + 3) & ~3_u64) * CHANNELS
+    let blocks = (target.count / stride + 3) / 4
+    let workers = Math.max(cast(u64, Swag.workerCount()), 1)
+    let lines = ((blocks + workers - 1) / workers) * 4
+    let parts = Swag.partsOf(target, stride * lines)
+    parallel for |pixels, const parts, width, rgb, lines| part in parts.count()
     {
+        let start = part * lines * width
+        let dest  = parts[part]
+        // Single-plane or paired rows without padding form one continuous run.
+        let run = width % 32 == 0 ? dest.count / CHANNELS : width
         if rgb
         {
-            packChannelRows!{CHANNELS, 3}(pixels[y * width * 3 to], rows[y], width)
+            packChannelRows!{CHANNELS, 3}(pixels[start * 3 to], dest, run)
         }
         else
         {
-            packChannelRows!{CHANNELS}(pixels[y * width * 4 to], rows[y], width)
+            packChannelRows!{CHANNELS}(pixels[start * 4 to], dest, run)
         }
     }
 }
@@ -1651,15 +1719,21 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let a   = join(lowHalf(lo), highHalf(mid))
                 let b   = join(highHalf(lo), lowHalf(hi))
                 let c   = join(lowHalf(mid), highHalf(hi))
-                Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
-                #static if CHANNELS >= 2
+                #static if CHANNELS == 2
                 {
-                    Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
+                    let first = packRgbPairs!{0}(a, b)
+                    let last  = packRgbPairs!{1}(b, c)
+                    Slice.storeAt(row, x * 2, join(lowHalf(first), lowHalf(last)))
+                    Slice.storeAt(row, x * 2 + 32, join(highHalf(first), highHalf(last)))
                 }
-
-                #static if CHANNELS == 3
+                else
                 {
-                    Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
+                    Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
+                    #static if CHANNELS == 3
+                    {
+                        Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
+                        Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
+                    }
                 }
             }
             else
@@ -1670,13 +1744,8 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
                 #static if CHANNELS == 2
                 {
-                    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
-                    let ab = gatherRedGreen(a, b)
-                    let cd = gatherRedGreen(c, d)
-                    let red   = permute(cast #bit(U32x8, interleaveLow(ab, cd)), Order)
-                    let green = permute(cast #bit(U32x8, interleaveHigh(ab, cd)), Order)
-                    Slice.storeAt(row, x, cast #bit(U8x32, red))
-                    Slice.storeAt(row, pitch + x, cast #bit(U8x32, green))
+                    Slice.storeAt(row, x * 2, gatherRedGreen(a, b))
+                    Slice.storeAt(row, x * 2 + 32, gatherRedGreen(c, d))
                 }
                 else
                 {
@@ -1692,11 +1761,33 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             x += 32
         }
 
+        #static if STEP == 4 and CHANNELS <= 2
+        {
+            // Complete four-pixel groups need no edge handling. Leave only
+            // the final partial word for the clamped scalar loop.
+            while x + 4 <= width
+            {
+                let pixels4 = Slice.loadAt!{U8x16}(source, x * 4)
+                let packed  = shuffle(pixels4, RedGreenBytes)
+                #static if CHANNELS == 2
+                {
+                    Slice.storeAt(row, x * 2, cast #bit(U64x2, packed)[0])
+                }
+                else
+                {
+                    Slice.storeAt(row, x, cast #bit(U32x4, packed)[0])
+                }
+
+                x += 4
+            }
+        }
+
         while x < pitch
         {
             for channel in CHANNELS
             {
-                row[channel * pitch + x] = source[Math.min(x, width - 1) * STEP + channel]
+                let offset = CHANNELS == 2 ? (x / 4) * 8 + channel * 4 + x % 4 : channel * pitch + x
+                row[offset] = source[Math.min(x, width - 1) * STEP + channel]
             }
 
             x += 1
@@ -1707,7 +1798,7 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
 private struct ChannelPush
 {
     source:      Gpu.Canvas.ConstElements!{u32}
-    destination: Gpu.Canvas.Elements!{u32}
+    destination: Gpu.Canvas.Elements!{U32x2}
     width:       u32
     height:      u32
     fits:        Gpu.Canvas.ConstElements!{u32}
@@ -1739,16 +1830,21 @@ private func fitChannels(push: ChannelPush)
                        pixels[base + (Swag.max(top, 1) - 1) * stride],
                        pixels[base + (Swag.max(top, 2) - 2) * stride],
                        pixels[base + (Swag.max(top, 3) - 3) * stride]]
-    let offset = id.z == 2 ? grid.x * grid.y * 4 + block * 2 : block * (push.channels == 1 ? 2 : 4) + id.z * 2
-    let words  = fitChannelRows(rows, fits, push.innerOffset)
-    output[offset]     = words.x
-    output[offset + 1] = words.y
+    // BC4 and BC5 already have their output order within each row.
+    // The three-channel fallback keeps blue in a separate trailing plane.
+    var offset = id.y * stride + base
+    if push.channels == 3
+    {
+        offset = id.z == 2 ? grid.x * grid.y * 2 + block : block * 2 + id.z
+    }
+
+    output[offset] = fitChannelRows(rows, fits, push.innerOffset)
 }
 
 private struct NormalPush
 {
     source:      Gpu.Canvas.ConstElements!{U32x4}
-    destination: Gpu.Canvas.Elements!{u32}
+    destination: Gpu.Canvas.Elements!{U32x2}
     width:       u32
     height:      u32
     fits:        Gpu.Canvas.ConstElements!{u32}
@@ -1785,10 +1881,8 @@ private func fitNormals(push: NormalPush)
         let shift       = channel * 8
         let rows: U32x4 = [packNormalRow(a >> shift), packNormalRow(b >> shift),
                            packNormalRow(c >> shift), packNormalRow(d >> shift)]
-        let words  = fitChannelRows(rows, fits, push.innerOffset)
-        let offset = channel == 2 ? columns * height * 4 + block * 2 : block * 4 + channel * 2
-        output[offset]     = words.x
-        output[offset + 1] = words.y
+        let offset = channel == 2 ? columns * height * 2 + block : block * 2 + channel
+        output[offset] = fitChannelRows(rows, fits, push.innerOffset)
     }
 }
 

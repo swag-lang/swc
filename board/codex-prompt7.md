@@ -1,3 +1,3 @@
-updated: 20270101T083916Z
-doing: reviewing PDF memory budgets and page-cache limits
-files: std/modules/gui/src/controls/pdf/{decode,internal,page,view}.swg; std/modules/gui/tests/cases/functional/pdfview.swg
+updated: 20270101T084758Z
+doing: reviewing Video H.264 slice parallelism and tests
+files: std/modules/video/src/encode/h264/encoder.swg; std/modules/video/tests/cases/functional/h264/encoder.slices.swg

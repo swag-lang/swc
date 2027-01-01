@@ -306,11 +306,13 @@ private impl Renderer
         let needsDemand = .hasStreamingDemand() or virtualPages
         let worldSlots  = world.slotCount()
         var culling     = false
+        var clusters    = false
         var seeding: maybe *const ClusterSeedSet
         for view in views
         {
             let filter = .cullFilter(ref view.settings, false, worldSlots)
             culling = culling or filter.active
+            clusters = clusters or filter.clusters
             if filter.clusters and not seeding
             {
                 // Once its pages go to the pool, instance culling may seed this view's cut
@@ -346,7 +348,7 @@ private impl Renderer
             break
         }
 
-        var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
+        var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling, clusters)
         jobs.precede(prepare, previous)
         if particlesReady.isValid()
         {

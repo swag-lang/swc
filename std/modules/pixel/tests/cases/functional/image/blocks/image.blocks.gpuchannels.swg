@@ -26,7 +26,12 @@ using Core
         small.pixels[4 * i + 2] = 123
     }
 
+    // BC7 uses a device-local destination. Switching paths must also replace
+    // the readback binding when all the smaller levels fit the old buffers.
+    let before = expect encoder.encodeBc7(small)
     requireChannelBlocks(ref encoder, small)
+    let after = expect encoder.encodeBc7(small)
+    Swag.require(Slice.equals(before.data(), after.data()))
     requireChannelBlocks(ref encoder, Image.create(1, 1, .RGBA8))
 }
 

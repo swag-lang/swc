@@ -118,7 +118,6 @@ private impl BlockBuffers
     }
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64) fail
-        where waits
     {
         if .inputBytes < inputSize or .outputBytes < size or (.readback.id != 0) != (channels == 4)
         {
@@ -152,7 +151,13 @@ private impl BlockBuffers
         }
         else
         {
-            packChannelRows(pixels, mapped[until inputSize], width, channels)
+            let target = mapped[until inputSize]
+            switch channels
+            {
+            case 1:  packChannelRows!{1}(pixels, target, width)
+            case 2:  packChannelRows!{2}(pixels, target, width)
+            default: packChannelRows!{3}(pixels, target, width)
+            }
         }
 
         try device.flushBuffer(.input.handle, 0, inputSize)
@@ -1425,16 +1430,22 @@ private func fitBlock(push: BlockPush)
     }
 }
 
+private func packSamples!{SHIFT: u32}(a, b, c, d: U32x4)->U8x16
+{
+    let ab = packSigned(cast #bit(S32x4, (a >> SHIFT) & 255), cast #bit(S32x4, (b >> SHIFT) & 255))
+    let cd = packSigned(cast #bit(S32x4, (c >> SHIFT) & 255), cast #bit(S32x4, (d >> SHIFT) & 255))
+    return packUnsigned(ab, cd)
+}
+
 // A word holds four horizontal samples of one channel. Write directly to the
 // upload mapping, repeating the right edge to keep the shader loads aligned.
-private func packChannelRows(pixels: [..] const u8, target: [..] u8, width, channels: u64)
-    where waits
+private func packChannelRows!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64)
 {
     let pitch = (width + 3) & ~3_u64
-    let rows = Swag.partsOf(target, pitch * channels)
-    for y in rows.count()
+    let stride = pitch * CHANNELS
+    for y in target.count / stride
     {
-        let row = rows[y]
+        let row = target[y * stride to]
         let source = pixels[y * width * 4 to]
         var x = 0_u64
         while x + 16 <= width
@@ -1443,12 +1454,15 @@ private func packChannelRows(pixels: [..] const u8, target: [..] u8, width, chan
             let b = Slice.loadAt!{U32x4}(source, x * 4 + 16)
             let c = Slice.loadAt!{U32x4}(source, x * 4 + 32)
             let d = Slice.loadAt!{U32x4}(source, x * 4 + 48)
-            for channel in channels
+            Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
+            #static if CHANNELS >= 2
             {
-                let shift = cast(u32, channel * 8)
-                let ab = packSigned(cast #bit(S32x4, (a >> shift) & 255), cast #bit(S32x4, (b >> shift) & 255))
-                let cd = packSigned(cast #bit(S32x4, (c >> shift) & 255), cast #bit(S32x4, (d >> shift) & 255))
-                Slice.storeAt(row, channel * pitch + x, packUnsigned(ab, cd))
+                Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+            }
+
+            #static if CHANNELS == 3
+            {
+                Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
             }
 
             x += 16
@@ -1456,7 +1470,7 @@ private func packChannelRows(pixels: [..] const u8, target: [..] u8, width, chan
 
         while x < pitch
         {
-            for channel in channels
+            for channel in CHANNELS
             {
                 row[channel * pitch + x] = source[Math.min(x, width - 1) * 4 + channel]
             }
@@ -1531,7 +1545,8 @@ private func fitChannels(push: ChannelPush)
         for x in 4_u32
         {
             let v = (rows >> (8 * x)) & 255
-            let slots = Swag.min(Swag.max(v, low), high) - low + row
+            let sample = inner ? Swag.min(Swag.max(v, low), high) : v
+            let slots = sample - low + row
             let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
             var score = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
             if inner

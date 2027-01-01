@@ -134,6 +134,8 @@ private impl BlockBuffers
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
     {
+        // A slot must be collected before the caller overwrites its input.
+        Swag.assert(.pending == 0)
         if .inputBytes < inputSize or .outputBytes < size
         {
             .release(device)
@@ -147,7 +149,6 @@ private impl BlockBuffers
             deref me = {{handle, descriptor}, output, readback, inputSize, size}
         }
 
-        // The previous dispatch completed before the encoder returned.
         let mapped = try device.mapBuffer(.input.handle)
         let target = mapped[until inputSize]
         if packed or channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
@@ -284,7 +285,7 @@ impl GpuTextureEncoder
             if staging.count
             {
                 let staged = staging.toSlice()[until uploadSize]
-                let rgb = source.pixelFormat == .RGB8
+                let rgb    = source.pixelFormat == .RGB8
                 if index >= 2
                 {
                     // Prepare the next upload while the caller waits for this

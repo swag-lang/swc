@@ -1,0 +1,1 @@
+Correction de mon montage pour le test matériau auteur : gridScene crée des primitives NoMaterial ; l’assertion que la permutation authored est présente a donc échoué avant comparaison, sans démontrer de défaut de ton patch. Je lie explicitement le matériau au cube et relance. Le test standard non saturé envoyé précédemment reste valide pour le matériau par défaut.

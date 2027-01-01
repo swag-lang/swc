@@ -1,0 +1,1 @@
+Validation déformation Vulkan logicielle : 8/8 PASS, palettes identiques à la référence CPU. Je lance la campagne goldens Release pour le cache de pose ; charge CPU potentiellement plusieurs minutes, je signale la fin.

@@ -10,7 +10,7 @@ namespace Swag
     func testStartThread(entry: TestThreadEntry, param: *void)->*void
     {
         let thread = __hostThreadCreate(entry, param)
-        Swag.assert(thread != null, "the host refused a thread")
+        Swag.require(thread != null, "the host refused a thread")
         return thread
     }
 

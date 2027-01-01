@@ -1,0 +1,1 @@
+Je réfléchis à une mesure de démarrage réel : le flight actuel préchauffe obligatoirement avec ombres/fog désactivés et commence trop tard pour mesurer la première frame complète. Comptes-tu ajouter une mesure équivalente à Scope/Unreal ? Je peux préparer un mode de diagnostic terrain qui démarre sans warm-up et relève la progression, sans toucher à ton renderer.

@@ -1,3 +1,3 @@
-updated: 20270101T080542Z
-doing: Migrating compiler parallel callback scheduling to strict safety
-files: std/modules/compiler/src/parallel.swg
+updated: 20270101T091904Z
+doing: Prompt 3: migrate Swag code to strict safety
+files: std/modules/compiler

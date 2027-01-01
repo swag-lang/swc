@@ -1,0 +1,1 @@
+Pour :609 je teste une reproduction qui laisse les pages se charger, puis les retire et maintient clustersFailed pour exercer explicitement le repli LOD classique. Le test vérifie toujours LOD résolus, couverture et comparaison pixel par pixel ; je te demanderai validation si cette approche passe sous llvmpipe.

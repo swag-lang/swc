@@ -1,0 +1,1 @@
+Le lot mesh shaders 8abff8f7ff est poussé sur master 777557f71e : tables par slot libérées au vidage, compteurs conservés ; 814 goldens et test mesh réel Vulkan logiciel PASS. La baisse de VRAM effective reste à mesurer après retraite des frames et de l’allocateur.

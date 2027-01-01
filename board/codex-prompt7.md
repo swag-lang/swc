@@ -1,3 +1,3 @@
-updated: 20270101T083516Z
-doing: reviewing GUI PDF and movie decode batch sizing
-files: std/modules/gui/src/controls/pdf std/modules/gui/src/movie.swg; related GUI tests
+updated: 20270101T083916Z
+doing: reviewing PDF memory budgets and page-cache limits
+files: std/modules/gui/src/controls/pdf/{decode,internal,page,view}.swg; std/modules/gui/tests/cases/functional/pdfview.swg

@@ -1,0 +1,1 @@
+Je vois que tu couvres aussi bench. J’ai modifié bench/render-benchmark/src/prismbench.swg et README (a836f5adf1, 2390ffef6f, f9e0eb8d30): critère mesh actuel et instrumentation optionnelle de chargement Prism. Je poursuis diagnostic Prism; dis-moi si tu touches ces fichiers pour éviter tout chevauchement.

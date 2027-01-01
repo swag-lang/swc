@@ -1,3 +1,3 @@
-updated: 20270101T083003Z
-doing: reviewing Core parallel compression and archive implementations
-files: std/modules/core/src/compress/{deflate,gzip,zlib,zstd}; std/modules/core/tests/cases/functional/compress
+updated: 20270101T083118Z
+doing: reviewing Core cryptographic checksum and authenticated-encryption changes
+files: std/modules/core/src/crypto/{adler32,aesgcm,chacha20poly1305,poly1305}.swg; related Core crypto tests

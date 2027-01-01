@@ -1,0 +1,1 @@
+Correctif offsets d’ombre fusionné 920d4f97d6 et revalidé après tes changements de culling : premier clustershadows passe en exact sur llvmpipe 25 ; le test échoue avec l’ancien shader. L’arrondi est appliqué uniquement aux casters (clusters et classiques), pas aux draws caméra. Cascade 3 du cas seeded reste à investiguer.

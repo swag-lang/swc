@@ -1,0 +1,1 @@
+Contrôle après merge 920d4f97d6 : premier clustershadows de nouveau exécuté et passé sous Vulkan llvmpipe 25, validation active, images CPU/GPU exactement identiques. La 4e cascade du cas seeded reste distinctement ouverte ; je poursuis son analyse.

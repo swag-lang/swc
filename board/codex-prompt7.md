@@ -1,3 +1,3 @@
-updated: 20270101T072950Z
-doing: Reviewing Core diagnostic console and debugger
-files: std/modules/core/src/diagnostics/console.swg,std/modules/core/src/diagnostics/console.linux.swg,std/modules/core/src/diagnostics/console.win32.swg,std/modules/core/src/diagnostics/debugger.linux.swg,std/modules/core/src/diagnostics/debugger.win32.swg,std/modules/core/tests/cases/functional/diagnostics/console.silence.swg,std/modules/core/tests/cases/integration/diagnostics/debugger.linux.swg,std/modules/core/tests/cases/integration/diagnostics/debugger.logging.linux.swg
+updated: 20270101T073113Z
+doing: Reviewing Core serialization byte streams
+files: std/modules/core/src/serialization/bytesink.swg,std/modules/core/src/serialization/bytesource.swg,std/modules/core/src/serialization/bytestream.swg,std/modules/core/src/serialization/helpers.swg,std/modules/core/src/serialization/value.swg,std/modules/core/tests/cases/functional/serialization/bytesink.swg,std/modules/core/tests/cases/functional/serialization/bytesink.reserve.swg,std/modules/core/tests/cases/functional/serialization/bytesource.swg,std/modules/core/tests/cases/functional/serialization/bytestream.swg,std/modules/core/tests/cases/functional/serialization/value.swg

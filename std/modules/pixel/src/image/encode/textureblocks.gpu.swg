@@ -1844,14 +1844,20 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
             break
         }
 
-        let span         = high - low
+        // Each byte is at least low except for the reserved zeros in
+        // the inner palette. Subtract four endpoints per word without
+        // borrowing across bytes on the full-range path.
+        let span    = high - low
+        let offsets = inner ? rows : rows - low * 0x01010101
         if not inner and span <= 7
         {
             let selectors = ExactCodes[span]
+            // Each offset is at most seven. Tripling cannot carry between bytes.
+            let distances = offsets * 3
             var exact: U32x4 = [0, 0, 0, 0]
             for x in 4_u32
             {
-                let shifts = (((rows >> (8 * x)) & 255) - low) * 3
+                let shifts = (distances >> (8 * x)) & 31
                 let indices: U32x4 = [selectors >> shifts.x, selectors >> shifts.y,
                                       selectors >> shifts.z, selectors >> shifts.w]
                 exact |= (indices & 7) << (3 * x)
@@ -1866,9 +1872,9 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
         var error        = 0_u32
         for x in 4_u32
         {
-            let v             = (rows >> (8 * x)) & 255
-            let sample        = inner ? Swag.min(Swag.max(v, low), high) : v
-            let slots         = sample - low + row
+            let v             = (offsets >> (8 * x)) & 255
+            let delta         = inner ? Swag.min(Swag.max(v, low), high) - low : v
+            let slots         = delta + row
             let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
             var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
             if inner

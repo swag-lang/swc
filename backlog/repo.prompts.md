@@ -13,13 +13,14 @@ watch"; its number works too.
 | --- | --- | --- |
 | `watch` | [1. Continuous watch of master](#1-continuous-watch-of-master-watch) | Judge each change as it lands on master, and get its regressions fixed |
 | `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `release-safe` |
-| `safety` | [3. Safety without annotations](#3-safety-without-annotations-safety) | Rust-class guarantees with nothing for the user to write |
+| `safety` | [3. Strict safety across all Swag code](#3-strict-safety-across-all-swag-code-safety) | Migrate all Swag code to strict safety, improve the compiler as needed, and make strict the default |
 | `compile-speed` | [4. Compilation speed](#4-compilation-speed-compile-speed) | The fastest thing that does this work |
 | `compile-memory` | [5. Compiler memory](#5-compiler-memory-compile-memory) | A fraction of the resident set, at the same speed |
 | `compiler-health` | [6. Compiler code health](#6-compiler-code-health-compiler-health) | Apply risk-free mechanical cleanup to swc itself |
 | `swag-health` | [7. Swag code health](#7-swag-code-health-swag-health) | Review runtime and app-used standard modules, including APIs |
 | `exe-size` | [8. Executable size](#8-executable-size-exe-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 | `release` | [9. Official release](#9-official-release-release) | Validate a frozen snapshot of master and publish it as the next official release |
+| `safety-inference` | [10. Safety without annotations](#10-safety-without-annotations-safety-inference) | Rust-class guarantees with nothing for the user to write |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
@@ -337,116 +338,54 @@ which gives for each track what was gained and what remains.
 
 ---
 
-## 3. Safety without annotations (`safety`)
+## 3. Strict safety across all Swag code (`safety`)
 
 ```
-Read and follow the common rules in backlog/repo.prompts.md.
-
-You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
-points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
-reference page reference/modules/language/src/013_004_borrowing.swg, which states what the
-language currently guarantees.
-
-Keep durable module-boundary probes in tests. For an outside scratch module, verify the
-selected compiler and its resource root so `swag@std` resolves to the intended checkout.
-
-Use the latest accepted green campaign as the starting correctness reference. Begin with the
-smallest positive and negative tests for the first selected rule; do not run a full baseline suite
-before editing.
+Read and follow the common rules in backlog/repo.prompts.md and AGENTS.md. Read the applicable
+skills, docs/design/safety/README.md, docs/design/safety/migration.md, backlog/design.safety.md,
+backlog/std.compiler.md and the strict safety reference. Use their existing open entries and gates.
 
 GOAL
 
-Bring Swag to Rust-class memory safety WITHOUT asking the user to annotate anything. No lifetime
-parameters, no borrow syntax, no ownership sigils beyond what already exists. The compiler infers
-what it needs from the code as written, or it says nothing. That constraint is the whole point of
-the campaign: the value is a guarantee that costs the reader no syntax.
+Migrate all Swag code in the repository to strict safety, including runtime, the compiler and its
+program, every standard and application module, examples, reference code, scripts, setup files,
+and tests. Cover target-specific and configuration-specific sources as well as shipped code.
+Improve the compiler and the language when valid code cannot be checked or when a safety rule is
+incomplete. Finish by making strict safety the compiler default for new and existing code; do not
+stop at converting a selection of bin modules or at adding file markers.
 
-The classes that must be caught at compile time, with no annotation:
+THE WORK
 
-  - Use after free, use after move.
-  - A view (string, slice, pointer into a container) read after the storage it views was moved,
-    reallocated, or dropped.
-  - A container mutated while a view into it is live - iterator invalidation.
-  - A borrow escaping the scope that owns it, including through a return value, an out parameter,
-    a container store, or a captured closure.
+  1. Start from the existing migration backlog and a concrete unresolved case. Use the audit and
+     the commands in tools/README.md to establish the remaining active sources and trust boundaries
+     for Linux and Windows, both default and --include-tests. Audit counts are syntax inventories,
+     not proof that a body was checked. Identify other workspaces, scripts and conditional sources
+     that the audit does not cover and validate them at their actual build or test boundary.
+  2. Migrate coherent batches in dependency order, preserving behavior. Check the actual bodies
+     under strict safety, including test bodies and target-specific paths. Do not equate an attribute
+     count, a successful production build, or a call to an unchecked body with full coverage.
+     Compiler tests deliberately exercising non-strict behavior or expected diagnostics remain
+     explicit test fixtures and must be accounted for separately, not silently counted as migrated.
+  3. Classify each diagnostic: fix a real program defect at its source; fix the compiler for a valid
+     program it wrongly rejects; fix a missing or unsound rule in the checker. Reduce compiler cases
+     into focused accepting and rejecting tests, including cross-module contracts where relevant.
+     Do not weaken safety checks, hide failures, or add trust merely to make a source compile.
+  4. Review every trusted boundary and its reason, including foreign code and trusted contracts;
+     keep it narrow and verify what strict callers may rely on. Do not claim checked safety for code
+     whose body is trusted or unavailable. Preserve existing behavior and tests, and measure costs
+     against the safety design's limits when a change can affect them.
+  5. Once the checker and migration gates are met, implement and test strict as the default in the
+     compiler. Resolve the compatibility policy in design.safety.002 explicitly; do not silently
+     leave existing sources outside the default. Update the audit, reference, tooling and migration
+     instructions to describe and verify the actual default. Preserve tests of intentional opt-out
+     or legacy behavior if the chosen policy permits it.
 
-The current tests exercise all four classes. Open ownership, escape and invalidation cases are
-tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
-std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
-configuration - they are the language, and the reference says so. What stays under
-#[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
-zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
-after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in tests/sanity - borrow_escape,
-borrow_invalidation, collection_mutation - and tests/safety.
-
-Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
-
-THE LOOP
-
-For each coherent batch of related checks, in this order, and do not skip step 1:
-
-  1. Write the tests first, both halves. The positives that MUST fire, in tests/sanity,
-     and - this is the half that decides whether the check is usable - the negatives that must
-     stay SILENT: an interface or pointer to the value itself, a method that only reads or assigns
-     fields, a view rebound after the container grew, a container of views whose owner outlives
-     them. A check with no negative tests is a check that will be turned off.
-  2. Implement the smallest analysis for the batch. Inspect related edits together, then build
-     once and run the focused positive and negative tests. Rebuild sooner only when the next edit
-     depends on the compiler's actual verdict.
-  3. Exercise one affected consumer early when the rule crosses a module boundary. At a milestone
-     after several retained batches, after a rule with unusually broad reach, and before claiming
-     the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
-     standard-library cases that have exposed false positives. A clean sweep becomes evidence only
-     after the check is proved to fire.
-  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in the Swag workspaces (fix
-     it, it is a genuine find) or a false positive (fix the analysis). There is no third bucket.
-  5. Never silence a false positive by narrowing the check until it stops firing. That is how a
-     check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
-     say so as a finding and leave the check firing on what it can prove.
-  6. Before claiming a new always-on guarantee across the tree, run the relevant DevMode,
-     configuration, and Release sequences and confirm both firing cases and clean consumers.
-
-DO NOT STOP AT THE FIRST FAILURE
-
-A new check that lights up forty call sites across the Swag workspaces has not failed - it has just started. Work
-the list down. Expect several rounds where the analysis gets weaker before it gets stronger, and
-expect at least one shape that needs a piece of information sema does not currently keep. When
-that happens, the answer is usually to extend the summary that already crosses module boundaries
-(#[Swag.BorrowSummary]), not to give up on the shape.
-
-A campaign milestone ends when the retained classes are caught, the whole tree is clean, and what
-the language guarantees is written down in the reference. An individual batch needs focused
-evidence and can be committed before that milestone. The campaign does not end because a check was
-noisy, because one shape needed information that was not there, or because a sweep came back with
-hits.
-
-RULES
-
-  - Zero annotations. If a check can only be made sound by asking the user to write something, it
-    is out of scope - say so and record why.
-  - False positives are the only thing that can kill this. Weigh every design choice by what it
-    would reject that is correct.
-  - Test summaries that cross a module boundary with fixtures under tests and verify
-    the standard-library resolution for outside scratch probes.
-  - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
-    in a module that imports std, watch it be reported, then remove it - a check that silently
-    reaches nothing looks exactly like a clean tree.
-  - A language rule must reach the same verdict in every build configuration, so never branch it on
-    something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
-    property of the callee and behaves like a property of the build, and it made a view visible in
-    devmode and invisible in release. Ask what actually happened to the call instead of asking
-    what was requested. Run the focused cases with
-    `-bc release` and `-bc devmode` explicitly.
-  - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
-    Measure it.
-  - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the
-    check is worth having.
-
-REPORT
-
-Per round: the check, the tests added, the sweep result, every hit and which bucket it went in. At
-the end: what the language now guarantees, always-on, with no annotation - written as prose a user
-could read.
+Work in validated batches and keep the relevant backlog entries current. Coordinate affected files
+and compiler work with the other sessions. Run focused checks for each batch, and expand to the
+full applicable target, configuration, workspace and test coverage before claiming completion.
+The campaign is not complete while sources, checker holes, unreviewed trust, target checks or the
+default transition remain outstanding. Report exact remaining coverage and blockers; do not call a
+migration complete based on marker counts alone.
 ```
 
 ---
@@ -1462,6 +1401,120 @@ Progress and final report
 
    Report the final revision and the hash of each swc, the result of each pass, the focused reruns,
    the URL of the release, and any blockers. If work remains, record the exact next command and resume from it.
+```
+
+---
+
+## 10. Safety without annotations (`safety-inference`)
+
+```
+Read and follow the common rules in backlog/repo.prompts.md.
+
+You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
+points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
+reference page reference/modules/language/src/013_004_borrowing.swg, which states what the
+language currently guarantees.
+
+Keep durable module-boundary probes in tests. For an outside scratch module, verify the
+selected compiler and its resource root so `swag@std` resolves to the intended checkout.
+
+Use the latest accepted green campaign as the starting correctness reference. Begin with the
+smallest positive and negative tests for the first selected rule; do not run a full baseline suite
+before editing.
+
+GOAL
+
+Bring Swag to Rust-class memory safety WITHOUT asking the user to annotate anything. No lifetime
+parameters, no borrow syntax, no ownership sigils beyond what already exists. The compiler infers
+what it needs from the code as written, or it says nothing. That constraint is the whole point of
+the campaign: the value is a guarantee that costs the reader no syntax.
+
+The classes that must be caught at compile time, with no annotation:
+
+  - Use after free, use after move.
+  - A view (string, slice, pointer into a container) read after the storage it views was moved,
+    reallocated, or dropped.
+  - A container mutated while a view into it is live - iterator invalidation.
+  - A borrow escaping the scope that owns it, including through a return value, an out parameter,
+    a container store, or a captured closure.
+
+The current tests exercise all four classes. Open ownership, escape and invalidation cases are
+tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
+std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
+configuration - they are the language, and the reference says so. What stays under
+#[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
+zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
+after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in tests/sanity - borrow_escape,
+borrow_invalidation, collection_mutation - and tests/safety.
+
+Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
+
+THE LOOP
+
+For each coherent batch of related checks, in this order, and do not skip step 1:
+
+  1. Write the tests first, both halves. The positives that MUST fire, in tests/sanity,
+     and - this is the half that decides whether the check is usable - the negatives that must
+     stay SILENT: an interface or pointer to the value itself, a method that only reads or assigns
+     fields, a view rebound after the container grew, a container of views whose owner outlives
+     them. A check with no negative tests is a check that will be turned off.
+  2. Implement the smallest analysis for the batch. Inspect related edits together, then build
+     once and run the focused positive and negative tests. Rebuild sooner only when the next edit
+     depends on the compiler's actual verdict.
+  3. Exercise one affected consumer early when the rule crosses a module boundary. At a milestone
+     after several retained batches, after a rule with unusually broad reach, and before claiming
+     the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
+     standard-library cases that have exposed false positives. A clean sweep becomes evidence only
+     after the check is proved to fire.
+  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in the Swag workspaces (fix
+     it, it is a genuine find) or a false positive (fix the analysis). There is no third bucket.
+  5. Never silence a false positive by narrowing the check until it stops firing. That is how a
+     check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
+     say so as a finding and leave the check firing on what it can prove.
+  6. Before claiming a new always-on guarantee across the tree, run the relevant DevMode,
+     configuration, and Release sequences and confirm both firing cases and clean consumers.
+
+DO NOT STOP AT THE FIRST FAILURE
+
+A new check that lights up forty call sites across the Swag workspaces has not failed - it has just started. Work
+the list down. Expect several rounds where the analysis gets weaker before it gets stronger, and
+expect at least one shape that needs a piece of information sema does not currently keep. When
+that happens, the answer is usually to extend the summary that already crosses module boundaries
+(#[Swag.BorrowSummary]), not to give up on the shape.
+
+A campaign milestone ends when the retained classes are caught, the whole tree is clean, and what
+the language guarantees is written down in the reference. An individual batch needs focused
+evidence and can be committed before that milestone. The campaign does not end because a check was
+noisy, because one shape needed information that was not there, or because a sweep came back with
+hits.
+
+RULES
+
+  - Zero annotations. If a check can only be made sound by asking the user to write something, it
+    is out of scope - say so and record why.
+  - False positives are the only thing that can kill this. Weigh every design choice by what it
+    would reject that is correct.
+  - Test summaries that cross a module boundary with fixtures under tests and verify
+    the standard-library resolution for outside scratch probes.
+  - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
+    in a module that imports std, watch it be reported, then remove it - a check that silently
+    reaches nothing looks exactly like a clean tree.
+  - A language rule must reach the same verdict in every build configuration, so never branch it on
+    something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
+    property of the callee and behaves like a property of the build, and it made a view visible in
+    devmode and invisible in release. Ask what actually happened to the call instead of asking
+    what was requested. Run the focused cases with
+    `-bc release` and `-bc devmode` explicitly.
+  - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
+    Measure it.
+  - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the
+    check is worth having.
+
+REPORT
+
+Per round: the check, the tests added, the sweep result, every hit and which bucket it went in. At
+the end: what the language now guarantees, always-on, with no annotation - written as prose a user
+could read.
 ```
 
 ---

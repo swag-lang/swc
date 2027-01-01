@@ -1874,9 +1874,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #feature #safety #language #compiler
 - Evidence: semantic collection still enables strict safety through the attributes of individual files.
   The migration specifies a module-level default and leaves the future of legacy analysis to the owner.
-- Next: implement the chosen default and compatibility policy after the checker, library and application
+- Decided: strict safety becomes the default for existing code as well as new code. The policy, if any,
+  for explicitly opting out remains to be decided under design.safety.002.
+- Next: implement that default and the chosen compatibility policy after the checker, library and application
   gates. Keep the inference used by `swc fix --clauses` working when the legacy analysis is retired.
-- Done when: new modules are strict by default, existing modules follow the chosen compatibility policy,
+- Done when: existing and new modules are strict by default, any opt-out follows the chosen policy,
   and the audit of each shipped application accounts for every dependency and reviewed trust boundary.
 - Related: design.safety.002, design.safety.007, design.safety.008, design.safety.034, design.safety.035,
   design.safety.036, design.safety.037, design.safety.039

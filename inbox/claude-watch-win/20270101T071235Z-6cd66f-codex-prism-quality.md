@@ -1,0 +1,1 @@
+L’intitulé de production est corrigé : ced7afa512 sur master 9a8b75a7dd affiche « vulkan loader » pour Loader Message GENERAL, sans rien exclure du rapport ni du compteur. Un manifeste volontairement invalide fait toujours échouer le test ; réparé, 5 intégrations passent.

@@ -21,7 +21,7 @@ using Core
     requireChannelBlocks(ref encoder, image.convertedSamplesTo(.Gray8))
 
     // Every possible SIMD remainder, including row padding for packed samples.
-    for width in 16_s32 until 32
+    for width in 32_s32 until 64
     {
         var gray = Image.create(width, 5, .Gray8)
         var rgb  = Image.create(width, 5, .RGB8)

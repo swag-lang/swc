@@ -1506,11 +1506,15 @@ private func fitBlock(push: BlockPush)
     }
 }
 
-private func packSamples!{SHIFT: u32}(a, b, c, d: U32x4)->U8x16
+#[Swag.Inline]
+private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
 {
-    let ab = packSigned(cast #bit(S32x4, (a >> SHIFT) & 255), cast #bit(S32x4, (b >> SHIFT) & 255))
-    let cd = packSigned(cast #bit(S32x4, (c >> SHIFT) & 255), cast #bit(S32x4, (d >> SHIFT) & 255))
-    return packUnsigned(ab, cd)
+    // Narrowing works independently in the two 128-bit halves. Interleave
+    // the four-byte groups so every output word is in horizontal order.
+    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
+    let ab = packSigned(cast #bit(S32x8, (a >> SHIFT) & 255), cast #bit(S32x8, (b >> SHIFT) & 255))
+    let cd = packSigned(cast #bit(S32x8, (c >> SHIFT) & 255), cast #bit(S32x8, (d >> SHIFT) & 255))
+    return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
 // RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
@@ -1527,12 +1531,13 @@ private func channelSelector(channel, vector: u32)->U8x16
     return cast #bit(U8x16, indices)
 }
 
-private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x16)->U8x16
+#[Swag.Inline]
+private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
 {
     const First  = #run channelSelector(CHANNEL, 0)
     const Middle = #run channelSelector(CHANNEL, 1)
     const Last   = #run channelSelector(CHANNEL, 2)
-    return shuffle(a, First) | shuffle(b, Middle) | shuffle(c, Last)
+    return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
 }
 
 // A word holds four horizontal samples of one channel. Write directly to the
@@ -1546,13 +1551,17 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
         let row    = target[y * stride to]
         let source = pixels[y * width * STEP to]
         var x      = 0_u64
-        while x + 16 <= width
+        while x + 32 <= width
         {
             #static if STEP == 3
             {
-                let a = Slice.loadAt!{U8x16}(source, x * 3)
-                let b = Slice.loadAt!{U8x16}(source, x * 3 + 16)
-                let c = Slice.loadAt!{U8x16}(source, x * 3 + 32)
+                // Align two groups of sixteen RGB pixels for lane-local shuffles.
+                let lo = Slice.loadAt!{U8x32}(source, x * 3)
+                let mid = Slice.loadAt!{U8x32}(source, x * 3 + 32)
+                let hi = Slice.loadAt!{U8x32}(source, x * 3 + 64)
+                let a = join(lowHalf(lo), highHalf(mid))
+                let b = join(highHalf(lo), lowHalf(hi))
+                let c = join(lowHalf(mid), highHalf(hi))
                 Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
                 #static if CHANNELS >= 2
                 {
@@ -1566,10 +1575,10 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             }
             else
             {
-                let a = Slice.loadAt!{U32x4}(source, x * 4)
-                let b = Slice.loadAt!{U32x4}(source, x * 4 + 16)
-                let c = Slice.loadAt!{U32x4}(source, x * 4 + 32)
-                let d = Slice.loadAt!{U32x4}(source, x * 4 + 48)
+                let a = Slice.loadAt!{U32x8}(source, x * 4)
+                let b = Slice.loadAt!{U32x8}(source, x * 4 + 32)
+                let c = Slice.loadAt!{U32x8}(source, x * 4 + 64)
+                let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
                 Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
                 #static if CHANNELS >= 2
                 {
@@ -1582,7 +1591,7 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 }
             }
 
-            x += 16
+            x += 32
         }
 
         while x < pitch

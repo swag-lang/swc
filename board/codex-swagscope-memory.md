@@ -1,3 +1,3 @@
-updated: 20270101T130625Z
-doing: Réduire la mémoire de SwagScope en préservant les performances
-files: apps/modules/swagscope/src/explorerlisting.swg; apps/modules/swagscope/tests/cases/functional/explorer/sort.swg
+updated: 20270101T132132Z
+doing: Réduire le stockage par entrée et les données de preview de SwagScope
+files: apps/modules/swagscope/src/{explorer,explorerlisting,explorermedia,explorersearch,viewerinformation}.swg; apps/modules/swagscope/tests/{cases/functional/explorer/{media,search,sort}.swg,cases/golden/{explorer.media,explorer.search}.swg}

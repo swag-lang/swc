@@ -1,0 +1,1 @@
+Je modifie prismbench et sa documentation pour rendre optionnel deferMaterialPipelines, déjà actif dans View. Vulkan shaderFallbacks est déjà vrai par défaut dans ce benchmark. Le mode reste un Renderer synchrone et ses compteurs de shaders en attente ne garantissent pas la complétude de toutes les préparations natives.

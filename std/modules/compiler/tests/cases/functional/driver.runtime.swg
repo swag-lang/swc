@@ -56,3 +56,13 @@ private func runtimeDirectory()->String
     work.add("mathnames.swg", Source)
     work.require("run -f mathnames.swg --silent", "true\nexit 0\n")
 }
+
+// A test module can load the runtime and generated sources without moving any source unit.
+#test
+{
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.options.workspace = Path.combine(work.root, "std")
+    let checked = work.run("test --workspace-module core --check-only --test-file thread/waituntil.poll.swg -bc release")
+    requirePart(checked, "check ok: 1 test")
+    requirePart(checked, "exit 0\n")
+}

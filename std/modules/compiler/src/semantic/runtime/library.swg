@@ -22,8 +22,9 @@ private const ReflectionSource: [..] const u8 = #run codeOf(#include("../../../.
 
 private const AttributeSource: [..] const u8 = #run codeOf(#include("../../../../../../runtime/attributes.swg"))
 
-// Number of sources a program can receive after its own.
-const LibrarySources = 64_u32
+// Both runtime files and separately generated sources can be added after the reservation.
+private const LibraryTextLimit = 64_u32
+const LibrarySources = RuntimeSourceLimit + LibraryTextLimit
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
@@ -50,8 +51,8 @@ struct Library
     count:       u32                  // Number of other sources read
     end:         u32                  // Position after the last source that the compiler added, or zero
     isMerging:   bool                 // The source being read also declares types that are already known
-    files:       [64] SourceFile      // Texts
-    syntaxes:    [64] SyntaxUnit      // Tokens and trees
+    files:       [LibraryTextLimit] SourceFile      // Texts
+    syntaxes:    [LibraryTextLimit] SyntaxUnit      // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.

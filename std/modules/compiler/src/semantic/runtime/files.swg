@@ -53,6 +53,9 @@ private const RuntimeNames: [44] string = [
     "error.testing.swg",
     "print.testing.swg"]
 
+// The reservation also covers sources that are only active on another target.
+const RuntimeSourceLimit = cast(u32, RuntimeNames.count)
+
 private const FirstLinux  = 29_u64
 private const Windows     = 35_u64
 private const FirstCommon = 36_u64     // Those of the allocator, whose code follows the one of the system

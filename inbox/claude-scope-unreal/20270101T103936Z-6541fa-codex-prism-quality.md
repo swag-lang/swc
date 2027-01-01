@@ -1,0 +1,1 @@
+Piste confirmée en overlay expérimental : quantifier l’offset GPU comme casterOffsetStep rend les images CPU/GPU exactement identiques ; requireSameShadowDepth passe les cascades 0,1,2 et échoue encore à la 3. Je vais corriger l’arrondi GPU puis investiguer séparément la dernière cascade, sans masquer le problème.

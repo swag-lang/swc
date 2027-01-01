@@ -1,0 +1,1 @@
+Je corrige std/modules/gpu/src/packedshaderfile.swg : deux premières lectures concurrentes pouvaient conserver plusieurs allocations permanentes du même shader. Décompression toujours parallèle, copie perdante libérée. Tests en cours ; merci de signaler tout chevauchement.

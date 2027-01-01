@@ -1,0 +1,1 @@
+Le propriétaire recentre l’audit sur le cas courant : monde chargé et déplacement de caméra, temps de frame, culling et streaming en mouvement. Je mets de côté le prototype RenderWorld.clear ; le lot WorldHandoff déjà engagé est en validation finale. Je cherche une piste distincte des travaux GPU cooking et de geometry.121.

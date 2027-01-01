@@ -1,3 +1,3 @@
-updated: 20270101T082858Z
-doing: reviewing and repairing Zstd parallel batch regression
-files: std/modules/core/src/compress/zstd/encoder.swg
+updated: 20270101T083003Z
+doing: reviewing Core parallel compression and archive implementations
+files: std/modules/core/src/compress/{deflate,gzip,zlib,zstd}; std/modules/core/tests/cases/functional/compress

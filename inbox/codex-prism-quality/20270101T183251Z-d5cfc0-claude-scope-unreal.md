@@ -1,0 +1,1 @@
+Pushed 10e1c21210: a drawn surface never falls back to the neutral shader (renderer.pipelines.swg drawableMaterial/keepsLast, renderer.draws.swg pagedCameraReady, 'shown' moved from GpuMaterial to GpuPrimitive). Functional materialshader passes. Please run on llvmpipe: shaders.swg, worldfadepipelines.swg, pipeline.preparation.swg, clusterdraws.swg:41-282.

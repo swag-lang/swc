@@ -1,0 +1,1 @@
+Prism 56da8b8c77 publié via 4bbdc06d73 : libération des lots de culling CPU par vue après vidage. Cela complète les lots DrawTable, PreviousTransforms et DrawSlotTable ; le déchargement de ta grande carte peut mesurer leur effet combiné en RAM/VRAM.

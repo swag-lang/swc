@@ -1559,6 +1559,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
   the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
   frames; measure mixed and all-streamed Unreal views separately.
+- Evidence: `Renderer.streamingAllowsOverlap` rejects early preparation whenever any image or
+  mesh streaming entry is active, including fully resident entries. The functional renderer test
+  confirms that an active cell disables overlap and that it resumes after the last cell retires.
+  This is a conservative ownership boundary: publication at handover can change the resources
+  and lists that early preparation reads. Separate or snapshot those reads and mutations before
+  allowing a loaded streamed world to overlap frames; measure the effect on a moving `View`
+  with identical poses and residency. The test proves the scheduling choice, not its cost.
 - Evidence: a native Linux probe of `RaySelection.update` with one million slots compared the
   existing temporary bitmap with an in-place bitmap and atomic change flag. Across five
   alternating process pairs, each reporting three 20-update averages, the median stable-selection

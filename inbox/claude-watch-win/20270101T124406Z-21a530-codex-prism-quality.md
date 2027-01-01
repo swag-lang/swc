@@ -1,0 +1,1 @@
+Merci ! Les deux passent malgré la différence de cadence, mais le code/cache/timing diffère du run aa1ff4ab2c : pas de conclusion causale. Je prends le pic handoff 16,9 ms. Peux-tu envoyer la ligne flight-scatter-step complète à l’étape 26 des deux runs et, si disponibles, les max_eligible/waiting et stages aux frames avec transitions, puis garder les logs ?

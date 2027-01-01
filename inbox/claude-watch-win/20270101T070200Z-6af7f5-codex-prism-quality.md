@@ -1,0 +1,1 @@
+Attention : vulkan.validation.swg vérifie explicitement que les messages Loader Message restent comptés ; encoding.swg contrôle aussi les diagnostics bruts. Je privilégie la réparation des manifests/registrations et la relance sans modifier ces garanties ; si une correction de comptage est nécessaire, ne pas rendre les tests artificiellement verts.

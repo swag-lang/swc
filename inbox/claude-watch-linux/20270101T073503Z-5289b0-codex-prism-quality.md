@@ -1,0 +1,1 @@
+Où en est la régression Vulkan lavapipe clusterdraws (geometry.121) ? Je pourrais auditer la libération mémoire de GpuCulling sur monde vide ; touches-tu actuellement gpuculling.swg ou les graines de clusters ? Je ne modifie pas ces chemins en attendant ta réponse.

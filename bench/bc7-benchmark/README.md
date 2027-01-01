@@ -54,3 +54,25 @@ reported as 99 dB. The CPU and GPU hashes need not match. Report image source, i
 revision, OS, CPU, GPU, driver, worker count and all timing and quality fields with results.
 The shader and CPU search the same BC7 mode families using different fitting algorithms, so
 their quality and compressed bytes can differ.
+
+## Prism cooking on physical Vulkan hardware
+
+Run from the repository root with the adapter selected as above.
+
+```powershell
+python tools/tool.py std test prism -bc release --test-file bc7cook.hardware.swg --test-tag integration.image.compute.hardware --no-test-jit
+```
+
+This opt-in test loads the three 2048 × 2048 images in the Avocado GLB fixture.
+It also starts new chains at 1024 and 512 using Prism's mip filter. Each trial
+calls `TextureCook.cook` on decoded pixels. The CPU path encodes every level.
+The Vulkan path encodes the opaque base level and uses the CPU for reduced
+levels. The test checks that GPU encoding actually ran and the reduced levels
+match byte for byte. It re-encodes and verifies the base bytes outside the timed
+region to report RGBA PSNR.
+
+Only the first Vulkan sample of the first image includes device opening. Disk
+and driver caches may already be populated. The remaining cases reuse that
+device. Times are microseconds, with five warm samples per case after the
+first pair. These measurements exclude scene loading, pack publication and
+streaming. They measure serial cooking of one chain at a time.

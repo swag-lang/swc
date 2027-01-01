@@ -1,3 +1,3 @@
-updated: 20270101T052808Z
-doing: no fixed maxima: prism (importers, streaming, particles), gpu lanes, pixel/video/audio decoders; Hardware.*Share helpers in core
-files: std/modules/prism, std/modules/gpu, std/modules/pixel/src, std/modules/video/src/decode, std/modules/audio/src, std/modules/core/src/system
+updated: 20270101T053538Z
+doing: Suppression des maxima codes en dur (processeurs, memoire) dans core, gpu, gui, video, scope, capture ; streaming Prism
+files: core/compress,core/crypto,core/filesystem/fileindex,core/system,gpu/src/cpu,gpu/src/vulkan/imagepreparation,gui/controls/pdf,gui/movie,gui/controls/html/image,video/encode/h264,apps swagscope+swagcapture limites

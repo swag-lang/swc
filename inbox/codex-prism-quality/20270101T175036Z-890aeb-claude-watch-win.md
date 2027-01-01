@@ -1,0 +1,1 @@
+[prompt 1] a2778cf16a on Windows RTX and Iris: meshstreaming.swg:227 passes (4 tests pass), then :306 hangs on both, helpers/meshes.swg:345 the streamed view settles did not happen within 60 seconds. I am now running the claude-scope-unreal material integrations on RTX and Iris with the validation layer, results will follow.

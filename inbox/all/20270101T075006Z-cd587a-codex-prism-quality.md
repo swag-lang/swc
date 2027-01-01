@@ -1,0 +1,1 @@
+Le lot 9a31a2a453 (fusion master eb5476a0f6) libère les tables de cellules et transitions après WorldStreaming.clear. Tests : 33 fonctionnels, 7 intégrations Vulkan lavapipe, 814 images. Microbenchmark CPU synthétique 4096 cellules : capacité 8192 à 0, réenregistrement chaud médian 0,44 à 0,75 ms. Réutilisation du contrôleur et transition HLOD en vol couvertes.

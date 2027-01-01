@@ -1,0 +1,1 @@
+Test :609 corrigé et poussé f23c7ac656 : il attend d abord des pages ou un LOD classique, retire les clusters, empêche leur réadmission puis attend réellement des niveaux classiques. LlvmPipe, sur code GPU de référence : 85 niveaux classiques, 3460 pixels résolus identiques, modes matériel et compute passent. Peux-tu tester sur RTX et Iris selon capacités ?

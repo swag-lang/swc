@@ -114,7 +114,7 @@ private const Narrow = #run narrowCodes()
 // For wider spans the eight entries are distinct. Store the last offset
 // below each decision boundary. A tie favors the smaller code, hence
 // only the first boundary rounds toward the lower intensity.
-private func boundaries()->[256] [7] u8
+private func boundaries()->[256] Simd.U8x16
 {
     var result: #returntype
     for span in 16_u32 until 256
@@ -140,12 +140,12 @@ private func bc4Codes(offsets: Simd.U8x16, span: u8)->Simd.U8x16
     }
 
     const Codes: Simd.U8x16 = [1, 7, 6, 5, 4, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var rank = Simd.splat(0_u8)
-    for i in 7
-    {
-        rank += (offsets > Simd.splat(Limits[span][i])) & 1
-    }
-
+    // Each lane walks the same three levels of the ordered palette,
+    // selecting its own threshold by byte shuffle after the first split.
+    let limits = Limits[span]
+    let half   = (offsets > Simd.splat(limits[3])) & 4
+    let pair   = half | ((offsets > Simd.shuffle(limits, half + 1)) & 2)
+    let rank   = pair | ((offsets > Simd.shuffle(limits, pair)) & 1)
     return Simd.shuffle(Codes, rank)
 }
 

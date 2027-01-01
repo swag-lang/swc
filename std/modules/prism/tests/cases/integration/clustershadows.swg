@@ -664,6 +664,15 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     gpuStream.meshes[gpuIndex].clustersFailed = true
     Swag.require(not onGpu.seedsClusterCut(0) and onGpu.primitives[0].indexCount > 0)
 
+    // Both renderers have the coarsest classic level, but only one may have prepared its optional
+    // distant tail. Compare the same geometry through the retirement frame, then restore both tails.
+    let cpuCoarsest = cpu.primitives[0].levelFirst + cpu.primitives[0].levelCount - 1
+    let gpuCoarsest = onGpu.primitives[0].levelFirst + onGpu.primitives[0].levelCount - 1
+    let cpuDistant = cpu.meshLevels[cpuCoarsest].distantCount
+    let gpuDistant = onGpu.meshLevels[gpuCoarsest].distantCount
+    cpu.meshLevels[cpuCoarsest].distantCount = 0
+    onGpu.meshLevels[gpuCoarsest].distantCount = 0
+
     // Fix the fallback at the coarsest classic level, which is already resident in both renderers.
     cpu.setMeshLevelError(1e6)
     cpu.setMeshShadowLevelError(1e6)
@@ -683,6 +692,8 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
                  "the shadow views lost the classic casters of the retired root")
     requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "root retirement")
 
+    cpu.meshLevels[cpuCoarsest].distantCount = cpuDistant
+    onGpu.meshLevels[gpuCoarsest].distantCount = gpuDistant
     cpuStream.meshes[cpuIndex].clustersFailed = false
     gpuStream.meshes[gpuIndex].clustersFailed = false
     cpu.setMeshLevelError(1)

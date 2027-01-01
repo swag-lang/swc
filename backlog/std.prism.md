@@ -1898,13 +1898,17 @@ window samples the scene texture directly. Headless callers can request CPU read
   classic level. Its zero-error paged frame still matches the quantized reference pixel for pixel,
   and the test asserts that pages were drawn. On llvmpipe 25 with validation, all five tagged
   cases pass; the former wait timed out after the shadow cut stopped loading unnecessary levels.
+- Outcome: the seeded-caster retirement test compares the coarsest classic geometry on both
+  renderers. Only the GPU-cut renderer had prepared an optional, much smaller distant tail, so
+  selecting it on one side made the two frames differ despite matching shadow depths. The test
+  temporarily excludes those tails for the fallback comparison and restores them before root
+  re-admission; its exact image and depth checks pass on llvmpipe 25 with validation.
 - Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
   counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
   cascade empty despite an indirect command for 145 casters; after reordering, all four depths match
   the CPU cut exactly. The focused `integration.renderer.vulkan.shadowclassic` case exercises an
-  empty cluster bucket followed by classic casters. The existing seeded case then reaches a separate
-  camera-image difference after retiring the root, although the shadow depths still match; investigate
-  that transition without relaxing its image comparison.
+  empty cluster bucket followed by classic casters. The existing seeded case's later retirement
+  comparison is covered separately above.
 - Tradeoff to measure: in the first software Vulkan case this rule changed the CPU shadow list
   from 39 to 67 casters as the fourth cascade kept clusters instead of one classic draw. It
   avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw

@@ -1,0 +1,1 @@
+Strict migration update: std/modules/core/tests/cases/functional/collections/hashset.boundaries.swg now uses the strict marker and copies the key before mutating the set. Release check-only and native focused test pass (1/1). Please include it in the current std test audit totals; I did not edit backlog entries .008/.034/.035.

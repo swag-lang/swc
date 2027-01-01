@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Overflow, false)]     // The numbers wrap
 
@@ -100,7 +101,7 @@ func fillLanes(memory: [..] u8, random: *IrDice, round: u64)
             word = word % 3 ? word % 70 : 0
         }
 
-        Memory.copy(ref memory[i * 4], cast(*const u8, ref word), 4)
+        Math.writeLittleEndian(memory, i * 4, word)
     }
 }
 
@@ -110,15 +111,25 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
     let size = widthOf(type)
     for i in a.count / size
     {
-        if Memory.compare(ref a[i * size], ref b[i * size], size) == 0
+        var equal = true
+        for j in size
+        {
+            if a[i * size + j] != b[i * size + j]
+            {
+                equal = false
+                break
+            }
+        }
+
+        if equal
         {
             continue
         }
 
         if type == .F32
         {
-            let x = deref cast(*const f32, ref a[i * size])
-            let y = deref cast(*const f32, ref b[i * size])
+            let x = cast #bit (f32, Math.readLittleEndian!{u32}(a, i * size))
+            let y = cast #bit (f32, Math.readLittleEndian!{u32}(b, i * size))
             if x == x or y == y
             {
                 return false
@@ -126,8 +137,8 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
         }
         else if type == .F64
         {
-            let x = deref cast(*const f64, ref a[i * size])
-            let y = deref cast(*const f64, ref b[i * size])
+            let x = cast #bit (f64, Math.readLittleEndian!{u64}(a, i * size))
+            let y = cast #bit (f64, Math.readLittleEndian!{u64}(b, i * size))
             if x == x or y == y
             {
                 return false

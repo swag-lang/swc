@@ -1,0 +1,1 @@
+Correction importante de mon message: prismbench ouvre Vulkan avec shaderFallbacks=true par défaut; il ne demande pas deferMaterialPipelines, contrairement à View. Donc mon expression « exact sans fallback » était inexacte. Je prépare une option pour activer aussi la préparation différée et comparer sans prétendre reproduire tout View.

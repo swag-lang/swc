@@ -106,6 +106,14 @@ func tileTwice(image: Pixel.Image)->Pixel.Image
     return tiled
 }
 
+func measureColors(normal, scalar: Pixel.Image, encoder: *Pixel.GpuTextureEncoder)
+{
+    measureChannels(normal, .XY, encoder)
+    measureChannels(scalar, .Red, encoder)
+    measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY, encoder)
+    measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed, encoder)
+}
+
 #main
 {
     var scalar = (try Pixel.Image.load(Env.argument(1) orelse "")).convertedSamplesTo(.RGBA8)
@@ -123,17 +131,25 @@ func tileTwice(image: Pixel.Image)->Pixel.Image
     try encoder.open(device)
     defer encoder.close()
 
-    if (Env.argument(3) orelse "") == "large"
+    let mode = Env.argument(3) orelse ""
+    if mode == "large" or mode == "sweep"
     {
         let tiledNormal = tileTwice(normal)
         let tiledScalar = tileTwice(scalar)
-        measureChannels(tiledNormal, .XY, ref encoder)
-        measureChannels(tiledScalar, .Red, ref encoder)
-        measureChannels(tiledNormal.convertedSamplesTo(.RGB8), .RgbXY, ref encoder)
-        measureChannels(tiledScalar.convertedSamplesTo(.RGB8), .RgbRed, ref encoder)
+        if mode == "sweep"
+        {
+            var side = normal.width
+            while side < tiledNormal.width
+            {
+                measureColors(tiledNormal.cropped(0, 0, side, side), tiledScalar.cropped(0, 0, side, side), ref encoder)
+                side += 256
+            }
+        }
+
+        measureColors(tiledNormal, tiledScalar, ref encoder)
     }
 
-    while normal.width >= 256
+    while mode != "sweep" and normal.width >= 256
     {
         measureChannels(normal, .XY, ref encoder)
         measureChannels(normal, .XYZ, ref encoder)

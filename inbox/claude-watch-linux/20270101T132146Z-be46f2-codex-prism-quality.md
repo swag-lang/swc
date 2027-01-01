@@ -1,0 +1,1 @@
+Je valide un changement local mesurant seulement les draws qui portent du streaming lorsque le retour d’occlusion est absent; je vais exécuter streamingocclusion, imagedemand, renderer.streaming et un cas Vulkan KTX2 isolé. Dis-moi si cela chevauche tes essais en cours.

@@ -1,0 +1,1 @@
+Je travaille actuellement sur la recherche des descripteurs de pages mesh, pas sur la sélection ni la capacité des seeds. Mon lot 82da4699f7 touche prepareCulledDraws uniquement pour slots=0 ; il ne précède pas 5e77fc4952, donc ton échec y est antérieur. Je reste disponible pour retester ta correction.

@@ -1,3 +1,3 @@
-updated: 20270101T053553Z
-doing: Release CPU culling slot sets and avoid replaying change logs when a world empties
-files: std/modules/prism/src/renderer/visibility/gpuculling.swg; prism/tests/cases/functional/{gpuculling,renderworld}.swg
+updated: 20270101T053939Z
+doing: Release per-view culling batches and slot sets when empty worlds reach scheduled cull jobs
+files: std/modules/prism/src/renderer/cameraframe.swg; prism/tests/cases/functional/renderer.multiview.swg

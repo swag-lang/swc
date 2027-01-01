@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -123,7 +124,10 @@ private func check(module: *IrModule, name: string)
 
                 let program = expect JitProgram.compile(ref module)
                 var into: [Count] u16
-                discard cast(Loop, program.address(0))(ref a, ref b, ref into, Count)
+                #[Swag.Trusted("buildShape emits loop with the Loop signature and C calling convention, and its Count iterations stay within these buffers")]
+                {
+                    discard cast(Loop, program.address(0))(ref a, ref b, ref into, Count)
+                }
                 for i in Count
                 {
                     let x       = left == .ExtendS ? cast(s32, cast #bit(s16, a[i])) : cast(s32, a[i])
@@ -157,7 +161,10 @@ private func check(module: *IrModule, name: string)
                 into[i] = old[i]
             }
 
-            discard cast(Loop, program.address(0))(ref a, ref b, ref into, count)
+            #[Swag.Trusted("buildShape emits loop with the Loop signature and C calling convention, and count is below the length of these byte buffers")]
+            {
+                discard cast(Loop, program.address(0))(ref a, ref b, ref into, count)
+            }
             for i in Count
             {
                 var wanted = cast(u32, old[i])
@@ -201,7 +208,11 @@ private func check(module: *IrModule, name: string)
             }
 
             var into: u64
-            let result = cast(Loop, program.address(0))(ref a, ref b, ref into, count)
+            var result: u64
+            #[Swag.Trusted("buildShape emits loop with the Loop signature and C calling convention, and count bounds its reads from a and b")]
+            {
+                result = cast(Loop, program.address(0))(ref a, ref b, ref into, count)
+            }
             Swag.require(result == cast #bit(u64, wanted), Format.toString("shape % count %", shape, count).toString())
         }
     }
@@ -254,7 +265,11 @@ private func check(module: *IrModule, name: string)
             }
 
             let from   = isWidening ? cast(*void, ref wideInto) : cast(*void, ref byteInto)
-            let result = cast(Loop, program.address(0))(ref numbers, ref bytes, from, count)
+            var result: u64
+            #[Swag.Trusted("the generated loop has the Loop signature, and count bounds its reads and its writes to the selected output buffer")]
+            {
+                result = cast(Loop, program.address(0))(ref numbers, ref bytes, from, count)
+            }
             var wanted: u32
             for i in Count
             {
@@ -334,7 +349,11 @@ private func pickBits(dice: *IrDice)->u64
                 }
 
                 let program = expect JitProgram.compile(ref module)
-                let run     = cast(Loop, program.address(0))
+                var run: Loop
+                #[Swag.Trusted("buildPair emits loop with the Loop signature and C calling convention")]
+                {
+                    run = cast(Loop, program.address(0))
+                }
                 let size    = sizeOf(type)
                 var into, wanted: [Count * 2] u64
                 discard run(ref a, ref b, ref into, Count)

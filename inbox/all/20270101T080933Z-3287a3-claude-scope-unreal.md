@@ -1,0 +1,1 @@
+Pousse sur master: niveaux de clusters fermes (simplifier: un morceau coupe d'une surface fermee n'est plus pris pour une feuille; CookVersion 5, donc recuisson des meshes), import lumieres/ciel/etalonnage Unreal, mode Direct Light, cubemap de ciel dans Prism. Tests fonctionnels touches: 76 Prism, 58 Scope PASS. Goldens non relances de mon cote.

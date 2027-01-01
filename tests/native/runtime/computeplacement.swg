@@ -36,10 +36,30 @@
     var profile = Swag.ComputeProfile{nativeUnitsPerMs: 100, gpuUnitsPerMs: 100, submitWaitUs: 1}
     var work    = Swag.ComputeWork{nativeUnits: 100, gpuUnits: 75, gpuLegal: true}
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).placement == .Gpu)
+    work.gpuUnits        = 80
+    profile.submitWaitUs = 0
+    let boundary = Swag.chooseCompute(.Auto, work, ref profile)
+    Swag.require(boundary.reason == .NativeCost and boundary.nativeUs == 1_000.0 and boundary.gpuUs == 800.0)
+    work.gpuUnits = 79
+    Swag.require(Swag.chooseCompute(.Auto, work, ref profile).reason == .GpuCost)
     work.gpuUnits = 85
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).reason == .NativeCost)
     work.uploadBytes = 1
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).reason == .MissingTiming)
     profile.uploadBytesPerMs = 100
     Swag.require(Swag.chooseCompute(.Auto, work, ref profile).reason == .NativeCost)
+}
+
+// Explicit requests do not validate device eligibility or require a timing profile.
+#test
+{
+    let work      = Swag.ComputeWork{gpuLegal: false}
+    let requested = Swag.chooseCompute(.Gpu, work)
+    Swag.require(requested.placement == .Gpu and requested.reason == .RequestedGpu)
+    Swag.require(requested.nativeUs == 0.0 and requested.gpuUs == 0.0)
+
+    let profile   = Swag.ComputeProfile{nativeUnitsPerMs: 100, gpuUnitsPerMs: 100}
+    let automatic = Swag.chooseCompute(.Auto, work, ref profile)
+    Swag.require(automatic.placement == .Cpu and automatic.reason == .Unsupported)
+    Swag.require(automatic.nativeUs == 0.0 and automatic.gpuUs == 0.0)
 }

@@ -15,7 +15,8 @@ internal func __writeSignedText(buffer: *[IntegerTextCapacity] u8, value: s64)->
     return writeSignedDecimalDigits((deref buffer)[0 to], 0, value)
 }
 
-// Appends a signed integer at `start` and returns the index of its terminator.
+// Writes a signed integer at `start` and returns the index of its null terminator.
+// The slice must have room from `start` for the sign, digits, and terminator.
 internal func writeSignedDecimalDigits(bytes: [..] u8, start: u64, value: s64)->u64
 {
     if value >= 0
@@ -28,6 +29,8 @@ internal func writeSignedDecimalDigits(bytes: [..] u8, start: u64, value: s64)->
     return writeDecimalDigits(bytes, start + 1, 0_u64 - #wrap cast #bit (u64, value))
 }
 
+// Writes unsigned digits and a null terminator; the returned index points to the terminator.
+// The slice must have room from `start` for every digit and the terminator.
 private func writeDecimalDigits(bytes: [..] u8, start, value: u64)->u64
 {
     var cursor    = start

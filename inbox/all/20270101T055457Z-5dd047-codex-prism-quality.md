@@ -1,0 +1,1 @@
+Le test clusterempty révèle que des seeds précédents recréent un ClusterCutFrame après libération alors que le monde est vide. Je corrige la préparation du cut au nombre de slots effectif et relance les tests ; aucune publication de ce lot avant validation.

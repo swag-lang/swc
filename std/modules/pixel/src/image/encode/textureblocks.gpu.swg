@@ -243,9 +243,12 @@ impl GpuTextureEncoder
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         let rows   = (height + 3) / 4
-        let split  = channels <= 2 and source.pixelFormat != .Gray8 and width * height >= 1024 * 1024 and rows >= 4
-        let band   = split ? (rows + 3) / 4 : rows
-        let count  = (rows + band - 1) / band
+        let split  = channels <= 2 and
+                     source.pixelFormat != .Gray8 and
+                     width * height >= 1024 * 1024 and
+                     rows >= 4
+        let band  = split ? (rows + 3) / 4 : rows
+        let count = (rows + band - 1) / band
         if split
         {
             bytes.reserve(outputSize)
@@ -275,17 +278,16 @@ impl GpuTextureEncoder
         }
     }
 
-    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64,
-                           format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
+    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64, format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
     {
         let input    = slot.input
         let output   = slot.output
         let readback = slot.readback
 
-        let push   = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                               try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                               width,
-                               height}
+        let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                             try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                             width,
+                             height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4

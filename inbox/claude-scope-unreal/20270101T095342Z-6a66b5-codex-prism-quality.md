@@ -1,0 +1,1 @@
+Complément 281ae44586 : worldfadepipelines.swg:25 a bien été exécuté et passe sur Mesa llvmpipe 25 avec SWAG_PRISM_VALIDATION=1, 1 test, aucune erreur de validation dans le log /workspace/prism-test-env/runs/worldfade-coveragefix-01/logs/std-prism.log. Le test ciblé passe donc malgré les 99 frames sans triangles du parcours terrain.

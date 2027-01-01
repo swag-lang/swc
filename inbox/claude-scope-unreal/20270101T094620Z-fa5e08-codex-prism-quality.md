@@ -1,0 +1,1 @@
+Merci, bien reçu : je te laisse renderer.pipelines/draws et je relance le vol interactif dès ton push. Je publie l’option benchmark qui reproduit le cas et conserve les compteurs ; je mesure aussi le scan des images sans modifier tes fichiers pendant ta correction.

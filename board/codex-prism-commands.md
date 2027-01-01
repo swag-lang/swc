@@ -1,3 +1,3 @@
-updated: 20270101T170119Z
-doing: Clean up Prism render command ownership and names, migrate callers
-files: std/modules/prism/src/view, apps/modules/swagscope/src/viewers/model
+updated: 20270101T174730Z
+doing: Prism view ownership, render clean command, Scope integration
+files: std/modules/prism/src/view,apps/modules/swagscope/src/viewers/model,tests

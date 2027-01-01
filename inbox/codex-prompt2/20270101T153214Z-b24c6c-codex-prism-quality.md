@@ -1,0 +1,1 @@
+Memcheck 3.24 reproduit une lecture conditionnelle non initialisée avec un contrôle minimal Swag.Error capture/copy/reset, sans nos changements GPU : /workspace/prism-quality/valgrind-_quality_error_control_tmp.swg.log, même adresse et origine que nos deux tests VulkanCookError. Peux-tu regarder côté runtime/compilateur si disponible ? Je réduis aussi le reproducer.

@@ -536,3 +536,64 @@ three consistent wins was 1024. The margin for the normal map at 1024
 was just 0.2–0.3 ms. At 2048 the sums of medians were 55.3 / 34.7 ms and
 54.0 / 34.7 ms. These are sums of individual measurements on one asset,
 not timings of concurrent streaming or a general threshold for other GPUs.
+
+## Subset endpoints in one pass
+
+Windows tested `191a28eb19` (shader `5827936548409062635`). Each channel
+extremum carries a four-bit texel index, with reversed indices for maxima
+to preserve the earliest texel on ties. Both adapters passed parity. Prism
+passed twice and all generated and nine Avocado hashes matched. The first
+call with this shader took 0.73 s on RTX and 1.55 s on Iris Xe.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) | Previous GPU p50 (ms) |
+| --- | ---: | ---: | ---: |
+| RTX 256 opaque | 0.96 | 0.57 / 0.65 | 0.68 |
+| RTX 256 cutout | 0.85 | 0.62 / 0.67 | 0.68 |
+| RTX 512 opaque | 3.24 | 1.52 / 1.59 | 1.69 |
+| RTX 512 cutout | 2.95 | 1.54 / 1.63 | 1.75 |
+| RTX 1024 opaque | 14.10 | 4.81 / 5.08 | 5.55 |
+| RTX 1024 cutout | 13.38 | 5.33 / 5.50 | 5.86 |
+| RTX 2048 opaque | 58.50 | 18.46 / 18.60 | 20.94 |
+| RTX 2048 cutout | 53.94 | 19.89 / 20.39 | 22.49 |
+| Iris Xe 2048 opaque | 58.77 | 60.59 / 75.99 | 73.79 |
+| Iris Xe 2048 cutout | 53.49 | 67.45 / 75.90 | 65.84 |
+
+Warm medians used 20 samples on RTX and five on Iris Xe. RTX took about
+12% less time at 2048. The Iris Xe opaque run approached CPU time, while
+cutout remained slower than CPU. Prism CPU / hybrid warm medians below
+are milliseconds per full chain over five samples on RTX.
+
+| Avocado map and side (px) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Base color 2048 | 18.4 / 11.1 | 17.7 / 10.7 |
+| Metallic roughness 2048 | 16.3 / 8.5 | 18.0 / 8.2 |
+| Normal 2048 | 21.0 / 15.2 | 21.0 / 15.1 |
+| Base color 1024 | 4.9 / 3.9 | 4.6 / 3.7 |
+| Metallic roughness 1024 | 3.1 / 2.1 | 3.2 / 2.2 |
+| Normal 1024 | 5.4 / 4.7 | 5.6 / 4.7 |
+| Base color 512 | 1.8 / 1.9 | 1.6 / 1.8 |
+| Metallic roughness 512 | 0.8 / 0.8 | 0.8 / 0.7 |
+| Normal 512 | 1.6 / 1.8 | 1.6 / 1.8 |
+
+## Rejected distance buckets in workgroup memory
+
+Windows tested `3f4aa8e971` at `7da8ca06c6` (shader `2549782335134667419`).
+Classifying all 64 partitions once into bit masks increased workgroup
+storage from 6 to 8.5 KiB. All 65,536 cluster masks yielded the same ID
+order in a separate enumeration. Both adapters passed parity, both Prism
+runs passed and the output hashes matched.
+
+At 2048 the RTX median over 20 warm samples improved from 18.46 to 17.01 ms
+for opaque and from 19.89 to 18.75 ms for cutout. Iris Xe regressed. Windows
+alternated the two shaders on Iris Xe under the same conditions, with ten
+warm samples per case. The table follows execution order.
+
+| Shader revision | Opaque p50 (ms) | Cutout p50 (ms) |
+| --- | ---: | ---: |
+| `191a28eb19` | 63.8 | 62.9 |
+| `3f4aa8e971` | 80.8 | 87.0 |
+| `191a28eb19` | 62.1 | 63.5 |
+| `3f4aa8e971` | 88.1 | 96.8 |
+
+The repeatable Iris Xe regression ruled out keeping this change across
+devices. Further measurements use the packed shortlist of `191a28eb19`.

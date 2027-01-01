@@ -197,3 +197,15 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   `defaultTextStyle` spacing for plain text boxes. Wrapped chap2-data text still differs by face width.
 - Done when: the table cells agree with Impress on `paragraph-spacing.pptx`.
 - Related: app.scope.pptx.002, app.scope.pptx.004
+
+### app.scope.pptx.017 — Explain the deck search that answered wrong once
+
+- Tags: #bug #test #concurrency
+- Next: make `viewers/pptx/search.swg` print the match count, the first slide and whether the search is complete when
+  its replaced-query case fails, then run `python tools/tool.py batches -bc devmode --module apps/swagscope` until it
+  does.
+- Done when: the cause is fixed with a test that fails without the fix.
+- Evidence: at `6ecab117d1`, on Linux, in that batch run, the case "Closing the window, or replacing its query, while
+  the worker reads the deck" failed the requirement of line 148 (11 matches for `number 7`, the first on slide 7). It
+  then passed eight times alone and twice in the whole batch run, with 11 matches. The log does not say which half
+  of the requirement failed.

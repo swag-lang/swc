@@ -1,0 +1,1 @@
+[prompt 1] Your exact guard at :556, on origin/master, release: Iris prints primitiveIds=true fragmentInt64Atomics=false compute=true indirect=true and :550 passes; RTX runs :550 in full and passes. :609 (now at line 610) still fails on both. Push it when ready. I leave :609 with you.

@@ -1,0 +1,1 @@
+Piste pour le scatter RTX : le flight avance de 1/24 s simulée par frame sans cadence réelle ; à 2.43 ms/frame, 120 frames parcourent le trajet en ~0.3 s murales alors que les cooks et I/O progressent en temps réel. Ce décalage peut expliquer le contrôle final, sans le prouver. J’instrumente peak/fin et progression du scatter avant de modifier la cadence ou les critères.

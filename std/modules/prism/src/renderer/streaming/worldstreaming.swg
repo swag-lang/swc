@@ -38,13 +38,26 @@ enum WorldCellReadiness
     SecondaryTextureFallbacks     // Failed normal, metallic-roughness and occlusion maps may use placeholders.
 }
 
-// Work remaining in this frame for [[Prism.WorldStreaming.prepareActivation]].
+// Work remaining in this frame for cell activation and optional transition pipeline preparation.
 struct WorldCellActivationBudget
 {
     public
     {
         placements:   u64 = Swag.U64.Max     // Maximum number of placements still to prepare, which the time alone bounds by default. Zero stops preparation.
-        microseconds: u64 = 1000     // Soft time remaining, checked in batches. Zero stops preparation.
+        microseconds: u64 = 1000     // Soft time remaining. Zero stops new preparation.
+    }
+}
+
+// Result of the `prism.world.cell.detail.advance` command after one transition step.
+struct WorldCellDetailProgress
+{
+    public
+    {
+        complete:              bool     // The requested representation has taken over.
+        proxyVisible:          bool     // The proxy is currently placed in the world.
+        visibleChildren:       u64      // Children currently placed in the world.
+        totalChildren:         u64      // Children in this transition.
+        remainingMicroseconds: u64      // Unspent soft preparation time.
     }
 }
 
@@ -97,6 +110,7 @@ private struct CellPipelineTrace
     resolveTicks: u64
     readyTicks:   u64
     primitives:   u64
+    cacheEntries: u64
 }
 
 private struct StreamCell
@@ -105,6 +119,10 @@ private struct StreamCell
     instances:  Array!{InstanceHandle}
     prepared:   Array!{PreparedStreamPlacement}
     preparedWindRevision: u64
+    pipelineMesh:      u32     // Next cell mesh whose transition variants have not been requested.
+    pipelinePrimitive: u32     // Offset within that mesh.
+    pipelineMode:      u8      // Zero before preparation; otherwise fade and G-buffer state.
+    pipelinePrepared:  bool
     terrainAnchorBase: Array!{f32}
     terrainAnchorStamp: [4] u64
     terrainAnchorOwner: u64
@@ -162,6 +180,25 @@ struct WorldStreaming
     windResponses: HashTable!{u32, f32}
     traceThresholdUs: u64     // Optional slow-transition diagnostic; zero leaves it disabled.
 }
+
+private struct AdvanceCellDetailArguments
+{
+    proxy:          u64
+    children:       Array!{u64}
+    detailed:       bool
+    elapsedSeconds: f32
+    durationSeconds: f32 = 0.25
+    readiness:      WorldCellReadiness = .SecondaryTextureFallbacks
+    microseconds:   u64 = 1000
+}
+
+private const AdvanceCellDetail = Commands.Spec{
+    name: "prism.world.cell.detail.advance",
+    title: "Advance Cell Detail",
+    description: "Advance a cell replacement while sharing a pipeline preparation time budget",
+    argumentHelp: "Pass proxy:, children:, detailed: and elapsedSeconds:; optionally durationSeconds:, readiness: and microseconds:",
+    argumentType: AdvanceCellDetailArguments,
+    argumentRequired: true}
 
 private struct SetWindArguments
 {
@@ -330,7 +367,7 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
         let world    = unwrap .world
-        let bindings: [9] Commands.Binding = [
+        let bindings: [10] Commands.Binding = [
             {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
                 {
                     var input: SetMeshWindArguments
@@ -426,6 +463,42 @@ impl WorldStreaming
                     if receive
                     {
                         try receive(ready)
+                    }
+                }},
+            {spec: AdvanceCellDetail, invoke: func|cells = me|(_, arguments, receive) fail
+                {
+                    var input: AdvanceCellDetailArguments
+                    let parsed = try Commands.parse(ref input, arguments)
+                    if not parsed.isSet(ref input.proxy) or not parsed.isSet(ref input.detailed) or
+                       not parsed.isSet(ref input.elapsedSeconds) or input.children.isEmpty() or
+                       not cells.contains(input.proxy) or input.elapsedSeconds < 0 or input.durationSeconds < 0 or
+                       not Math.isFinite(input.elapsedSeconds) or not Math.isFinite(input.durationSeconds)
+                    {
+                        fail Errors.BadParameterError{"The cell transition needs a registered proxy, children and nonnegative finite times"}
+                    }
+                    var unique: HashSet!{u64}
+                    for child in input.children
+                    {
+                        if child == input.proxy or not cells.contains(child) or unique.contains(child)
+                        {
+                            fail Errors.BadParameterError{"Each transition child must be registered, distinct and different from the proxy"}
+                        }
+                        discard unique.add(child)
+                    }
+                    var budget = WorldCellActivationBudget{microseconds: input.microseconds}
+                    var result: WorldCellDetailProgress
+                    result.complete = cells.advanceDetail(input.proxy, input.children.toSlice(), input.detailed,
+                                                          input.elapsedSeconds, input.durationSeconds, input.readiness, ref budget)
+                    if receive
+                    {
+                        result.proxyVisible = cells.isVisible(input.proxy)
+                        result.totalChildren = input.children.count
+                        for child in input.children where cells.isVisible(child)
+                        {
+                            result.visibleChildren += 1
+                        }
+                        result.remainingMicroseconds = budget.microseconds
+                        try receive(result)
                     }
                 }},
             {spec: MemoryStats, disabled: not hasStats, reason: hasStats ? "" : "Device memory statistics are unavailable",
@@ -1019,7 +1092,12 @@ impl WorldStreaming
     // Call between frames with the complete group. A successful switch hides the outgoing
     // cells and shows the replacement, keeping both sets requested. Repeating the selection
     // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
-    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
+    // When `pipelineBudget` is supplied, share its remaining time across transitions before a
+    // frame. Pipeline requests resume in later calls; one request can overrun the soft limit.
+    // The placement count is unchanged. Coverage stays on the outgoing side until the complete
+    // readiness check succeeds. Changes to settings or residency during preparation can add
+    // work to that final check. Without a budget, requests are made in the current call.
+    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks, pipelineBudget: maybe *WorldCellActivationBudget = null)->bool
         where ends any RenderWorld.freeSlots
     {
         let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
@@ -1040,7 +1118,7 @@ impl WorldStreaming
 
                 // A cell can lose its resources during the fade, while the other side still draws.
                 if not .sideReady(proxy, children, detailed, readiness) or
-                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false, budget: pipelineBudget)
                 {
                     return false
                 }
@@ -1067,7 +1145,7 @@ impl WorldStreaming
                 return false
             }
 
-            if not .isVisible(proxy) and not .detailPipelinesReady(proxy, children, detailed, fading: false)
+            if not .isVisible(proxy) and not .detailPipelinesReady(proxy, children, detailed, fading: false, budget: pipelineBudget)
             {
                 return false
             }
@@ -1098,7 +1176,7 @@ impl WorldStreaming
             showChildren = showChildren or not found.value.visible
         }
 
-        if showChildren and not .detailPipelinesReady(proxy, children, detailed, fading: false)
+        if showChildren and not .detailPipelinesReady(proxy, children, detailed, fading: false, budget: pipelineBudget)
         {
             return false
         }
@@ -1122,12 +1200,13 @@ impl WorldStreaming
     // and readiness until the fade ends. The default duration is 0.25 seconds. Zero duration switches
     // immediately. Returns true when the requested representation is fully visible.
     // Pending replacements or camera pipelines, overlapping groups and invalid times return false.
-    // Applies the same `readiness` policy as [[Prism.WorldStreaming.trySetDetail]].
+    // Applies the same `readiness` and optional `pipelineBudget` policies as
+    // [[Prism.WorldStreaming.trySetDetail]].
     //
     // The camera draws both representations during a fade. Keep both resident. Removing
     // or hiding a participant immediately restores full coverage on the opposite side.
     // A group without a visible starting representation switches as soon as ready.
-    mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
+    mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25, readiness = WorldCellReadiness.SecondaryTextureFallbacks, pipelineBudget: maybe *WorldCellActivationBudget = null)->bool
         where ends any RenderWorld.freeSlots
     {
         if not children.count or
@@ -1141,7 +1220,7 @@ impl WorldStreaming
 
         if elapsedSeconds >= durationSeconds
         {
-            return .trySetDetail(proxy, children, detailed, readiness)
+            return .trySetDetail(proxy, children, detailed, readiness, pipelineBudget)
         }
 
         let step = elapsedSeconds / durationSeconds
@@ -1157,7 +1236,7 @@ impl WorldStreaming
             {
                 // Hold both sides until the requested one can cover the view alone.
                 if not .sideReady(proxy, children, detailed, readiness) or
-                   not .detailPipelinesReady(proxy, children, detailed, fading: false)
+                   not .detailPipelinesReady(proxy, children, detailed, fading: false, budget: pipelineBudget)
                 {
                     return false
                 }
@@ -1173,10 +1252,10 @@ impl WorldStreaming
 
         if not .canFade(proxy, children, detailed, readiness)
         {
-            return .trySetDetail(proxy, children, detailed, readiness)
+            return .trySetDetail(proxy, children, detailed, readiness, pipelineBudget)
         }
 
-        if step > 0 and .detailPipelinesReady(proxy, children, detailed, fading: true)
+        if step > 0 and .detailPipelinesReady(proxy, children, detailed, fading: true, budget: pipelineBudget)
         {
             let share = detailed ? step : 1 - step
             var fade  = DetailFade{share: share}
@@ -1190,7 +1269,7 @@ impl WorldStreaming
 
     // Queue the camera variants before changing coverage. A fade needs both sides;
     // a switch needs the normal variants on the side that will remain visible.
-    private mtd detailPipelinesReady(proxy: u64, children: [..] const u64, detailed, fading: bool)->bool
+    private mtd detailPipelinesReady(proxy: u64, children: [..] const u64, detailed, fading: bool, budget: maybe *WorldCellActivationBudget)->bool
     {
         let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
         var publicationTicks = 0_u64
@@ -1200,8 +1279,8 @@ impl WorldStreaming
             .traceSlow("pipelines", proxy, started, publicationTicks)
             if Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started) / 1000 >= .traceThresholdUs
             {
-                Console.printf("world-streaming-pipelines cell=% primitives=% resolve_us=% ready_us=%\n",
-                               proxy, trace.primitives, Gpu.monotonicTicksToNanoseconds(trace.resolveTicks) / 1000,
+                Console.printf("world-streaming-pipelines cell=% primitives=% cache_entries_added=% resolve_us=% ready_us=%\n",
+                               proxy, trace.primitives, trace.cacheEntries, Gpu.monotonicTicksToNanoseconds(trace.resolveTicks) / 1000,
                                Gpu.monotonicTicksToNanoseconds(trace.readyTicks) / 1000)
             }
         }
@@ -1220,6 +1299,29 @@ impl WorldStreaming
                 publicationTicks = Time.monotonicTicks() - publishing
             }
             let camera = ref renderer.frameSlots[renderer.frameSlot].camera
+            if let limited = budget
+            {
+                // Request only a time slice now. A full readiness check still follows, so a
+                // settings or residency change during preparation cannot uncover the transition.
+                var prepared = true
+                if fading or not detailed
+                {
+                    let cell = unwrap .cells.tryFind(proxy)
+                    prepared = .prepareCellPipelines(ref cell.value, fading, camera.usesGBuffer(), limited, started ? ref trace : null)
+                }
+                if fading or detailed
+                {
+                    for child in children
+                    {
+                        let cell = unwrap .cells.tryFind(child)
+                        prepared = .prepareCellPipelines(ref cell.value, fading, camera.usesGBuffer(), limited, started ? ref trace : null) and prepared
+                    }
+                }
+                if not prepared
+                {
+                    return false
+                }
+            }
             var ready = true
             if fading or not detailed
             {
@@ -1242,6 +1344,69 @@ impl WorldStreaming
         return true
     }
 
+    // Continue one cell in placement-independent mesh order. The caller checks all variants
+    // again before changing visibility, including those whose inputs changed since this pass.
+    private mtd prepareCellPipelines(cell: *StreamCell, fading, gbuffer: bool, budget: *WorldCellActivationBudget, trace: maybe *CellPipelineTrace)->bool
+    {
+        let mode = 1_u8 + (fading ? 1 : 0) + (gbuffer ? 2 : 0)
+        if cell.pipelineMode != mode
+        {
+            cell.pipelineMode      = mode
+            cell.pipelineMesh      = 0
+            cell.pipelinePrimitive = 0
+            cell.pipelinePrepared  = false
+        }
+        if cell.pipelinePrepared
+        {
+            return true
+        }
+        if not budget.microseconds
+        {
+            return false
+        }
+
+        let renderer = unwrap .renderer
+        var watch: Time.Stopwatch
+        watch.start()
+        defer budget.microseconds -= Math.min(watch.elapsedMicroseconds(), budget.microseconds)
+        var stepped = false
+        while cell.pipelineMesh < cell.meshes.count
+        {
+            let mesh  = cell.meshes[cell.pipelineMesh]
+            let first = renderer.meshFirst[mesh]
+            let end   = renderer.meshFirst[mesh + 1]
+            while first + cell.pipelinePrimitive < end
+            {
+                if stepped and watch.elapsedMicroseconds() >= budget.microseconds
+                {
+                    return false
+                }
+                let primitive = ref renderer.primitives[first + cell.pipelinePrimitive]
+                if primitive.indexCount
+                {
+                    let resolving = trace ? Time.monotonicTicks() : 0_u64
+                    let before = trace ? renderer.pipelines.count() : 0_u64
+                    catch { discard try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false) }
+                    {
+                        return false
+                    }
+                    if let detail = trace
+                    {
+                        detail.resolveTicks += Time.monotonicTicks() - resolving
+                        detail.cacheEntries += renderer.pipelines.count() - before
+                        detail.primitives += 1
+                    }
+                }
+                cell.pipelinePrimitive += 1
+                stepped = true
+            }
+            cell.pipelineMesh += 1
+            cell.pipelinePrimitive = 0
+        }
+        cell.pipelinePrepared = true
+        return true
+    }
+
     private mtd cellPipelinesReady(cell: *const StreamCell, fading, gbuffer: bool, trace: maybe *CellPipelineTrace)->bool
     {
         let renderer = unwrap .renderer
@@ -1258,12 +1423,14 @@ impl WorldStreaming
                         // Cell placements start with undeformed geometry. The canonical Vulkan
                         // pipeline also covers mirrored placements, and classic draws cover pending pages.
                         let resolving = trace ? Time.monotonicTicks() : 0_u64
+                        let before = trace ? renderer.pipelines.count() : 0_u64
                         let pipelines = try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false)
                         let checking = trace ? Time.monotonicTicks() : 0_u64
                         ready = (try renderer.cameraPipelinesReady(primitive, pipelines, optional: true)) and ready
                         if let detail = trace
                         {
                             detail.resolveTicks += checking - resolving
+                            detail.cacheEntries += renderer.pipelines.count() - before
                             detail.readyTicks += Time.monotonicTicks() - checking
                             detail.primitives += 1
                         }

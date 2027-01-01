@@ -71,6 +71,13 @@ impl IRenderOverlay for DetailFrameGate
     let reference = expect Prism.readTarget(gpu, target)
     Swag.require(reference.pixelColor(32, 32).argb != reference.pixelColor(0, 0).argb, "the outgoing proxy is empty")
 
+    // A caller can share its time across cells without hiding the outgoing proxy.
+    var noTime = WorldCellActivationBudget{37, 0}
+    let beforePipelines = renderer.pipelines.count()
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125, pipelineBudget: ref noTime))
+    Swag.require(noTime.placements == 37 and noTime.microseconds == 0)
+    Swag.require(renderer.pipelines.count() == beforePipelines and cells.isVisible(0) and not cells.isVisible(1))
+
     let pipelines = expect renderer.cameraPipelines(ref renderer.primitives[0], false, false, true, false, false)
     device.waitForShaderCooks()
     device.publishCompletedPipelines()
@@ -87,7 +94,15 @@ impl IRenderOverlay for DetailFrameGate
         let blocked = expect renderer.cameraPipelines(ref renderer.primitives[0], false, false, true, false, false)
         Swag.require(not (expect renderer.cameraPipelinesReady(ref renderer.primitives[0], blocked)), "the held fade variant must be unavailable")
         let blocking = device.stats().blockingCompiles
-        Swag.require(not cells.advanceDetail(0, [1], true, 0.125))
+        var oneSlice = WorldCellActivationBudget{37, 1}
+        discard cells.advanceDetail(0, [1], true, 0.125, pipelineBudget: ref oneSlice)
+        let staged = ref (unwrap cells.cells.tryFind(0)).value
+        Swag.require(staged.pipelineMesh > 0 or staged.pipelinePrimitive > 0 or staged.pipelinePrepared,
+                     "a positive budget did not advance a pipeline request")
+        Swag.require(oneSlice.placements == 37 and cells.isVisible(0) and not cells.isVisible(1))
+        var enough = WorldCellActivationBudget{37, Swag.U64.Max}
+        Swag.require(not cells.advanceDetail(0, [1], true, 0.125, pipelineBudget: ref enough))
+        Swag.require(enough.placements == 37)
         Swag.require(device.stats().blockingCompiles == blocking)
         Swag.require(cells.isVisible(0) and not cells.isVisible(1), "the pending fade changed the world")
         expect renderer.render(ref world, camera, target, clear)
@@ -95,8 +110,9 @@ impl IRenderOverlay for DetailFrameGate
         Swag.require(reference.pixels.toSlice() == pending.pixels.toSlice(), "pending fade pipelines removed coverage")
     }
 
-    Swag.require(not cells.advanceDetail(0, [1], true, 0.125) and cells.isVisible(0) and cells.isVisible(1))
-    Swag.require(cells.advanceDetail(0, [1], true, 0.125) and not cells.isVisible(0) and cells.isVisible(1))
+    var completedBudget = WorldCellActivationBudget{37, Swag.U64.Max}
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125, pipelineBudget: ref completedBudget) and cells.isVisible(0) and cells.isVisible(1))
+    Swag.require(cells.advanceDetail(0, [1], true, 0.125, pipelineBudget: ref completedBudget) and not cells.isVisible(0) and cells.isVisible(1))
     Swag.require(cells.trySetDetail(0, [1], false))
 
     // A zero-duration switch to the mask variant needs that variant's normal pipeline.

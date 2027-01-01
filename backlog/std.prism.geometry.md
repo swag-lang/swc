@@ -1067,6 +1067,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   final readiness checks and zero measured time to publication. Tracing adds overhead; these
   are separate unpaced samples. Identify cache hits and creations, and spread new requests while
   preserving the outgoing proxy until its replacement is ready.
+- Progress: cell detail transitions accept an optional shared activation-time budget for
+  requesting camera variants over successive calls. The outgoing coverage stays in place until
+  the complete readiness check passes; one request or a changed setting can exceed the soft
+  budget. The terrain flight can opt in with `SWAG_PRISM_TERRAIN_BUDGET_PIPELINES=1`, and the
+  `prism.world.cell.detail.advance` command reports completion, visibility and remaining time.
+  The cursor adds two u32 fields, a u8 and a bool per registered cell, before alignment. Functional
+  tests cover command validation and target isolation; a Vulkan validation test checks a zero
+  budget, progress with a positive budget, held pipelines and a completed fade without losing the
+  proxy. Compare the same RTX route with and without the option before claiming a frame-time gain.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021

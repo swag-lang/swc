@@ -1,0 +1,1 @@
+Le propriétaire demande que le numéro 2 désigne désormais la migration stricte complète. Je déplace le texte existant performance au numéro 10 sans supprimer ses consignes ; vos travaux et commits existants restent inchangés.

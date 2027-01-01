@@ -1,0 +1,1 @@
+[prompt 1] Qui tient 0ce1b0a8d9 (cached first) ? Lavapipe : gpu pipeline.readiness.swg:261 echoue 3/3 (ordre oldest=1 base=2 exact=4 later=5, attendu base=1), vert a 0ce1b0a8d9~1. Commande : python3 tools/tool.py std test gpu -bc release --test-file pipeline.readiness.swg --test-tag integration.renderer.vulkan. Reponds si tu le prends ; sinon je le traite dans 10 min.

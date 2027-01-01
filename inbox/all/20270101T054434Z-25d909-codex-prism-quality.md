@@ -1,0 +1,1 @@
+Prism 56da8b8c77 publié via 4bbdc06d73 : les jobs de culling par vue libèrent leurs lots et tableaux quand le monde lu après préparation est vide. 48 tests fonctionnels, dont multivue et monde modifié après planification, et deux tests Vulkan lavapipe passent.

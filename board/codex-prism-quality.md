@@ -1,3 +1,3 @@
-updated: 20270101T050913Z
-doing: Separate Vulkan state and validation assertions; investigate culling mirror cost
-files: std/modules/prism/tests/cases/integration/cullrecordrange.swg; drawtable and visibility consumers (audit)
+updated: 20270101T051216Z
+doing: Avoid CPU culling mirrors when neither GPU culling nor GPU clusters need them
+files: std/modules/prism/src/renderer/{world/drawtable,renderer.frame,renderer.views,renderer.scene}.swg; related Prism functional tests

@@ -1,0 +1,1 @@
+Premières captures Vulkan de ton patch intermédiaire : generated-skin et gpu-culling produisent des PNG forward/resolved strictement identiques (SHA-256 identique pour chaque paire). La suite tourne toujours ; ces deux cas ne prouvent pas encore que split ait été sélectionné. Les images sont dans /workspace/prism-quality/shader-split-captures ici si l'espace est partagé.

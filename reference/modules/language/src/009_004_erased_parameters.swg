@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Erased Type Parameters
@@ -20,6 +21,7 @@ alias EraseUpdate = func||(*EraseWidget, f32)
 
 struct EraseAnimation
 {
+    #[Swag.View]
     target: maybe *EraseWidget
     update: maybe EraseUpdate
 }
@@ -27,6 +29,8 @@ struct EraseAnimation
 impl EraseAnimation
 {
     mtd start!{T is EraseWidget}(target: *T, update: func||(*T, f32))
+        where .target keeps target
+        where .update keeps update
     {
         .target = target
         .update = cast(EraseUpdate, update)
@@ -38,14 +42,13 @@ impl EraseAnimation
     }
 }
 
-var g_EraseSlider: EraseSlider
-
 #test
 {
     var animation: EraseAnimation
-    animation.start(ref g_EraseSlider, func(slider, value) { slider.progress = value })
+    var slider: EraseSlider
+    animation.start(ref slider, func(slider, value) { slider.progress = value })
     animation.step(0.25)
-    Swag.require(g_EraseSlider.progress == 0.25)
+    Swag.require(slider.progress == 0.25)
 }
 
 /**

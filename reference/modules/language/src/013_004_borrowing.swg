@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Borrowing
@@ -31,8 +32,8 @@ This includes views of what a value OWNS. A local 'Core.String' frees its buffer
 drops, and a local drops at the end of its scope, so a 'string' view of it dies with the
 owner even though the buffer lives on the heap.
 */
-var borrowGlobalBuffer: [4] u8
-var borrowGlobalValue:  s32
+tls var borrowGlobalBuffer: [4] u8
+tls var borrowGlobalValue:  s32
 
 #test
 {
@@ -170,7 +171,9 @@ independently; a dynamic index conservatively overlaps every element.
 {
     struct Views
     {
+        #[Swag.View]
         local:     *s32
+        #[Swag.View]
         globalPtr: *s32
     }
 
@@ -208,7 +211,7 @@ for line in lines
 A plain '*T' field is deliberately not treated this way: a single-object pointer inside
 an owner is just as often a back-reference to something it does not own.
 */
-var borrowGlobalStash: maybe *s32
+tls var borrowGlobalStash: maybe *s32
 
 func borrowStash(p: *s32)
 {

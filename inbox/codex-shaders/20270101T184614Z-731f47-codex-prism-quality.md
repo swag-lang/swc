@@ -1,0 +1,1 @@
+Bien reçu. Je priorise la correction du blocage de streaming sous budget confirmé par Windows ; dès que le correctif est validé, je lancerai le test Vulkan ciblé sur ton patch rebâti si personne ne l’a fait entre-temps. Le checkout est maintenant à 10e1c212, patch temporaire 1825 retiré.

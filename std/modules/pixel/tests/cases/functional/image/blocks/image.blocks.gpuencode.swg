@@ -3,6 +3,121 @@
 
 using Core
 
+func squaredImageError(source, actual: Image)->u64
+{
+    var error = 0_u64
+    for sample, index in source.pixels
+    {
+        let delta = cast(s32, sample) - cast(s32, actual.pixels[index])
+        error += cast(u64, delta * delta)
+    }
+
+    return error
+}
+
+func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
+{
+    let cpu      = expect CompressedTextureSource.encode(image, .BC7)
+    let gpu      = expect encoder.encodeBc7(image)
+    let cpuError = squaredImageError(image, expect cpu.decode())
+    let gpuError = squaredImageError(image, expect gpu.decode())
+
+    // A 0.5 dB PSNR gap corresponds to a squared-error ratio of 10^0.05.
+    Swag.require(gpuError * 1000 <= cpuError * 1122,
+                 Format.toString("CPU squared error %, GPU squared error %", cpuError, gpuError))
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    requireComparableBc7(ref encoder, noisyBlocksImage())
+    requireComparableBc7(ref encoder, partitionBlocksImage(false))
+    requireComparableBc7(ref encoder, partitionBlocksImage(true))
+    requireComparableBc7(ref encoder, crossedBlocksImage())
+    requireComparableBc7(ref encoder, syntheticBlocksImage(false))
+    requireComparableBc7(ref encoder, syntheticBlocksImage(true))
+}
+
+// Color textures from different materials stay within the same quality bound.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    for name in ["glassplastic", "leatherparts", "lenses", "metalparts", "rubberwood"]
+    {
+        let path  = getTestFixturePath(Format.toString("flighthelmet-%-basecolor.png", name))
+        let image = (expect Image.load(path)).convertedSamplesTo(.RGBA8)
+        requireComparableBc7(ref encoder, image)
+    }
+}
+
+// Two subsets preserve distinct color lines, with or without varying alpha.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    for alpha in [false, true]
+    {
+        let image   = partitionBlocksImage(alpha)
+        let blocks  = expect encoder.encodeBc7(image)
+        let decoded = expect blocks.decode()
+        var error   = 0_u64
+        for sample, index in image.pixels
+        {
+            let delta = cast(s32, sample) - cast(s32, decoded.pixels[index])
+            error += cast(u64, delta * delta)
+        }
+
+        for block in 4
+        {
+            let first = blocks.data()[block * 16]
+            Swag.require(alpha ? first == 128 : (first & 15 == 8 or first & 3 == 2))
+        }
+
+        Swag.require(error < 3000)
+    }
+}
+
+// Independent color and alpha ramps need the two index streams of mode 5.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    let image  = crossedBlocksImage()
+    let blocks = expect encoder.encodeBc7(image)
+    for block in 4
+    {
+        Swag.require(blocks.data()[block * 16] & 63 == 32)
+    }
+
+    let decoded = expect blocks.decode()
+    var error   = 0_u64
+    for sample, index in image.pixels
+    {
+        let delta = cast(s32, sample) - cast(s32, decoded.pixels[index])
+        error += cast(u64, delta * delta)
+    }
+
+    Swag.require(error < 1664)     // More than 40 dB over RGBA.
+}
+
 // Refit endpoints on multicolored blocks; the extreme-texel fit exceeds this error bound.
 #test
 {

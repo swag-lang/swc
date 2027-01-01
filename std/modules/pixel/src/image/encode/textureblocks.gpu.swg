@@ -38,9 +38,10 @@ public impl GpuTextureEncoder
 
     // Encodes `image` as BC7 blocks, the first row of blocks at the top, and waits for the result.
     //
-    // Every block uses mode 6, one line of RGBA colors fitted to its texels: noisy and multicolored
-    // blocks lose more than with [[Pixel.CompressedTextureSource.encode]]. A block whose texels are all opaque
-    // keeps alpha 255. The image is read as RGBA8, converted first when it has another format. Texels past an edge
+    // Blocks use modes 1, 3, 5, 6 and 7, with separate alpha or two color subsets when they reduce error.
+    // Their quality can differ from [[Pixel.CompressedTextureSource.encode]], which uses a different search.
+    // A block whose texels are all opaque keeps alpha 255. The image is read as RGBA8, converted first when it
+    // has another format. Texels past an edge
     // that is not a multiple of four repeat the last column or row. An empty image fails with
     // [[Core.Errors.InvalidFormatError]], and one that exceeds a limit of the device fails before any work is submitted.
     mtd encodeBc7(image: Image)->CompressedTextureSource fail
@@ -115,6 +116,25 @@ private struct BlockPush
 }
 
 private const Mode6Weights: [16] s32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
+private const Mode5Weights: [4] s32  = [0, 21, 43, 64]
+private const Mode1Weights: [8] s32  = [0, 9, 18, 27, 37, 46, 55, 64]
+private const PartitionCandidates    = 32_u32
+
+// Store the subset mask and its second anchor together without 64-bit shader arithmetic.
+private const GpuPartitions = gpuPartitions()
+
+#[Swag.ConstExpr]
+private func gpuPartitions()->[64] u32
+{
+    var result: #returntype
+    for partition in 64
+    {
+        result[partition] = cast(u32, TextureBlocks.Bc7PartitionMasks[partition]) |
+                            (cast(u32, TextureBlocks.bc7Anchor(partition, 1)) << 16)
+    }
+
+    return result
+}
 
 private func squaredError(delta: S32x4)->s32 => delta.x * delta.x + delta.y * delta.y + delta.z * delta.z + delta.w * delta.w
 
@@ -134,6 +154,103 @@ private func quantizeEnd(value: S32x4, parity: s32)->S32x4
     }
 
     return squaredError(value - even) <= squaredError(value - odd) ? even : odd
+}
+
+private struct PartitionEnd
+{
+    value: S32x4
+    bit:   u32
+}
+
+// Pick a shared endpoint parity by actual expanded RGB or RGBA error.
+private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
+{
+    let maxCode   = alpha ? 63_s32 : 255_s32
+    var bestError = 0x7FFFFFFF_s32
+    var result: PartitionEnd
+    for bit in 2_s32
+    {
+        var decoded: S32x4
+        var error = 0_s32
+        for channel in 4_u32
+        {
+            if channel == 3 and not alpha
+            {
+                decoded[channel] = 255
+                continue
+            }
+
+            let rounded = (value[channel] * maxCode + 127) / 255
+            let center  = (rounded & ~1) + bit
+            var best    = 0x7FFFFFFF_s32
+            for offset in 3_s32
+            {
+                let code     = Swag.min(Swag.max(center + (offset - 1) * 2, bit), maxCode - 1 + bit)
+                let expanded = alpha ? (code << 2) | (code >> 4) : code
+                let delta    = value[channel] - expanded
+                let distance = delta * delta
+                if distance < best
+                {
+                    best = distance
+                    decoded[channel] = expanded
+                }
+            }
+
+            error += best
+        }
+
+        if error < bestError
+        {
+            bestError    = error
+            result.value = decoded
+            result.bit   = cast(u32, bit)
+        }
+    }
+
+    return result
+}
+
+// Mode 1 shares one parity across both RGB endpoints of each subset.
+private func quantizeMode1End(value: S32x4, bit: s32)->S32x4
+{
+    var result: S32x4 = [0, 0, 0, 255]
+    for channel in 3_u32
+    {
+        let rounded = (value[channel] * 127 + 127) / 255
+        let center  = (rounded & ~1) + bit
+        var best    = 0x7FFFFFFF_s32
+        for offset in 3_s32
+        {
+            let code     = Swag.min(Swag.max(center + (offset - 1) * 2, bit), 126 + bit)
+            let expanded = (code << 1) | (code >> 6)
+            let delta    = value[channel] - expanded
+            let error    = delta * delta
+            if error < best
+            {
+                best = error
+                result[channel] = expanded
+            }
+        }
+    }
+
+    return result
+}
+
+// Compute 16 * numerator / determinant without overflowing a 32-bit product.
+private func fitEndpoint(numerator, determinant: s32)->s32
+{
+    if numerator <= 0
+    {
+        return 0
+    }
+
+    let whole = numerator / determinant
+    if whole >= 16
+    {
+        return 255
+    }
+
+    return Swag.min(whole * 16 + ((numerator % determinant) * 16 + determinant / 2) / determinant, 255)
 }
 
 // The words of a block, filled from the first bit.
@@ -159,7 +276,7 @@ private impl BlockWriter
     }
 }
 
-// Fits one BC7 block of mode 6 by invocation. The words that it reads are RGBA8, the bottom row first. The blocks that it writes
+// Fits one BC7 block per invocation. The words that it reads are RGBA8, the bottom row first. The blocks that it writes
 // are packed little endian, the top row first, and repeat the texels of the edge.
 #[Swag.Shader.Compute(8, 8)]
 private func fitBlock(push: BlockPush)
@@ -216,118 +333,894 @@ private func fitBlock(push: BlockPush)
     low  = quantizeEnd(low, parity)
     high = quantizeEnd(high, parity)
 
-    var indices: [16] u32
-    var bestError = 0x7FFFFFFF_s32
-
-    // Keep the original fit unless a quantized refinement actually reduces its error.
-    for iteration in 3_u32
+    // Fit a second starting line along the block's dominant covariance direction.
+    var mean: S32x4
+    for i in 16_u32
     {
-        var palette: [16] S32x4
-        for i in 16_u32
+        mean += texels[i]
+    }
+
+    mean /= 16
+    var covariance: [4] S32x4
+    for i in 16_u32
+    {
+        let centered = texels[i] - mean
+        for channel in 4_u32
         {
-            let weight = Mode6Weights[i]
-            palette[i] = (low * (64 - weight) + high * weight + 32) >> 6
+            covariance[channel] += centered * centered[channel]
+        }
+    }
+
+    var direction: S32x4
+    direction[axis] = 128
+    for _ in 4_u32
+    {
+        var next: S32x4
+        for channel in 4_u32
+        {
+            next += (covariance[channel] / 64) * direction[channel]
         }
 
-        var candidate: [16] u32
-        var error = 0_s32
+        var largest = 0_s32
+        for channel in 4_u32
+        {
+            largest = Swag.max(largest, Swag.max(next[channel], -next[channel]))
+        }
+
+        if largest == 0
+        {
+            break
+        }
+
+        direction = next / Swag.max((largest + 127) / 128, 1)
+    }
+
+    var norm = 0_s32
+    for channel in 4_u32
+    {
+        norm += direction[channel] * direction[channel]
+    }
+
+    var principalLow  = low
+    var principalHigh = high
+    if norm > 0
+    {
+        var firstProjection = 0x7FFFFFFF_s32
+        var lastProjection  = -0x7FFFFFFF_s32
         for i in 16_u32
         {
-            var best = squaredError(texels[i] - palette[0])
-            for entry in 1_u32 until 16
+            let centered   = texels[i] - mean
+            var projection = 0_s32
+            for channel in 4_u32
             {
-                let distance = squaredError(texels[i] - palette[entry])
-                if distance < best
+                projection += centered[channel] * direction[channel]
+            }
+
+            firstProjection = Swag.min(firstProjection, projection)
+            lastProjection  = Swag.max(lastProjection, projection)
+        }
+
+        principalLow  = quantizeEnd(Swag.min(Swag.max(mean + direction * firstProjection / norm, 0), 255), parity)
+        principalHigh = quantizeEnd(Swag.min(Swag.max(mean + direction * lastProjection / norm, 0), 255), parity)
+    }
+
+    var indices, bestIndices: [16] u32
+    var bestLow   = low
+    var bestHigh  = high
+    var bestError = 0x7FFFFFFF_s32
+
+    // Keep the best quantized line from either seed and its least-squares refinements.
+    for seed in 2_u32
+    {
+        if seed == 1
+        {
+            low  = principalLow
+            high = principalHigh
+        }
+
+        var seedError = 0x7FFFFFFF_s32
+        for iteration in 3_u32
+        {
+            var palette: [16] S32x4
+            for i in 16_u32
+            {
+                let weight = Mode6Weights[i]
+                palette[i] = (low * (64 - weight) + high * weight + 32) >> 6
+            }
+
+            var candidate: [16] u32
+            var error = 0_s32
+            for i in 16_u32
+            {
+                var best = squaredError(texels[i] - palette[0])
+                for entry in 1_u32 until 16
                 {
-                    best         = distance
-                    candidate[i] = entry
+                    let distance = squaredError(texels[i] - palette[entry])
+                    if distance < best
+                    {
+                        best         = distance
+                        candidate[i] = entry
+                    }
+                }
+
+                error += best
+            }
+
+            if error >= seedError
+            {
+                break
+            }
+
+            seedError = error
+            indices   = candidate
+            if error < bestError
+            {
+                bestError   = error
+                bestLow     = low
+                bestHigh    = high
+                bestIndices = indices
+            }
+
+            if iteration == 2 or error == 0
+            {
+                break
+            }
+
+            // Solve the two-endpoint least-squares system with integer weights scaled to sixteen.
+            // Its sums and products remain within signed 32 bits for sixteen RGBA8 texels.
+            var lowSum, highSum: S32x4
+            var aa, ab, bb:      s32
+            for i in 16_u32
+            {
+                let weight  = (Mode6Weights[indices[i]] + 2) / 4
+                let inverse = 16 - weight
+                lowSum  += texels[i] * inverse
+                highSum += texels[i] * weight
+                aa      += inverse * inverse
+                ab      += inverse * weight
+                bb      += weight * weight
+            }
+
+            let determinant = aa * bb - ab * ab
+            if determinant <= 0
+            {
+                break
+            }
+
+            let previousLow   = low
+            let previousHigh  = high
+            let lowNumerator  = lowSum * bb - highSum * ab
+            let highNumerator = highSum * aa - lowSum * ab
+            for channel in 4_u32
+            {
+                low[channel]  = fitEndpoint(lowNumerator[channel], determinant)
+                high[channel] = fitEndpoint(highNumerator[channel], determinant)
+            }
+
+            low  = quantizeEnd(low, parity)
+            high = quantizeEnd(high, parity)
+
+            // Restore the last accepted endpoints if the candidate is rejected on the next turn.
+            var refinedError = 0_s32
+            for i in 16_u32
+            {
+                let weight = Mode6Weights[indices[i]]
+                let color  = (low * (64 - weight) + high * weight + 32) >> 6
+                refinedError += squaredError(texels[i] - color)
+            }
+
+            if refinedError >= seedError
+            {
+                low  = previousLow
+                high = previousHigh
+                break
+            }
+        }
+    }
+
+    low     = bestLow
+    high    = bestHigh
+    indices = bestIndices
+
+    // Mode 5 keeps independent color and alpha indices when alpha varies.
+    var separateLow, separateHigh:  S32x4
+    var colorIndices, alphaIndices: [16] u32
+    var separateError = 0x7FFFFFFF_s32
+    if minimum.w != maximum.w
+    {
+        var colorAxis = 0_u32
+        for channel in 1_u32 until 3
+        {
+            if spread[channel] > spread[colorAxis]
+            {
+                colorAxis = channel
+            }
+        }
+
+        separateLow  = texels[0]
+        separateHigh = texels[0]
+        for i in 1_u32 until 16
+        {
+            if texels[i][colorAxis] < separateLow[colorAxis]
+            {
+                separateLow = texels[i]
+            }
+
+            if texels[i][colorAxis] > separateHigh[colorAxis]
+            {
+                separateHigh = texels[i]
+            }
+        }
+
+        // Seven-bit RGB endpoints expand by repeating their top bit; alpha keeps eight bits.
+        for channel in 3_u32
+        {
+            let first = (separateLow[channel] * 127 + 127) / 255
+            let last  = (separateHigh[channel] * 127 + 127) / 255
+            separateLow[channel]  = (first << 1) | (first >> 6)
+            separateHigh[channel] = (last << 1) | (last >> 6)
+        }
+
+        separateLow.w  = minimum.w
+        separateHigh.w = maximum.w
+
+        var savedLow  = separateLow
+        var savedHigh = separateHigh
+        for iteration in 3_u32
+        {
+            var palette: [4] S32x4
+            for entry in 4_u32
+            {
+                let weight = Mode5Weights[entry]
+                palette[entry] = (separateLow * (64 - weight) + separateHigh * weight + 32) >> 6
+            }
+
+            var candidateColors, candidateAlpha: [16] u32
+            var error = 0_s32
+            for i in 16_u32
+            {
+                var bestColor = 0x7FFFFFFF_s32
+                var bestAlpha = 0x7FFFFFFF_s32
+                for entry in 4_u32
+                {
+                    var delta      = texels[i] - palette[entry]
+                    let alphaError = delta.w * delta.w
+                    delta.w = 0
+                    let colorError = squaredError(delta)
+                    if colorError < bestColor
+                    {
+                        bestColor = colorError
+                        candidateColors[i] = entry
+                    }
+
+                    if alphaError < bestAlpha
+                    {
+                        bestAlpha         = alphaError
+                        candidateAlpha[i] = entry
+                    }
+                }
+
+                error += bestColor + bestAlpha
+            }
+
+            if error >= separateError
+            {
+                break
+            }
+
+            separateError = error
+            colorIndices  = candidateColors
+            alphaIndices  = candidateAlpha
+            savedLow      = separateLow
+            savedHigh     = separateHigh
+            if iteration == 2 or error == 0
+            {
+                break
+            }
+
+            // Solve independent color and alpha lines against their own index streams.
+            var colorLowSum, colorHighSum: S32x4
+            var colorAA, colorAB, colorBB: s32
+            var alphaLowSum, alphaHighSum: s32
+            var alphaAA, alphaAB, alphaBB: s32
+            for i in 16_u32
+            {
+                let colorWeight  = (Mode5Weights[colorIndices[i]] + 2) / 4
+                let colorInverse = 16 - colorWeight
+                colorLowSum  += texels[i] * colorInverse
+                colorHighSum += texels[i] * colorWeight
+                colorAA      += colorInverse * colorInverse
+                colorAB      += colorInverse * colorWeight
+                colorBB      += colorWeight * colorWeight
+                let alphaWeight  = (Mode5Weights[alphaIndices[i]] + 2) / 4
+                let alphaInverse = 16 - alphaWeight
+                alphaLowSum  += texels[i].w * alphaInverse
+                alphaHighSum += texels[i].w * alphaWeight
+                alphaAA      += alphaInverse * alphaInverse
+                alphaAB      += alphaInverse * alphaWeight
+                alphaBB      += alphaWeight * alphaWeight
+            }
+
+            let colorDet = colorAA * colorBB - colorAB * colorAB
+            if colorDet > 0
+            {
+                let first = colorLowSum * colorBB - colorHighSum * colorAB
+                let last  = colorHighSum * colorAA - colorLowSum * colorAB
+                for channel in 3_u32
+                {
+                    let lowValue  = fitEndpoint(first[channel], colorDet)
+                    let highValue = fitEndpoint(last[channel], colorDet)
+                    let lowCode   = (lowValue * 127 + 127) / 255
+                    let highCode  = (highValue * 127 + 127) / 255
+                    separateLow[channel]  = (lowCode << 1) | (lowCode >> 6)
+                    separateHigh[channel] = (highCode << 1) | (highCode >> 6)
                 }
             }
 
-            error += best
+            let alphaDet = alphaAA * alphaBB - alphaAB * alphaAB
+            if alphaDet > 0
+            {
+                separateLow.w  = fitEndpoint(alphaLowSum * alphaBB - alphaHighSum * alphaAB, alphaDet)
+                separateHigh.w = fitEndpoint(alphaHighSum * alphaAA - alphaLowSum * alphaAB, alphaDet)
+            }
         }
 
-        if error >= bestError
-        {
-            break
-        }
+        separateLow  = savedLow
+        separateHigh = savedHigh
 
-        bestError = error
-        indices   = candidate
-        if iteration == 2 or error == 0
+        // Check adjacent RGB codes against the actual rounded interpolation, not just endpoint error.
+        for channel in 3_u32
         {
-            break
-        }
+            for end in 2_u32
+            {
+                let original         = end == 0 ? separateLow[channel] : separateHigh[channel]
+                let originalCode     = original >> 1
+                var bestValue        = original
+                var bestChannelError = 0x7FFFFFFF_s32
+                var originalError    = 0_s32
+                for choice in 3_s32
+                {
+                    let code  = Swag.min(Swag.max(originalCode + choice - 1, 0), 127)
+                    let value = (code << 1) | (code >> 6)
+                    var error = 0_s32
+                    for i in 16_u32
+                    {
+                        let weight  = Mode5Weights[colorIndices[i]]
+                        let first   = end == 0 ? value : separateLow[channel]
+                        let last    = end == 1 ? value : separateHigh[channel]
+                        let decoded = (first * (64 - weight) + last * weight + 32) >> 6
+                        let delta   = texels[i][channel] - decoded
+                        error += delta * delta
+                    }
 
-        // A bounded integer gradient step corrects both endpoints against the selected indices.
-        // Weights scaled to sixteen keep every intermediate within signed 32 bits.
-        var lowDelta, highDelta: S32x4
-        var lowScale, highScale: s32
-        for i in 16_u32
-        {
-            let weight   = (Mode6Weights[indices[i]] + 2) / 4
-            let inverse  = 16 - weight
-            let residual = texels[i] - palette[indices[i]]
-            lowDelta  += residual * inverse
-            highDelta += residual * weight
-            lowScale  += inverse * inverse
-            highScale += weight * weight
-        }
+                    if choice == 1
+                    {
+                        originalError = error
+                    }
 
-        let previousLow  = low
-        let previousHigh = high
-        if lowScale > 0
-        {
-            low = quantizeEnd(Swag.min(Swag.max(low + lowDelta * 16 / lowScale, 0), 255), parity)
-        }
+                    if error < bestChannelError
+                    {
+                        bestChannelError = error
+                        bestValue        = value
+                    }
+                }
 
-        if highScale > 0
-        {
-            high = quantizeEnd(Swag.min(Swag.max(high + highDelta * 16 / highScale, 0), 255), parity)
-        }
-
-        // Restore the last accepted endpoints if the candidate is rejected on the next turn.
-        var refinedError = 0_s32
-        for i in 16_u32
-        {
-            let weight = Mode6Weights[indices[i]]
-            let color  = (low * (64 - weight) + high * weight + 32) >> 6
-            refinedError += squaredError(texels[i] - color)
-        }
-
-        if refinedError >= bestError
-        {
-            low  = previousLow
-            high = previousHigh
-            break
+                separateError += bestChannelError - originalError
+                if end == 0
+                {
+                    separateLow[channel] = bestValue
+                }
+                else
+                {
+                    separateHigh[channel] = bestValue
+                }
+            }
         }
     }
 
-    // The index of the first texel has no high bit. The line is turned around when it needs one.
-    if indices[0] >= 8
+    // Shortlist partitions closest to a two-color clustering, then fit each subset.
+    let opaque         = minimum.w == 255
+    let transparent    = maximum.w == 0
+    var partitionError = Swag.min(bestError, separateError)
+    var bestPartition  = 0_u32
+    var partitionMode  = 0_u32
+    var partitionLow, partitionHigh: [2] PartitionEnd
+    var partitionIndices: [16] u32
+    var hasPartition   = false
+    if partitionError > 128 and not transparent
     {
-        let first = low
-        low  = high
-        high = first
+        var cluster = 0_u32
         for i in 16_u32
         {
-            indices[i] = 15 - indices[i]
+            var first = texels[i] - low
+            var last  = texels[i] - high
+            if opaque
+            {
+                first.w = 0
+                last.w  = 0
+            }
+
+            if squaredError(last) < squaredError(first)
+            {
+                cluster |= 1_u32 << i
+            }
+        }
+
+        for _ in 2_u32
+        {
+            var firstSum, lastSum:     S32x4
+            var firstCount, lastCount: s32
+            for i in 16_u32
+            {
+                if (cluster >> i) & 1
+                {
+                    lastSum   += texels[i]
+                    lastCount += 1
+                }
+                else
+                {
+                    firstSum   += texels[i]
+                    firstCount += 1
+                }
+            }
+
+            if firstCount == 0 or lastCount == 0
+            {
+                break
+            }
+
+            let firstCenter = firstSum / firstCount
+            let lastCenter  = lastSum / lastCount
+            var nextCluster = 0_u32
+            for i in 16_u32
+            {
+                var first = texels[i] - firstCenter
+                var last  = texels[i] - lastCenter
+                if opaque
+                {
+                    first.w = 0
+                    last.w  = 0
+                }
+
+                if squaredError(last) < squaredError(first)
+                {
+                    nextCluster |= 1_u32 << i
+                }
+            }
+
+            if nextCluster == cluster
+            {
+                break
+            }
+
+            cluster = nextCluster
+        }
+
+        // Visit distance buckets in order, and partition numbers in order within a bucket.
+        var tested = 0_u32
+        for distanceClass in 0_u32 to 8
+        {
+            for partition in 64_u32
+            {
+                let mask     = GpuPartitions[partition] & 0xFFFF
+                let distance = cast(u32, Swag.countOnes(mask ^ cluster))
+                if Swag.min(distance, 16 - distance) != distanceClass
+                {
+                    continue
+                }
+
+                var endsLow, endsHigh:   [2] PartitionEnd
+                var endsLow1, endsHigh1: [2] PartitionEnd
+                var candidateIndices:    [16] u32
+                var candidateIndices1:   [16] u32
+                var error  = 0_s32
+                var error1 = 0_s32
+                for subset in 2_u32
+                {
+                    var subsetMin: S32x4 = [255, 255, 255, 255]
+                    var subsetMax: S32x4 = [0, 0, 0, 0]
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            subsetMin = Swag.min(subsetMin, texels[i])
+                            subsetMax = Swag.max(subsetMax, texels[i])
+                        }
+                    }
+
+                    let subsetSpread = subsetMax - subsetMin
+                    var subsetAxis   = 0_u32
+                    for channel in 1_u32 until (opaque ? 3_u32 : 4_u32)
+                    {
+                        if subsetSpread[channel] > subsetSpread[subsetAxis]
+                        {
+                            subsetAxis = channel
+                        }
+                    }
+
+                    var first     = subsetMin
+                    var last      = subsetMax
+                    var firstAxis = 256_s32
+                    var lastAxis  = -1_s32
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            if texels[i][subsetAxis] < firstAxis
+                            {
+                                first     = texels[i]
+                                firstAxis = first[subsetAxis]
+                            }
+
+                            if texels[i][subsetAxis] > lastAxis
+                            {
+                                last     = texels[i]
+                                lastAxis = last[subsetAxis]
+                            }
+                        }
+                    }
+
+                    endsLow[subset]  = quantizePartitionEnd(first, not opaque)
+                    endsHigh[subset] = quantizePartitionEnd(last, not opaque)
+                    var palette: [4] S32x4
+                    for entry in 4_u32
+                    {
+                        let weight = Mode5Weights[entry]
+                        palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
+                    }
+
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            var best = 0x7FFFFFFF_s32
+                            for entry in 4_u32
+                            {
+                                let distance = squaredError(texels[i] - palette[entry])
+                                if distance < best
+                                {
+                                    best = distance
+                                    candidateIndices[i] = entry
+                                }
+                            }
+
+                            error += best
+                        }
+                    }
+
+                    if opaque
+                    {
+                        var bestQuantization = 0x7FFFFFFF_s32
+                        for bit in 2_s32
+                        {
+                            let first1     = quantizeMode1End(first, bit)
+                            let last1      = quantizeMode1End(last, bit)
+                            var firstDelta = first - first1
+                            var lastDelta  = last - last1
+                            firstDelta.w = 0
+                            lastDelta.w  = 0
+                            let quantization = squaredError(firstDelta) + squaredError(lastDelta)
+                            if quantization < bestQuantization
+                            {
+                                bestQuantization        = quantization
+                                endsLow1[subset].value  = first1
+                                endsHigh1[subset].value = last1
+                                endsLow1[subset].bit    = cast(u32, bit)
+                                endsHigh1[subset].bit   = cast(u32, bit)
+                            }
+                        }
+
+                        var palette1: [8] S32x4
+                        for entry in 8_u32
+                        {
+                            let weight = Mode1Weights[entry]
+                            palette1[entry] = (endsLow1[subset].value * (64 - weight) + endsHigh1[subset].value * weight + 32) >> 6
+                        }
+
+                        for i in 16_u32
+                        {
+                            if ((mask >> i) & 1) == subset
+                            {
+                                var best = 0x7FFFFFFF_s32
+                                for entry in 8_u32
+                                {
+                                    let distance = squaredError(texels[i] - palette1[entry])
+                                    if distance < best
+                                    {
+                                        best = distance
+                                        candidateIndices1[i] = entry
+                                    }
+                                }
+
+                                error1 += best
+                            }
+                        }
+                    }
+                }
+
+                if error < partitionError
+                {
+                    partitionError   = error
+                    bestPartition    = partition
+                    partitionLow     = endsLow
+                    partitionHigh    = endsHigh
+                    partitionIndices = candidateIndices
+                    partitionMode    = opaque ? 3 : 7
+                    hasPartition     = true
+                }
+
+                if opaque and error1 < partitionError
+                {
+                    partitionError   = error1
+                    bestPartition    = partition
+                    partitionLow     = endsLow1
+                    partitionHigh    = endsHigh1
+                    partitionIndices = candidateIndices1
+                    partitionMode    = 1
+                    hasPartition     = true
+                }
+
+                tested += 1
+                if tested == PartitionCandidates
+                {
+                    break
+                }
+            }
+
+            if tested == PartitionCandidates
+            {
+                break
+            }
         }
     }
 
-    var block = BlockWriter{words: [64, 0, 0, 0], position: 7}
-    for channel in 4_u32
+    // Refine the chosen two-subset fit, keeping each previous line if quantization loses quality.
+    if hasPartition
     {
-        block.put(cast(u32, low[channel] >> 1), 7)
-        block.put(cast(u32, high[channel] >> 1), 7)
+        let mask   = GpuPartitions[bestPartition] & 0xFFFF
+        let levels = partitionMode == 1 ? 8_u32 : 4_u32
+        for subset in 2_u32
+        {
+            for _ in 2_u32
+            {
+                var aa, ab, bb:      s32
+                var lowSum, highSum: S32x4
+                var oldError = 0_s32
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        let index  = partitionIndices[i]
+                        let weight = partitionMode == 1 ? Mode1Weights[index] : Mode5Weights[index]
+                        let color  = (partitionLow[subset].value * (64 - weight) + partitionHigh[subset].value * weight + 32) >> 6
+                        oldError += squaredError(texels[i] - color)
+                        let b = (weight + 2) / 4
+                        let a = 16 - b
+                        aa      += a * a
+                        ab      += a * b
+                        bb      += b * b
+                        lowSum  += texels[i] * a
+                        highSum += texels[i] * b
+                    }
+                }
+
+                let determinant = aa * bb - ab * ab
+                if determinant <= 0 or oldError == 0
+                {
+                    break
+                }
+
+                let firstNumerator = lowSum * bb - highSum * ab
+                let lastNumerator  = highSum * aa - lowSum * ab
+                var first, last: S32x4
+                for channel in 4_u32
+                {
+                    first[channel] = fitEndpoint(firstNumerator[channel], determinant)
+                    last[channel]  = fitEndpoint(lastNumerator[channel], determinant)
+                }
+
+                var newLow, newHigh: PartitionEnd
+                if partitionMode == 1
+                {
+                    var bestQuantization = 0x7FFFFFFF_s32
+                    for bit in 2_s32
+                    {
+                        let first1     = quantizeMode1End(first, bit)
+                        let last1      = quantizeMode1End(last, bit)
+                        var firstDelta = first - first1
+                        var lastDelta  = last - last1
+                        firstDelta.w = 0
+                        lastDelta.w  = 0
+                        let quantization = squaredError(firstDelta) + squaredError(lastDelta)
+                        if quantization < bestQuantization
+                        {
+                            bestQuantization = quantization
+                            newLow.value     = first1
+                            newHigh.value    = last1
+                            newLow.bit       = cast(u32, bit)
+                            newHigh.bit      = cast(u32, bit)
+                        }
+                    }
+                }
+                else
+                {
+                    newLow  = quantizePartitionEnd(first, not opaque)
+                    newHigh = quantizePartitionEnd(last, not opaque)
+                }
+
+                var candidate: [16] u32
+                var newError = 0_s32
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        var best = 0x7FFFFFFF_s32
+                        for entry in 0_u32 until levels
+                        {
+                            let weight   = partitionMode == 1 ? Mode1Weights[entry] : Mode5Weights[entry]
+                            let color    = (newLow.value * (64 - weight) + newHigh.value * weight + 32) >> 6
+                            let distance = squaredError(texels[i] - color)
+                            if distance < best
+                            {
+                                best         = distance
+                                candidate[i] = entry
+                            }
+                        }
+
+                        newError += best
+                    }
+                }
+
+                if newError >= oldError
+                {
+                    break
+                }
+
+                partitionLow[subset]  = newLow
+                partitionHigh[subset] = newHigh
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        partitionIndices[i] = candidate[i]
+                    }
+                }
+            }
+        }
     }
 
-    block.put(cast(u32, low.x & 1), 1)
-    block.put(cast(u32, high.x & 1), 1)
-    block.put(indices[0], 3)
-    for i in 1_u32 until 16
+    var block: BlockWriter
+    if hasPartition
     {
-        block.put(indices[i], 4)
+        let shape     = GpuPartitions[bestPartition]
+        let mask      = shape & 0xFFFF
+        let anchor    = shape >> 16
+        let indexBits = partitionMode == 1 ? 3_u32 : 2_u32
+        let indexTop  = (1_u32 << indexBits) - 1
+        for subset in 2_u32
+        {
+            let firstIndex = subset == 0 ? 0_u32 : anchor
+            if partitionIndices[firstIndex] > indexTop / 2
+            {
+                let first = partitionLow[subset]
+                partitionLow[subset]  = partitionHigh[subset]
+                partitionHigh[subset] = first
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        partitionIndices[i] = indexTop - partitionIndices[i]
+                    }
+                }
+            }
+        }
+
+        let bits = partitionMode == 1 ? 6_u32 : opaque ? 7_u32 : 5_u32
+        block.put(1_u32 << partitionMode, partitionMode + 1)
+        block.put(bestPartition, 6)
+        for channel in 0_u32 until (opaque ? 3_u32 : 4_u32)
+        {
+            for subset in 2_u32
+            {
+                let shift = partitionMode == 1 ? 2_u32 : opaque ? 1_u32 : 3_u32
+                block.put(cast(u32, partitionLow[subset].value[channel]) >> shift, bits)
+                block.put(cast(u32, partitionHigh[subset].value[channel]) >> shift, bits)
+            }
+        }
+
+        for subset in 2_u32
+        {
+            block.put(partitionLow[subset].bit, 1)
+            if partitionMode != 1
+            {
+                block.put(partitionHigh[subset].bit, 1)
+            }
+        }
+
+        for i in 16_u32
+        {
+            block.put(partitionIndices[i], i == 0 or i == anchor ? indexBits - 1 : indexBits)
+        }
+    }
+    else if separateError < bestError
+    {
+        // The two index streams have independent anchors, so flip their endpoints separately.
+        if colorIndices[0] >= 2
+        {
+            for channel in 3_u32
+            {
+                let first = separateLow[channel]
+                separateLow[channel]  = separateHigh[channel]
+                separateHigh[channel] = first
+            }
+
+            for i in 16_u32
+            {
+                colorIndices[i] = 3 - colorIndices[i]
+            }
+        }
+
+        if alphaIndices[0] >= 2
+        {
+            let first = separateLow.w
+            separateLow.w  = separateHigh.w
+            separateHigh.w = first
+            for i in 16_u32
+            {
+                alphaIndices[i] = 3 - alphaIndices[i]
+            }
+        }
+
+        block.put(32, 6)
+        block.put(0, 2)
+        for channel in 3_u32
+        {
+            block.put(cast(u32, separateLow[channel] >> 1), 7)
+            block.put(cast(u32, separateHigh[channel] >> 1), 7)
+        }
+
+        block.put(cast(u32, separateLow.w), 8)
+        block.put(cast(u32, separateHigh.w), 8)
+        block.put(colorIndices[0], 1)
+        for i in 1_u32 until 16
+        {
+            block.put(colorIndices[i], 2)
+        }
+
+        block.put(alphaIndices[0], 1)
+        for i in 1_u32 until 16
+        {
+            block.put(alphaIndices[i], 2)
+        }
+    }
+    else
+    {
+        // The index of the first texel has no high bit. Turn the line around when it needs one.
+        if indices[0] >= 8
+        {
+            let first = low
+            low  = high
+            high = first
+            for i in 16_u32
+            {
+                indices[i] = 15 - indices[i]
+            }
+        }
+
+        block.put(64, 7)
+        for channel in 4_u32
+        {
+            block.put(cast(u32, low[channel] >> 1), 7)
+            block.put(cast(u32, high[channel] >> 1), 7)
+        }
+
+        block.put(cast(u32, low.x & 1), 1)
+        block.put(cast(u32, high.x & 1), 1)
+        block.put(indices[0], 3)
+        for i in 1_u32 until 16
+        {
+            block.put(indices[i], 4)
+        }
     }
 
     let blocks = push.destination.items()

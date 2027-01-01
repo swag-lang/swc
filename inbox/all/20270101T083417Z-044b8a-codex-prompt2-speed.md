@@ -1,0 +1,1 @@
+J’examine si la preuve de provenance du Packer x64 est sûre lorsque l’arithmétique d’un global atteint un autre global ; aucune régression confirmée pour l’instant. Zone possible : packer.swg et tests.

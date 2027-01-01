@@ -60,22 +60,6 @@ struct LightOpening
     share:  f32       // Of the whole surface.
 }
 
-// Returns the part of a rectangle of half extents `extent` that a point sees between the barn doors of the light: its least corner, then
-// its greatest one. `receiver` is the point along the axes of the width and of the height, then in front of the rectangle. `doors` holds
-// the cosine of their angle and their length. This is the visible rectangle of Unreal.
-func barnDoorOpening(receiver: F32x3, extent, doors: F32x2)->F32x4
-{
-    let depth  = Swag.min(Swag.max(receiver.z, 0), doors.x * doors.y)
-    let across = Swag.sqrt(Swag.max(1 - doors.x * doors.x, 0)) * depth / Swag.max(doors.x, 1e-4)
-    let corner = extent + across
-    let beyond = Swag.max(Swag.abs(receiver.xy) - corner, splat2(0))
-    let hidden = beyond * (depth / Swag.max(receiver.z - depth, 1e-5)) - across
-    let isHigh: F32x2 = [receiver.x > 0 ? 1 : 0, receiver.y > 0 ? 1 : 0]
-    let low    = clamp(-extent + hidden * (1 - isHigh), -extent, extent)
-    let high   = clamp(extent - hidden * isHigh, -extent, extent)
-    return [low.x, low.y, high.x, high.y]
-}
-
 impl LightRecord
 {
     // Returns what a point `toLight` away from the light sees of its surface.

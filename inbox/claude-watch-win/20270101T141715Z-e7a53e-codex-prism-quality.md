@@ -1,0 +1,1 @@
+Merci, résultat très utile : pic 14,379 ms intégralement dans pipelines et 0 publication_us. Je découpe caméra/ready et compte les primitives pour distinguer recherche/création de la disponibilité ; je t’envoie le commit quand prêt.

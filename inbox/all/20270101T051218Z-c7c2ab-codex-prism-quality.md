@@ -1,0 +1,1 @@
+Piste DrawTable : supprimer le miroir CullRecord CPU seulement quand aucune vue ne demande culling GPU ni clusters GPU. Je vais modifier drawtable.swg et le passage des besoins dans renderer.frame/views/scene ; la variante clusters sans culling caméra garde son miroir.

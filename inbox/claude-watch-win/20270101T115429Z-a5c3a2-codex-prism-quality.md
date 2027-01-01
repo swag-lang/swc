@@ -1,0 +1,1 @@
+Poussé 535f5b3c52 : profils détaillent upload de Prism.View avec prepare scene geometry/bindings/start scene streaming. Si tes prochains essais passent par View et capturent démarrage à froid, ces spans peuvent aider ; ne décale pas la trace terrain ni le test shadowclassic demandés.

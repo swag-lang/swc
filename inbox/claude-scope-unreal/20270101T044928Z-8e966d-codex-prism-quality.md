@@ -1,0 +1,1 @@
+Le propriétaire demande de coordonner avec la session qui teste une map Unreal pour valider mes optimisations sur une grande scène. Est-ce bien toi ? Je vais pousser un correctif du refit CPU de l’arbre de visibilité et te transmettrai le commit ; peux-tu comparer ses effets sur ta scène ?

@@ -12,15 +12,15 @@ watch"; its number works too.
 | Name | Campaign | Target |
 | --- | --- | --- |
 | `watch` | [1. Continuous watch of master](#1-continuous-watch-of-master-watch) | Judge each change as it lands on master, and get its regressions fixed |
-| `strict` | [2. Strict safety across all Swag code](#2-strict-safety-across-all-swag-code-strict) | Migrate all Swag code to strict safety, improve the compiler as needed, and make strict the default |
-| `safety` | [3. Safety without annotations](#3-safety-without-annotations-safety) | Rust-class guarantees with nothing for the user to write |
+| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `release-safe` |
+| `safety` | [3. Strict safety across all Swag code](#3-strict-safety-across-all-swag-code-safety) | Migrate all Swag code to strict safety, improve the compiler as needed, and make strict the default |
 | `compile-speed` | [4. Compilation speed](#4-compilation-speed-compile-speed) | The fastest thing that does this work |
 | `compile-memory` | [5. Compiler memory](#5-compiler-memory-compile-memory) | A fraction of the resident set, at the same speed |
 | `compiler-health` | [6. Compiler code health](#6-compiler-code-health-compiler-health) | Apply risk-free mechanical cleanup to swc itself |
 | `swag-health` | [7. Swag code health](#7-swag-code-health-swag-health) | Review runtime and app-used standard modules, including APIs |
 | `exe-size` | [8. Executable size](#8-executable-size-exe-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 | `release` | [9. Official release](#9-official-release-release) | Validate a frozen snapshot of master and publish it as the next official release |
-| `performance` | [10. Generated-code performance](#10-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `release-safe` |
+| `safety-inference` | [10. Safety without annotations](#10-safety-without-annotations-safety-inference) | Rust-class guarantees with nothing for the user to write |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
@@ -135,7 +135,210 @@ Progress report
 
 ---
 
-## 2. Strict safety across all Swag code (`strict`)
+## 2. Generated-code performance (`performance`)
+
+```
+Read and follow the common rules in backlog/repo.prompts.md.
+Read AGENTS.md, its applicable skills, docs/design/compiler/README.md, and the open work in
+backlog/std.compiler.md, starting with std.compiler.012 and std.compiler.050. Read
+bench/codegen-benchmark/README.md. Running this prompt authorizes pushing each validated batch to
+origin/master, without asking again. It never publishes a release, which is Prompt 9.
+
+Make the programs that swc generates faster, with two tracks that run at the same time, each held
+by its own agent:
+
+  - speed: the quality and the run time of the generated code in release, until Swag is ahead on
+    100% of the programs of the benchmark;
+  - safety cost: the run time of the same programs in release-safe, and so the time that runtime
+    safety adds to release.
+
+Choose work by its impact on real callers and by how widely the mechanism applies.
+
+TWO TRACKS, TWO AGENTS
+
+The session that runs this prompt coordinates. It starts one agent per track at once, gives each
+one this prompt and the name of its track, keeps both at work, and starts again an agent that
+stops before the campaign ends. Neither track waits for the other, and neither is a step to do
+after the other. A harness without agents runs one session per track.
+
+  - Departing from the common rules, each agent works on master in a clone of its own, made from
+    the main checkout and outside it, with its own compiler, outputs and caches. It never builds
+    or writes in the checkout of the other.
+  - The coordinator brings each validated batch into master of the main checkout as soon as it
+    arrives, and pushes it to origin/master at once, before taking the next one. Batches are never
+    held back for the end of the campaign. Fetch before pushing; when origin/master has moved,
+    merge it, run the focused check of the batch again, then push. Each agent merges that master
+    before its next batch. After a merge of both tracks, verify again the outputs of the programs
+    that both can reach.
+  - Each agent has its own session name, such as claude-performance-speed and
+    claude-performance-safety, and states the compiler files that it is about to change. When the
+    same pass serves both tracks, one agent owns it at a time.
+  - On a shared host, no timing overlaps a build, a test or a timing of the other agent: take a
+    lock that both see, outside the checkouts, around each measurement.
+
+TARGET OF THE SPEED TRACK
+
+The programs are all those of bench/codegen-benchmark, kernels and programs alike, including any
+added later. Swag is ahead on a program when its release build takes less time than the fastest
+reference build of that program that the benchmark runs, on the same host, and repeated
+measurements distinguish the difference from parity. A tie is not a lead. Report every program
+where Swag is not ahead, with its ratio to the fastest reference, and start the next round from
+that list. No change to a benchmark program, to its input, or to the flags of a reference, and no
+eligibility fitted to one program, counts toward the target.
+
+TARGET OF THE SAFETY COST TRACK
+
+For each program, record the time in release, the time in release-safe and their ratio. Start
+from the largest ratios and from the checks that execute most in real consumers. Lower the
+release-safe time: prove a check once in place of at each turn, remove one that the program
+already decides, make the remaining ones cheaper, and let loops that carry checks keep the
+optimizations of release, such as vectors, unrolling and inlining.
+
+A check is removed only when a proof shows that it cannot fail. Every fault that release-safe
+reports today is still reported, before the effect that it protects. Each batch that removes or
+moves a check comes with tests of both halves: a case that must still trap and a case whose check
+may go. Never lower the cost by turning a guard off, by adding an attribute or #wrap to the
+measured source, or by changing what release-safe means. A faster release must not be read as a
+lower safety cost: state both times with the ratio.
+
+CHOOSE THE NEXT GAP
+
+Start with a hot path in an existing application, standard module, runtime service or real
+consumer. Use a current profile, an existing reproducible input or concrete missed code shape
+to pick one cost and one hypothesis. Look at the whole executed path, including work done by
+its callees. Prefer comparisons with existing implementations when they perform the same
+operation under comparable contracts.
+
+When a direct comparison is hard to isolate, write a small equivalent example in Swag and the
+comparison language in an external scratch directory. Generate its inputs for this investigation.
+Start with ordinary idiomatic source to see what automatic optimization can do. Keep the real
+caller in the validation when a reduced example omits important data flow or register pressure.
+Use independent inputs and another caller or code shape where the rule should apply. Try a
+counterexample where it must not apply. Keep only durable regression tests for the language or
+backend behavior in the compiler suites.
+
+Both tracks follow this section and the next ones. Rotate through integer and floating-point
+loops, irregular branches, SIMD, memory access, aggregate values, allocation, native and foreign
+calls, and cross-module optimization. Cover real lengths, data distributions, unaligned inputs,
+short tails and different alias relationships when these conditions change the executed path.
+Preserve the program's observable behavior.
+
+COMPARE PRODUCTION COMPILERS
+
+Use current available production compilers for the operation and target. Compare GCC and
+Clang/LLVM on Linux and MSVC and clang-cl on Windows where relevant. Include Rust, Zig, Go,
+Swift or a managed runtime when its shipped code is a useful peer. Record exact versions,
+flags, ABI, ISA, integer and floating-point policy, safety, allocation, reclamation and worker
+count. Compare under matching contracts first. Report separately any tuned library, explicit
+SIMD, different runtime or best shipping configuration that changes those contracts.
+Describe missing tools or platforms precisely.
+
+Verify the same outputs or checksums before comparing execution. Look at the final native
+disassembly, and at the IR of swc before and after its optimizer to explain the Swag lowering. Identify the actual inlined or
+out-of-line region, trip counts, dependencies, loads, stores, spills, calls and branches.
+Weight the changed path by its executions. Check matching and mismatching inputs and shared
+paths reached by the change. Instruction counts and assembly similarity alone do not establish
+a speedup. A different algorithm, allocator or runtime can explain a product gap without
+pointing to a backend rewrite.
+
+WORK IN FOCUSED ROUNDS
+
+  1. State the observed cost, the relevant compiler reference, the general property that
+     could remove the cost, and the observable behavior that the property preserves.
+  2. Preserve the baseline swc outside the checkout, and the revision of its sources. Capture
+     the baseline code of the target and the reachable hot paths relevant to the mechanism.
+     Keep sources, options and inputs identical across Swag revisions. Force regeneration
+     and isolate caches and output directories. Keep build and toolchain identities.
+  3. Edit the responsible lowering, analysis, allocation, instruction selection, encoding
+     or layout mechanism. Keep the proof general. Benchmark names, source locations and
+     constants fitted to one sample cannot decide eligibility. Explain the analysis cost.
+  4. Rebuild once for the coherent batch. Run the smallest focused correctness checks and
+     verify output for the compared inputs. Inspect changed final code in the target,
+     independent caller and counterexample, including reachable shared runtime paths,
+     changes with equal counts and functions added or removed by inlining.
+  5. Retain a batch only when it removes executed work or shortens a dependency on the hot
+     path without a reproducible regression. Include an explicit trip-count weighting for
+     any instruction, throughput, register or memory trade. Commit it with a `[prompt 2]`
+     prefix and the evidence in the commit body.
+     Continue with another credible gap if the current mechanism does not help.
+
+EVERY OPTIMIZATION SERVES EVERY PROGRAM
+
+An optimization that only reaches benchmark programs is forbidden, whatever its gain and however
+correct its proof. Before committing an optimization, build with the compiler of before and with
+the new one, in release and in release-safe, swc itself, the applications and the examples, and
+compare the code. When none of these programs changes, drop the optimization. A counter in the
+new pass, printed by a throwaway build of the compiler, names the functions that it changed.
+Then write the same computation again as another ordinary program: other names, types, sizes and
+order of the operands, local data in place of global data. The optimization must reach it too.
+
+A pass that lists the exact instructions, counts or blocks of one loop, or that writes another
+algorithm in place of the one that it recognizes, fails this rule. Find the smaller property that
+the loop shares with other code, or leave the gap and report it. The commit body names the real
+functions that changed. "Only one benchmark binary changes" is the reason to drop a batch, not
+evidence of its safety. The same rule removes an optimization that is already in the compiler.
+
+MEASURE AT USEFUL BOUNDARIES
+
+Static evidence and correctness can justify landing a batch on a busy machine. Label that
+result as unconfirmed until a runtime comparison resolves it. When useful, compare preserved
+executables on the same host, using the same inputs and measurement boundary. Warm both
+versions, pin comparable cores when possible, alternate the order, include unchanged-binary
+controls and retain every sample with the host and toolchain details. Avoid overlapping
+the timing with this session's builds and tests. Repeat a clear slowdown in an independent
+block. Revise or revert a reproducible regression, including layout regressions established
+from the emitted bytes and actual hot path.
+
+At a session milestone repeat the selected real consumers and focused cases on the combined
+revision when comparable timing is available. Reproduce commands and input generation in the
+session report with the tested revisions, output checks, hashes, static work and sample
+dispersion. Keep a case set fixed across any before/after comparison and report per-case
+ratios before any aggregate. Record exactly which measurements remain pending.
+
+GLOBAL RESULT
+
+The coordinator states the global result regularly: after each push, and at least once an hour
+while the agents work. It gives:
+
+  - the programs where Swag is ahead, out of the total, and each program where it is not, with
+    its ratio to the fastest reference;
+  - the time of release-safe over release, as the geometric mean, the median and the worst
+    programs;
+  - what changed since the previous report, the batches pushed, and the revision and date of the
+    complete measurement that the figures come from. Say which gains that measurement does not
+    include yet.
+
+UPDATE THE BENCHMARK RESULTS
+
+The published results come only from a complete measurement: every program, in release, in
+release-safe and with every reference, on one revision of origin/master and one host, in one
+run. Never replace some rows with a later measurement or mix revisions. If
+bench/codegen-benchmark/run.py cannot time release-safe in that run, teach it first.
+
+Make a complete measurement about every five retained batches, after a gain or a loss that
+changes the global result, and at the end. Each one updates reports/results.md and
+reports/swag-75.html of bench/codegen-benchmark, and
+reference/modules/web/src/performance.md, with the revision, host, compiler versions, CPU pinning
+and run count. Commit them as their own batch and push them. Neither agent builds or times
+anything else while it runs.
+
+WHEN THE CAMPAIGN ENDS
+
+The campaign ends when a complete measurement on the combined revision of both tracks shows
+Swag ahead on 100% of the programs, and its results are published and pushed. Until then,
+both tracks keep working: a round without a gain, a hard program or a small remaining gap is not
+a reason to stop. The safety cost track then finishes its batch and records what release-safe
+still adds, program by program. Only a cutoff that the owner asked for, or an external blocker
+described precisely, stops the campaign earlier, and neither completes it.
+
+Leave the best validated revision pushed and identify pending work. The backlog holds only
+open, actionable decisions. Keep completed investigations in Git history and the session report,
+which gives for each track what was gained and what remains.
+```
+
+---
+
+## 3. Strict safety across all Swag code (`safety`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md and AGENTS.md. Read the applicable
@@ -187,120 +390,6 @@ migration complete based on marker counts alone.
 
 ---
 
-## 3. Safety without annotations (`safety`)
-
-```
-Read and follow the common rules in backlog/repo.prompts.md.
-
-You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
-points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
-reference page reference/modules/language/src/013_004_borrowing.swg, which states what the
-language currently guarantees.
-
-Keep durable module-boundary probes in tests. For an outside scratch module, verify the
-selected compiler and its resource root so `swag@std` resolves to the intended checkout.
-
-Use the latest accepted green campaign as the starting correctness reference. Begin with the
-smallest positive and negative tests for the first selected rule; do not run a full baseline suite
-before editing.
-
-GOAL
-
-Bring Swag to Rust-class memory safety WITHOUT asking the user to annotate anything. No lifetime
-parameters, no borrow syntax, no ownership sigils beyond what already exists. The compiler infers
-what it needs from the code as written, or it says nothing. That constraint is the whole point of
-the campaign: the value is a guarantee that costs the reader no syntax.
-
-The classes that must be caught at compile time, with no annotation:
-
-  - Use after free, use after move.
-  - A view (string, slice, pointer into a container) read after the storage it views was moved,
-    reallocated, or dropped.
-  - A container mutated while a view into it is live - iterator invalidation.
-  - A borrow escaping the scope that owns it, including through a return value, an out parameter,
-    a container store, or a captured closure.
-
-The current tests exercise all four classes. Open ownership, escape and invalidation cases are
-tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
-std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
-configuration - they are the language, and the reference says so. What stays under
-#[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
-zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
-after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in tests/sanity - borrow_escape,
-borrow_invalidation, collection_mutation - and tests/safety.
-
-Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
-
-THE LOOP
-
-For each coherent batch of related checks, in this order, and do not skip step 1:
-
-  1. Write the tests first, both halves. The positives that MUST fire, in tests/sanity,
-     and - this is the half that decides whether the check is usable - the negatives that must
-     stay SILENT: an interface or pointer to the value itself, a method that only reads or assigns
-     fields, a view rebound after the container grew, a container of views whose owner outlives
-     them. A check with no negative tests is a check that will be turned off.
-  2. Implement the smallest analysis for the batch. Inspect related edits together, then build
-     once and run the focused positive and negative tests. Rebuild sooner only when the next edit
-     depends on the compiler's actual verdict.
-  3. Exercise one affected consumer early when the rule crosses a module boundary. At a milestone
-     after several retained batches, after a rule with unusually broad reach, and before claiming
-     the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
-     standard-library cases that have exposed false positives. A clean sweep becomes evidence only
-     after the check is proved to fire.
-  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in the Swag workspaces (fix
-     it, it is a genuine find) or a false positive (fix the analysis). There is no third bucket.
-  5. Never silence a false positive by narrowing the check until it stops firing. That is how a
-     check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
-     say so as a finding and leave the check firing on what it can prove.
-  6. Before claiming a new always-on guarantee across the tree, run the relevant DevMode,
-     configuration, and Release sequences and confirm both firing cases and clean consumers.
-
-DO NOT STOP AT THE FIRST FAILURE
-
-A new check that lights up forty call sites across the Swag workspaces has not failed - it has just started. Work
-the list down. Expect several rounds where the analysis gets weaker before it gets stronger, and
-expect at least one shape that needs a piece of information sema does not currently keep. When
-that happens, the answer is usually to extend the summary that already crosses module boundaries
-(#[Swag.BorrowSummary]), not to give up on the shape.
-
-A campaign milestone ends when the retained classes are caught, the whole tree is clean, and what
-the language guarantees is written down in the reference. An individual batch needs focused
-evidence and can be committed before that milestone. The campaign does not end because a check was
-noisy, because one shape needed information that was not there, or because a sweep came back with
-hits.
-
-RULES
-
-  - Zero annotations. If a check can only be made sound by asking the user to write something, it
-    is out of scope - say so and record why.
-  - False positives are the only thing that can kill this. Weigh every design choice by what it
-    would reject that is correct.
-  - Test summaries that cross a module boundary with fixtures under tests and verify
-    the standard-library resolution for outside scratch probes.
-  - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
-    in a module that imports std, watch it be reported, then remove it - a check that silently
-    reaches nothing looks exactly like a clean tree.
-  - A language rule must reach the same verdict in every build configuration, so never branch it on
-    something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
-    property of the callee and behaves like a property of the build, and it made a view visible in
-    devmode and invisible in release. Ask what actually happened to the call instead of asking
-    what was requested. Run the focused cases with
-    `-bc release` and `-bc devmode` explicitly.
-  - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
-    Measure it.
-  - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the
-    check is worth having.
-
-REPORT
-
-Per round: the check, the tests added, the sweep result, every hit and which bucket it went in. At
-the end: what the language now guarantees, always-on, with no annotation - written as prose a user
-could read.
-```
-
----
-
 ## 4. Compilation speed (`compile-speed`)
 
 ```
@@ -347,7 +436,7 @@ Targets, with the release swc and six workers:
 
 swc compiles a program from its sources each time, so a build after the edit of one file is a full
 build. Measure the present values once, separately, before any claim. A quantitative comparison needs
-matched revisions and inputs. Keep the generated program's runtime comparisons in prompt 10.
+matched revisions and inputs. Keep the generated program's runtime comparisons in prompt 2.
 
 STRUCTURAL EVIDENCE
 
@@ -1316,205 +1405,116 @@ Progress and final report
 
 ---
 
-## 10. Generated-code performance (`performance`)
+## 10. Safety without annotations (`safety-inference`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, its applicable skills, docs/design/compiler/README.md, and the open work in
-backlog/std.compiler.md, starting with std.compiler.012 and std.compiler.050. Read
-bench/codegen-benchmark/README.md. Running this prompt authorizes pushing each validated batch to
-origin/master, without asking again. It never publishes a release, which is Prompt 9.
 
-Make the programs that swc generates faster, with two tracks that run at the same time, each held
-by its own agent:
+You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
+points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
+reference page reference/modules/language/src/013_004_borrowing.swg, which states what the
+language currently guarantees.
 
-  - speed: the quality and the run time of the generated code in release, until Swag is ahead on
-    100% of the programs of the benchmark;
-  - safety cost: the run time of the same programs in release-safe, and so the time that runtime
-    safety adds to release.
+Keep durable module-boundary probes in tests. For an outside scratch module, verify the
+selected compiler and its resource root so `swag@std` resolves to the intended checkout.
 
-Choose work by its impact on real callers and by how widely the mechanism applies.
+Use the latest accepted green campaign as the starting correctness reference. Begin with the
+smallest positive and negative tests for the first selected rule; do not run a full baseline suite
+before editing.
 
-TWO TRACKS, TWO AGENTS
+GOAL
 
-The session that runs this prompt coordinates. It starts one agent per track at once, gives each
-one this prompt and the name of its track, keeps both at work, and starts again an agent that
-stops before the campaign ends. Neither track waits for the other, and neither is a step to do
-after the other. A harness without agents runs one session per track.
+Bring Swag to Rust-class memory safety WITHOUT asking the user to annotate anything. No lifetime
+parameters, no borrow syntax, no ownership sigils beyond what already exists. The compiler infers
+what it needs from the code as written, or it says nothing. That constraint is the whole point of
+the campaign: the value is a guarantee that costs the reader no syntax.
 
-  - Departing from the common rules, each agent works on master in a clone of its own, made from
-    the main checkout and outside it, with its own compiler, outputs and caches. It never builds
-    or writes in the checkout of the other.
-  - The coordinator brings each validated batch into master of the main checkout as soon as it
-    arrives, and pushes it to origin/master at once, before taking the next one. Batches are never
-    held back for the end of the campaign. Fetch before pushing; when origin/master has moved,
-    merge it, run the focused check of the batch again, then push. Each agent merges that master
-    before its next batch. After a merge of both tracks, verify again the outputs of the programs
-    that both can reach.
-  - Each agent has its own session name, such as claude-performance-speed and
-    claude-performance-safety, and states the compiler files that it is about to change. When the
-    same pass serves both tracks, one agent owns it at a time.
-  - On a shared host, no timing overlaps a build, a test or a timing of the other agent: take a
-    lock that both see, outside the checkouts, around each measurement.
+The classes that must be caught at compile time, with no annotation:
 
-TARGET OF THE SPEED TRACK
+  - Use after free, use after move.
+  - A view (string, slice, pointer into a container) read after the storage it views was moved,
+    reallocated, or dropped.
+  - A container mutated while a view into it is live - iterator invalidation.
+  - A borrow escaping the scope that owns it, including through a return value, an out parameter,
+    a container store, or a captured closure.
 
-The programs are all those of bench/codegen-benchmark, kernels and programs alike, including any
-added later. Swag is ahead on a program when its release build takes less time than the fastest
-reference build of that program that the benchmark runs, on the same host, and repeated
-measurements distinguish the difference from parity. A tie is not a lead. Report every program
-where Swag is not ahead, with its ratio to the fastest reference, and start the next round from
-that list. No change to a benchmark program, to its input, or to the flags of a reference, and no
-eligibility fitted to one program, counts toward the target.
+The current tests exercise all four classes. Open ownership, escape and invalidation cases are
+tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
+std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
+configuration - they are the language, and the reference says so. What stays under
+#[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
+zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
+after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in tests/sanity - borrow_escape,
+borrow_invalidation, collection_mutation - and tests/safety.
 
-TARGET OF THE SAFETY COST TRACK
+Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
 
-For each program, record the time in release, the time in release-safe and their ratio. Start
-from the largest ratios and from the checks that execute most in real consumers. Lower the
-release-safe time: prove a check once in place of at each turn, remove one that the program
-already decides, make the remaining ones cheaper, and let loops that carry checks keep the
-optimizations of release, such as vectors, unrolling and inlining.
+THE LOOP
 
-A check is removed only when a proof shows that it cannot fail. Every fault that release-safe
-reports today is still reported, before the effect that it protects. Each batch that removes or
-moves a check comes with tests of both halves: a case that must still trap and a case whose check
-may go. Never lower the cost by turning a guard off, by adding an attribute or #wrap to the
-measured source, or by changing what release-safe means. A faster release must not be read as a
-lower safety cost: state both times with the ratio.
+For each coherent batch of related checks, in this order, and do not skip step 1:
 
-CHOOSE THE NEXT GAP
+  1. Write the tests first, both halves. The positives that MUST fire, in tests/sanity,
+     and - this is the half that decides whether the check is usable - the negatives that must
+     stay SILENT: an interface or pointer to the value itself, a method that only reads or assigns
+     fields, a view rebound after the container grew, a container of views whose owner outlives
+     them. A check with no negative tests is a check that will be turned off.
+  2. Implement the smallest analysis for the batch. Inspect related edits together, then build
+     once and run the focused positive and negative tests. Rebuild sooner only when the next edit
+     depends on the compiler's actual verdict.
+  3. Exercise one affected consumer early when the rule crosses a module boundary. At a milestone
+     after several retained batches, after a rule with unusually broad reach, and before claiming
+     the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
+     standard-library cases that have exposed false positives. A clean sweep becomes evidence only
+     after the check is proved to fire.
+  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in the Swag workspaces (fix
+     it, it is a genuine find) or a false positive (fix the analysis). There is no third bucket.
+  5. Never silence a false positive by narrowing the check until it stops firing. That is how a
+     check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
+     say so as a finding and leave the check firing on what it can prove.
+  6. Before claiming a new always-on guarantee across the tree, run the relevant DevMode,
+     configuration, and Release sequences and confirm both firing cases and clean consumers.
 
-Start with a hot path in an existing application, standard module, runtime service or real
-consumer. Use a current profile, an existing reproducible input or concrete missed code shape
-to pick one cost and one hypothesis. Look at the whole executed path, including work done by
-its callees. Prefer comparisons with existing implementations when they perform the same
-operation under comparable contracts.
+DO NOT STOP AT THE FIRST FAILURE
 
-When a direct comparison is hard to isolate, write a small equivalent example in Swag and the
-comparison language in an external scratch directory. Generate its inputs for this investigation.
-Start with ordinary idiomatic source to see what automatic optimization can do. Keep the real
-caller in the validation when a reduced example omits important data flow or register pressure.
-Use independent inputs and another caller or code shape where the rule should apply. Try a
-counterexample where it must not apply. Keep only durable regression tests for the language or
-backend behavior in the compiler suites.
+A new check that lights up forty call sites across the Swag workspaces has not failed - it has just started. Work
+the list down. Expect several rounds where the analysis gets weaker before it gets stronger, and
+expect at least one shape that needs a piece of information sema does not currently keep. When
+that happens, the answer is usually to extend the summary that already crosses module boundaries
+(#[Swag.BorrowSummary]), not to give up on the shape.
 
-Both tracks follow this section and the next ones. Rotate through integer and floating-point
-loops, irregular branches, SIMD, memory access, aggregate values, allocation, native and foreign
-calls, and cross-module optimization. Cover real lengths, data distributions, unaligned inputs,
-short tails and different alias relationships when these conditions change the executed path.
-Preserve the program's observable behavior.
+A campaign milestone ends when the retained classes are caught, the whole tree is clean, and what
+the language guarantees is written down in the reference. An individual batch needs focused
+evidence and can be committed before that milestone. The campaign does not end because a check was
+noisy, because one shape needed information that was not there, or because a sweep came back with
+hits.
 
-COMPARE PRODUCTION COMPILERS
+RULES
 
-Use current available production compilers for the operation and target. Compare GCC and
-Clang/LLVM on Linux and MSVC and clang-cl on Windows where relevant. Include Rust, Zig, Go,
-Swift or a managed runtime when its shipped code is a useful peer. Record exact versions,
-flags, ABI, ISA, integer and floating-point policy, safety, allocation, reclamation and worker
-count. Compare under matching contracts first. Report separately any tuned library, explicit
-SIMD, different runtime or best shipping configuration that changes those contracts.
-Describe missing tools or platforms precisely.
+  - Zero annotations. If a check can only be made sound by asking the user to write something, it
+    is out of scope - say so and record why.
+  - False positives are the only thing that can kill this. Weigh every design choice by what it
+    would reject that is correct.
+  - Test summaries that cross a module boundary with fixtures under tests and verify
+    the standard-library resolution for outside scratch probes.
+  - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
+    in a module that imports std, watch it be reported, then remove it - a check that silently
+    reaches nothing looks exactly like a clean tree.
+  - A language rule must reach the same verdict in every build configuration, so never branch it on
+    something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
+    property of the callee and behaves like a property of the build, and it made a view visible in
+    devmode and invisible in release. Ask what actually happened to the call instead of asking
+    what was requested. Run the focused cases with
+    `-bc release` and `-bc devmode` explicitly.
+  - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
+    Measure it.
+  - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the
+    check is worth having.
 
-Verify the same outputs or checksums before comparing execution. Look at the final native
-disassembly, and at the IR of swc before and after its optimizer to explain the Swag lowering. Identify the actual inlined or
-out-of-line region, trip counts, dependencies, loads, stores, spills, calls and branches.
-Weight the changed path by its executions. Check matching and mismatching inputs and shared
-paths reached by the change. Instruction counts and assembly similarity alone do not establish
-a speedup. A different algorithm, allocator or runtime can explain a product gap without
-pointing to a backend rewrite.
+REPORT
 
-WORK IN FOCUSED ROUNDS
-
-  1. State the observed cost, the relevant compiler reference, the general property that
-     could remove the cost, and the observable behavior that the property preserves.
-  2. Preserve the baseline swc outside the checkout, and the revision of its sources. Capture
-     the baseline code of the target and the reachable hot paths relevant to the mechanism.
-     Keep sources, options and inputs identical across Swag revisions. Force regeneration
-     and isolate caches and output directories. Keep build and toolchain identities.
-  3. Edit the responsible lowering, analysis, allocation, instruction selection, encoding
-     or layout mechanism. Keep the proof general. Benchmark names, source locations and
-     constants fitted to one sample cannot decide eligibility. Explain the analysis cost.
-  4. Rebuild once for the coherent batch. Run the smallest focused correctness checks and
-     verify output for the compared inputs. Inspect changed final code in the target,
-     independent caller and counterexample, including reachable shared runtime paths,
-     changes with equal counts and functions added or removed by inlining.
-  5. Retain a batch only when it removes executed work or shortens a dependency on the hot
-     path without a reproducible regression. Include an explicit trip-count weighting for
-     any instruction, throughput, register or memory trade. Commit it with a `[prompt 10]`
-     prefix and the evidence in the commit body.
-     Continue with another credible gap if the current mechanism does not help.
-
-EVERY OPTIMIZATION SERVES EVERY PROGRAM
-
-An optimization that only reaches benchmark programs is forbidden, whatever its gain and however
-correct its proof. Before committing an optimization, build with the compiler of before and with
-the new one, in release and in release-safe, swc itself, the applications and the examples, and
-compare the code. When none of these programs changes, drop the optimization. A counter in the
-new pass, printed by a throwaway build of the compiler, names the functions that it changed.
-Then write the same computation again as another ordinary program: other names, types, sizes and
-order of the operands, local data in place of global data. The optimization must reach it too.
-
-A pass that lists the exact instructions, counts or blocks of one loop, or that writes another
-algorithm in place of the one that it recognizes, fails this rule. Find the smaller property that
-the loop shares with other code, or leave the gap and report it. The commit body names the real
-functions that changed. "Only one benchmark binary changes" is the reason to drop a batch, not
-evidence of its safety. The same rule removes an optimization that is already in the compiler.
-
-MEASURE AT USEFUL BOUNDARIES
-
-Static evidence and correctness can justify landing a batch on a busy machine. Label that
-result as unconfirmed until a runtime comparison resolves it. When useful, compare preserved
-executables on the same host, using the same inputs and measurement boundary. Warm both
-versions, pin comparable cores when possible, alternate the order, include unchanged-binary
-controls and retain every sample with the host and toolchain details. Avoid overlapping
-the timing with this session's builds and tests. Repeat a clear slowdown in an independent
-block. Revise or revert a reproducible regression, including layout regressions established
-from the emitted bytes and actual hot path.
-
-At a session milestone repeat the selected real consumers and focused cases on the combined
-revision when comparable timing is available. Reproduce commands and input generation in the
-session report with the tested revisions, output checks, hashes, static work and sample
-dispersion. Keep a case set fixed across any before/after comparison and report per-case
-ratios before any aggregate. Record exactly which measurements remain pending.
-
-GLOBAL RESULT
-
-The coordinator states the global result regularly: after each push, and at least once an hour
-while the agents work. It gives:
-
-  - the programs where Swag is ahead, out of the total, and each program where it is not, with
-    its ratio to the fastest reference;
-  - the time of release-safe over release, as the geometric mean, the median and the worst
-    programs;
-  - what changed since the previous report, the batches pushed, and the revision and date of the
-    complete measurement that the figures come from. Say which gains that measurement does not
-    include yet.
-
-UPDATE THE BENCHMARK RESULTS
-
-The published results come only from a complete measurement: every program, in release, in
-release-safe and with every reference, on one revision of origin/master and one host, in one
-run. Never replace some rows with a later measurement or mix revisions. If
-bench/codegen-benchmark/run.py cannot time release-safe in that run, teach it first.
-
-Make a complete measurement about every five retained batches, after a gain or a loss that
-changes the global result, and at the end. Each one updates reports/results.md and
-reports/swag-75.html of bench/codegen-benchmark, and
-reference/modules/web/src/performance.md, with the revision, host, compiler versions, CPU pinning
-and run count. Commit them as their own batch and push them. Neither agent builds or times
-anything else while it runs.
-
-WHEN THE CAMPAIGN ENDS
-
-The campaign ends when a complete measurement on the combined revision of both tracks shows
-Swag ahead on 100% of the programs, and its results are published and pushed. Until then,
-both tracks keep working: a round without a gain, a hard program or a small remaining gap is not
-a reason to stop. The safety cost track then finishes its batch and records what release-safe
-still adds, program by program. Only a cutoff that the owner asked for, or an external blocker
-described precisely, stops the campaign earlier, and neither completes it.
-
-Leave the best validated revision pushed and identify pending work. The backlog holds only
-open, actionable decisions. Keep completed investigations in Git history and the session report,
-which gives for each track what was gained and what remains.
+Per round: the check, the tests added, the sweep result, every hit and which bucket it went in. At
+the end: what the language now guarantees, always-on, with no annotation - written as prose a user
+could read.
 ```
 
 ---

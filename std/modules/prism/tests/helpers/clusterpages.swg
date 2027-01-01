@@ -98,6 +98,13 @@ func splitClusterPages(head: StreamedGeometry, view: GeometryView, grid: Cluster
     return result
 }
 
+// Fills a chunk of pages up to where its next page can start.
+func padClusterPage(words: *Array!{u8})
+{
+    let unit = cast(u64, ClusterPagePool.PageUnit) * 4
+    words.resize((words.count + unit - 1) / unit * unit)
+}
+
 // Push constants of the page decode below.
 struct PageDecodeConstants
 {
@@ -147,7 +154,7 @@ private const PageDecodeSource = """
         if item < (counts >> 16) * 3
         {
             let at    = vertices * 18 + item * 4
-            let place = cornerPosition(push.pages, push.page << ClusterPageCornerBits, item)
+            let place = cornerPosition(push.pages, cornerAddressOf(push.page), item)
             writableAt!{u32}(push.output)[at] = page.vertexOf(item)
             output[at + 1] = place.x
             output[at + 2] = place.y

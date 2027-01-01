@@ -3,12 +3,13 @@
 
 // Decoding of the packed pages of clusters. [[Prism.ClusterPage]] writes the pages, and decodes them on the CPU by the same functions.
 //
-// A page is in the words of its chunk of the pool. A corner address names a corner of a page: the page above
-// `ClusterPageCornerBits` bits, then the corner. An indexed draw of a cluster takes the address of its first corner as its vertex
+// A page is in the words of its chunk of the pool, and starts at a multiple of `1 << ClusterPageUnitBits` words. A corner address names
+// a corner of a page: the place of the page, in these units, above `ClusterPageCornerBits` bits, then the corner. An indexed draw of a cluster takes the address of its first corner as its vertex
 // offset, so the index of a vertex holds the page above the same bits, then the vertex in the page.
 
 const ClusterPageCornerBits = 10_u32
 const ClusterPageCornerMask = (1_u32 << ClusterPageCornerBits) - 1
+const ClusterPageUnitBits   = 4_u32
 
 // The head of a page. Its indices, its vertices and its second stream follow.
 struct ClusterPageHead
@@ -54,7 +55,10 @@ struct ClusterPageView
 }
 
 // Returns the page of a corner address of a chunk, by the descriptor of the chunk.
-func pageOf(chunk, address: u32)->ClusterPageView => {bufferAt!{u32}(chunk), address >> ClusterPageCornerBits}
+func pageOf(chunk, address: u32)->ClusterPageView => {bufferAt!{u32}(chunk), (address >> ClusterPageCornerBits) << ClusterPageUnitBits}
+
+// Returns the address of the first corner of the page that starts at a word of its chunk.
+func cornerAddressOf(page: u32)->u32 => (page >> ClusterPageUnitBits) << ClusterPageCornerBits
 
 impl ClusterPageView
 {

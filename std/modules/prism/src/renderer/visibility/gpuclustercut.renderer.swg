@@ -584,6 +584,48 @@ impl Renderer
         }
     }
 
+    // Counts in `counts` the instances of each mesh that the GPU can keep in shadow view `view`, and
+    // reports whether it did: a world without blocks would test every instance in every view.
+    mtd countShadowCasters(world: *const RenderWorld, view: *const ShadowView, counts: *Array!{u32})->bool
+    {
+        let records = ref .drawTable().cullRecords
+        if not world.still or world.stillBlocks.isEmpty() or records.count != world.slotCount()
+        {
+            return false
+        }
+
+        counts.clear()
+        counts.resize(.meshFirst.count - 1)
+        let planes = CullPlanes.from(view.viewProjection)
+        for ref block in world.stillBlocks
+        {
+            let inside = planes.classify(block.box)
+            if inside == .Outside
+            {
+                continue
+            }
+
+            for slot in block.first until block.end
+            {
+                let record = ref records[slot]
+                if record.mesh >= counts.count
+                {
+                    continue
+                }
+
+                // The GPU rounds the same test otherwise.
+                var box = WorldBox{record.center, record.extent}
+                box.extent += box.center.absolute() * 1e-6 + box.extent * 1e-4
+                if inside == .Inside or planes.classify(box) != .Outside
+                {
+                    counts[record.mesh] += 1
+                }
+            }
+        }
+
+        return true
+    }
+
     // Decides from the wanted indices the frame slot `slot` read back which instances keep their
     // classic level, sorts the queued views into the buckets of their primitive, mirroring and
     // pool chunk, and prepares the cut of the frame of the slot. Leaves no bucket without a view.
@@ -1050,22 +1092,26 @@ impl Renderer
                 leaders.add(caster.pipeline, caster.run)
             }
 
-            // Opaque casters can share a run, while each keeps its own gate. Sum
-            // their bounds for each chunk once, then use that layout in every view.
-            var shadowRoom: Array!{u32}
-            shadowRoom.resize(shadowCasters.count * chunks)
-            for caster in shadowCasters
+            // Opaque casters can share a run, while each keeps its own gate. A view has room for the
+            // instances that reach it alone: a lamp sees few of those of a large scene.
+            var shadowRoom:  Array!{u32}
+            var viewCasters: Array!{u32}
+            for view in shadowViews
             {
-                let pages = .clusterTables.chunkPages[streaming.byPrimitive[caster.primitive]].toSlice()
-                let base  = cast(u64, caster.run) * chunks
-                for count, chunk in pages where count and chunk < chunks and .clusterPages.chunks[chunk].words.isValid()
+                let counted = .countShadowCasters(world, ref .shadows.views[view], ref viewCasters)
+                shadowRoom.clear()
+                shadowRoom.resize(shadowCasters.count * chunks)
+                for caster in shadowCasters
                 {
-                    shadowRoom[base + chunk] += cast(u32, Math.min(caster.room, caster.slots * count))
+                    let pages  = .clusterTables.chunkPages[streaming.byPrimitive[caster.primitive]].toSlice()
+                    let base   = cast(u64, caster.run) * chunks
+                    let placed = counted ? cast(u64, viewCasters[caster.mesh]) : caster.slots
+                    for count, chunk in pages where placed and count and chunk < chunks and .clusterPages.chunks[chunk].words.isValid()
+                    {
+                        shadowRoom[base + chunk] += cast(u32, Math.min(caster.room, placed * count))
+                    }
                 }
-            }
 
-            for _ in shadowViews.count
-            {
                 for capacity in shadowRoom
                 {
                     buckets.add({draws: {capacity: try clusterBucketCapacity(capacity, drawLimit)}})
@@ -1074,11 +1120,12 @@ impl Renderer
                 // A classic level drawn from the GPU must be on it.
                 for caster in shadowCasters
                 {
-                    let gpu = ref .primitives[caster.primitive]
+                    let gpu    = ref .primitives[caster.primitive]
+                    let placed = counted ? viewCasters[caster.mesh] : cast(u32, caster.slots)
                     for level in gpu.levelCount
                     {
                         let resident = level >= gpu.levelResident and .meshLevels[gpu.levelFirst + level].indices.isValid()
-                        buckets.add({draws: {capacity: resident ? cast(u32, caster.slots) : 0}, instanced: true})
+                        buckets.add({draws: {capacity: resident ? placed : 0}, instanced: true})
                     }
                 }
             }
@@ -1540,8 +1587,9 @@ impl Renderer
         let streaming = .meshStreaming
         for caster, index in last.casters
         {
-            // A room never shrinks below every cluster of one instance, so that each run of
-            // buckets holds a draw.
+            // A room of the camera never shrinks below every cluster of one instance, so that each
+            // run of buckets holds a draw. That of a caster, which every shadow view reserves,
+            // keeps what few clusters take.
             let feedback = reports[index]
             var clusters = 1_u64
             if streaming and
@@ -1601,7 +1649,7 @@ impl Renderer
 
                 if not last.retainsShadows or feedback.run > caster.room
                 {
-                    shortShadow = culling.casterRoom(caster.primitive).observe(feedback.run, caster.room, clusters) or shortShadow
+                    shortShadow = culling.casterRoom(caster.primitive).observe(feedback.run, caster.room, Math.min(clusters, GpuCulling.LeastCasterRoom)) or shortShadow
                 }
             }
 

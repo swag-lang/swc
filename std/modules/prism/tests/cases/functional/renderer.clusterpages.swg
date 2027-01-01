@@ -43,14 +43,16 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     let streams = GeometryStreams.build(ref shape)
     let dag = MeshPageCook.build(ref shape, geometryHead(ref shape, streams), streams.view(shape.indices.toSlice()), uploadReady: true)
     let page = dag.parts[0].toSlice()
-    let room = page.count * 2 + cast(u64, ClusterPagePool.SpareWords) * 4
+    let unit = cast(u64, ClusterPagePool.PageUnit) * 4
+    let next = (page.count + unit - 1) / unit * unit     // A page starts at a whole unit.
+    let room = next + page.count + cast(u64, ClusterPagePool.SpareWords) * 4
     var pool: ClusterPagePool
     defer pool.releaseAll(gpu)
 
     let first  = expect pool.reserve(gpu, page.count, room)
     let second = expect pool.reserve(gpu, page.count, 0)
     Swag.require(first.chunk != ClusterPagePool.NoChunk and first.chunk == second.chunk)
-    Swag.require(first.byteOffset() == 0 and second.byteOffset() == page.count)
+    Swag.require(first.byteOffset() == 0 and second.byteOffset() == next)
     Swag.require(pool.payloadBytes == page.count * 2 and pool.committedBytes == room)
     Swag.require(device.bufferWrites.isEmpty())
 

@@ -622,7 +622,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     // shrinks to what they ask for after a few frames ([[MeasuredRoom.DecayFrames]]).
     let streaming = unwrap onGpu.meshStreaming
     let clusters  = cast(u64, streaming.meshes[streaming.byPrimitive[0]].clusters.clusters.count)
-    let start     = clusters * onGpu.viewState.gpuCulling.startCasters
+    let start     = Math.min(clusters, GpuCulling.LeastCasterRoom) * onGpu.viewState.gpuCulling.startCasters
     let room      = onGpu.viewState.gpuCulling.casterRooms[0].room
     Console.printf("seeded cluster shadows: % CPU cluster draws over 12 frames against % on the CPU; room for % caster clusters per view at first, % once settled\n",
                    onGpu.viewState.gpuCulling.cpuClusterDraws - before,

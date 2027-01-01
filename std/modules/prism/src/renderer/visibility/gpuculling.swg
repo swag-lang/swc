@@ -365,8 +365,8 @@ struct GpuCulling
     // and the words of the casters' value pool; the draws each cluster bucket of a primitive holds
     // for the camera, beyond those of its queued views, and the words of the camera's value pool;
     // the seeds the instance culling may append, which bound the views the cut resolves. Before a
-    // frame asks, a primitive has room for every cluster of `startCasters` instances in each
-    // shadow view, and the camera for every cluster and seed of every instance slot. The last
+    // frame asks, a primitive has room for a few clusters of `startCasters` instances in each
+    // shadow view ([[GpuCulling.casterRoomOf]]), and the camera for every cluster and seed of every instance slot. The last
     // frame read back drew `classicCasters` seeded casters at their classic level,
     // `overflowCasters` of them for lack of room, and `classicCameras` of the camera's seeded
     // instances at their classic level, `overflowCameras` of them for lack of room;
@@ -488,6 +488,9 @@ impl GpuCulling
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
     const DemandOnly = Shading.DemandOnly
+
+    // Fewest draws the cluster buckets of a caster hold in each shadow view.
+    const LeastCasterRoom = 8_u64
 
     // Marks a primitive of the culling input whose instances seed the views of the cluster cut
     // ([[ClusterSeeding]]).
@@ -658,11 +661,13 @@ impl GpuCulling
     }
 
     // Returns the draws each cluster bucket of primitive `primitive`, of `clusters` clusters, holds
-    // in a shadow view whose casters are seeded: what earlier frames asked for, or every cluster
-    // of `startCasters` instances before any did.
+    // in a shadow view whose casters are seeded: what earlier frames asked for, or
+    // `LeastCasterRoom` for each of `startCasters` instances before any did. Every view holds that
+    // room, so the clusters of a whole mesh would reserve far more than its shadows draw: a caster
+    // that finds no room draws its classic level, and its room grows for the next frame.
     mtd const casterRoomOf(primitive: u32, clusters: u64)->u64
     {
-        let start = clusters * .startCasters
+        let start = Math.min(clusters, LeastCasterRoom) * .startCasters
         return primitive < .casterRooms.count ? .casterRooms[primitive].of(start) : start
     }
 

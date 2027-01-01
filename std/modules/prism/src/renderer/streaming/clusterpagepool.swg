@@ -10,40 +10,43 @@ struct PoolRun
 }
 
 // Hands out runs of a fixed number of elements, the first free run that fits; freed runs merge
-// with their neighbours.
+// with their neighbours. Every run starts at a multiple of `unit`.
 struct RunAllocator
 {
     free: Array!{PoolRun}     // Free runs in increasing order, never adjacent.
+    unit: u32 = 1
 }
 
 impl RunAllocator
 {
     const NoRun = Swag.U32.Max
 
-    func create(capacity: u32)->RunAllocator
+    func create(capacity: u32, unit = 1_u32)->RunAllocator
     {
-        var result: #returntype
+        var result = RunAllocator{unit: unit}
         result.free.add({0, capacity})
         return result
     }
 
-    // Returns the first element of a run of `count` elements, or `NoRun` when none is free.
-    mtd allocate(count: u32)->u32
+    // Returns a run that holds `count` elements, which starts at `NoRun` when none is free. It takes
+    // whole units, or what is left of the last one.
+    mtd allocate(count: u32)->PoolRun
     {
         for ref run, index in .free where run.count >= count
         {
-            let first = run.first
-            run.first += count
-            run.count -= count
+            let over   = count % .unit
+            let result = PoolRun{run.first, over ? Math.min(run.count, count + .unit - over) : count}
+            run.first += result.count
+            run.count -= result.count
             if not run.count
             {
                 .free.removeAtOrdered(index)
             }
 
-            return first
+            return result
         }
 
-        return NoRun
+        return {NoRun, 0}
     }
 
     // Gives back a run that `allocate` handed out.
@@ -89,7 +92,7 @@ struct ClusterPageChunk
     bytes:   u64     // Buffer allocation, including guard words and backend padding.
 }
 
-// Where the pool placed one page: the run of words it takes in its chunk.
+// Where the pool placed one page: the run of words it takes in its chunk, up to the next page.
 struct ClusterPagePlace
 {
     chunk: u32 = ClusterPagePool.NoChunk
@@ -99,11 +102,10 @@ struct ClusterPagePlace
 
 impl ClusterPagePlace
 {
-    // Returns the corner address of the first corner of the page: its first word above the
-    // `CornerBits` bits of its corner. An indexed draw of the page takes it as its vertex offset
+    // Returns the corner address of the first corner of the page ([[Shading.cornerAddressOf]]). An indexed draw of the page takes it as its vertex offset
     // over the indices of the page, so that each vertex of the draw names its page and its place
     // there (`shaders/clusterpage.swg`).
-    mtd const corner()->u32 => .words.first << ClusterPagePool.CornerBits
+    mtd const corner()->u32 => Shading.cornerAddressOf(.words.first)
 
     // Returns the first index of the page, among the 16-bit indices of its chunk.
     mtd const firstIndex()->u32 => (.words.first + ClusterPage.HeadWords) * 2
@@ -129,7 +131,8 @@ struct RetiredClusterChunk
 // each vertex of the draw its page.
 //
 // A page goes to the first chunk with room for its words, or to a new chunk; a chunk is released
-// with its last page. A write reaches the chunk after the work already submitted, which may still
+// with its last page. A new chunk takes as much as all the live ones: every list of draws is split by
+// chunk, in every view, so their number must not follow the size of the scene. A write reaches the chunk after the work already submitted, which may still
 // read the page that occupied the run before.
 struct ClusterPagePool
 {
@@ -147,11 +150,13 @@ impl ClusterPagePool
     // The file of the shaders that read the pages.
     const SwagFile = #run swagFile("clusterpage.swg", #include("../shaders/clusterpage.swg"))
 
-    // Words of one chunk, and bits of the corner of a page in a corner address: the address of
-    // the last corner of the last word fits the 31 bits of a vertex offset.
+    // Words of the pages of the smallest chunk, when memory allows it, then bits of the corner of a
+    // page in a corner address, and words that the 31 bits of a vertex offset can reach.
     const ChunkWords = 1_u32 << 21
     const SpareWords = 4_u32     // After the pages: the last fields of the last one are read with the words that follow.
     const CornerBits = Shading.ClusterPageCornerBits
+    const PageUnit   = 1_u32 << Shading.ClusterPageUnitBits
+    const ReachWords = 1_u64 << (31 - CornerBits + Shading.ClusterPageUnitBits)
 
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
     #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))
@@ -172,10 +177,10 @@ impl ClusterPagePool
         var place: ClusterPagePlace
         for ref chunk, number in .chunks where chunk.words.isValid()
         {
-            let first = chunk.runs.allocate(words)
-            if first != RunAllocator.NoRun
+            let run = chunk.runs.allocate(words)
+            if run.first != RunAllocator.NoRun
             {
-                place = {cast(u32, number), {first, words}, bytes}
+                place = {cast(u32, number), run, bytes}
                 break
             }
         }
@@ -188,8 +193,7 @@ impl ClusterPagePool
                 return place
             }
 
-            let first = .chunks[number].runs.allocate(words)
-            place = {number, {first, words}, bytes}
+            place = {number, .chunks[number].runs.allocate(words), bytes}
         }
 
         .chunks[place.chunk].pages += 1
@@ -332,11 +336,31 @@ impl ClusterPagePool
         chunk.bytes = 0
     }
 
+    // Returns the bytes of the next chunk: those of all the live chunks, within half of what the
+    // device has left, one storage binding and the reach of a corner address.
+    private mtd const chunkBytes(device: IDevice)->u64
+    {
+        let least = cast(u64, ChunkWords + SpareWords) * 4
+        let bound = device.features().maxStorageBufferBytes
+        var bytes = Math.min(.committedBytes & ~3_u64, ReachWords * 4)
+        if bound
+        {
+            bytes = Math.min(bytes, bound & ~3_u64)
+        }
+
+        if device is VulkanDevice as vulkan
+        {
+            bytes = Math.min(bytes, (vulkan.availableMemory() / 2) & ~3_u64)
+        }
+
+        return Math.max(bytes, least)
+    }
+
     // Creates a chunk, in the place of a released one when there is one, and returns its number.
     private mtd addChunk(device: IDevice, words: u32, room: u64)->u32 fail
     {
         let minimum = cast(u64, words + SpareWords) * 4
-        var desc = BufferDesc{size: Math.min(room & ~3_u64, cast(u64, ChunkWords + SpareWords) * 4), usage: .Storage | .Index}
+        var desc = BufferDesc{size: Math.min(room & ~3_u64, .chunkBytes(device)), usage: .Storage | .Index}
         if desc.size < minimum
         {
             return NoChunk
@@ -377,7 +401,7 @@ impl ClusterPagePool
         .committedBytes += committed
         defer #fail .releaseChunk(device, ref chunk)
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
-        chunk.runs    = RunAllocator.create(cast(u32, desc.size / 4) - SpareWords)
+        chunk.runs    = RunAllocator.create(cast(u32, desc.size / 4) - SpareWords, PageUnit)
         if number == .chunks.count
         {
             .chunks.add(#move chunk)

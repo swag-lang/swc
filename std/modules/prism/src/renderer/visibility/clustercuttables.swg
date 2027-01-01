@@ -418,7 +418,7 @@ impl ClusterCutTables
     // Returns the text of a stage of the cut.
     private func swagStageOf(entry: string)->StageSource
     {
-        return stageOf(entry, [SwagCommon, SwagCullRecords, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))])
+        return stageOf(entry, [SwagCommon, SwagCullRecords, Renderer.SwagLod, Renderer.SwagCutRecords, ClusterPagePool.SwagFile, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))])
     }
 
     // Returns the stage of pass `mode`.

@@ -992,3 +992,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Crops retain the lens center and partial coverage shows no dark fringe in the
   combined bloom and optics path.
 - Related: std.prism.postprocess.003, std.prism.postprocess.042, std.prism.025
+
+### std.prism.postprocess.045 — Match the dark areas of an imported Unreal view
+
+- Tags: #bug #gpu #rendering #image
+- Evidence: DerelictCorridor, textured direct light without shadows, each view cropped to the same field as the
+  Unreal capture. The darkest 40% of the picture is 2 times brighter than in Unreal on camera 20, 1.7 times on
+  camera 26, and 1.1 to 1.6 times on most others, while bright areas stay within 10%. Camera 20
+  lacks the darkening toward the edges; camera 26 has a gray haze around the window and lifted cracks in the rubble.
+  The Scope viewport was wider than the Unreal one, which weakens the vignette inside the crop.
+- Next: Capture both renderers at the same aspect ratio, then disable the vignette, the bloom, the fog and the
+  local exposure in turn, in both, on cameras 20, 26, 23 and 8.
+- Done when: The dark areas of these cameras are within 10% of Unreal with the imported settings alone.
+- Related: std.prism.postprocess.040, std.prism.postprocess.044

@@ -129,11 +129,12 @@ impl StandPages
         let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
         var words:   Array!{u8}
         var corners: Array!{u32}
-        words.resize(12)
+        words.resize(cast(u64, ClusterPagePool.PageUnit) * 4)
         for page, i in split.pages
         {
-            let first = cast(u32, words.count / 4) << Shading.ClusterPageCornerBits
+            let first = Shading.cornerAddressOf(cast(u32, words.count / 4))
             words.add(page.toSlice())
+            padClusterPage(ref words)
             for index in split.indices[i]
             {
                 corners.add(first | index)

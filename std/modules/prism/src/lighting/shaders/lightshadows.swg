@@ -265,8 +265,10 @@ impl ShadowReceiver
 
             taps = clamp(half, splat2(least), splat2(Swag.max(least, 8)))
         }
-        else if isSoft or least > 1
+        else
         {
+            // Light that grazes a surface crosses many depths within the taps of even the narrowest filter.
+            //
             // The projection of both tangents has the same divisor, and a triangle is flat in the depth of the map. Its correction is
             // limited to ten texels along the axis of the light.
             let dx    = transform(.toView, withAlpha(surface.dx, 0))
@@ -339,7 +341,7 @@ impl ShadowReceiver
            Swag.vecAll(.at.xy - texel >= low) and
            Swag.vecAll(.at.xy + texel <= high)
         {
-            lit = .isPerspective and not isSoft ? map.compareFlat(.at) : map.compareNine(.at, slope, magnification)
+            lit = .isPerspective and Swag.vecAll(slope == 0) ? map.compareFlat(.at) : map.compareNine(.at, slope, magnification)
         }
         else
         {

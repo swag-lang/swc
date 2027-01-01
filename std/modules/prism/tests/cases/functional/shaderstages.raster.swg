@@ -122,7 +122,7 @@ impl RasterScene
         let view    = streams.view(shape.indices.toSlice())
         let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
         let count   = cast(u32, split.pages.count)
-        result.pages.resize(12)
+        result.pages.resize(cast(u64, ClusterPagePool.PageUnit) * 4)
 
         // A list has its slots, its arguments, and the same for the second list. The first list of the instances also overflows.
         result.culled.resize(64 + count * 16)
@@ -142,8 +142,9 @@ impl RasterScene
         {
             let at = result.pages.count / 4
             result.pages.add(page.toSlice())
+            padClusterPage(ref result.pages)
             result.culled[slots + i] = cast(u32, i) % Instances
-            let command: [5] u32 = [cast(u32, split.indices[i].count), 1, 0, cast(u32, at) << Shading.ClusterPageCornerBits, slots + cast(u32, i)]
+            let command: [5] u32 = [cast(u32, split.indices[i].count), 1, 0, Shading.cornerAddressOf(cast(u32, at)), slots + cast(u32, i)]
             for word, j in command
             {
                 result.culled[arguments + i * 5 + j] = word

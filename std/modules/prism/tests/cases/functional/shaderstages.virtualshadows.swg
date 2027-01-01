@@ -11,10 +11,10 @@ using Core, Core.Math
     let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
     for page in split.pages.toSlice()[0 until 3]
     {
-        // The page starts at some word of its chunk, with narrow then with wide indices.
+        // The page starts past the first unit of its chunk, with narrow then with wide indices.
         for isWide in [false, true]
         {
-            const First = 5_u32
+            const First = 3 * ClusterPagePool.PageUnit
             let geometry = expect ClusterPage.decode(page.toSlice())
             let vertices = cast(u32, geometry.vertices.count)
             let corners  = cast(u32, geometry.indices.count)
@@ -243,6 +243,7 @@ private func sortLists(bytes: *Array!{u8})
     {
         starts.add(cast(u32, chunk.count / 4))
         chunk.add(page.toSlice())
+        padClusterPage(ref chunk)
     }
 
     var cut: Array!{u32}
@@ -256,7 +257,7 @@ private func sortLists(bytes: *Array!{u8})
     let drawsAt = cast(u32, cut.count)
     for i in Runs * RunRoom
     {
-        let page = i < 3 * RunRoom ? i : starts[i % starts.count] << Shading.ClusterPageCornerBits
+        let page = i < 3 * RunRoom ? i : Shading.cornerAddressOf(starts[i % starts.count])
         let shared = i / RunRoom == 2     // The draws of the third run take the same indices.
         cut.add([shared ? 90 : 90 + i, 1, shared ? 12 : i * 3, shared ? 0 : page, i % RunRoom])
     }

@@ -259,9 +259,9 @@ private func storeVector(words: [*] u32, at: u32, v: F32x4)
     words[at + 3] = bits.w
 }
 
-// Returns the first index, in its chunk, of the page at a corner: the corner has 10 bits below the page, which has a head of 16 words
+// Returns the first index, in its chunk, of the page at a corner address, after the head of the page
 // ([[Prism.ClusterPagePlace.firstIndex]]).
-private func pageFirstIndex(corner: u32)->u32 => ((corner >> 10) + 16) * 2
+private func pageFirstIndex(corner: u32)->u32 => (((corner >> ClusterPageCornerBits) << ClusterPageUnitBits) + cast(u32, #sizeof(ClusterPageHead) / 4)) * 2
 
 // A box by its corners.
 private struct CornerBox

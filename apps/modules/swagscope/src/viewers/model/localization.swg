@@ -70,7 +70,7 @@ struct Texts
     ui_FrameTimingCpu:             string = "CPU %{f1} ms"
     ui_FrameTimingGpu:             string = "CPU %{f1} ms · GPU %{f1} ms"
     ui_FrameTimingWaiting:         string = "Waiting for a measured frame."
-    cmd_ResetModelOptions:         string = "Reset View to Defaults"
+    cmd_CleanRender:               string = "Clean Render"
     ui_ViewSettingsReset:          string = "View settings reset."
     ui_Degrees:                    string = "%°"     // An angle in degrees.
     ui_Animation:                  string = "Animation"

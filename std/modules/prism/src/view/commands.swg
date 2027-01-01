@@ -90,6 +90,14 @@ struct ColorLutArguments
     public path: String     // A `.cube` file in the unit sRGB domain, or an empty path to clear the look.
 }
 
+// Selects the rendered views cleaned by [[Prism.ViewCommands.CleanRender]].
+struct CleanRenderArguments
+{
+    view:  u32       // One-based rendered view number. Omit to use `views:` or clean all rendered views.
+    views: String    // Comma-separated one-based rendered view numbers.
+    all:   bool      // Cleans every rendered view in the target.
+}
+
 // Exposes camera, picking, and render diagnostics for a view owned by a host.
 //
 // The host owns the camera and controls when to submit and present frames. Register these commands
@@ -123,6 +131,7 @@ struct ViewCommands
         // Called after the view took another material variant, to request or schedule a frame. The
         // variant commands need it and `summary`.
         variantChanged: maybe func||()->CameraChange
+
     }
 }
 
@@ -136,6 +145,14 @@ impl ViewCommands
         argumentHelp: "Pass yawDegrees:, pitchDegrees:, distance:, x:, y: and z:. Pitch is within 89 degrees, distance is positive, and x, y and z are the world-space target.",
         argumentType: CameraPose,
         argumentRequired: true}
+
+    // Restores high quality settings and hides overlays and the renderer HUD on selected renders.
+    const CleanRender = Commands.Spec{
+        name: "prism.view.render.clean",
+        title: "Clean Render",
+        description: "Restore high quality settings and remove overlays and HUD text from selected rendered views.",
+        argumentHelp: "Omit arguments to clean all rendered views, pass view: with one one-based number, views: with comma-separated one-based numbers, or all: true.",
+        argumentType: CleanRenderArguments}
 
     // Reads the current camera as a [[Prism.ViewCameraState]].
     const ReadCamera = Commands.Spec{
@@ -270,6 +287,39 @@ impl ViewCommands
              invoke: func|provider = me|(_, arguments, receive) fail
              {
                  try setCommandCamera(provider.camera, arguments)
+                 let change = provider.cameraChanged()
+                 if receive
+                 {
+                     try receive(change)
+                 }
+             }},
+            {spec: CleanRender, invoke: func|provider = me|(_, arguments, receive) fail
+             {
+                 var request: CleanRenderArguments
+                 let parsed = try Commands.parse(ref request, arguments)
+                 let hasView = parsed.isSet(ref request.view)
+                 let hasViews = parsed.isSet(ref request.views)
+                 let hasAll = parsed.isSet(ref request.all)
+                 if cast(u32, hasView) + cast(u32, hasViews) + cast(u32, hasAll) > 1 or
+                    hasView and not request.view or hasViews and request.views.isEmpty() or
+                    hasAll and not request.all
+                 {
+                     fail BadParameterError{"Choose one positive view number, a nonempty view list, or all: true"}
+                 }
+
+                 if not hasView and not hasViews and not hasAll
+                 {
+                     request.all = true
+                 }
+
+                 let allSelected = try provider.view.cleanRender(request)
+                 if let options = provider.options where allSelected
+                 {
+                     options.options.select(.High)
+                     options.options.hud.visible = false
+                     options.apply()
+                 }
+
                  let change = provider.cameraChanged()
                  if receive
                  {

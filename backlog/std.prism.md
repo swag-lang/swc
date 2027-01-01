@@ -1026,7 +1026,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: Swag Scope's model viewer restates Prism's vocabulary by hand: the cases of
   `Prism.ScreenSpaceDebugView`, `Prism.ProbeDebugView` and `Prism.RenderQuality`, their labels,
   their availability on the device and the command names that select them
-  (`viewers/model/viewer.swg`, `scope.model.setDiagnostic`). A view Prism adds reaches no host
+  (`viewers/model/viewer.swg`, `prism.view.render.diagnostic.set`). A view Prism adds reaches no host
   until each host copies it, and each host words and groups it differently. std.prism.027 keeps
   `Gui` tools with the application, and `Prism.ViewCommands` already gives camera, picking and
   timing operations to any host through `Core.Commands` without a GUI.
@@ -1896,7 +1896,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     2,659 times. Measure root reduction, spatial visibility and group-level LOD for these
     repeated draws. Slice the remaining full traced placement rebuild and compare complete
     fixed views before resuming the route.
-  - Scope now exposes `scope.model.renderView.clusters`. Colors identify packed
+  - Scope now exposes `prism.view.render.view.clusters`. Colors identify packed
     cluster pages, gray marks conventional levels. At a fixed 3 m on one isolated
     SM_MassiveSandstoneCliff_03, the old inspection path shaded the whole scene
     before replacing it. The debug draw itself took 0.11 ms. Median GPU time

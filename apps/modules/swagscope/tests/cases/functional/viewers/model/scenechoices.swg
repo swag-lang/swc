@@ -68,10 +68,10 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
     let view = assume cast(*ModelView, window.currentView)
     discard showModelFrame(ref host, window, view)
 
-    let cameras = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.camera.get"}""")
+    let cameras = expect window.lens.runMcpCommand(#raw """{"name":"prism.view.scene.camera.get"}""")
     Swag.require(Utf8.contains(cameras, "Plan"), cameras)
     Swag.require(Utf8.contains(cameras, #raw """"orthographic":true"""), cameras)
-    discard expect window.lens.runMcpCommand(#raw """{"name":"scope.model.camera.select","arguments":{"camera":1}}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.scene.camera.select","arguments":{"camera":1}}""")
     host.pump()
     Swag.require(view.selectedCamera == 1 and view.camera.isOrthographic())
 

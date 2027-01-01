@@ -126,13 +126,27 @@ func eligibleCluster(mesh: *const StreamedMesh, cluster: *const MeshCluster)->bo
            (mesh.priority > 0 or cluster.resident)
 }
 
+// The pool reserves whole aligned runs, not just the payload bytes charged to mesh admission.
+// A resident page can occupy the shorter final run of a chunk, so use its actual run then.
+func clusterRunBytes(cluster: *const MeshCluster)->u64
+{
+    if cluster.resident or cluster.uploadSequence
+    {
+        return cast(u64, cluster.place.words.count) * 4
+    }
+
+    let bytes = cluster.poolBytes()
+    let unit  = cast(u64, ClusterPagePool.PageUnit) * 4
+    return bytes + (unit - bytes % unit) % unit
+}
+
 func captureCluster(load: MeshClusterLoad, mesh: *const StreamedMesh, cluster: *const MeshCluster)->ClusterPlanEntry
 {
     let dag = ref mesh.clusters
     let needsRoot = not dag.isEmpty()
     let rootPages = needsRoot and cluster.group == dag.root() ? dag.groups[cluster.group].childCount : 0_u32
     let eligible = eligibleCluster(mesh, cluster)
-    return {load: load, chunk: cluster.place.chunk, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max, resident: cluster.resident,
+    return {load: load, chunk: cluster.place.chunk, bytes: eligible ? clusterRunBytes(cluster) : Swag.U64.Max, resident: cluster.resident,
             needsDrop: cluster.holdsResources(), needsRoot: needsRoot,
             rank: eligible ? ~orderedBits(load.priority) : Swag.U32.Max, rootPages: rootPages}
 }

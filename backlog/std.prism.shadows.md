@@ -815,8 +815,11 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   RTX 4050 and Iris Xe both left the opening dark at step 1; RTX also left it lit at
   step 4, and the next retained frame differed. The failure occurs at `334ba8e0a2`,
   which introduced the test, and at `7282126b49`. At `e8aeac52f8`, Iris Xe and llvmpipe
-  pass, while RTX 4050 still fails. The cause is not yet known.
-- Next: Trace caster changes, page invalidation, demand and page draws across that frame;
-  compare against the non-virtual path before changing the retained-page policy.
+  pass, while RTX 4050 still fails. At each caster switch on RTX, all 12 requested pages
+  were invalidated, 8 were drawn, and 4 retained stale depths until the next frame;
+  `shortSlots` and `deferred` were zero. The page quota, not invalidation, left the
+  opening on an old depth.
+- Next: Find how to keep the changed caster's visible shadow correct within the adaptive
+  page budget; measure the effect on frame time and large scenes before changing pacing.
 - Done when: Both adapters show the new caster set on the transition frame and the next
   retained frame matches it, without refreshing unrelated pages.

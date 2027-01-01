@@ -238,13 +238,13 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
                  other.prism.quality == .High and
                  other.settings.gridVisible)
     other.prism.globalIllumination.probeSpacing = 1
-    other.resetOptions()
-    Swag.require(other.prism.hud.frameRate and other.prism.hud.log and not other.prism.hud.memory and other.prism.hud.warnings)
+    discard expect other.runViewCommand(ModelCommands.CleanRender)
+    Swag.require(not other.prism.hud.visible and other.prism.quality == .High)
     Swag.require(other.prism.globalIllumination.probeSpacing == 0)
     let initial = ViewerSettings{}
     Swag.require(not other.settings.solarSky and
                  other.settings.solarMinute == initial.solarMinute and
-                 not other.settings.gridVisible)
+                 other.settings.gridVisible)
     Swag.require(g_ModelMemory.settings.solarMinute == 18 * 60 and g_ModelMemory.settings.gridVisible)
 }
 

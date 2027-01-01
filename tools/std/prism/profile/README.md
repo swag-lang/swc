@@ -297,9 +297,9 @@ translation and a stop. Compare the same projected surface points on each frame.
 the mean brightness alongside the variation so a missing reflection cannot pass for a
 stable one. A fixed screen rectangle during a turn measures different parts of the scene.
 
-For Bistro Exterior in Swag Scope, check the names with `scope.model.camera.get`.
+For Bistro Exterior in Swag Scope, check the names with `prism.view.scene.camera.get`.
 Start with Scooter at rest. Select the authored 51-second streaming route with
-`scope.model.camera.select camera: 2` and let it run continuously. Watch the shaded
+`prism.view.scene.camera.select camera: 2` and let it run continuously. Watch the shaded
 paving as the camera advances at 9.5–12.35 seconds, the pause at 16–17.4 seconds
 and the rapid turn at 18–20.8 seconds. Stepping the camera with individual commands
 can leave several still frames between poses and hide instability. For each segment

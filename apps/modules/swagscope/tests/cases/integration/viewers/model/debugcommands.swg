@@ -20,7 +20,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 }
 
 // The options keep to what a reader changes, and every drawing has its own switch.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.commands")]
 #test
 {
     let memory = Viewers.Model.g_ModelMemory
@@ -30,17 +30,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
-    Swag.require(view.views.bounds.id == 0 and view.views.normals.id == 0)
-    Swag.require(not view.gridSettings().visible)
+    completeViewerBackgroundLoad(ref host, ref view.load)
 
     let strings = Viewers.Model.texts()
     Swag.require(strings.ui_Inspect == "Inspection")
     discard host.render(window)
-    let middle = window.readingLine.surfaceRect().vertCenter()
-    for button in view.info.children
-    {
-        Swag.require(button.surfaceRect().width > 0 and Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
-    }
 
     Threading.waitUntil("the model view to present its current settings", func|host = ref host, view|()->bool
     {
@@ -49,6 +43,13 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     })
 
     Swag.require(not view.stale)
+    Swag.require(view.views.bounds.id == 0 and view.views.normals.id == 0)
+    Swag.require(not view.gridSettings().visible)
+    let middle = window.readingLine.surfaceRect().vertCenter()
+    for button in view.info.children where button != null
+    {
+        Swag.require(button.surfaceRect().width > 0 and Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
+    }
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
     Swag.require(view.settings.boundsVisible and view.stale)
     Swag.require(runModelLensRow(ref host, view, strings.cmd_HideBounds))
@@ -91,7 +92,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                  rows[4].label.text == strings.ui_RendererOptions and
                  rows[4].closesSheet)
     Swag.require(rows[5].kind == .Action and
-                 rows[5].label.text == strings.cmd_ResetModelOptions and
+                 rows[5].label.text == strings.cmd_CleanRender and
                  rows[5].closesSheet)
 
     var inspect: OptionSheet.Page
@@ -242,38 +243,30 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         }
 
         deref resetDriven = true
-        Swag.require(resetSheet.activateRow(Viewers.Model.texts().cmd_ResetModelOptions))
+        Swag.require(resetSheet.activateRow(Viewers.Model.texts().cmd_CleanRender))
         Swag.require(resetSheet.isClosed())
     }
 
     resetSheet.doModal(view.optionsButton, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(resetDriven)
-    let notice = unwrap view.resetNotice
-    Swag.check(notice.isLocallyVisible() and
-               notice.tone == .Done and
-               notice.message == "Réglages de la vue réinitialisés.")
-
-    Swag.check(view.prism.quality == .High and
+    Swag.check(not view.prism.hud.visible and view.prism.quality == .High and
                view.prism.globalIllumination.probeSpacing == 0 and
                view.prism.toneMapper == Prism.HighQualitySettings.toneMapper and
                view.prism.autoExposure.localStrength == Prism.HighQualitySettings.autoExposure.localStrength)
     Swag.check(view.camera.position() == position and view.player.paused)
-    let initial = Viewers.Model.ViewerSettings{}
     Swag.check(not view.settings.solarSky and
-               view.settings.solarMinute == initial.solarMinute and
-               view.settings.exposureStops == 0 and
+               view.settings.solarMinute == 390 and
+               view.settings.exposureStops == 0.5 and
                view.settings.environmentBackground)
-    Swag.check(not view.settings.gridVisible and
-               not view.settings.normalsVisible)
+    Swag.check(view.settings.gridVisible and view.settings.normalsVisible)
     Swag.check(Viewers.Model.g_RendererDefaults.globalIllumination.probeSpacing == 1 and
                Viewers.Model.g_ModelMemory.settings.exposureStops == 2 and
                Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")
 
     view.settings.exposureStops = 1
-    notice.hide()
-    discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
-    Swag.check(view.settings.exposureStops == 0 and view.resetNotice == notice and notice.isLocallyVisible())
+    discard runModelLensRow(ref host, view, strings.cmd_CleanRender)
+    Swag.check(view.settings.exposureStops == 1 and not view.prism.hud.visible)
 }
 
 // Loading a sky through the model's command replaces the background. A failed replacement
@@ -387,13 +380,13 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     var found: bool
     for entry in search.sections[0]!.entries where entry.title == title
     {
-        found = entry.id == "scope.model.configure" and
+        found = entry.id == "prism.view.configure" and
                 entry.arguments.count == 1 and
                 entry.arguments[0] == "diagnostic: reflections"
     }
 
     Swag.require(found)
-    view.sendCommandEvent("scope.model.configure", ["diagnostic: reflections"])
+    view.sendCommandEvent("prism.view.configure", ["diagnostic: reflections"])
     Swag.require(view.renderView() == .Reflections and view.diagnostic().name == "reflections")
     let reflections = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)

@@ -125,6 +125,8 @@ struct HudBadge
         key:         String     // Identity that [[Prism.DebugDraw.Hud.hit]] reports for its close mark.
         label:       String     // What differs.
         value:       String     // Optional reading after the label, such as `+1 EV`.
+        command:     String     // Optional external command associated with this badge; Prism does not run it.
+        shortcut:    String     // Host-supplied display text for the assigned shortcut; Prism only draws it.
         tone:        HudBadgeTone = .Inspection
         dismissible: bool         = true     // Whether the badge draws a close mark.
     }

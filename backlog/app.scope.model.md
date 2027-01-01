@@ -84,7 +84,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   some, Quality and Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens
   command (G, B and N for the grid, bounds and normals); no master switch gates them. The renderer's
   own buffers (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the
-  probe views and the instance BVH) are not options: `scope.model.setDiagnostic` names each of them
+  probe views and the instance BVH) are not options: `prism.view.render.diagnostic.set` names each of them
   for automation, and the lens lists them under Renderer Diagnostic once something is typed, until
   Prism describes them itself (std.prism.050). Every other renderer setting is in Prism's own
   options: the general options hold the defaults each model opens with until Scope
@@ -95,7 +95,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The wireframe was removed: the viewer built an edge table of every inline primitive on the CPU
   before the first frame, shown or not. On the Electric Dreams map that is 33 million triangles, and
   the first 4 million were not done after a minute. The `study` layout and the `wireframe` flag of
-  `Prism.ViewPane` existed only for it and went with it.
+  Prism's former view-pane configuration existed only for it and went with it.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals follow a playing animation, and add unlit base color, normals as colors and a UV checker.
   Redesign the wireframe in Prism, drawn from the geometry already streamed to the GPU, for example
@@ -185,7 +185,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   compares the first uncovered frame with the same view after settling.
 - Review: open the scene through the Swag Scope MCP server and call `prism.view.camera.set` through
   `run_command` with the view's target and saved coordinates. Select a probe or screen-space
-  diagnostic with `scope.model.setDiagnostic` and wait for the requested frame before capturing it.
+  diagnostic with `prism.view.render.diagnostic.set` and wait for the requested frame before capturing it.
 
 ### app.scope.model.011 — Identify the reported Khronos gallery crash
 

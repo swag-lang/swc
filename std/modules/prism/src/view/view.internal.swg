@@ -240,9 +240,9 @@ internal impl View
         // request and prepares the next frame, which completes this one before its own device jobs
         // start. This thread uses the device itself only once the frames are complete and the
         // device thread is done (`presenting`), so the device is used by one thread at a time.
-        var panes:          Array!{ViewPane}
-        var paneDevice:     ViewPaneDevice
-        var panePivot:      f32
+        var renderedViews:          Array!{RenderViewConfig}
+        var renderedViewsDevice:     RenderedViewsDevice
+        var renderViewPivot:      f32
         view.deviceThread.start("Prism Device")
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
@@ -251,7 +251,7 @@ internal impl View
             // A frame still drawn borrows the target, the overlays and `output`.
             renderer.finishFrames()
             output.presenting.wait()
-            paneDevice.release(ref renderer, device)
+            renderedViewsDevice.release(ref renderer, device)
             output.published.notifier.close()
             pickCopy.release(device)
             output.published.readback.release(device)
@@ -387,6 +387,7 @@ internal impl View
             var pipelineStatistics = false
             var mirrored           = false
             var newOverlays        = false
+            var renderOverlaysVisible = true
             var pickThrough, pickCount: u64
             scope
             {
@@ -461,12 +462,13 @@ internal impl View
                     view.relight   = false
                 }
 
-                panePivot = view.panePivot
-                if view.panesSet
+                renderViewPivot = view.renderViewPivot
+                renderOverlaysVisible = view.renderOverlaysVisible
+                if view.renderViewsSet
                 {
-                    panes.clear()
-                    panes.add(view.panes.toSlice())
-                    view.panesSet = false
+                    renderedViews.clear()
+                    renderedViews.add(view.renderViews.toSlice())
+                    view.renderViewsSet = false
                     newOverlays   = true
                 }
 
@@ -552,18 +554,21 @@ internal impl View
                 known.add(overlay)
             }
 
-            if panes.isEmpty()
+            if renderedViews.isEmpty()
             {
-                if paneDevice.views.count
+                if renderedViewsDevice.views.count
                 {
                     renderer.finishFrames()
                     output.presenting.wait()
-                    paneDevice.release(ref renderer, device)
+                    renderedViewsDevice.release(ref renderer, device)
                 }
             }
 
             drawn.clear()
-            drawn.add(overlays.toSlice())
+            if renderOverlaysVisible
+            {
+                drawn.add(overlays.toSlice())
+            }
             if output.hudState.settings.visible or view.snapshot.isActive()
             {
                 drawn.add(hudOverlay)
@@ -611,7 +616,7 @@ internal impl View
 
             work.cameraScene = ref scene
             work.eye = request.camera.position()
-            work.allViews = mirrored or not panes.isEmpty()
+            work.allViews = mirrored or not renderedViews.isEmpty()
             if variant != shownVariant
             {
                 shownVariant = variant
@@ -654,7 +659,7 @@ internal impl View
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
-            frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
+            frame.pickRegion = viewPickRegion(renderedViews.toSlice(), request.width, request.height)
             var overlapped, deviceLost = false
             if failure.isEmpty()
             {
@@ -682,13 +687,13 @@ internal impl View
 
                     // A picking frame reads its picking target back at once, and a split frame is
                     // drawn before the next one prepares; another frame goes on meanwhile.
-                    overlapped = not request.picking and panes.isEmpty()
+                    overlapped = not request.picking and renderedViews.isEmpty()
                     let completed: func||(maybe any) = func|view, vulkan, ref renderer, ref output|(failure: maybe any)
                     {
                         output.complete(view, ref renderer, vulkan, Errors.message(failure), failure and Gpu.isDeviceLoss(failure))
                     }
 
-                    if not panes.isEmpty()
+                    if not renderedViews.isEmpty()
                     {
                         renderer.finishFrames()
                         output.presenting.wait()
@@ -709,10 +714,11 @@ internal impl View
                             background: request.background,
                             waterBodies: scene.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
-                            overlays: drawn.toSlice(),
+                            overlays: overlays.toSlice(),
                             simulationTick: frame.request.simulationTick,
                             frameRequest: request.serial}
-                        try paneDevice.render(ref renderer, device, world, panes.toSlice(), draw, width, height, panePivot)
+                        try renderedViewsDevice.render(ref renderer, device, world, renderedViews.toSlice(), draw, hudOverlay,
+                                              output.hudState.settings.visible or view.snapshot.isActive(), width, height, renderViewPivot)
                     }
                     else
                     {

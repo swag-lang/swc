@@ -44,7 +44,6 @@ struct CookedLevels
 {
     format:    TextureFormat
     vulkanBc7: bool
-    vulkanChannels: bool   // BC4 and BC5 share their cache keys with the CPU.
     width:     u32
     height:    u32
     levels:    Array!{Array!{u8}}
@@ -428,12 +427,6 @@ impl TextureCook
             {
                 bytes = encoder.tryEncode(deref level)
                 result.vulkanBc7 = not bytes.isEmpty()
-            }
-
-            if encoder and index == 0 and not stored and (format == .Bc4 or format == .Bc5)
-            {
-                bytes = encoder.tryEncode(deref level, format)
-                result.vulkanChannels = not bytes.isEmpty()
             }
 
             if not bytes.isEmpty()

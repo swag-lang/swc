@@ -68,7 +68,7 @@
 
     // Atomically stores `value` at `addr` without returning its previous value.
     //
-    // A thread that reads the value with [[Swag.atomicLoad]] observes memory writes completed before this store.
+    // A thread whose [[Swag.atomicLoad]] observes this store sees memory writes completed before it.
     func set(addr: *s8, value: s8)->void   => Swag.atomicStore(addr, value)
     func set(addr: *s16, value: s16)->void => Swag.atomicStore(addr, value)
     func set(addr: *s32, value: s32)->void => Swag.atomicStore(addr, value)

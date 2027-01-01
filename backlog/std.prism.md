@@ -401,8 +401,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
   absent in frames 10 and 19. Pending material pipelines fell from four to zero at step 101;
   triangles returned at step 102. No blocking shader compile or budget denial was recorded.
-  The material readiness change at `1ad5f2d9e7` can discard a surface already visible while
-  another cached variant builds; retain drawable coverage and repeat on hardware.
+  The material readiness change at `1ad5f2d9e7` could discard a surface already visible while
+  another cached variant builds. The separate `worldfadepipelines` test exercises that case;
+  this terrain capture alone does not establish that its surfaces were previously visible.
 - After the retained-variant change at `281ae44586`, the focused `worldfadepipelines` test
   passed with Vulkan validation on llvmpipe 25, but the same interactive terrain flight still
   reported zero drawn triangles for 99 of 120 steps. On an RTX 4050 Laptop at 192x108, a
@@ -413,7 +414,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   run at the same viewport and with reused packs and caches passed with five peak patches;
   the two streaming paths need not progress at the same rate, so this alone does not establish
   the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
-  images resident while reporting zero drawn triangles; it does not wait for visible coverage.
+  images resident while reporting zero drawn triangles. Initial cached pipelines are allowed to
+  delay their first surface; the flight's warm-up must also wait for coverage before timing motion.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

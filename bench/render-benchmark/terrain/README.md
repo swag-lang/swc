@@ -172,9 +172,12 @@ the trace for performance comparisons.
 
 The trace also prints `flight-warmup-step` for each initial camera update: wall-clock time in
 terrain update and render, elapsed time since warm-up began, and streaming and triangle counters.
-These are CPU-side call durations, not GPU completion times. Warm-up renders to 80x45 with
-shadows and fog disabled, and begins after scene setup; it is not time to the first complete
-frame. Its lines are printed after warm-up, separate from the moving flight samples.
+These are CPU-side call durations, not GPU completion times. Warm-up renders to 80x45 and begins
+after scene setup; it is not time to the first complete frame. The default warm-up disables
+shadows and fog, while the interactive pipeline mode keeps the flight's settings to exercise
+those effects before measurement. The lines are printed after warm-up, separate
+from the moving flight samples. The fixture fails if warm-up does not settle within 60 seconds;
+set `SWAG_PRISM_TERRAIN_WARMUP_SECONDS` to a positive number to change that diagnostic timeout.
 
 On Vulkan, `flight-device` adds the per-step changes in first-draw pipeline variants, blocking
 shader compilations and pipeline preparation, adoption and publication, plus device memory and
@@ -186,10 +189,28 @@ For a Vulkan comparison with the interactive view's material-pipeline policy, se
 material pipelines on the renderer. The default keeps the exact, synchronous policy used by
 the existing fixture. Compare the same camera path with separate cold caches and then with warm
 caches; the fallback can temporarily change the image while exact shaders are still cooking.
-The interactive mode reports frames with no drawn triangles or shadow casters in
+The interactive mode waits for triangles and the device's pending fallback shader cooks before
+ending warm-up. These counters do not prove that every surface or prepared pipeline is ready.
+It reports frames with no drawn triangles or shadow casters in
 `flight-coverage-summary`, and fails if those counts have not recovered by the last frame.
 These are renderer counters, not a pixel-coverage test; inspect captured frames when diagnosing
 a missing surface. The initial camera warm-up is outside the flight timings even with a cold cache.
+
+For a stationary opening without that warm-up, set `SWAG_PRISM_TERRAIN_COLD_START=1`.
+It renders the requested number of frames with the flight's normal shadows, fog and raster
+settings, prints `flight-cold-step` after the run, and exits without flying the moving route.
+`elapsed_us` starts before the device opens and includes fixture setup and any missing pack
+generation. The other durations are wall time in the terrain update, scatter update and render
+calls; they do not wait for presentation. The counters include resource residency, missing
+visible images, drawn and shadow triangles, Vulkan fallback pipelines whose exact shaders are
+still cooking, and cumulative blocking shader compilations. They indicate progress, not complete
+pixel coverage or presentation. The pending count does not include every prepared pipeline.
+The camera is stationary and frames run unpaced, so compare cache states and timings only
+with the same fixture, device, resolution, settings and frame count. A diagnostic run reports
+the observations even if coverage is incomplete; inspect the counters before interpreting it.
+Combining it with `SWAG_PRISM_TERRAIN_TRACE=1` also records CPU jobs and GPU passes for completed
+profiler samples. The last submitted frames may not have reported their samples when it exits;
+the tracing overhead means a separate run is needed for timing comparisons.
 
 The flight selects patch density from projected relief and the geometry budget.
 `peak_patch_bytes` includes buffers waiting for GPU retirement. `peak_patch_triangles`

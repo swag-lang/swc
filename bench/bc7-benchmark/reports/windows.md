@@ -140,3 +140,39 @@ PSNR values above. These are five warm samples per case in Release.
 CPU ranges group all runs of the same size. At 2048 pixels the RTX 4050 took
 about 45% of its previous time. The Iris Xe improved at 512 and 2048 pixels
 but regressed for 256 opaque. The CPU still won at every tested size.
+
+## Partition fits grouped by rank
+
+Windows tested `f99aeaa560` at `4bbdc06d73` (shader `18093513476195779224`).
+Each lane records the selected partitions in order before fitting them. The
+shortlist uses another 8 KiB per group, bringing the total to 12 KiB. Both
+adapters passed parity with validation disabled. GPU block hashes matched
+both earlier adaptive variants across devices and inputs.
+
+Five warm samples in Release, with each CPU median from the same run as its GPU.
+
+| Input | CPU / RTX 4050 p50 (ms) | RTX p95 (ms) | CPU / Iris Xe p50 (ms) | Iris p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 64 × 64 fixture | 0.19 / 4.1 | 4.2 | 0.18 / 3.6 | 12.1 |
+| 256 × 256 opaque | 1.00 / 4.0 | 4.2 | 1.00 / 4.9 | 6.3 |
+| 256 × 256 cutout | 0.92 / 3.4 | 3.6 | 0.99 / 4.9 | 8.8 |
+| 512 × 512 opaque | 3.00 / 5.0 | 5.1 | 3.17 / 12.1 | 17.2 |
+| 512 × 512 cutout | 2.82 / 5.2 | 5.4 | 2.95 / 12.0 | 14.4 |
+| 2048 × 2048 opaque | 55.4 / 34.4 | 35.9 | 55.3 / 168 | 207 |
+| 2048 × 2048 cutout | 52.3 / 38.5 | 38.9 | 54.3 / 180 | 184 |
+
+A repeat with 20 warm samples on the RTX 4050 confirmed the advantage at 2048 × 2048.
+
+| Input | CPU p50 / p95 (ms) | RTX p50 / p95 (ms) | CPU / GPU PSNR (dB) | CPU p50 / GPU p50 |
+| --- | ---: | ---: | ---: | ---: |
+| Opaque | 55.6 / 57.1 | 34.5 / 35.6 | 37.84 / 37.86 | 1.61× |
+| Cutout | 51.1 / 53.7 | 38.3 / 38.9 | 36.44 / 36.34 | 1.33× |
+
+The CPU won through 512 pixels and on every Iris Xe input. These runs leave
+the crossover between 512 and 2048 on the RTX unresolved. Real textures, mip
+chains and startup costs still need an end-to-end cooking comparison.
+
+A relative check on Linux with single-threaded SoftGpu, five warm samples and
+the same 256 × 256 opaque input illustrates the limits of simulation. Grouping
+fits increased the software median by about 15% over the 4 KiB variant, while
+the physical RTX and Iris medians fell by 20% and 60% respectively.

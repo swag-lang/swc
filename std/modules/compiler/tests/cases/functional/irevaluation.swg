@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 enum PureShape: u8
 {
@@ -18,6 +19,13 @@ enum PureShape: u8
 }
 
 const FirstKeptShape = PureShape.Trap
+
+private func globalData()->IrModule
+{
+    var module: IrModule
+    module.data.resize(16)
+    return module
+}
 
 func addPureShape(module: *IrModule, shape: PureShape)
 {
@@ -63,7 +71,6 @@ func addPureShape(module: *IrModule, shape: PureShape)
         b.ret(b.call(.CallHost, .I64, 0, [0]))
 
     case .Global:
-        module.data.resize(16)
         b.ret(b.op(.Load, .I64, b.op(.GlobalAddress, .I64)))
 
     case .Endless:
@@ -93,6 +100,11 @@ func addPureShape(module: *IrModule, shape: PureShape)
     for shape in PureShape
     {
         var module: IrModule
+        if shape == .Global
+        {
+            module = globalData()
+        }
+
         addPureShape(ref module, shape)
         let result = module.functions[0].returnType
         var caller = IrWriter.start(ref module, "caller", result, [.I64])

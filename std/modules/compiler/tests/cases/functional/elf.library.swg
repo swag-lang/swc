@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -100,25 +101,36 @@ func buildSample()->IrModule
 }
 
 // Each of many symbols is found by its name.
-#test
+private func manyFunctions()->IrModule
 {
     const Count = 300_u32
-    var module:  IrModule
-    var names:   Array!{String}
-    var exports: Array!{NativeExport}
-    for i in Count
+    var module: IrModule
+    for _ in Count
     {
-        names.add(Format.toString("function_%", i * i))
         let b = IrWriter.start(ref module, "same", .Void)
         b.retVoid()
     }
 
+    return module
+}
+
+#test
+{
+    const Count = 300_u32
+    let module = manyFunctions()
+    var names:   Array!{String}
+    var exports: [Count] NativeExport
     for i in Count
     {
-        exports.add(NativeExport{i, names[i].toString()})
+        names.add(Format.toString("function_%", i * i))
     }
 
-    let bytes = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf, exports: exports.toSlice()})
+    for i in Count
+    {
+        exports[i] = NativeExport{i, names[i].toString()}
+    }
+
+    let bytes = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf, exports: exports[until Count]})
     let elf   = ElfReader.open(bytes.toSlice(), 3)
     for i in Count where i % 13 == 0
     {

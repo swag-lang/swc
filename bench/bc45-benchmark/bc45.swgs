@@ -8,6 +8,9 @@ enum ChannelCase
     Red
     XY
     XYZ
+    Gray
+    RgbXY
+    RgbRed
 }
 
 struct ChannelSample
@@ -26,8 +29,8 @@ func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel
     {
         switch mode
         {
-        case .Red: result.blocks = expect encoder.encodeBc4(image)
-        case .XY:  result.blocks = expect encoder.encodeBc5(image)
+        case .Red, .Gray, .RgbRed: result.blocks = expect encoder.encodeBc4(image)
+        case .XY, .RgbXY:  result.blocks = expect encoder.encodeBc5(image)
         case .XYZ: result.planes = expect encoder.encodeNormalPlanes(image)
         }
     }
@@ -37,7 +40,7 @@ func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel
     }
     else
     {
-        result.blocks = expect Pixel.CompressedTextureSource.encode(image, mode == .Red ? .BC4 : .BC5)
+        result.blocks = expect Pixel.CompressedTextureSource.encode(image, mode == .Red or mode == .Gray or mode == .RgbRed ? .BC4 : .BC5)
     }
 
     watch.stop()
@@ -107,6 +110,15 @@ func measureChannels(image: Pixel.Image, mode: ChannelCase, encoder: *Pixel.GpuT
         measureChannels(normal, .XY, ref encoder)
         measureChannels(normal, .XYZ, ref encoder)
         measureChannels(scalar, .Red, ref encoder)
+        var gray = Pixel.Image.create(scalar.width, scalar.height, .Gray8)
+        for i in gray.pixels.count
+        {
+            gray.pixels[i] = scalar.pixels[i * 4]
+        }
+
+        measureChannels(gray, .Gray, ref encoder)
+        measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY, ref encoder)
+        measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed, ref encoder)
         normal.resize(normal.width / 2, normal.height / 2, .Area)
         scalar.resize(scalar.width / 2, scalar.height / 2, .Area)
     }

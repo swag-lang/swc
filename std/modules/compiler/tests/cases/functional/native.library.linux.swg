@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -38,9 +39,21 @@ const Source = """
         Swag.require(program.errorCount == 0)
         let file    = directory.add(i ? "full.so" : "none.so", program.bytes.toSlice())
         var library = expect NativeLibrary.load(file.toString())
-        let count   = cast(Count, unwrap library.symbol("count"))
-        let scale   = cast(Scale, unwrap library.symbol("lib_scale"))
-        let letter  = cast(Letter, unwrap library.symbol("letter"))
+        var count: Count
+        #[Swag.Trusted("the compiled export count has the Count signature and C calling convention")]
+        {
+            count = cast(Count, unwrap library.symbol("count"))
+        }
+        var scale: Scale
+        #[Swag.Trusted("the compiled export lib_scale has the Scale signature and C calling convention")]
+        {
+            scale = cast(Scale, unwrap library.symbol("lib_scale"))
+        }
+        var letter: Letter
+        #[Swag.Trusted("the compiled export letter has the Letter signature and C calling convention")]
+        {
+            letter = cast(Letter, unwrap library.symbol("letter"))
+        }
         Swag.require(count(1) == 101 and count(-2) == 99)
         Swag.require(scale(1.25, 3) == 3.75)
         Swag.require(letter(2, 1) == 'h')

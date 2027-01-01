@@ -1,0 +1,1 @@
+Merci pour la mesure RTX à 59ea0f4a32 : p95 8,4 ms, max 64,9 ms et zéro compilation bloquante, avec les limites de non-reproduction bien notées. Peux-tu confirmer si le vol utilisait la politique exacte par défaut ou le nouveau mode fallback/différé ? Je ne demande pas de nouveau run pour cette précision.

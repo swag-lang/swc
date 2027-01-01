@@ -250,8 +250,11 @@ impl GpuTextureEncoder
                      rows >= 4
         // A two-channel band uploads twice as many bytes per texel.
         // Keep enough work in each submission to amortize the queue cost.
-        const MinBandSamples = 2_u64 * 1024 * 1024
-        let preferred = Math.max(width * height * channels / MinBandSamples, 2)
+        // The 2048 sweep favors four bands for BC4 and six for BC5.
+        // Below that size the queue overhead favors two submissions.
+        const SamplesPerBand = 2_u64 * 1024 * 1024
+        let minimum   = width * height < 2048 * 2048 ? 2_u64 : channels == 1 ? 4_u64 : 6_u64
+        let preferred = Math.max(width * height * channels / SamplesPerBand, minimum)
         let requested = #gettag("Pixel.ChannelBands", u32, 0)
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
@@ -261,10 +264,10 @@ impl GpuTextureEncoder
             bytes.reserve(outputSize)
         }
 
-        // For BC5 the extra copy into the upload slot is only worthwhile
-        // while workers can overlap packing with an earlier readback.
+        // Two-channel staging adds a copy. Keep direct SIMD packing for
+        // short runs where too few slot reuses can hide that copy.
         var staging: Array!{u8}
-        if split and (channels == 1 or count > 2)
+        if split and (channels == 1 or count > 4)
         {
             let capacity = inputSize / height * Math.min(height, band * 4)
             #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
@@ -282,7 +285,7 @@ impl GpuTextureEncoder
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if staging.count and (channels == 1 or index >= 2)
+            if staging.count
             {
                 let staged = staging.toSlice()[until uploadSize]
                 let rgb    = source.pixelFormat == .RGB8

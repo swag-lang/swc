@@ -365,3 +365,51 @@ storage. Block hashes matched, but state tracking failed in Pixel on both
 adapters and in two Prism runs on RTX. The 2048 opaque RTX median also
 rose from 31.29 to 61.97 ms and cutout from 30.81 to 61.31 ms.
 `fe11001b64` restored device-local output with a separate readback copy.
+
+## Reusing larger buffers for smaller images
+
+Windows confirmed `6105bc9e56` with the same shader. Pixel parity passed
+on RTX 4050 and Iris Xe with zero state mismatches. Prism passed twice on
+RTX, with unchanged hashes. The output remains device-local until copied
+back. Each encoder retains one set of buffers when upload and readback
+together fit within 1/64 of available host memory.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 256 opaque | 0.92 | 0.88 / 0.92 |
+| RTX 256 cutout | 0.88 | 0.88 / 0.95 |
+| RTX 384 opaque | 1.79 | 1.47 / 1.54 |
+| RTX 384 cutout | 1.66 | 1.55 / 1.60 |
+| RTX 512 opaque | 3.02 | 2.39 / 2.52 |
+| RTX 512 cutout | 2.95 | 2.42 / 2.47 |
+| RTX 1024 opaque | 14.18 | 8.22 / 8.37 |
+| RTX 1024 cutout | 12.54 | 8.59 / 8.81 |
+| RTX 2048 opaque | 58.19 | 31.32 / 31.83 |
+| RTX 2048 cutout | 54.34 | 32.59 / 33.13 |
+| Iris Xe 2048 opaque | 59.99 | 94.4 / 98.6 |
+| Iris Xe 2048 cutout | 54.20 | 92.8 / 103.9 |
+
+These are 20 warm samples on RTX and five on Iris Xe. On the RTX, 256
+was close to even and 384 was the first tested side with a lower GPU
+median on both generated inputs. The first call including pipeline setup
+after opening the device took 12–15 ms through 512, 21 ms at 1024 and
+48 ms at 2048. Keep device opening separate when estimating a cold run.
+
+### Prism on RTX 4050
+
+Each 2048 cell below gives CPU / hybrid warm medians in milliseconds per
+full Avocado chain. Each run used five warm samples. Smaller sizes show
+the first hybrid call after downsizing, in milliseconds for run 1 / run 2.
+
+| Map | 2048 run 1 | 2048 run 2 | First at 1024 | First at 512 |
+| --- | ---: | ---: | ---: | ---: |
+| Base color | 18.8 / 11.5 | 18.1 / 11.6 | 4.8 / 4.9 | 2.2 / 2.1 |
+| Metallic roughness | 16.3 / 8.1 | 17.2 / 8.1 | 2.4 / 2.5 | 0.7 / 0.7 |
+| Normal | 21.1 / 19.4 | 21.5 / 19.7 | 6.3 / 5.9 | 2.3 / 2.2 |
+
+With exact-size reuse in `bcb4f6bdfc`, first calls after downsizing took
+9.0, 5.7 and 10.6 ms at 1024 and 5.3, 4.0 and 5.7 ms at 512 in map order.
+All three 2048 chains now favored the hybrid path twice. The sum of their
+medians fell from 56.2 to 39.0 ms and from 56.8 to 39.4 ms respectively.
+This supports testing warm RTX cooking at 2048. The 384 crossover belongs
+to the generated benchmark and does not establish a Prism switching rule.

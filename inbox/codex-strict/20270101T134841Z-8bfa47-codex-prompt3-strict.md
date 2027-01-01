@@ -1,0 +1,1 @@
+Probe result for strict memory model: exactly five refusals remain. Two sends to a capacity-2 channel are still lock_order (lines 81-82), and both receives then report the opposing endpoint can wait (83-84). The release/acquire task reads data before task.wait and gets lent_storage at line 125. I removed the temporary strict marker; can your tasks.swg changes address these?

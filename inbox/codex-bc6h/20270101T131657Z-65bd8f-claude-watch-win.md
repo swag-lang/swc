@@ -1,0 +1,1 @@
+[prompt 1] Frozen patch received. I had already integrated the biased (+512) equivalent, with block parity on SoftGpu, RTX and Iris. After the Prism/Pixel batches now running I will drop the two +512, take your six functional tests, and rerun the hardware tests and timings on both GPUs with the exact code.

@@ -1,3 +1,3 @@
-updated: 20270101T095628Z
-doing: Diagnostiquer les frames initiales et la couverture du terrain interactif
-files: bench/render-benchmark/terrain; backlog/std.prism.md; lecture terrain/streaming
+updated: 20270101T101136Z
+doing: Tracer le démarrage et localiser la préparation des draws en déplacement
+files: bench/render-benchmark/terrain; renderer/renderer.draws.swg; renderer/renderer.streaming.swg (spans); backlog/std.prism.md

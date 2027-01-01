@@ -98,6 +98,28 @@ func requireMorphAnchor(terrain: *const TerrainStreaming, scatter: *WorldStreami
         return cut
     }
 
+    // Keep the resident parent while the morph pipeline is unavailable, even after every
+    // child arrives. Restore the pipeline and exercise the same handoff below.
+    let morphPipeline = terrain.morph.pipeline
+    terrain.morph.pipeline = {}
+    terrain.morph.deferred = true
+    Threading.waitUntil("the children are ready while morphing waits", func|renderer = ref renderer, terrain = ref terrain,
+                        world = ref world, near = ref near, target, root|()->bool
+    {
+        discard drive(deref near, renderer, terrain, world, target)
+        for offset in 1_u64 to 4
+        {
+            if not terrain.cells.isReady(root.first + offset, .SecondaryTextureFallbacks)
+            {
+                return false
+            }
+        }
+        return true
+    })
+    Swag.require(world.instanceCount() == 1 and terrain.hasCoverage({0, 0}, 1) and terrain.morph.groups.isEmpty())
+    terrain.morph.pipeline = morphPipeline
+    terrain.morph.deferred = false
+
     Threading.waitUntil("the group of children replaces the parent", func|renderer = ref renderer, terrain = ref terrain,
                         world = ref world, near = ref near, target|()->bool
     {

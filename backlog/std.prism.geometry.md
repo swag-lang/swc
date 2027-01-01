@@ -991,6 +991,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
   stationary camera at the geometry budget. Count pending slots, completed tickets,
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
+- Progress: an interactive renderer prepares the geomorph pipeline in the background when
+  the terrain controller opens. The current cut stays in place until the pipeline is ready;
+  the synchronous path remains for devices without background adoption. Measure the effect
+  on the first complete view and on transitions in a hardware flight.
+- Evidence: a 60-frame terrain flight on Vulkan llvmpipe with cold shader and driver caches
+  and reused terrain packs recorded two blocking shader compilations while the first near-field
+  refinement was requested. Preparing the two
+  refinement pipelines in the background removed those blocking compiles from a second flight;
+  streaming choices differed, so the pair does not establish a timing gain. Both runs reported
+  one initial frame with zero drawn triangles. Hardware and full-coverage comparisons remain.
 - Fixed: refinement and morph poll their device ticket before joining the renderer.
   Patch slots held by retirement also leave a settled frame in flight. Once the frame
   publishes its geometry usage, refinement skips the join if every new patch exceeds

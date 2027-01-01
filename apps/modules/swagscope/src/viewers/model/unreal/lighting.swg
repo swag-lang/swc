@@ -1567,11 +1567,31 @@ private func settingValue(source, key: string)->string
     return ""
 }
 
+// Tells whether the engine configuration `source` turns the setting `key` on, `defaultValue` when it does not say.
+private func settingEnabled(source, key: string, defaultValue = false)->bool
+{
+    let value = settingValue(source, key)
+    return not value.count ? defaultValue : Latin1.compare(value, "true", ignoreCase: true) == 0 or value == "1"
+}
+
 func extendedExposure(root: string, defaultValue: bool)->bool
 {
-    let source = projectSettings(root)
-    let value  = settingValue(source, "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange")
-    return not value.count ? defaultValue : Latin1.compare(value, "true", ignoreCase: true) == 0 or value == "1"
+    return settingEnabled(projectSettings(root), "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange", defaultValue)
+}
+
+// Tells whether the local lights of the project at `root` trace their shadows through the scene.
+func projectTracesShadows(root: string)->bool
+{
+    return configuredTracedShadows(projectSettings(root))
+}
+
+// Tells whether the engine configuration `source` makes local lights trace their shadows. They then pass
+// what its authors keep out of the traced scene, such as the frame of a window in front of its light.
+func configuredTracedShadows(source: string)->bool
+{
+    return settingEnabled(source, "r.MegaLights.EnableForProject") and
+           settingEnabled(source, "r.RayTracing") and
+           settingValue(source, "r.MegaLights.DefaultShadowMethod") != "1"
 }
 
 // Returns the look that the project at `root` gives to every view before its volumes and its cameras.

@@ -41,6 +41,7 @@ private struct SceneReader
     materialLibrary: MaterialLibrary
     sequenceCollections: Array!{SequenceCollectionClip}
     lighting:        LightingReader
+    tracesShadows:   bool                         // Local lights trace their shadows, which pass the components out of the traced scene.
     surfaces:        MapSurfaces
     attachments:     ActorAttachments
     meshSlots:       Array!{Array!{u32}}
@@ -69,6 +70,7 @@ enum ComponentProperty: u16
     Visibility  = 1 << 5
     CastShadow  = 1 << 6
     Decals      = 1 << 7
+    Traced      = 1 << 8
 }
 
 struct Component
@@ -82,6 +84,7 @@ struct Component
     visible:     bool    = true
     castShadow:  bool    = true
     decals:      bool    = true     // Whether the decals of the level are projected onto it.
+    traced:      bool    = true     // Whether the rays that Unreal traces can hit it.
     overrides:   Array!{s32}
     primitive:   Array!{f32}        // Custom primitive data that the materials read.
     paint:       String             // Reference of the texture painted on the mesh.
@@ -119,6 +122,11 @@ impl Component
         if not (.written & .Decals)
         {
             .decals = template.decals
+        }
+
+        if not (.written & .Traced)
+        {
+            .traced = template.traced
         }
 
         if not .primitive.count
@@ -356,6 +364,7 @@ private impl SceneReader
             {
                 .lighting.extendedExposure = extendedExposure(.mounts.game, package.version != 0)
                 .lighting.projectLook = projectLook(.mounts.game)
+                .tracesShadows = projectTracesShadows(.mounts.game)
                 .result.scene.rayVisibility = projectRayVisibility(.mounts.game)
                 catch
                 {
@@ -954,9 +963,10 @@ private impl SceneReader
                      try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
                      rootNode
         var mesh   = try .placedMesh(package, object, className, ref component)
-        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals or component.primitive.count or not component.paint.isEmpty())
+        let shadowless = not component.castShadow or (.tracesShadows and not component.traced)
+        if mesh != Prism.NoMesh and (shadowless or not component.decals or component.primitive.count or not component.paint.isEmpty())
         {
-            mesh = try .applyOverrides(package, mesh, [], shadowless: not component.castShadow, decalless: not component.decals,
+            mesh = try .applyOverrides(package, mesh, [], shadowless: shadowless, decalless: not component.decals,
                                        inputs: {component.primitive.toSlice(), component.paint.toString()})
         }
 
@@ -1092,7 +1102,8 @@ private impl SceneReader
                 var template: Component
                 try readComponent(ref blueprint, export, ref template)
                 result.placement = {translation: template.translation, rotation: template.rotation,
-                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow, decals: template.decals, primitive: template.primitive}
+                                    scale: template.scale, visible: template.visible, castShadow: template.castShadow,
+                                    decals: template.decals, traced: template.traced, primitive: template.primitive}
                 // Mesh and slot references belong to the Blueprint, while attachments belong to the map.
                 result.mesh              = try .componentMesh(ref blueprint, template.mesh)
                 result.meshWithMaterials = try .applyOverrides(ref blueprint, result.mesh, template.overrides.toSlice())
@@ -1503,6 +1514,10 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         case "bReceivesDecals":
             result.decals   = property.truth
             result.written |= .Decals
+
+        case "bVisibleInRayTracing":
+            result.traced   = property.truth
+            result.written |= .Traced
 
         default:
             break

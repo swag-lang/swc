@@ -548,6 +548,8 @@ impl MaterialLibrary
                 .collectionUses.add({material: index, binding: deref binding})
             }
         }
+        // Unreal draws no translucent surface in its shadow maps: a dirty pane lets all the light pass.
+        material.shadowless = material.alphaMode == .Blend
         scene.materials.add(#move material)
         if input.facing > 0
         {

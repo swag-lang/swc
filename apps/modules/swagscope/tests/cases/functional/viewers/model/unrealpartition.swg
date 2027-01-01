@@ -21,6 +21,14 @@ using Core, Viewers.Model.Unreal
     Swag.require(configuredLook("").localContrast.x == 1)
 }
 
+// Local lights trace their shadows when the project has both the lights and the traced scene for it.
+#test
+{
+    Swag.require(configuredTracedShadows("r.RayTracing=True\r\nr.MegaLights.EnableForProject=True\n"))
+    Swag.require(not configuredTracedShadows("r.MegaLights.EnableForProject=True\n"))
+    Swag.require(not configuredTracedShadows("r.RayTracing=True\nr.MegaLights.EnableForProject=1\nr.MegaLights.DefaultShadowMethod=1\n"))
+}
+
 // A disabled partition retains its runtime spatial grid. Do not infer the
 // streaming flag from the presence of the grid or its positive load range.
 #test

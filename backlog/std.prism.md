@@ -443,6 +443,17 @@ window samples the scene texture directly. Headless callers can request CPU read
   three misses in another run, but its submission still took 1.39 s: no latency improvement is
   established. GPU spans on this software device include CPU execution and submission gaps. The
   environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
+- Evidence: RTX 4050 `prismbench` on a file-backed tern inlet at 960x540, with fresh local
+  asset-cook and shader caches then reused, returned its first readback at 3.30 s cold and
+  45/44 ms warm, measured from import. Device and renderer opening took another 1.92 s cold
+  and 246/253 ms warm. The driver cache was not cleared. The cold first frame counted 99
+  shader compilations, including six on a pipeline-creating thread; this does not attribute
+  the entire delay to compilation. The benchmark uses synchronous `Renderer.render`, shader
+  fallbacks enabled and no deferred material pipeline preparation, unlike `View`. Its resource
+  `full_detail_us` was 9.53 s cold and 68/73 ms warm, but the reported cold frame drew 12,000
+  triangles versus 56,814 warm; neither result establishes a first complete image. The benchmark
+  now rechecks mesh readiness when it finishes and can enable deferred material preparation;
+  repeat with the same caches and measure final visual coverage separately.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

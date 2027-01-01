@@ -1059,6 +1059,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   terrain publication. The 40-frame CPU descent with coarse anchors measured a
   median of 0.763 ms and p95 of 3.022 ms for the full scatter update.
   [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
+  On an RTX 4050 120-step flight at `74e4cf978d`, the slowest scatter handoff took 15.47 ms,
+  of which one transition and retirement for a cell of 240 placements took 14.61 ms. The frame
+  recorded no shader compiles, blocking compiles, pipeline waits or variant misses, but swapped
+  20 cooked pipelines. The trace does not yet separate readiness, publication and activation;
+  identify that cost before changing the handoff. The traced route ran unpaced.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021

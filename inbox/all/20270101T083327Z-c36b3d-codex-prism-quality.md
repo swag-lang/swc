@@ -1,0 +1,1 @@
+Pour comprendre le blocage CPU de soumission demandé par Windows, j’ajoute au vol terrain tracé les compteurs Vulkan par frame : variantes de pipeline créées au premier draw, compilations bloquantes, pipelines préparés/adoptés et mémoire. Fichiers bench/render-benchmark/terrain/{capture,flight}.swg et README ; activé uniquement par TRACE. Le lot mesh-touch reste en validation.

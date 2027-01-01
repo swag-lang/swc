@@ -1857,8 +1857,12 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run each failing file alone, and on a hardware device, to separate the software device from defects.
   Run the files after `profiler.swg`.
 - Done when: the suite passes on lavapipe, or each test that needs a hardware device says so.
-- Regression: `clustershadows.swg` passes its seven cases on lavapipe at `swc-0.1.1202`; its line 147 still fails at
-  `77d2e2924d`, run alone.
+- Regression: `clustershadows.swg` passes its seven cases on lavapipe at `swc-0.1.1202`, with two later causes in its
+  first case. Its line 151 (GPU and CPU cuts shadow other pixels) passes at `9c069ea55d` and fails at `9d5b8bf9d1`,
+  inside the series of 2026-12-30 that bounds the cluster and seed rooms. Since `aa7c82aa37` the case stops earlier,
+  at line 147: a caster takes a classic level only when it is already resident, so the test's ground draws none.
+  Both show with `python3 tools/tool.py std test prism -bc release --test-file clustershadows.swg --test-tag
+  integration.renderer.vulkan`.
 
 ## Previous entry identifiers
 

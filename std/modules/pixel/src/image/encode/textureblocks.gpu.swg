@@ -202,6 +202,29 @@ impl GpuTextureEncoder
         return result
     }
 
+    // Prepare the next upload while the caller waits for this slot and
+    // copies its previous result. Join before submitting the new band.
+    private mtd exchangeBand(index: u64, data: [..] const u8, output, staged: [..] u8, start, width: u64, rgb: bool, channels: u64) fail
+        where lends output
+        where lends staged
+        where waits
+    {
+        if not .device
+        {
+            fail ImageProcessingError{"the texture encoder must be open before it encodes"}
+        }
+
+        let device: Gpu.IDevice = .device
+        var jobs: Swag.TaskGroup
+        jobs.spawn(func|data, staged, width, rgb, channels|()
+        {
+            packColorBand(data, staged, width, rgb, channels)
+        })
+
+        let previous = try .buffers[index & 1].finished(device)
+        copyBand(previous, output[start until start + previous.count])
+    }
+
     private mtd encodeInto(image: Image, format: CompressedTextureFormat, blue: bool, bytes: *Array!{u8}) fail
         where waits
     {
@@ -266,9 +289,6 @@ impl GpuTextureEncoder
             }
         }
 
-        // A BC5 upload is twice as large as a BC4 upload. Pack it directly
-        // until there is a previous result to collect in the same slot.
-        var staging: Array!{u8}
         for index in count
         {
             let first = index * band * 4
@@ -278,36 +298,25 @@ impl GpuTextureEncoder
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if split and (channels == 1 or slot.pending != 0)
-            {
-                // All bands after the first staged band are at most as tall.
-                if not staging.count
-                {
-                    #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
-                    {
-                        staging.resizeUninitialized(uploadSize)
-                    }
-                }
 
-                let staged = staging.toSlice()[until uploadSize]
-                let rgb    = source.pixelFormat == .RGB8
+            // Stage in the unfilled suffix of the result. The previous
+            // band and the current band both have their results pending.
+            // Each full input band takes twice its compressed size. A short
+            // final upload fits in those two pending output ranges. With only
+            // one or two bands the first upload may need to go directly.
+            if split and uploadSize <= outputSize and (channels == 1 or slot.pending != 0)
+            {
+                let storage = Swag.splitAt(result.toSlice(), outputSize - uploadSize)
+                let staged  = storage.after
+                let rgb     = source.pixelFormat == .RGB8
                 if slot.pending != 0
                 {
-                    let start    = (index - 2) * band * (outputSize / rows)
-                    let previous = try slot.finished(device)
-                    let output   = result.toSlice()[start until start + previous.count]
-                    if channels == 1
-                    {
-                        packBand!{1}(data, staged, width, rgb, previous, output)
-                    }
-                    else
-                    {
-                        packBand!{2}(data, staged, width, rgb, previous, output)
-                    }
+                    let start = (index - 2) * band * (outputSize / rows)
+                    try .exchangeBand(index, data, storage.before, storage.after, start, width, rgb, channels)
                 }
                 else
                 {
-                    packBand!{1}(data, staged, width, rgb, [], [])
+                    packColorBand(data, staged, width, rgb, channels)
                 }
 
                 try slot.prepare(device, staged, uploadSize, size, width, channels, source.pixelFormat, true)
@@ -1656,34 +1665,33 @@ private func copyBand(source: [..] const u8, target: [..] u8)
     }
 }
 
-// A slot's previous result has at least as many complete block rows
-// as its next upload. Split both ranges at the same block boundaries.
-private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, previous: [..] const u8, output: [..] u8)
+private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
     where lends target
-    where lends output
     where waits
 {
+    if channels == 1
+    {
+        packBand!{1}(pixels, target, width, rgb)
+    }
+    else
+    {
+        packBand!{2}(pixels, target, width, rgb)
+    }
+}
+
+private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
+    where lends target
+    where waits
+{
+    // Keep consecutive full block rows together. The final part may
+    // contain fewer rows, including a partial block at the image edge.
     let stride = ((width + 3) & ~3_u64) * CHANNELS
-    let blocks = Math.max((target.count / stride + 3) / 4, output.count / (stride * 2))
+    let blocks = (target.count / stride + 3) / 4
     let workers = Math.max(cast(u64, Swag.workerCount()), 1)
     let lines = ((blocks + workers - 1) / workers) * 4
     let parts = Swag.partsOf(target, stride * lines)
-    let chunk = stride * lines / 2
-    let copies = Swag.partsOf(output, chunk)
-    parallel for |const pixels, const parts, width, rgb, lines, const copies, const previous, chunk| part in Math.max(parts.count(), copies.count())
+    parallel for |pixels, const parts, width, rgb, lines| part in parts.count()
     {
-        if part < copies.count()
-        {
-            let at = part * chunk
-            let bytes = copies[part]
-            Slice.copy(bytes, previous[at until at + bytes.count])
-        }
-
-        if part >= parts.count()
-        {
-            continue
-        }
-
         let start = part * lines * width
         let dest  = parts[part]
         // Single-plane or paired rows without padding form one continuous run.

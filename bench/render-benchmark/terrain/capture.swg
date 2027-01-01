@@ -139,7 +139,14 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0, viewportWidth: u32 = 0) fail
+private struct WarmCameraSample
+{
+    updateMicros, renderMicros, elapsedMicros: u64
+    requested, newRequests, meshResident, meshActive, proxies, imageDrawable, imageActive: u32
+    triangles: u64
+}
+
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0, viewportWidth: u32 = 0, trace = false) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
@@ -153,13 +160,49 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
         renderer.settings.volumetricFog.enabled = fog
     }
 
+    var samples: Array!{WarmCameraSample}
+    var elapsed: Time.Stopwatch
+    if trace
+    {
+        elapsed.start()
+    }
+    defer
+    {
+        if trace
+        {
+            Console.printf("flight-warmup shadows=false fog=false target=80x45 viewport=%x%\n", viewportWidth, viewportHeight)
+            for ref sample, step in samples
+            {
+                Console.printf("flight-warmup-step step=% elapsed_us=% update_us=% render_us=% requested=% new=% mesh_resident=% mesh_active=% proxies=% image_drawable=% image_active=% triangles=%\n",
+                               step, sample.elapsedMicros, sample.updateMicros, sample.renderMicros, sample.requested, sample.newRequests,
+                               sample.meshResident, sample.meshActive, sample.proxies, sample.imageDrawable, sample.imageActive, sample.triangles)
+            }
+        }
+    }
+
     var readyFrames = 0_u32
     for _ in 240
     {
+        var timer: Time.Stopwatch
+        if trace
+        {
+            timer.start()
+        }
         let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125, viewportWidth: viewportWidth) : try terrain.update(focus, 0.125)
+        let updateMicros = trace ? timer.elapsedMicroseconds() : 0
+        if trace
+        {
+            timer.restart()
+        }
         try renderer.render(world, camera, target, {})
+        let renderMicros = trace ? timer.elapsedMicroseconds() : 0
         let mesh   = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
+        if trace
+        {
+            samples.add({updateMicros, renderMicros, elapsed.elapsedMicroseconds(), terrainStats.requested, terrainStats.newRequests,
+                         mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active, mesh.drawnTriangles})
+        }
         if terrainStats.requested > TileLimit or
            terrainStats.newRequests > RequestLimit or
            mesh.residentBytes > GeometryBytes or

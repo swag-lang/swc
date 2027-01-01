@@ -686,7 +686,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
 
     let initial = flightCamera(0)
     let height = width * 9 / 16
-    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width)
+    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width, trace: tracing)
     let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
 

@@ -170,6 +170,12 @@ and timestamp interval. The trace is printed when the flight exits, including af
 failure. Capturing it adds allocation and copying work, so use a separate timing run without
 the trace for performance comparisons.
 
+The trace also prints `flight-warmup-step` for each initial camera update: wall-clock time in
+terrain update and render, elapsed time since warm-up began, and streaming and triangle counters.
+These are CPU-side call durations, not GPU completion times. Warm-up renders to 80x45 with
+shadows and fog disabled, and begins after scene setup; it is not time to the first complete
+frame. Its lines are printed after warm-up, separate from the moving flight samples.
+
 On Vulkan, `flight-device` adds the per-step changes in first-draw pipeline variants, blocking
 shader compilations and pipeline preparation, adoption and publication, plus device memory and
 budget denials. `frame_known` says whether the step was matched to a completed timing sample.

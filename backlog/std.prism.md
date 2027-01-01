@@ -409,8 +409,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   single 120-step run reported zero drawn triangles on every step and zero shadow triangles
   on the first 16; six pipelines remained pending at the end. No blocking compile or budget
   denial was recorded. The low frame times of that run do not measure a complete scene.
-  The software flight also ended without near-field terrain patches; establish whether that
-  separate check is appropriate at its 160x90 viewport before attributing it to a regression.
+  The software flight also ended without near-field terrain patches. A separate exact-pipeline
+  run at the same viewport and with reused packs and caches passed with five peak patches;
+  the two streaming paths need not progress at the same rate, so this alone does not establish
+  the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
+  images resident while reporting zero drawn triangles; it does not wait for visible coverage.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

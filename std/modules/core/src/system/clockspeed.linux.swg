@@ -14,6 +14,6 @@ internal impl ProcessorClockState
 // Returns zeros: Linux has no common interface for the clock of a graphics processor.
 public func graphicsClock(luid: u64)->ClockSpeed
 {
-    _ = luid
+    discard luid
     return {}
 }

@@ -370,7 +370,7 @@ impl Renderer
                                         pixels: .lodPixels * .clusterScale,
                                         scale: largestScale(transform),
                                         error: streaming.levelError,
-                                        adaptive: .settings.resolution.dynamic,
+                                        adaptive: true,
                                         resident: true}
 
         let culling = ref .gpuCulling
@@ -446,7 +446,7 @@ impl Renderer
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
-                                        adaptive: dag.aggregate and .settings.resolution.dynamic,
+                                        adaptive: dag.aggregate,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
                                         error: .clusterShadowError(view),
@@ -1119,13 +1119,10 @@ impl Renderer
                     }
 
                     record.flags      = ShaderKey{.primitives[primitive].key}.has(ShaderKey.DoubleSidedBit) ? 0 : Shading.CutView.Cone
-                    if .settings.resolution.dynamic
+                    record.flags |= Shading.CutView.Adaptive
+                    if streaming.meshes[meshIndex].clusters.aggregate
                     {
-                        record.flags |= Shading.CutView.Adaptive
-                        if streaming.meshes[meshIndex].clusters.aggregate
-                        {
-                            record.flags |= Shading.CutView.Aggregate
-                        }
+                        record.flags |= Shading.CutView.Aggregate
                     }
 
                     visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32 + (entry.groupCount + 31) / 32

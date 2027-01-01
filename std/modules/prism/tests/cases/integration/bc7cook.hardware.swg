@@ -81,6 +81,8 @@ func measureChain(image: Pixel.Image, index: u64, encoder: *TextureCookDevice)
     let scene = expect Scene.load(path)
     Swag.require(scene.images.count == 3)
     var encoder: TextureCookDevice
+    // This measure compares both paths, whatever the chooser would take.
+    encoder.always = true
     for source, index in scene.images
     {
         let image = source.convertedSamplesTo(.RGBA8)

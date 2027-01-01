@@ -31,8 +31,10 @@ struct CookOptions
         meshes:            bool                   = true           // Whether streamed primitives are cooked into levels of detail.
         environments:      bool                   = true           // Whether baked environments and the BRDF table are kept.
 
-        // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
-        // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
+        // Opts into the experimental Vulkan BC7 encoder for new texture base levels. Each texture goes
+        // to the side that the durations measured during the run show to be faster; the device opens in
+        // the background after enough CPU encoding. Existing CPU packs take priority. Unavailable or
+        // failed Vulkan work uses the CPU encoder.
         vulkanBc7: bool
 
         // Stores cluster pages with 16-bit indices in uncompressed chunks.

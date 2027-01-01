@@ -42,8 +42,9 @@ private impl Renderer
     dag.parents.add(1)
     dag.groups.add(MeshClusterGroup{bounds: bounds, error: 1, childCount: 2, parentCount: 1})
     dag.groups.add(MeshClusterGroup{bounds: bounds, firstChild: 2, childCount: 1, bytes: 16})
-    dag.clusters.add(MeshCluster{bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 6, slot: 10})
-    dag.clusters.add(MeshCluster{bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 9, slot: 11})
+    let patch = Bounds{min: {-0.25, -0.25, 0}, max: {0.25, 0.25, 0}}
+    dag.clusters.add(MeshCluster{bounds: patch, source: MeshPageCook.NoGroup, indexCount: 6, slot: 10})
+    dag.clusters.add(MeshCluster{bounds: patch, source: MeshPageCook.NoGroup, indexCount: 9, slot: 11})
     dag.clusters.add(MeshCluster{bounds: bounds, group: 1, source: 0, indexCount: 3, slot: 12})
 
     let projection = Matrix4x4.createOrthographic(-10, 10, -10, 10, -10, 10)
@@ -59,8 +60,10 @@ private impl Renderer
     // The estimated spacing only limits adaptive cameras, never solid casters
     // or a request for exact source geometry.
     dag.groups[1].reach = bounds
-    dag.measureSpacing(15)
-    Swag.require(Math.abs(dag.groups[0].spacing - Math.sqrt(0.4_f32)) < 0.0001)
+    dag.measureSpacing()
+    // Two triangles fill the sparsest child: the spacing is the side of its square.
+    Swag.require(Math.abs(dag.groups[0].spacing - 0.5) < 0.0001)
+    Swag.require(dag.groups[1].spacing == Swag.F32.Max)
     var sample = view
     sample.pixels = 1.25
     sample.resident = false

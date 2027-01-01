@@ -1,3 +1,3 @@
-updated: 20270101T062827Z
-doing: Prompt 7: ArrayPtr panic-safe copy and targeted cross-module validation
-files: std/modules/core/src/collections/arrayptr.swg, std/modules/core/tests/cases/functional/collections/arrayptr*
+updated: 20270101T063437Z
+doing: Prompt 7: review Core String borrowed ownership and nearby text APIs
+files: std/modules/core/src/text/string.swg, std/modules/core/tests/cases/functional/text/string.from.borrowed.swg, std/modules/core/src/text

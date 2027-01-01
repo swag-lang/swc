@@ -2106,6 +2106,7 @@ internal impl Renderer
         {
             let slot     = binding.slot
             let material = binding.material
+            .materials[material].texturesReady = false
             let pass     = isColorSlot(slot) ? 0 : 1
             let entry    = .slotEntry(replacements[pass].entry, slot, ShaderKey{.materials[material].key}.alphaMode())
             if slot >= TextureSlotCount

@@ -74,7 +74,7 @@ impl IRenderOverlay for DetailFrameGate
     let pipelines = expect renderer.cameraPipelines(ref renderer.primitives[0], false, false, true, false, false)
     device.waitForShaderCooks()
     device.publishCompletedPipelines()
-    Swag.require(expect renderer.cameraPipelinesReady(pipelines))
+    Swag.require(expect renderer.cameraPipelinesReady(ref renderer.primitives[0], pipelines))
     scope
     {
         let shading = renderer.pipelines.handle(pipelines.shading)
@@ -85,7 +85,7 @@ impl IRenderOverlay for DetailFrameGate
         defer expect Gpu.Diagnostics.restorePipelineLayout(device, depth, depthLayout)
 
         let blocked = expect renderer.cameraPipelines(ref renderer.primitives[0], false, false, true, false, false)
-        Swag.require(not (expect renderer.cameraPipelinesReady(blocked)), "the held fade variant must be unavailable")
+        Swag.require(not (expect renderer.cameraPipelinesReady(ref renderer.primitives[0], blocked)), "the held fade variant must be unavailable")
         let blocking = device.stats().blockingCompiles
         Swag.require(not cells.advanceDetail(0, [1], true, 0.125))
         Swag.require(device.stats().blockingCompiles == blocking)

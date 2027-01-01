@@ -781,7 +781,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         renderer.visibilityFrame     = visibility
         renderer.visibilityInGBuffer = visibility
         let pipelines = expect renderer.cameraPipelines(primitive, false, false, false, true, false)
-        Swag.require(expect renderer.cameraPipelinesReady(pipelines),
+        Swag.require(expect renderer.cameraPipelinesReady(primitive, pipelines),
                      "the compressed primitive has a pending base pipeline before its first draw")
     }
 

@@ -525,7 +525,7 @@ impl Renderer
             }
 
             var pipelines = try .cameraPipelines(gpu, mirrored == 1, false, false, screenSpace, paged: false)
-            if not try .cameraPipelinesReady(pipelines)
+            if not try .cameraPipelinesReady(gpu, pipelines)
             {
                 return {}
             }
@@ -801,7 +801,7 @@ impl Renderer
 
             let gpu       = ref .primitives[head.item.primitive]
             let pipelines = try .cameraPipelines(gpu, head.mirrored, false, false, screenSpace, paged: true)
-            if not try .cameraPipelinesReady(pipelines, optional: gpu.indexCount != 0)
+            if not try .cameraPipelinesReady(gpu, pipelines, optional: gpu.indexCount != 0)
             {
                 if not gpu.indexCount
                 {

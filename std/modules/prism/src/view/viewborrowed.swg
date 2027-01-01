@@ -195,10 +195,7 @@ internal impl BorrowedView
         discard try view.pollFrameStats(gpu, profiler)
 
         .startPick(view)
-        // The materials whose shaders are in the cache are never shown with their fallback: the last
-        // picture stays until the driver has built them.
-        let awaits = view.fallbacks and .backend.awaitsCachedPipelines()
-        if awaits or not view.hasRequest()
+        if not view.hasRequest()
         {
             if .renderer.streamingNeedsService()
             {
@@ -376,13 +373,6 @@ internal impl BorrowedView
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
             .lastWrite      = ready.value
-            if view.fallbacks and .backend.awaitsCachedPipelines()
-            {
-                Sync.scopedLock(ref view.mutex)
-                view.requested = true
-                return false
-            }
-
             var offeredAt: u64
             published = .exchange.publishOffer(lease, slot.target, ready, request.serial,
                                                frame.request.originRevision, frame.request.simulationTick,

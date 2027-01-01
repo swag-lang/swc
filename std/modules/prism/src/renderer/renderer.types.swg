@@ -51,6 +51,7 @@ internal struct GpuMaterial
     transparent:     bool     // Whether it is drawn by the transparent pass.
     filtersLight:    bool     // Whether the shadow filter draws this material.
     frontFaceShadow: bool
+    texturesReady:   bool     // No image of it was about to replace its neutral texel, at the last check.
     castsNoShadow:   bool     // Whether light passes it without being filtered.
 }
 

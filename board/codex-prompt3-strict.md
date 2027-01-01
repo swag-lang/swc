@@ -1,3 +1,3 @@
-updated: 20270101T143428Z
-doing: Prompt 3: migrate remaining strict app/reference test leaves and record audited evidence; preserve exact validation
-files: apps/modules/swagvault/tests/cases/functional/launchrequest*, backlog/design.safety.035
+updated: 20270101T144452Z
+doing: Prompt 3: migrate strict leaves in shipped app tests and retain audited Linux/Windows evidence
+files: apps/modules/swagvault/tests/cases/functional/{access,launchrequest*}.swg, backlog/design.safety.035

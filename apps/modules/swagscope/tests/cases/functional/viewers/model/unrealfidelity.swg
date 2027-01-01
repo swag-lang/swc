@@ -1014,3 +1014,25 @@ private func verifyImportedBlend(custom: bool)
     Swag.require(packed.width == 2 and packed.height == 1)
     Swag.require(packed.pixels.toSlice() == [255_u8, 10, 255, 255, 255, 50, 255, 255])
 }
+
+// A package omits an overridden exposure value that equals the default of Unreal.
+#test
+{
+    var package = Package{version: 1018}
+    for name in ["None", "BoolProperty", "bOverride_AutoExposureBias", "bOverride_AutoExposureMinBrightness",
+                 "bOverride_AutoExposureMaxBrightness"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    var settings: Array!{u8}
+    for field in [2_u32, 3, 4]
+    {
+        graphProperty(ref settings, field, 1, [], 0x10)
+    }
+
+    settings.addLittleEndian(0_u64)
+    let metering = expect readCameraMetering(ref package, settings.toSlice(), true, 1)
+    Swag.require(metering.compensation == 0, "the default bias was read as no bias")
+    Swag.require(metering.maxEv100 - metering.minEv100 == 30)
+}

@@ -1221,7 +1221,11 @@ private func readPostProcessSettings(package: *const Package, settings: [..] con
     var result = PostProcessVolume{priority: priority}
     var data = Archive{bytes: settings}
     var property: Property
-    var minimum, maximum, bias: f32
+
+    // A package omits an overridden value that equals the default of Unreal.
+    var bias    = DefaultExposureBias
+    var minimum = extended ? -10_f32 : 0.03_f32
+    var maximum = extended ? 20_f32 : 8_f32
     var shutter = 60_f32
     var aperture = 4_f32
     var iso = 100_f32

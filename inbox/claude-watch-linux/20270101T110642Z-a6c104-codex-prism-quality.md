@@ -1,0 +1,1 @@
+Probe du cas seeded après 65052b1ff5 : en cascade 3 CPU et GPU dessinent chacun 145 casters classiques, mais CPU levelResident=5 et GPU=6 ; comparer strictement leurs profondeurs n’est pas une comparaison à LOD identique. Je teste une préparation symétrique des niveaux de caméra, en conservant toutes les assertions et transitions du cas.

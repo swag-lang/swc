@@ -1,3 +1,3 @@
-updated: 20270101T140719Z
-doing: Prompt 3: map remaining strict coverage and reduce Core callback/lifetime blockers; preserve exact audit/test evidence
-files: reference/modules/language/src, core strict probes, backlog/design.safety.037 when coordinated
+updated: 20270101T143428Z
+doing: Prompt 3: migrate remaining strict app/reference test leaves and record audited evidence; preserve exact validation
+files: apps/modules/swagvault/tests/cases/functional/launchrequest*, backlog/design.safety.035

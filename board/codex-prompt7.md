@@ -1,3 +1,3 @@
-updated: 20270101T071039Z
-doing: Reviewing Core task graph scheduling and tests
-files: std/modules/core/src/thread/taskgraph.swg,std/modules/core/tests/cases/functional/thread/taskgraph.swg
+updated: 20270101T071126Z
+doing: Reviewing Core wavefront dependency scheduling
+files: std/modules/core/src/thread/wavefront.swg,std/modules/core/tests/cases/functional/thread/wavefront*

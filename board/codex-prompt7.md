@@ -1,3 +1,3 @@
-updated: 20270101T082627Z
-doing: Prompt 7: réparer le retour à l’exécution séquentielle des lots Snappy
-files: std/modules/core/src/compress/snappy/{codec,frame}.swg
+updated: 20270101T082734Z
+doing: Prompt 7: restaurer les batches parallèles des encodeurs Snappy et Zstd
+files: std/modules/core/src/compress/{snappy,zstd}

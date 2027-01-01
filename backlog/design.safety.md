@@ -1396,8 +1396,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `driver.strictthread.swg` checks the real Core API across a workspace boundary. The
   local atomic capture is rejected as `strict_err_stored_capture`; the variadic `Threading.wait`
   also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. A
-  separate noncapturing callback gets the same wait errors, isolating the effect-check failure.
-  The driver test passes because it verifies these current diagnostics.
+  separate noncapturing callback gets the same errors through `Threading.wait(ref thread)`,
+  while `thread.wait()` passes, isolating the variadic-call effect check. The driver also verifies
+  that the capturing case stays refused.
 - Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
   state views another object it owns. The checker still reports `strict_err_shared_argument` for
   this self-contained case. Views of a different owner, passed alongside or left outside the

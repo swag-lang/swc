@@ -48,7 +48,8 @@ nearest-rank p50 and p95 of the warm samples. Five warm samples are a quick chec
 
 The output identifies the adapter and driver, image dimensions, hash of the converted input,
 shader hash, and hashes of both compressed results. All later samples must match their first
-result. PSNR is calculated across all four channels, including opaque alpha; an exact match is
+result. The mode rows count blocks in modes zero through seven, in order. PSNR is calculated
+across all four channels, including opaque alpha; an exact match is
 reported as 99 dB. The CPU and GPU hashes need not match. Report image source, image hash,
 revision, OS, CPU, GPU, driver, worker count and all timing and quality fields with results.
 The shader and CPU search the same BC7 mode families using different fitting algorithms, so

@@ -126,8 +126,9 @@ private const DetailedBlockError  = 10000_s32
 private const FitGroupSide = 8_u32
 private const FitGroupLanes = FitGroupSide * FitGroupSide
 
-// Only the owning lane reads its column, including in partial workgroups.
-private groupshared var PartitionList: [PartitionCandidates * FitGroupLanes] u32
+// Four partition IDs per word keep the shortlist at 2 KiB. Only the owning lane reads
+// its column, including in partial workgroups.
+private groupshared var PartitionList: [(PartitionCandidates / 4) * FitGroupLanes] u32
 
 // Each lane owns its column; texel-major order keeps lanes contiguous in shared memory.
 private groupshared var BlockTexels: [16 * FitGroupLanes] u32
@@ -806,6 +807,7 @@ private func fitBlock(push: BlockPush)
 
         // Visit distance buckets in order, and partition numbers in order within a bucket.
         var selected = 0_u32
+        var ids      = 0_u32
         for distanceClass in 0_u32 to 8
         {
             for partition in 64_u32
@@ -817,7 +819,14 @@ private func fitBlock(push: BlockPush)
                     continue
                 }
 
-                PartitionList[selected * FitGroupLanes + lane] = partition
+                // Both shortlist lengths are multiples of four.
+                ids |= partition << ((selected & 3) * 8)
+                if (selected & 3) == 3
+                {
+                    PartitionList[(selected >> 2) * FitGroupLanes + lane] = ids
+                    ids = 0
+                }
+
                 selected += 1
                 if selected == candidateLimit
                 {
@@ -834,7 +843,8 @@ private func fitBlock(push: BlockPush)
         // Fit one candidate per active lane even when adjacent blocks selected different masks.
         for candidate in candidateLimit
         {
-            let partition = PartitionList[candidate * FitGroupLanes + lane]
+            let word      = PartitionList[(candidate >> 2) * FitGroupLanes + lane]
+            let partition = (word >> ((candidate & 3) * 8)) & 255
             let mask      = GpuPartitions[partition] & 0xFFFF
             var endsLow, endsHigh:   [2] PartitionEnd
             var endsLow1, endsHigh1: [2] PartitionEnd

@@ -520,6 +520,10 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     expect renderer.render(ref world, camera, target, {})
     let culled = gbufferDraws(ref device)
     Swag.require(culled.direct == 0 and culled.indirect == 1)
+    renderer.settings.samples = 1
+    renderer.settings.gpuOcclusion = true
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.visibility.isValid())
 
     // An empty world releases this view's staging and GPU table. A later instance
     // receives a fresh table instead of reusing the history of the removed slots.
@@ -536,11 +540,14 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
                  table.dirty.indices.capacity == 0 and table.dirty.runs.capacity == 0)
     Swag.require(not renderer.drawTable().buffer.buffer.isValid() and
                  not renderer.drawTable().cullBuffer.buffer.isValid())
+    Swag.require(renderer.gpuCulling.buffers.isEmpty() and not renderer.gpuCulling.visibility.isValid() and
+                 renderer.gpuCulling.cut.frames.isEmpty() and not renderer.gpuCulling.history)
 
     let freshInstance = world.add(0, Matrix4x4.createTranslation({0, 3, 0}))
     expect renderer.render(ref world, camera, target, {})
     Swag.require(table.buffer.buffer.isValid() and table.models.count == 1)
     Swag.require(table.models[freshInstance.slot].m[3, 3] == 0)
+    Swag.require(not renderer.gpuCulling.buffers.isEmpty())
 }
 
 // With occlusion, a frame culls in two phases: the culling pass, the depth prepass, the passes

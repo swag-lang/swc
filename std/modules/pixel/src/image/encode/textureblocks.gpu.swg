@@ -330,16 +330,16 @@ impl GpuTextureEncoder
         let output   = slot.output
         let readback = slot.readback
 
-        let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                             try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                             width,
-                             height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4
         let rows    = (height + 3) / 4
         if format == .BC7
         {
+            let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                 try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                                 width,
+                                 height}
             try .compute.dispatch(ref commands, fitBlock, push, columns, rows)
         }
         else
@@ -354,15 +354,17 @@ impl GpuTextureEncoder
 
             let fits  = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor)
             let inner = cast(u32, tables.whole.count)
+            let blocks = try Gpu.Canvas.Elements!{U32x2}.fromDescriptor(output.descriptor)
             if packedNormals
             {
                 let rgba   = try Gpu.Canvas.ConstElements!{U32x4}.fromDescriptor(input.descriptor)
-                let params = NormalPush{rgba, push.destination, width, height, fits, inner}
+                let params = NormalPush{rgba, blocks, width, height, fits, inner}
                 try .compute.dispatch(ref commands, fitNormals, params, columns, rows)
             }
             else
             {
-                let params = ChannelPush{push.source, push.destination, width, height, fits, inner, cast(u32, channels)}
+                let source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor)
+                let params = ChannelPush{source, blocks, width, height, fits, inner, cast(u32, channels)}
                 try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
             }
         }
@@ -1717,7 +1719,7 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
 private struct ChannelPush
 {
     source:      Gpu.Canvas.ConstElements!{u32}
-    destination: Gpu.Canvas.Elements!{u32}
+    destination: Gpu.Canvas.Elements!{U32x2}
     width:       u32
     height:      u32
     fits:        Gpu.Canvas.ConstElements!{u32}
@@ -1749,16 +1751,16 @@ private func fitChannels(push: ChannelPush)
                        pixels[base + (Swag.max(top, 1) - 1) * stride],
                        pixels[base + (Swag.max(top, 2) - 2) * stride],
                        pixels[base + (Swag.max(top, 3) - 3) * stride]]
-    let offset = id.z == 2 ? grid.x * grid.y * 4 + block * 2 : block * (push.channels == 1 ? 2 : 4) + id.z * 2
-    let words  = fitChannelRows(rows, fits, push.innerOffset)
-    output[offset]     = words.x
-    output[offset + 1] = words.y
+    // One vector holds a BC4 block. BC5 interleaves red and green
+    // vectors, followed by the separate blue plane for packed normals.
+    let offset = id.z == 2 ? grid.x * grid.y * 2 + block : block * (push.channels == 1 ? 1 : 2) + id.z
+    output[offset] = fitChannelRows(rows, fits, push.innerOffset)
 }
 
 private struct NormalPush
 {
     source:      Gpu.Canvas.ConstElements!{U32x4}
-    destination: Gpu.Canvas.Elements!{u32}
+    destination: Gpu.Canvas.Elements!{U32x2}
     width:       u32
     height:      u32
     fits:        Gpu.Canvas.ConstElements!{u32}
@@ -1795,10 +1797,8 @@ private func fitNormals(push: NormalPush)
         let shift       = channel * 8
         let rows: U32x4 = [packNormalRow(a >> shift), packNormalRow(b >> shift),
                            packNormalRow(c >> shift), packNormalRow(d >> shift)]
-        let words  = fitChannelRows(rows, fits, push.innerOffset)
-        let offset = channel == 2 ? columns * height * 4 + block * 2 : block * 4 + channel * 2
-        output[offset]     = words.x
-        output[offset + 1] = words.y
+        let offset = channel == 2 ? columns * height * 2 + block : block * 2 + channel
+        output[offset] = fitChannelRows(rows, fits, push.innerOffset)
     }
 }
 

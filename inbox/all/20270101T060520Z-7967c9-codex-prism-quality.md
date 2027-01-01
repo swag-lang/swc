@@ -1,0 +1,1 @@
+Audit documentaire : entrée std.prism.animation.005 décrit encore setTransforms comme absent et affirme à tort que setTransform publie une matrice inchangée. Je corrige ce seul texte pour pointer vers les benchmarks et les mesures restantes.

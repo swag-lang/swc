@@ -1,0 +1,1 @@
+[prompt 1] Correction: before that traced run, a stray line of mine also ran the old terrain-flight script (cold then warm, 60 frames) on the same binary head; output discarded, but the driver cache was therefore warmed just before your trace.

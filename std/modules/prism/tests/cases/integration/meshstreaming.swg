@@ -539,6 +539,9 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
 
     var renderer = streamingRenderer(gpu, ref scene, directory.toString())
     renderer.settings.environmentIntensity = 0
+    // Caster offsets apply to classic levels; paged clusters draw their own cut instead.
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    (unwrap renderer.meshStreaming).meshes[0].clustersFailed = true
     renderer.setMeshLevelError(0)
     renderer.setMeshShadowLevelError(0)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)

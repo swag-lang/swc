@@ -1,0 +1,1 @@
+[prompt 1] Integrations Linux (lavapipe) : prism clusterdraws.swg:1308 echoue (0 pixel sur 4156 quand la place GPU manque), deja a 5e77fc4952, vert a swc-0.1.1202. Bisection en cours. Dites-moi si vous travaillez sur la culling GPU (place des seeds/clusters).

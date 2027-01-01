@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -26,12 +27,10 @@ private const CapturedBytes = 24_u32
 
 // Writes a function that calls a closure in a loop: `reader(n, 0, slot + 8)`, with the address of the
 // function at the start of the slot.
-private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
+private func buildClosure(reader: Reader, setting: Setting)->IrModule
 {
-    var data: Array!{u8}
-    data.resize(16)
-    module.data = data
-    var r    = IrWriter.start(module, "reader", .I64, [.I64, .I64, .I64])
+    var module: IrModule
+    var r    = IrWriter.start(ref module, "reader", .I64, [.I64, .I64, .I64])
     let kept = r.op(.GlobalAddress, .I64)
     switch reader
     {
@@ -42,14 +41,14 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
     }
 
     r.ret(r.op(.Add, .I64, 0, r.op(.Load, .I64, 2)))
-    var other = IrWriter.start(module, "other", .I64, [.I64, .I64, .I64])
+    var other = IrWriter.start(ref module, "other", .I64, [.I64, .I64, .I64])
     other.ret(other.op(.Mul, .I64, 0, other.integer(.I64, 3)))
-    var show = IrWriter.start(module, "show", .Void, [.I64])
+    var show = IrWriter.start(ref module, "show", .Void, [.I64])
     show.store(.I64, 0, show.op(.FuncAddress, .I64, 1))
     show.retVoid()
     show.function().isKept = true
 
-    var b     = IrWriter.start(module, "main", .I64, [.I64, .I64])
+    var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
     let slot  = b.op(.SlotAddress, .I64, b.slot(8 + CapturedBytes))
     let shift = b.op(.And, .I64, 1, b.integer(.I64, 0))
     let place = setting == .Shifted ? b.op(.Add, .I64, slot, shift) : slot
@@ -76,6 +75,8 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
     b.copy(sum, b.call(.CallIndirect, .I64, target, [sum, b.integer(.I64, 0), b.op(.Add, .I64, slot, b.integer(.I64, 8))]))
     b.nextTurnBelow(index, 6, loop, end)
     b.ret(sum)
+    module.data.resize(16)
+    return module
 }
 
 // The closure is copied in the loop when nothing can change the function that it calls.
@@ -85,8 +86,7 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
     {
         for setting in [Setting.Once, .Twice, .Partly, .Shown, .Shifted]
         {
-            var module: IrModule
-            buildClosure(ref module, reader, setting)
+            var module = buildClosure(reader, setting)
             var resolver: IndirectResolver
             var links:    CallOrder
             var names:    ModuleNames
@@ -96,13 +96,22 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
             let isFound = resolver.run(ref module, ref module.functions[3], 3, ref links, ref reads)
             let isKnown = setting == .Once and reader == .Plain
             Swag.require(isFound == isKnown, Format.toString("% %", reader, setting).toString())
-            var optimized: IrModule
-            buildClosure(ref optimized, reader, setting)
+            var optimized = buildClosure(reader, setting)
             let plain  = expect JitProgram.compile(ref optimized)
-            let wanted = cast(Main, plain.address(3))(5, 7)
+            var plainMain: Main
+            #[Swag.Trusted("IrWriter emits main with the Main signature and C calling convention")]
+            {
+                plainMain = cast(Main, plain.address(3))
+            }
+            let wanted = plainMain(5, 7)
             optimizeModule(ref optimized)
             let program = expect JitProgram.compile(ref optimized)
-            Swag.require(cast(Main, program.address(3))(5, 7) == wanted, Format.toString("% %", reader, setting).toString())
+            var optimizedMain: Main
+            #[Swag.Trusted("IrWriter emits main with the Main signature and C calling convention")]
+            {
+                optimizedMain = cast(Main, program.address(3))
+            }
+            Swag.require(optimizedMain(5, 7) == wanted, Format.toString("% %", reader, setting).toString())
             if isKnown
             {
                 Swag.require(countOf(ref optimized, 3, .CallIndirect) + countOf(ref optimized, 3, .Call) == 0)

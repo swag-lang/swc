@@ -537,3 +537,40 @@ BC5 slowed down on both adapters relative to AB. On Iris the mean
 of the two BC5 medians rose by 11.6% at 4096 and 22.3% at 2048.
 The small BC4 improvement on RTX did not carry over to Iris.
 Keep AB's overlap between packing and the wait for the previous result.
+
+## Reusing the output for temporary input
+
+AE (5e77fe30a6) restores AB's scheduling and reduces endpoints and
+errors per row in the shader. The unfilled suffix of the output holds
+packed samples until upload. This removes one 2 MiB temporary allocation
+at both tested sizes for BC4 and BC5. A first band too large for the
+output goes straight to the upload buffer.
+
+For a padded row of P channel bytes, four input rows occupy 4P bytes
+and one row of compressed blocks occupies 2P. When reusing a slot,
+the preceding and current bands still have their output space free.
+The preceding band is at least as tall as the current one. Together
+their output ranges therefore hold the current upload, even for a
+short last band. The worker writes only the suffix while the caller
+reads back into the disjoint prefix.
+
+Each cell gives GPU / CPU p50 in µs for one Windows --rgba run.
+
+| Adapter | Side | Format | AE 1 | AE 2 |
+| --- | ---: | --- | ---: | ---: |
+| RTX | 4096 | BC5 | 5247 / 4007 | 5397 / 4167 |
+| RTX | 4096 | BC4 | 3187 / 2697 | 3298 / 2683 |
+| RTX | 2048 | BC5 | 1449 / 930 | 1465 / 944 |
+| RTX | 2048 | BC4 | 840 / 624 | 882 / 662 |
+| Iris | 4096 | BC5 | 5026 / 3965 | 5236 / 4006 |
+| Iris | 4096 | BC4 | 3124 / 2701 | 3170 / 2860 |
+| Iris | 2048 | BC5 | 1688 / 927 | 1632 / 960 |
+| Iris | 2048 | BC4 | 742 / 625 | 857 / 647 |
+
+Every output matched the CPU. At 4096 the BC5 mean of two medians
+changed by less than 1% on both adapters relative to AB. At 2048,
+BC4 and BC5 took 2.5% and 2.7% less time on RTX but 11.7% and 12.5%
+more time on Iris. The shader and allocation changes were measured
+together in a separate session from AB, so the timings cannot isolate
+their effects. AE saves temporary memory but has no demonstrated
+speedup across adapters. The CPU won all 16 RGBA8 pairs.

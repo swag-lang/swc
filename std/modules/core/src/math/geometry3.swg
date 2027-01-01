@@ -3,6 +3,18 @@
 #global public
 #global #[Swag.StrictSafety, Swag.NeverLocks]
 
+private func normalizedDirectionOrZero(value: Vector3)->Vector3
+{
+    let scale = Math.max(Math.abs(value.x), Math.abs(value.y), Math.abs(value.z))
+    if scale == 0
+    {
+        return Vector3.Zero
+    }
+
+    let scaled = value / scale
+    return scaled / sqrt(scaled.lengthSquared())
+}
+
 // A ray with an origin and a direction; points along it are `origin + direction * distance`.
 struct Ray3
 {
@@ -46,7 +58,7 @@ impl Plane3
     // Creates a plane through `point` with the given normal; a zero normal produces the X plane.
     func fromPointNormal(point, normal: Vector3)->Plane3
     {
-        let unitNormal = normal.normalizedOrZero()
+        let unitNormal = normalizedDirectionOrZero(normal)
         if unitNormal.isZero()
         {
             return Plane3{Vector3.UnitX, point.x}
@@ -58,7 +70,7 @@ impl Plane3
     // Creates the plane through three non-collinear points.
     func fromPoints(a, b, c: Vector3)->Plane3
     {
-        let normal = (b - a).cross(c - a).normalizedOrZero()
+        let normal = normalizedDirectionOrZero((b - a).cross(c - a))
         Swag.assert(not normal.isZero())
         return Plane3{normal, normal.dot(a)}
     }

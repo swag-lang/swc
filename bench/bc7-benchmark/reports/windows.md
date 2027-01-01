@@ -140,3 +140,60 @@ PSNR values above. These are five warm samples per case in Release.
 CPU ranges group all runs of the same size. At 2048 pixels the RTX 4050 took
 about 45% of its previous time. The Iris Xe improved at 512 and 2048 pixels
 but regressed for 256 opaque. The CPU still won at every tested size.
+
+## Partition fits grouped by rank
+
+Windows tested `f99aeaa560` at `4bbdc06d73` (shader `18093513476195779224`).
+Each lane records the selected partitions in order before fitting them. The
+shortlist uses another 8 KiB per group, bringing the total to 12 KiB. Both
+adapters passed parity with validation disabled. GPU block hashes matched
+both earlier adaptive variants across devices and inputs.
+
+Five warm samples in Release, with each CPU median from the same run as its GPU.
+
+| Input | CPU / RTX 4050 p50 (ms) | RTX p95 (ms) | CPU / Iris Xe p50 (ms) | Iris p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 64 × 64 fixture | 0.19 / 4.1 | 4.2 | 0.18 / 3.6 | 12.1 |
+| 256 × 256 opaque | 1.00 / 4.0 | 4.2 | 1.00 / 4.9 | 6.3 |
+| 256 × 256 cutout | 0.92 / 3.4 | 3.6 | 0.99 / 4.9 | 8.8 |
+| 512 × 512 opaque | 3.00 / 5.0 | 5.1 | 3.17 / 12.1 | 17.2 |
+| 512 × 512 cutout | 2.82 / 5.2 | 5.4 | 2.95 / 12.0 | 14.4 |
+| 2048 × 2048 opaque | 55.4 / 34.4 | 35.9 | 55.3 / 168 | 207 |
+| 2048 × 2048 cutout | 52.3 / 38.5 | 38.9 | 54.3 / 180 | 184 |
+
+A repeat with 20 warm samples on the RTX 4050 confirmed the advantage at 2048 × 2048.
+
+| Input | CPU p50 / p95 (ms) | RTX p50 / p95 (ms) | CPU / GPU PSNR (dB) | CPU p50 / GPU p50 |
+| --- | ---: | ---: | ---: | ---: |
+| Opaque | 55.6 / 57.1 | 34.5 / 35.6 | 37.84 / 37.86 | 1.61× |
+| Cutout | 51.1 / 53.7 | 38.3 / 38.9 | 36.44 / 36.34 | 1.33× |
+
+The CPU won through 512 pixels and on every Iris Xe input. These runs leave
+the crossover between 512 and 2048 on the RTX unresolved. Real textures, mip
+chains and startup costs still need an end-to-end cooking comparison.
+
+A relative check on Linux with single-threaded SoftGpu, five warm samples and
+the same 256 × 256 opaque input illustrates the limits of simulation. Grouping
+fits increased the software median by about 15% over the 4 KiB variant, while
+the physical RTX and Iris medians fell by 20% and 60% respectively.
+
+### Intermediate sizes on the RTX 4050
+
+Windows repeated the generated inputs with `f99aeaa560` at `4bbdc06d73`, 20 warm samples.
+
+| Side (px) and content | CPU p50 / p95 (ms) | GPU p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 768 opaque | 7.00 / 7.59 | 8.26 / 9.04 | 40.56 / 40.61 |
+| 768 cutout | 6.39 / 7.14 | 8.63 / 9.79 | 39.26 / 39.24 |
+| 1024 opaque | 13.38 / 14.59 | 11.83 / 12.32 | 40.60 / 40.65 |
+| 1024 cutout | 12.59 / 14.33 | 13.03 / 15.09 | 39.30 / 39.27 |
+| 1280 opaque | 21.48 / 22.33 | 15.86 / 16.35 | 40.33 / 40.36 |
+| 1280 cutout | 19.43 / 20.85 | 17.36 / 17.90 | 39.03 / 38.98 |
+| 1536 opaque | 32.70 / 33.75 | 21.27 / 22.06 | 39.36 / 39.35 |
+| 1536 cutout | 29.19 / 30.87 | 23.16 / 24.28 | 38.00 / 37.91 |
+
+The first tested size with lower GPU median and p95 was 1024 for opaque
+and 1280 for cutout. At 1024 the Iris Xe still took 40.4 and 41.8 ms
+against 12.8 and 12.7 ms on the CPU (five warm samples). The RTX results
+assume an open device and prepared pipeline. Device startup alone took
+0.6–1.8 s on this setup, far more than the saving on a single image.

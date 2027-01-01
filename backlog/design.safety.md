@@ -1381,6 +1381,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   ownership assertions. Their literal comparison callbacks declare that they never lock. The 11
   allocator and reborrow cases stay in the suite. All 45 run natively in both Release
   configurations and check for Windows.
+- Evidence: the HashSet and HashTable allocation-growth boundary cases now run in strict test files. Four cases
+  for each collection pass natively in Release and devmode and check for Windows in Release. The local allocator
+  interface conversions have narrow trusted blocks; their scopes restore the previous allocator before the local
+  allocator ends. The self-reinsertion cases remain in the unmarked boundary files under design.safety.041.
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.

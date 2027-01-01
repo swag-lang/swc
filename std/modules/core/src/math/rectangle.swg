@@ -436,7 +436,8 @@ impl Rectangle
 
     // Scales this rectangle to the largest size that fits in `bounds`, keeping its aspect ratio, then centers it there.
     //
-    // A rectangle with a zero width or height has no aspect ratio and is left unchanged.
+    // Both this rectangle and `bounds` must be normalized.
+    // A zero width or height on this rectangle has no aspect ratio and is left unchanged.
     mtd fitWithin(bounds: Rectangle)
     {
         if .width == 0 or .height == 0

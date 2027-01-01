@@ -1502,8 +1502,8 @@ func compare(src, dst: [..] const u8, comparisonType = ComparisonType.Latin1)->s
         {
             let first  = decodeRune(data)
             let second = decodeRune(otherData)
-            let c1 = first.c
-            let c2 = second.c
+            let c1     = first.c
+            let c2     = second.c
             eat1 = first.eat
             eat2 = second.eat
             if eat1 == 0 or eat2 == 0

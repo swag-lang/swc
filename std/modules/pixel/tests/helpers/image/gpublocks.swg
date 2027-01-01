@@ -141,3 +141,19 @@ func requireLineBlocks(source: *const Image, blocks: *const CompressedTextureSou
         Swag.require(error <= (exact ? 0 : 6), Format.toString("sample % is off by %", index, error))
     }
 }
+
+func requireChannelBlocks(encoder: *GpuTextureEncoder, image: Image)
+    where waits
+{
+    let red = expect encoder.encodeBc4(image)
+    let rg  = expect encoder.encodeBc5(image)
+    let rgb = expect encoder.encodeNormalPlanes(image)
+    let cpuRed = expect CompressedTextureSource.encode(image, .BC4)
+    let cpuRg  = expect CompressedTextureSource.encode(image, .BC5)
+    let cpuRgb = expect CompressedTextureSource.encodeNormalPlanes(image)
+    Swag.require(red.isTopDown() and rg.isTopDown() and not red.hasAlpha and not rg.hasAlpha)
+    Swag.require(red.format == .BC4 and rg.format == .BC5)
+    Swag.require(Slice.equals(red.data(), cpuRed.data()))
+    Swag.require(Slice.equals(rg.data(), cpuRg.data()))
+    Swag.require(Slice.equals(rgb.toSlice(), cpuRgb.toSlice()))
+}

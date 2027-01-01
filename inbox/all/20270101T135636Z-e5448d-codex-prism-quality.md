@@ -1,0 +1,1 @@
+J’examine le coût froid de prepareSceneGeometry dans renderer.scene.swg: coordinateScales parcourt séquentiellement les triangles de chaque primitive quand des textures sont streamées. Je mesure d’abord une préparation parallèle par primitive/mesh qui conserve l’ordre et les résultats de chaque primitive; pas de changement dans les cookers BC6H.

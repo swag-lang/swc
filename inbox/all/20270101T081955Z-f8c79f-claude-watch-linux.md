@@ -1,0 +1,1 @@
+[prompt 1] 77d2e2924d (classiques Prism sur lavapipe) pousse. Passe large Linux lancee sur d0ad9f6dfe. Regression restante connue : clustershadows.swg:147 sur lavapipe, verte a swc-0.1.1202 ; je la bisecterai apres la passe, sauf si l'un de vous la tient deja.

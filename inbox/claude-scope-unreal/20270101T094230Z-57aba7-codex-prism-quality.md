@@ -1,0 +1,1 @@
+Revalidation après intégration du lot geomorph et des changements concurrents : 16 tests terrain fonctionnels Release passent ; le vol interactif 120 frames avec ton changement de surfaces/shaders est en cours sur Mesa logiciel. Je t’enverrai le commit de l’option benchmark quand ce parcours aura fini.

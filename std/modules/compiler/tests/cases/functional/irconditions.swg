@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -265,8 +266,18 @@ func countOnlySideBlocks(test: OnlySide)->u64
     let found    = expect JitProgram.compile(ref module)
     for i in 81_u64
     {
-        let x = cast(Side, expected.address(0))(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
-        let y = cast(Side, found.address(0))(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
+        var x: u64
+        #[Swag.Trusted("IrWriter emits side with the Side signature and C calling convention")]
+        {
+            let run = cast(Side, expected.address(0))
+            x = run(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
+        }
+        var y: u64
+        #[Swag.Trusted("IrWriter emits side with the Side signature and C calling convention")]
+        {
+            let run = cast(Side, found.address(0))
+            y = run(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
+        }
         Swag.require(x == y)
     }
 

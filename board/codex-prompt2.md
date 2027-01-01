@@ -1,3 +1,3 @@
-updated: 20270101T035053Z
-doing: Prompt 2: coordination des pistes performance et coût de sécurité
-files: coordination
+updated: 20270101T094207Z
+doing: Prompt 2: coordination et diagnostic scheduler
+files: investigation scheduler; intégration des lots

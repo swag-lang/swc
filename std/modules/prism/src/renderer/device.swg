@@ -37,6 +37,15 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
     return device
 }
 
+// Opens the device that texture cooks encode on, which keeps its caches in `directory`, apart from those
+// of a renderer. `requireHardware` refuses a software device, which is the processor again.
+internal func openCookDevice(directory: string, validation, requireHardware: bool)->IDevice fail
+{
+    let device: IDevice = try openVulkanDevice({cacheDirectory: directory, validation: validation, shaderFallbacks: false,
+                                                requireHardwareCompute: requireHardware})
+    return device
+}
+
 // Releases a device opened by [[Prism.openDevice]] and every resource it owns.
 func closeDevice(device: IDevice)
     where ends device

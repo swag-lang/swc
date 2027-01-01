@@ -47,7 +47,17 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
         if visible
         {
             let elapsed   = watch.elapsedMicroseconds()
-            let key       = texture ? renderer.imageStreaming!.images[0].cook.key : renderer.meshStreaming!.meshes[0].cook.key
+            var key: Cook.Key
+            if texture
+            {
+                // A machine with a GPU looks up a second key: the processor encodes a texture this small.
+                let cooked = ref renderer.imageStreaming!.images[0].cook
+                key = cooked.cpuKey.isEmpty() ? cooked.key : cooked.cpuKey
+            }
+            else
+            {
+                key = renderer.meshStreaming!.meshes[0].cook.key
+            }
             let cooker    = texture ? TextureCook.cooker() : MeshCook.cooker()
             let path      = cache.localPath(cooker, key)
             let committed = File.exists(path)

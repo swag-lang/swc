@@ -175,7 +175,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         }
     }
 
-    var encoder = TextureCookDevice{validation: true}
+    var encoder = TextureCookDevice{validation: true, always: true}
     let blocks  = encoder.tryEncode(image)
     Swag.require(blocks.count == TextureFormat.Bc7.byteCount(Width, Height))
     let gpu: IDevice = unwrap encoder.device
@@ -197,7 +197,8 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         }
     }
 
-    Swag.require(encoder.device.stats().validationMessages == 0)
+    let encoding = assume cast(*VulkanDevice, encoder.device)
+    Swag.require(encoding.stats().validationMessages == 0)
 }
 
 // Cold cooking and warm streaming deliver the same mip for both cutoffs. Another

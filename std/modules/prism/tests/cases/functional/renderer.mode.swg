@@ -12,13 +12,11 @@
                  standard.settings.headlight == 0)
     Swag.require(standard.cooking.textures and standard.cooking.meshes)
 
-    let thumbnail = expect Renderer.create(ref device, {cook: {vulkanBc7: true}, mode: .Thumbnail})
+    let thumbnail = expect Renderer.create(ref device, {mode: .Thumbnail})
     Swag.require(thumbnail.settings.samples == 1 and
                  not thumbnail.settings.solarSky.enabled and
                  not thumbnail.settings.shadows.enabled and
                  not thumbnail.settings.screenSpace.enabled and
                  thumbnail.settings.headlight == 1)
-    Swag.require(not thumbnail.cooking.textures and
-                 not thumbnail.cooking.meshes and
-                 not thumbnail.cooking.vulkanBc7)
+    Swag.require(not thumbnail.cooking.textures and not thumbnail.cooking.meshes)
 }

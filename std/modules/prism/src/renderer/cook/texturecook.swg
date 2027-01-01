@@ -19,7 +19,7 @@ struct TextureCook
     enabled:     bool              // Whether the image is cooked into a pack.
     cacheable:   bool              // Whether a load may look for its pack; `enabled` follows what the current load found.
     key:         Cook.Key          // Key of the pack, once the lookup computed it.
-    cpuKey:      Cook.Key          // CPU pack key when the lookup also tried the Vulkan encoder.
+    cpuKey:      Cook.Key          // CPU pack key when the lookup also tried the GPU encoder.
     format:      TextureFormat     // Fallback when no candidate fits.
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
     linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
@@ -43,7 +43,7 @@ struct CookedTextureDescriptor
 struct CookedLevels
 {
     format:    TextureFormat
-    vulkanBc7: bool
+    gpuBc7: bool
     width:     u32
     height:    u32
     levels:    Array!{Array!{u8}}
@@ -155,7 +155,7 @@ impl TextureCook
     }
 
     // Returns the recipe for the encoded image's range in `path`.
-    mtd const recipe(path: string, size, offset: u64, vulkanBc7 = false)->Cook.Recipe
+    mtd const recipe(path: string, size, offset: u64, gpuBc7 = false)->Cook.Recipe
     {
         var result = Cook.Recipe.create(cooker())
         result.addInput(path, offset, size)
@@ -203,9 +203,9 @@ impl TextureCook
         default:   break
         }
 
-        if vulkanBc7
+        if gpuBc7
         {
-            result.addNumber("vulkanBc7Opaque", Pixel.GpuTextureEncoder.identity())
+            result.addNumber("gpuBc7Opaque", Pixel.GpuTextureEncoder.identity())
         }
 
         let build = buildIdentity()
@@ -427,7 +427,7 @@ impl TextureCook
             if encoder and format == .Bc7 and index == 0 and bytes.isEmpty() and opaqueRgba(level)
             {
                 bytes = encoder.tryEncode(deref level, required: baseOnly)
-                result.vulkanBc7 = not bytes.isEmpty()
+                result.gpuBc7 = not bytes.isEmpty()
                 measured = bytes.isEmpty()
             }
 
@@ -530,7 +530,7 @@ impl TextureCook
         }
     }
 
-    mtd const keyOf(cooked: CookedLevels)->Cook.Key => not cooked.vulkanBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
+    mtd const keyOf(cooked: CookedLevels)->Cook.Key => not cooked.gpuBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
 
     func pack(cooked: CookedLevels, key: Cook.Key)->Array!{u8}
     {
@@ -1008,7 +1008,7 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         // A source replaced after lookup can still be displayed from the decoded bytes.
         let key     = cook.keyOf(cooked)
         let digests = [verifiedDigest ? deref verifiedDigest : Hash.Md5.compute(context.input)]
-        let recipe  = cook.recipe("", 0, 0, vulkanBc7: cooked.vulkanBc7)
+        let recipe  = cook.recipe("", 0, 0, gpuBc7: cooked.gpuBc7)
         context.sourceChanged = recipe.sourceKey(digests, []) != key
         if not context.sourceChanged and not context.isCancelled()
         {
@@ -1055,7 +1055,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
                                 activity: maybe *ViewActivityLog, generation: u64) fail
     where ends cache
 {
-    let recipe = cook.recipe("", 0, 0, vulkanBc7: encoder != null)
+    let recipe = cook.recipe("", 0, 0, gpuBc7: encoder != null)
     let digests = [Hash.Md5.compute(context.input)]
     if recipe.sourceKey(digests, []) != cook.key or context.isCancelled()
     {
@@ -1085,7 +1085,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
 
     let cooked = try cook.cook(image, encoder, context, blocks, baseFormat: ref format)
     releaseSourcePixels(ref image, null, ref stored)
-    if cooked.levels.count and cooked.vulkanBc7 == (encoder != null) and not context.isCancelled()
+    if cooked.levels.count and cooked.gpuBc7 == (encoder != null) and not context.isCancelled()
     {
         var writer = TextureCook.packWriter(cooked, cook.key, mip0: true)
         context.publication = cache.enqueuePublication(TextureCook.mip0Cooker(), cook.key, ref writer, context)
@@ -1358,7 +1358,7 @@ internal impl ImageStreaming
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset)
         let cache  = unwrap .cache
-        let variant = .hasVulkanCookVariant(image)
+        let variant = .hasGpuCookVariant(image)
         let bytes = Cook.VerifiedFileRead.byteCount(image.path.count, image.size)
         let keep = .onDemand and not image.backing and not variant and not cache.options.verifySources and
                    image.size and bytes <= .loader.lookupStagingRoom(.lookupBytes)
@@ -1386,16 +1386,16 @@ internal impl ImageStreaming
         image.lookupBytes = 0
     }
 
-    mtd const hasVulkanCookVariant(image: *const StreamedImage)->bool
+    mtd const hasGpuCookVariant(image: *const StreamedImage)->bool
     {
-        return .vulkanBc7 != null and image.cook.format == .Bc7 and image.cook.candidate != .Bc5 and image.cook.maskCutoffs.isEmpty()
+        return .cookDevice != null and image.cook.format == .Bc7 and image.cook.candidate != .Bc5 and image.cook.maskCutoffs.isEmpty()
     }
 
     // Both keys describe the same verified file range. A CPU miss supplies its digest.
-    mtd requestVulkanCookLookup(image: *StreamedImage, digest: Hash.Md5.Digest)
+    mtd requestGpuCookLookup(image: *StreamedImage, digest: Hash.Md5.Digest)
         where ends .loader
     {
-        let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7: true)
+        let recipe = image.cook.recipe(image.path, image.size, image.offset, gpuBc7: true)
         let key = recipe.sourceKey([digest], [])
         let cache = unwrap .cache
         let find = func|cache, key|(context: *Streaming.DecodeContext) fail
@@ -1415,7 +1415,7 @@ internal impl ImageStreaming
                                       profileStage: "Look up cooked asset", profileType: .Texture})
     }
 
-    // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
+    // A CPU pack can serve either mode. A GPU cook uses a separate key because its base
     // level uses a different fit. Keep the CPU key available for fallback.
     mtd readLookup(image: *StreamedImage)
         where ends .loader
@@ -1423,7 +1423,7 @@ internal impl ImageStreaming
         image.looking = false
         let data = .loader.data(image.head)
         var result: Cook.StreamedLookup
-        if image.cook.cpuKey.isEmpty() and .hasVulkanCookVariant(image)
+        if image.cook.cpuKey.isEmpty() and .hasGpuCookVariant(image)
         {
             result = catch Cook.StreamedLookup.decode(data) orelse Cook.StreamedLookup{}
         }
@@ -1451,7 +1451,7 @@ internal impl ImageStreaming
         else if result.digests.count == 1
         {
             image.cook.cpuKey = lookup.key
-            .requestVulkanCookLookup(image, result.digests[0])
+            .requestGpuCookLookup(image, result.digests[0])
             return
         }
 
@@ -1882,11 +1882,10 @@ internal impl ImageStreaming
         let activity   = .activity
         let generation = .cookGeneration
         trackViewCook(ref desc, activity, .Textures, false, generation)
-        desc.serialRead = not cook.cpuKey.isEmpty() and .vulkanBc7 != null
         desc.decode = func|format, streaming, activity, generation|(context: *Streaming.DecodeContext) fail
         {
             let cook = TextureCook.fromDecode(context)
-            let encoder = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
+            let encoder = cook.cpuKey.isEmpty() ? null : streaming.cookDevice
             defer #fail reportTextureCookFailure(context, activity, generation)
             catch rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder, activity, generation) as error
             {

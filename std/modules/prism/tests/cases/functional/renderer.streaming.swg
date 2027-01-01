@@ -649,9 +649,9 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
 
     scope
     {
-        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, vulkanBc7: true}})
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         expect renderer.upload(ref scene)
-        renderer.imageStreaming!.vulkanBc7!.opened = true
+        renderer.imageStreaming!.cookDevice!.opened = true
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
         let texture = streamed(ref renderer, 0)
         let cache   = unwrap renderer.cookCache
@@ -1477,7 +1477,10 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 1)
     cache.waitPublications()
 
-    let key      = streamed(ref renderer, 0).cook.key
+    // A machine with a GPU looks up a second key, and the image keeps both until its pack is mounted: the
+    // processor encodes a texture this small.
+    let cooked   = ref streamed(ref renderer, 0).cook
+    let key      = cooked.cpuKey.isEmpty() ? cooked.key : cooked.cpuKey
     let tail     = cache.localPath(TextureCook.cooker(), key)
     let detail   = cache.localPath(TextureCook.mip0Cooker(), key)
     let tailData = expect File.readAllBytes(tail)

@@ -603,10 +603,9 @@ time and resident texture payload bytes, including both normal planes. The loadi
 reports `resident_bc1`, `resident_bc5` and `resident_bc7` as counts of streamed images.
 Check that the run had no cook hits or shader compiles before using its timing.
 
-To measure the Vulkan BC7 prototype, use a fresh `-cache-directory` with `-load Streamed` and
-`-vulkan-bc7 true`. The prototype encodes BC7 base levels in mode 6 on a separate Vulkan
-cooking device. The CPU encodes the remaining levels and handles any Vulkan fallback.
-An existing CPU pack is reused first, and successful Vulkan results have a separate cache key.
+A run on a machine with a GPU encodes the BC7 base level of an opaque texture on it when the measured
+durations show it to be faster than the CPU. An existing CPU pack is reused first, and GPU results have a
+separate cache key.
 `-mesh-memory-budget` sets the MiB the streamed geometry may hold and the line reports
 `mesh_peak_resident` over the orbit with `mesh_evicted` and `mesh_released`; `-mesh-fade`
 (seconds, or frames with `-mesh-fade-frames true`) sets the crossfade between levels;

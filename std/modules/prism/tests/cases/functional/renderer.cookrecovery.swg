@@ -389,9 +389,9 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     let streaming = ImageStreaming.create({}, ref cache, true)
     defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
-    if not streaming.vulkanBc7
+    if not streaming.cookDevice
     {
-        streaming.vulkanBc7 = Memory.new!{TextureCookDevice}()
+        streaming.cookDevice = Memory.new!{TextureCookDevice}()
     }
 
     streaming.images.add({path: path, size: source.count, cook: TextureCook.create(true, .Bc7, linearLight: false)})

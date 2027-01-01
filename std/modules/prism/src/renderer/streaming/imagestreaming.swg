@@ -291,7 +291,7 @@ internal struct ImageStreaming
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
     decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
-    vulkanBc7:    maybe *TextureCookDevice
+    cookDevice:    maybe *TextureCookDevice
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
@@ -350,7 +350,7 @@ internal impl ImageStreaming
     // Leave intervening plans for other images after a base cannot allocate.
     const BaseUploadRetryFrames = 4_u64
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null, decodeBudget = Cook.DefaultMemoryBudget)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null, decodeBudget = Cook.DefaultMemoryBudget)->*ImageStreaming
         where result from nothing
     {
         let result = Memory.new!{ImageStreaming}()
@@ -368,14 +368,9 @@ internal impl ImageStreaming
             result.source.readsCookPacks()
         }
 
-        // Leave one decode worker for texture reads while the serial cook is on the GPU.
-        let gpuCook = cache != null and vulkanBc7 and features.samplesFormat(.Bc7)
-        let workers = Hardware.processorCount()
-        let minimumDecoders = gpuCook ? 2_u32 : 1_u32
-        let decodes = gpuCook ? Math.max(workers, minimumDecoders) : 0_u32
-        let dedicated = scheduler ? Math.max(workers / 4, minimumDecoders) : 0_u32
+        let dedicated = scheduler ? Math.max(Hardware.processorCount() / 4, 1) : 0_u32
         result.uploads.device = device
-        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), maxDecodesInFlight: decodes, decodePriority: .Normal, submitOnWorker: device != null},
+        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), decodePriority: .Normal, submitOnWorker: device != null},
                                                 "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
@@ -387,9 +382,10 @@ internal impl ImageStreaming
 
         result.compression          = features.preferredTextureCompression()
         result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
-        if gpuCook
+        // Cooks encode on a GPU of the machine when that saves time, whatever the renderer draws with.
+        if cache != null and features.samplesFormat(.Bc7)
         {
-            result.vulkanBc7 = Memory.new!{TextureCookDevice}()
+            result.cookDevice = Memory.new!{TextureCookDevice}()
         }
 
         for format in TextureFormat where features.samplesFormat(format)
@@ -428,7 +424,7 @@ internal impl ImageStreaming
             Memory.delete(decoder)
         }
 
-        Memory.delete(.vulkanBc7)
+        Memory.delete(.cookDevice)
         Memory.delete(.planner)
     }
 
@@ -698,7 +694,6 @@ internal impl ImageStreaming
             let activity   = .activity
             let generation = .cookGeneration
             trackViewCook(ref desc, activity, .Textures, retry, generation)
-            desc.serialRead = not image.cook.cpuKey.isEmpty() and .vulkanBc7 != null
             // The key describes the current path, which can have replaced a file
             // whose handle the streaming source still holds open.
             desc.transientFile = not image.backing
@@ -714,7 +709,7 @@ internal impl ImageStreaming
             desc.decode = func|streaming, activity, generation, reuse, firstPixels|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)
-                let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
+                let encoder  = cook.cpuKey.isEmpty() ? null : streaming.cookDevice
                 defer #fail reportTextureCookFailure(context, activity, generation)
                 var digest: Hash.Md5.Digest
                 if reuse
@@ -1574,7 +1569,7 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler(), .assetDecodeBudget)
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, device, .streamingScheduler(), .assetDecodeBudget)
                 .imageStreaming.activity = .activity
                 .imageStreaming.cookGeneration = .cookGeneration
                 .imageStreaming.untimed  = .fixedFrameSeconds > 0
@@ -1795,6 +1790,7 @@ internal impl Renderer
             image.retryBytes = head.retryBytes
             let tail = head.sourceFirst
             let publication = image.repairing or tail ? streaming.loader.publication(image.whole) : Cook.Publication{}
+
             streaming.stop(image)
             image.publishedTail = tail
             image.repairPublication = publication

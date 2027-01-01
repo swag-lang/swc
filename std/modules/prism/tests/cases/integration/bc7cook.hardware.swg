@@ -42,7 +42,7 @@ func measureChain(image: Pixel.Image, index: u64, encoder: *TextureCookDevice)
         let gpu = expect cook.cook(image, encoder)
         gpuWatch.stop()
         let gpuUs = gpuWatch.elapsedMicroseconds()
-        Swag.require(not cpu.vulkanBc7 and gpu.vulkanBc7)
+        Swag.require(not cpu.gpuBc7 and gpu.gpuBc7)
         Swag.require(cpu.levels.count == TextureCook.levelCountOf(cpu.width, cpu.height))
         Swag.require(gpu.levels.count == cpu.levels.count)
         for level in 1_u64 until cpu.levels.count
@@ -52,7 +52,7 @@ func measureChain(image: Pixel.Image, index: u64, encoder: *TextureCookDevice)
 
         if sample == 0
         {
-            let device = unwrap encoder.device
+            let device = assume cast(*VulkanDevice, unwrap encoder.device)
             Swag.require(device.hasHardwareCompute())
             let reference = expect Pixel.CompressedTextureSource.encode(image, .BC7)
             let cpuPsnr   = basePsnr(image, reference, cpu)
@@ -93,8 +93,8 @@ func measureChain(image: Pixel.Image, index: u64, encoder: *TextureCookDevice)
         measureChain(halveTextureLevel(ref half, false), index, ref encoder)
     }
 
-    let device = unwrap encoder.device
-    let gpu: Gpu.IDevice = device
+    let gpu    = unwrap encoder.device
+    let device = assume cast(*VulkanDevice, gpu)
     Console.printf("adapter=% shader=%\n", gpu.features().identity, Pixel.GpuTextureEncoder.identity())
     Swag.require(device.stats().stateMismatches == 0)
 }

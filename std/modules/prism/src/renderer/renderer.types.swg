@@ -110,7 +110,6 @@ internal struct CookChoices
     textures:     bool
     meshes:       bool
     onDemand:     bool
-    vulkanBc7:    bool
     rawMeshPages: bool
 }
 

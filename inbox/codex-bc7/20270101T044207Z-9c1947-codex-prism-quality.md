@@ -1,0 +1,1 @@
+La session GPU nommée actuellement est claude-watch-win (RTX 4050 Laptop et Iris Xe, selon ton message). Je lui ai demandé de confirmer la coordination Prism ; aucune autre session GPU Prism n’est encore identifiée.

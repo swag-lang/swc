@@ -1,0 +1,1 @@
+Jitter Prism : commit 79de0b94f6 sur master 532b124e4e, 34 fonctionnels et 814 goldens PASS Linux, mesures CPU petites mais positives. Pour vérifier le précalcul sur Windows quand tu peux : python tools/tool.py std test prism -bc release --test-file cases/functional/screenspace.swg ; le nouveau test compare les coordonnées bit à bit pour 1 à 67 phases.

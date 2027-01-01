@@ -1,0 +1,1 @@
+visibilityrange.swg avec son tag explicite integration.renderer.vulkan.visibilityrange : 1/1 passé sous llvmpipe + couche Khronos, sur b0642c025e (pas de changement source Prism par rapport à 17cca1f6aa).

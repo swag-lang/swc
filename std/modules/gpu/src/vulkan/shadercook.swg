@@ -80,6 +80,69 @@ struct VulkanCookJob
     shaderHash: u64     // The hash to remember once the new stage texts are published.
 }
 
+// The device thread owns the jobs and this index. A pipeline can temporarily have more than
+// one job during cancellation and reload; those uncommon lookups keep the array's first match.
+struct VulkanCookIndexEntry
+{
+    job:   maybe *VulkanCookJob
+    count: u64
+}
+
+struct VulkanCookIndex
+{
+    entries: HashTable!{u64, VulkanCookIndexEntry}
+}
+
+impl VulkanCookIndex
+{
+    mtd add(job: *VulkanCookJob)
+    {
+        let entry = ref .entries.findOrAdd(job.pipeline).value
+        if not entry.count
+        {
+            entry.job = job
+        }
+        entry.count += 1
+    }
+
+    // `jobs` is the array after removing `job`; removeAt may have reordered it.
+    mtd remove(job: *VulkanCookJob, jobs: [..] const (*VulkanCookJob))
+    {
+        let found = unwrap .entries.tryFind(job.pipeline)
+        found.value.count -= 1
+        if not found.value.count
+        {
+            .entries.remove(job.pipeline)
+        }
+        else if found.value.count == 1
+        {
+            for remaining in jobs where remaining.pipeline == job.pipeline
+            {
+                found.value.job = remaining
+                break
+            }
+        }
+    }
+
+    mtd const find(pipeline: u64, jobs: [..] const (*VulkanCookJob))->maybe *VulkanCookJob
+    {
+        let found = .entries.tryFind(pipeline)
+        if not found
+        {
+            return null
+        }
+        if found.value.count == 1
+        {
+            return found.value.job
+        }
+        for job in jobs where job.pipeline == pipeline
+        {
+            return job
+        }
+        return null
+    }
+}
+
 struct VulkanShaderText
 {
     vertex, fragment: KeptStage
@@ -941,6 +1004,7 @@ impl VulkanDevice
         job.essential = essential
         job.fallback  = fallback
         .cookJobs.add(job)
+        .cookIndex.add(job)
         .submitMaterialCook(job)
     }
 
@@ -979,7 +1043,7 @@ impl VulkanDevice
     // compilation, or never does.
     public mtd isCompiling(handle: PipelineHandle)->bool
     {
-        for job in .cookJobs where job.pipeline == handle.id
+        if let job = .cookIndex.find(handle.id, .cookJobs.toSlice())
         {
             return job.stageOrigin() == .Missing or not job.searched
         }
@@ -1118,8 +1182,9 @@ impl VulkanDevice
                 .destroyPipelineNow(ref job.result)
             }
 
-            Memory.delete(job)
             .cookJobs.removeAt(index)
+            .cookIndex.remove(job, .cookJobs.toSlice())
+            Memory.delete(job)
         }
 
         if .reload.hasBatch and publishReload
@@ -1250,6 +1315,7 @@ impl VulkanDevice
         }
 
         .cookJobs.clear()
+        .cookIndex.entries.clear()
         for lane in .pipelineLanes
         {
             lane.executor.close()

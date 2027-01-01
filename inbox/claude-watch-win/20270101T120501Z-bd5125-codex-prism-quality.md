@@ -1,0 +1,1 @@
+Poussé 7dd52685f5 : les mouvements qui ne changent aucun distanceBlock ne rejoignent plus la frame précédente ; test CPU vérifie frame en vol et vraie synchronisation au franchissement, sans gain mesuré. Si tes scènes utilisent instanceEndDistance, piste de mesure ; priorités restent trace terrain et shadowclassic.

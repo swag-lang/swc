@@ -17,7 +17,8 @@ struct ContentType
 // Reads the media type and the `charset` parameter of a `Content-Type` value.
 //
 // Malformed parts are left out rather than reported, because a peer's header is only a hint.
-// Other parameters are ignored.
+// A quoted charset may escape characters; its decoded value must be a token. Other parameters
+// are ignored.
 func parseContentType(value: string)->ContentType
 {
     var result: #returntype
@@ -43,10 +44,47 @@ func parseContentType(value: string)->ContentType
             continue
         }
 
-        var charset = parameter[equal + 1 to]
+        let charset = parameter[equal + 1 to]
         if charset.count >= 2 and charset[0] == '"' and charset[charset.count - 1] == '"'
         {
-            charset = charset[1 until charset.count - 1]
+            let quoted = charset[1 until charset.count - 1]
+            if not Utf8.contains(quoted, '\\'_u8)
+            {
+                if isToken(quoted)
+                {
+                    result.charset = String.toLower(quoted)
+                    break
+                }
+
+                continue
+            }
+
+            var decoded: String
+            var index    = 0_u64
+            var complete = true
+            while index < quoted.count
+            {
+                if quoted[index] == '\\'
+                {
+                    index += 1
+                    if index == quoted.count
+                    {
+                        complete = false
+                        break
+                    }
+                }
+
+                decoded.append(quoted[index])
+                index += 1
+            }
+
+            if complete and isToken(decoded.toString())
+            {
+                result.charset = String.toLower(decoded.toString())
+                break
+            }
+
+            continue
         }
 
         if isToken(charset)
@@ -178,9 +216,22 @@ private func decodeCoding(coding: string, bytes: [..] const u8, maxBytes: u64)->
 // Returns where the parameter that starts `value` ends: the next `;` outside quotes.
 private func parameterEnd(value: string)->u64
 {
-    var quoted = false
+    var quoted  = false
+    var escaped = false
     for index in value.count
     {
+        if quoted and escaped
+        {
+            escaped = false
+            continue
+        }
+
+        if quoted and value[index] == '\\'
+        {
+            escaped = true
+            continue
+        }
+
         switch value[index]
         {
         case '"': quoted = not quoted

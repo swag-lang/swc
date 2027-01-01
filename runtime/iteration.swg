@@ -22,6 +22,7 @@ func __isIntegerType(type: typeinfo)->bool
     return native.nativeKind >= .S8 and native.nativeKind <= .U64
 }
 
+// A view that visits the indices below an integer count in descending order.
 #[Swag.Opaque]
 struct ReversedCount!{T}
 {
@@ -51,6 +52,7 @@ func reversed!{T}(count: T)->ReversedCount!{T}
     return {count: count}
 }
 
+// An integer interval visited in ascending order.
 #[Swag.Opaque]
 struct IterationRange!{T}
 {
@@ -75,6 +77,7 @@ func rangeTo!{T}(lower, upper: T)->IterationRange!{T}
     return {lower: lower, upper: upper, inclusive: true}
 }
 
+// An integer interval visited in descending order.
 #[Swag.Opaque]
 struct ReversedRange!{T}
 {
@@ -145,6 +148,9 @@ impl ReversedRange
     }
 }
 
+// A mutable slice view that visits elements and their original indices in descending order.
+//
+// The view borrows the slice's storage, which must outlive the traversal.
 #[Swag.Opaque]
 struct ReversedSlice!{T}
 {
@@ -175,6 +181,9 @@ impl ReversedSlice
     }
 }
 
+// An immutable slice view that visits elements and their original indices in descending order.
+//
+// The view borrows the slice's storage, which must outlive the traversal.
 #[Swag.Opaque]
 struct ConstReversedSlice!{T}
 {
@@ -220,7 +229,7 @@ func reverseSlice!{T}(values: [..] const T)->ConstReversedSlice!{T} => {values: 
 
 // Iterates adjacent elements of an immutable slice without allocating pairs.
 //
-// The third visit value is the position of the left element.
+// The view borrows the slice's storage. The third visit value is the position of the left element.
 #[Swag.Opaque]
 struct Pairs!{T}
 {
@@ -264,6 +273,7 @@ func pairsView!{T}(values: [..] const T)->Pairs!{T} => {values: values}
 func pairs!{T}(values: [..] const T)->Pairs!{T}
     => pairsView(values)
 
+// A borrowed view that visits a null-terminated string's bytes and original indices in reverse.
 #[Swag.Opaque]
 struct ReversedCString
 {

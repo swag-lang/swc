@@ -691,42 +691,45 @@ namespace Swag
     // Holds the code of a function with a shader stage attribute, for the program to give to a device.
     struct ShaderCode
     {
-        name:               string                  // Name of the function. The entry point of the module is always `main`.
-        words:              [..] const u32          // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
-        stage:              ShaderStage             // What starts it.
-        workgroup:          [3] u32                 // Number of invocations of a workgroup in each direction.
-        constantSize:       u32                     // Size of the push constants, in bytes, or zero.
-        specializationSize: u32                     // Size of what [[Swag.Shader.Specialize]] marks, in bytes, or zero.
-        arguments:          [..] const u64 = []     // Bits of its generic arguments.
+        public
+        {
+            name:               string                  // Name of the function. The entry point of the module is always `main`.
+            words:              [..] const u32          // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
+            stage:              ShaderStage             // What starts it.
+            workgroup:          [3] u32                 // Number of invocations of a workgroup in each direction.
+            constantSize:       u32                     // Size of the push constants, in bytes, or zero.
+            specializationSize: u32                     // Size of what [[Swag.Shader.Specialize]] marks, in bytes, or zero.
+            arguments:          [..] const u64 = []     // Bits of its generic arguments.
 
-        // Structures that the program fills for it: its constants, its specialization and the elements of its buffers. Each
-        // one has a hash of its name in the upper half, and a hash of its layout in the lower half. Another version of the
-        // shader fits the same program when no name comes with another layout.
-        structures: [..] const u64 = []
+            // Structures that the program fills for it: its constants, its specialization and the elements of its buffers. Each
+            // one has a hash of its name in the upper half, and a hash of its layout in the lower half. Another version of the
+            // shader fits the same program when no name comes with another layout.
+            structures: [..] const u64 = []
 
-        // Layout fingerprints of the push and specialization blocks. Zero denotes an absent block.
-        constantLayout:       u64 = 0
-        specializationLayout: u64 = 0
+            // Layout fingerprints of the push and specialization blocks. Zero denotes an absent block.
+            constantLayout:       u64 = 0
+            specializationLayout: u64 = 0
 
-        // The descriptor tables reached by this shader, with their access flags.
-        resources:            [..] const Swag.Shader.Resource = []
-        hasResourceInfo:      bool = false     // Every access identifies its descriptor in the push constants.
-        hasResourceTableInfo: bool = false     // Every access has a table in resources, including indirect indices.
+            // The descriptor tables reached by this shader, with their access flags.
+            resources:            [..] const Swag.Shader.Resource = []
+            hasResourceInfo:      bool = false     // Every access identifies its descriptor in the push constants.
+            hasResourceTableInfo: bool = false     // Every access has a table in resources, including indirect indices.
 
-        // Graphics interfaces expressed as user locations. Built-in values are omitted.
-        inputs:         [..] const Swag.Shader.Varying = []
-        outputs:        [..] const Swag.Shader.Varying = []
-        hasVaryingInfo: bool = false     // True when the interface lists describe this code.
+            // Graphics interfaces expressed as user locations. Built-in values are omitted.
+            inputs:         [..] const Swag.Shader.Varying = []
+            outputs:        [..] const Swag.Shader.Varying = []
+            hasVaryingInfo: bool = false     // True when the interface lists describe this code.
 
-        // The declared function or generated parallel loop. Empty and zero when no source is known.
-        sourceFile:   string = ""     // Relative to the compilation directory, or just the file name outside it.
-        sourceLine:   u32    = 0      // One-based line.
-        sourceColumn: u32    = 0      // One-based byte column.
+            // The declared function or generated parallel loop. Empty and zero when no source is known.
+            sourceFile:   string = ""     // Relative to the compilation directory, or just the file name outside it.
+            sourceLine:   u32    = 0      // One-based line.
+            sourceColumn: u32    = 0      // One-based byte column.
 
-        // Optional physical entry for large compute arguments. Its sole push word selects the
-        // read-only parameter buffer at set 0, binding 2. This record retains the logical layout.
-        #[Swag.View]
-        parameterVariant: maybe *const ShaderCode = null
+            // Optional physical entry for large compute arguments. Its sole push word selects the
+            // read-only parameter buffer at set 0, binding 2. This record retains the logical layout.
+            #[Swag.View]
+            parameterVariant: maybe *const ShaderCode = null
+        }
     }
 
     // Sets the alignment of a struct or a struct field, in bytes.

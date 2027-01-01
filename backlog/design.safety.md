@@ -1025,6 +1025,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: runtime source preparation checks its comment stripping and line preservation in
+  strict code over a bounded allocation. The raw allocation-to-slice adapter remains trusted.
+  Its fixture covers CRLF, inline and whole-line comments and a final line without a newline.
+  In a coordinated quiet window, one Release compiler with four workers compiled the same
+  compiler module in three alternating runs. Median wall time was 3.266 s before and 3.250 s
+  after; process CPU was 5.206 s and 5.150 s; peak RSS was 323,320 and 324,732 KiB. These
+  small samples do not establish a performance change.
+- Evidence: the compiler driver runtime fixtures check in strict code, including the test-module
+  runtime source boundary. The path walk copies each parent before replacing its source string.
+  Four cases pass natively on Linux and check on Windows; their shared driver remains outside
+  this fixture's strict boundary.
+- Evidence: the compiler driver checks strict diagnostic order at one, two and four workers
+  without a temporary array of borrowed lines. The Linux symlink fixture is strict with a
+  scoped trusted system call for its two live, zero-terminated paths. Both cases pass natively
+  on Linux; the diagnostic-order case checks on Windows. The shared driver stays unchecked.
+- Evidence: the four fault-reporting driver cases are strict, with a scoped trusted cast from
+  the generated JIT address to its explicitly built 64-bit C signature. They pass natively on
+  Linux and check on Windows; the generated faulty programs remain deliberate diagnostic fixtures.
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.
@@ -1363,15 +1381,36 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   ownership assertions. Their literal comparison callbacks declare that they never lock. The 11
   allocator and reborrow cases stay in the suite. All 45 run natively in both Release
   configurations and check for Windows.
+- Evidence: the HashSet and HashTable allocation-growth boundary cases now run in strict test files. Four cases
+  for each collection pass natively in Release and devmode and check for Windows in Release. The local allocator
+  interface conversions have narrow trusted blocks; their scopes restore the previous allocator before the local
+  allocator ends. The self-reinsertion cases remain in the unmarked boundary files under design.safety.041.
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
   to exercise its non-shareable allocator fallback. Both the explicit interface conversion and
   the scoped temporary allocator need the lifetime contract in design.safety.032.
 - `thread/event.threaded.swg` passes an event through the erased `Thread.userParam`, and the
   callback type does not declare `waits`. `thread/event.status-error.swg` needs the local
   allocator's context lifetime under design.safety.032 and guarded recording of the panic hook.
-- `thread/waituntil.swg` still needs the thread callback capture lifetime and wait effects: marking
-  the file strict rejects the reference to the local atomic flag stored by `Thread.init` and the
-  subsequent `Threading.wait(ref thread)`. The thread is joined before the local flag ends.
+- `thread/waituntil.swg` still needs the thread callback capture lifetime and wait effects. A
+  trial marking `Thread.userLambda` as a view can now state that the published thread keeps that
+  closure. It still reports ended views in other Thread callers and the variadic `Threading.wait`.
+  A sound migration must also track the captured storage across the native thread: `Thread.opDrop`
+  asserts that it was waited for but does not itself join, and `userLambda` can be replaced before
+  `start`. Require a join on every path and check concurrent accesses before accepting the capture.
+- Evidence: `driver.strictthread.swg` checks the real Core API across a workspace boundary. The
+  local atomic capture is rejected as `strict_err_stored_capture`; the variadic `Threading.wait`
+  also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. A
+  separate noncapturing callback gets the same errors through `Threading.wait(ref thread)`,
+  while `thread.wait()` passes, isolating the variadic-call effect check. The driver also verifies
+  that the capturing case stays refused. `waituntil.strict.swg` now checks a no-capture named
+  callback through `waitUntil`, a module atomic flag and `thread.wait()`: one native Release test
+  passes and the test checks on Windows. The original captured-local case still needs a tracked
+  native-thread loan and join effect.
+- Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
+  state views another object it owns. The checker still reports `strict_err_shared_argument` for
+  this self-contained case. Views of a different owner, passed alongside or left outside the
+  call, must remain rejected. The region of the stored view is loose and can have lost other
+  origins, so treating its known owner as its only owner would also accept invalid cases.
 - `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
   shared area table. Check the same non-atomic calculation at each of its lane counts.
 - `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends
@@ -1922,3 +1961,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   If results are reused, tests show that changes in dependencies invalidate them and give the same
   diagnostics as a fresh run.
 - Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.041 — A collection cannot reinsert a borrowed value from itself
+
+- Tags: #safety #memory #false-refusal #compiler
+- Problem: strict callers cannot use the collection operations that stage a borrowed value before rehashing the collection.
+- Evidence: marking the self-insertion cases at the end of `collections/hashset.boundaries.swg` and `collections/hashtable.boundaries.swg` strict reports `strict_err_shared_argument` at `HashSet.add`, `HashTable.addBorrowed` and `HashTable.findOrAddBorrowed`. The methods copy or stage the key and value before `prepareInsert` can invalidate their source slots. Keep the existing self-reinsertion and growth assertions.
+- Next: represent or prove that the argument is copied before the call ends the collection table. Preserve rejection when an unrelated borrowed view can outlive the call; exercise the generic implementations through the Core tests.
+- Done when: both self-insertion tests pass under strict safety and the checker still rejects a borrowed view that escapes or is invalidated without a staged copy.
+- Related: design.safety.004, design.safety.008, design.safety.026, design.safety.030

@@ -60,7 +60,7 @@ private const Rev8Arr: [256] u8 = [
     // Returns `x` rotated left by `y` bit positions.
     //
     // The bits leaving the most significant end come back in at the least significant end.
-    func rol(x: u8, y: u8)->u8  => Swag.rol(x, y)
+    func rol(x: u8, y: u8)->u8   => Swag.rol(x, y)
     func rol(x: u16, y: u8)->u16 => Swag.rol(x, y)
     func rol(x: u32, y: u8)->u32 => Swag.rol(x, y)
     func rol(x: u64, y: u8)->u64 => Swag.rol(x, y)
@@ -68,7 +68,7 @@ private const Rev8Arr: [256] u8 = [
     // Returns `x` rotated right by `y` bit positions.
     //
     // The bits leaving the least significant end come back in at the most significant end.
-    func ror(x: u8, y: u8)->u8  => Swag.ror(x, y)
+    func ror(x: u8, y: u8)->u8   => Swag.ror(x, y)
     func ror(x: u16, y: u8)->u16 => Swag.ror(x, y)
     func ror(x: u32, y: u8)->u32 => Swag.ror(x, y)
     func ror(x: u64, y: u8)->u64 => Swag.ror(x, y)

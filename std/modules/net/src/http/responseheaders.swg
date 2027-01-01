@@ -71,7 +71,7 @@ impl ResponseHeaderParser
         // An obsolete folded line continues the value of the previous header.
         if text[0] == ' ' or text[0] == '\t'
         {
-            if response.headers.isEmpty()
+            if response.headers.isEmpty() or hasControlByte(text, true)
             {
                 return false
             }

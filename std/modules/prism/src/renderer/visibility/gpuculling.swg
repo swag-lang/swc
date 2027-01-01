@@ -106,6 +106,22 @@ impl CpuCullSlots
         where ends .slots
     {
         let count = world.slotCount()
+        if not count
+        {
+            let cursor = world.changeCursor()
+            if .position.count or .slots.count or .revision != filter.revision or .cursor.origin != cursor.origin
+            {
+                .membership += 1
+            }
+
+            .changes.free()
+            .position.free()
+            .slots.free()
+            .revision = filter.revision
+            .cursor   = cursor
+            return
+        }
+
         .changes.clear()
         if .revision != filter.revision or not world.changedSlots(.cursor, ref .changes)
         {
@@ -1506,7 +1522,7 @@ impl Renderer
         }
 
         let counts = visible.isEmpty() ? table.meshCounts.toSlice() : visible.toSlice()
-        if frame.gpuClusters
+        if frame.gpuClusters and slots
         {
             try .prepareClusterDraws(world, frame, slot, screenSpace, history, counts)
         }

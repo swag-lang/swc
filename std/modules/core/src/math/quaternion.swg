@@ -36,6 +36,18 @@ private func rescaled(value: Quaternion, scale: f32)->Quaternion
     return Quaternion{value.x / scale, value.y / scale, value.z / scale, value.w / scale}
 }
 
+private func normalizedQuaternionDirectionOrZero(value: Vector3)->Vector3
+{
+    let scale = Math.max(Math.abs(value.x), Math.abs(value.y), Math.abs(value.z))
+    if scale == 0
+    {
+        return Vector3.Zero
+    }
+
+    let scaled = value / scale
+    return scaled / sqrt(scaled.lengthSquared())
+}
+
 impl Quaternion
 {
     const Identity = Quaternion{0, 0, 0, 1}     // Rotation that leaves vectors unchanged
@@ -170,7 +182,7 @@ impl Quaternion
     // Creates a rotation of `angle` radians about `axis`; a zero axis returns identity.
     func fromAxisAngle(axis: Vector3, angle: f32)->Quaternion
     {
-        let unitAxis = axis.normalizedOrZero()
+        let unitAxis = normalizedQuaternionDirectionOrZero(axis)
         if unitAxis.isZero()
         {
             return Identity
@@ -184,8 +196,8 @@ impl Quaternion
     // Creates the shortest rotation that maps `from` onto `target`; zero inputs return identity.
     func fromToRotation(from, target: Vector3)->Quaternion
     {
-        let start  = from.normalizedOrZero()
-        let finish = target.normalizedOrZero()
+        let start  = normalizedQuaternionDirectionOrZero(from)
+        let finish = normalizedQuaternionDirectionOrZero(target)
         if start.isZero() or finish.isZero()
         {
             return Identity

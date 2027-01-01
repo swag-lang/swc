@@ -107,9 +107,11 @@ struct FoundPart
 // Holds a view that goes to a place.
 struct MemoryStore
 {
-    at:     u32
-    target: MemoryPlace     // Where it goes
-    source: u32             // Region that it shows
+    at:         u32
+    copiedWord: u32 = NoValue     // Exact word copied from a parameter, when known
+    target:     MemoryPlace       // Where it goes
+    source:     u32               // Region that it shows
+    copiedBase: u32 = NoValue     // Value that names the copied word
     first:  u64             // Which part of it
     size:   u64
     callee: u32 = NoValue

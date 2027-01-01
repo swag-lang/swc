@@ -296,7 +296,7 @@ private func removeDotSegments(path: string)->String
 {
     var result:   #returntype
     var segments: Array!{string}
-    let rooted = path.count != 0 and path[0] == '/'
+    var rooted = path.count != 0 and path[0] == '/'
     var rest   = rooted ? path[1 to] : path
     var folder = false     // The last segment names a folder, so the result ends with a slash.
     for
@@ -309,6 +309,12 @@ private func removeDotSegments(path: string)->String
             if segments.count != 0
             {
                 segments.removeBack()
+
+                // RFC 3986 retains the slash that followed the removed first segment.
+                if segments.count == 0
+                {
+                    rooted = true
+                }
             }
         }
         else if segment != "."

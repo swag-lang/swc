@@ -250,6 +250,26 @@ func clean(dirty: *DirtyRecords)
     clean(ref dirty)
     Swag.require(tree.generation == built, "ordinary motion rebuilt the hierarchy")
 
+    // Every leaf is named many times by a dense edit. Refit all levels repeatedly,
+    // including the root, without changing the structure or losing any bounds.
+    for _ in 3
+    {
+        for ref record, slot in records
+        {
+            record.center.y += 0.125
+            dirty.mark(slot)
+            if slot % 7 == 0
+            {
+                dirty.mark(slot)
+            }
+        }
+
+        tree.update(records.toSlice(), ref dirty)
+        clean(ref dirty)
+        Swag.require(tree.generation == built, "dense motion rebuilt the hierarchy")
+        requireTree(ref tree, records.toSlice())
+    }
+
     for offset in Leaf
     {
         records[offset].center.x += 1000

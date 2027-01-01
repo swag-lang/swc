@@ -45,6 +45,7 @@ struct DrawTable
     catalogMeshes:  u64                    // Meshes included in that upload.
     catalogStale:   bool                   // Whether the two arrays above must be written again.
     cullCurrent:    bool                   // Whether the three arrays above hold the culling of `records`.
+    cullMirror:     bool                   // Whether the CPU culling records follow the world.
 }
 
 // Descriptors of aligned subranges of one record buffer. The directory begins
@@ -110,15 +111,17 @@ impl DrawTable
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
     //
-    // With `culling`, also writes what the instance culling pass reads. Without it, the table
-    // releases that copy and writes it whole when a frame culls on the GPU again.
-    mtd upload(device: IDevice, world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}) fail
+    // With `culling`, also writes what the instance culling pass reads. `clusters` retains
+    // its CPU mirror when a cluster cut needs it without instance culling. Otherwise that
+    // copy is released and written whole when a later frame needs it again.
+    mtd upload(device: IDevice, world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}, clusters = false) fail
     {
         let count    = world.slotCount()
         let revision = world.placementRevision
+        let mirror   = culling or clusters
         if not count
         {
-            .abandonTreeBuild()
+            .releaseEmpty(device)
             return
         }
 
@@ -135,7 +138,7 @@ impl DrawTable
         let range = device.features().maxStorageBufferBytes
         let drawPages = requiresPages(count, range)
         let cullPages = culling and requiresPages(count, range, #sizeof(CullRecord))
-        if revision and revision == .revision and culling == .cullCurrent and
+        if revision and revision == .revision and culling == .cullCurrent and mirror == .cullMirror and
            drawPages == .drawPages.active and cullPages == .cullPages.active
         {
             if culling
@@ -166,7 +169,7 @@ impl DrawTable
         {
             let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
             defer profiler?.endJob(writing)
-            try .writeStillRecords(device, world)
+            try .writeStillRecords(device, world, mirror)
         }
 
         if not chunked
@@ -176,14 +179,14 @@ impl DrawTable
             .changes.clear()
             if written
             {
-                if culling
+                if mirror
                 {
                     .refreshAllCulls(world)
                 }
             }
             else if .records.count and world.changedSlots(.cursor, ref .changes)
             {
-                .refreshChanged(world)
+                .refreshChanged(world, mirror)
             }
             else
             {
@@ -192,10 +195,13 @@ impl DrawTable
                 if .records.isEmpty() and count >= BackgroundTreeSlots
                 {
                     .records.reserve(world.still ? count : count + Math.min(count, DrawMirrorHeadroom))
-                    .cullRecords.reserve(world.still ? count : count + Math.min(count, CullMirrorHeadroom))
+                    if mirror
+                    {
+                        .cullRecords.reserve(world.still ? count : count + Math.min(count, CullMirrorHeadroom))
+                    }
                 }
 
-                .refreshAll(world)
+                .refreshAll(world, mirror)
             }
         }
 
@@ -231,7 +237,13 @@ impl DrawTable
             .releaseCulling(device)
         }
 
+        if not mirror
+        {
+            .releaseCullMirror()
+        }
+
         .cullCurrent = culling
+        .cullMirror  = mirror
 
         .revision = revision
         .cursor   = world.changeCursor()
@@ -403,6 +415,45 @@ impl DrawTable
         try dirty.write(device, buffer, records, stride, headroom)
     }
 
+    // Releases the storage of an empty world without waiting for a background tree build.
+    private mtd releaseEmpty(device: IDevice)
+    {
+        .abandonTreeBuild()
+        if .buffer.buffer.isValid() or .cullBuffer.buffer.isValid() or .records.capacity or .cullRecords.capacity
+        {
+            .drawPages.release(device)
+            .buffer.release(device)
+            .releaseCulling(device)
+            .drawPages.entries.free()
+            .cullPages.entries.free()
+            .records.free()
+            .releaseCullMirror()
+            .changes.free()
+            .changeMasks.free()
+            .ranges.free()
+            .dirty.indices.free()
+            .dirty.runs.free()
+            .revision = 0
+            .cursor = {}
+            .dirty.markAll()
+        }
+    }
+
+    // Frees the CPU culling copy when no view can use it.
+    private mtd releaseCullMirror()
+    {
+        .cullRecords.free()
+        .meshCounts.free()
+        .cullDirty.indices.free()
+        .cullDirty.runs.free()
+        .tree.elements.free()
+        .tree.leafOf.free()
+        .tree.parents.free()
+        .tree.dirty.indices.free()
+        .tree.dirty.runs.free()
+        .cullMirror = false
+    }
+
     // Destroys the table on `device`; the next upload writes every record again.
     mtd release(device: IDevice)
     {
@@ -419,6 +470,7 @@ impl DrawTable
         .records.clear()
         .cullRecords.clear()
         .meshCounts.clear()
+        .cullMirror = false
         .revision = 0
         .cursor   = {}
         .dirty.markAll()
@@ -638,7 +690,7 @@ impl DrawTable
     }
 
     // Updates the records of the slots in `changes`, and of the slots past the previous count.
-    private mtd refreshChanged(world: *const RenderWorld)
+    private mtd refreshChanged(world: *const RenderWorld, mirror: bool)
     {
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
@@ -674,6 +726,11 @@ impl DrawTable
             {
                 .dirty.mark(slot)
             }
+        }
+
+        if not mirror
+        {
+            return
         }
 
         // The slots dropped from the end of the world no longer count for their mesh.
@@ -836,7 +893,7 @@ impl DrawTable
 
     // Compares every slot with its record, and marks the changed ones as one range from the first
     // to the last.
-    private mtd refreshAll(world: *const RenderWorld)
+    private mtd refreshAll(world: *const RenderWorld, mirror: bool)
     {
         // Records past the previous count are new.
         let count    = world.slotCount()
@@ -874,7 +931,10 @@ impl DrawTable
             changed = refreshRange(world, draws, uploaded, 0, count)
         }
 
-        .refreshAllCulls(world)
+        if mirror
+        {
+            .refreshAllCulls(world)
+        }
         if not changed.end
         {
             return
@@ -895,7 +955,7 @@ impl DrawTable
 
     // Writes every record of a still world, `StillChunkSlots` at a time, then releases the
     // staging: the records of a large world are never all held at once.
-    private mtd writeStillRecords(device: IDevice, world: *const RenderWorld) fail
+    private mtd writeStillRecords(device: IDevice, world: *const RenderWorld, mirror: bool) fail
     {
         let count    = world.slotCount()
         let elements = count * DrawElements
@@ -929,7 +989,10 @@ impl DrawTable
         .drawPages.active = false
         .dirty.indices.clear()
         .dirty.whole = false
-        .refreshAllCulls(world)
+        if mirror
+        {
+            .refreshAllCulls(world)
+        }
     }
 
     // Updates one range of slots, returning the span of the records that changed.

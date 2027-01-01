@@ -80,7 +80,7 @@ impl Matrix4x4
 
     // Creates a right-handed view matrix looking from `eye` toward `target`.
     //
-    // `up` must not be parallel to the viewing direction.
+    // `eye` and `target` must differ, and `up` must not be parallel to the viewing direction.
     func createLookAt(eye, target, up: Vector3)->Matrix4x4
     {
         let forward  = (target - eye).normalized()

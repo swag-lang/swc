@@ -18,6 +18,7 @@ namespace Swag
     public impl CaughtPanic
     {
         // Returns the panic message, cut to at most 256 bytes without splitting a character.
+        //
         // The text borrows this result's storage. It is empty when the call did not panic.
         mtd const message()->string
             where result from .buffer

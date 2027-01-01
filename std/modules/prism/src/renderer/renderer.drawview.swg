@@ -294,6 +294,13 @@ internal impl Renderer
         profiler.endJob(waiting)
         profiler.beginFrame(.device, d.slot)
         let slotting = profiler.beginJob("draw slots")
+        if not d.world.slotCount()
+        {
+            .drawSlots.release(.device)
+            .gpuCulling.release(.device)
+            .gpuCulling.history = false
+            .gpuCulling.cutsOnGpu = false
+        }
         try .writeDrawSlots(d.slot, prepared.shadowViews)
         try .writeMeshClusters(d.slot)
         catch

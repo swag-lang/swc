@@ -68,6 +68,129 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
 }
 
+// An empty world releases the CPU slot set without replaying its old change log.
+// Its next world must build the same membership, including reused slot numbers.
+#test
+{
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 128)
+    let meshes: [1] bool = [false]
+    let filter = CullFilter{active: true, meshes: meshes, revision: 1}
+    var slots: CpuCullSlots
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == world.slotCount() and slots.position.capacity >= world.slotCount())
+    let membership = slots.membership
+
+    world.clear()
+    slots.refresh(ref world, filter)
+    Swag.require(slots.membership != membership and slots.slots.capacity == 0 and
+                 slots.position.capacity == 0 and slots.changes.capacity == 0)
+    let emptyMembership = slots.membership
+    slots.refresh(ref world, filter)
+    Swag.require(slots.membership == emptyMembership and slots.cursor == world.changeCursor())
+
+    world.extract(ref scene)
+    let fresh = world.instanceOf(0)
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == 1 and slots.slots[0] == fresh.slot)
+    world.remove(fresh)
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.capacity == 0 and slots.position.capacity == 0)
+    let reused = world.add(0, Matrix4x4.createIdentity())
+    slots.refresh(ref world, filter)
+    Swag.require(slots.slots.count == 1 and slots.slots[0] == reused.slot)
+}
+
+// CPU culling alone does not keep a GPU culling mirror. A cluster cut can request the
+// CPU copy independently, and changing either requirement rebuilds the correct records.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, 128)
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and table.meshCounts.capacity == 0)
+    let moved = Matrix4x4.createTranslation({0, 5, 0})
+    world.setTransform(grid[0], moved)
+    expect table.upload(gpu, ref world)
+    requireMatrix(matrixOf(table.records[grid[0].slot].model), moved, 0)
+    Swag.require(table.cullRecords.capacity == 0)
+
+    expect table.upload(gpu, ref world, clusters: true)
+    Swag.require(table.cullMirror and not table.cullCurrent and not table.cullBuffer.buffer.isValid())
+    for slot in world.slotCount()
+    {
+        let expected = CullRecord.of(ref world, slot)
+        Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref expected))
+    }
+
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 6, 0}))
+    expect table.upload(gpu, ref world, clusters: true)
+    let changed = CullRecord.of(ref world, grid[0].slot)
+    Swag.require(Memory.bytesEqual(ref table.cullRecords[grid[0].slot], ref changed))
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and table.meshCounts.capacity == 0)
+
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and not table.cullBuffer.buffer.isValid())
+
+    world.extractStill(ref scene)
+    expect table.upload(gpu, ref world)
+    Swag.require(table.records.capacity == 0 and table.cullRecords.capacity == 0)
+    expect table.upload(gpu, ref world, clusters: true)
+    Swag.require(table.cullMirror and table.cullRecords.count == world.slotCount())
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
+}
+
+// Unloading the last instance retires both tables and their staging storage, including
+// paged descriptors. A later world must upload fresh draws and culling records.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 4096
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 160)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.drawPages.active and table.cullPages.active and table.hasHierarchy())
+    let drawBuffer = table.buffer.buffer
+    let cullBuffer = table.cullBuffer.buffer
+    requireCullMirror(ref device, ref table, ref world)
+
+    world.clear()
+    expect table.upload(gpu, ref world, true)
+    Swag.require(device.kinds[drawBuffer.id - 1] == .Free and device.kinds[cullBuffer.id - 1] == .Free)
+    Swag.require(not table.buffer.buffer.isValid() and not table.cullBuffer.buffer.isValid() and
+                 not table.drawPages.active and not table.cullPages.active and not table.hasHierarchy())
+    Swag.require(table.records.capacity == 0 and table.cullRecords.capacity == 0 and
+                 table.tree.elements.capacity == 0 and table.tree.leafOf.capacity == 0 and
+                 table.tree.parents.capacity == 0 and table.drawPages.entries.capacity == 0 and
+                 table.cullPages.entries.capacity == 0)
+    expect table.upload(gpu, ref world, false)
+
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 4)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer.isValid() and table.cullBuffer.buffer.isValid() and table.records.count == 4)
+    requireCullMirror(ref device, ref table, ref world)
+}
+
 // A dense table keeps its slot records current while the tree is unavailable. A completed
 // build catches up with a small movement, and a burst invalidates an older topology.
 #test
@@ -123,6 +246,20 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(table.treeBuild != null)
     expect table.upload(gpu, ref world, false)
     Swag.require(not table.hasHierarchy() and not table.cullBuffer.buffer.isValid())
+
+    // Emptying the world abandons any pending build without publishing its old tree.
+    world.clear()
+    expect table.upload(gpu, ref world, true)
+    if let job = table.treeBuild
+    {
+        Swag.require(job.abandoned)
+        job.work.wait()
+    }
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.treeBuild and table.records.capacity == 0 and table.cullRecords.capacity == 0)
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
 }
 
 // Small arrivals inside the reserved capacity update both draw tables in place.
@@ -383,6 +520,34 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     expect renderer.render(ref world, camera, target, {})
     let culled = gbufferDraws(ref device)
     Swag.require(culled.direct == 0 and culled.indirect == 1)
+    renderer.settings.samples = 1
+    renderer.settings.gpuOcclusion = true
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.gpuCulling.visibility.isValid())
+
+    // An empty world releases this view's staging and GPU table. A later instance
+    // receives a fresh table instead of reusing the history of the removed slots.
+    for index in 3
+    {
+        world.remove(grid[index])
+    }
+    world.remove(other)
+    Swag.require(world.slotCount() == 0)
+    expect renderer.render(ref world, camera, target, {})
+    let table = ref renderer.previousTransforms
+    Swag.require(not table.buffer.buffer.isValid() and table.models.capacity == 0 and
+                 table.recent.capacity == 0 and table.changes.capacity == 0 and
+                 table.dirty.indices.capacity == 0 and table.dirty.runs.capacity == 0)
+    Swag.require(not renderer.drawTable().buffer.buffer.isValid() and
+                 not renderer.drawTable().cullBuffer.buffer.isValid())
+    Swag.require(renderer.gpuCulling.buffers.isEmpty() and not renderer.gpuCulling.visibility.isValid() and
+                 renderer.gpuCulling.cut.frames.isEmpty() and not renderer.gpuCulling.history)
+
+    let freshInstance = world.add(0, Matrix4x4.createTranslation({0, 3, 0}))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(table.buffer.buffer.isValid() and table.models.count == 1)
+    Swag.require(table.models[freshInstance.slot].m[3, 3] == 0)
+    Swag.require(not renderer.gpuCulling.buffers.isEmpty())
 }
 
 // With occlusion, a frame culls in two phases: the culling pass, the depth prepass, the passes

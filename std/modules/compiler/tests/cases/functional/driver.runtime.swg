@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -8,10 +9,20 @@ private func runtimeDirectory()->String
     var result = String.from(unwrap #curlocation.fileName)
     for _ in 7
     {
-        result = Path.directoryName(result.toString()) orelse ""
+        let parent = String.from(Path.directoryName(result.toString()) orelse "")
+        result = parent
     }
 
     return Path.combine(result, "runtime")
+}
+
+// Whole-line comments disappear without shifting lines; code and inline comments stay intact.
+#test
+{
+    const Source = "one\r\n  // comment\r\n  two // inline\n/\n\t// last"
+    const Expected = "one\n\n  two // inline\n/\n"
+    let result = #run Semantic.codeOf(cast([..] const u8, Source))
+    Swag.require(cast(string, result) == Expected)
 }
 
 // The runtime that programs share has no error, for the configuration of a program and for the one of its
@@ -55,4 +66,14 @@ private func runtimeDirectory()->String
     var work: DriverWorkspace
     work.add("mathnames.swg", Source)
     work.require("run -f mathnames.swg --silent", "true\nexit 0\n")
+}
+
+// A test module can load the runtime and generated sources without moving any source unit.
+#test
+{
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.options.workspace = Path.combine(work.root, "std")
+    let checked = work.run("test --workspace-module core --check-only --test-file thread/waituntil.poll.swg -bc release")
+    requirePart(checked, "check ok: 1 test")
+    requirePart(checked, "exit 0\n")
 }

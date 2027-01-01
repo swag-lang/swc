@@ -28,6 +28,34 @@ func verifyVulkanBlocks(hardware: bool) fail
         Swag.require(Slice.equals(blocks.data(), expected.data()))
     }
 
+    let noisy    = noisyBlocksImage()
+    let actual   = try encoder.encodeBc7(noisy)
+    let expected = try reference.encodeBc7(noisy)
+    Swag.require(Slice.equals(actual.data(), expected.data()))
+
+    let noisyAlpha         = noisyAlphaEdgesImage()
+    let actualNoisyAlpha   = try encoder.encodeBc7(noisyAlpha)
+    let expectedNoisyAlpha = try reference.encodeBc7(noisyAlpha)
+    Swag.require(Slice.equals(actualNoisyAlpha.data(), expectedNoisyAlpha.data()))
+
+    let crossed       = crossedBlocksImage()
+    let actualAlpha   = try encoder.encodeBc7(crossed)
+    let expectedAlpha = try reference.encodeBc7(crossed)
+    Swag.require(Slice.equals(actualAlpha.data(), expectedAlpha.data()))
+
+    for alpha in [false, true]
+    {
+        let image = partitionBlocksImage(alpha)
+        let gpu   = try encoder.encodeBc7(image)
+        let cpu   = try reference.encodeBc7(image)
+        Swag.require(Slice.equals(gpu.data(), cpu.data()))
+
+        let synthetic = syntheticBlocksImage(alpha)
+        let gpuSynthetic = try encoder.encodeBc7(synthetic)
+        let cpuSynthetic = try reference.encodeBc7(synthetic)
+        Swag.require(Slice.equals(gpuSynthetic.data(), cpuSynthetic.data()))
+    }
+
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

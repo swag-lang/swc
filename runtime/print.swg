@@ -54,7 +54,11 @@ func __printF64(value: f64)
     __printString(cast(string, buffer[until count]))
 }
 
-// Basic print to console function
+// Writes values in order to standard output, without separators or a trailing newline.
+//
+// Integers, runes and pointers are written in decimal; floating-point values, booleans,
+// strings, C strings and type names are also supported. A null string writes nothing, and
+// an unsupported value writes `?`. Output errors are not reported.
 func print(params: ...)
 {
     for it in params

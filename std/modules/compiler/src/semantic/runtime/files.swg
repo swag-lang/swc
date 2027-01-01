@@ -53,6 +53,9 @@ private const RuntimeNames: [44] string = [
     "error.testing.swg",
     "print.testing.swg"]
 
+// The reservation also covers sources that are only active on another target.
+const RuntimeSourceLimit = cast(u32, RuntimeNames.count)
+
 private const FirstLinux  = 29_u64
 private const Windows     = 35_u64
 private const FirstCommon = 36_u64     // Those of the allocator, whose code follows the one of the system
@@ -280,12 +283,12 @@ private const SchedulerText = """
 struct RuntimeFiles
 {
     count:     u32
-    files:     [RuntimeNames.count] SourceFile      // Texts
-    syntaxes:  [RuntimeNames.count] SyntaxUnit      // Tokens and trees
-    names:     HashSet!{string}     // What they declare, once something asks
+    files:     [RuntimeNames.count] SourceFile     // Texts
+    syntaxes:  [RuntimeNames.count] SyntaxUnit     // Tokens and trees
+    names:     HashSet!{string}                    // What they declare, once something asks
     isStarted: bool     // The tasks do the work, or did
-    reading:   Swag.TaskGroup       // Parses the sources
-    naming:    Swag.TaskGroup       // Finds the names
+    reading:   Swag.TaskGroup                      // Parses the sources
+    naming:    Swag.TaskGroup                      // Finds the names
 }
 
 impl RuntimeFiles
@@ -376,6 +379,19 @@ impl RuntimeFiles
     private mtd add(name, source: string, last = "")
     {
         var text = String.from(source)
+
+        // list() has already selected the target's system files. Keeping their global condition
+        // would defer all their names while a struct is being resolved, including MutexRW, which
+        // the allocator can need as the first runtime type in that struct.
+        if Utf8.startsWith(name, "os.linux")
+        {
+            text.replace("#global if #os == Swag.TargetOs.Linux", "// #global if #os == Swag.TargetOs.Linux")
+        }
+        else if name == "os.win32.swg"
+        {
+            text.replace("#global if #os == Swag.TargetOs.Windows", "// #global if #os == Swag.TargetOs.Windows")
+        }
+
         if last.count
         {
             // The program can have a registry and a scheduler of its own.

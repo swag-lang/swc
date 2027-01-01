@@ -613,6 +613,20 @@ impl MemoryChecker
         var holders: Array!{u32}
         let known = place.count == 0 ? param : place.type
         let kind  = types.storageKind(known)
+        if kind == .Closure and place.count == 1 and store.callee == NoValue and
+           store.copiedWord != NoValue and store.copiedBase != NoValue and
+           store.copiedBase == .paramPlace[place.index].base and
+           .writes[store.copiedBase] == 0 and found.first != AnyOffset
+        {
+            // A direct field copy keeps precisely the word that this clause names.
+            let offset = .graph.words[store.copiedWord].offset
+            if offset != AnyOffset and offset >= found.first and offset - found.first < types.sizeOf(known) and
+               .graph.wordOf(.graph.find(found.region), offset) == store.copiedWord
+            {
+                return true
+            }
+        }
+
         if isGenericValue(.program, info, place)
         {
             let held = .types.targetOf(known)

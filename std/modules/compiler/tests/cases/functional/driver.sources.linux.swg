@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global if #os == Swag.TargetOs.Linux
 #global private
 
@@ -12,7 +13,11 @@ using Core
     work.add("only-at-root.swg", "#main {}\n")
 
     let link = Path.combine(work.directory, "link")
-    Swag.require(Linux.symlinkat("target/deep".buffer, Linux.AT_FDCWD, link.storage()) == 0)
+    Swag.require(not link.isEmpty())
+    #[Swag.Trusted("Both paths are zero-terminated and remain live for the symlink call")]
+    {
+        Swag.require(Linux.symlinkat("target/deep".buffer, Linux.AT_FDCWD, link.storage()) == 0)
+    }
 
     work.require("run -f link/../entry.swg --silent", "physical\nexit 0\n")
     work.require("run -d link/.. --silent", "physical\nexit 0\n")

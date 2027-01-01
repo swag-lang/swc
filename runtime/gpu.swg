@@ -69,7 +69,7 @@ public func link!{Push}(vertex, fragment: #code)->*const LinkedStages
 //
 // [[Swag.Shader.setMeshOutputs]] and [[Swag.Shader.emitMeshTasks]] tell how many there are.
 //
-// It can have generic parameters that are constants: [[Swag.shaderOf]] then names it with its arguments, and each list
+// It can have generic parameters that are constants: `Swag.shaderOf` then names it with its arguments, and each list
 // of them makes a module. A `tls` variable is one of each invocation, and starts with its initial value.
 //
 // It can use the functions of [[Swag.Shader]], and any function of the program whose code has a meaning there: no

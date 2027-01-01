@@ -162,6 +162,39 @@ func makeScratchAllocator(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     scratch.release()
 }
 
+// A failed reallocation reports null and leaves the original block and its bytes live.
+#test
+{
+    var backing: ScratchLeakFailureAllocator
+    var scratch: ScratchAllocator
+    scratch.setCapacity(16, Swag.makeInterface(ref backing, #typeof(backing), IAllocator))
+    let itf: IAllocator = ref scratch
+
+    var request: AllocatorRequest
+    request.size = 8
+    itf.alloc(ref request)
+    let original = request.address
+    Swag.require(original != null)
+    cast([*] u8, original)[0] = 73
+    let used = scratch.used
+
+    for size in [64_u64, Swag.U64.Max]
+    {
+        request.address = original
+        request.oldSize = 8
+        request.size    = size
+        itf.realloc(ref request)
+        Swag.require(request.address == null)
+        Swag.require(scratch.used == used and scratch.firstLeak == null)
+        Swag.require(cast([*] u8, original)[0] == 73)
+    }
+
+    request.address = original
+    request.size    = 8
+    itf.free(ref request)
+    scratch.release()
+}
+
 // Free last allocation reclaims space
 #test
 {

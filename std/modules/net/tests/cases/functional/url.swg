@@ -78,6 +78,13 @@ using Core
     Swag.require(expect Url.parseHttp("http://example.com./").host == "example.com.")
 }
 
+// An IPv4 tail rejects an overlong decimal component before its numeric value can overflow.
+#test
+{
+    let address = "http://[::ffff:123456789012345678901234.0.0.1]/"
+    requireError(try Url.parseHttp(address), Errors.InvalidFormatError)
+}
+
 #test
 {
     var validHost, overlongHost: String

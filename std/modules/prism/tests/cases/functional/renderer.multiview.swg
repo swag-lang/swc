@@ -2,6 +2,144 @@
 
 using Core, Core.Math
 
+// The cull job must use the world after preparation, not the size it had when
+// scheduled: both a large world emptied there and a fresh placement are valid.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var handles: Array!{InstanceHandle}
+    for _ in RenderWorld.CullBatch * 2
+    {
+        handles.add(world.add(0, Matrix4x4.createIdentity()))
+    }
+
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let request = RenderView{camera: camera, target: target, settings: settings}
+    renderer.settings = settings
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not renderer.viewState.culling.batches.isEmpty())
+    expect renderer.renderPrepared(ref world, func|ref world, ref handles|(_: Threading.TaskJob) fail
+    {
+        for handle in handles.toSlice().reversed()
+        {
+            world.remove(handle)
+        }
+    }, request)
+    Swag.require(world.slotCount() == 0 and renderer.viewState.culling.batches.capacity == 0)
+
+    expect renderer.renderPrepared(ref world, func|ref world|(_: Threading.TaskJob) fail
+    {
+        discard world.add(0, Matrix4x4.createIdentity())
+    }, request)
+    Swag.require(world.slotCount() == 1 and renderer.recordedDraws.items.count == 1)
+}
+
+// CPU and GPU culling views both release their per-view staging when a later
+// batch sees an empty world, even if one of the views now hides its surfaces.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    for _ in RenderWorld.CullBatch * 2
+    {
+        discard world.add(0, Matrix4x4.createIdentity())
+    }
+
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let first = expect gpu.createTarget({width: 16, height: 16})
+    let second = expect gpu.createTarget({width: 16, height: 16})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    let cpu = RenderSettings{neutralLighting: true, samples: 1}
+    var accelerated = cpu
+    accelerated.gpuCulling = true
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first, settings: accelerated},
+        {view: renderer.createView(), camera: camera, target: second, settings: cpu}]
+    expect renderer.renderViews(ref world, views)
+    let gpuView = unwrap renderer.stateOf(views[0].view)
+    let cpuView = unwrap renderer.stateOf(views[1].view)
+    Swag.require(gpuView.culling.cpuSlots.position.capacity >= world.slotCount())
+    Swag.require(not cpuView.culling.batches.isEmpty() and cpuView.culling.batches[0].capacity != 0)
+
+    world.clear()
+    views[0].settings = cpu
+    views[1].settings.hideSurfaces = true
+    expect renderer.renderViews(ref world, views)
+    Swag.require(gpuView.culling.cpuSlots.position.capacity == 0 and gpuView.culling.batches.capacity == 0)
+    Swag.require(cpuView.culling.cpuSlots.position.capacity == 0 and cpuView.culling.batches.capacity == 0)
+    Swag.require(gpuView.drawItems.capacity == 0 and cpuView.drawItems.capacity == 0)
+
+    world.extract(ref scene)
+    discard world.add(0, Matrix4x4.createIdentity())
+    views[0].settings = accelerated
+    views[1].settings = cpu
+    expect renderer.renderViews(ref world, views)
+    Swag.require(gpuView.culling.cpuSlots.position.count == 1 and cpuView.drawItems.count == 1)
+}
+
+// A batch retains the culling mirror if any view needs GPU culling, independent of
+// view order. A later CPU-only batch can discard it and a GPU view can build it again.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let first = expect gpu.createTarget({width: 32, height: 24})
+    let second = expect gpu.createTarget({width: 32, height: 24})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    let cpu = RenderSettings{neutralLighting: true, samples: 1}
+    var accelerated = cpu
+    accelerated.gpuCulling = true
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first, settings: cpu},
+        {view: renderer.createView(), camera: camera, target: second, settings: accelerated}]
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.count == world.slotCount())
+
+    views[1].settings = cpu
+    expect renderer.renderViews(ref world, views)
+    Swag.require(not renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.capacity == 0)
+    views[0].settings = accelerated
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.count == world.slotCount())
+}
+
 // Each logical view keeps its learned recording costs and tuning samples.
 #test
 {

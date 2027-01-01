@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -82,10 +83,21 @@ const Sources = 12_u32
         {
             let result = work.run(Format.toString("sema --module m --rebuild -j %", threads).toString())
             var errors: String
-            for line in Tokenize.split(result.toString(), "\n") where Utf8.contains(line, "error[strict_err")
+            let text = result.toString()
+            var start = 0_u64
+            while start < text.count
             {
-                errors.append(line)
-                errors.append("\n")
+                let found = Utf8.indexOf(text, "\n", start)
+                let end   = found == Swag.U64.Max ? text.count : found
+                let line  = text[start until end]
+                if Utf8.contains(line, "error[strict_err")
+                {
+                    errors.append(line)
+                    errors.append("\n")
+                }
+
+                if end == text.count { break }
+                start = end + 1
             }
 
             Swag.require(not errors.isEmpty(), result.toString())

@@ -76,6 +76,7 @@ func expectNear(actual, expected: f32)
     expectNear(Math.Geometry.distanceFromPointToLine({-5, 4}, a, b), 4)
     expectNear(Math.Geometry.distanceFromPointToLine({5, 0}, a, b), 0)
     expectNear(Math.Geometry.distanceFromPointToLine({3, 4}, a, a), 5)
+    expectNear(Math.Geometry.distanceFromPointToLine({100000, 1}, {0, 0}, {1e-6, 0}), 1)
 
     expectNear(Math.Geometry.distanceFromPointToSegment({5, 3}, a, b), 3)
     expectNear(Math.Geometry.distanceFromPointToSegment({-3, 4}, a, b), 5)

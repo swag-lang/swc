@@ -82,8 +82,10 @@ func checkForUpdate(source: ReleaseSource, installed: string, compare: maybe Ver
     return {order > 0, #move release}
 }
 
-// Compares two versions written as decimal numbers separated by dots. A missing number is zero,
-// so `1.4` equals `1.4.0`. Anything else fails with [[Core.Errors.InvalidFormatError]].
+// Compares two versions written as decimal numbers separated by dots.
+//
+// A missing number is zero, so `1.4` equals `1.4.0`. Anything else fails with
+// [[Core.Errors.InvalidFormatError]].
 func compareVersions(left: string, right: string)->s32 fail
 {
     var leftAt  = 0_u64

@@ -1,0 +1,199 @@
+# BC7 on Windows
+
+Revision `7fbbb861ec`, including encoder and probe commit `ac649418bc`; native Release.
+Intel Core i7-13700H, 14 cores / 20 threads; NVIDIA RTX 4050 Laptop, driver 32.0.15.5599;
+Intel Iris Xe, driver 32.0.101.5768. Five warm samples per adapter. These short runs are
+indicative, not a distribution across images, machines or fresh processes. Host times include
+GPU upload, dispatch, wait and readback. Device startup is separate; the first GPU sample
+includes pipeline preparation. The 64 × 64 measurements preceded the 2048 × 2048 runs, so
+the latter may have benefited from driver caches.
+
+| Input and adapter | CPU first / p50 / p95 (ms) | GPU first / p50 / p95 (ms) | Device startup (ms) |
+| --- | ---: | ---: | ---: |
+| 64 × 64, RTX 4050 | 0.268 / 0.194 / 0.389 | 292.766 / 3.752 / 4.057 | 683.112 |
+| 64 × 64, Iris Xe | 0.320 / 0.200 / 0.600 | 858.105 / 2.468 / 2.613 | 1718.948 |
+| 2048 × 2048, RTX 4050 | 58.441 / 58.882 / 59.979 | 14.373 / 9.337 / 9.670 | 1762.462 |
+| 2048 × 2048, Iris Xe | 56.280 / 56.190 / 56.510 | 52.893 / 25.794 / 32.927 | 1703.160 |
+| 2048 × 2048 cutout, RTX 4050 | 53.726 / 52.617 / 54.297 | 13.414 / 8.896 / 9.221 | 1762.165 |
+| 2048 × 2048 cutout, Iris Xe | 53.096 / 52.184 / 52.350 | 34.452 / 17.139 / 21.586 | 1689.755 |
+
+The 64 × 64 input was `flighthelmet-metalparts-basecolor.png` in Pixel's fixtures, RGBA input
+hash `586095807853079669`. CPU PSNR was 44.255 dB and GPU PSNR 39.117 dB. The 2048 × 2048
+input was the opaque default of `generate.py`, RGBA input hash `7079766810736849318`;
+CPU PSNR was 37.839 dB and GPU PSNR 34.320 dB. The GPU mode 6 result is therefore not within
+the 0.5 dB quality target, despite its lower warm time on this large synthetic image. The
+64 × 64 result is slower on both GPUs even before including startup. Large real textures, other
+alpha patterns and more warm and cold runs remain to be measured.
+
+The cutout input was generated with `generate.py --alpha`, RGBA input hash
+`7558356097832658971`; CPU PSNR was 36.442 dB and GPU PSNR was 28.438 dB. CPU blocks hash
+`15753429590127373587`, GPU blocks hash `3717971052438916214`, identical on both adapters.
+These are measurements of the earlier mode 6-only encoder, before the later mode search.
+
+Shader hash was `12809712373580680220`. The 64 × 64 CPU blocks hash was
+`10351834990956912273` and GPU hash `18417240517136470360`; the 2048 × 2048 CPU hash was
+`12406248705263261385` and GPU hash `16333733060090562812`. Both GPUs returned the same
+GPU hashes. The 64 × 64 GPU blocks also matched SoftGpu.
+
+The hardware integration test's block comparisons passed on both GPUs, but the test as a
+whole failed its zero-validation-message assertion. The Windows session identified Vulkan
+loader warnings about layer manifests and missing Steam and Epic overlay manifests. This
+failure is distinct from the block comparison and remains to be resolved with validation
+enabled. The same test passed on both adapters with `--tag Pixel.DisableVulkanValidation`,
+on revision `3d707ca1e9`.
+
+## Multi-mode search
+
+Revision `88ba6b3943`, including encoder commit `7b1a8564c4`, used the same machine and
+five warm samples. The shader hash was `5766493530632106659`. Both adapters produced the
+same GPU blocks and passed the physical parity test with validation disabled.
+
+| Input and adapter | CPU p50 / p95 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.26 / 0.52 | 1618 / 6.96 / 7.28 | 44.25 / 44.69 |
+| 64 × 64 fixture, Iris Xe | 0.25 / 0.76 | 2757 / 13.76 / 19.16 | 44.25 / 44.69 |
+| 256 × 256 opaque, RTX 4050 | 0.95 / 1.07 | 20.6 / 9.51 / 10.05 | 41.23 / 41.67 |
+| 256 × 256 opaque, Iris Xe | 1.18 / 2.69 | 37.8 / 16.81 / 17.07 | 41.23 / 41.67 |
+| 256 × 256 cutout, RTX 4050 | 0.98 / 1.04 | 20.0 / 10.14 / 10.24 | 39.97 / 40.11 |
+| 256 × 256 cutout, Iris Xe | 1.43 / 1.61 | 36.6 / 17.15 / 20.86 | 39.97 / 40.11 |
+| 512 × 512 opaque, RTX 4050 | 3.44 / 3.98 | 35.2 / 24.79 / 25.04 | 40.73 / 41.23 |
+| 512 × 512 opaque, Iris Xe | 6.51 / 7.31 | 81.0 / 49.11 / 58.94 | 40.73 / 41.23 |
+| 512 × 512 cutout, RTX 4050 | 3.78 / 4.73 | 36.4 / 25.41 / 25.68 | 39.44 / 39.62 |
+| 512 × 512 cutout, Iris Xe | 3.23 / 5.14 | 111.4 / 44.80 / 54.59 | 39.44 / 39.62 |
+
+The 64 × 64 input was the same FlightHelmet fixture as above. The other inputs were generated
+with `generate.py` and `--size`, adding `--alpha` for cutout. In table order their converted
+input hashes were `586095807853079669`, `12394308815201087916`, `2053000104018891438`,
+`1396740930751475468`, and `15203461509640918325`; GPU block hashes were
+`7444184955446568184`, `8911146148299284819`, `2127870914940102030`,
+`3029239360075433612`, and `6752003862326673280`. The 2048 × 2048 test was not run: the
+512 × 512 Iris p95 was close to the agreed 60 ms cutoff for attempting a larger dispatch.
+Quality improved, but the warm GPU encoding remained slower than the CPU in these cases.
+
+## Adaptive partition search
+
+Revision `c5bfc8875f`, including `3dfd7b4318`, on the same adapters and five warm samples.
+The shader hash was `3723099297300502249`; parity passed on both adapters with Vulkan
+validation disabled. The 2048 × 2048 runs completed without an observed stability issue.
+The 64 × 64 input was the FlightHelmet fixture; the others were generated as above.
+
+| Input and adapter | CPU p50 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.27 | 1653 / 4.76 / 5.71 | 44.25 / 44.35 |
+| 64 × 64 fixture, Iris Xe | 0.61 | 2818 / 12.04 / 28.41 | 44.25 / 44.35 |
+| 256 × 256 opaque, RTX 4050 | 0.97 | 16.7 / 7.30 / 8.00 | 41.23 / 41.22 |
+| 256 × 256 opaque, Iris Xe | 1.09 | 22.9 / 9.13 / 14.85 | 41.23 / 41.22 |
+| 256 × 256 cutout, RTX 4050 | 0.99 | 16.8 / 6.67 / 7.27 | 39.97 / 39.91 |
+| 256 × 256 cutout, Iris Xe | 1.38 | 19.0 / 9.52 / 12.22 | 39.97 / 39.91 |
+| 512 × 512 opaque, RTX 4050 | 3.19 | 25.7 / 15.68 / 15.98 | 40.73 / 40.76 |
+| 512 × 512 opaque, Iris Xe | 3.51 | 38.0 / 30.38 / 34.98 | 40.73 / 40.76 |
+| 512 × 512 cutout, RTX 4050 | 2.84 | 24.6 / 14.97 / 15.07 | 39.44 / 39.40 |
+| 512 × 512 cutout, Iris Xe | 3.09 | 46.7 / 24.83 / 28.14 | 39.44 / 39.40 |
+| 2048 × 2048 opaque, RTX 4050 | 55.2 | 194 / 152.2 / 152.9 | 37.84 / 37.86 |
+| 2048 × 2048 opaque, Iris Xe | 57.8 | 429 / 405.4 / 420.1 | 37.84 / 37.86 |
+| 2048 × 2048 cutout, RTX 4050 | 51.6 | 199 / 149.7 / 150.9 | 36.44 / 36.34 |
+| 2048 × 2048 cutout, Iris Xe | 51.1 | 390 / 365.3 / 383.3 | 36.44 / 36.34 |
+
+Input hashes are the same as the corresponding rows above. GPU block hashes were
+`15669284014088930744`, `10331861905435242187`, `5764899315761630354`,
+`14897954921643863552`, `15120591752998158014`, `455805566150892331`, and
+`12104915802922798526`, in input order. The adaptive search improved GPU time over the
+previous multi-mode search at 256 and 512 pixels, but on these images it remained slower
+than the CPU even at 2048 pixels.
+
+## Rejected search and index changes
+
+Windows tested `56c8e6c67b` (shader `3133614555364564283`) with five warm samples.
+Parity passed on both adapters with validation disabled. The table compares median
+GPU times against the adaptive search in `3dfd7b4318`.
+
+| Input | RTX 4050 adaptive / candidate (ms) | Iris Xe adaptive / candidate (ms) | CPU / candidate PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture | 4.76 / 6.0 | 12.04 / 6.9 | 44.25 / 44.34 |
+| 256 × 256 opaque | 7.30 / 13.4 | 9.13 / 10.6 | 41.23 / 41.21 |
+| 256 × 256 cutout | 6.67 / 12.7 | 9.52 / 23.4 | 39.97 / 39.90 |
+| 512 × 512 opaque | 15.68 / 38.3 | 30.38 / 27.5 | 40.73 / 40.76 |
+| 512 × 512 cutout | 14.97 / 36.5 | 24.83 / 24.9 | 39.44 / 39.39 |
+
+The RTX 4050 took over twice as long at 512 pixels. Iris Xe results varied by
+input. Testing stopped before 2048 pixels. Further experiments use the adaptive
+search as their baseline.
+
+## Packed texels in workgroup memory
+
+Windows tested `f1f60f42db` at `957c6ee7b5` (shader `17281485941517962717`).
+Each workgroup uses 4 KiB for the 64 blocks of packed RGBA8 texels. The search
+matches `3dfd7b4318`. Both adapters passed parity with validation disabled.
+The block hashes matched the adaptive search and each other, preserving the
+PSNR values above. These are five warm samples per case in Release.
+
+| Input | CPU p50 range (ms) | RTX 4050 p50 / p95 (ms) | Iris Xe p50 / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture | 0.2–0.4 | 4.0 / 4.2 | 6.6 / 20.0 |
+| 256 × 256 opaque | 0.85–1.0 | 5.0 / 5.9 | 12.1 / 14.8 |
+| 256 × 256 cutout | 0.85–1.0 | 4.7 / 5.3 | 7.4 / 10.1 |
+| 512 × 512 opaque | 2.8–3.6 | 8.6 / 8.7 | 18.6 / 20.5 |
+| 512 × 512 cutout | 2.8–3.6 | 9.3 / 9.4 | 18.5 / 24.0 |
+| 2048 × 2048 opaque | 51–58 | 68.3 / 82.3 | 267 / 304 |
+| 2048 × 2048 cutout | 51–58 | 68.1 / 81.9 | 276 / 277 |
+
+CPU ranges group all runs of the same size. At 2048 pixels the RTX 4050 took
+about 45% of its previous time. The Iris Xe improved at 512 and 2048 pixels
+but regressed for 256 opaque. The CPU still won at every tested size.
+
+## Partition fits grouped by rank
+
+Windows tested `f99aeaa560` at `4bbdc06d73` (shader `18093513476195779224`).
+Each lane records the selected partitions in order before fitting them. The
+shortlist uses another 8 KiB per group, bringing the total to 12 KiB. Both
+adapters passed parity with validation disabled. GPU block hashes matched
+both earlier adaptive variants across devices and inputs.
+
+Five warm samples in Release, with each CPU median from the same run as its GPU.
+
+| Input | CPU / RTX 4050 p50 (ms) | RTX p95 (ms) | CPU / Iris Xe p50 (ms) | Iris p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 64 × 64 fixture | 0.19 / 4.1 | 4.2 | 0.18 / 3.6 | 12.1 |
+| 256 × 256 opaque | 1.00 / 4.0 | 4.2 | 1.00 / 4.9 | 6.3 |
+| 256 × 256 cutout | 0.92 / 3.4 | 3.6 | 0.99 / 4.9 | 8.8 |
+| 512 × 512 opaque | 3.00 / 5.0 | 5.1 | 3.17 / 12.1 | 17.2 |
+| 512 × 512 cutout | 2.82 / 5.2 | 5.4 | 2.95 / 12.0 | 14.4 |
+| 2048 × 2048 opaque | 55.4 / 34.4 | 35.9 | 55.3 / 168 | 207 |
+| 2048 × 2048 cutout | 52.3 / 38.5 | 38.9 | 54.3 / 180 | 184 |
+
+A repeat with 20 warm samples on the RTX 4050 confirmed the advantage at 2048 × 2048.
+
+| Input | CPU p50 / p95 (ms) | RTX p50 / p95 (ms) | CPU / GPU PSNR (dB) | CPU p50 / GPU p50 |
+| --- | ---: | ---: | ---: | ---: |
+| Opaque | 55.6 / 57.1 | 34.5 / 35.6 | 37.84 / 37.86 | 1.61× |
+| Cutout | 51.1 / 53.7 | 38.3 / 38.9 | 36.44 / 36.34 | 1.33× |
+
+The CPU won through 512 pixels and on every Iris Xe input. These runs leave
+the crossover between 512 and 2048 on the RTX unresolved. Real textures, mip
+chains and startup costs still need an end-to-end cooking comparison.
+
+A relative check on Linux with single-threaded SoftGpu, five warm samples and
+the same 256 × 256 opaque input illustrates the limits of simulation. Grouping
+fits increased the software median by about 15% over the 4 KiB variant, while
+the physical RTX and Iris medians fell by 20% and 60% respectively.
+
+### Intermediate sizes on the RTX 4050
+
+Windows repeated the generated inputs with `f99aeaa560` at `4bbdc06d73`, 20 warm samples.
+
+| Side (px) and content | CPU p50 / p95 (ms) | GPU p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 768 opaque | 7.00 / 7.59 | 8.26 / 9.04 | 40.56 / 40.61 |
+| 768 cutout | 6.39 / 7.14 | 8.63 / 9.79 | 39.26 / 39.24 |
+| 1024 opaque | 13.38 / 14.59 | 11.83 / 12.32 | 40.60 / 40.65 |
+| 1024 cutout | 12.59 / 14.33 | 13.03 / 15.09 | 39.30 / 39.27 |
+| 1280 opaque | 21.48 / 22.33 | 15.86 / 16.35 | 40.33 / 40.36 |
+| 1280 cutout | 19.43 / 20.85 | 17.36 / 17.90 | 39.03 / 38.98 |
+| 1536 opaque | 32.70 / 33.75 | 21.27 / 22.06 | 39.36 / 39.35 |
+| 1536 cutout | 29.19 / 30.87 | 23.16 / 24.28 | 38.00 / 37.91 |
+
+The first tested size with lower GPU median and p95 was 1024 for opaque
+and 1280 for cutout. At 1024 the Iris Xe still took 40.4 and 41.8 ms
+against 12.8 and 12.7 ms on the CPU (five warm samples). The RTX results
+assume an open device and prepared pipeline. Device startup alone took
+0.6–1.8 s on this setup, far more than the saving on a single image.

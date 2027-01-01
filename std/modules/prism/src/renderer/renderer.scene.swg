@@ -1294,8 +1294,8 @@ private impl Renderer
 
     // Writes the records of the instance slots of `world` that changed into the draw table of the
     // last frame ([[Renderer.drawTable]]).
-    internal mtd uploadDrawTable(world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}) fail
-        => try .drawTable().upload(.device, world, culling, profiler, parent)
+    internal mtd uploadDrawTable(world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}, clusters = false) fail
+        => try .drawTable().upload(.device, world, culling, profiler, parent, clusters)
 
     // Returns what the passes read for `material`.
     mtd const gpuMaterial(scene: maybe *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)->GpuMaterial

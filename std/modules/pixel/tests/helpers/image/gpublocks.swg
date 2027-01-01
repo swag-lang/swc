@@ -3,6 +3,102 @@
 
 using Core
 
+// Matches the benchmark's synthetic input, with top-down coordinates and optional cutout.
+func syntheticBlocksImage(alpha: bool)->Image
+{
+    var result = Image.create(128, 128, .RGBA8)
+    for y in 128_u32
+    {
+        for x in 128_u32
+        {
+            let top   = 127 - y
+            let noise = ((x * 37) ^ (top * 71) ^ (x * top * 3)) & 15
+            let at    = cast(u64, y * 128 + x) * 4
+            result.pixels[at]     = cast(u8, (x / 8 + top / 23 + noise) & 255)
+            result.pixels[at + 1] = cast(u8, (top / 7 + x / 19 + 2 * noise) & 255)
+            result.pixels[at + 2] = cast(u8, ((x / 13) ^ (top / 11) ^ (noise * 3)) & 255)
+            result.pixels[at + 3] = alpha and (x / 17 + top / 19) % 4 == 0 ? 0 : 255
+        }
+    }
+
+    return result
+}
+
+// Two distinct gradients in each block, with optional independent subset alpha.
+func partitionBlocksImage(alpha: bool)->Image
+{
+    var result = Image.create(8, 8, .RGBA8)
+    for y in 8_s32
+    {
+        for x in 8_s32
+        {
+            let level = cast(u8, (y % 4) * 60 + 10)
+            let left  = x % 4 < 2
+            let at    = cast(u64, y * 8 + x) * 4
+            result.pixels[at]     = left ? level : level / 2
+            result.pixels[at + 1] = left ? 250 - level : level / 2
+            result.pixels[at + 2] = left ? 30 : 240
+            result.pixels[at + 3] = alpha ? (left ? level : 255 - level / 2) : 255
+        }
+    }
+
+    return result
+}
+
+// Color and alpha run in independent directions, with different anchor orientations.
+func crossedBlocksImage()->Image
+{
+    var result = Image.create(8, 8, .RGBA8)
+    for y in 8_s32
+    {
+        for x in 8_s32
+        {
+            let across = cast(u8, (x % 4) * 70 + 20)
+            let down   = cast(u8, (y % 4) * 80 + 10)
+            let at     = cast(u64, y * 8 + x) * 4
+            result.pixels[at]     = x < 4 ? across : 255 - across
+            result.pixels[at + 1] = x < 4 ? 255 - across : across
+            result.pixels[at + 2] = across / 2
+            result.pixels[at + 3] = y < 4 ? down : 255 - down
+        }
+    }
+
+    return result
+}
+
+// A fixed multicolored image with opaque texels, without repeated blocks.
+func noisyBlocksImage()->Image
+{
+    var result = Image.create(16, 16, .RGBA8)
+    var state  = 1_u32
+    for pixel in 256
+    {
+        for channel in 3
+        {
+            state = (state * 251 + 13849) % 65521
+            result.pixels[pixel * 4 + channel] = cast(u8, state % 256)
+        }
+
+        result.pixels[pixel * 4 + 3] = 255
+    }
+
+    return result
+}
+
+// Non-aligned edges repeat noisy RGBA texels rather than reading another row.
+func noisyAlphaEdgesImage()->Image
+{
+    var result = Image.create(17, 13, .RGBA8)
+    var state  = 173_u32
+    for index in result.pixels.count
+    {
+        state = (state * 251 + 13849) % 65521
+        result.pixels[index] = cast(u8, state % 256)
+    }
+
+    return result
+}
+
 // Returns blocks that lie on one line of colors each, with an alpha that is full, null or neither by columns of blocks,
 // and texels to repeat at the edges.
 func lineBlocksImage(width, height: s32)->Image

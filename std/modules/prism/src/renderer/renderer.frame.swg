@@ -348,19 +348,20 @@ internal impl Renderer
 
     // The draw table contains world transforms, so one upload serves every view of the frame. The
     // frame writes table `table` of the renderer, and the frames that follow use it too. With
-    // `culling`, a view of the frame culls on the GPU and the table writes what it reads.
-    mtd scheduleDrawTable(jobs: FrameJobs, world: *const RenderWorld, profiler: *FrameProfiler, table: u32, culling: bool)->Threading.TaskNode
+    // `culling`, a view culls on the GPU and the table writes what it reads. With `clusters`,
+    // a view needs the CPU culling mirror for its GPU cluster cut even without instance culling.
+    mtd scheduleDrawTable(jobs: FrameJobs, world: *const RenderWorld, profiler: *FrameProfiler, table: u32, culling, clusters: bool)->Threading.TaskNode
         where result from jobs
         where ends any Threading.TaskGraph
         where ends any Threading.TaskGraphNode
     {
         let renderer = me
-        return jobs.device(func|renderer, world, profiler, table, culling|(_) fail
+        return jobs.device(func|renderer, world, profiler, table, culling, clusters|(_) fail
         {
             let mark = profiler.beginJob("draw table upload")
             defer profiler.endJob(mark)
             renderer.drawTableSlot = table
-            try renderer.uploadDrawTable(world, culling, profiler, mark)
+            try renderer.uploadDrawTable(world, culling, profiler, mark, clusters)
         })
     }
 
@@ -911,7 +912,7 @@ private impl Renderer
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let table    = .scheduleDrawTable(jobs, world, profiler, slot.table, filter.active)
+        let table    = .scheduleDrawTable(jobs, world, profiler, slot.table, filter.active, filter.clusters)
         let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking, filter.active, table)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)

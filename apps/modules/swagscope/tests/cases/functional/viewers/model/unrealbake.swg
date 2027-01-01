@@ -422,6 +422,99 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     Swag.require(image.pixels[0] == 64 and image.pixels[4] == 191)
 }
 
+// The coverage of the material follows a sphere mask over the coordinates, like its shader: a
+// pane is clear at the center of the mask and keeps its dirt beyond the radius.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    let uv = graph.end("MaterialExpressionTextureCoordinate")
+    let center = graph.binary("MaterialExpressionAppendVector", graph.constant(0.25), graph.constant(0.25))
+    let radius = graph.constant(0.5)
+    let hard   = graph.constant(0.5)
+    graph.begin()
+    graph.link("A", uv)
+    graph.link("B", center)
+    graph.link("Radius", radius)
+    graph.link("Hardness", hard)
+    let sphere = graph.end("MaterialExpressionSphereMask")
+    graph.begin()
+    graph.link("Input", sphere)
+    let edge = graph.end("MaterialExpressionOneMinus")
+
+    // The dirt moves with the placed object, which only the shader can follow.
+    graph.begin()
+    let origin = graph.end("MaterialExpressionObjectPositionWS")
+    graph.begin()
+    graph.link("Input", origin)
+    graph.property("R", "BoolProperty", [], 0x10)
+    graph.property("G", "BoolProperty", [], 0x10)
+    let moved = graph.end("MaterialExpressionComponentMask")
+    let place = graph.binary("MaterialExpressionAdd", uv, moved)
+    let dirt  = graph.texture("/Game/Dirt", "SAMPLERTYPE_Masks", place)
+    let opacity = graph.binary("MaterialExpressionMultiply", dirt, edge, 1)
+    graph.begin()
+    graph.link("Opacity", opacity)
+    graph.named("BlendMode", "BLEND_Translucent")
+    let object = graph.end("Material")
+
+    var mounts: ProjectMounts
+    let source = expect readSurface(ref mounts, ref graph.package, graph.package.exports[object - 1])
+    Swag.require(not source.approximate and not source.shader.source.isEmpty())
+    let value = ref source.values[cast(u32, SurfaceInput.Opacity)]
+    Swag.require(value.present and not value.approximate)
+    var sources: Array!{SourceTexture}
+    sources.add(solidTexture([255, 0, 0, 255]))
+    let image = expect computeTexels(ref value.texels, sources.toSlice(), .Data)
+
+    // The texel centers lie at a quarter and three quarters of each coordinate.
+    var clear, solid: u32
+    for texel in 4
+    {
+        clear += image.pixels[texel * 4] == 0 ? 1 : 0
+        solid += image.pixels[texel * 4] == 255 ? 1 : 0
+    }
+
+    Swag.require(clear == 1 and solid == 3)
+}
+
+// The gain of a color that only the shader can evaluate is not the color of the material, which
+// shows its own texture meanwhile, and stays within one without any.
+#test
+{
+    for textured in [false, true]
+    {
+        var graph = GraphWriter.create()
+        graph.begin()
+        let facing = graph.end("MaterialExpressionVertexNormalWS")
+        if textured
+        {
+            let paint = graph.imported("/Game/Paint")
+            graph.begin()
+            graph.named("ParameterName", "BaseColorTexture")
+            graph.object("Texture", paint)
+            discard graph.end("MaterialExpressionTextureSampleParameter2D")
+        }
+
+        let bright = graph.binary("MaterialExpressionMultiply", facing, graph.constant(10))
+        graph.begin()
+        graph.link("A", bright)
+        graph.link("B", facing)
+        graph.link("Alpha", facing)
+        let blend = graph.end("MaterialExpressionLinearInterpolate")
+        graph.begin()
+        graph.link("BaseColor", blend)
+        let object = graph.end("Material")
+
+        var mounts: ProjectMounts
+        let source = expect readSurface(ref mounts, ref graph.package, graph.package.exports[object - 1])
+        let color  = ref source.values[cast(u32, SurfaceInput.BaseColor)]
+        Swag.require(not source.shader.source.isEmpty() and color.present)
+        Swag.require(color.factor == Vector4{1, 1, 1, 1})
+        Swag.require(color.texture == (textured ? "/Game/Paint" : ""))
+    }
+}
+
 // Scaled and moved coordinates become the layout of the texture, without its whole turns.
 #test
 {

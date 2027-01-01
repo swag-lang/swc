@@ -320,6 +320,7 @@ internal struct StreamedMesh
     pagedCasters:     CasterDemand                     // Recent classic caster demand from virtual shadow pages.
     coverage:         f32                              // Share of the screen the boxes of its draws covered.
     seen:             bool                             // Whether a camera draw of the current view batch shows it.
+    cameraTouched:    bool                             // Listed for the next camera-demand reset.
     cameraPageDrawn:  bool                             // A view could draw this primitive without classic geometry.
     cameraBaseMissing: bool                            // A view needed geometry this primitive could not draw.
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
@@ -408,6 +409,7 @@ internal struct MeshStreaming
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     meshes:          Array!{StreamedMesh}
     active:          StreamingIndices
+    cameraTouched:   Array!{u32}     // Meshes whose camera demand or base flags changed.
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     retryUploads:    Array!{MeshUploadRetry}
@@ -647,6 +649,7 @@ internal impl MeshStreaming
         }
 
         .meshes.clear()
+        .cameraTouched.clear()
         .pendingPacks = 0
         .pendingCooks = 0
         .lookupBytes  = 0
@@ -846,6 +849,10 @@ impl Renderer
                 }
 
                 streaming.active.add(index)
+                if streamed.seen or streamed.scale != 0 or streamed.coverage != 0 or streamed.cameraPageDrawn or streamed.cameraBaseMissing
+                {
+                    streaming.touchCameraDemand(index)
+                }
                 if streamed.priority > 0
                 {
                     streaming.begin(index, shared)

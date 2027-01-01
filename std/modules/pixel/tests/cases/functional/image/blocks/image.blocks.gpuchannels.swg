@@ -64,4 +64,5 @@ using Core
     defer encoder.close()
 
     requireChannelBlocks(ref encoder, channelSpanImage())
+    requireChannelBlocks(ref encoder, channelEndpointImage())
 }

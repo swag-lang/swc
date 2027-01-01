@@ -1623,7 +1623,12 @@ impl Renderer
 
             // The camera's classic instances measure the screen as [[measureMeshDemand]] does.
             .noteDrawnLevel(caster.primitive, .primitives[caster.primitive].levelCount - feedback.level)
-            let streamed = ref streaming.meshes[streaming.byPrimitive[caster.primitive]]
+            let index = streaming.byPrimitive[caster.primitive]
+            if caster.camera and not streaming.meshes[index].seen
+            {
+                streaming.touchCameraDemand(index)
+            }
+            let streamed = ref streaming.meshes[index]
             if caster.camera
             {
                 streamed.scale = Math.max(streamed.scale, cast #bit (f32, feedback.texels))

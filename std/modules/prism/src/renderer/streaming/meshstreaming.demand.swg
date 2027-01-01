@@ -23,12 +23,25 @@ internal impl MeshStreaming
                tables.isResident(index, mesh.clusters.root())
     }
 
+    // Lists a mesh once until the next reset, including base feedback that has no demand.
+    #[Swag.Inline]
+    mtd touchCameraDemand(index: u32)
+    {
+        if not .meshes[index].cameraTouched
+        {
+            .meshes[index].cameraTouched = true
+            .cameraTouched.add(index)
+        }
+    }
+
     // Records how a camera's draw path handled a primitive without classic buffers.
     mtd noteCameraBase(primitive: u32, drawable: bool)
     {
         if primitive < .byPrimitive.count and .byPrimitive[primitive] != NotStreamed
         {
-            let mesh = ref .meshes[.byPrimitive[primitive]]
+            let index = .byPrimitive[primitive]
+            .touchCameraDemand(index)
+            let mesh = ref .meshes[index]
             mesh.cameraPageDrawn = mesh.cameraPageDrawn or drawable
             mesh.cameraBaseMissing = mesh.cameraBaseMissing or not drawable
         }
@@ -41,9 +54,15 @@ internal impl MeshStreaming
         .missingWaiting = 0
         .missingFailed  = 0
         .coarse  = 0
-        for index in .active.items
+        for index in .cameraTouched
         {
             let streamed = ref .meshes[index]
+            streamed.cameraTouched = false
+            if index >= .active.positions.count or not .active.positions[index]
+            {
+                continue
+            }
+
             if streamed.seen
             {
                 .visible += 1
@@ -72,6 +91,8 @@ internal impl MeshStreaming
             streamed.cameraPageDrawn = false
             streamed.cameraBaseMissing = false
         }
+
+        .cameraTouched.clear()
     }
 
     mtd addInstanceDemand(primitive: u64, sample: CullDemand, weight: f32, paged: bool)
@@ -79,6 +100,10 @@ internal impl MeshStreaming
         let index = .byPrimitive[primitive]
         if index != NotStreamed
         {
+            if not .meshes[index].seen
+            {
+                .touchCameraDemand(index)
+            }
             let mesh = ref .meshes[index]
             mesh.coverage = Math.min(mesh.coverage + sample.coverage * weight, 1)
             // Keep visibility and priority, but let the cut report the pages
@@ -94,7 +119,7 @@ internal impl MeshStreaming
 
     mtd restoreCameraDemand(planner: *const MeshPlanner)
     {
-        for index in .active.items
+        for index in .cameraTouched where index < .active.positions.count and .active.positions[index]
         {
             let mesh = ref .meshes[index]
             mesh.seen     = false
@@ -104,6 +129,7 @@ internal impl MeshStreaming
 
         for sample in planner.cameraDemand where .active.positions[sample.mesh]
         {
+            .touchCameraDemand(sample.mesh)
             let mesh = ref .meshes[sample.mesh]
             mesh.seen     = true
             mesh.scale    = sample.scale

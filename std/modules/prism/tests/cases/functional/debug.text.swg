@@ -227,6 +227,24 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
+// A view that borrows its device samples its own pipelines, and the log shows the wait for their shaders.
+#test
+{
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
+    reportViewPipelines(ref activity, {cooked: 4})
+    Swag.require(not hud.hasGroup(PrepareGroup))
+
+    reportViewPipelines(ref activity, {queued: 3, cooking: 2, cooked: 4})
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    let waiting = hud.groups[0].rows[0].progress
+    Swag.require(waiting.active == 2 and waiting.done == 0 and waiting.total == 5)
+
+    reportViewPipelines(ref activity, {cooked: 8, failed: 1})
+    let finished = hud.groups[0].rows[0]
+    Swag.require(finished.finishedAt != 0 and finished.progress.done == 4 and finished.progress.failed == 1 and finished.progress.total == 5)
+}
+
 // Completed categories keep their final counts while other kinds continue cooking.
 #test
 {

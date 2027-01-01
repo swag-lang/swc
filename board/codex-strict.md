@@ -1,3 +1,3 @@
-updated: 20270101T101249Z
-doing: Prompt 3: inspect remaining migration candidates
-files: examples, runtime, strict migration backlog
+updated: 20270101T101629Z
+doing: Prompt 3: migrate strict example scripts
+files: examples/scripts/parallel-compute-gpu.swgs

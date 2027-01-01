@@ -184,10 +184,9 @@ private const DetailedBlockError  = 10000_s32
 private const FitGroupSide = 8_u32
 private const FitGroupLanes = FitGroupSide * FitGroupSide
 
-// Two 32-bit words cover all 64 partitions at each of the nine possible distances.
-// Each lane reads and writes only its column, even in a partial workgroup.
-private const BucketWords = 9_u32 * 2
-private groupshared var PartitionBuckets: [BucketWords * FitGroupLanes] u32
+// Four partition IDs per word keep the shortlist at 2 KiB. Only the owning lane reads
+// its column, including in partial workgroups.
+private groupshared var PartitionList: [(PartitionCandidates / 4) * FitGroupLanes] u32
 
 // Each lane owns its column; texel-major order keeps lanes contiguous in shared memory.
 private groupshared var BlockTexels: [16 * FitGroupLanes] u32
@@ -221,22 +220,18 @@ private func squaredError(delta: S32x4)->s32 => delta.x * delta.x + delta.y * de
 // Taking the minimum keeps the first entry on ties and writes the index only once.
 private func paletteRank(distance: s32, entry: u32)->s32 => (distance << 4) | cast(s32, entry)
 
-// Returns an end of the line on seven bits and the bit that its lanes share: `parity`, or the closest one when it is negative.
+// A mismatched low bit costs exactly one squared unit. Select the majority
+// parity, preferring even on a tie, then round mismatches toward the lower code.
 private func quantizeEnd(value: S32x4, parity: s32)->S32x4
 {
-    let even = value & ~1
-    let odd  = Swag.max(even - 1 + (value & 1) * 2, 1)
-    if parity == 0
+    var bit = parity
+    if bit < 0
     {
-        return even
+        let bits = value & 1
+        bit = bits.x + bits.y + bits.z + bits.w > 2 ? 1 : 0
     }
 
-    if parity == 1
-    {
-        return odd
-    }
-
-    return squaredError(value - even) <= squaredError(value - odd) ? even : odd
+    return (Swag.max(value - bit, 0) & ~1) | bit
 }
 
 private struct PartitionEnd
@@ -260,6 +255,16 @@ internal func nearestParityValue(value, bit, shift: s32)->s32
 // Pick a shared endpoint parity by actual expanded RGB or RGBA error.
 private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
 {
+    // Mode 3 uses eight-bit RGB after expansion. Alpha is implicit.
+    if not alpha
+    {
+        let bits = value & 1
+        let bit  = bits.x + bits.y + bits.z > 1 ? 1_s32 : 0_s32
+        var rgb  = quantizeEnd(value, bit)
+        rgb.w = 255
+        return PartitionEnd{rgb, cast(u32, bit)}
+    }
+
     var bestError = 0x7FFFFFFF_s32
     var result: PartitionEnd
     for bit in 2_s32
@@ -268,13 +273,7 @@ private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
         var error = 0_s32
         for channel in 4_u32
         {
-            if channel == 3 and not alpha
-            {
-                decoded[channel] = 255
-                continue
-            }
-
-            decoded[channel] = nearestParityValue(value[channel], bit, alpha ? 2 : 0)
+            decoded[channel] = nearestParityValue(value[channel], bit, 2)
             let delta = value[channel] - decoded[channel]
             error += delta * delta
         }
@@ -883,34 +882,46 @@ private func fitBlock(push: BlockPush)
             cluster = nextCluster
         }
 
-        // Classify each partition once. A mask and its complement describe the same split.
-        for word in BucketWords
+        // Visit distance buckets in order, and partition numbers in order within a bucket.
+        var selected = 0_u32
+        var ids      = 0_u32
+        for distanceClass in 0_u32 to 8
         {
-            PartitionBuckets[word * FitGroupLanes + lane] = 0
-        }
-
-        for partition in 64_u32
-        {
-            let mask     = GpuPartitions[partition] & 0xFFFF
-            let distance = cast(u32, Swag.countOnes(mask ^ cluster))
-            let word     = Swag.min(distance, 16 - distance) * 2 + (partition >> 5)
-            PartitionBuckets[word * FitGroupLanes + lane] |= 1_u32 << (partition & 31)
-        }
-
-        // Consume one partition per active lane in distance order, breaking ties by ID.
-        // Each ID occurs once, so the 16 or 32 requested bits always fit in these words.
-        var wordIndex = 0_u32
-        var pending   = PartitionBuckets[lane]
-        for _ in candidateLimit
-        {
-            while pending == 0
+            for partition in 64_u32
             {
-                wordIndex += 1
-                pending = PartitionBuckets[wordIndex * FitGroupLanes + lane]
+                let mask     = GpuPartitions[partition] & 0xFFFF
+                let distance = cast(u32, Swag.countOnes(mask ^ cluster))
+                if Swag.min(distance, 16 - distance) != distanceClass
+                {
+                    continue
+                }
+
+                // Both shortlist lengths are multiples of four.
+                ids |= partition << ((selected & 3) * 8)
+                if (selected & 3) == 3
+                {
+                    PartitionList[(selected >> 2) * FitGroupLanes + lane] = ids
+                    ids = 0
+                }
+
+                selected += 1
+                if selected == candidateLimit
+                {
+                    break
+                }
             }
 
-            let partition = (wordIndex & 1) * 32 + cast(u32, Swag.trailingZeros(pending))
-            pending &= pending - 1
+            if selected == candidateLimit
+            {
+                break
+            }
+        }
+
+        // Fit one candidate per active lane even when adjacent blocks selected different masks.
+        for candidate in candidateLimit
+        {
+            let word      = PartitionList[(candidate >> 2) * FitGroupLanes + lane]
+            let partition = (word >> ((candidate & 3) * 8)) & 255
             let mask      = GpuPartitions[partition] & 0xFFFF
             var endsLow, endsHigh:   [2] PartitionEnd
             var endsLow1, endsHigh1: [2] PartitionEnd

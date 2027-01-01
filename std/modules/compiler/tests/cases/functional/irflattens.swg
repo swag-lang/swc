@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -153,20 +154,20 @@ func addChoices(module: *IrModule, shape: FlatShape)
     requireValid(module)
 }
 
-func flatten(module: *IrModule, function: *IrFunction)->bool
+func flatten(module: *IrModule, index: u32)->bool
 {
     var graph:     FlowGraph
     var flattener: BranchFlattener
     var cfg:       CfgSimplifier
-    discard cfg.run(function)
-    graph.build(function)
+    discard cfg.run(ref module.functions[index])
+    graph.build(ref module.functions[index])
     graph.findLoops()
-    if not flattener.run(function, ref graph)
+    if not flattener.run(ref module.functions[index], ref graph)
     {
         return false
     }
 
-    discard cfg.run(function)
+    discard cfg.run(ref module.functions[index])
     requireValid(module)
     return true
 }
@@ -180,7 +181,7 @@ func flatten(module: *IrModule, function: *IrFunction)->bool
         addChoices(ref module, shape)
         let source = module
         let main   = module.functions.count - 1
-        let isFlat = flatten(ref module, ref module.functions[main])
+        let isFlat = flatten(ref module, cast(u32, main))
         Swag.require(isFlat == (shape < FirstRefused), Format.toString("%", shape).toString())
 
         // A refused loop is as it was: its calls keep their arguments.
@@ -343,7 +344,7 @@ impl FlatWriter
         writer.write()
         requireValid(ref module)
         let source = module
-        changed += flatten(ref module, ref module.functions[0]) ? 1 : 0
+        changed += flatten(ref module, 0) ? 1 : 0
         requireAlike(ref module, ref source, seed)
         requireOptimized(ref module, ref source, seed)
     }

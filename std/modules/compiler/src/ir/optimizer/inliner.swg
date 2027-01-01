@@ -191,7 +191,8 @@ private const MaxLoopSize     = 48       // Instructions of a function called in
 private const MaxLoopCaller   = 12       // The same, for one that always makes a call and that more than [[FewCallers]] calls name
 private const FewCallers      = 4        // Calls to a function whose copies take little place
 private const MaxPairSize     = 64       // The same, for one called in two places, that calls nothing
-const MaxOnlySize     = 400      // Instructions of a function called in one place
+const MaxOnlySize             = 400      // Instructions of a function called in one place
+private const MaxLoopOnlySize = 1000     // The same, inside a loop of a nonrecursive caller
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
 private const MaxOnlySlots    = 4096     // The same, for a function called in one place, by one that does not call itself back
 private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
@@ -1009,10 +1010,16 @@ private func slotLimitOf(callee: *IrFunction, callers: u32, isInCycle: bool)->u6
 // Returns how many instructions a function can have to be copied in place of one of its calls.
 private func sizeLimitOf(callee: *IrFunction, callers: u32, depth: s32, isInCycle: bool)->u64
 {
-    // The copy of the only call replaces the function.
+    // The copy of the only call replaces the function. Inside a loop it avoids repeated calls;
+    // a recursive caller keeps the smaller limit.
     if callee.isLocal and callers == 1
     {
-        return callee.isInlined ? MaxInlinedSize : MaxOnlySize
+        if callee.isInlined
+        {
+            return MaxInlinedSize
+        }
+
+        return depth > 0 and not isInCycle ? MaxLoopOnlySize : MaxOnlySize
     }
 
     if callee.isInlined
@@ -1047,7 +1054,9 @@ func outlineOfSize(callee: *const IrFunction, callers: u32)->u64
     let isCalledOnce  = callers == 1
     let isCalledTwice = callers == 2
     let isLarge       = callee.isInlined or callee.isLocal and isCalledOnce
-    let limit         = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MinGrowthBudget)
+    // The summary does not know the caller's loop depth, so it must cover the larger limit.
+    let largeLimit    = callee.isLocal and isCalledOnce ? MaxLoopOnlySize : MaxInlinedSize
+    let limit         = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? largeLimit : MinGrowthBudget)
     let size          = Math.min(callee.code.count, limit + 1)
     return (size << 7) |
            (isCalledTwice and callee.isLocal ? 4_u64 : 0) |

@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -291,7 +292,11 @@ impl ChainWriter
                     let jit = expect JitProgram.compile(ref module)
                     #[Swag.CallingConvention(.C)]
                     alias Pairs = func(u64, u64, u64, u64)->u64
-                    let call = cast(Pairs, jit.address(0))
+                    var call: Pairs
+                    #[Swag.Trusted("IrWriter emits pairs with the Pairs signature and C calling convention")]
+                    {
+                        call = cast(Pairs, jit.address(0))
+                    }
                     let high = type == .I32 ? 1_u64 << 31 : 1_u64 << 63
                     let same = test == .Eq ? 1_u64 : 0_u64
                     Swag.require(call(3, 3, 7, 7) == same)

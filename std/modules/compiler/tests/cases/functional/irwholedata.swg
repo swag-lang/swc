@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -96,9 +97,16 @@ private func addAppends(module: *IrModule, isSame: bool)
         #[Swag.CallingConvention(.C)]
         alias Append = func(u64)->u64
 
+        var expectedAppend: Append
+        var foundAppend: Append
+        #[Swag.Trusted("IrWriter emits append with the Append signature and C calling convention")]
+        {
+            expectedAppend = cast(Append, expected.address(0))
+            foundAppend    = cast(Append, found.address(0))
+        }
         for value in 5_u64
         {
-            Swag.require(cast(Append, expected.address(0))(value) == cast(Append, found.address(0))(value))
+            Swag.require(expectedAppend(value) == foundAppend(value))
         }
     }
 }
@@ -127,5 +135,10 @@ private func addAppends(module: *IrModule, isSame: bool)
     alias Members = func(u64, u64)->u64
 
     let program = expect JitProgram.compile(ref module)
-    Swag.require(cast(Members, program.address(0))(5, 7) == (5 + 21) * 100 + 7)
+    var members: Members
+    #[Swag.Trusted("IrWriter emits members with the Members signature and C calling convention")]
+    {
+        members = cast(Members, program.address(0))
+    }
+    Swag.require(members(5, 7) == (5 + 21) * 100 + 7)
 }

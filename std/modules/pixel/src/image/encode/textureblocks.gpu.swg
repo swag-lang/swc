@@ -925,8 +925,7 @@ private func fitBlock(push: BlockPush)
             let mask      = GpuPartitions[partition] & 0xFFFF
             var endsLow, endsHigh:   [2] PartitionEnd
             var endsLow1, endsHigh1: [2] PartitionEnd
-            var candidateIndices:    [16] u32
-            var candidateIndices1:   [16] u32
+            // Rank partitions by error alone. Only the winning lines need texel indices.
             var error  = 0_s32
             var error1 = 0_s32
             for subset in 2_u32
@@ -998,11 +997,10 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 4_u32
                         {
-                            best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
+                            best = Swag.min(best, squaredError(texel - palette[entry]))
                         }
 
-                        candidateIndices[i] = cast(u32, best & 15)
-                        error += best >> 4
+                        error += best
                         if error >= partitionError
                         {
                             break
@@ -1048,11 +1046,10 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 8_u32
                         {
-                            best = Swag.min(best, paletteRank(squaredError(texel - palette1[entry]), entry))
+                            best = Swag.min(best, squaredError(texel - palette1[entry]))
                         }
 
-                        candidateIndices1[i] = cast(u32, best & 15)
-                        error1 += best >> 4
+                        error1 += best
                         if error1 >= partitionError
                         {
                             break
@@ -1073,7 +1070,6 @@ private func fitBlock(push: BlockPush)
                 bestPartition    = partition
                 partitionLow     = endsLow
                 partitionHigh    = endsHigh
-                partitionIndices = candidateIndices
                 partitionMode    = opaque ? 3 : 7
                 hasPartition     = true
             }
@@ -1084,7 +1080,6 @@ private func fitBlock(push: BlockPush)
                 bestPartition    = partition
                 partitionLow     = endsLow1
                 partitionHigh    = endsHigh1
-                partitionIndices = candidateIndices1
                 partitionMode    = 1
                 hasPartition     = true
             }
@@ -1098,6 +1093,29 @@ private func fitBlock(push: BlockPush)
         let levels = partitionMode == 1 ? 8_u32 : 4_u32
         for subset in 2_u32
         {
+            // Recreate the first minimum for each texel before fitting the winning subset.
+            var palette: [8] S32x4
+            for entry in levels
+            {
+                let weight = partitionMode == 1 ? Mode1Weights[entry] : Mode5Weights[entry]
+                palette[entry] = (partitionLow[subset].value * (64 - weight) + partitionHigh[subset].value * weight + 32) >> 6
+            }
+
+            for i in 16_u32
+            {
+                if ((mask >> i) & 1) == subset
+                {
+                    let texel = readBlockTexel(i * FitGroupLanes + lane)
+                    var best  = 0x7FFFFFFF_s32
+                    for entry in levels
+                    {
+                        best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
+                    }
+
+                    partitionIndices[i] = cast(u32, best & 15)
+                }
+            }
+
             for _ in 2_u32
             {
                 var aa, ab, bb:      s32

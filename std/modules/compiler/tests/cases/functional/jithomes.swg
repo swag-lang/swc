@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -104,10 +105,15 @@ private func checkKept!{T}(module: *IrModule, seed: u64)
 
     optimizeModule(module, .Full)
     let program = expect JitProgram.compile(module)
+    var work: Work
+    #[Swag.Trusted("IrWriter emits f with the Work signature and C calling convention")]
+    {
+        work = cast(Work, program.address(0))
+    }
     for count, i in Counts
     {
         var into: [Elements] T
-        Swag.require(cast(Work, program.address(0))(ref from, ref into, count) == count)
+        Swag.require(work(ref from, ref into, count) == count)
         for k in Elements
         {
             let isSame = into[k] == wanted[i][k] or (into[k] != into[k] and wanted[i][k] != wanted[i][k])

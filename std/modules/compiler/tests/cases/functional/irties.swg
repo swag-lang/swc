@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -125,7 +126,12 @@ func callAt(program: *const JitProgram, isReal: bool, index: u64)->u64
             keys[i] = cast #bit(f64, Values[digits[i]])
         }
 
-        return cast(Reals, program.address(0))(keys[0], keys[1], keys[2], keys[3])
+        var compare: Reals
+        #[Swag.Trusted("IrWriter emits choice with the Reals signature and C calling convention")]
+        {
+            compare = cast(Reals, program.address(0))
+        }
+        return compare(keys[0], keys[1], keys[2], keys[3])
     }
 
     var keys: [4] s64
@@ -134,7 +140,12 @@ func callAt(program: *const JitProgram, isReal: bool, index: u64)->u64
         keys[i] = cast(s64, digits[i]) - 2
     }
 
-    return cast(Integers, program.address(0))(keys[0], keys[1], keys[2], keys[3])
+    var compare: Integers
+    #[Swag.Trusted("IrWriter emits choice with the Integers signature and C calling convention")]
+    {
+        compare = cast(Integers, program.address(0))
+    }
+    return compare(keys[0], keys[1], keys[2], keys[3])
 }
 
 // Two keys choose between two records without a jump on their order, and the answer stays the same.

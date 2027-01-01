@@ -1,3 +1,3 @@
-updated: 20270101T051202Z
-doing: Prompt 2 speed: test single-call inlining and counterexamples
-files: inliner.swg, compiler/tests/cases/functional/irlargeinlines.swg
+updated: 20270101T053722Z
+doing: Prompt 2 speed: investigate single-use calls nested in loops
+files: inliner.swg (trial)

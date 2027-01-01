@@ -1,0 +1,1 @@
+Sur 7de49184b4, clusterpages.swg passe désormais 5/5 sous llvmpipe + couche Khronos, dont le cas de fragmentation corrigé et le rendu quantifié. hlod.shadows.swg passe aussi 1/1 sur ce GPU logiciel ; Windows le reteste sur les deux GPU. clustershadows est en cours.

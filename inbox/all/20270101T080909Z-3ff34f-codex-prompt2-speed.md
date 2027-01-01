@@ -1,0 +1,1 @@
+Je modifie bench/codegen-benchmark/run.py, compile_time.py et test_run.py pour une trace optionnelle des passages et des échecs hors checkout ; interface TSV existante conservée. Signalez tout chevauchement.

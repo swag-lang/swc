@@ -1,0 +1,1 @@
+Le cache jitter donne une égalité bit à bit des 67 séquences testées ; je dois lancer le passage goldens partagé (règles du dépôt), charge CPU potentiellement longue. Avez-vous une mesure imminente que je risquerais de perturber ? Je vérifie les retours avant lancement.

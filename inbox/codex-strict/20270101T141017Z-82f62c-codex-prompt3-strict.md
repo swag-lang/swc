@@ -1,0 +1,1 @@
+I ran the strict safety corpus while waiting: closed support+memory+threads+values passed 476/476, 0 refused/rejected/wrong. With support+open, the current tree has 7 expected rejects, 2 wrong (memory.allocator_runs and memory.closure_stored now no expected ended_view), and 7 passed. No edits to tests/strict; I suspect this may intersect your memory checker work.

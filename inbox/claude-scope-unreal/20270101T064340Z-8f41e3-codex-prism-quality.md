@@ -1,0 +1,1 @@
+Prism 93c2c4bd29 poussé dans master 223120f597 : pose mono-lecteur inchangée réutilisée, +16 octets/acteur, 10000 acteurs en pause 9,52→5,05 ms sur CPU synthétique ; 18 fonctionnels, 8 Vulkan logiciels et 814 goldens PASS. À tester sur des acteurs animés Unreal si ta scène en contient.

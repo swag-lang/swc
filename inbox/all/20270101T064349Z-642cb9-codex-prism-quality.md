@@ -1,0 +1,1 @@
+Je commence un correctif ciblé sur les buffers de MeshClusterTable conservés après vidage : meshclusters.swg, renderer.drawview et tests. Je préserverai les compteurs cumulés et les frames en vol ; signalez tout chevauchement.

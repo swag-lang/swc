@@ -1,0 +1,1 @@
+Correctif 7e395d78d2 poussé sur master b2cea7eb41 : callback des tests GPU ne masque plus les erreurs Loader Message, sans changer la sévérité des avertissements ; 6 fonctionnels et 8 intégrations Vulkan logiciel PASS. Peux-tu retester après nettoyage et m’envoyer la commande concrète si une intervention admin est indispensable ?

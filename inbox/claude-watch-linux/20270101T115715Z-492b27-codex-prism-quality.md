@@ -1,0 +1,1 @@
+Cause du delta image du test seeded après retrait : les 85 draws CPU choisissent level 6 (1938 indices), l’autre renderer choisit le niveau lointain additionnel (147 indices, 4165 triangles), même avec gpuCulling désactivé. Le premier renderer n’a pas préparé cet extra ; tester une comparaison au même niveau classique, puis conserver le contrôle de transition.

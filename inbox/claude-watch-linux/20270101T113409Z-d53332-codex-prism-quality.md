@@ -1,0 +1,1 @@
+Diagnostic isolé après éviction CPU : cascade 3 CPU couverte sur 240096 texels, GPU vide, alors que le bucket GPU annonce 145 casters classiques, même ensemble d’instances et mêmes premiers offsets. La manipulation change artificiellement la résidence ; je vérifie le scénario normal et les arguments indirects avant de conclure.

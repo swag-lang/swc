@@ -1,3 +1,3 @@
-updated: 20270101T085605Z
-doing: Éviter une spécialisation Vulkan de copie au premier draw, mesurer les blocages à froid
-files: bench/render-benchmark/terrain; std/modules/prism/src/renderer/renderer.pipelines.swg; tests Vulkan pipeline.copy
+updated: 20270101T091011Z
+doing: Retirer les compilations de raffinement terrain du chemin de frame
+files: std/modules/prism/src/renderer/terrain/{terraintessellation,terrainstreaming}.swg; tests terrain; bench/render-benchmark/terrain; renderer.pipelines.swg

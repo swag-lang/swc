@@ -2269,9 +2269,48 @@ private impl RenderWorld
         return count
     }
 
-    internal mtd const needsDistanceUpdate(eye: Vector3, all: bool)->bool
-        => (.raySelection.configured or not .distanceBlocks.isEmpty()) and
-           (all != .distanceAll or (not all and (.distanceEye - eye).lengthSquared() > 0))
+    // A movement that leaves every block wholly in or out of range cannot change its placements.
+    // A partial block, or configured ray selection, still needs its per-instance checks.
+    internal mtd const needsDistanceUpdate(scene: *const Scene, eye: Vector3, all: bool)->bool
+    {
+        if not .raySelection.configured and .distanceBlocks.isEmpty()
+        {
+            return false
+        }
+        if all != .distanceAll
+        {
+            return true
+        }
+        if all or not ((.distanceEye - eye).lengthSquared() > 0)
+        {
+            return false
+        }
+        if .raySelection.configured
+        {
+            return true
+        }
+
+        for ref block in .distanceBlocks
+        {
+            let radius = scene.nodes[block.node].instanceEndDistance
+            let radius2 = radius * radius
+            let closest = Vector3.max(block.centers.min, Vector3.min(eye, block.centers.max))
+            if not block.active and (closest - eye).lengthSquared() > radius2
+            {
+                continue
+            }
+
+            let far = Vector3.max(eye - block.centers.min, block.centers.max - eye)
+            if block.full and far.lengthSquared() <= radius2
+            {
+                continue
+            }
+
+            return true
+        }
+
+        return false
+    }
 
     // Only the blocks crossing the authored radius need per-instance tests.
     // Keep source placement indices stable for picking and baked lighting.

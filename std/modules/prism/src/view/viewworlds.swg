@@ -12,6 +12,8 @@ internal struct ViewSceneWork
     cameraScene: maybe *const Scene
     eye: Vector3
     allViews: bool
+    distanceChecked: bool     // Whether nextWorld already checked the camera's distance blocks.
+    distanceNeeded:  bool     // Result of that check, reused by the world job.
     settings:    RenderSettings         // The settings `scene` uploads with.
     cookGeneration: u64                 // The view cook counters this upload reports to.
     environment: Pixel.Image            // The environment to bake, when `relight`.
@@ -54,11 +56,12 @@ internal impl ViewSceneWork
         let scene = .scene
         if not scene or .extracted
         {
-            if .cameraScene and worlds.extracted.needsDistanceUpdate(.eye, .allViews)
+            if let scene = .cameraScene where .distanceChecked ? .distanceNeeded : worlds.extracted.needsDistanceUpdate(scene, .eye, .allViews)
             {
-                worlds.extracted.updateDistanceBlocks(.cameraScene, .eye, .allViews)
+                worlds.extracted.updateDistanceBlocks(scene, .eye, .allViews)
             }
 
+            .distanceChecked = false
             return
         }
 
@@ -184,17 +187,22 @@ internal impl ViewWorlds
     //
     // A frame in flight may still read the world that an extraction replaces, or the slots that a
     // still scene leaves without use: `renderer` finishes it first.
-    mtd nextWorld(renderer: *Renderer, mirrored: bool, work: *const ViewSceneWork)->*RenderWorld
+    mtd nextWorld(renderer: *Renderer, mirrored: bool, work: *ViewSceneWork)->*RenderWorld
     {
         if let scene = work.scene where not work.extracted
         {
             renderer.finishFrames()
             .still = not ViewSceneWork.needsPose(scene)
         }
-        else if work.cameraScene and .extracted.needsDistanceUpdate(work.eye, work.allViews)
+        else if let scene = work.cameraScene
         {
-            // The previous submission can still read this view's direct world.
-            renderer.finishFrames()
+            work.distanceChecked = true
+            work.distanceNeeded = .extracted.needsDistanceUpdate(scene, work.eye, work.allViews)
+            if work.distanceNeeded
+            {
+                // The previous submission can still read this view's direct world.
+                renderer.finishFrames()
+            }
         }
 
         .slot = (.slot + 1) % cast(u32, .slots.count)

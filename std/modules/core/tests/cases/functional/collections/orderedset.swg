@@ -19,6 +19,14 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
 #test
 {
     var set: OrderedSet!{s32}
+    let failed = Swag.catchPanic(func|ref set|() { discard set.add(1) })
+    Swag.require(failed.raised and failed.message() == "ordered set has not been initialized with a comparator")
+    Swag.require(set.isEmpty())
+}
+
+#test
+{
+    var set: OrderedSet!{s32}
     set.initialize(func(left, right: *const s32)->s32 => deref left <=> deref right)
     Swag.require(set.add(4))
     Swag.require(set.add(1))

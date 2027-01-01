@@ -124,6 +124,7 @@ impl OrderedSet
     // Returns the first index whose key is not less than `key`.
     mtd const lowerBound(key: K)->u64
     {
+        Swag.assert(.comparator != null, "ordered set has not been initialized with a comparator")
         var first  = 0_u64
         var length = .count
         while length
@@ -147,6 +148,7 @@ impl OrderedSet
     // Returns the first index whose key is greater than `key`.
     mtd const upperBound(key: K)->u64
     {
+        Swag.assert(.comparator != null, "ordered set has not been initialized with a comparator")
         var first  = 0_u64
         var length = .count
         while length

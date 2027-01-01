@@ -403,6 +403,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   triangles returned at step 102. No blocking shader compile or budget denial was recorded.
   The material readiness change at `1ad5f2d9e7` can discard a surface already visible while
   another cached variant builds; retain drawable coverage and repeat on hardware.
+- After the retained-variant change at `281ae44586`, the focused `worldfadepipelines` test
+  passed with Vulkan validation on llvmpipe 25, but the same interactive terrain flight still
+  reported zero drawn triangles for 99 of 120 steps. On an RTX 4050 Laptop at 192x108, a
+  single 120-step run reported zero drawn triangles on every step and zero shadow triangles
+  on the first 16; six pipelines remained pending at the end. No blocking compile or budget
+  denial was recorded. The low frame times of that run do not measure a complete scene.
+  The software flight also ended without near-field terrain patches; establish whether that
+  separate check is appropriate at its 160x90 viewport before attributing it to a regression.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

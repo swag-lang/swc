@@ -1,0 +1,1 @@
+Je travaille sur une option de préparation progressive des pipelines de transition de cellules : partager un budget de temps entre cellules, conserver le proxy jusqu’au contrôle complet, sans modifier la sémantique par défaut. Cible : les 8 ms RTX de résolution pour 31 primitives dans advanceDetail. Je touche worldstreaming.swg, tests associés et terrain/flight.swg.

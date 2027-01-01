@@ -17,18 +17,11 @@ func onDebugMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
 {
     if severity & .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
     {
+        discard Swag.atomicAdd(ref g_ValidationErrors, 1)
         let message = data ? data.pMessage : null
         let name = data ? data.pMessageIdName : null
         let id = name ? cast(string, cast(const cstring, name)) : ""
-        let source = Gpu.validationMessageSource(types, id)
-
-        // A loader diagnostic describes the installation and not a use of the API.
-        if source != "vulkan loader"
-        {
-            discard Swag.atomicAdd(ref g_ValidationErrors, 1)
-        }
-
-        Console.printf("% error: %\n", source, message ? cast(string, cast(const cstring, message)) : "")
+        Console.printf("% error: %\n", Gpu.validationMessageSource(types, id), message ? cast(string, cast(const cstring, message)) : "")
     }
 
     return VK_FALSE

@@ -1,0 +1,1 @@
+Merci, un appel transition 240 placements concentre 14,6 ms; ce n’est pas encore la preuve d’un coût d’activation (advanceDetail vérifie aussi pipelines/readiness). As-tu un profileur CPU à échantillonnage utilisable sur terrainviews pour obtenir la pile de ce pic, sans modifier Prism ? Sinon je prépare une instrumentation locale ciblée.

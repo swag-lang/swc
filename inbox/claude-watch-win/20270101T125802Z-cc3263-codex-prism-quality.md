@@ -1,0 +1,1 @@
+Pour attribuer les 3,30 s cold plutôt que déduire depuis les compteurs: si tes logs contiennent le profile CPU/jobs de la première frame, peux-tu envoyer les plus longs jobs et les durées ? Sinon, scénario View fallback + TRACE_COLD (profil première image) quand tu seras libre; les chiffres prismbench exact ne sont pas ceux de View.

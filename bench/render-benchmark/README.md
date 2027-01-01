@@ -594,6 +594,14 @@ With `-gi` as well, each streamed primitive is traced by the probes through its 
 error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
 `proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time
 `traced_update_us`, and `proxies_traced_us`, when the probes traced every primitive.
+With `-defer-material-pipelines true`, the loading measure also prepares camera material
+pipelines in the background, as `View` does. The device permits shader fallbacks in both modes.
+The measure still uses synchronous `Renderer.render`, not `View`'s request and publication path.
+`full_detail_us` describes image and mesh residency; it does not prove that every surface has its
+final material. At that frame, `full_frame_pending_fallback_shaders` counts fallback pipelines
+whose shaders are cooking; `full_frame_prepared_pipelines` and `full_frame_adopted_pipelines` are
+cumulative counts. A zero pending-fallback count does not include every deferred native pipeline.
+
 For a cold texture comparison, use `-load Streamed` and a fresh `-cache-directory` for every
 run. Reuse a warmed `-shader-cache` to separate texture cooking from shader compilation.
 Prism selects the cooked format from material use. Opaque color-only textures can use BC1

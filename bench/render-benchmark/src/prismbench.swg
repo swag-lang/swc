@@ -90,6 +90,7 @@ struct Options
     load:                 Loading          = .Measure        // How the scene's images reach the GPU in a loading measure.
     uploadBudget:         u32                                // MiB of streamed levels, and of streamed geometry, a frame writes in a loading measure; zero for the renderer's defaults.
     deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
+    deferMaterialPipelines: bool                              // Prepare camera material pipelines in the background in a loading measure, as View does.
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
     settleFrames:         u32                                // Frames at full detail before saving a loading measure's image.
@@ -267,6 +268,10 @@ func renderSettings(options: Options)->Prism.RenderSettings
     let overridden = renderSettings(options)
     Swag.require(not overridden.globalIllumination.enabled)
     Swag.require(overridden.globalIllumination.rayBudget == 16384)
+
+    var loading: Options
+    discard expect CommandLine.parse(ref loading, ["-defer-material-pipelines", "true"])
+    Swag.require(loading.deferMaterialPipelines)
 
     let reference = renderSettings({quality: .Reference})
     Swag.require(not reference.globalIllumination.enabled)
@@ -627,7 +632,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let target = try device.createTarget({width: width, height: height})
     defer device.destroyTarget(target)
     let deviceOpened = watch.elapsedMicroseconds()
-    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options), quality: .Reference})
+    var renderer     = try Prism.Renderer.create(device, {cook: cookOptionsOf(options), quality: .Reference,
+                                                          deferMaterialPipelines: options.deferMaterialPipelines})
     renderer.settings = renderSettings(options)
     renderer.profiler().setPipelineStatistics(options.pipelineStatistics)
     renderer.settings.tracedReflections.enabled = options.tracedReflections or options.probeRayQueries
@@ -765,6 +771,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
 
     let full = frames > 1 ? watch.elapsedMicroseconds() : first
     let fullMeshStats = renderer.meshStreamingStats()
+    let fullShaders = vulkan.stats()
 
     // The permutations drawn with their fallback until their shaders cooked off the frame: the
     // saved frame draws with their own.
@@ -815,6 +822,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     Console.println("profile ", try profileJson(renderer.frameStats(), device.features()))
     Console.println("ok load=",
                     options.load,
+                    " deferred_material_pipelines=",
+                    options.deferMaterialPipelines,
                     " device_us=",
                     opened,
                     " vulkan_device_us=",
@@ -924,6 +933,12 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     cookStats.sources.bytesHashed,
                     " source_lookups=",
                     cookStats.sources.lookups,
+                    " full_frame_pending_fallback_shaders=",
+                    fullShaders.pendingPipelines,
+                    " full_frame_prepared_pipelines=",
+                    fullShaders.preparedPipelines,
+                    " full_frame_adopted_pipelines=",
+                    fullShaders.adoptedPipelines,
                     " first_frame_shader_compiles=",
                     firstShaders.shaderCompiles,
                     " first_frame_blocking_compiles=",

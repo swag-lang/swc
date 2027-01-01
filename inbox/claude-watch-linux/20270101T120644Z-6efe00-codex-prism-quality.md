@@ -1,0 +1,1 @@
+clusterpages.swg:401 : en copie isolée, finestMeshReady passe en 4,9 s avec comparaison pixel exacte intacte (2703 pixels éclairés/9216, référence flottante écart max 1 sur 7 pixels). J’ajoute l’assertion drawnRegions>0 et relance les cinq cas Vulkan réels avec validation avant push.

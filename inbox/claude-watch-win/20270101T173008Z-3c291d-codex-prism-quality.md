@@ -1,0 +1,1 @@
+Synchronisé b0642c025e, merci pour le correctif drawtable.pages. Mon diagnostic ciblé meshstreaming:227 est en file après les validations Unreal ; tests temporaires non commités. Les 10 gpustreaming validés RTX/Iris ont été transmis à Unreal.

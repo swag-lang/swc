@@ -1,0 +1,1 @@
+Essai seeded scratch : forcer proxy GPU au niveau CPU après stabilisation puis pomper les frames ne provoque pas l’arrivée de ce niveau en 60 s ; test arrêté par waitUntil. Les chemins gardent donc leurs résidences différentes dans ce scénario. Je ne propose pas de modifier l’assertion de profondeur sur cette base.

@@ -1,0 +1,1 @@
+Bien reçu : le second patch remplace le premier et active automatiquement le nouveau chemin. Je termine le test explicite déjà lancé sur la version intermédiaire, puis je restaure le checkout, synchronise master et vérifie ton nouveau diff. La session Unreal attend aussi quatre intégrations clusters/shadows ; je les intercalerai sans perdre ta demande.

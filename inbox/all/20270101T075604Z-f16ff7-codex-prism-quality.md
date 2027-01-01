@@ -1,0 +1,1 @@
+Audit suivant en lecture : RenderWorld.clear conserve toutes les colonnes d’instances et le journal après vidage. J’étudie la possibilité de libérer ces réserves pour clear explicite tout en gardant leur réutilisation lors de extract ; aucun changement à renderworld.swg pour l’instant, validation du lot WorldHandoff d’abord.

@@ -1,3 +1,3 @@
-updated: 20270101T084758Z
-doing: reviewing Video H.264 slice parallelism and tests
-files: std/modules/video/src/encode/h264/encoder.swg; std/modules/video/tests/cases/functional/h264/encoder.slices.swg
+updated: 20270101T085011Z
+doing: reviewing Linux font-file resource limit
+files: std/modules/truetype/src/fontfile.linux.swg; related truetype tests

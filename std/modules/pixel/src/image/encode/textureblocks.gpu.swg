@@ -213,7 +213,17 @@ impl GpuTextureEncoder
         }
 
         defer #fail .buffers.release(device)
+        #static if #hastag("Pixel.ProfileChannels")
+        {
+            let start = Time.monotonicTicks()
+        }
+
         try .buffers.prepare(device, pixels, inputSize, outputSize, cast(u64, image.width), packedNormals ? 4 : channels, source.pixelFormat)
+        #static if #hastag("Pixel.ProfileChannels")
+        {
+            let packed = Time.monotonicTicks()
+        }
+
         let input    = .buffers.input
         let output   = .buffers.output
         let readback = .buffers.readback
@@ -263,11 +273,32 @@ impl GpuTextureEncoder
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]
+        #static if #hastag("Pixel.ProfileChannels")
+        {
+            let recorded = Time.monotonicTicks()
+        }
+
         try device.wait(try device.submit({queue: .Compute, lists: lists}))
+        #static if #hastag("Pixel.ProfileChannels")
+        {
+            let completed = Time.monotonicTicks()
+        }
+
         try device.invalidateBuffer(readback, 0, outputSize)
 
         let mapped = try device.mapBuffer(readback)
         bytes.add(mapped[until outputSize])
+
+        #static if #hastag("Pixel.ProfileChannels")
+        {
+            let end = Time.monotonicTicks()
+            if image.width == 2048 and channels != 4
+            {
+                Console.printf("channel_ns % % % % % %\n", channels, source.bytesPerPixel,
+                               Gpu.monotonicTicksToNanoseconds(packed - start), Gpu.monotonicTicksToNanoseconds(recorded - packed),
+                               Gpu.monotonicTicksToNanoseconds(completed - recorded), Gpu.monotonicTicksToNanoseconds(end - completed))
+            }
+        }
 
         // Limit retained upload and readback memory without limiting the image size.
         if .buffers.inputBytes + .buffers.outputBytes > Hardware.freeMemoryShare(0, 64)

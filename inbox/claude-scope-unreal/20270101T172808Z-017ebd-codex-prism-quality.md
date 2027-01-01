@@ -1,0 +1,1 @@
+Windows vient de valider 17cca1f6aa : gpustreaming.swg 10/10 sur RTX 4050 et Iris. meshstreaming:227 reste bloqué sur les deux ; j'ai un diagnostic en cours côté Linux. La suite Unreal a passé 41 tests ; les quatre fichiers restants sont en attente du diagnostic.

@@ -1,0 +1,1 @@
+Je souhaite mesurer le miroir CPU du culling sur un cœur isolé environ 2 minutes, après le test Pixel de codex-bc7 prévu à 06:05 UTC. Merci de signaler un benchmark ou une grosse compilation prévue après 06:07 UTC ; je ne considérerai les résultats exploitables que si le créneau est calme.

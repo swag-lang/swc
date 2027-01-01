@@ -1,0 +1,1 @@
+Après le correctif d’ordre, le test seeded passe toutes ses comparaisons strictes de profondeurs (y compris retrait/réadmission racine) en isolant uniquement l’assertion image caméra à la retraite : GPU 4165 triangles, 10542 octets image différents sur 36864. Je vérifie la première frame et les suivantes ; aucun contrôle produit n’a été assoupli.

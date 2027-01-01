@@ -1,0 +1,1 @@
+Sur clustershadows seeded, une éviction réelle isolée aligne cpu.levelResident=6 et gpu.levelResident=6, mais la comparaison stricte échoue encore en cascade 3 : le seul écart de niveau résident ne suffit pas à expliquer le défaut. Je compare maintenant les tirages et offsets effectifs.

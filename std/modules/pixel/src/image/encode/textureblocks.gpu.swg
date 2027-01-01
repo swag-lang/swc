@@ -121,16 +121,15 @@ private impl BlockBuffers
         }
     }
 
-    mtd finished(device: Gpu.IDevice)->[..] const u8 fail
+    mtd collect(device: Gpu.IDevice, bytes: *Array!{u8}) fail
         where waits
-        where result from device
     {
         try device.wait(.ticket)
         let size = .pending
         .pending = 0
         try device.invalidateBuffer(.readback, 0, size)
         let mapped = try device.mapBuffer(.readback)
-        return mapped[until size]
+        bytes.add(mapped[until size])
     }
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
@@ -257,13 +256,9 @@ impl GpuTextureEncoder
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
         let count     = (rows + band - 1) / band
-        var result: Array!{u8}
         if split
         {
-            #[Swag.Trusted("All output bands are copied before the level is returned")]
-            {
-                result.resizeUninitialized(outputSize)
-            }
+            bytes.reserve(outputSize)
         }
 
         // A BC5 upload is twice as large as a BC4 upload. Pack it directly
@@ -300,9 +295,7 @@ impl GpuTextureEncoder
                     {
                         packColorBand(data, staged, width, rgb, channels)
                     })
-                    let start = (index - 2) * band * (outputSize / rows)
-                    let previous = try slot.finished(device)
-                    copyBand(previous, result.toSlice()[start until start + previous.count])
+                    try slot.collect(device, bytes)
                 }
                 else
                 {
@@ -318,20 +311,10 @@ impl GpuTextureEncoder
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
         }
 
-        if split
+        // Drain the remaining slots in top-to-bottom order.
+        for index in count - Math.min(count, 2) until count
         {
-            for index in count - Math.min(count, 2) until count
-            {
-                let start = index * band * (outputSize / rows)
-                let sourceBytes = try .buffers[index & 1].finished(device)
-                copyBand(sourceBytes, result.toSlice()[start until start + sourceBytes.count])
-            }
-
-            deref bytes = #move result
-        }
-        else
-        {
-            bytes.add(try .buffers[0].finished(device))
+            try .buffers[index & 1].collect(device, bytes)
         }
 
         if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
@@ -1614,20 +1597,6 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
 }
 
-private func copyBand(source: [..] const u8, target: [..] u8)
-    where lends target
-    where waits
-{
-    const Chunk = 64_u64 * 1024
-    let parts = Swag.partsOf(target, Chunk)
-    parallel for |const source, const parts| i in parts.count()
-    {
-        let start = i * Chunk
-        let dest  = parts[i]
-        Slice.copy(dest, source[start until start + dest.count])
-    }
-}
-
 private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
     where lends target
     where waits
@@ -1646,16 +1615,26 @@ private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, wi
     where lends target
     where waits
 {
-    let rows = Swag.partsOf(target, ((width + 3) & ~3_u64) * CHANNELS)
-    parallel for |pixels, const rows, width, rgb| y in rows.count()
+    // Keep consecutive full block rows together. The final part may
+    // contain fewer rows, including a partial block at the image edge.
+    let stride = ((width + 3) & ~3_u64) * CHANNELS
+    let blocks = (target.count / stride + 3) / 4
+    let workers = Math.max(cast(u64, Swag.workerCount()), 1)
+    let lines = ((blocks + workers - 1) / workers) * 4
+    let parts = Swag.partsOf(target, stride * lines)
+    parallel for |pixels, const parts, width, rgb, lines| part in parts.count()
     {
+        let start = part * lines * width
+        let dest  = parts[part]
+        // A single-channel upload with no padding is one continuous run.
+        let run = CHANNELS == 1 and width % 32 == 0 ? dest.count : width
         if rgb
         {
-            packChannelRows!{CHANNELS, 3}(pixels[y * width * 3 to], rows[y], width)
+            packChannelRows!{CHANNELS, 3}(pixels[start * 3 to], dest, run)
         }
         else
         {
-            packChannelRows!{CHANNELS}(pixels[y * width * 4 to], rows[y], width)
+            packChannelRows!{CHANNELS}(pixels[start * 4 to], dest, run)
         }
     }
 }

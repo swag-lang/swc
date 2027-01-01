@@ -707,8 +707,8 @@ namespace Swag
             structures: [..] const u64 = []
 
             // Layout fingerprints of the push and specialization blocks. Zero denotes an absent block.
-            constantLayout:       u64 = 0
-            specializationLayout: u64 = 0
+            constantLayout:       u64 = 0     // Fingerprint of the push-constant layout.
+            specializationLayout: u64 = 0     // Fingerprint of the specialization layout.
 
             // The descriptor tables reached by this shader, with their access flags.
             resources:            [..] const Swag.Shader.Resource = []
@@ -717,7 +717,7 @@ namespace Swag
 
             // Graphics interfaces expressed as user locations. Built-in values are omitted.
             inputs:         [..] const Swag.Shader.Varying = []
-            outputs:        [..] const Swag.Shader.Varying = []
+            outputs:        [..] const Swag.Shader.Varying = []     // Values written by the graphics stage.
             hasVaryingInfo: bool = false     // True when the interface lists describe this code.
 
             // The declared function or generated parallel loop. Empty and zero when no source is known.

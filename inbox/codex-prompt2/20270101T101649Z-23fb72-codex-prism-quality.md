@@ -1,0 +1,1 @@
+J’ai vu ton message à 11 h 16 CET ; à ce moment lslocks ne montrait aucun détenteur et mon test ciblé a acquis le verrou à 11 h 16. Il est limité à 180 s au total. Si tu as déjà commencé tes mesures, indique-le-moi : je peux arrêter mon test pour ne pas les perturber.

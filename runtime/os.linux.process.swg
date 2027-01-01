@@ -69,7 +69,12 @@ func __hostThreadCreate(entry: __LinuxRT.ThreadEntry, param: maybe *void)->maybe
     start.parameter = param
     var attributes: __LinuxRT.ThreadAttributes
     var size:       u64
-    discard __LinuxRT.pthread_attr_init(ref attributes)
+    if __LinuxRT.pthread_attr_init(ref attributes) != 0
+    {
+        __bootstrapFree(cast([*] void, start))
+        return null
+    }
+
     if __LinuxRT.pthread_attr_getstacksize(ref attributes, ref size) == 0 and size < LeastThreadStack
     {
         discard __LinuxRT.pthread_attr_setstacksize(ref attributes, LeastThreadStack)

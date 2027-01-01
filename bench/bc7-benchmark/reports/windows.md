@@ -597,3 +597,41 @@ warm samples per case. The table follows execution order.
 
 The repeatable Iris Xe regression ruled out keeping this change across
 devices. Further measurements use the packed shortlist of `191a28eb19`.
+
+## Majority parity with the packed shortlist
+
+Windows tested `357c996576` at `4009eeb849` (shader `15600117607778892556`).
+Modes 3 and 6 can choose parity by counting low bits because an unmatched
+bit costs exactly one squared unit. The new test covers all 16 combinations
+of RGBA low bits. Both GPUs passed parity and both Prism runs passed.
+Generated hashes, PSNR and all nine Avocado hashes matched `191a28eb19`.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 256 opaque | 0.90 | 0.60 / 0.67 |
+| RTX 256 cutout | 0.93 | 0.63 / 0.66 |
+| RTX 512 opaque | 3.38 | 1.49 / 1.54 |
+| RTX 512 cutout | 3.01 | 1.54 / 1.61 |
+| RTX 1024 opaque | 14.10 | 4.78 / 4.90 |
+| RTX 1024 cutout | 12.59 | 5.20 / 5.46 |
+| RTX 2048 opaque | 58.20 | 18.14 / 18.58 |
+| RTX 2048 cutout | 55.07 | 19.72 / 19.92 |
+| Iris Xe 2048 opaque | 58.63 | 68.80 / 134.00 |
+| Iris Xe 2048 cutout | 54.33 | 61.00 / 73.90 |
+
+RTX used 20 warm samples and Iris Xe ten. Relative to `5a3b95f124`, the RTX
+2048 median fell 13.4% for opaque and 12.3% for cutout. Most of the gain
+came from the one-pass extrema. The additional change from `191a28eb19`
+was small compared to run variation. The Iris Xe opaque p95 was especially
+variable, and CPU medians remained lower for both Iris Xe cases.
+
+Each pair below gives two RTX hybrid Prism medians in milliseconds per full
+chain over five warm samples each. The two 2048 sums of medians were 34.0
+and 33.7 ms, close to the prior 34.7 ms. The generated benchmark speedup
+does not transfer in full to cooking.
+
+| Avocado map | 512 | 1024 | 2048 |
+| --- | ---: | ---: | ---: |
+| Base color | 1.9 / 1.9 | 3.9 / 3.6 | 10.8 / 10.9 |
+| Metallic roughness | 0.7 / 0.7 | 2.2 / 2.2 | 8.3 / 7.9 |
+| Normal | 1.7 / 1.7 | 4.7 / 4.6 | 14.9 / 14.9 |

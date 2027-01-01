@@ -524,7 +524,7 @@ private impl ApiWriter
     }
 
     // Writes one table by group for the items of a scope.
-    mtd writeTables(items: *const Array!{u32}, anchor: string, isOwner: bool)
+    mtd writeTables(items: *const Array!{u32}, anchor: string, isOwner: bool, owner: maybe *const Item = null)
     {
         for i in cast(u64, Group.Other)
         {
@@ -535,9 +535,29 @@ private impl ApiWriter
             }
 
             .sort(ref kept)
-            let title = not isOwner ? GroupNames[i] : i == cast(u64, Group.Types) ? "Nested types" : i == cast(u64, Group.Functions) ? "Methods" : GroupNames[i]
-            let name  = isOwner and i == cast(u64, Group.Functions) ? "methods" : GroupAnchors[i]
-            .writeTable(title, String.join(anchor, "_", name), ref kept, i == 0, isOwner)
+            let title   = not isOwner ? GroupNames[i] : i == cast(u64, Group.Types) ? "Nested types" : i == cast(u64, Group.Functions) ? "Methods" : GroupNames[i]
+            let name    = isOwner and i == cast(u64, Group.Functions) ? "methods" : GroupAnchors[i]
+            var section = String.join(anchor, "_", name)
+            if owner
+            {
+                var collides = false
+                for ref member in owner.members where lastName(member.name) == name
+                {
+                    collides = true
+                }
+
+                for child in deref items where lastName(.model.items[child].name) == name
+                {
+                    collides = true
+                }
+
+                if collides
+                {
+                    section += "-group"
+                }
+            }
+
+            .writeTable(title, section, ref kept, i == 0, isOwner)
         }
     }
 
@@ -564,7 +584,7 @@ private impl ApiWriter
                 {
                     var anchor: String
                     appendAnchor(ref anchor, item.name)
-                    .writeTables(ref owned.value, anchor, true)
+                    .writeTables(ref owned.value, anchor, true, item)
                 }
             }
         }

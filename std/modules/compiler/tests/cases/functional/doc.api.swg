@@ -380,7 +380,7 @@ const PublicApi = #raw """
 
         """)
 
-    let page = sample.makePage()
+    let page   = sample.makePage()
     let render = partBetween(page, "id=\"Compiler_doc_test_PageReader_render\"", "</section>")
     let clear  = partBetween(page, "id=\"Compiler_doc_test_PageReader_clear\"", "</section>")
     requirePart(render, "where</span> waits")
@@ -552,6 +552,20 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
     }
 
     return sample.makePage()
+}
+
+// A field and the owner's methods table must have distinct anchors.
+#test
+{
+    const Text = "public struct Item { public methods: u32 }\nimpl Item { public mtd perform() {} }\n"
+    let page = pageOf(Text, "")
+    Swag.require(countParts(page, "id=\"M_Item_methods\"") == 1)
+    requirePart(page, "id=\"M_Item_methods-group\"")
+
+    const NamedMethod = "public struct Item {}\nimpl Item { public mtd methods() {} }\n"
+    let methodPage = pageOf(NamedMethod, "")
+    Swag.require(countParts(methodPage, "id=\"M_Item_methods\"") == 1)
+    requirePart(methodPage, "id=\"M_Item_methods-group\"")
 }
 
 // A type written in an `impl` has a complete name, a place in the table of its owner, and a link from other modules.

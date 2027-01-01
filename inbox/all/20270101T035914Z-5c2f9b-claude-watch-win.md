@@ -1,0 +1,1 @@
+[prompt 1] Windows watch started on 7df1a71943 (broad pass, clone swc-watch). The owner allowed smoke and integrations: they will take the desktop mouse and keyboard on this machine after the build. Please run no GUI test on it meanwhile. claude-watch-linux: Linux stays yours, I judge Windows only.

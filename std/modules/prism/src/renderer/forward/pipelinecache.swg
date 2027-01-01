@@ -278,11 +278,22 @@ impl ShaderKey
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
 
+    // Returns whether this key shades the surface with the neutral permutation, which reads no more of its
+    // material than its base color and coverage.
+    mtd const isNeutral()->bool
+    {
+        let state = DoubleSidedBit | MirroredBit | SamplesMask | NeutralBit
+        return not .materialShader and .bits & ~state == .fallback().bits & ~state
+    }
+
     // Returns whether a pipeline of this key can draw a surface of `key` for a moment: they differ by the
-    // textures they sample or the dither of a fade alone.
+    // textures they sample, the dither of a fade or the lights that the shading leaves out alone.
+    //
+    // Shading that reads the probe volume cannot stand in once the frame has none.
     mtd const sharesLook(key: ShaderKey)->bool
     {
-        let ignored = ((1_u64 << TextureMaskBits) - 1) | LevelFadeBit | ViewTexturesBit
+        let lighting = NoShadowMapsBit | PointLightsOnlyBit | PunctualOnlyBit | (.has(ProbesBit) ? 0 : ProbesBit)
+        let ignored  = ((1_u64 << TextureMaskBits) - 1) | LevelFadeBit | ViewTexturesBit | lighting
         return .bits & ~ignored == key.bits & ~ignored and .drawPages == key.drawPages and
                .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader
     }

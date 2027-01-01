@@ -7,6 +7,7 @@ internal var g_ViewGeneration: u64 = 1
 // GPU copy of one scene primitive.
 internal struct GpuPrimitive
 {
+    shown:         bool     // The camera has drawn it: it never leaves the picture to wait for a pipeline.
     vertices:    BufferHandle     // First stream: position, normal, first coordinates, tangent.
     extras:      BufferHandle     // Second stream: further coordinate sets and color, when present.
     extraStride: u32
@@ -54,7 +55,6 @@ internal struct GpuMaterial
     frontFaceShadow: bool
     texturesReady:   bool     // No image of it was about to replace its neutral texel, at the last check.
     castsNoShadow:   bool     // Whether light passes it without being filtered.
-    shown:           bool     // The camera has drawn a surface of it: it never leaves the picture to wait for a pipeline.
     readyPipelines:  [ShadingPassCount * 2] u32     // One more than the cache index of its last ready pipeline, by pass and by [[PipelineSlots]] deformation.
 }
 

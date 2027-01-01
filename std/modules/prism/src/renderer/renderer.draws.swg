@@ -156,7 +156,7 @@ internal impl Renderer
     }
 
     // Reports whether the camera can draw `gpu` with `pipelines`, and requests what is missing.
-    mtd cameraPipelinesReady(gpu: *const GpuPrimitive, pipelines: CameraPipelines, optional = false)->bool fail
+    mtd cameraPipelinesReady(gpu: *GpuPrimitive, pipelines: CameraPipelines, optional = false)->bool fail
     {
         let ready = try .materialPipelineReady(pipelines.shading, ref .pipelines, optional) and
                     try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
@@ -166,7 +166,7 @@ internal impl Renderer
                     .materialTexturesReady(gpu.material)
         if ready
         {
-            .materials[gpu.material].shown = true
+            gpu.shown = true
         }
 
         return ready
@@ -177,7 +177,7 @@ internal impl Renderer
     private mtd resolveReady(gpu: *const GpuPrimitive, resolve: u32)->bool fail
     {
         return resolve == PipelineCache.Missing or
-               .materials[gpu.material].shown or
+               gpu.shown or
                not .deferredPipelines or
                (.pipelineAdoption and not .visibilityTiles.ready()) or
                try .materialPipelineReady(resolve, ref .pipelines, optional: true) or
@@ -226,7 +226,28 @@ internal impl Renderer
         }
 
         let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade, screenSpace, paged: true)
-        return try .cameraPipelinesReady(gpu, pipelines, optional: true)
+        if not try .cameraPipelinesReady(gpu, pipelines, optional: true)
+        {
+            return false
+        }
+
+        // A surface that shows its material keeps its classic level until its pages show it too.
+        if not .isNeutralDraw(pipelines)
+        {
+            return true
+        }
+
+        let classic = try .cameraPipelines(gpu, mirrored, deformed, cellFade, screenSpace, paged: false)
+        return .isNeutralDraw(classic)
+    }
+
+    // Reports whether a camera draw of `pipelines` has a pass that only has the neutral permutation. The
+    // forward pass does not count where the resolve shades the surface.
+    private mtd const isNeutralDraw(pipelines: CameraPipelines)->bool
+    {
+        let missing = PipelineCache.Missing
+        return (pipelines.resolve == missing and .pipelines.key(pipelines.shading).isNeutral()) or
+               (pipelines.gbuffer != missing and .pipelines.key(pipelines.gbuffer).isNeutral())
     }
 
     // Request each active capture variant once. An integrated capture also keeps the ordinary
@@ -254,6 +275,9 @@ internal impl Renderer
         {
             let base = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, plainGBuffer: true)
             ready = (try .materialPipelineReady(base, ref .pipelines)) and ready
+
+            // The capture does not take the place of a G-buffer that shows more of the material.
+            ready = ready and (not .pipelines.key(capture).isNeutral() or .pipelines.key(base).isNeutral())
         }
 
         return ready

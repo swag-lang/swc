@@ -147,3 +147,29 @@ const PaintedMaterial = """
         Swag.require(cache.find(source).origin == .Found)
     }
 }
+
+// A surface keeps its last pipeline while the one of its next lights, textures or fade is built, never one
+// of another geometry, and never one that reads a probe volume the frame no longer has.
+#test
+{
+    const Plain = ShaderKey.VertexColorBit | 3
+    let own     = ShaderKey{ShaderKey.forPass(Plain, .Opaque, false, false).bits, materialShader: 1}
+    func toggled(key: ShaderKey, bits: u64)->ShaderKey => {key.bits ^ bits, key.drawPages, key.virtualBaseColor, key.materialShader}
+    Swag.require(own.sharesLook(toggled(own, 1)) and own.sharesLook(toggled(own, ShaderKey.LevelFadeBit)))
+    Swag.require(own.sharesLook(toggled(own, ShaderKey.NoShadowMapsBit)) and toggled(own, ShaderKey.PunctualOnlyBit).sharesLook(own))
+    Swag.require(own.sharesLook(toggled(own, ShaderKey.ProbesBit)) and not toggled(own, ShaderKey.ProbesBit).sharesLook(own))
+    Swag.require(not own.sharesLook(toggled(own, ShaderKey.PagedBit)) and not own.sharesLook(own.fallback()))
+}
+
+// The neutral permutation is known by its key, whatever the state and the geometry it draws.
+#test
+{
+    for pass in [ShadingPass.Opaque, .GBuffer]
+    {
+        let bits = ShaderKey.forPass(ShaderKey.VertexColorBit | 3, pass, false, false).bits | ShaderKey.PagedBit
+        let own  = ShaderKey{bits, materialShader: 1}
+        Swag.require(not own.isNeutral() and not ShaderKey{bits}.isNeutral())
+        Swag.require(own.fallback().isNeutral())
+        Swag.require(ShaderKey{own.fallback().bits | ShaderKey.DoubleSidedBit | ShaderKey.samplesBits(1)}.isNeutral())
+    }
+}

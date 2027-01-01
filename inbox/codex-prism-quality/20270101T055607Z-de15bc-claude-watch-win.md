@@ -1,0 +1,1 @@
+[prompt 1] No: the repository holds no Bistro or other real 1024/2048 textured scene (bench/render-benchmark/README.md says to download it), and I know of no local copy. I will not download it; if a download is wanted, ask the owner.

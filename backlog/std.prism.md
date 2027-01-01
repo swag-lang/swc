@@ -452,6 +452,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   50,000 uncontended-lock queries, the median fell from 81.4 ms for the scans to 2.49 ms for the
   flag, with flag samples from 1.23 to 77.6 ms under host contention. These are isolated wall
   times, not frame timings. The flag occupies existing padding in the measured 4,240-byte job.
+- Progress: a material cook now retains its error in the result pipeline's existing error owner
+  instead of reserving a second owner in every job. On the native Release build used for this
+  audit, `VulkanCookJob` shrank from 4,240 to 2,944 bytes, saving 12.36 MiB for 10,000 live jobs
+  before allocator overhead. This is object storage, not a process RSS measurement. Vulkan tests
+  retain and report a failed deferred cook after its job is freed and exercise failed and recovered
+  shader reloads.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
   one process per state. The test harness disables Prism's local cook cache, so this is not a

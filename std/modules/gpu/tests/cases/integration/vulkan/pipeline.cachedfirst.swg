@@ -60,4 +60,15 @@ func preparedFragment()->F32x4 => [0, 1, 0, 1]
         return expect device.materialPipelineReady(cached)
     })
     Swag.require(not device.isCompiling(cached))
+
+    // The failed deferred cook keeps its original error after the job is published and freed.
+    device.waitForShaderCooks()
+    device.publishCompletedPipelines()
+    var failed = false
+    catch { discard try device.materialPipelineReady(compiled) }
+    {
+        failed = true
+    }
+    Swag.require(failed and not (expect device.materialPipelineReady(compiled, optional: true)))
+    Swag.require(device.stats().failedCooks == 1)
 }

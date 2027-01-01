@@ -288,9 +288,10 @@ private func prefetchFlightProxy(stream: *WorldStreaming, cell: *const FlightSca
 }
 
 private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *WorldStreaming, cells: [..] FlightScatterCell,
-                                    impostors: [..] const FlightImpostor, focus: WorldCell, eye: Vector3, trace = false)->FlightScatterStats fail
+                                    impostors: [..] const FlightImpostor, focus: WorldCell, eye: Vector3, trace = false, budgetPipelines = false)->FlightScatterStats fail
 {
     var result: FlightScatterStats
+    var pipelineBudget: WorldCellActivationBudget
     for ref cell in cells
     {
         var stage = trace ? Time.monotonicTicks() : 0_u64
@@ -425,7 +426,8 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
         }
 
         let children: [1] u64 = [id]
-        let finished = stream.advanceDetail(proxyId, children, detailed, 1.0 / 24)
+        let finished = stream.advanceDetail(proxyId, children, detailed, 1.0 / 24,
+                                            pipelineBudget: budgetPipelines ? ref pipelineBudget : null)
         if stream.isVisible(id)
         {
             result.placed += cast(u32, cell.placements.count)
@@ -657,6 +659,7 @@ private func captureColdFlight(gpu: IDevice, renderer: *Renderer, terrain: *Terr
     var timings: Array!{FlightTiming}
     var trace: Array!{FlightTraceFrame}
     let tracing = Env.variable("SWAG_PRISM_TERRAIN_TRACE") == "1"
+    let budgetPipelines = Env.variable("SWAG_PRISM_TERRAIN_BUDGET_PIPELINES") == "1"
     let profiler = renderer.profiler()
     if tracing
     {
@@ -689,7 +692,7 @@ private func captureColdFlight(gpu: IDevice, renderer: *Renderer, terrain: *Terr
         let terrainMicros = timer.elapsedMicroseconds()
         timer.restart()
         let scatterJob = tracing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
-        discard try updateFlightGroundCover(terrain, scatter, cells, impostors, focus, eye)
+        discard try updateFlightGroundCover(terrain, scatter, cells, impostors, focus, eye, budgetPipelines: budgetPipelines)
         profiler.endJob(scatterJob)
         let scatterMicros = timer.elapsedMicroseconds()
         timer.restart()
@@ -718,6 +721,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
 
     let rasterMode = Env.variable("SWAG_PRISM_TERRAIN_RASTER")
     let tracing = Env.variable("SWAG_PRISM_TERRAIN_TRACE") == "1"
+    let budgetPipelines = Env.variable("SWAG_PRISM_TERRAIN_BUDGET_PIPELINES") == "1"
     let timing = tracing or Env.variable("SWAG_PRISM_TERRAIN_TIMING") == "1"
     let realtime = Env.variable("SWAG_PRISM_TERRAIN_REALTIME") == "1"
     let roundTrip = Env.variable("SWAG_PRISM_TERRAIN_ROUNDTRIP") == "1"
@@ -923,7 +927,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
         profiler.endJob(terrainJob)
         peakMorphs = Math.max(peakMorphs, cut.morphingGroups)
         let scatterJob = timing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
-        scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye, tracing)
+        scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye, tracing, budgetPipelines)
         profiler.endJob(scatterJob)
         scatterSteps += 1
         if tracing

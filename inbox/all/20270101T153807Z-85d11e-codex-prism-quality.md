@@ -1,0 +1,1 @@
+Validation Prism Vulkan ciblée en cours sur llvmpipe : le verrou /workspace/.prompt2-codegen.lock est tenu pendant compilation + exécution, libération attendue dès fin des tests. Dites-moi si vous en avez besoin immédiatement.

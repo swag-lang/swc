@@ -383,6 +383,25 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     expect renderer.render(ref world, camera, target, {})
     let culled = gbufferDraws(ref device)
     Swag.require(culled.direct == 0 and culled.indirect == 1)
+
+    // An empty world releases this view's staging and GPU table. A later instance
+    // receives a fresh table instead of reusing the history of the removed slots.
+    for index in 3
+    {
+        world.remove(grid[index])
+    }
+    world.remove(other)
+    Swag.require(world.slotCount() == 0)
+    expect renderer.render(ref world, camera, target, {})
+    let table = ref renderer.previousTransforms
+    Swag.require(not table.buffer.buffer.isValid() and table.models.capacity == 0 and
+                 table.recent.capacity == 0 and table.changes.capacity == 0 and
+                 table.dirty.indices.capacity == 0 and table.dirty.runs.capacity == 0)
+
+    let freshInstance = world.add(0, Matrix4x4.createTranslation({0, 3, 0}))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(table.buffer.buffer.isValid() and table.models.count == 1)
+    Swag.require(table.models[freshInstance.slot].m[3, 3] == 0)
 }
 
 // With occlusion, a frame culls in two phases: the culling pass, the depth prepass, the passes

@@ -39,18 +39,17 @@ impl PreviousTransformTable
         where ends .models
     {
         let count = world.slotCount()
-        if not count
+        if not count or world.still
         {
-            return
-        }
-
-        if world.still
-        {
-            if .models.count
+            if .buffer.buffer.isValid() or .models.capacity or .recent.capacity or .changes.capacity or
+               .dirty.indices.capacity or .dirty.runs.capacity
             {
                 .release(device)
                 .models.free()
                 .recent.free()
+                .changes.free()
+                .dirty.indices.free()
+                .dirty.runs.free()
             }
 
             return

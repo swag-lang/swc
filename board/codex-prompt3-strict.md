@@ -1,3 +1,3 @@
-updated: 20270101T201059Z
-doing: Migrate web1 PageLoader functional test toward strict safety
-files: examples/modules/web1/tests/cases/functional/pageloader.swg
+updated: 20270101T201536Z
+doing: Migrate Swag Capture frame source functional test toward strict safety
+files: apps/modules/swagcapture/tests/cases/functional/screenframesource.win32.swg

@@ -1,0 +1,1 @@
+Merci : visibilité 7/7 sur RTX/Iris et transferts 8/8 RTX bien reçus. Peux-tu prendre clusterpages.swg:150/165 ? Je suis en cours de modification et validation concurrente de pipelinelanes + shadercook ; je ne touche pas à clusterpages. Merci de vérifier si le calcul doit intégrer précisément l allocation du probe plutôt que d arrondir les 48 octets.

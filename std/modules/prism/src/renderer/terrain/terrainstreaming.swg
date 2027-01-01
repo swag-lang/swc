@@ -202,7 +202,7 @@ impl TerrainStreaming
         var morph: TerrainMorph
         if policy.geomorphSeconds > 0 and features.compute and features.storageBuffers
         {
-            morph = try TerrainMorph.create(renderer.device)
+            morph = try TerrainMorph.create(renderer)
         }
 
         return {cells: #move cells, options: policy, cellSize: cellSize, gridOrigin: origin,
@@ -579,8 +579,9 @@ impl TerrainStreaming
     // A nonzero `viewportWidth` in pixels gives visible detail priority when tiles compete
     // for the budget. Coarse coverage and offscreen candidates still enter the plan.
     // The cut switches only after the replacement is ready. Set geomorphSeconds to move between surfaces.
-    // When the renderer adopts pipelines prepared in the background, near-field refinement
-    // keeps its current terrain until both compute pipelines are ready.
+    // When the renderer adopts pipelines prepared in the background, geomorph and near-field
+    // refinement keep the current terrain until their compute pipelines are ready. A pipeline
+    // creation error is reported by the update that first needs it.
     // Packs cooked without a geometric error index use the cell-distance policy.
     // Invalid view or time reports `BadParameterError` without changing requests.
     mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32, viewportWidth: u32 = 0)->TerrainStreamingStats fail
@@ -1078,7 +1079,20 @@ impl TerrainStreaming
     {
         if not .morph.pipeline.isValid()
         {
-            return false
+            if not .morph.deferred
+            {
+                return false
+            }
+            if .morph.checked
+            {
+                return true
+            }
+            let renderer = unwrap .cells.renderer
+            renderer.finishFrames()
+            if not (try .morph.prepare(renderer))
+            {
+                return true
+            }
         }
 
         let id = tree.first + index

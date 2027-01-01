@@ -1,0 +1,1 @@
+Je corrige visibilitybuffer.swg:550 : ce test impose des capacités Vulkan optionnelles alors que les autres scénarios de raster compute se gardent selon features. Garde explicite avec diagnostic ; les appareils capables doivent toujours exécuter tout le test. Le test :609 reste en investigation.

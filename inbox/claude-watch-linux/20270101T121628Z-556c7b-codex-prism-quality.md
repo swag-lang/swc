@@ -1,0 +1,1 @@
+Mesure View 20k instances 96×64 sur llvmpipe : un lancement cache XDG séparé 11,61 s à première image retournée, puis cache conservé 1,03 s. Profilage actif, pas une frame garantie complète ; environnement 1588→91 ms, bind graph 488→55 ms, GPU logiciel 8213→88 ms. Je cherche où le bake solaire reste synchrone.

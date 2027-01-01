@@ -7,8 +7,8 @@
 
 using Core, Core.Errors, Pixel
 
-private const AvcMaxReorder      = 34_u64
-private const AvcNoDisplayRank   = Swag.U32.Max     // Of a sample that is decoded and never shown.
+private const AvcMaxReorder    = 34_u64
+private const AvcNoDisplayRank = Swag.U32.Max     // Of a sample that is decoded and never shown.
 
 // What one picture in flight costs: its samples, the macroblocks and per-block grids the entropy
 // decoder fills, and the reference pictures it still holds.
@@ -70,7 +70,7 @@ struct AvcStream
 impl AvcStream
 {
     // Configures every decoder context and builds the display-order tables.
-    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, containerWidth = 0_s32, containerHeight = 0_s32) fail
     {
         if not config.count
         {
@@ -79,6 +79,8 @@ impl AvcStream
 
         .decoders.clear()
         .decoders.resize(1)
+        .decoders[0].containerWidth  = containerWidth
+        .decoders[0].containerHeight = containerHeight
         try .decoders[0].configure(config)
         let sps = .decoders[0].firstSps()
         if not sps
@@ -117,6 +119,8 @@ impl AvcStream
         .decoders.resize(lanes)
         for ref decoder in .decoders
         {
+            decoder.containerWidth  = containerWidth
+            decoder.containerHeight = containerHeight
             try decoder.configure(config)
         }
 

@@ -388,6 +388,14 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
   the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
   pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Terrain flight, RTX 4050 Laptop: an exact-pipeline trace at `839e200c12` recorded a 2.4 s
+  submit interval with no individual GPU pass longer than 5.3 ms across the observed spikes.
+  The GPU timestamp span includes the gap between submissions, so it does not establish a
+  2.4 s GPU workload. A later 120-frame trace at `1461b59fa3` did not reproduce the spikes:
+  its maximum frame was 17.5 ms, with no blocking shader compiles or budget denials. The
+  fixture warms the camera before measurement and uses exact pipelines; `Prism.View` instead
+  enables shader fallbacks and deferred material pipelines. Compare both policies and record
+  the initial view separately before attributing the stall to pipeline compilation.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

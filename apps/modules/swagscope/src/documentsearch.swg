@@ -30,7 +30,7 @@ private struct DocumentSearchRequest
 // Finds words in a document of any length without holding the interface.
 //
 // A worker reads the document as it searches it, and the matches reach the interface as they are
-// found. The text it read stays for the next query, up to [[DocumentSearch.KeptTextBytes]]; the
+// found. The text it read stays for the next query, up to [[DocumentSearch.keptTextLimit]]; the
 // rest of a longer document is read again. The major index of a match is the place that holds it.
 struct DocumentSearch
 {
@@ -59,7 +59,9 @@ struct DocumentSearch
 
 impl DocumentSearch
 {
-    const KeptTextBytes = 32 * 1024 * 1024_u64
+    const MinKeptTextBytes = 32 * 1024 * 1024_u64
+
+    mtd keptTextLimit()->u64 => Hardware.memoryShare(MinKeptTextBytes)
 
     // A pattern may spend this much work on one stretch. The interface does not wait for it, so the
     // allowance is far above the one of a search on the window thread.
@@ -240,7 +242,8 @@ private impl DocumentSearch
         }
 
         var cursor = .keptEnd
-        var keeps  = .keptBytes < KeptTextBytes
+        let keptTextLimit = .keptTextLimit()
+        var keeps  = .keptBytes < keptTextLimit
         while not Swag.isCancelled()
         {
             .part = {}
@@ -255,7 +258,7 @@ private impl DocumentSearch
                 .keptBytes += #sizeof(SearchText) + .part.text.count + .part.places.count * #sizeof(SearchPlace)
                 .keptEnd   = cursor
                 .kept.add(#move .part)
-                keeps = .keptBytes < KeptTextBytes
+                keeps = .keptBytes < keptTextLimit
             }
 
             if not more

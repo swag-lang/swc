@@ -33,7 +33,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
 
     let pool = ref window.archivePreviews
     let busy = Testing.tempFilePath("scope-archive-busy-", "")
-    expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit - 1024)
+    expect pool.reserve(busy, 0, Archive.PreviewPool.workLimit() - 1024)
     defer pool.finish(busy, written: false, needsCleanup: false)
     openTarPreview(ref host, window, archive, "notes/", "README.txt")
     Swag.require(window.isArchivePreview())
@@ -89,7 +89,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     var indexed: Archive.Zip
     let version = expect File.version(source)
     Swag.require(pool.loadTarListing(version, ref indexed))
-    expect pool.reserve(other, Archive.PreviewPool.StorageLimit - entry.uncompressedSize, 0)
+    expect pool.reserve(other, Archive.PreviewPool.storageLimit() - entry.uncompressedSize, 0)
     defer pool.finish(other, written: false, needsCleanup: false)
     Swag.require(not pool.loadTarListing(version, ref indexed))
     expect Archive.Zip.extractEntry(source, entry, output, pool: ref pool)
@@ -147,6 +147,6 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
         return false
     })
     Swag.require((expect task.take()) and not File.exists(destination))
-    expect pool.reserve(destination, Archive.PreviewPool.StorageLimit, Archive.PreviewPool.WorkLimit)
+    expect pool.reserve(destination, Archive.PreviewPool.storageLimit(), Archive.PreviewPool.workLimit())
     pool.finish(destination, written: false, needsCleanup: false)
 }

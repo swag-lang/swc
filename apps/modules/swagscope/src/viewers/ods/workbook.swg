@@ -23,7 +23,7 @@ const CalcRowCount    = 1_048_576_u32
 const CalcColumnCount = 16_384_u32
 
 // A larger content part shows the first rows of its active sheet before the worker has read it all.
-private const PreviewPartBytes = 4 * 1024 * 1024_u64
+private func previewPartBytes()->u64 => Hardware.memoryShare(4 * 1024 * 1024_u64)
 private const PreviewRows      = 256_u64
 
 // What the reader asks of a cell style for every cell.
@@ -890,7 +890,7 @@ func load(fileName: string, publish: maybe Xlsx.PublishFirstRows = null)->Xlsx.W
     let content  = try parts.rawText("content.xml", required: true, limit: Package.documentMarkupLimit())
     let common   = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
     let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)
-    if publish and content.count > PreviewPartBytes
+    if publish and content.count > previewPartBytes()
     {
         discard catch publishFirstRows(ref parts, common, content, settings, publish)
     }

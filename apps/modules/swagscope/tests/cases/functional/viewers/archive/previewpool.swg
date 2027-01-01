@@ -8,7 +8,7 @@ using Core, Gui, Viewers
     var pool: Archive.PreviewPool
     let retained = Testing.tempFilePath("scope-reserved-", ".bin")
     let next     = Testing.tempFilePath("scope-reserved-", ".bin")
-    expect pool.reserve(retained, Archive.PreviewPool.StorageLimit, Archive.PreviewPool.WorkLimit)
+    expect pool.reserve(retained, Archive.PreviewPool.storageLimit(), Archive.PreviewPool.workLimit())
 
     var failure: Swag.Error
     catch pool.reserve(next, 0, 1) into failure

@@ -344,8 +344,8 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     let region = allocator.headerOf(cast(u64, first)).allocAddr
     freeOne(itf, first)
     Swag.require(allocator.cachedBlockCount == 1)
-    Swag.require(allocator.cachedBlocks[0].address == cast(u64, region))
-    Swag.require(allocator.cachedBlocks[0].committed < allocator.cachedBlocks[0].reserved)
+    Swag.require(Swag.testAllocatorCachedBlockAt(ref allocator, 0).address == cast(u64, region))
+    Swag.require(Swag.testAllocatorCachedBlockAt(ref allocator, 0).committed < Swag.testAllocatorCachedBlockAt(ref allocator, 0).reserved)
 
     allocatorFailOsCommit()
     let second = allocOne(itf, 72000)
@@ -354,7 +354,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
 
     Swag.require(second != null and second != first)
     Swag.require(allocator.cachedBlockCount == 1)
-    Swag.require(allocator.cachedBlocks[0].address == cast(u64, region))
+    Swag.require(Swag.testAllocatorCachedBlockAt(ref allocator, 0).address == cast(u64, region))
     Swag.require(allocator.stats().countAlloc == 1)
 
     freeOne(itf, second)

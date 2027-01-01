@@ -93,7 +93,7 @@ struct Encoder
         previousEnd:    u64
         hasFrame:       bool
         idrPictureId:   u32
-        sliceScratch:   [8] EncoderSliceScratch
+        sliceScratch:   Array!{EncoderSliceScratch}
     }
 
     // Quantized pictures and the reference a decoder rebuilds from them.
@@ -109,7 +109,7 @@ impl Encoder
     // The interval is 1 to 255 pictures. A new encoder starts with an IDR picture.
     // `quantizationQp` is 0 for exact samples or 1 through 51 for quantized intra and
     // inter residuals.
-    // `sliceCount` divides each picture into 1 to 8 complete macroblock-row bands.
+    // `sliceCount` divides each picture into complete macroblock-row bands, one row at minimum.
     // The default single slice preserves the original bitstream.
     func create(width, height: s32, keyInterval: u32 = 60, quantizationQp: u32 = 0, sliceCount: u32 = 1)->Encoder fail
     {
@@ -122,10 +122,9 @@ impl Encoder
            not keyInterval or
            keyInterval > 255 or
            quantizationQp > 51 or
-           not sliceCount or
-           sliceCount > 8
+           not sliceCount
         {
-            fail BadParameterError{"H.264 encoder needs even dimensions, an IDR interval of 1 to 255, QP of 0 to 51 and 1 to 8 slices"}
+            fail BadParameterError{"H.264 encoder needs even dimensions, an IDR interval of 1 to 255, QP of 0 to 51 and at least one slice"}
         }
 
         let mbWidth  = cast(u32, (width + 15) / 16)
@@ -149,6 +148,7 @@ impl Encoder
             .keyInterval    = keyInterval
             .quantizationQp = quantizationQp
             .sliceCount     = sliceCount
+            .sliceScratch.resize(sliceCount)
         }
 
         result.buildConfig()

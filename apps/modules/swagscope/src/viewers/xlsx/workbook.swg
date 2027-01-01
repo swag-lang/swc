@@ -566,12 +566,12 @@ private func appendSheet(result: *Sheet,
 
 // Small packages can publish all sheets for less work than scheduling a second load.
 private const SmallWorkbookBytes  = 256 * 1024_u64
-private const ReferencePartBytes  = 64 * 1024 * 1024_u64
-private const ReferenceInputBytes = 128 * 1024 * 1024_u64
-private const ReferenceModelBytes = 8 * 1024 * 1024_u64
+private func referencePartBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024_u64)
+private func referenceInputBytes()->u64 => Hardware.memoryShare(128 * 1024 * 1024_u64)
+private func referenceModelBytes()->u64 => Hardware.memoryShare(8 * 1024 * 1024_u64)
 
 // A larger worksheet shows its first rows before the worker has read them all.
-private const PreviewPartBytes = 4 * 1024 * 1024_u64
+private func previewPartBytes()->u64 => Hardware.memoryShare(4 * 1024 * 1024_u64)
 private const PreviewRows      = 256_u64
 
 func checkWorkbookVersion(fileName: string, version: File.Version) fail
@@ -685,7 +685,7 @@ private impl WorksheetReader
 
         var sheet   = worksheetPlaceholder(reference)
         let content = try .parts.rawText(reference.path, required: true, limit: .budget)
-        if publish and content.count > PreviewPartBytes
+        if publish and content.count > previewPartBytes()
         {
             discard catch .publishFirstRows(book, reference, index, content, ref .theme, publish)
         }
@@ -777,15 +777,15 @@ private impl WorksheetReader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        if entry.uncompressedSize > ReferencePartBytes or
-           entry.compressedSize > ReferencePartBytes or
+        if entry.uncompressedSize > referencePartBytes() or
+           entry.compressedSize > referencePartBytes() or
            entry.uncompressedSize + entry.compressedSize > deref inputBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
         deref inputBudget -= entry.uncompressedSize + entry.compressedSize
-        let source = try .parts.text(reference.path, limit: ReferencePartBytes)
+        let source = try .parts.text(reference.path, limit: referencePartBytes())
         if Swag.isCancelled()
         {
             fail WorksheetCancelledError{}
@@ -1121,8 +1121,8 @@ impl Workbook
             result.loads[target] = .Ready
             active               = target
             dependencies         = reader.dependencies(ref result, sheets.toSlice(), target)
-            var referenceInput = ReferenceInputBytes
-            var referenceModel = Math.min(reader.budget, ReferenceModelBytes)
+            var referenceInput = referenceInputBytes()
+            var referenceModel = Math.min(reader.budget, referenceModelBytes())
             for ref reference, index in sheets where index != target and not reference.chartSheet and not Swag.isCancelled()
             {
                 let selection = dependencies.select(index)

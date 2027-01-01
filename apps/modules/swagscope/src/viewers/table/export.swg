@@ -106,7 +106,6 @@ private impl ExportRequest
     // Rows serialized before they are written, bounded in number and in typical size. A batch is
     // read in file order, so a sorted table does not decode one distant page for every row.
     const BatchRows  = 64 * 1024_u64
-    const BatchBytes = 32 * 1024 * 1024_u64
 
     mtd const lineCount()->u64 => .indexed ? .rows.count : .document.rowCount()
 
@@ -264,7 +263,7 @@ func exportRows(request: *const ExportRequest)->u64 fail
 
         // The typical size of a record bounds the batch for wide rows.
         let typical = Math.max(request.document.sourceBytes() / Math.max(request.document.rowCount(), 1), 1)
-        let batch   = Math.clamp(ExportRequest.BatchBytes / typical, 1, ExportRequest.BatchRows)
+        let batch   = Math.clamp(Hardware.freeMemoryShare(32 * 1024 * 1024_u64) / typical, 1, ExportRequest.BatchRows)
         let names   = request.fieldNames()
         var first   = 0_u64
         while first < count and not Swag.isCancelled()

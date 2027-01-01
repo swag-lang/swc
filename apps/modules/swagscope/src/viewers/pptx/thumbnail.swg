@@ -3,8 +3,8 @@
 
 using Core, Gui, Pixel
 
-const ThumbnailPackageLimit = 16 * 1024 * 1024_u64
-const ThumbnailXmlLimit     = 1024 * 1024_u64
+func thumbnailPackageLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
+func thumbnailXmlLimit()->u64 => Hardware.memoryShare(1024 * 1024_u64)
 
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
 
@@ -21,7 +21,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
         return {}
     }
 
-    if (try File.info(fileName)).size > ThumbnailPackageLimit
+    if (try File.info(fileName)).size > thumbnailPackageLimit()
     {
         return {}
     }

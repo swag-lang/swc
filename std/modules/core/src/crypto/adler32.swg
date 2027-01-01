@@ -188,7 +188,7 @@ private impl Adler32
 {
     const Modulus   = 65521
     const TileBytes = 512 * 1024_u64
-    const MaxTiles  = 32
+    const MinTiles  = 32_u64
 
     func mergeTile(previous, tile: u32)->u32
     {
@@ -206,16 +206,19 @@ private impl Adler32
         let byteCount = input.count
         var checksum  = .currentValue
         var offset    = 0_u64
-        var results: [MaxTiles] u32
+        var results: Array!{u32}
+        let maxTiles = Hardware.processorShare(cast(u32, MinTiles), 2)
+        results.resize(maxTiles)
+        let slots = Swag.partsOf(results.toSlice(), 1)
         while byteCount - offset >= TileBytes
         {
-            let tiles  = Swag.min((byteCount - offset) / TileBytes, MaxTiles)
+            let tiles  = Swag.min((byteCount - offset) / TileBytes, cast(u64, maxTiles))
             let source = input[offset until offset + tiles * TileBytes]
-            parallel for |source, ref results| tile in tiles
+            parallel for |source, const slots| tile in tiles
             {
                 var local: Adler32
                 local.updateLarge(source[tile * TileBytes until (tile + 1) * TileBytes])
-                results[tile] = local.currentValue
+                slots[tile][0] = local.currentValue
             }
 
             for tile in tiles

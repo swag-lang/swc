@@ -5,7 +5,8 @@ using Core
 
 // A deck keeps at most this much decoded slide content. A slide is read again from its package when
 // it returns to the screen, so a long deck costs no more memory than a short one.
-const DecodedSlidesBytes = 24 * 1024 * 1024_u64
+const MinDecodedSlidesBytes = 24 * 1024 * 1024_u64
+func decodedSlidesByteLimit()->u64 => Hardware.memoryShare(MinDecodedSlidesBytes)
 
 // The slides at the start of a deck that open decoded. A short deck never waits for a slide.
 const OpeningSlides = 64_u64

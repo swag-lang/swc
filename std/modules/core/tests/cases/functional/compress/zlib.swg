@@ -218,6 +218,8 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     fillCompressPattern(input.toSlice())
     var zlib: Compress.ZLib
     var chunks = #move expect zlib.compressParallelChunks(input.toSlice(), .BestSpeed)
+    let expectedCount = Compress.deflateFragmentCount(input.count)
+    Swag.require(expectedCount > 8 and chunks.count() == expectedCount)
     let packed = #move chunks.moveToArray()
     let output = expect zlib.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
@@ -226,8 +228,7 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     let repeated = #move again.moveToArray()
     Swag.require(Slice.equals(repeated.toSlice(), packed.toSlice()))
     let serial      = expect zlib.compress(input.toSlice(), .BestSpeed)
-    let usesWorkers = Swag.workerCount() > 1 and Memory.workerAllocator()
-    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (not usesWorkers))
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Compress.deflateFragmentCount(input.count) == 1))
 }
 
 // The fast parser reuses match storage. A later standard stream must see fresh links.

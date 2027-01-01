@@ -16,8 +16,8 @@ private
     const StoredBlock             = 0x80000000_u32
     const BlockSizeCode           = 5_u8
     const EncodeBlockSize         = 256_u64 * 1024
-    const DecodeBatchSize         = 16_u64
-    const MaxInitialDecodeReserve = 128_u64 * 1024 * 1024
+    const MinDecodeBatchSize      = 16_u32
+    const MinInitialDecodeReserve = 128_u64 * 1024 * 1024
 
     struct FrameDescriptor
     {
@@ -134,30 +134,20 @@ private func appendBlock(result: *Array!{u8}, block, packed: [..] const u8)
 private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator)
     where ends result
 {
-    const BatchSize = 16_u64
+    let batchSize = cast(u64, Hardware.processorShare(16))
     let blockCount = (buffer.count - 1) / EncodeBlockSize + 1
     var first      = 0_u64
     while first < blockCount
     {
-        var packed: [BatchSize] Array!{u8}
-        let count = Math.min(BatchSize, blockCount - first)
-        parallel for |ref packed, buffer, first, allocator| index in count
+        var packed: Array!{Array!{u8}}
+        let count = Math.min(batchSize, blockCount - first)
+        packed.resize(count)
+        for index in count
         {
             let start = (first + index) * EncodeBlockSize
             let size  = Math.min(EncodeBlockSize, buffer.count - start)
-            Memory.withAllocator(allocator)
-            {
-                let block = buffer[start until start + size]
-                #static if Compact
-                {
-                    Lz4.appendEncoded!{Lz4.ChainMatchFinder}(ref packed[index], block)
-                }
-                else
-                {
-                    #assert(EncodeBlockSize == (1_u64 << 18))
-                    Lz4.appendEncoded!{LzBlockMatchFinder!{18, true}}(ref packed[index], block)
-                }
-            }
+            let blockOutput = encodeLz4Block!{Compact}(buffer[start until start + size], allocator)
+            packed.toSlice()[index] = #move blockOutput
         }
 
         // Wait for the batch, then append blocks in frame order.
@@ -170,6 +160,23 @@ private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [
 
         first += count
     }
+}
+
+private func encodeLz4Block!{Compact: bool}(block: [..] const u8, allocator: Swag.IAllocator)->Array!{u8}
+{
+    var result: #returntype
+    Memory.withAllocator(allocator)
+    {
+        #static if Compact
+        {
+            Lz4.appendEncoded!{Lz4.ChainMatchFinder}(ref result, block)
+        }
+        else
+        {
+            Lz4.appendEncoded!{LzBlockMatchFinder!{18, true}}(ref result, block)
+        }
+    }
+    return result
 }
 
 // Decompresses the LZ4 frames in `buffer` into an owned array.
@@ -307,7 +314,7 @@ private func decodeFrame!{Output}(result: *Output, frame: [..] const u8, limit: 
         // Avoid repeated block-sized growth while keeping untrusted size hints bounded.
         if (desc.flags & ContentSize) and
            desc.size > desc.blockSize and
-           desc.size <= MaxInitialDecodeReserve
+           desc.size <= Hardware.memoryShare(MinInitialDecodeReserve)
         {
             result.reserve(start + desc.size)
         }
@@ -452,8 +459,11 @@ private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame:
     where workspace apart from result
 {
     const MinBlocks       = 4_u64
-    const MaxUnknownBytes = 16_u64 * 1024 * 1024
-    let maxBlocks  = (desc.flags & ContentSize) ? DecodeBatchSize : Math.min(DecodeBatchSize, MaxUnknownBytes / desc.blockSize)
+    const MinUnknownBytes = 16_u64 * 1024 * 1024
+    let processorBlocks = cast(u64, Hardware.processorShare(MinDecodeBatchSize))
+    let minimumBlocks = cast(u32, Math.max(cast(u64, MinDecodeBatchSize), MinUnknownBytes / desc.blockSize))
+    let memoryBlocks = Hardware.itemShare(minimumBlocks, desc.blockSize)
+    let maxBlocks = Math.min(processorBlocks, (desc.flags & ContentSize) ? processorBlocks : memoryBlocks)
     let frameStart = result.count
     var offset     = desc.body
     for
@@ -465,7 +475,8 @@ private func decodeParallelBlocks!{Staged: bool, Output}(result: *Output, frame:
             break
         }
 
-        var blocks: [DecodeBatchSize] BlockPlan
+        var blocks: Array!{BlockPlan}
+        blocks.resize(maxBlocks)
         var count     = 0_u64
         var reserved  = 0_u64
         var allStored = Staged
@@ -654,8 +665,9 @@ private func decodeBlockBatch(destination: [..] u8, frame: [..] const u8, blocks
     where lends destination
     where lends blocks
 {
-    // The positions are prefix sums of at most DecodeBatchSize blocks of up to 4 MiB.
-    var places: [DecodeBatchSize] Swag.Rect2
+    // The positions are prefix sums of one batch of blocks, each up to 4 MiB.
+    var places: Array!{Swag.Rect2}
+    places.resize(blocks.count)
     for block, index in blocks
     {
         places[index] = {left: cast(u32, block.start), width: cast(u32, block.capacity), height: 1}

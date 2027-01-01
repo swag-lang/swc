@@ -4,7 +4,7 @@
 using Core, Gui
 
 // The largest message, page or notebook whose text is searched.
-private const ContentsTextLimit = 256 * 1024 * 1024_u64
+private func contentsTextLimit()->u64 => Hardware.memoryShare(256 * 1024 * 1024_u64)
 
 // SCC chunk IDs identify payloads independently of their directory order or display names.
 func collectChunks(path: string, collector: *ContentsCollector) fail
@@ -66,7 +66,7 @@ func collectPdf(path: string, collector: *ContentsCollector) fail
         collector.found = true
         if collector.locator >> 32
         {
-            var bytes = #move try reader.readAttachment({streamNumber: object}, Zip.PreviewLimit)
+            var bytes = #move try reader.readAttachment({streamNumber: object}, Zip.previewLimit())
             collector.take(#move bytes)
         }
         else
@@ -288,7 +288,7 @@ private func readSplitBase64(source: [..] const u8, at: *u64, closing: u8)->Arra
         }
     }
 
-    return catch Base64.decode(encoded, Zip.PreviewLimit) orelse {}
+    return catch Base64.decode(encoded, Zip.previewLimit()) orelse {}
 }
 
 func collectNotebook(path: string, collector: *ContentsCollector) fail
@@ -296,7 +296,7 @@ func collectNotebook(path: string, collector: *ContentsCollector) fail
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
-    if bytes.count > ContentsTextLimit
+    if bytes.count > contentsTextLimit()
     {
         fail PreviewLimit.Bytes
     }
@@ -385,7 +385,7 @@ func collectDataUri(uri: string, name: string, collector: *ContentsCollector)
         return
     }
 
-    let payload = catch Base64.decode(uri[marker + Marker.count to], Zip.PreviewLimit)
+    let payload = catch Base64.decode(uri[marker + Marker.count to], Zip.previewLimit())
     {
         return
     }
@@ -406,7 +406,7 @@ func collectMarkup(path: string, collector: *ContentsCollector) fail
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
-    if bytes.count > ContentsTextLimit
+    if bytes.count > contentsTextLimit()
     {
         fail PreviewLimit.Bytes
     }

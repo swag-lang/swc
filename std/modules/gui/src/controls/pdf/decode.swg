@@ -2478,7 +2478,7 @@ private func formContent(parser: *PdfParser, formId: u32, owned: *Array!{u8})->[
 
     // A half-full table can grow by as much as four slots per live entry.
     let cost = owned.capacity + 4 * #sizeof(HashTableEntry!{u32, Array!{u8}})
-    if not owned.count or cost > FormContentCacheBudget - parser.formContentBytes
+    if not owned.count or cost > formContentCacheBudget() - parser.formContentBytes
     {
         return bytes
     }

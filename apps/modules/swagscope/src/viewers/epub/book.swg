@@ -39,8 +39,8 @@ enum PageSpreadSide
     Center
 }
 
-private const EpubFootnoteSourceLimit = 16 * 1024 * 1024_u64
-private const EpubViewportSourceLimit = 32 * 1024 * 1024_u64
+private func epubFootnoteSourceLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
+private func epubViewportSourceLimit()->u64 => Hardware.memoryShare(32 * 1024 * 1024_u64)
 
 // One reading document named by the EPUB spine.
 struct Chapter
@@ -507,8 +507,8 @@ impl Book
             }
 
             let hasViewport = chapter.renditionLayout == .PrePaginated and
-                              sourceEntry.uncompressedSize <= EpubViewportSourceLimit
-            let hasFootnotes = sourceEntry.uncompressedSize <= EpubFootnoteSourceLimit
+                              sourceEntry.uncompressedSize <= epubViewportSourceLimit()
+            let hasFootnotes = sourceEntry.uncompressedSize <= epubFootnoteSourceLimit()
             if not hasViewport and not hasFootnotes
             {
                 continue
@@ -516,9 +516,9 @@ impl Book
 
             // The chapter was already validated and expanded into this private directory.
             let bytes = try File.readAllBytes(Path.combine(result.root, sourceEntry.path),
-                                              Math.max(EpubViewportSourceLimit, EpubFootnoteSourceLimit))
+                                              Math.max(epubViewportSourceLimit(), epubFootnoteSourceLimit()))
             let source = cast(string, bytes.toSlice())
-            if sourceChapter == 0 and bytes.count <= CoverDocumentLimit
+            if sourceChapter == 0 and bytes.count <= coverDocumentLimit()
             {
                 result.calibreRasterCover = chapter.renditionLayout == .Reflowable and isCalibreRasterCover(source)
                 if not result.calibreRasterCover and isSvgCoverDocument(source)

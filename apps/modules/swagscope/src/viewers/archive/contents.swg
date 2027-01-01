@@ -294,7 +294,7 @@ func loadContents(path: string, pool: maybe *PreviewPool = null)->Zip fail
 // Reads one member that [[loadContents]] listed, from the revision it was listed in.
 func loadContentsMember(path: string, entry: *const ZipEntry, expected: File.Version)->Array!{u8} fail
 {
-    if entry.uncompressedSize > Zip.PreviewLimit
+    if entry.uncompressedSize > Zip.previewLimit()
     {
         fail PreviewLimit.Bytes
     }
@@ -314,7 +314,7 @@ func loadContentsMember(path: string, entry: *const ZipEntry, expected: File.Ver
         fail Errors.InvalidFormatError{texts().err_ArchiveChanged}
     }
 
-    if entry.converted and collector.bytes.count > Zip.PreviewLimit
+    if entry.converted and collector.bytes.count > Zip.previewLimit()
     {
         fail PreviewLimit.Bytes
     }

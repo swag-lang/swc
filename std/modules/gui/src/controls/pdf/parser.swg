@@ -2420,7 +2420,7 @@ impl PdfParser
     mtd tryDecodePageFlateStreams(contents: u32, owned: *Array!{u8})->bool
         where ends .nodes
     {
-        const MaxStreams = 8
+        const MinStreams = 8_u32
         if .isEncrypted
         {
             return false
@@ -2429,14 +2429,15 @@ impl PdfParser
         let count     = .nodes[contents].values.count
         let allocator = Memory.workerAllocator()
         if count < 2 or
-           count > MaxStreams or
+           count > Hardware.processorShare(MinStreams) or
            Swag.workerCount() < 2 or
            not allocator
         {
             return false
         }
 
-        var chunks: [MaxStreams] PageFlateChunk
+        var chunks: Array!{PageFlateChunk}
+        chunks.resize(count)
         for index in count
         {
             let id = .resolve(.nodes[contents].values[index])

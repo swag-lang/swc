@@ -3,7 +3,7 @@
 
 using Core.Errors
 
-private const BatchSize        = 32_u64
+private const MinBatchSize     = 32_u32
 
 private struct PackedChunk
 {
@@ -66,18 +66,15 @@ private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocat
     var first     = 0_u64
     while first < chunks
     {
-        var output: [BatchSize] PackedChunk
-        let count = Math.min(BatchSize, chunks - first)
-        parallel for |ref output, buffer, first, allocator| index in count
+        let batchSize = cast(u64, Hardware.processorShare(MinBatchSize))
+        var output: Array!{PackedChunk}
+        let count = Math.min(batchSize, chunks - first)
+        output.resize(count)
+        for index in count
         {
             let offset = (first + index) * ChunkBytes
             let chunk  = buffer[offset until offset + Math.min(ChunkBytes, buffer.count - offset)]
-            Memory.withAllocator(allocator)
-            {
-                Snappy.appendSmallBlock(ref output[index].packed, chunk)
-            }
-
-            output[index].checksum = checksum(chunk)
+            output.toSlice()[index] = packSnappyChunk(chunk, allocator)
         }
 
         for index in count
@@ -89,6 +86,17 @@ private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocat
 
         first += count
     }
+}
+
+private func packSnappyChunk(chunk: [..] const u8, allocator: Swag.IAllocator)->PackedChunk
+{
+    var result: PackedChunk
+    Memory.withAllocator(allocator)
+    {
+        Snappy.appendSmallBlock(ref result.packed, chunk)
+    }
+    result.checksum = checksum(chunk)
+    return result
 }
 
 // Decompresses a Snappy framed stream into an owned byte array.
@@ -163,11 +171,12 @@ private func decodeStream!{Output}(result: *Output, buffer: [..] const u8, limit
     }
 
     let useWorkers = limit >= 8 * ChunkBytes and canUseWorkers()
-    let batchLimit = useWorkers ? BatchSize : 1_u64
+    let batchLimit = useWorkers ? cast(u64, Hardware.processorShare(MinBatchSize)) : 1_u64
     var offset     = cast(u64, StreamId.count)
     while offset < buffer.count
     {
-        var chunks: [BatchSize] Chunk
+        var chunks: Array!{Chunk}
+        chunks.resize(batchLimit)
         var decoded = 0_u64
         var count   = 0_u64
         while count < batchLimit and offset < buffer.count
@@ -218,8 +227,9 @@ private func decodeStream!{Output}(result: *Output, buffer: [..] const u8, limit
 private func decodeBatch(output: [..] u8, buffer: [..] const u8, chunks: [..] const Chunk) fail
     where lends output
 {
-    // The positions are prefix sums of at most BatchSize chunks of up to ChunkBytes bytes.
-    var places: [BatchSize] Swag.Rect2
+    // The positions are prefix sums of one batch of chunks, each up to `ChunkBytes` bytes.
+    var places: Array!{Swag.Rect2}
+    places.resize(chunks.count)
     for chunk, index in chunks
     {
         places[index] = {left: cast(u32, chunk.position), width: cast(u32, chunk.size), height: 1}

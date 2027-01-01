@@ -70,8 +70,6 @@ const AllocatorPageAlignmentMax  = 64_u32
 // expires. That is the whole of the huge-block policy; reservation rounding and in-place growth are
 // the same for every header-path block, and nothing above the upper bound is ever kept.
 const AllocatorBlockCacheMinBytes = 16_u64 * 1024 * 1024
-const AllocatorBlockCacheMaxBytes = 256_u64 * 1024 * 1024
-const AllocatorBlockCacheMaxCount = 256_u64
 
 // Number of header-path blocks each thread can cache at its front.
 //
@@ -185,6 +183,8 @@ struct AllocatorCachedBlock
     using region: AllocatorRegion
     stamp:        u64
     freedAt:      u64
+    next:         maybe *AllocatorCachedBlock
+    prev:         maybe *AllocatorCachedBlock
 }
 
 struct AllocatorFooter
@@ -397,7 +397,8 @@ struct Allocator
     // decoder that frees and reallocates an image-sized buffer per call would otherwise
     // pay a release, a reserve, and a fault per touched page on every cycle. The index
     // lives here rather than in the blocks, so searching it never touches cold memory.
-    cachedBlocks:     [AllocatorBlockCacheMaxCount] AllocatorCachedBlock
+    cachedBlocks:     maybe *AllocatorCachedBlock
+    cachedBlockSpare: maybe *AllocatorCachedBlock
     cachedBlockBytes: u64
     cachedBlockCount: u64
     cachedBlockStamp: u64
@@ -1365,19 +1366,22 @@ impl Allocator
         if not .diagnosticMode()
         {
             .mutex.lock()
-            var i = 0_u64
-            while i < .cachedBlockCount
+            var scan = .cachedBlocks
+            while scan
             {
+                let entry = scan
+                let next  = scan.next
                 // A block freed by a thread that read the clock after this one is newer than 'now'.
-                let entry = .cachedBlocks[i]
                 if entry.freedAt >= now or now - entry.freedAt < delay
                 {
-                    i += 1
+                    scan = next
                     continue
                 }
 
-                .removeCachedBlock(i)
+                .removeCachedBlock(entry)
                 .osFree(entry.region)
+                .recycleCachedBlock(entry)
+                scan = next
             }
 
             .mutex.unlock()
@@ -1801,35 +1805,79 @@ impl Allocator
         .mutex.lock()
         defer .mutex.unlock()
 
-        let count = atomicGet(ref .cachedBlockCount)
-        let best  = bestCachedBlock(Swag.makeSlice(ref .cachedBlocks[0], count), size)
-        if best == count
+        let limit = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
+        var best: maybe *AllocatorCachedBlock
+        var bestSlack = limit - size + 1_u64
+        var scan = .cachedBlocks
+        while scan
+        {
+            if scan.reserved >= size
+            {
+                let slack = scan.reserved - size
+                if slack < bestSlack
+                {
+                    best      = scan
+                    bestSlack = slack
+                    if slack == 0
+                    {
+                        break
+                    }
+                }
+            }
+
+            scan = scan.next
+        }
+
+        if not best
         {
             return {}
         }
 
-        let region = .cachedBlocks[best].region
+        let region = best.region
         .removeCachedBlock(best)
+        .recycleCachedBlock(best)
         return region
     }
 
-    // Removes entry 'index' by moving the last entry into its place. The caller holds the mutex.
-    mtd removeCachedBlock(index: u64)
+    // Removes an entry from the linked cache. The caller holds the mutex.
+    mtd removeCachedBlock(entry: *AllocatorCachedBlock)
     {
-        let count = atomicGet(ref .cachedBlockCount)
-        .cachedBlockBytes    -= .cachedBlocks[index].committed
-        .cachedBlocks[index] = .cachedBlocks[count - 1]
+        if entry.prev
+        {
+            entry.prev.next = entry.next
+        }
+        else
+        {
+            .cachedBlocks = entry.next
+        }
+
+        if entry.next
+        {
+            entry.next.prev = entry.prev
+        }
+
+        .cachedBlockBytes -= entry.committed
         atomicSubU64(ref .cachedBlockCount, 1)
+        entry.next = null
+        entry.prev = null
     }
 
-    // Sets the committed-byte budget to the live header-path bytes, within fixed bounds.
+    // Keeps metadata for reuse so frequent block cycles do not allocate from the bootstrap heap.
+    mtd recycleCachedBlock(entry: *AllocatorCachedBlock)
+    {
+        entry.prev = null
+        entry.next = .cachedBlockSpare
+        .cachedBlockSpare = entry
+    }
+
+    // Sets the committed-byte budget to the live header-path bytes, with a floor for a few large buffers.
     //
     // Programs working with large buffers can recycle them while returning memory when
     // they are done. The floor absorbs cycles involving a few large buffers.
     mtd blockCacheBudget()->u64
     {
         let live = atomicGet(ref .headerBytes)
-        return Swag.min(Swag.max(live, AllocatorBlockCacheMinBytes), AllocatorBlockCacheMaxBytes)
+        return Swag.max(live, AllocatorBlockCacheMinBytes)
     }
 
     // Keeps a freed operating-system block committed for reuse.
@@ -1862,7 +1910,7 @@ impl Allocator
         // frame for instance, would otherwise reserve, fault in and release that buffer on every
         // cycle: one block above the budget may wait in the cache alone.
         let budget = .blockCacheBudget()
-        if committed > budget and (committed > AllocatorBlockCacheMaxBytes or atomicGet(ref .cachedBlockCount) != 0)
+        if committed > budget and atomicGet(ref .cachedBlockCount) != 0
         {
             .osFree(region)
             return
@@ -1872,26 +1920,60 @@ impl Allocator
         let now = __hostMonotonicTicks()
         .mutex.lock()
         var count = atomicGet(ref .cachedBlockCount)
-        while count != 0 and
-              (count >= AllocatorBlockCacheMaxCount or .cachedBlockBytes + committed > budget)
+        while count != 0 and .cachedBlockBytes + committed > budget
         {
-            var oldest = 0_u64
-            for i in 1 until count
+            var oldest = unwrap .cachedBlocks
+            var scan = oldest.next
+            while scan
             {
-                if .cachedBlocks[i].stamp < .cachedBlocks[oldest].stamp
+                if scan.stamp < oldest.stamp
                 {
-                    oldest = i
+                    oldest = scan
                 }
+
+                scan = scan.next
             }
 
-            let evicted = .cachedBlocks[oldest]
+            let evictedRegion = oldest.region
             .removeCachedBlock(oldest)
-            .osFree(evicted.region)
+            .osFree(evictedRegion)
+            .recycleCachedBlock(oldest)
             count = atomicGet(ref .cachedBlockCount)
         }
 
+        let reused = .cachedBlockSpare
+        var block: *AllocatorCachedBlock
+        if reused
+        {
+            block = reused
+            .cachedBlockSpare = reused.next
+        }
+        else
+        {
+            let created = __bootstrapAlloc(#sizeof(AllocatorCachedBlock))
+            if not created
+            {
+                .mutex.unlock()
+                .osFree(region)
+                return
+            }
+
+            block = cast(*AllocatorCachedBlock, created)
+        }
+
         .cachedBlockStamp += 1
-        .cachedBlocks[atomicGet(ref .cachedBlockCount)] = {region, .cachedBlockStamp, now}
+        block.region  = region
+        block.stamp   = .cachedBlockStamp
+        block.freedAt = now
+        block.prev    = null
+        block.next    = .cachedBlocks
+        let head = .cachedBlocks
+        if head
+        {
+            head.prev = block
+        }
+
+        .cachedBlocks = block
         .cachedBlockBytes += committed
         atomicAddU64(ref .cachedBlockCount, 1)
         .mutex.unlock()
@@ -1936,12 +2018,25 @@ impl Allocator
     // Gives every cached block back to the operating system. The caller holds the mutex.
     mtd drainBlockCache()
     {
-        let count = atomicGet(ref .cachedBlockCount)
-        for i in count
+        var scan = .cachedBlocks
+        while scan
         {
-            .osFree(.cachedBlocks[i].region)
+            let next = scan.next
+            .osFree(scan.region)
+            __bootstrapFree(cast([*] void, scan))
+            scan = next
         }
 
+        scan = .cachedBlockSpare
+        while scan
+        {
+            let next = scan.next
+            __bootstrapFree(cast([*] void, scan))
+            scan = next
+        }
+
+        .cachedBlocks = null
+        .cachedBlockSpare = null
         .cachedBlockBytes = 0
         Swag.atomicStore(ref .cachedBlockCount, 0)
     }

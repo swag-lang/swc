@@ -15,19 +15,30 @@ impl Panel
     {
         // A planar picture costs half of what the packed one would, so the same budget buys twice
         // the run-ahead on exactly the streams whose key pictures are the most expensive.
-        .slotCount = prefetchSlotCount(.video.width(), .video.height(), .planar)
+        let frameBytes = videoPictureBytes(.video.width(), .video.height(), .planar)
+        let memorySlots = Hardware.freeMemoryShare(MinPrefetchBytes) / frameBytes
+        let processorSlots = cast(u64, Hardware.processorShare(MinWorkerQueuePictures, 4))
+        .slotCount = prefetchSlotCount(memorySlots, processorSlots)
+        let frameCount = .video.frameCount()
+        if frameCount
+        {
+            .slotCount = cast(u32, Math.min(cast(u64, .slotCount), frameCount))
+        }
+
         if .sceneViewport.x > 0 and .sceneViewport.y > 0
         {
             // A smaller cell can keep more frames ready for the same amount of memory.
-            const CellQueueBytes = 2 * 1024 * 1024_u64
+            const MinCellQueueBytes = 2 * 1024 * 1024_u64
             let width  = cast(u64, Math.min(.sceneViewport.x, cast(f32, .video.width())))
             let height = cast(u64, Math.min(.sceneViewport.y, cast(f32, .video.height())))
             let bytes  = Math.max(1, width * height * (.planar ? 3 : 6) / 2)
-            let budget = cast(u32, Math.clamp(CellQueueBytes / bytes, PrefetchMin, PrefetchMax))
-            .slotCount = Math.min(.slotCount, budget)
+            let budget = Hardware.freeMemoryShare(MinCellQueueBytes)
+            .slotCount = Math.min(.slotCount, prefetchSlotCount(budget / bytes, processorSlots))
         }
 
         .slots.resize(.slotCount)
+        .ready.reserve(.slotCount)
+        .freeSlots.reserve(.slotCount)
         .freeSlots.clear()
         for index in .slotCount
         {
@@ -973,7 +984,7 @@ impl Panel
             }
 
             // The end of the stream is the one place where the queue never reaches the mark.
-            if depth < rebufferPictureCount(.slotCount) and more
+            if depth < rebufferPictureCount(.slotCount, Hardware.processorShare(MinRebufferPictures)) and more
             {
                 return
             }

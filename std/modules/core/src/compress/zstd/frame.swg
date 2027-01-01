@@ -3,7 +3,7 @@
 using Core.Errors
 
 private const MinParallelBytes        = 1024_u64 * 1024
-private const MaxBufferedBytes        = 16 * MinParallelBytes
+private func maxBufferedBytes()->u64 => Hardware.memoryShare(16 * MinParallelBytes)
 
 private struct FrameRange
 {
@@ -64,21 +64,23 @@ private func decodeParallelFrames!{Output}(result: *Output, buffer: [..] const u
     where ends result
 {
     const Owned         = Output == Array!{u8}
-    const BatchSize     = 16_u64
-    const MaxKnownBytes = Owned ? MaxBufferedBytes : Swag.U64.Max
+    let batchSize = cast(u64, Hardware.processorShare(16))
+    let bufferedBytes = maxBufferedBytes()
+    let maxKnownBytes = Owned ? bufferedBytes : Swag.U64.Max
     var workspace: Array!{u8}
     var offset = 0_u64
     while offset < buffer.count
     {
-        var ranges: [BatchSize] FrameRange
+        var ranges: Array!{FrameRange}
+        ranges.resize(batchSize)
         let start    = offset
         let capacity = limit - result.count
-        let known    = Math.min(capacity, MaxKnownBytes)
-        let bounded  = Math.min(capacity, MaxBufferedBytes)
+        let known    = Math.min(capacity, maxKnownBytes)
+        let bounded  = Math.min(capacity, bufferedBytes)
         var inexact  = false
         var count    = 0_u64
         var planned  = 0_u64
-        while count < BatchSize and offset < buffer.count
+        while count < batchSize and offset < buffer.count
         {
             let frame = buffer[offset to]
             if frame.count < 4 or Math.readLittleEndian!{u32}(frame, 0) != Magic

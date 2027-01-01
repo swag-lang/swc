@@ -2,8 +2,7 @@
 
 using Swag
 
-// Huge blocks: a header-path block that committed more than the block cache budget, the live
-// header-path bytes bounded by 16 MiB and 256 MiB, may wait in the cache only while the cache is
+// Huge blocks: a header-path block that committed more than the block cache budget may wait in the cache only while the cache is
 // empty; the next cached block replaces it, and trim() releases it. Both reserve eight sizes per
 // power of two and grow in place inside that reservation.
 
@@ -65,7 +64,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
     let mid = allocTouched(itf, MidBytes)
     freeOne(itf, mid)
     Swag.require(allocator.cachedBlockCount == 1)
-    Swag.require(allocator.cachedBlocks[0].reserved < HugeBytes)
+    Swag.require(Swag.testAllocatorCachedBlockAt(ref allocator, 0).reserved < HugeBytes)
     Swag.require(allocator.stats().sizeCommitted < before + HugeBytes)
 
     allocator.trim()

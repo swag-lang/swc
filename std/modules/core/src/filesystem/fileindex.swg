@@ -401,7 +401,7 @@ impl Index
         where ends me
         where lends me
     {
-        const DirectoryLimit = 32
+        let directoryLimit = cast(u64, Hardware.processorShare(32))
         .failure.clear()
         if not .active
         {
@@ -410,7 +410,7 @@ impl Index
 
         var batches: Array!{DirectoryBatch}
         var next = .nextDir
-        while next < .entries.count and batches.count < DirectoryLimit and not Swag.isCancelled()
+        while next < .entries.count and batches.count < directoryLimit and not Swag.isCancelled()
         {
             let id = next
             next += 1

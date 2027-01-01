@@ -94,8 +94,8 @@ impl ImageCatalog
             let entry = .archive.tryFindEntry(path)
             if not kind.mediaType.count or
                not entry or
-               entry.uncompressedSize > LargePictureBytes or
-               .encodedBytes >= CatalogBytes
+               entry.uncompressedSize > largePictureBytes() or
+               .encodedBytes >= catalogBytes()
             {
                 return result
             }
@@ -113,12 +113,12 @@ impl ImageCatalog
                 return bytes
             }
 
-            if kind.converted or (bytes.count > EmbeddedPictureBytes and kind.mediaType != "image/svg+xml")
+            if kind.converted or (bytes.count > embeddedPictureBytes() and kind.mediaType != "image/svg+xml")
             {
                 bytes = reducedPicture(bytes.toSlice(), kind.mediaType, mediaType, natural, ref .simplified)
             }
 
-            if bytes.count > EmbeddedPictureBytes or .encodedBytes + bytes.count > CatalogBytes
+            if bytes.count > embeddedPictureBytes() or .encodedBytes + bytes.count > catalogBytes()
             {
                 return result
             }
@@ -144,11 +144,11 @@ impl ImageCatalog
     }
 }
 
-// A page holds pictures of up to `EmbeddedPictureBytes`; a larger file is read and drawn smaller.
-private const EmbeddedPictureBytes = 2 * 1024 * 1024_u64
-private const LargePictureBytes    = 64 * 1024 * 1024_u64
-private const CatalogBytes         = 8 * 1024 * 1024_u64
-private const LargePicturePixels   = 48 * 1024 * 1024_u64
+// A page holds pictures up to its shared byte budget; larger files are read and drawn smaller.
+private func embeddedPictureBytes()->u64 => Hardware.memoryShare(2 * 1024 * 1024_u64)
+private func largePictureBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024_u64)
+private func catalogBytes()->u64 => Hardware.memoryShare(8 * 1024 * 1024_u64)
+private func largePicturePixelLimit()->u64 => Hardware.memoryShare(48 * 1024 * 1024_u64) / 4
 private const ReducedLongestSide   = 1920
 
 private struct PictureKind
@@ -208,9 +208,9 @@ private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType:
     }
 
     var options = DecodeOptions{decodeMetadata: false, useDisplayColors: true}
-    options.maxInputBytes   = LargePictureBytes
-    options.maxPixels       = LargePicturePixels
-    options.maxDecodedBytes = LargePicturePixels * 4
+    options.maxInputBytes   = largePictureBytes()
+    options.maxPixels       = largePicturePixelLimit()
+    options.maxDecodedBytes = largePicturePixelLimit() * 4
     var image = catch decoder.decode(bytes, options) { return {} }
     if not image.isValid()
     {
@@ -247,7 +247,7 @@ private func encodedPicture(image: *Image, exact: bool, mediaType: *string)->Arr
                 return {}
             }
 
-            if bytes.count <= EmbeddedPictureBytes
+            if bytes.count <= embeddedPictureBytes()
             {
                 deref mediaType = "image/png"
                 return bytes
@@ -328,7 +328,7 @@ private func metafileHtml(bytes: [..] const u8, width, height: u32, description:
     }
 
     let markup = cast([..] const u8, picture.svg.toString())
-    if markup.count <= EmbeddedPictureBytes
+    if markup.count <= embeddedPictureBytes()
     {
         return imageMarkup(markup, "image/svg+xml", width, height, description)
     }

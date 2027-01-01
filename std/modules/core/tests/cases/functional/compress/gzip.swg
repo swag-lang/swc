@@ -99,7 +99,7 @@ const ReferenceText = "RFC 1952 test payload\n"
     let packed = expect gzip.compressParallel(data.toSlice(), .BestSpeed)
     let plain  = expect gzip.decompress(packed.toSlice(), maxOutputSize: data.count)
     Swag.require(Slice.equals(plain.toSlice(), data.toSlice()))
-    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Swag.workerCount() <= 1))
+    Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (Compress.deflateFragmentCount(data.count) == 1))
 
     let chunk     = data.toSlice()[until 65553]
     let small     = expect gzip.compressParallel(chunk)
@@ -113,7 +113,7 @@ const ReferenceText = "RFC 1952 test payload\n"
     Memory.withAllocator(allocator)
     {
         let fallback = expect gzip.compressParallel(data.toSlice(), .BestSpeed)
-        Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
+        Swag.require(Slice.equals(fallback.toSlice(), packed.toSlice()))
     }
 }
 

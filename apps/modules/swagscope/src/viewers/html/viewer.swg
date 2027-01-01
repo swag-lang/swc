@@ -14,7 +14,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
         return {}
     }
 
-    let source = catch Viewer.readTextPrefix(fileName, RichThumbnailHtmlLimit) { return {} }
+    let source = catch Viewer.readTextPrefix(fileName, richThumbnailHtmlLimit()) { return {} }
     return try renderRichDocumentThumbnail(source, maxSide, {ReadingColumn, ReadingColumn * 1.25}, colors)
 }
 

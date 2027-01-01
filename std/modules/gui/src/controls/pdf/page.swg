@@ -467,7 +467,7 @@ internal impl Page
             return 0
         }
 
-        let workers = Math.min(cast(u64, Swag.workerCount()), 8)
+        let workers = Math.min(cast(u64, Swag.workerCount()), cast(u64, Hardware.processorShare(8)))
         if workers <= 1 or .items.count >= ParallelItemThreshold
         {
             return workers

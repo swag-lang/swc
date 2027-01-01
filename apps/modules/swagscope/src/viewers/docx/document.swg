@@ -644,7 +644,7 @@ struct Document
 // formatting catalogs and embedded resources are unnecessary for a text card.
 func loadPreviewHtml(fileName: string)->String fail
 {
-    if Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
+    if Swag.isCancelled() or (try File.info(fileName)).size > richThumbnailPackageLimit()
     {
         return {}
     }
@@ -656,7 +656,7 @@ func loadPreviewHtml(fileName: string)->String fail
     }
 
     let parts  = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let source = try parts.text("word/document.xml", limit: RichThumbnailXmlLimit)
+    let source = try parts.text("word/document.xml", limit: richThumbnailXmlLimit())
     var scan   = Package.Scanner.create(source)
     var token: Package.Token
     var reader = Reader{theme: Package.OfficeTheme.defaults(), textPreview: true}
@@ -668,12 +668,12 @@ func loadPreviewHtml(fileName: string)->String fail
         }
 
         reader.readBodyToken(ref token)
-        if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > RichThumbnailHtmlLimit
+        if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > richThumbnailHtmlLimit()
         {
             return {}
         }
 
-        if reader.document.paragraphs >= RichThumbnailParagraphLimit and not reader.inParagraph
+        if reader.document.paragraphs >= richThumbnailParagraphLimit() and not reader.inParagraph
         {
             break
         }

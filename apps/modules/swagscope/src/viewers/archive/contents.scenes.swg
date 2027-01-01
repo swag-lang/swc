@@ -5,7 +5,7 @@ using Core, Swagscope.Viewers.Binary
 
 // Above this size, a model whose format cannot be read in part is taken to hold several objects:
 // telling for certain would mean loading it a second time beside its viewer.
-private const SceneProbeBytes = 64 * 1024 * 1024_u64
+private func sceneProbeBytes()->u64 => Hardware.memoryShare(64 * 1024 * 1024_u64)
 
 // The scene of one revision of a file, kept while the Explorer shows its objects.
 private struct SharedScene
@@ -255,7 +255,7 @@ private func collectModelPictures(path: string, kind: ContentsKind, collector: *
 // Tells whether the model at `path` has several objects, reading as little of it as its format allows.
 private func probeObjects(path: string, kind: ContentsKind)->bool fail
 {
-    if kind != .Gltf and (try File.info(path)).size > SceneProbeBytes
+    if kind != .Gltf and (try File.info(path)).size > sceneProbeBytes()
     {
         return true
     }

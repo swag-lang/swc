@@ -81,7 +81,7 @@ impl VideoCaptureSession
     // at periodic checks while recording; the default reserve is 64 MiB.
     // `quantizationQp` is 0 for exact pictures or 1 through 51 for quantized pictures.
     // It does not select a target bitrate.
-    // `sliceCount` divides a picture into 1 to 8 independently coded row bands.
+    // `sliceCount` divides a picture into independently coded row bands, one row at minimum.
     func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1, window: u64 = 0)->VideoCaptureSession fail
         where result from nothing
     {

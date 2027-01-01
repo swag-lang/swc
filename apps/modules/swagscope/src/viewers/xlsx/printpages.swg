@@ -7,7 +7,7 @@ private const PrintColumns     = 6_u64
 private const PrintRows        = 40_u64
 private const PrintPageLimit   = 512_u64
 private const PrintCellLimit   = 80_000_u64
-private const PrintTextLimit   = 8 * 1024 * 1024_u64
+private func printTextLimit()->u64 => Hardware.memoryShare(8 * 1024 * 1024_u64)
 private const PrintPixelLimit  = 4352.0_f32     // Includes Legal at the shared print writer's 300 dpi.
 private const PrintColumnWidth = 80.0_f32
 private const PrintRowHeight   = 16.0_f32
@@ -123,7 +123,7 @@ private impl PrintCapture
                         continue
                     }
 
-                    if .cells == PrintCellLimit or cell.text.count > PrintTextLimit - .bytes
+                    if .cells == PrintCellLimit or cell.text.count > printTextLimit() - .bytes
                     {
                         fail Errors.OverflowError{texts().err_PrintTooLarge}
                     }

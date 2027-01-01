@@ -3,11 +3,11 @@
 
 using Swag, Core
 
-private const MaxParallelFontReads = 4_u32
+private const MinParallelFontReads = 4_u32
 private const MinParallelFontBytes = 4_u64 * 1024 * 1024
 
 func fontReadWorkers(length: u64)->u32 =>
-    length >= MinParallelFontBytes ? Math.min(Swag.workerCount(), MaxParallelFontReads) : 0
+    length >= MinParallelFontBytes ? Math.min(Swag.workerCount(), Hardware.processorShare(MinParallelFontReads)) : 0
 
 private struct FontReadPart
 {
@@ -57,10 +57,12 @@ func readParallelFontRange(stream: *File.FileStream, offset: u64, buffer: [..] u
     let fd       = try stream.nativeFileDescriptor()
     let partSize = Memory.align(buffer.count / workers, 4096)
     let targets  = Swag.partsOf(buffer, partSize)
-    var parts: [MaxParallelFontReads] FontReadPart
-    parallel for |const fd, const offset, const partSize, const targets, ref parts| index in targets.count()
+    var parts: Array!{FontReadPart}
+    parts.resize(targets.count())
+    let slots = parts.toSlice()
+    parallel for |const fd, const offset, const partSize, const targets, slots| index in targets.count()
     {
-        parts[index] = readPositionalPart(fd, offset + index * partSize, targets[index])
+        slots[index] = readPositionalPart(fd, offset + index * partSize, targets[index])
     }
 
     // Return the contiguous prefix in file order, as a single stream read does.

@@ -312,7 +312,7 @@ func collectCompound(path: string, collector: *ContentsCollector) fail
             let title = Path.hasExtension(decoded.name, known) ? decoded.name : contentsName(decoded.name, known)
             if collector.wants(title, size)
             {
-                var bytes = try directory.readStream(id, Zip.PreviewLimit)
+                var bytes = try directory.readStream(id, Zip.previewLimit())
                 collector.take(#move bytes)
             }
         }
@@ -321,11 +321,11 @@ func collectCompound(path: string, collector: *ContentsCollector) fail
             switch name.toString()
             {
             case "Pictures", "Data", "WordDocument":
-                let data = try directory.readStream(id, Zip.PreviewLimit)
+                let data = try directory.readStream(id, Zip.previewLimit())
                 collectOfficePictures(data.toSlice(), collector)
 
             case "Workbook", "Book":
-                let data     = try directory.readStream(id, Zip.PreviewLimit)
+                let data     = try directory.readStream(id, Zip.previewLimit())
                 let drawings = workbookDrawings(data.toSlice())
                 collectOfficePictures(drawings.toSlice(), collector)
             }

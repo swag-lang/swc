@@ -753,8 +753,11 @@ internal impl PdfView
     // the count keeps a light document from being walked page by page, and the budget keeps a
     // heavy one from filling memory. The pages the viewport reaches are exempt from both, because
     // the frame about to run needs them.
-    const ResidentPageLimit  = 8_u64
-    const ResidentPageBudget = 32 * 1024 * 1024_u64
+    const MinResidentPageLimit  = 8_u64
+    const MinResidentPageBudget = 32 * 1024 * 1024_u64
+
+    mtd const residentPageLimit()->u64 => Hardware.itemShare(MinResidentPageLimit, 4 * 1024 * 1024_u64)
+    mtd const residentPageBudget()->u64 => Hardware.memoryShare(MinResidentPageBudget)
 
     // Lays the document out for the current viewport and scale, and publishes what can be
     // scrolled.
@@ -833,7 +836,7 @@ internal impl PdfView
         for
         {
             .adoptPage()
-            .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget)
+            .cache.trim(.app().renderer, keepFrom, keepTo, .residentPageLimit(), .residentPageBudget())
             if .cache.isLoading()
             {
                 break

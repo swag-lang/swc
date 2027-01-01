@@ -1,0 +1,1 @@
+[prompt 3] d66162bc84 fusionné en 4dacb9bb15 et poussé : réservation des unités pour sources runtime et sources générées. Avant : assertion DevMode sur Core ; après : pilote driver.runtime 4/4, Core check-only Linux/Windows et rerun après merge OK.

@@ -1,3 +1,3 @@
-updated: 20270101T074246Z
-doing: Reviewing Core sandbox boundaries
-files: std/modules/core/src/system/sandbox*; std/modules/core/tests/cases/{functional,integration}/system/sandbox*
+updated: 20270101T080706Z
+doing: Prompt 7: revue profonde des lecteurs TAR/ZIP Core, validations ciblées
+files: std/modules/core/src/compress/tar, std/modules/core/src/compress/zip, tests ciblés

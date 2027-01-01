@@ -13,7 +13,8 @@ using Core
 // ```
 //
 // The tests of the sums, the differences and the products of 32 and 64 bits are written without the flags, with
-// operations that every target has. This finds them again in front of a jump, once nothing else changes the instructions.
+// operations that every target has. An unsigned 16-bit sum by a constant can use its word carry too. This finds the tests
+// again in front of a jump, once nothing else changes the instructions.
 // The operation gets the form `Checked`, which keeps it from being written as an address. The comparison gets the
 // form `Carry` or `Overflow`, and only reads the result so that the operation stays.
 struct OverflowFlags
@@ -63,6 +64,7 @@ impl OverflowFlags
             let compare = ref body.insts[last.c]
             if compare.form != .None or
                compare.flags & (.MemA | .MemB) or
+               compare.type != .I16 and
                compare.type != .I32 and
                compare.type != .I64 or
                last.c < block.first
@@ -70,13 +72,19 @@ impl OverflowFlags
                 continue
             }
 
-            if .testNegation(cast(u32, index), last, compare)
+            if compare.type != .I16 and .testNegation(cast(u32, index), last, compare)
             {
                 continue
             }
 
             .first = block.first
             .count = 0
+            if compare.type == .I16
+            {
+                discard .testSum(compare, last.c, block.end - 1)
+                continue
+            }
+
             if .testSum(compare, last.c, block.end - 1)
             {
                 continue
@@ -212,6 +220,12 @@ private impl OverflowFlags
                 continue
             }
 
+            // Only an unsigned sum by a constant has a narrow checked encoding.
+            if compare.type == .I16 and (isSigned or not (sum.flags & .ImmB))
+            {
+                continue
+            }
+
             let from  = .body().indexOf(sum)
             let other = result == less ? more : less
             if sum.flags & .ImmB
@@ -233,7 +247,7 @@ private impl OverflowFlags
             }
         }
 
-        return not isSigned and .testDifference(compare, less, more, at, jump)
+        return compare.type != .I16 and not isSigned and .testDifference(compare, less, more, at, jump)
     }
 
     mtd testDifference(compare: *Inst, less, more, at, jump: u32)->bool

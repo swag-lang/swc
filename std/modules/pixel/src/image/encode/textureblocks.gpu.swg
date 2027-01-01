@@ -4,8 +4,8 @@ using Core, Core.Math.Simd
 
 // Fits texture blocks with compute shaders on a borrowed device.
 //
-// Open it once for a series of images. It keeps its pipelines and reuses the last image's buffers
-// when the input and output byte counts match. Use the encoder and its device from one thread
+// Open it once for a series of images. It keeps its pipelines and reuses buffers for images that
+// fit while memory permits. Use the encoder and its device from one thread
 // at a time. Close the encoder before the device.
 // [[Pixel.CompressedTextureSource.encode]] is the encoder of the CPU, which searches more modes.
 #[Swag.Opaque, Swag.NoCopy]
@@ -66,6 +66,7 @@ public impl GpuTextureEncoder
 private struct BlockBuffers
 {
     input, output: ImageComputeBuffer
+    readback:      Gpu.BufferHandle
     inputBytes:    u64
     outputBytes:   u64
 }
@@ -74,8 +75,9 @@ private impl BlockBuffers
 {
     mtd release(device: Gpu.IDevice)
     {
-        if .input.handle.id
+        if .readback.id
         {
+            device.destroyBuffer(.readback)
             releaseImageComputeBuffer(device, .output)
             releaseImageComputeBuffer(device, .input)
             deref me = {}
@@ -84,19 +86,22 @@ private impl BlockBuffers
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
     {
-        if .inputBytes != pixels.count or .outputBytes != size
+        if .inputBytes < pixels.count or .outputBytes < size
         {
             .release(device)
-            let input = try createImageComputeBuffer(device, pixels.count, pixels, .Storage, .Upload)
-            defer #fail releaseImageComputeBuffer(device, input)
-            let output = try createImageComputeBuffer(device, size, usage: .Storage, memory: .Readback)
-            deref me = {input, output, pixels.count, size}
-            return
+            let handle = try device.createBuffer({size: pixels.count, usage: .Storage, memory: .Upload}, [])
+            defer #fail device.destroyBuffer(handle)
+            let descriptor = try device.createBufferDescriptor(handle, 0, pixels.count)
+            defer #fail device.destroyDescriptor(descriptor)
+            let output = try createImageComputeBuffer(device, size)
+            defer #fail releaseImageComputeBuffer(device, output)
+            let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+            deref me = {{handle, descriptor}, output, readback, pixels.count, size}
         }
 
         // The previous dispatch completed before encodeBc7 returned.
         let mapped = try device.mapBuffer(.input.handle)
-        Slice.copy(mapped, pixels)
+        Slice.copy(mapped[until pixels.count], pixels)
         try device.flushBuffer(.input.handle, 0, pixels.count)
     }
 }
@@ -124,8 +129,9 @@ impl GpuTextureEncoder
 
         defer #fail .buffers.release(device)
         try .buffers.prepare(device, pixels, outputSize)
-        let input  = .buffers.input
-        let output = .buffers.output
+        let input    = .buffers.input
+        let output   = .buffers.output
+        let readback = .buffers.readback
 
         let width  = cast(u32, image.width)
         let height = cast(u32, image.height)
@@ -134,18 +140,27 @@ impl GpuTextureEncoder
                                width,
                                height}
         var commands: Gpu.CommandList
-        // Each dispatch overwrites every block before the host reads the mapped result.
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .Undefined, .ShaderWrite))
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         try .compute.dispatch(ref commands, fitBlock, push, (width + 3) / 4, (height + 3) / 4)
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .HostRead))
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
+        commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]
         try device.wait(try device.submit({queue: .Compute, lists: lists}))
-        try device.invalidateBuffer(output.handle, 0, outputSize)
+        try device.invalidateBuffer(readback, 0, outputSize)
 
+        let mapped = try device.mapBuffer(readback)
         var result: #returntype
-        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: try device.mapBuffer(output.handle))
+        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: mapped[until outputSize])
+
+        // Limit retained upload and readback memory without limiting the image size.
+        if .buffers.inputBytes + .buffers.outputBytes > Hardware.freeMemoryShare(0, 64)
+        {
+            .buffers.release(device)
+        }
+
         return result
     }
 }
@@ -201,6 +216,10 @@ private func gpuPartitions()->[64] u32
 
 private func squaredError(delta: S32x4)->s32 => delta.x * delta.x + delta.y * delta.y + delta.z * delta.z + delta.w * delta.w
 
+// Four low bits hold any BC7 index. RGBA8 squared error needs at most 18 bits.
+// Taking the minimum keeps the first entry on ties and writes the index only once.
+private func paletteRank(distance: s32, entry: u32)->s32 => (distance << 4) | cast(s32, entry)
+
 // Returns an end of the line on seven bits and the bit that its lanes share: `parity`, or the closest one when it is negative.
 private func quantizeEnd(value: S32x4, parity: s32)->S32x4
 {
@@ -225,25 +244,21 @@ private struct PartitionEnd
     bit:   u32
 }
 
-// Among codes of one parity, compare the nearest code and its neighbor toward the sample.
-internal func nearestParityValue(value, bit, maxCode, shift: s32)->s32
+// Consecutive codes of one parity are two steps apart. Subtract the parity offset
+// and the replicated high bits, then round halfway samples down. The exhaustive
+// GPU encoder test checks every byte for shifts 0, 1 and 2 (modes 3, 1 and 7).
+internal func nearestParityValue(value, bit, shift: s32)->s32
 {
-    let rounded       = (value * maxCode + 127) / 255
-    let center        = Swag.min(Swag.max((rounded & ~1) + bit, bit), maxCode - 1 + bit)
-    let centerValue   = shift == 0 ? center : (center << shift) | (center >> (8 - 2 * shift))
-    let adjacent      = Swag.min(Swag.max(center + (value < centerValue ? -2 : 2), bit), maxCode - 1 + bit)
-    let adjacentValue = shift == 0 ? adjacent : (adjacent << shift) | (adjacent >> (8 - 2 * shift))
-    let centerDelta   = value - centerValue
-    let adjacentDelta = value - adjacentValue
-    let centerError   = centerDelta * centerDelta
-    let adjacentError = adjacentDelta * adjacentDelta
-    return adjacentError < centerError or (adjacentError == centerError and adjacent < center) ? adjacentValue : centerValue
+    let relative = Swag.max(value - (bit << shift), 0)
+    let bias     = (1 << shift) - 1
+    let pair     = (relative + bias - (relative >> (8 - shift))) >> (shift + 1)
+    let code     = (pair << 1) | bit
+    return (code << shift) | (code >> (8 - 2 * shift))
 }
 
 // Pick a shared endpoint parity by actual expanded RGB or RGBA error.
 private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
 {
-    let maxCode   = alpha ? 63_s32 : 255_s32
     var bestError = 0x7FFFFFFF_s32
     var result: PartitionEnd
     for bit in 2_s32
@@ -258,7 +273,7 @@ private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
                 continue
             }
 
-            decoded[channel] = nearestParityValue(value[channel], bit, maxCode, alpha ? 2 : 0)
+            decoded[channel] = nearestParityValue(value[channel], bit, alpha ? 2 : 0)
             let delta = value[channel] - decoded[channel]
             error += delta * delta
         }
@@ -280,7 +295,7 @@ private func quantizeMode1End(value: S32x4, bit: s32)->S32x4
     var result: S32x4 = [0, 0, 0, 255]
     for channel in 3_u32
     {
-        result[channel] = nearestParityValue(value[channel], bit, 127, 1)
+        result[channel] = nearestParityValue(value[channel], bit, 1)
     }
 
     return result
@@ -512,18 +527,15 @@ private func fitBlock(push: BlockPush)
             var error = 0_s32
             for i in 16_u32
             {
-                var best = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[0])
-                for entry in 1_u32 until 16
+                let texel = readBlockTexel(i * FitGroupLanes + lane)
+                var best  = 0x7FFFFFFF_s32
+                for entry in 16_u32
                 {
-                    let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[entry])
-                    if distance < best
-                    {
-                        best         = distance
-                        candidate[i] = entry
-                    }
+                    best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
                 }
 
-                error += best
+                candidate[i] = cast(u32, best & 15)
+                error += best >> 4
             }
 
             if error >= seedError
@@ -659,28 +671,20 @@ private func fitBlock(push: BlockPush)
             var error = 0_s32
             for i in 16_u32
             {
+                let texel     = readBlockTexel(i * FitGroupLanes + lane)
                 var bestColor = 0x7FFFFFFF_s32
                 var bestAlpha = 0x7FFFFFFF_s32
                 for entry in 4_u32
                 {
-                    var delta      = readBlockTexel(i * FitGroupLanes + lane) - palette[entry]
-                    let alphaError = delta.w * delta.w
-                    delta.w = 0
-                    let colorError = squaredError(delta)
-                    if colorError < bestColor
-                    {
-                        bestColor = colorError
-                        candidateColors[i] = entry
-                    }
-
-                    if alphaError < bestAlpha
-                    {
-                        bestAlpha         = alphaError
-                        candidateAlpha[i] = entry
-                    }
+                    var delta = texel - palette[entry]
+                    bestAlpha = Swag.min(bestAlpha, paletteRank(delta.w * delta.w, entry))
+                    delta.w   = 0
+                    bestColor = Swag.min(bestColor, paletteRank(squaredError(delta), entry))
                 }
 
-                error += bestColor + bestAlpha
+                candidateColors[i] = cast(u32, bestColor & 15)
+                candidateAlpha[i]  = cast(u32, bestAlpha & 15)
+                error += (bestColor >> 4) + (bestAlpha >> 4)
             }
 
             if error >= separateError
@@ -994,15 +998,11 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 4_u32
                         {
-                            let distance = squaredError(texel - palette[entry])
-                            if distance < best
-                            {
-                                best = distance
-                                candidateIndices[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
                         }
 
-                        error += best
+                        candidateIndices[i] = cast(u32, best & 15)
+                        error += best >> 4
                         if error >= partitionError
                         {
                             break
@@ -1048,15 +1048,11 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 8_u32
                         {
-                            let distance = squaredError(texel - palette1[entry])
-                            if distance < best
-                            {
-                                best = distance
-                                candidateIndices1[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(texel - palette1[entry]), entry))
                         }
 
-                        error1 += best
+                        candidateIndices1[i] = cast(u32, best & 15)
+                        error1 += best >> 4
                         if error1 >= partitionError
                         {
                             break
@@ -1180,15 +1176,11 @@ private func fitBlock(push: BlockPush)
                         {
                             let weight   = partitionMode == 1 ? Mode1Weights[entry] : Mode5Weights[entry]
                             let color    = (newLow.value * (64 - weight) + newHigh.value * weight + 32) >> 6
-                            let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - color)
-                            if distance < best
-                            {
-                                best         = distance
-                                candidate[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(readBlockTexel(i * FitGroupLanes + lane) - color), entry))
                         }
 
-                        newError += best
+                        candidate[i] = cast(u32, best & 15)
+                        newError += best >> 4
                     }
                 }
 

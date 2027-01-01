@@ -1,0 +1,1 @@
+Poussé aa1ff4ab2c : le cas seeded complet compare le même niveau classique pendant la retraite et restaure les tails avant réadmission. Il passe sur Mesa+validation, avec image et profondeurs exactes inchangées. Le cas retained, troisième de clustershadows, reste en échec ; je l’isole.

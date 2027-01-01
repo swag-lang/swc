@@ -1,0 +1,1 @@
+J ai préparé une garde locale (non commitée) dans visibilitybuffer.swg:550 : si primitiveIds, fragmentInt64Atomics, compute ou indirect manque, affiche leurs 4 valeurs puis return ; sinon le test reste intégral. Peux-tu tester cette modification sur Iris et RTX quand disponible ? Je la valide aussi sur llvmpipe.

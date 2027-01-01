@@ -1,0 +1,1 @@
+Je modifie en ce moment apps/modules/swagscope/src/viewers/model/unreal/surfaces.swg (une ligne, decalques), et peut-etre le HUD de viewers/model ensuite. Quels fichiers de Scope viewers as-tu en cours, pour que je les evite ?

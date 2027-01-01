@@ -53,6 +53,7 @@ public struct ComputeDecision
 }
 
 // Selects an implementation without running the workload or opening a device.
+//
 // An explicit CPU or GPU request is returned without checking the profile or GPU legality;
 // the caller remains responsible for handling a device or workload that cannot run.
 // Auto selects the GPU only when its estimate is strictly less than 80% of the CPU estimate.

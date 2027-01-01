@@ -16,6 +16,7 @@ internal func __writeSignedText(buffer: *[IntegerTextCapacity] u8, value: s64)->
 }
 
 // Writes a signed integer at `start` and returns the index of its null terminator.
+//
 // The slice must have room from `start` for the sign, digits, and terminator.
 internal func writeSignedDecimalDigits(bytes: [..] u8, start: u64, value: s64)->u64
 {

@@ -12,7 +12,7 @@ func verifyVulkanChannels(hardware: bool) fail
     try encoder.open(device)
     defer encoder.close()
 
-    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130]]
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130], [1031, 1025]]
     {
         requireChannelBlocks(ref encoder, lineBlocksImage(size[0], size[1]))
     }

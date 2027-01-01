@@ -1,7 +1,6 @@
 """Measure Pixel on the Avocado maps without loading a renderer."""
 import argparse
 import json
-import statistics
 from pathlib import Path
 import struct
 import subprocess
@@ -11,7 +10,7 @@ import tempfile
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", action="store_true", help="report 2048 stage medians separately")
+    parser.add_argument("--bands", nargs="+", type=int, help="compare band counts for large color images")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     fixture = root / "apps/modules/swagscope/tests/fixtures/glb/avocado.glb"
@@ -32,24 +31,15 @@ def main():
             args.extend(["--run-arg", str(path)])
         command = [str(compiler), "run", "-f", "bench/bc45-benchmark/bc45.swgs",
                    "-e", "native", "-bc", "release", *args]
-        if not options.profile:
+        if not options.bands:
             return subprocess.call(command, cwd=root)
-        run = subprocess.run([*command, "--tag", "Pixel.ProfileChannels"], cwd=root,
-                             stdout=subprocess.PIPE, text=True)
-        groups = {}
-        for line in run.stdout.splitlines():
-            if line.startswith("channel_ns "):
-                _, channels, stride, *values = line.split()
-                groups.setdefault((channels, stride), []).append(list(map(int, values)))
-            elif "gpu_p50" not in line and "gpu_first" not in line:
-                print(line)
-        if run.returncode:
-            return run.returncode
-        if len(groups) != 6 or any(len(rows) != 21 for rows in groups.values()):
-            raise RuntimeError("Missing channel profiling samples")
-        for (channels, stride), rows in groups.items():
-            stages = [round(statistics.median(column) / 1000) for column in zip(*rows[1:])]
-            print(f"channels={channels} stride={stride} pack_record_submitWait_read_us={stages}")
+        for count in options.bands:
+            if count <= 0:
+                parser.error("band counts must be positive")
+            print(f"bands={count}", flush=True)
+            result = subprocess.call([*command, "--tag", f"Pixel.ChannelBands:u32={count}"], cwd=root)
+            if result:
+                return result
         return 0
 
 

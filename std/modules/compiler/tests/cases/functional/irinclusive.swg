@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -155,9 +156,22 @@ private func buildInclusive(module: *IrModule, type: IrType, isSigned: bool, sha
                         continue
                     }
 
-                    let wanted = cast(Main, plain.address(0))(it.first, it.last)
-                    Swag.require(cast(Main, closed.address(0))(it.first, it.last) == wanted, name.toString())
-                    Swag.require(cast(Main, program.address(0))(it.first, it.last) == wanted, name.toString())
+                    var wanted: u64
+                    #[Swag.Trusted("IrWriter emits main with the Main signature and C calling convention")]
+                    {
+                        wanted = cast(Main, plain.address(0))(it.first, it.last)
+                    }
+                    var afterClose: u64
+                    #[Swag.Trusted("IrWriter emits main with the Main signature and C calling convention")]
+                    {
+                        afterClose = cast(Main, closed.address(0))(it.first, it.last)
+                    }
+                    var afterOptimize: u64
+                    #[Swag.Trusted("IrWriter emits main with the Main signature and C calling convention")]
+                    {
+                        afterOptimize = cast(Main, program.address(0))(it.first, it.last)
+                    }
+                    Swag.require(afterClose == wanted and afterOptimize == wanted, name.toString())
                 }
             }
         }

@@ -149,7 +149,7 @@ and shared callees, including changes with equal instruction totals. Compare mem
 branches, spills and dependency chains per iteration or call. Resolve hot-path losses or explain
 the trade with its execution counts.
 
-Follow [Prompt 2](../../../backlog/repo.prompts.md#2-generated-code-performance-performance) for comparisons
+Follow [Prompt 10](../../../backlog/repo.prompts.md#10-generated-code-performance-performance) for comparisons
 with production compilers on matching contracts. Static evidence can justify keeping a change.
 A runtime gain needs a controlled before/after measurement on the affected workload.
 

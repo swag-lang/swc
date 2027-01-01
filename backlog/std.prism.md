@@ -388,6 +388,33 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
   the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
   pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Evidence from the frame path: when no prior frame is in flight and streaming needs service,
+  `advanceStreaming` submits its device step and waits for it before constructing the next frame.
+  With a frame in flight, publication instead runs in the device job after handover. The streaming
+  time budget is checked between operations, so one device or driver call can overrun it. Capture
+  `Wait for streaming step` and `Publish streamed assets` alongside frame times on a cold large
+  scene to establish how much each path contributes before changing their synchronization.
+- Evidence: `ImagePlanner.hasPendingInput` scans all demanded textures to recognize an unchanged
+  sample after the demand frame advances. In one native Release process on this shared Linux
+  machine, five hot samples of 25 scans took 392–542 µs with 10,000 sequential entries and
+  4,201–4,785 µs with 100,000. These isolated scans are not frame times; the check occurs on
+  streaming service and settled queries, not unconditionally on every frame. In a separate process,
+  a fixed permutation of the indices took 12,442–14,815 µs for 25 scans of 100,000 entries;
+  the 10,000-entry samples varied from 495 to 3,248 µs. Profile an actual large scene and its
+  access pattern before adding state to avoid the scan.
+- Progress: before reusing a material's last drawn pipeline, the renderer checks that it is still
+  usable. A shader-stage failure now falls back instead of returning the failed pipeline to the
+  draw. On Vulkan llvmpipe the visibility-buffer fault-injection test failed at the next render
+  on the previous code and passes with this check, including forward coverage and device-loss
+  propagation. The same test failed on the parent and passed on RTX 4050 at `3b4a9091b3`;
+  the cell-transition pipeline test passed there too.
+- Evidence: on Windows at `3b4a9091b3`, the visibility-buffer integration's masked compute case
+  stopped at its capability assertion on Intel Iris, and its streamed classic-level case reached
+  the assertion that no classic level was drawn on RTX 4050. The latter waits for drawn regions,
+  a count that can include packed cluster pages. On llvmpipe at `bb435f17b0` the same assertion
+  failed with zero classic draws, 3,460 resolved pixels and no differences from the forward image.
+  Compare against the parent on hardware and establish which geometry path was selected before
+  changing the test or renderer.
 - Terrain flight, RTX 4050 Laptop: an exact-pipeline trace at `839e200c12` recorded a 2.4 s
   submit interval with no individual GPU pass longer than 5.3 ms across the observed spikes.
   The GPU timestamp span includes the gap between submissions, so it does not establish a
@@ -513,6 +540,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
   fallback shading.
+- Evidence: an Unreal corridor in Scope Release on an integrated Intel Arc at 2,400x1,400,
+  Medium quality, textured direct light and no shadows averaged 86.8 ms over 34 images. The
+  reported GPU time was 65.9 ms, including 24.6 ms forward and 19.5 plus 3.3 ms G-buffer;
+  CPU time was 14.6 ms, including 1.35 ms streaming. CPU and GPU were constrained by the test
+  machine, so these are indicative only. After changing `material.swg`, with meshes and textures
+  cached, 187 pipelines remained queued after 82 s with seven lanes; none completed in a 25 s
+  capture and the walls still used fallback materials. Measure individual cook stages and the
+  moving camera before attributing the delay to the queue, shader compiler or driver.
 - Next: replay the demo with a cold native cache and record queue age, shader key, pass and
   native compile time. Check whether the opening view can prioritize the pipelines it draws
   while every pending material keeps its fallback. Verify queue completion and a navigable

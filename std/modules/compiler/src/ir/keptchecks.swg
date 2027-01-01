@@ -57,8 +57,8 @@ impl KeptChecks
                         kind = stopOf(function, inst.a)
                         kind = kind == NoValue ? stopOf(function, inst.b) : kind
                     }
-                    // A guard that still has its own body already counts at the call site.
-                    else if inst.op == .Call and isBorrow[inst.a] and not isBorrow[index]
+                    // A guard that still has its own body already counts at the call site. A question before a loop stops nothing.
+                    else if inst.op == .Call and isBorrow[inst.a] and not isBorrow[index] and inst.detail != GuardQuery
                     {
                         kind = Borrow
                     }

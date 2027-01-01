@@ -67,6 +67,45 @@ struct Need
     holds:    bool
 }
 
+// Describes a number of 64 bits in the turns of a loop: `offset`, plus each base, plus `factor` times a counter. All of it wraps
+// as addresses do.
+//
+// It is the address of a write of `size` bytes, or a number that must stay small, and at most `limit` once `size` is added to it.
+struct LoopRange
+{
+    bases:     [4] LoopTerm     // Numbers that the loop does not change
+    baseCount: u64
+    offset:    u64
+    size:      u64
+    factor:    u64     // Zero when the number stays the same
+    guard:     u32 = NoValue     // Function that checks the write, or [[Compiler.NoValue]] for a number
+    limit:     u32 = NoValue     // A number that the loop does not change, or [[Compiler.NoValue]]
+    counter:   LoopCounter
+}
+
+struct LoopTerm
+{
+    name:   u32
+    factor: u64
+}
+
+// Describes the numbers that a counter has where a loop reads it: from `seed` to `limit + reach`, when `seed` is on the good side
+// of `limit`, and when one more step does not leave the numbers of its type.
+struct LoopCounter
+{
+    name:     u32 = NoValue     // Its value at the start of a turn, or [[Compiler.NoValue]] for none
+    seed:     u32
+    limit:    u32
+    reach:    s64
+    step:     u64     // What it moves by at each turn
+    isDown:   bool
+    isSigned: bool
+    isStrict: bool     // `seed` must differ from `limit`
+}
+
+// Largest number that is small: the sum of two of them does not wrap.
+const SmallNumber = 1_u64 << 62
+
 private const TableWords   = 64_u64     // Records of a table whose fields are read
 private const MaxTableCode = 4096       // Instructions of a function whose tables are read
 
@@ -972,6 +1011,182 @@ impl GuardProver
 
         .needs.resize(first)
         return false
+    }
+
+    // Finds where the write that `inst` checks, in `block`, goes while `loop` runs. Returns false when nothing tells it.
+    //
+    // Only what the source of the loop gives is used, and not the tests that stop the program.
+    mtd findLoopWrite(function: *IrFunction, inst: *const IrInst, block, loop: u32, write: *LoopRange)->bool
+    {
+        .loop = loop
+        defer .loop = NoValue
+        let known   = unwrap .definitions
+        let address = function.arguments[inst.b]
+        let bytes   = function.arguments[inst.b + 1]
+        if known.isVariable[address] or known.isVariable[bytes] or not .constantOf(bytes).isKnown
+        {
+            return false
+        }
+
+        write.size  = .constantOf(bytes).bits
+        write.guard = inst.a
+        return write.size <= SmallNumber / 4 and .findTerms(address, block, write)
+    }
+
+    // Finds what makes the test that ends `block` pass at each turn of `loop`: numbers that grow with a counter, and that only have
+    // to pass at both ends. Adds them to `ranges`, or returns false.
+    //
+    // `a + b < a` tells that a sum of two numbers is too large, which it is not when both are small.
+    mtd findTestRanges(function: *IrFunction, block, loop: u32, ranges: *Array!{LoopRange})->bool
+    {
+        .loop = loop
+        defer .loop = NoValue
+        let place = function.blocks[block]
+        let last  = .code[place.first + place.count - 1]
+        let test  = .definitionOf(last.dst)
+        if not test or test.type != .I64 or test.op != .LtU and test.op != .LeU
+        {
+            return false
+        }
+
+        let stops = isStop(function, last.a)
+        let sum   = .definitionOf(test.a)
+        if stops and test.op == .LtU and sum and sum.op == .Add and (sum.a == test.b or sum.b == test.b)
+        {
+            for part in [sum.a, sum.b]
+            {
+                let bits = .constantOf(part)
+                if bits.isKnown and bits.bits <= SmallNumber
+                {
+                    continue
+                }
+
+                var range: LoopRange
+                if not .findTerms(part, block, ref range)
+                {
+                    return false
+                }
+
+                ranges.add(range)
+            }
+
+            return true
+        }
+
+        let limit = stops ? test.a : test.b
+        var range = LoopRange{limit: limit, size: stops == (test.op == .LeU) ? 1_u64 : 0_u64}
+        if not .isBefore(limit) or not .findTerms(stops ? test.b : test.a, block, ref range)
+        {
+            return false
+        }
+
+        ranges.add(range)
+        return true
+    }
+
+    // Takes apart a number that `block` reads. `.loop` is set.
+    mtd findTerms(value, block: u32, write: *LoopRange)->bool
+    {
+        const MaxTerms = 16
+
+        var terms: [MaxTerms] LoopTerm
+        var count = 1_u64
+        terms[0] = {value, 1}
+        for _ in MaxTerms where count != 0
+        {
+            count -= 1
+            let term = terms[count]
+            let bits = .constantOf(term.name)
+            if bits.isKnown
+            {
+                write.offset += #wrap term.factor * #wrap bits.bits
+                continue
+            }
+
+            if .isBefore(term.name)
+            {
+                if write.baseCount == write.bases.count
+                {
+                    return false
+                }
+
+                write.bases[write.baseCount] = term
+                write.baseCount += 1
+                continue
+            }
+
+            if .names[term.name].input != NoValue
+            {
+                if not .addCounter(term.name, block, null, write)
+                {
+                    return false
+                }
+
+                write.factor += #wrap term.factor
+                continue
+            }
+
+            let def = .definitionOf(term.name)
+            if not def or count + 2 > MaxTerms
+            {
+                return false
+            }
+
+            switch def.op
+            {
+            case .Copy:
+                terms[count] = {def.a, term.factor}
+                count        += 1
+
+            case .Add, .Sub:
+                terms[count]     = {def.a, term.factor}
+                terms[count + 1] = {def.b, def.op == .Add ? term.factor : 0 - #wrap term.factor}
+                count            += 2
+
+            case .Mul, .Shl:
+                let factor = .constantOf(def.b)
+                if not factor.isKnown
+                {
+                    return false
+                }
+
+                terms[count] = {def.a, term.factor * #wrap (def.op == .Mul ? factor.bits : 1_u64 << cast(u32, factor.bits & 63))}
+                count        += 1
+
+            case .ExtendU, .ExtendS:
+                // The counter stays among the numbers of its type, and so does the next one.
+                let isSigned = def.op == .ExtendS
+                let whole    = .beforeCopy(def.a)
+                let next     = .definitionOf(whole)
+                let isNext   = next and (next.op == .Add or next.op == .Sub)
+                let name     = isNext ? .beforeCopy(next!.a) : whole
+                if .names[name].input == NoValue or not .addCounter(name, block, ref isSigned, write)
+                {
+                    return false
+                }
+
+                let counter = ref write.counter
+                if isNext
+                {
+                    let end = counter.isStrict ? 1_s64 : 0_s64
+                    if .nextOf(name).name != whole or counter.reach != (counter.isDown ? end : -end)
+                    {
+                        return false
+                    }
+
+                    let move = counter.isDown ? 0 - #wrap counter.step : counter.step
+                    write.offset += #wrap term.factor * #wrap move
+                }
+
+                write.factor += #wrap term.factor
+
+            default: return false
+            }
+        }
+
+        // The distance between two turns is short enough for the size of the range to be computed without wrapping.
+        const MaxFactor = 1_u64 << 20
+        return count == 0 and (write.factor <= MaxFactor or 0 - #wrap write.factor <= MaxFactor)
     }
 
     // Returns the value of the function that holds a name.
@@ -2485,6 +2700,113 @@ private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
 // Loops.
 private impl GuardProver
 {
+    // Returns what a merge at the start of a loop becomes in the next turn, and its constant distance when it has one.
+    mtd nextOf(name: u32)->struct {name: u32, isKnown, isDown: bool, step: u64}
+    {
+        const MaxStep = 1_u64 << 20
+
+        let graph  = unwrap .graph
+        let header = graph.loops[.loop].header
+        let phi    = .names[name]
+        let paths  = graph.predecessorsOf(header)
+        if phi.block != header or phi.input == NoValue or paths.count != 2
+        {
+            return {NoValue, false, false, 0}
+        }
+
+        let back = graph.isInLoop(paths[0], .loop) ? 0_u32 : 1_u32
+        let next = .beforeCopy(.inputs[phi.input + back])
+        let step = .definitionOf(next)
+        if not step or step.op != .Add and step.op != .Sub or .beforeCopy(step.a) != name
+        {
+            return {next, false, false, 0}
+        }
+
+        let part = .constantOf(step.b)
+        let bits = part.bits
+        let less = (0 - #wrap bits) & maskOf(phi.type)
+        if not part.isKnown or bits == 0 or bits > MaxStep and less > MaxStep
+        {
+            return {next, false, false, 0}
+        }
+
+        return {next, true, (step.op == .Sub) != (bits > MaxStep), bits > MaxStep ? less : bits}
+    }
+
+    // Takes a merge as the counter of a write in `block`. `sign` tells how the write extends it, when it does.
+    mtd addCounter(name, block: u32, sign: maybe *const bool, write: *LoopRange)->bool
+    {
+        let counter = ref write.counter
+        if counter.name != NoValue
+        {
+            return counter.name == name and (not sign or deref sign == counter.isSigned)
+        }
+
+        let graph  = unwrap .graph
+        let f      = unwrap .function
+        let header = graph.loops[.loop].header
+        let next   = .nextOf(name)
+        if not next.isKnown
+        {
+            return false
+        }
+
+        let paths = graph.predecessorsOf(header)
+        let back  = graph.isInLoop(paths[0], .loop) ? 0_u32 : 1_u32
+        let seed  = .inputs[.names[name].input + (1 - back)]
+        if graph.isInLoop(paths[1 - back], .loop) or not .isBefore(seed)
+        {
+            return false
+        }
+
+        for exit in graph.order where graph.loopOf[exit] == .loop and graph.dominates(exit, paths[back])
+        {
+            let place = f.blocks[exit]
+            let last  = .code[place.first + place.count - 1]
+            if last.op != .Branch or graph.isInLoop(last.a, .loop) == graph.isInLoop(last.b, .loop)
+            {
+                continue
+            }
+
+            let stays = graph.isInLoop(last.a, .loop)
+            let test  = .definitionOf(last.dst)
+            if isStop(f, stays ? last.b : last.a) or not test or test.b == NoValue
+            {
+                continue
+            }
+
+            // `x` stays below `y`, or above it.
+            let isApart  = test.op == (stays ? IrOp.Ne : IrOp.Eq)
+            let isOrder  = test.op == .LtU or test.op == .LtS or test.op == .LeU or test.op == .LeS
+            let isStrict = isApart or stays == (test.op == .LtU or test.op == .LtS)
+            if not isApart and not isOrder or isApart and next.step != 1
+            {
+                continue
+            }
+
+            let isSigned = isApart ? sign and deref sign : test.op == .LtS or test.op == .LeS
+            let first    = .beforeCopy(test.a)
+            let isFirst  = first == name or first == next.name
+            let tested   = isFirst ? first : .beforeCopy(test.b)
+            let limit    = isFirst ? test.b : test.a
+            if tested != name and tested != next.name or
+               not .isBefore(limit) or
+               sign and deref sign != isSigned or
+               not isApart and (isFirst == stays) == next.isDown
+            {
+                continue
+            }
+
+            // Before its test, the counter can be one step farther.
+            let isTested = tested == next.name or exit != block and graph.dominates(exit, block)
+            let end      = (isStrict ? -1_s64 : 0_s64) + (isTested ? 0_s64 : cast(s64, next.step))
+            deref counter = LoopCounter{name, seed, limit, next.isDown ? -end : end, next.step, next.isDown, isSigned, isStrict}
+            return true
+        }
+
+        return false
+    }
+
     // A comparison adds at most one per turn. Leave enough room in the
     // initial sum for every back edge and the last turn, which can fail.
     mtd canCount(condition, loop: u32)->bool
@@ -2742,6 +3064,12 @@ private impl GuardProver
         const MaxOffset = 0x7FFF_FFFF_s64
 
         let question = ref need.question
+        if need.op == .Const and question.base == question.value and question.isSigned == question.isBaseSigned
+        {
+            // A number compared with itself: nothing before the loop can change the answer.
+            return question.offset.isZero() or question.offset.isNegative() == question.isLeast
+        }
+
         if need.op == .Const and question.base == NoValue
         {
             let type = .names[question.value].type

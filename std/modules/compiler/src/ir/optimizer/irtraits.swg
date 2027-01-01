@@ -145,6 +145,13 @@ func signedOf(bits: u64, type: IrType)->s64
 #[Swag.Inline]
 func onlyFollowsRay(inst: *const IrInst)->bool => inst.op == .Device and followsRay(deviceCallOf(inst.detail))
 
+// Tells whether `inst` is the check of a write, which stops the program or changes nothing that it reads.
+//
+// What is in memory stays known after it. The stores stay on their side of it, since a program that it stops shows what was
+// written before, and an access that it protects does not come before it.
+#[Swag.Inline]
+func onlyChecks(inst: *const IrInst)->bool => inst.op == .Call and inst.detail - #wrap GuardCall <= GuardQuery - GuardCall
+
 // Tells whether `op` runs another function.
 #[Swag.Inline]
 func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect

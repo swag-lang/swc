@@ -677,7 +677,7 @@ private impl ValueNumbering
     // Returns whether another search for the context of the thread could give another one after `inst`.
     mtd changesContext(inst: *const IrInst)->bool
     {
-        return isCall(inst.op) and not .findsContext(inst)
+        return isCall(inst.op) and not .findsContext(inst) and not onlyChecks(inst)
     }
 
     mtd findsContext(inst: *const IrInst)->bool => inst.op == .Call and .module!.functions[inst.a].findsContext
@@ -918,6 +918,7 @@ private impl ValueNumbering
                inst.op <= .CallIndirect and
                traitsOf(inst.op) & .Effect and
                not onlyFollowsRay(inst) and
+               not onlyChecks(inst) and
                not (isKnown and .own.hasAny and .own.of(inst.a) != NoValue)
     }
 
@@ -934,7 +935,7 @@ private impl ValueNumbering
         case .Store, .MemCopy, .MemZero:
             return .own.of(inst.a) != NoValue
 
-        case .Call:
+        case .Call where not onlyChecks(inst):
             for value, i in .function!.argumentsOf(inst) where .own.holds(.rootOfValue(value)) and .callees.ofArgument(inst, i).isWritten
             {
                 return true
@@ -1024,6 +1025,15 @@ private impl ValueNumbering
                 .define(inst.dst, number)
             }
 
+            return
+        }
+
+        if onlyChecks(inst)
+        {
+            // The stores before it can be seen when it stops the program.
+            .unreadCount = 0
+            .emit(deref inst)
+            .defineUnknown(inst.dst)
             return
         }
 

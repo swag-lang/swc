@@ -188,7 +188,8 @@ private impl LoopStores
                 else if traits & .Effect and
                         not (traits & .Ends) and
                         inst.op != .Prefetch and
-                        not onlyFollowsRay(inst)
+                        not onlyFollowsRay(inst) and
+                        not onlyChecks(inst)
                 {
                     .isOpen[loop] = true
                 }

@@ -367,6 +367,19 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   stay within the noise (1.20 s before and after, best of 28). The 12 kernels where safety costs the most do not change: what they pay is
   the overflow and index checks, and the loops that these keep from vectors. A program that writes in the fields of its
   accounts while a call holds one of them goes from 2.3 to 1.5 times its time in `release`.
+- Evidence: most loops of real programs that have vectors in `release` lost them in `release-safe`: 527 of 565 in `swc`, 1084 of
+  1401 in the modules of `std`, 1516 of 1954 in the applications (`53dd18ae36`). About 65% of them have a guard of borrowed values.
+  `loopguardmover.swg` now asks about all the writes of a loop before it, and tests the ends of `4 * i + 3`. The loops with vectors in
+  `release-safe` go from 52 to 106, from 352 to 627 and from 475 to 1010. A GIF is decoded in 2.5 ms in place of 3.8 (1.8 in
+  `release`); the other formats that take over 1 ms stay within 4%, which is the noise. A program that
+  mixes voices while a call holds one goes from 1.94 to 0.12 s (0.04 in `release`).
+- Evidence: this changes what runs and not what `--show-checks` counts, as the loop that was written stays: 90851 then 90915 tests in
+  `swc`, 763527 then 762959 in the applications. `sema` of `core` stays within the noise (1.23 s, median of 12). The code in
+  `release-safe` is 0.4% larger for `swc`.
+- Evidence: the loops of `imix`, `knapsack`, `floyd`, `dct`, `edit` and `wrap` do not change. They test whether a sum or a product
+  of numbers that they just read from memory overflows, which nothing known before the loop can tell. In the small loops with such a
+  test, the first one that stays most often in `swc`, `std` and the applications is an index read from memory, then a count that a write
+  of the loop could change.
 - Evidence: without the test of the writes, `sema` of `core` would gain about 0.15 s of 1.26, and without the work of
   `__valueBorrowEnter` and `__valueBorrowLeave` about 0.18. Each of these two takes a lock. Block counters of 32 bits, and
   consecutive ones for a page, change nothing.

@@ -76,8 +76,9 @@ impl LoopInvariantMover
                 .groupInvariants(function, graph, inst, block)
                 .maskSelection(function, graph, inst, block)
                 let loop = .outermostLoop(function, graph, inst, at, block, certain)
-                if traitsOf(inst.op) & .Divides
+                if traitsOf(inst.op) & .Divides or onlyChecks(inst)
                 {
+                    // What follows does not run when the program stops here.
                     certain = false
                 }
 

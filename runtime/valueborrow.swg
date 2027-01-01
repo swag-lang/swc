@@ -495,10 +495,58 @@ func __valueBorrowIsApart(address: *void, size: u64)->bool
     return known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
 }
 
+// Returns whether no open borrow touches a range, which a loop is about to write. It can also be false when the range wraps.
+#[Swag.NoInline]
+private func valueBorrowIsFree(start, size: u64)->bool
+{
+    // Marks are read up to this size. The records tell for larger ranges.
+    const MaxMarked = 1024_u64
+
+    if size == 0 or size - 1 > ~start
+    {
+        return false
+    }
+
+    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
+    if known != 0
+    {
+        let extent = cast(*ValueBorrowExtent, known)
+        if not valueBorrowMayOverlap(extent, start, size)
+        {
+            return true
+        }
+
+        if size <= MaxMarked
+        {
+            // Each cell tells about its block and the next one.
+            let last = (start + (size - 1)) >> ValueBorrowBlockShift
+            var held = Swag.atomicLoad(ref extent.wide)
+            for var block = start >> ValueBorrowBlockShift; block <= last; block += 2
+            {
+                held |= Swag.atomicLoad(ref extent.blocks[valueBorrowBlockCell(block)])
+            }
+
+            if held == 0
+            {
+                return true
+            }
+        }
+    }
+
+    var found: ValueBorrowConflict
+    discard valueBorrowExtent()
+    return not valueBorrowFind(start, size, ref found)
+}
+
 // Makes the full test of a write for which the short one does not hold. It returns false, so that a guard ends by a jump here.
 #[Swag.NoInline]
-func __valueBorrowStore(address: *void, size: u64, location: *const SourceCodeLocation)->bool
+func __valueBorrowStore(address: *void, size: u64, location: maybe *const SourceCodeLocation)->bool
 {
+    if not location
+    {
+        return valueBorrowIsFree(cast(u64, address), size)
+    }
+
     __valueBorrowWrite(address, size, location)
     return false
 }
@@ -550,38 +598,43 @@ private func valueBorrowCheck(start, size: u64, location: *const SourceCodeLocat
         return
     }
 
-    let registry = valueBorrowRegistry()
-    let wide     = ref registry.shards[ValueBorrowWideShard]
     var found: ValueBorrowConflict
-    if Swag.atomicLoad(cast(*u64, ref wide.head)) != 0 and valueBorrowOverlaps(wide, start, size, ref found)
+    if valueBorrowFind(start, size, ref found)
     {
         valueBorrowPanic(start, size, ref found, location)
+    }
+}
+
+// Looks in the registry for an open borrow that touches a range, which is not empty.
+private func valueBorrowFind(start, size: u64, found: *ValueBorrowConflict)->bool
+{
+    let registry = valueBorrowRegistry()
+    let wide     = ref registry.shards[ValueBorrowWideShard]
+    if Swag.atomicLoad(cast(*u64, ref wide.head)) != 0 and valueBorrowOverlaps(wide, start, size, found)
+    {
+        return true
     }
 
     // A write inside one page needs just its shard, including when the page was never published.
     const PageSize = 1_u64 << ValueBorrowPageShift
     if size <= PageSize - (start & (PageSize - 1))
     {
-        let index = valueBorrowPageIndex(start >> ValueBorrowPageShift)
-        if valueBorrowOverlaps(ref registry.shards[index], start, size, ref found)
-        {
-            valueBorrowPanic(start, size, ref found, location)
-        }
-
-        return
+        return valueBorrowOverlaps(ref registry.shards[valueBorrowPageIndex(start >> ValueBorrowPageShift)], start, size, found)
     }
 
     var candidates = valueBorrowCandidates(start, size, Swag.atomicLoad(ref registry.published))
     while candidates != 0
     {
         let index = Swag.trailingZeros(candidates)
-        if valueBorrowOverlaps(ref registry.shards[index], start, size, ref found)
+        if valueBorrowOverlaps(ref registry.shards[index], start, size, found)
         {
-            valueBorrowPanic(start, size, ref found, location)
+            return true
         }
 
         candidates &= candidates - 1
     }
+
+    return false
 }
 
 // Appends text to a fixed report buffer, cutting it at the buffer's end.

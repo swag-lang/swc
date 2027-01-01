@@ -159,6 +159,17 @@ const ClosureCall = 1_u32
 // and the byte count. It returns zero exactly when the ranges compare equal.
 internal const ByteOrderCall = 2_u32
 
+// Marks a direct call that asks whether a write is free: its arguments are the address, the number of bytes and the place in
+// the sources. It stops the program or returns, and changes nothing that the program reads. See [[Compiler.onlyChecks]].
+internal const GuardCall = 3_u32
+
+// Marks the same call in a loop whose writes [[Compiler.LoopGuardMover]] has already asked about before it.
+internal const LoopGuardCall = 4_u32
+
+// Marks a call that only asks whether bytes are free, without a place in the sources: the program continues whatever the
+// answer is.
+internal const GuardQuery = 5_u32
+
 // Stands for a value that is absent, such as the result of a call to a function without one.
 const NoValue = Swag.U32.Max
 

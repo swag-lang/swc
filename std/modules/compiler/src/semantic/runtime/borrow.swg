@@ -85,8 +85,10 @@ const BorrowText = """
 
     // Returns whether no call holds anything from the address to the end of the next block of 64 bytes. The writes that
     // follow in these bytes use the answer, see [[shareWriteGuards]].
+    //
+    // Without a location, it only returns whether no call holds one of the bytes of the range, for the writes of a loop.
     #[Swag.NoInline]
-    func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)->bool
+    func __guardWrite(address: *void, size: u64, location: maybe *const SourceCodeLocation)->bool
     {
     if __isInterpreted == 0
     {
@@ -94,6 +96,7 @@ const BorrowText = """
     return __valueBorrowStore(address, size, location)
     }
 
+    if not location { return false }
     __guardHeld(cast(u64, address), size, location)
     return false
     }
@@ -536,7 +539,7 @@ func guardWrites(body: *Body)
         target.arguments.add(address)
         target.arguments.add(bytes)
         target.arguments.add(source)
-        written.add(IrInst{op: .Call, type: .I8, dst: target.addValue(.I8), a: guard, b: first, position: position, imm: 3})
+        written.add(IrInst{op: .Call, type: .I8, dst: target.addValue(.I8), a: guard, b: first, position: position, detail: GuardCall, imm: 3})
         written.add(inst)
     }
 

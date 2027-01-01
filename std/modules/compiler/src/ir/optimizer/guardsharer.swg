@@ -185,7 +185,7 @@ private impl GuardSharer
     {
         reset(ref .guardAt, f.code.count, NoValue)
         reset(ref .isBase, f.values.count, false)
-        for ref inst, i in f.code where inst.op == .Call and inst.a == guard and inst.imm == 3
+        for ref inst, i in f.code where inst.op == .Call and inst.a == guard and inst.detail != GuardQuery and inst.imm == 3
         {
             let size = f.arguments[inst.b + 1]
             if known.isVariable[size] or known.at[size] == NoValue

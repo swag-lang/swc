@@ -582,8 +582,11 @@ private func dropFreeWrites(module: *IrModule, names: *ModuleNames, guards: [3] 
                 continue
             }
 
-            deref it.inst = {op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: it.inst.position}
-            changed       = true
+            // All bytes are free for what asks before a loop.
+            let isQuery = it.inst.detail == GuardQuery
+            deref it.inst = {op: isQuery ? .Const : .Nop, type: it.inst.type, dst: isQuery ? it.inst.dst : NoValue, a: NoValue, b: NoValue,
+                             position: it.inst.position, imm: isQuery ? 1_u64 : 0_u64}
+            changed = true
         }
 
         if changed

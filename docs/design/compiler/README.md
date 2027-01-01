@@ -395,10 +395,16 @@ it, so discuss the contract before the code.
   in a sum, whatever the signs, so that `a - (b - x)` becomes `x + (a - b)`, and makes `c ? 0 : x` a mask of `x` when `c`
   does not change: the choice is made once.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
-- `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
+- `loopguardmover.swg` tests once, before a small loop without another call than the guards of writes, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
   runs. When it does not, the loop that was written runs: its first turns happen, and the program stops at the same place.
-  Only a loop whose tests can all go is copied. `--show-checks` still counts the tests of the loop that was written.
+  Only a loop whose tests can all go, or all but one, is copied. `--show-checks` still counts the tests of the loop that was written.
+  A test on a number that grows with the turns, such as `4 * i + 3 < count`, only has to pass at both ends. The guards of
+  borrowed values become one question to the runtime about all the bytes that the loop can write, which stops nothing: when
+  a call holds one of them, the loop that was written runs and stops at the same write. A loop with an atomic operation
+  keeps its guards, as another thread could take a value meanwhile. A loop of less than four turns runs as it was written.
+- The guard of a write changes nothing that the program reads, so what is in memory stays known after it. It reads everything:
+  no store moves across it, since a program that it stops shows what was written before.
 - `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.

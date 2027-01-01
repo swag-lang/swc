@@ -951,6 +951,78 @@ func guardsOfWrite(body: string)->GuardCount
     Swag.require(atomic.shared == 0, Format.toString("% asking, % shared", atomic.asking, atomic.shared).toString())
 }
 
+const LoopWrites = """
+
+    struct Item { first, second: u64 }
+    var g_Cells: [64] Item
+    var g_Flag:  u64
+    #[Swag.NoInline]
+    func keep(value: u64) { g_Flag = value }
+    #[Swag.NoInline]
+    func read(value: Item, cells: [..] Item, count: u64)->u64
+    {
+        write(cells, count)
+        return value.first + value.second
+    }
+
+    """
+
+struct LoopGuards
+{
+    queries: u32     // Calls that ask before a loop
+    checks:  u32     // Checks of one write
+}
+
+// Counts what the native code of the function `write` tests, for a program that has to write `output`.
+func guardsOfLoop(body: string, output = "0")->LoopGuards
+{
+    const Main = "#main { Swag.print(read(g_Cells[63], g_Cells[0 until 60], 40), g_Cells[39].first) }"
+    let parsed  = ParsedSources.from([LoopWrites, body, Main])
+    var lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true}})
+    Swag.require(lowered.errorCount == 0)
+    let program = expect finishProgram(ref lowered, parsed.sources.toSlice(), {})
+    let process = runCompiled(ref program)
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == output, process.standardOutput())
+
+    var result: LoopGuards
+    let functions = lowered.module.functions.toSlice()
+    for ref code in functions where code.name == "write"
+    {
+        for ref inst in code.code where inst.op == .Call and functions[inst.a].name == "Swag.__guardWrite"
+        {
+            result.queries += inst.detail == GuardQuery ? 1 : 0
+            result.checks  += inst.detail == GuardQuery ? 0 : 1
+        }
+    }
+
+    return result
+}
+
+// Runs a loop, and requires these counts in its code.
+func requireLoop(body: string, output: string, queries, checks: u32)
+{
+    let source = Format.toString("#[Swag.NoInline]\nfunc write(cells: [..] Item, count: u64)\n{\n%\n}", body)
+    let found  = guardsOfLoop(source.toString(), output)
+    Swag.require(found.queries == queries and found.checks == checks, Format.toString("%: % queries, % checks", body, found.queries, found.checks).toString())
+}
+
+// A loop asks once about all that it writes, and what it writes in one element is one range. The loop as it is written stays
+// for when a call holds a part of it.
+#test
+{
+    requireLoop("for i in count { cells[i].first = i }", "039", 1, 1)
+    requireLoop("for i in count\n{\ncells[i].first = i\ncells[i].second = 1\n}", "039", 1, 2)
+    requireLoop("var i = count\nwhile i > 0\n{\ni -= 1\ncells[i].first = i\n}", "039", 1, 1)
+    requireLoop("for i in count / 2 { cells[2 * i + 1].first = i }", "019", 1, 1)
+
+    // Nothing tells before the loop where it writes.
+    requireLoop("for i in count { cells[cells[i].second].first = i }", "00", 0, 1)
+
+    // Another thread, or a call, can hold a value between two turns.
+    requireLoop("for i in count\n{\ncells[i].first = i\nSwag.atomicStore(ref g_Flag, i)\n}", "039", 0, 2)
+    requireLoop("for i in count\n{\ncells[i].first = i\nkeep(i)\n}", "039", 0, 1)
+}
+
 // The proofs name the functions by their index. They go when others leave the program before its end, and the checks stay.
 #test
 {

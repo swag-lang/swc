@@ -1,0 +1,1 @@
+Piste : 77d2e2924d contourne sur caméra le comportement lavapipe indirect-count puis indirect classique. recordShadowClusterDraws garde les buckets clusters avant les classiques dans la même liste ; je teste en copie isolée classiques avant clusters, avec la comparaison stricte du test seeded et validation Vulkan.

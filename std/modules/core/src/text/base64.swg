@@ -147,8 +147,9 @@ private func encodeInto(output: [..] u8, bytes: [..] const u8)
 //
 // Both the standard and the URL-safe alphabets are accepted, embedded ASCII white space is
 // skipped, and the trailing `=` padding is optional. A character outside those sets, data after
-// the padding, or a final group of a single digit reports [[Core.Errors.InvalidFormatError]].
-// `maxOutputBytes` bounds the decoded buffer; zero leaves it unlimited.
+// the padding, incomplete padding, a final group of a single digit, or non-zero unused bits
+// reports [[Core.Errors.InvalidFormatError]]. `maxOutputBytes` bounds the decoded buffer; zero
+// leaves it unlimited.
 func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
 {
     var result: #returntype

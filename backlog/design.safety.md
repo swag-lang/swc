@@ -1025,6 +1025,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: the compiler driver runtime fixtures check in strict code, including the test-module
+  runtime source boundary. The path walk copies each parent before replacing its source string.
+  Four cases pass natively on Linux and check on Windows; their shared driver remains outside
+  this fixture's strict boundary.
+- Evidence: the compiler driver checks strict diagnostic order at one, two and four workers
+  without a temporary array of borrowed lines. The Linux symlink fixture is strict with a
+  scoped trusted system call for its two live, zero-terminated paths. Both cases pass natively
+  on Linux; the diagnostic-order case checks on Windows. The shared driver stays unchecked.
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.

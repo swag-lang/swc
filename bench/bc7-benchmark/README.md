@@ -17,6 +17,8 @@ dependencies. Add `--alpha` and choose another filename for a binary cutout vari
 refuses to overwrite a file. These inputs supplement real textures; they do not represent a
 complete image corpus.
 
+The latest physical-device comparison is in [reports/windows.md](reports/windows.md).
+
 ```powershell
 python bench/bc7-benchmark/generate.py C:\absolute\path\bc7-opaque.png
 ```
@@ -49,4 +51,5 @@ shader hash, and hashes of both compressed results. All later samples must match
 result. PSNR is calculated across all four channels, including opaque alpha; an exact match is
 reported as 99 dB. The CPU and GPU hashes need not match. Report image source, image hash,
 revision, OS, CPU, GPU, driver, worker count and all timing and quality fields with results.
-The shader currently writes only mode 6, so its quality can be substantially below the CPU's.
+The shader and CPU search the same BC7 mode families using different fitting algorithms, so
+their quality and compressed bytes can differ.

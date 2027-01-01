@@ -170,3 +170,49 @@ using Core
         }
     }
 }
+
+// Compare both palettes when one or both extremes are present. Compute
+// endpoints independently of the SIMD masks and keep the first fit on ties.
+#test
+{
+    let fits = TextureBlocks.bc4Fits()
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    for extremes in 1_u32 to 3
+    {
+        for span in 0_u32 to 253
+        {
+            let low  = 1_u32 + (253 - span) / 2
+            let high = low + span
+            for i in 16_u32
+            {
+                pixels[i] = low + (i * 73 + span) % (span + 1)
+            }
+
+            pixels[0] = low
+            pixels[1] = high
+            pixels[2] = extremes & 1 ? 0 : low
+            pixels[3] = extremes & 2 ? 255 : high
+            let first = pixels[2]
+            let last  = pixels[3]
+            let range = last - first
+            let row   = range * (range + 1) / 2
+            let inner = span * (span + 1) / 2
+            var fullBits  = cast(u64, last | (first << 8))
+            var innerBits = cast(u64, low | (high << 8))
+            var fullError, innerError: u32
+            for value, i in pixels
+            {
+                let a = fits.whole[row + value - first]
+                let b = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[inner + value - low]
+                fullError  += a >> 3
+                innerError += b >> 3
+                fullBits   |= cast(u64, a & 7) << (16 + 3 * i)
+                innerBits  |= cast(u64, b & 7) << (16 + 3 * i)
+            }
+
+            TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
+            Swag.require(TextureBlocks.loadAlphaBits(bytes) == (innerError < fullError ? innerBits : fullBits))
+        }
+    }
+}

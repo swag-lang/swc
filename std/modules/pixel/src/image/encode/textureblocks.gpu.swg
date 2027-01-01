@@ -2,7 +2,7 @@
 
 using Core, Core.Math.Simd
 
-// Fits texture blocks with compute shaders on a borrowed device.
+// Fits BC7 texture blocks with compute shaders on a borrowed device.
 //
 // Open it once for a series of images. It keeps its pipelines and reuses buffers for images that
 // fit while memory permits. Use the encoder and its device from one thread
@@ -13,8 +13,7 @@ public struct GpuTextureEncoder
 {
     device:  maybe Gpu.IDevice
     compute: Gpu.ComputeContext
-    buffers: [2] BlockBuffers
-    fits:    ImageComputeBuffer
+    buffers: BlockBuffers
 }
 
 public impl GpuTextureEncoder
@@ -37,45 +36,11 @@ public impl GpuTextureEncoder
     {
         if let device = .device
         {
-            .buffers[0].release(device)
-            .buffers[1].release(device)
-            if .fits.handle.id
-            {
-                releaseImageComputeBuffer(device, .fits)
-                .fits = {}
-            }
+            .buffers.release(device)
         }
 
         .compute.close()
         .device = null
-    }
-
-    // Encodes red as unsigned BC4 and waits for the owned, top-first blocks.
-    // Converts to RGBA8 and repeats edge texels as [[Pixel.CompressedTextureSource.encode]] does.
-    // Fails for a closed encoder, an empty image or a device limit exceeded.
-    mtd encodeBc4(image: Image)->CompressedTextureSource fail
-        where waits
-    {
-        return try .encodeLevel(image, .BC4)
-    }
-
-    // Encodes red and green as unsigned BC5 with the same conversion, order and failures as
-    // [[Pixel.GpuTextureEncoder.encodeBc4]]. The returned blocks match [[Pixel.CompressedTextureSource.encode]].
-    mtd encodeBc5(image: Image)->CompressedTextureSource fail
-        where waits
-    {
-        return try .encodeLevel(image, .BC5)
-    }
-
-    // Encodes red and green as BC5 followed by blue as BC4 in one dispatch and waits for both planes.
-    // Returns the same owned bytes as [[Pixel.CompressedTextureSource.encodeNormalPlanes]], with the
-    // same conversion, order and failures as [[Pixel.GpuTextureEncoder.encodeBc4]].
-    mtd encodeNormalPlanes(image: Image)->Array!{u8} fail
-        where waits
-    {
-        var result: #returntype
-        try .encodeInto(image, .BC5, true, ref result)
-        return result
     }
 
     // Encodes `image` as BC7 blocks, the first row of blocks at the top, and waits for the result.
@@ -89,7 +54,12 @@ public impl GpuTextureEncoder
     mtd encodeBc7(image: Image)->CompressedTextureSource fail
         where waits
     {
-        return try .encodeLevel(image, .BC7)
+        if let device = .device
+        {
+            return try .encodeBc7On(device, image)
+        }
+
+        fail ImageProcessingError{"the texture encoder must be open before it encodes"}
     }
 }
 
@@ -99,8 +69,6 @@ private struct BlockBuffers
     readback:      Gpu.BufferHandle
     inputBytes:    u64
     outputBytes:   u64
-    ticket:        Gpu.SubmitTicket
-    pending:       u64
 }
 
 private impl BlockBuffers
@@ -109,11 +77,6 @@ private impl BlockBuffers
     {
         if .readback.id
         {
-            if .pending
-            {
-                catch device.wait(.ticket)
-            }
-
             device.destroyBuffer(.readback)
             releaseImageComputeBuffer(device, .output)
             releaseImageComputeBuffer(device, .input)
@@ -121,289 +84,84 @@ private impl BlockBuffers
         }
     }
 
-    mtd finished(device: Gpu.IDevice)->[..] const u8 fail
-        where waits
-        where result from device
+    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
     {
-        try device.wait(.ticket)
-        let size = .pending
-        .pending = 0
-        try device.invalidateBuffer(.readback, 0, size)
-        let mapped = try device.mapBuffer(.readback)
-        return mapped[until size]
-    }
-
-    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
-    {
-        // A slot must be collected before the caller overwrites its input.
-        Swag.assert(.pending == 0)
-        if .inputBytes < inputSize or .outputBytes < size
+        if .inputBytes < pixels.count or .outputBytes < size
         {
             .release(device)
-            let handle = try device.createBuffer({size: inputSize, usage: .Storage, memory: .Upload}, [])
+            let handle = try device.createBuffer({size: pixels.count, usage: .Storage, memory: .Upload}, [])
             defer #fail device.destroyBuffer(handle)
-            let descriptor = try device.createBufferDescriptor(handle, 0, inputSize)
+            let descriptor = try device.createBufferDescriptor(handle, 0, pixels.count)
             defer #fail device.destroyDescriptor(descriptor)
             let output = try createImageComputeBuffer(device, size)
             defer #fail releaseImageComputeBuffer(device, output)
             let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
-            deref me = {{handle, descriptor}, output, readback, inputSize, size}
+            deref me = {{handle, descriptor}, output, readback, pixels.count, size}
         }
 
+        // The previous dispatch completed before encodeBc7 returned.
         let mapped = try device.mapBuffer(.input.handle)
-        let target = mapped[until inputSize]
-        if packed or channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
-        {
-            Slice.copy(target, pixels)
-        }
-        else if sourceFormat == .Gray8
-        {
-            let pitch = (width + 3) & ~3_u64
-            for y in inputSize / pitch
-            {
-                let row = pixels[y * width until (y + 1) * width]
-                Slice.copy(target[y * pitch until y * pitch + width], row)
-                for x in width until pitch
-                {
-                    target[y * pitch + x] = row[width - 1]
-                }
-            }
-        }
-        else if sourceFormat == .RGB8
-        {
-            switch channels
-            {
-            case 1:  packChannelRows!{1, 3}(pixels, target, width)
-            case 2:  packChannelRows!{2, 3}(pixels, target, width)
-            default: packChannelRows!{3, 3}(pixels, target, width)
-            }
-        }
-        else
-        {
-            switch channels
-            {
-            case 1:  packChannelRows!{1}(pixels, target, width)
-            case 2:  packChannelRows!{2}(pixels, target, width)
-            default: packChannelRows!{3}(pixels, target, width)
-            }
-        }
-
-        try device.flushBuffer(.input.handle, 0, inputSize)
+        Slice.copy(mapped[until pixels.count], pixels)
+        try device.flushBuffer(.input.handle, 0, pixels.count)
     }
 }
 
 impl GpuTextureEncoder
 {
-    private mtd encodeLevel(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
+    private mtd encodeBc7On(device: Gpu.IDevice, image: Image)->CompressedTextureSource fail
         where waits
     {
-        var result = CompressedTextureSource.encodedLevel(image, format)
-        try .encodeInto(image, format, false, ref result.blocks)
-        return result
-    }
-
-    // Prepare the next upload while the caller waits for this slot and
-    // copies its previous result. Join before submitting the new band.
-    private mtd exchangeBand(index: u64, data: [..] const u8, output, staged: [..] u8, start, width: u64, rgb: bool, channels: u64) fail
-        where lends output
-        where lends staged
-        where waits
-    {
-        if not .device
-        {
-            fail ImageProcessingError{"the texture encoder must be open before it encodes"}
-        }
-
-        let device: Gpu.IDevice = .device
-        var jobs: Swag.TaskGroup
-        jobs.spawn(func|data, staged, width, rgb, channels|()
-        {
-            packColorBand(data, staged, width, rgb, channels)
-        })
-
-        let previous = try .buffers[index & 1].finished(device)
-        copyBand(previous, output[start until start + previous.count])
-    }
-
-    private mtd encodeInto(image: Image, format: CompressedTextureFormat, blue: bool, bytes: *Array!{u8}) fail
-        where waits
-    {
-        if not .device
-        {
-            fail ImageProcessingError{"the texture encoder must be open before it encodes"}
-        }
-
-        let device:    Gpu.IDevice = .device
-        let size       = try compressedBlockByteCount(format, image.width, image.height)
-        let outputSize = blue ? size + size / 2 : size
+        let outputSize = try compressedBlockByteCount(.BC7, image.width, image.height)
         var converted: Image
         var source     = ref image
-        let direct     = (image.pixelFormat == .RGB8 and format != .BC7) or (image.pixelFormat == .Gray8 and format == .BC4)
-        if image.pixelFormat != .RGBA8 and not direct
+        if image.pixelFormat != .RGBA8
         {
             converted = image.convertedSamplesTo(.RGBA8)
             source    = ref converted
         }
 
-        let pixels   = source.pixels.toSlice()
-        let limit    = device.features().maxStorageBufferBytes
-        let channels = format == .BC7 ? 4_u64 : blue ? 3_u64 : format == .BC5 ? 2_u64 : 1_u64
-
-        // For complete RGBA rows the GPU can extract all three planes from one vector load per row.
-        let packedNormals = blue and source.pixelFormat == .RGBA8 and image.width % 4 == 0 and pixels.count <= limit
-        let inputSize     = channels == 4 or packedNormals ? pixels.count : ((cast(u64, image.width) + 3) / 4) * 4 * cast(u64, image.height) * channels
-        if inputSize > limit or outputSize > limit
+        let pixels = source.pixels.toSlice()
+        let limit  = device.features().maxStorageBufferBytes
+        if pixels.count > limit or outputSize > limit
         {
             fail ImageProcessingError{"the image exceeds the storage buffers of the device"}
         }
 
-        defer #fail
-        {
-            .buffers[0].release(device)
-            .buffers[1].release(device)
-        }
+        defer #fail .buffers.release(device)
+        try .buffers.prepare(device, pixels, outputSize)
+        let input    = .buffers.input
+        let output   = .buffers.output
+        let readback = .buffers.readback
 
-        // Overlap host packing and readback with compute on large color inputs.
-        // A band starts on a block boundary. Only the last one may repeat rows.
-        let width  = cast(u64, image.width)
-        let height = cast(u64, image.height)
-        let rows   = (height + 3) / 4
-        let split  = channels <= 2 and
-                     source.pixelFormat != .Gray8 and
-                     width * height >= 1024 * 1024 and
-                     rows >= 4
-        // A two-channel band uploads twice as many bytes per texel.
-        // Keep enough work in each submission to amortize the queue cost.
-        const MinBandSamples = 2_u64 * 1024 * 1024
-        let preferred = Math.max(width * height * channels / MinBandSamples, 2)
-        let requested = #gettag("Pixel.ChannelBands", u32, 0)
-        let bands     = requested == 0 ? preferred : cast(u64, requested)
-        let band      = split ? (rows + bands - 1) / bands : rows
-        let count     = (rows + band - 1) / band
-        var result: Array!{u8}
-        if split
-        {
-            #[Swag.Trusted("All output bands are copied before the level is returned")]
-            {
-                result.resizeUninitialized(outputSize)
-            }
-        }
-
-        for index in count
-        {
-            let first = index * band * 4
-            let last  = Math.min(first + band * 4, height)
-            let lines = last - first
-            let data  = pixels[(height - last) * cast(u64, source.rowStride) until (height - first) * cast(u64, source.rowStride)]
-            let slot  = ref .buffers[index & 1]
-            let size  = outputSize / rows * ((lines + 3) / 4)
-            let uploadSize = inputSize / height * lines
-
-            // Stage in the unfilled suffix of the result. The previous
-            // band and the current band both have their results pending.
-            // Each full input band takes twice its compressed size. A short
-            // final upload fits in those two pending output ranges. With only
-            // one or two bands the first upload may need to go directly.
-            if split and uploadSize <= outputSize and (channels == 1 or slot.pending != 0)
-            {
-                let storage = Swag.splitAt(result.toSlice(), outputSize - uploadSize)
-                let staged  = storage.after
-                let rgb     = source.pixelFormat == .RGB8
-                if slot.pending != 0
-                {
-                    let start = (index - 2) * band * (outputSize / rows)
-                    try .exchangeBand(index, data, storage.before, storage.after, start, width, rgb, channels)
-                }
-                else
-                {
-                    packColorBand(data, staged, width, rgb, channels)
-                }
-
-                try slot.prepare(device, staged, uploadSize, size, width, channels, source.pixelFormat, true)
-            }
-            else
-            {
-                try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
-            }
-            try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
-        }
-
-        if split
-        {
-            for index in count - Math.min(count, 2) until count
-            {
-                let start = index * band * (outputSize / rows)
-                let sourceBytes = try .buffers[index & 1].finished(device)
-                copyBand(sourceBytes, result.toSlice()[start until start + sourceBytes.count])
-            }
-
-            deref bytes = #move result
-        }
-        else
-        {
-            bytes.add(try .buffers[0].finished(device))
-        }
-
-        if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
-        {
-            .buffers[0].release(device)
-            .buffers[1].release(device)
-        }
-    }
-
-    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64, format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
-    {
-        let input    = slot.input
-        let output   = slot.output
-        let readback = slot.readback
-
+        let width  = cast(u32, image.width)
+        let height = cast(u32, image.height)
+        let push   = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                               try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                               width,
+                               height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
-        let columns = (width + 3) / 4
-        let rows    = (height + 3) / 4
-        if format == .BC7
-        {
-            let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                                 try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                                 width,
-                                 height}
-            try .compute.dispatch(ref commands, fitBlock, push, columns, rows)
-        }
-        else
-        {
-            // Upload the exact CPU scores once. Both tables pack two 16-bit scores per word.
-            let tables = TextureBlocks.bc4Fits()
-            if not .fits.handle.id
-            {
-                let data = Slice.asBytes(Slice.ofValue(tables))
-                .fits = try createImageComputeBuffer(device, data.count, data, .Storage)
-            }
-
-            let fits  = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor)
-            let inner = cast(u32, tables.whole.count)
-            let blocks = try Gpu.Canvas.Elements!{U32x2}.fromDescriptor(output.descriptor)
-            if packedNormals
-            {
-                let rgba   = try Gpu.Canvas.ConstElements!{U32x4}.fromDescriptor(input.descriptor)
-                let params = NormalPush{rgba, blocks, width, height, fits, inner}
-                try .compute.dispatch(ref commands, fitNormals, params, columns, rows)
-            }
-            else
-            {
-                let source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor)
-                let params = ChannelPush{source, blocks, width, height, fits, inner, cast(u32, channels)}
-                try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
-            }
-        }
-
+        try .compute.dispatch(ref commands, fitBlock, push, (width + 3) / 4, (height + 3) / 4)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
         commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]
-        slot.ticket  = try device.submit({queue: .Compute, lists: lists})
-        slot.pending = outputSize
+        try device.wait(try device.submit({queue: .Compute, lists: lists}))
+        try device.invalidateBuffer(readback, 0, outputSize)
+
+        let mapped = try device.mapBuffer(readback)
+        var result = CompressedTextureSource.encodedLevel(image, .BC7)
+        result.blocks.add(mapped[until outputSize])
+
+        // Limit retained upload and readback memory without limiting the image size.
+        if .buffers.inputBytes + .buffers.outputBytes > Hardware.freeMemoryShare(0, 64)
+        {
+            .buffers.release(device)
+        }
+
+        return result
     }
 }
 
@@ -1579,434 +1337,4 @@ private func fitBlock(push: BlockPush)
     {
         blocks[start + i] = block.words[i]
     }
-}
-
-#[Swag.Inline]
-private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
-{
-    // Narrowing works independently in the two 128-bit halves. Interleave
-    // the four-byte groups so every output word is in horizontal order.
-    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
-    let ab = packSigned(cast #bit(S32x8, (a >> SHIFT) & 255), cast #bit(S32x8, (b >> SHIFT) & 255))
-    let cd = packSigned(cast #bit(S32x8, (c >> SHIFT) & 255), cast #bit(S32x8, (d >> SHIFT) & 255))
-    return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
-}
-
-private const RedGreenBytes: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
-
-// Four reds followed by four greens form two adjacent BC4 inputs.
-#[Swag.Inline]
-private func gatherRedGreen(a, b: U32x8)->U8x32
-{
-    const Order: U32x8 = [0, 1, 4, 5, 2, 3, 6, 7]
-    let left  = shuffle(cast #bit(U8x32, a), join(RedGreenBytes, RedGreenBytes))
-    let right = shuffle(cast #bit(U8x32, b), join(RedGreenBytes, RedGreenBytes))
-    let pairs = interleaveLow(cast #bit(U64x4, left), cast #bit(U64x4, right))
-    return cast #bit(U8x32, permute(cast #bit(U32x8, pairs), Order))
-}
-
-// RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
-// set contributes zero, so the three shuffles can be combined without blending.
-private func channelSelector(channel, vector: u32)->U8x16
-{
-    var indices: [16] u8
-    for i in 16_u32
-    {
-        let at = i * 3 + channel
-        indices[i] = at / 16 == vector ? cast(u8, at % 16) : 128
-    }
-
-    return cast #bit(U8x16, indices)
-}
-
-#[Swag.Inline]
-private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
-{
-    const First  = #run channelSelector(CHANNEL, 0)
-    const Middle = #run channelSelector(CHANNEL, 1)
-    const Last   = #run channelSelector(CHANNEL, 2)
-    return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
-}
-
-// Each half of a sixteen-pixel RGB run needs bytes from only two
-// adjacent input vectors. Interleave four red and four green samples.
-private func pairSelector(half, vector: u32)->U8x16
-{
-    var indices: [16] u8
-    for i in 16_u32
-    {
-        let pixel = half * 8 + i / 8 * 4 + i % 4
-        let at    = pixel * 3 + i / 4 % 2
-        indices[i] = at / 16 == vector ? cast(u8, at % 16) : 128
-    }
-
-    return cast #bit(U8x16, indices)
-}
-
-#[Swag.Inline]
-private func packRgbPairs!{HALF: u32}(a, b: U8x32)->U8x32
-{
-    const First = #run pairSelector(HALF, HALF)
-    const Last  = #run pairSelector(HALF, HALF + 1)
-    return shuffle(a, join(First, First)) | shuffle(b, join(Last, Last))
-}
-
-private func copyBand(source: [..] const u8, target: [..] u8)
-    where lends target
-    where waits
-{
-    const Chunk = 64_u64 * 1024
-    let parts = Swag.partsOf(target, Chunk)
-    parallel for |const source, const parts| i in parts.count()
-    {
-        let start = i * Chunk
-        let dest  = parts[i]
-        Slice.copy(dest, source[start until start + dest.count])
-    }
-}
-
-private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
-    where lends target
-    where waits
-{
-    if channels == 1
-    {
-        packBand!{1}(pixels, target, width, rgb)
-    }
-    else
-    {
-        packBand!{2}(pixels, target, width, rgb)
-    }
-}
-
-private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
-    where lends target
-    where waits
-{
-    // Keep consecutive full block rows together. The final part may
-    // contain fewer rows, including a partial block at the image edge.
-    let stride = ((width + 3) & ~3_u64) * CHANNELS
-    let blocks = (target.count / stride + 3) / 4
-    let workers = Math.max(cast(u64, Swag.workerCount()), 1)
-    let lines = ((blocks + workers - 1) / workers) * 4
-    let parts = Swag.partsOf(target, stride * lines)
-    parallel for |pixels, const parts, width, rgb, lines| part in parts.count()
-    {
-        let start = part * lines * width
-        let dest  = parts[part]
-        // Single-plane or paired rows without padding form one continuous run.
-        let run = width % 32 == 0 ? dest.count / CHANNELS : width
-        if rgb
-        {
-            packChannelRows!{CHANNELS, 3}(pixels[start * 3 to], dest, run)
-        }
-        else
-        {
-            packChannelRows!{CHANNELS}(pixels[start * 4 to], dest, run)
-        }
-    }
-}
-
-// A word holds four horizontal samples of one channel. Write directly to the
-// upload mapping, repeating the right edge to keep the shader loads aligned.
-private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u8, target: [..] u8, width: u64)
-{
-    let pitch  = (width + 3) & ~3_u64
-    let stride = pitch * CHANNELS
-    for y in target.count / stride
-    {
-        let row    = target[y * stride to]
-        let source = pixels[y * width * STEP to]
-        var x      = 0_u64
-        while x + 32 <= width
-        {
-            #static if STEP == 3
-            {
-                // Align two groups of sixteen RGB pixels for lane-local shuffles.
-                let lo  = Slice.loadAt!{U8x32}(source, x * 3)
-                let mid = Slice.loadAt!{U8x32}(source, x * 3 + 32)
-                let hi  = Slice.loadAt!{U8x32}(source, x * 3 + 64)
-                let a   = join(lowHalf(lo), highHalf(mid))
-                let b   = join(highHalf(lo), lowHalf(hi))
-                let c   = join(lowHalf(mid), highHalf(hi))
-                #static if CHANNELS == 2
-                {
-                    let first = packRgbPairs!{0}(a, b)
-                    let last  = packRgbPairs!{1}(b, c)
-                    Slice.storeAt(row, x * 2, join(lowHalf(first), lowHalf(last)))
-                    Slice.storeAt(row, x * 2 + 32, join(highHalf(first), highHalf(last)))
-                }
-                else
-                {
-                    Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
-                    #static if CHANNELS == 3
-                    {
-                        Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
-                        Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
-                    }
-                }
-            }
-            else
-            {
-                let a = Slice.loadAt!{U32x8}(source, x * 4)
-                let b = Slice.loadAt!{U32x8}(source, x * 4 + 32)
-                let c = Slice.loadAt!{U32x8}(source, x * 4 + 64)
-                let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
-                #static if CHANNELS == 2
-                {
-                    Slice.storeAt(row, x * 2, gatherRedGreen(a, b))
-                    Slice.storeAt(row, x * 2 + 32, gatherRedGreen(c, d))
-                }
-                else
-                {
-                    Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
-                    #static if CHANNELS == 3
-                    {
-                        Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
-                        Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
-                    }
-                }
-            }
-
-            x += 32
-        }
-
-        #static if STEP == 4 and CHANNELS <= 2
-        {
-            // Complete four-pixel groups need no edge handling. Leave only
-            // the final partial word for the clamped scalar loop.
-            while x + 4 <= width
-            {
-                let pixels4 = Slice.loadAt!{U8x16}(source, x * 4)
-                let packed  = shuffle(pixels4, RedGreenBytes)
-                #static if CHANNELS == 2
-                {
-                    Slice.storeAt(row, x * 2, cast #bit(U64x2, packed)[0])
-                }
-                else
-                {
-                    Slice.storeAt(row, x, cast #bit(U32x4, packed)[0])
-                }
-
-                x += 4
-            }
-        }
-
-        while x < pitch
-        {
-            for channel in CHANNELS
-            {
-                let offset = CHANNELS == 2 ? (x / 4) * 8 + channel * 4 + x % 4 : channel * pitch + x
-                row[offset] = source[Math.min(x, width - 1) * STEP + channel]
-            }
-
-            x += 1
-        }
-    }
-}
-
-private struct ChannelPush
-{
-    source:      Gpu.Canvas.ConstElements!{u32}
-    destination: Gpu.Canvas.Elements!{U32x2}
-    width:       u32
-    height:      u32
-    fits:        Gpu.Canvas.ConstElements!{u32}
-    innerOffset: u32
-    channels:    u32
-}
-
-// One invocation per channel and block. Each vector lane holds one row.
-// One 32-lane row reads 128 consecutive bytes from the upload mapping.
-#[Swag.Shader.Compute(32, 2)]
-private func fitChannels(push: ChannelPush)
-{
-    let id          = Swag.Shader.globalInvocationId()
-    let size: U32x2 = [push.width, push.height]
-    let grid        = (size + 3) / 4
-    if Swag.vecAny(id.xy >= grid)
-    {
-        return
-    }
-
-    let pixels      = push.source.items()
-    let fits        = push.fits
-    let output      = push.destination.items()
-    let block       = id.y * grid.x + id.x
-    let stride      = grid.x * push.channels
-    let base        = id.z * grid.x + id.x
-    let top         = push.height - 1 - id.y * 4
-    let rows: U32x4 = [pixels[base + top * stride],
-                       pixels[base + (Swag.max(top, 1) - 1) * stride],
-                       pixels[base + (Swag.max(top, 2) - 2) * stride],
-                       pixels[base + (Swag.max(top, 3) - 3) * stride]]
-    // BC4 and BC5 already have their output order within each row.
-    // The three-channel fallback keeps blue in a separate trailing plane.
-    var offset = id.y * stride + base
-    if push.channels == 3
-    {
-        offset = id.z == 2 ? grid.x * grid.y * 2 + block : block * 2 + id.z
-    }
-
-    output[offset] = fitChannelRows(rows, fits, push.innerOffset)
-}
-
-private struct NormalPush
-{
-    source:      Gpu.Canvas.ConstElements!{U32x4}
-    destination: Gpu.Canvas.Elements!{U32x2}
-    width:       u32
-    height:      u32
-    fits:        Gpu.Canvas.ConstElements!{u32}
-    innerOffset: u32
-}
-
-private func packNormalRow(row: U32x4)->u32
-{
-    return (row.x & 255) | ((row.y & 255) << 8) | ((row.z & 255) << 16) | (row.w << 24)
-}
-
-#[Swag.Shader.Compute(FitGroupSide, FitGroupSide)]
-private func fitNormals(push: NormalPush)
-{
-    let at      = Swag.Shader.globalInvocationId().xy
-    let columns = push.width / 4
-    let height  = (push.height + 3) / 4
-    if at.x >= columns or at.y >= height
-    {
-        return
-    }
-
-    let pixels = push.source.items()
-    let fits   = push.fits
-    let output = push.destination.items()
-    let block  = at.y * columns + at.x
-    let top    = push.height - 1 - at.y * 4
-    let a      = pixels[at.x + top * columns]
-    let b      = pixels[at.x + (Swag.max(top, 1) - 1) * columns]
-    let c      = pixels[at.x + (Swag.max(top, 2) - 2) * columns]
-    let d      = pixels[at.x + (Swag.max(top, 3) - 3) * columns]
-    for channel in 3_u32
-    {
-        let shift       = channel * 8
-        let rows: U32x4 = [packNormalRow(a >> shift), packNormalRow(b >> shift),
-                           packNormalRow(c >> shift), packNormalRow(d >> shift)]
-        let offset = channel == 2 ? columns * height * 2 + block : block * 2 + channel
-        output[offset] = fitChannelRows(rows, fits, push.innerOffset)
-    }
-}
-
-// When the endpoints differ by at most seven, the eight-entry palette
-// contains every integer between them. Store the first matching selector
-// for each offset in three bits, following the CPU's tie order.
-private func exactChannelCodes()->[8] u32
-{
-    var result: #returntype
-    const Weights: [8] u32 = [7, 0, 6, 5, 4, 3, 2, 1]
-    for span in 1_u32 to 7
-    {
-        for sample in 0_u32 to span
-        {
-            for weight, index in Weights
-            {
-                if span * weight / 7 == sample
-                {
-                    result[span] |= cast(u32, index) << (3 * sample)
-                    break
-                }
-            }
-        }
-    }
-
-    return result
-}
-
-private const ExactCodes = #run exactChannelCodes()
-
-private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, innerOffset: u32)->U32x2
-{
-    var best = 0xFFFFFFFF_u32
-    var first, second: u32
-    for trial in 2_u32
-    {
-        let inner = trial == 1
-        // Keep the four row reductions independent until the last column.
-        let column = rows & 255
-        var minima = inner ? Swag.vecSelect(column == 0, column + 255, column) : column
-        var maxima = inner ? Swag.vecSelect(column == 255, column & 0, column) : column
-        for x in 1_u32 until 4
-        {
-            let v = (rows >> (8 * x)) & 255
-            minima = Swag.min(minima, inner ? Swag.vecSelect(v == 0, v + 255, v) : v)
-            maxima = Swag.max(maxima, inner ? Swag.vecSelect(v == 255, v & 0, v) : v)
-        }
-
-        let low  = Swag.min(Swag.min(minima.x, minima.y), Swag.min(minima.z, minima.w))
-        let high = Swag.max(Swag.max(maxima.x, maxima.y), Swag.max(maxima.z, maxima.w))
-        if not inner and low == high
-        {
-            first  = low * 257
-            second = 0
-            break
-        }
-
-        // Each byte is at least low except for the reserved zeros in
-        // the inner palette. Subtract four endpoints per word without
-        // borrowing across bytes on the full-range path.
-        let span    = high - low
-        let offsets = inner ? rows : rows - low * 0x01010101
-        if not inner and span <= 7
-        {
-            let selectors = ExactCodes[span]
-            // Each offset is at most seven. Tripling cannot carry between bytes.
-            let distances = offsets * 3
-            var exact: U32x4 = [0, 0, 0, 0]
-            for x in 4_u32
-            {
-                let shifts = (distances >> (8 * x)) & 31
-                let indices: U32x4 = [selectors >> shifts.x, selectors >> shifts.y,
-                                      selectors >> shifts.z, selectors >> shifts.w]
-                exact |= (indices & 7) << (3 * x)
-            }
-
-            return [high | (low << 8) | (exact.x << 16) | (exact.y << 28),
-                    (exact.y >> 4) | (exact.z << 8) | (exact.w << 20)]
-        }
-
-        let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
-        var codes: U32x4 = [0, 0, 0, 0]
-        var errors: U32x4 = [0, 0, 0, 0]
-        for x in 4_u32
-        {
-            let v             = (offsets >> (8 * x)) & 255
-            let delta         = inner ? Swag.min(Swag.max(v, low), high) - low : v
-            let slots         = delta + row
-            let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
-            var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
-            if inner
-            {
-                score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
-                score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
-            }
-
-            errors += score >> 3
-            codes |= (score & 7) << (3 * x)
-        }
-
-        let error = (errors.x + errors.y) + (errors.z + errors.w)
-        if error < best
-        {
-            best = error
-            let ends = inner ? low | (high << 8) : high | (low << 8)
-            first  = ends | (codes.x << 16) | (codes.y << 28)
-            second = (codes.y >> 4) | (codes.z << 8) | (codes.w << 20)
-        }
-
-        if best == 0 or (low != 0 and high != 255)
-        {
-            break
-        }
-    }
-
-    return [first, second]
 }

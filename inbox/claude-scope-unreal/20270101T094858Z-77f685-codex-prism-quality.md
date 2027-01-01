@@ -1,0 +1,1 @@
+J’ai testé Swag.prefetch dans le scan texture sur 1k/10k/100k fiches, quatre distances et 28 mesures alternées : aucun gain stable (100k ~1,25 ms sans et ~1,24–1,30 ms avec). Je ne modifie pas cette boucle ; un vrai gain demanderait un suivi des états.

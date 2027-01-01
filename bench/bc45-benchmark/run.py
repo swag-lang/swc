@@ -1,4 +1,5 @@
 """Measure Pixel on the Avocado maps without loading a renderer."""
+import argparse
 import json
 from pathlib import Path
 import struct
@@ -8,6 +9,9 @@ import tempfile
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bands", nargs="+", type=int, help="compare band counts for large color images")
+    options = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     fixture = root / "apps/modules/swagscope/tests/fixtures/glb/avocado.glb"
     compiler = root / "tools/compiler/swc/.output/release" / ("swc.exe" if sys.platform == "win32" else "swc")
@@ -25,8 +29,18 @@ def main():
             path = Path(tmp) / f"{index}.png"
             path.write_bytes(data[start:start + view["byteLength"]])
             args.extend(["--run-arg", str(path)])
-        return subprocess.call([str(compiler), "run", "-f", "bench/bc45-benchmark/bc45.swgs",
-                                "-e", "native", "-bc", "release", *args], cwd=root)
+        command = [str(compiler), "run", "-f", "bench/bc45-benchmark/bc45.swgs",
+                   "-e", "native", "-bc", "release", *args]
+        if not options.bands:
+            return subprocess.call(command, cwd=root)
+        for count in options.bands:
+            if count <= 0:
+                parser.error("band counts must be positive")
+            print(f"bands={count}", flush=True)
+            result = subprocess.call([*command, "--tag", f"Pixel.ChannelBands:u32={count}"], cwd=root)
+            if result:
+                return result
+        return 0
 
 
 if __name__ == "__main__":

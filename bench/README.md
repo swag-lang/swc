@@ -6,7 +6,7 @@ the version of `swc` that gave it. Replace a result when you measure again: Git 
 
 | Benchmark | Measures | Results |
 | --- | --- | --- |
-| [bc45-benchmark/](bc45-benchmark/README.md) | CPU and Vulkan BC4 and BC5 encoding and Prism cooking | [reports/](bc45-benchmark/reports/) |
+| [bc45-benchmark/](bc45-benchmark/README.md) | CPU and Vulkan BC4 and BC5 encoding | [reports/](bc45-benchmark/reports/) |
 | [bc7-benchmark/](bc7-benchmark/README.md) | CPU and Vulkan BC7 quality and encoding time | [reports/](bc7-benchmark/reports/) |
 | [codegen-benchmark/](codegen-benchmark/README.md) | Generated code and compile times against reference compilers | [reports/](codegen-benchmark/reports/) |
 | [compression-benchmark/](compression-benchmark/README.md) | Codecs: Deflate, LZ4, Snappy, Zstandard | [reports/](compression-benchmark/reports/) |

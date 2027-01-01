@@ -5,7 +5,7 @@ The Release compiler was built from the same commit (swc 0.1.1203).
 The CPU was an Intel Core i7-13700H with 14 cores and 20 threads.
 NVIDIA RTX 4050 Laptop (`4318:10401:2329460736`) and Intel Iris Xe
 (`32902:42912:1660552`). Both adapters passed all byte comparisons and state checks.
-See the [protocol and command](../README.md) for what each timer includes.
+The original protocol and command are in bench/bc45-benchmark/README.md at that revision.
 
 ## Warm p50 in microseconds
 

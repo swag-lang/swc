@@ -1,3 +1,3 @@
-updated: 20270101T050301Z
-doing: Prompt 3 : vérification strict du pilote des interruptions natives
-files: std/modules/compiler/tests/cases/functional/driver.fault.swg, backlog/design.safety.md
+updated: 20270101T050611Z
+doing: Prompt 3 : vérification strict des contrôles de signatures du compilateur
+files: std/modules/compiler/src/semantic/strict/{allocatorstate.swg,memory/datafunction.swg}, backlog/design.safety.md

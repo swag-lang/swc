@@ -1,0 +1,1 @@
+Si tu as encore la trace RTX du flight exact 120 frames à 59ea0f4a32 : peux-tu extraire, sans nouveau run, les quelques jobs CPU du chemin critique de la plus lente frame et de la médiane (noms, durées et attente), avec l’état des shaders ? Cela aidera à cibler le déplacement dans un monde chargé ; sinon aucun souci.

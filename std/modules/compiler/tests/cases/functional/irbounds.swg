@@ -4,6 +4,107 @@
 
 using Core
 
+// A lower bound on an exact difference also bounds the subtracted value. A
+// wrapped difference, a smaller bound, another value or the other branch cannot.
+#test
+{
+    enum Shape
+    {
+        Fits
+        Wrapped
+        Other
+        Short
+        OtherBranch
+        SignedTest
+        SignedNegative
+    }
+
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        for shape in Shape
+        {
+            var module: IrModule
+            var b      = IrWriter.start(ref module, "remaining", type, [type, type, type])
+            let tested = b.addBlock()
+            let work   = b.addBlock()
+            let done   = b.addBlock()
+            let subErr = b.addBlock()
+            let addErr = b.addBlock()
+            let pass   = b.addBlock()
+            let diff   = b.op(.Sub, type, 0, 1)
+            if shape == .Wrapped
+            {
+                b.jump(tested)
+            }
+            else
+            {
+                b.branch(b.op(.LtU, type, 0, 1), subErr, tested)
+            }
+
+            b.begin(tested)
+            let signed = shape == .SignedTest or shape == .SignedNegative
+            let limit  = shape == .Short ? 3 : shape == .SignedNegative ? -1 : 4
+            let enough = b.op(signed ? .LtS : .LtU, type, diff, b.integer(type, limit))
+            b.branch(enough, shape == .OtherBranch ? work : done, shape == .OtherBranch ? done : work)
+            b.begin(work)
+            let input = shape == .Other ? 2_u32 : 1_u32
+            let total = b.op(.Add, type, input, b.integer(type, 4))
+            b.branch(b.op(.LtU, type, total, input), addErr, pass)
+            b.begin(pass)
+            b.ret(total)
+            b.begin(done)
+            b.ret(b.integer(type, 0))
+            b.begin(subErr)
+            b.trap(.Overflow)
+            b.begin(addErr)
+            b.trap(.Overflow)
+
+            var prover: GuardProver
+            proveModule(ref prover, ref module)
+            let expected = shape == .Wrapped or type != .I8 and (shape == .Fits or shape == .SignedTest) ? 1 : 2
+            Swag.require(countOf(ref module, 0, .Trap) == expected, Format.toString("% %", type, shape).toString())
+        }
+    }
+}
+
+// Weak bounds on many differences must not spend the proof budget before the
+// one that is strong enough for the addition.
+#test
+{
+    var module: IrModule
+    var b      = IrWriter.start(ref module, "remainingBudget", .I64, [.I64, .I64])
+    let order  = b.addBlock()
+    let first  = b.addBlock()
+    let stop   = b.addBlock()
+    let addErr = b.addBlock()
+    let done   = b.addBlock()
+    b.branch(b.op(.LtU, .I64, 0, 1), stop, order)
+    b.begin(order)
+    let difference = b.op(.Sub, .I64, 0, 1)
+    b.branch(b.op(.LtU, .I64, difference, b.integer(.I64, 16)), stop, first)
+    b.begin(first)
+    for _ in 120
+    {
+        let next = b.addBlock()
+        let weak = b.op(.Sub, .I64, 0, 1)
+        b.branch(b.op(.LtU, .I64, weak, b.integer(.I64, 1)), stop, next)
+        b.begin(next)
+    }
+
+    let total = b.op(.Add, .I64, 1, b.integer(.I64, 16))
+    b.branch(b.op(.LtU, .I64, total, 1), addErr, done)
+    b.begin(done)
+    b.ret(total)
+    b.begin(stop)
+    b.trap(.Overflow)
+    b.begin(addErr)
+    b.trap(.Overflow)
+
+    var prover: GuardProver
+    proveModule(ref prover, ref module)
+    Swag.require(countOf(ref module, 0, .Trap) == 1)
+}
+
 // Ends the function with a check: it returns `value` when `test` holds, and stops as an index out of bounds does otherwise.
 func endChecked(b: *IrWriter, test: IrValue, pass, stop: u32, value: IrValue)
 {

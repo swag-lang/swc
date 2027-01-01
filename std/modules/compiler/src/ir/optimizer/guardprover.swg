@@ -1745,6 +1745,16 @@ private impl GuardProver
                 .addCondition(last.dst, side == 0, target, isAlone ? NoValue : block, 6)
             }
         }
+
+        // Only a difference with a branch fact can tell us about its subtrahend.
+        for i in cast(u32, .names.count) where .names[i].facts != NoValue
+        {
+            let def = .definitionOf(i)
+            if def and def.op == .Sub and def.type != .I8
+            {
+                .addDerived(def.b, i)
+            }
+        }
     }
 
     // For an exact unsigned product, x <= x*x and x <= x*k for k > 0.
@@ -3330,6 +3340,55 @@ private impl GuardProver
             }
 
             let def = unwrap .definitionOf(name)
+            if def.op == .Sub
+            {
+                // If n - i is exact and at least k, then i is at most max(n) - k.
+                // Look for a constant bound first, so unrelated proofs keep their budget.
+                if not question.isSigned and
+                   not question.isLeast and
+                   question.base == NoValue
+                {
+                    var fact = .names[name].facts
+                    while fact != NoValue
+                    {
+                        let it = .facts[fact]
+                        fact = it.next
+                        if not .holdsAt(ref it, moment) or
+                           it.relation != .AtLeastU and it.relation != .AboveU and
+                           it.relation != .AtLeastS and it.relation != .AboveS
+                        {
+                            continue
+                        }
+
+                        let bound = it.other == NoValue ? Folded{true, it.bits} : .constantOf(it.other)
+                        if not bound.isKnown
+                        {
+                            continue
+                        }
+
+                        let isSigned = it.relation == .AtLeastS or it.relation == .AboveS
+                        let isStrict = it.relation == .AboveU or it.relation == .AboveS
+                        let maximum  = maskOf(def.type)
+                        if bound.bits > maximum or
+                           isSigned and signedOf(bound.bits, def.type) < 0 or
+                           isStrict and bound.bits == (isSigned ? maximum >> 1 : maximum)
+                        {
+                            continue
+                        }
+
+                        let least = bound.bits + (isStrict ? 1_u64 : 0)
+                        if least != 0 and
+                           (Wide{maximum - least, 0}).isAtMost(question.offset) and
+                           .isExact(name, false, moment, depth - 1)
+                        {
+                            return true
+                        }
+                    }
+                }
+
+                continue
+            }
+
             if def.op == .Load
             {
                 if .recordSelectsIndex(name, def, question, moment)

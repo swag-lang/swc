@@ -49,6 +49,10 @@ struct AnimationInstance
     items:         Array!{NodeItem}              // Render world item of each item of the rig.
     still:         bool                          // Whether the nodes hold their rest pose under `stillRoot`.
     stillRoot:     Matrix4x4
+    cachedClip:    u32
+    cachedTime:    f32
+    cachedWeight:  f32
+    cachedPose:    bool     // The pose was sampled from one player at these exact inputs.
     writtenWorld:  u64     // Address of the world whose items hold the still pose, while its placements are those of `writtenPlaced`.
     writtenPlaced: u64
     bound:         bool     // Whether the items are those the world extracted, which it finds by node.
@@ -392,6 +396,29 @@ private impl AnimationInstance
     mtd pose()
     {
         let rig = unwrap .rig
+        // The player is public data: compare its sampling inputs, not its pause flag. A
+        // held end frame or a zero-speed player can reuse the same pose as a paused one.
+        if .players.count == 1
+        {
+            let player = ref .players[0]
+            if .cachedPose and player.clip == .cachedClip and
+               Memory.bytesEqual(ref player.time, ref .cachedTime) and
+               Memory.bytesEqual(ref player.weight, ref .cachedWeight) and
+               Memory.bytesEqual(ref .root, ref .stillRoot)
+            {
+                return
+            }
+
+            .cachedClip   = player.clip
+            .cachedTime   = player.time
+            .cachedWeight = player.weight
+            .cachedPose   = true
+        }
+        else
+        {
+            .cachedPose = false
+        }
+
         for ref value in .values
         {
             deref value = 0

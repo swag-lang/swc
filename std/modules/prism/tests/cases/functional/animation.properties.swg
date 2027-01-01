@@ -410,3 +410,32 @@ func carriedScene()->Scene
     Swag.require(restored.materialShaderParameters == Vector4{1, 2, 3, 4})
     Swag.require(restored.extraShaderParameters == Vector4{5, 6, 7, 8})
 }
+
+// A cached property pose still publishes its own material after another copy changes it.
+#test
+{
+    var scene = carriedScene()
+    var clip: Animation
+    addKeys(ref clip, 0, .Metallic, [0, 1])
+    addKeys(ref clip, 0, .LightIntensity, [2, 6])
+    scene.animations.add(#move clip)
+    let rig = AnimationRig.create(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var first = AnimationInstance.create(ref rig)
+    first.bind(ref world)
+    first.players.add(AnimationPlayer{clip: 0, time: 0.25, paused: true})
+    var second = AnimationInstance.create(ref rig)
+    second.players.add(AnimationPlayer{clip: 0, time: 0.75, paused: true})
+    second.attach(ref world)
+
+    for _ in 3
+    {
+        first.evaluate(ref world)
+        requireNear((unwrap world.material(0)).metallic, 0.25)
+        requireNear(first.light(0).intensity, 3)
+        second.evaluate(ref world)
+        requireNear((unwrap world.material(0)).metallic, 0.75)
+        requireNear(second.light(0).intensity, 5)
+    }
+}

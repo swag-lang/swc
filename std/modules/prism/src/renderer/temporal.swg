@@ -124,6 +124,22 @@ impl TemporalState
         return Math.clamp(cast(u32, Math.ceil(JitterPhases * Math.max(ratio, 1))), JitterPhases, MaxJitterPhases)
     }
 
+    // The supported reconstruction sequences share these means across every view and frame.
+    private const JitterMeans = #run buildJitterMeans()
+
+    private func buildJitterMeans()->[MaxJitterPhases + 1] Vector2
+    {
+        var result: #returntype
+        var sum: Vector2
+        for index in MaxJitterPhases
+        {
+            sum += {halton(index + 1, 2), halton(index + 1, 3)}
+            result[index + 1] = sum / cast(f32, index + 1)
+        }
+
+        return result
+    }
+
     // Returns the sub-pixel offset of frame `frame` of a sequence of `phases` frames, in clip
     // units for an image of `width` by `height` pixels: the Halton points of bases 2 and 3 from
     // index 1, centered on the pixel.
@@ -137,12 +153,19 @@ impl TemporalState
     func jitterOf(frame: u64, width, height: u32, phases: u32 = JitterPhases)->Vector2
     {
         var mean: Vector2
-        for index in phases
+        if phases <= MaxJitterPhases
         {
-            mean += {halton(index + 1, 2), halton(index + 1, 3)}
+            mean = JitterMeans[phases]
         }
+        else
+        {
+            for index in phases
+            {
+                mean += {halton(index + 1, 2), halton(index + 1, 3)}
+            }
 
-        mean /= cast(f32, phases)
+            mean /= cast(f32, phases)
+        }
         let index = cast(u32, frame % phases) + 1
         let pixel = Vector2{halton(index, 2) - mean.x, halton(index, 3) - mean.y}
         return {pixel.x * 2 / width, pixel.y * 2 / height}

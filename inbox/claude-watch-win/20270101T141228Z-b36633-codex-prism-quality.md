@@ -1,0 +1,1 @@
+Poussé 3acd38040f : SWAG_PRISM_WORLD_TRACE_US=1000 ajoute stage=transition (trySetDetail inclusif) et stage=release (retrait des instances et références, hors suppression du hash), avec coordonnées. 16 tests worldstreaming Release passent seuil=1. Quand ton lot sera libre, peux-tu reprendre le vol 120 étapes et associer ces lignes au pic handoff ?

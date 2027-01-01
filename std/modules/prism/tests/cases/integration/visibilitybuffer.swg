@@ -553,10 +553,12 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     let features = gpu.features()
-    Swag.require(features.primitiveIds and
-                 features.fragmentInt64Atomics and
-                 features.compute and
-                 features.indirect)
+    if not features.primitiveIds or not features.fragmentInt64Atomics or not features.compute or not features.indirect
+    {
+        Console.printf("visibility mask in compute unavailable: primitiveIds=% fragmentInt64Atomics=% compute=% indirect=%\n",
+                       features.primitiveIds, features.fragmentInt64Atomics, features.compute, features.indirect)
+        return
+    }
 
     var renderer = visibilityRenderer(gpu)
     renderer.settings.softwareRaster      = true

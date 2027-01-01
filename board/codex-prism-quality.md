@@ -1,3 +1,3 @@
-updated: 20270101T120535Z
-doing: Corriger la régression de stabilisation clusterpages puis le cas seeded
-files: tests/integration/clusterpages.swg; tests/integration/clustershadows.swg; renderer/streaming/meshpages.swg; backlog/std.prism.md
+updated: 20270101T122657Z
+doing: Préparer les variantes des filtres environnement et mesurer le chargement à froid
+files: lighting/environment.swg; tests/integration/environment*.swg; backlog/std.prism.md

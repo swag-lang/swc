@@ -121,3 +121,8 @@ func allocatorPooledSegmentCount(unitShift: u32)->u32
 
     return count
 }
+
+// Gives tests access to the bootstrap layer without exposing its internal names to programs.
+func testBootstrapRoundedSize(size: u64, alignment: u32)->u64 => __bootstrapRoundedSize(size, alignment)
+func testBootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void => __bootstrapAllocAligned(size, alignment)
+func testBootstrapFree(ptr: maybe [*] void) => __bootstrapFree(ptr)

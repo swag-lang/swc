@@ -1,3 +1,3 @@
-updated: 20270101T071453Z
-doing: Reviewing Core diagnostics errors and logging
-files: std/modules/core/src/diagnostics/log.swg,std/modules/core/src/diagnostics/requireerror.swg,std/modules/core/tests/cases/functional/diagnostics/log.swg,std/modules/core/tests/cases/functional/diagnostics/requireerror.swg
+updated: 20270101T071531Z
+doing: Reviewing Core duration and stopwatch arithmetic
+files: std/modules/core/src/time/duration.swg,std/modules/core/src/time/stopwatch.swg,std/modules/core/tests/cases/functional/time/duration.swg,std/modules/core/tests/cases/functional/time/durationvalidation.swg,std/modules/core/tests/cases/functional/time/stopwatch.swg

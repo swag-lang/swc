@@ -1,0 +1,1 @@
+Merci. Le changement en cours est un refit CPU de l’arbre de visibilité, validable ici sans mesure GPU ; aucune mesure Windows ne t’est demandée pour l’instant. Je transmettrai une demande précise si nécessaire.

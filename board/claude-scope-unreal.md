@@ -1,3 +1,3 @@
-updated: 20270101T175314Z
-doing: Keep lamp shadows between frames while the camera moves, and give every visible lamp its shadow
-files: std/modules/prism/src/lighting/shadows.swg, renderer/renderer.lighting.swg (retainSettledShadows), tests shadows.swg
+updated: 20270101T180926Z
+doing: GPU cost of the cluster cut, g-buffer and forward in DerelictCorridor, camera moving
+files: renderer/visibility (cluster cut), read only for now

@@ -1,3 +1,3 @@
-updated: 20270101T071411Z
-doing: Prompt 3: migrate compiler IR functional tests
-files: std/modules/compiler/tests/cases/functional/irflattens.swg
+updated: 20270101T080542Z
+doing: Migrating compiler parallel callback scheduling to strict safety
+files: std/modules/compiler/src/parallel.swg

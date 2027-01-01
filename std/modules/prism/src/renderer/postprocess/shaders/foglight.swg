@@ -545,14 +545,14 @@ impl FogLightPush
         return .viewLight(index, sampler, light.position.xyz + away)
     }
 
-    private mtd const localContribution(point: *const FogPoint, records, index: u32)->FogLocalContribution
+    private mtd const localContribution(point: *const FogPoint, records, index: u32, footprint: f32)->FogLocalContribution
     {
         let place    = bufferAt!{u32}(.lights)[index]
         let light    = cast(*const LightRecord, ref .texels()[records + place * 6])
         let toLight  = light.position.xyz - point.place
         let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
         let toward   = toLight / Swag.max(distance, 1e-6)
-        let arriving = light.fogIlluminance(toward, distance)
+        let arriving = light.fogIlluminance(toward, distance, footprint)
         let color    = arriving.x + arriving.y + arriving.z > 0
                        ? .scattered(arriving, point.place, toward, point.ray, distance)
                        : splat3(0)
@@ -561,13 +561,13 @@ impl FogLightPush
 
     // Reserve the final slot for the strongest remaining contribution at this cell. Rank
     // before sampling shadows so the number of shadow reads still follows the light budget.
-    private mtd const strongestLocal(point: *const FogPoint, records, first, end: u32, best: FogLocalContribution)->FogLocalContribution
+    private mtd const strongestLocal(point: *const FogPoint, records, first, end: u32, footprint: f32, best: FogLocalContribution)->FogLocalContribution
     {
         var result = best
         var score  = Swag.vecDot(best.color, Luminance)
         for i in first until end
         {
-            let sample = .localContribution(point, records, i)
+            let sample = .localContribution(point, records, i, footprint)
             let weight = Swag.vecDot(sample.color, Luminance)
             if weight > score
             {
@@ -638,7 +638,7 @@ impl FogLightPush
         var remaining = budget
         for i in first until end
         {
-            var sample = .localContribution(point, places.x, i)
+            var sample = .localContribution(point, places.x, i, footprint)
             if sample.color.x + sample.color.y + sample.color.z <= 0
             {
                 continue
@@ -646,7 +646,7 @@ impl FogLightPush
 
             if remaining == 1 and range.y > budget and i + 1 < end
             {
-                sample = .strongestLocal(point, places.x, i + 1, end, sample)
+                sample = .strongestLocal(point, places.x, i + 1, end, footprint, sample)
             }
 
             if shadows
@@ -747,12 +747,14 @@ impl LightRecord
     // Returns the illuminance of a local light at `distance` from its center, toward which `toward` goes.
     //
     // A panel lights as a disk of its area seen from the front, whose solid angle has a limit even in its own cell. Another light has a least
-    // distance.
-    mtd const fogIlluminance(toward: F32x3, distance: f32)->F32x3
+    // distance. A cell of size `footprint` cannot resolve a light within it, whose center would flash where a cell happens to fall on it:
+    // the size of the cell spreads the peak, as the bias of Unreal's volumetric fog does.
+    mtd const fogIlluminance(toward: F32x3, distance, footprint: f32)->F32x3
     {
         var window = .window(distance)
         let least  = Swag.max(Swag.max(.axisX.w, .axisY.w), .position.w * 0.01)
-        var square = Swag.max(distance * distance, Swag.max(least * least, 1e-6))
+        let spread = distance * distance + footprint * footprint
+        var square = Swag.max(spread, Swag.max(least * least, 1e-6))
         let facing = -Swag.vecDot(.direction, toward)
         if .shape() == .Spot
         {
@@ -762,7 +764,7 @@ impl LightRecord
         else if .isFlat()
         {
             let area = .shape() == .Rect ? 4 * .axisX.w * .axisY.w : Pi * .axisX.w * .axisX.w
-            square = Swag.max(distance * distance + area / Pi, 1e-6)
+            square = Swag.max(spread + area / Pi, 1e-6)
             window *= area * (.isTwoSided() ? Swag.abs(facing) : Swag.max(facing, 0)) * .opening(toward * distance).share
         }
 
@@ -944,13 +946,9 @@ func lightCells!{IsDilated: bool, OnlyMarks: bool}(push: FogLightPush)
         var shadowLight: F32x2
         if isVisible and push.has(FogLightData) and push.albedo > 0
         {
-            var footprint: f32
-            if push.has(FogShadowRejection)
-            {
-                let far = slices.depthOf(slice + 1)
-                let xy  = 2 * view.spread(far) / (Swag.abs(view.projection.xy) * cast(F32x2, size))
-                footprint = Swag.vecLength(xy) + (far - start) / Swag.max(facing, 1e-3)
-            }
+            let far       = slices.depthOf(slice + 1)
+            let xy        = 2 * view.spread(far) / (Swag.abs(view.projection.xy) * cast(F32x2, size))
+            let footprint = Swag.vecLength(xy) + (far - start) / Swag.max(facing, 1e-3)
             light = push.sceneLight(ref view, ref point, along, footprint, ref dominant, ref shadowLight) * push.albedo
         }
 

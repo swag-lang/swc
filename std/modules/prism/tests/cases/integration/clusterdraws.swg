@@ -1307,7 +1307,11 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(seeds > 0 and onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
     Swag.require(kept * 10 >= covered * 9, "the instances short of room go missing")
 
-    let image = drawClusters(gpu, ref onGpu, ref world, near, target, 12, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    // Each room only learns what it lacks once the one before it is large enough, a few frames later each time.
+    let image = drawClusters(gpu, ref onGpu, ref world, near, target, 12,
+                             func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0 and
+                                                                renderer.viewState.gpuCulling.overflowSeeds == 0 and
+                                                                renderer.viewState.gpuCulling.overflowCameras == 0)
     Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the room of the camera's views does not grow to what they ask for")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the instances once short of room draw other pixels than the CPU's")
 

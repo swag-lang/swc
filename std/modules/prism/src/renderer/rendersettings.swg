@@ -568,7 +568,7 @@ impl RenderSettings
         .volumetricFog.temporalBlend = ultra ? 0.04 : 0.08
         .volumetricFog.noiseStrength = low ? 0 : 0.35
         .shadows.enabled             = not low
-        .shadows.softShadows         = advanced
+        .shadows.softShadows         = true
         .shadows.atlasSize           = advanced ? 4096 : 2048
         .shadows.cascadeCount        = advanced ? 4 : 2
         .shadows.cascadeSize         = advanced ? 1024 : 512
@@ -596,7 +596,7 @@ impl RenderSettings
             .volumetricFog.tileSize             = 16
             .volumetricFog.slices               = low ? 32 : 48
             .volumetricFog.localLights          = low ? 0 : 4
-            .volumetricFog.localShadows         = false
+            .volumetricFog.localShadows         = not low
             .shadows.localViews                 = 24
             .shadows.maxPenumbra                = 8
 

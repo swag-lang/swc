@@ -602,7 +602,9 @@ func drawResizeHistory(gpu: IDevice, graph: *RenderGraph, width, height: u32)
     drawResizeHistory(gpu, ref first, 2049, 1153)
     let after = device.stats().usedBytes
     const Saved = (3840_u64 * 2160 - 2049_u64 * 1153) * 2 * #sizeof(u64)
-    const Alignment = 2 * 1024 * 1024
+
+    // Each of the two images of a history rounds its rows, its columns and its place.
+    const Alignment = 2 * 2 * 1024 * 1024
     Swag.require(after + Saved <= before + Alignment,
                  Format.toString("resizing a completed history used % bytes, from % before resize", after, before))
     drawResizeHistory(gpu, ref second, 3840, 2160)

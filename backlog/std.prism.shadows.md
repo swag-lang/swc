@@ -823,3 +823,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   page budget; measure the effect on frame time and large scenes before changing pacing.
 - Done when: Both adapters show the new caster set on the transition frame and the next
   retained frame matches it, without refreshing unrelated pages.
+
+### std.prism.shadows.026 — Trace the shadows of sized local lights toward their whole surface
+
+- Tags: #feature #gpu #rendering #3d
+- Evidence: Unreal 5.9 lights DerelictCorridor with MegaLights, which traces a few rays per pixel toward points of
+  each rectangle. Prism filters one depth map drawn from the center of the light. A caster near a wide window
+  (3.5 m by 1.3 m) then hides all of it or none of it, and the filter extends the plane of a narrow bevel far past
+  its edge: the camera `GreenHallway_Shot_02` shows white dots above the doors and, on some frames, a white line on
+  the edge of a wall, which Unreal does not have.
+- Next: choose a few lights per pixel from what they bring, trace one ray toward a random point of each, and reuse
+  the result between frames and neighbors, with the shadow maps as the fallback without ray tracing. Honor the
+  components that the project keeps out of the traced scene, as the import already does for the maps.
+- Done when: the dots and the line are gone on `GreenHallway_Shot_02`, the shadows widen with the distance to their
+  caster, and a moving camera pays no more than the local shadow maps it replaces.

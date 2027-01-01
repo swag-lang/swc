@@ -80,6 +80,8 @@ func expectNear(actual, expected: f32)
 {
     let quarterTurn = Math.Quaternion.fromAxisAngle(Math.Vector3.UnitZ, Math.ConstF32.PiBy2)
     expectVec3(quarterTurn.rotate(Math.Vector3.UnitX), Math.Vector3.UnitY)
+    expectVec3(Math.Quaternion.fromAxisAngle({0, 0, 1e-6}, Math.ConstF32.PiBy2).rotate(Math.Vector3.UnitX),
+               Math.Vector3.UnitY)
     let eulerTurn = Math.Quaternion.fromEulerXYZ({0, 0, Math.ConstF32.PiBy2})
     expectVec3(eulerTurn.rotate(Math.Vector3.UnitX), Math.Vector3.UnitY)
     expectVec3(quarterTurn.toMatrix4x4().transformDirection(Math.Vector3.UnitX), Math.Vector3.UnitY)
@@ -95,6 +97,8 @@ func expectNear(actual, expected: f32)
     let safeRotation    = invalidRotation.normalized()
     Swag.require(safeRotation.x == 0 and safeRotation.y == 0 and safeRotation.z == 0 and safeRotation.w == 1)
     Swag.require(Math.isNaN(invalidRotation.length()))
+    expectVec3(Math.Quaternion.fromToRotation({1e-6, 0, 0}, {0, 1e-6, 0}).rotate(Math.Vector3.UnitX),
+               Math.Vector3.UnitY)
     let infiniteRotation = Math.Quaternion{Swag.F32.Inf, 0, 0, 1}.inverse()
     Swag.require(infiniteRotation.x == 0 and
                  infiniteRotation.y == 0 and

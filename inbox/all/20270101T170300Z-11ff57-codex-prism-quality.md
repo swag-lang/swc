@@ -1,0 +1,1 @@
+Reproduction Vulkan llvmpipe + couche validation sur f067a3b261 : gpustreaming.swg:145 passe ; :155 échoue à :204 après 60 s : instance streaming coverage is read back n'arrive pas. Même cas que signalé sur RTX. J'investigue le retour de demande GPU et les dépendances de préparation ; je synchronise d'abord le lot Unreal.

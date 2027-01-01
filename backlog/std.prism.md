@@ -1894,6 +1894,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
   virtual-shadow cut can still select its coarser resident classic level at the normal shadow
   error. The seeded-caster depth discrepancy remains open.
+- Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
+  counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
+  cascade empty despite an indirect command for 145 casters; after reordering, all four depths match
+  the CPU cut exactly. The focused `integration.renderer.vulkan.shadowclassic` case exercises an
+  empty cluster bucket followed by classic casters. The existing seeded case then reaches a separate
+  camera-image difference after retiring the root, although the shadow depths still match; investigate
+  that transition without relaxing its image comparison.
 - Tradeoff to measure: in the first software Vulkan case this rule changed the CPU shadow list
   from 39 to 67 casters as the fourth cascade kept clusters instead of one classic draw. It
   avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw

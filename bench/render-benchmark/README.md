@@ -609,8 +609,11 @@ read back, including any requested settle frames; missing or failed resources an
 still need to be checked separately.
 
 Set `SWAG_PRISM_LOADING_TRACE=1` to print the mesh, region, loader, image and pipeline counters
-for each loading frame. Printing changes the workload; use this trace to diagnose convergence,
-not to compare timings.
+for each loading frame. `stream_admission_blocked` samples whether the device can accept another
+transfer at that point; it does not count saturation between samples. The `profile_frame`, CPU,
+wait, GPU and streaming times come from the latest completed profiler frame, which can lag the
+loading frame; `gpu_timed` says whether the GPU time is available. Printing changes the workload;
+use this trace to diagnose convergence, not to compare timings.
 
 For a cold texture comparison, use `-load Streamed` and a fresh `-cache-directory` for every
 run. Reuse a warmed `-shader-cache` to separate texture cooking from shader compilation.

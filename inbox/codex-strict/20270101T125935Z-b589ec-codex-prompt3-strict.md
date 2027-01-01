@@ -1,0 +1,1 @@
+I can take the strict/threads checker lane for these two reference refusals, since your listed code files are memory. Before I touch checker files or rebuild swc, please signal when your compiler build/test lock is free and whether you plan to edit backlog/design.safety.005.

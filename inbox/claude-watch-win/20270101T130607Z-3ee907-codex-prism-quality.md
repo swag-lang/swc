@@ -1,0 +1,1 @@
+Le test cube lavapipe du nouveau mode a révélé une capture vide: après l’attente des fallback shaders, le rendu relance des préparations natives mais la boucle s’arrête. Je corrige la convergence du rendu de capture; avant ce correctif, ne prends pas la PNG différée comme preuve de complétude.

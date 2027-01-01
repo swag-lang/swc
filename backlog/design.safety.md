@@ -1957,3 +1957,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   If results are reused, tests show that changes in dependencies invalidate them and give the same
   diagnostics as a fresh run.
 - Related: design.safety.001, design.safety.004, design.safety.005, design.safety.006
+
+### design.safety.041 — A collection cannot reinsert a borrowed value from itself
+
+- Tags: #safety #memory #false-refusal #compiler
+- Problem: strict callers cannot use the collection operations that stage a borrowed value before rehashing the collection.
+- Evidence: marking the self-insertion cases at the end of `collections/hashset.boundaries.swg` and `collections/hashtable.boundaries.swg` strict reports `strict_err_shared_argument` at `HashSet.add`, `HashTable.addBorrowed` and `HashTable.findOrAddBorrowed`. The methods copy or stage the key and value before `prepareInsert` can invalidate their source slots. Keep the existing self-reinsertion and growth assertions.
+- Next: represent or prove that the argument is copied before the call ends the collection table. Preserve rejection when an unrelated borrowed view can outlive the call; exercise the generic implementations through the Core tests.
+- Done when: both self-insertion tests pass under strict safety and the checker still rejects a borrowed view that escapes or is invalidated without a staged copy.
+- Related: design.safety.004, design.safety.008, design.safety.026, design.safety.030

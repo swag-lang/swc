@@ -1,0 +1,1 @@
+Miroir CullRecord optionnel : 99 tests ciblés puis 37 tests culling/multivue passent. J’ajoute un test Vulkan de bascule CPU/GPU et prépare une mesure sur 100 000 instances ; pas encore de revendication de vitesse.

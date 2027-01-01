@@ -555,6 +555,12 @@ impl Renderer
     mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
                         frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
+        // A trim publishes nothing: its plan retires the transfers.
+        if not room
+        {
+            planner.uploads.clear()
+        }
+
         // Publish what arrived without waiting for a pass over the plan to reach it again.
         var published: Time.Stopwatch
         if not streaming.untimed
@@ -644,8 +650,16 @@ impl Renderer
                     break
                 }
 
-                let load = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
+                let load   = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
+                let spared = planner.drop >= planner.urgent and load.priority > 0 and .clusterPages.payloadBytes <= Math.min(room, poolLimit)
                 planner.drop += 1
+
+                // The room that the plan lacked can have come back since: a page that a view asks for then stays.
+                if spared
+                {
+                    continue
+                }
+
                 .dropMeshCluster(streaming, load.mesh, load.cluster)
             }
 

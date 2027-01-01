@@ -1556,12 +1556,12 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             #static if STEP == 3
             {
                 // Align two groups of sixteen RGB pixels for lane-local shuffles.
-                let lo = Slice.loadAt!{U8x32}(source, x * 3)
+                let lo  = Slice.loadAt!{U8x32}(source, x * 3)
                 let mid = Slice.loadAt!{U8x32}(source, x * 3 + 32)
-                let hi = Slice.loadAt!{U8x32}(source, x * 3 + 64)
-                let a = join(lowHalf(lo), highHalf(mid))
-                let b = join(highHalf(lo), lowHalf(hi))
-                let c = join(lowHalf(mid), highHalf(hi))
+                let hi  = Slice.loadAt!{U8x32}(source, x * 3 + 64)
+                let a   = join(lowHalf(lo), highHalf(mid))
+                let b   = join(highHalf(lo), lowHalf(hi))
+                let c   = join(lowHalf(mid), highHalf(hi))
                 Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
                 #static if CHANNELS >= 2
                 {

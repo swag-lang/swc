@@ -27,7 +27,7 @@ using Core
                     }
                 }
 
-                Swag.require(nearestParityValue(value, bit, maximum, shift) == expected)
+                Swag.require(nearestParityValue(value, bit, shift) == expected)
             }
         }
     }

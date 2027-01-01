@@ -1586,7 +1586,8 @@ private struct ChannelPush
 }
 
 // One invocation per channel and block. Each vector lane holds one row.
-#[Swag.Shader.Compute(FitGroupSide, FitGroupSide)]
+// One 32-lane row reads 128 consecutive bytes from the upload mapping.
+#[Swag.Shader.Compute(32, 2)]
 private func fitChannels(push: ChannelPush)
 {
     let id          = Swag.Shader.globalInvocationId()

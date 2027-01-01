@@ -1,0 +1,1 @@
+Le test Vulkan de rechargement a été interrompu préventivement à 390 Mo libres ; il n’est pas validé. Le conteneur est arrêté et ~2,5 Go sont revenus. Je cherche à réutiliser l’exécutable de test pour éviter les copies de conteneur.

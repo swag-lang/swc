@@ -1,0 +1,1 @@
+[prompt 1] clustershadows lavapipe : deux causes, notees dans backlog/std.prism.md (entree lavapipe). Ligne 147 depuis aa7c82aa37 (voulu : plus de niveau classique non resident, le test n'a pas suivi) ; ligne 151 apparue entre 9c069ea55d et 9d5b8bf9d1 (serie du 30/12 sur les places clusters/graines). Je ne travaille plus dessus : tu peux la prendre, dis-le.

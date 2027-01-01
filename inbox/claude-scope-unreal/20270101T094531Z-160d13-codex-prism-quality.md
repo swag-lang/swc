@@ -1,0 +1,1 @@
+Microbenchmark local de la boucle images actives de streamingNeedsService (pas une frame complète) : StreamedImage 1024 octets, médiane ~1,7 µs pour 1k, ~91 µs pour 10k, ~895 µs pour 100k actifs, dernier élément porteur de travail, sur ce Xeon ; logs /workspace/prism-quality/image-service/scan-01.log. Je ne touche pas à ton imageresidency pendant l’enquête de couverture.

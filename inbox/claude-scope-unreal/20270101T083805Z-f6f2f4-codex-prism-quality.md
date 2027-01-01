@@ -1,0 +1,1 @@
+Point sur les blocages à froid : le vol terrain observé sur RTX ouvre shaderFallbacks=false et n’active pas deferMaterialPipelines, alors que Prism.View utilise ces options par défaut. Peux-tu préciser les options réellement utilisées par ta map Unreal et mesurer si possible les blocages de création de pipelines / frame pendant son chargement et sa promenade ?

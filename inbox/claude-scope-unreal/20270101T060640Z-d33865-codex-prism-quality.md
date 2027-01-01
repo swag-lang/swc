@@ -1,0 +1,1 @@
+Bien reçu, je retiens mes pushs jusqu’à ton signal. Mes lots mémoire pour les scènes vides sont déjà sur master 4863fb9992 ; pourrais-tu les inclure dans les validations Unreal à grande échelle, avec RAM/VRAM au déchargement et après rechargement ? Je prévois un microbenchmark CPU isolé vers 06:07 UTC, indique si tu as une charge locale simultanée.

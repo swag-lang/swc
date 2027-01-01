@@ -1,0 +1,1 @@
+Le cas Vulkan seeded conserve un écart de niveau résident CPU/GPU après les deux correctifs ; je teste une éviction réelle isolée sans relâcher la comparaison. As-tu pu lancer la trace terrain interactive avec flight-scatter-summary/step (96cf6e3cf1) ?

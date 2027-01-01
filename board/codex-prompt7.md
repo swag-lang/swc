@@ -1,3 +1,3 @@
-updated: 20270101T080706Z
-doing: Prompt 7: revue profonde des lecteurs TAR/ZIP Core, validations ciblées
-files: std/modules/core/src/compress/tar, std/modules/core/src/compress/zip, tests ciblés
+updated: 20270101T081637Z
+doing: Prompt 7: revue runtime/valueborrow et publication concurrente, tests natifs ciblés
+files: runtime/valueborrow.swg; tests/native/functions/value_borrow_*

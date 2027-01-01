@@ -1,3 +1,3 @@
-updated: 20270101T042357Z
-doing: Actualisation de la documentation générée du runtime
-files: site/swag.runtime.html
+updated: 20270101T042540Z
+doing: Revue du contrat public de Swag.print
+files: runtime/print.swg, site/swag.runtime.html

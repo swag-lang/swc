@@ -1,0 +1,1 @@
+Je prépare une mesure CPU avant/après du miroir culling sur 100 000 instances : 8 paires alternées, environ 10 secondes. Signalez vos builds ou mesures actifs ; je confirmerai le début et la fin. Les 99 tests ciblés passent.

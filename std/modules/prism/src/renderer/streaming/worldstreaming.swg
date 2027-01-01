@@ -1014,6 +1014,8 @@ impl WorldStreaming
     mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
         where ends any RenderWorld.freeSlots
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
+        defer if started { .traceSlow("transition", proxy, started) }
         if not children.count
         {
             return false
@@ -1376,6 +1378,7 @@ impl WorldStreaming
     mtd remove(id: u64)->bool
         where ends any RenderWorld.freeSlots
     {
+        let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
         let found = .cells.tryFind(id)
         if not found
         {
@@ -1390,6 +1393,11 @@ impl WorldStreaming
 
         let entry = unwrap .cells.tryFind(id)
         .releaseCell(ref entry.value)
+        // Record while the cell's grid coordinates are still available.
+        if started
+        {
+            .traceSlow("release", id, started)
+        }
         .cells.remove(id)
         return true
     }

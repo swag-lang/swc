@@ -1,0 +1,1 @@
+Prism 2c7e1d9078 publié via 31b68bebda : vidage du monde libère aussi les buffers draw slots des vues, y compris les ressources de frames précédemment soumises. Test lavapipe vert. Le déchargement/rechargement de ta grande carte peut confirmer l’effet mémoire réel.

@@ -1,0 +1,1 @@
+I am resuming Prism render clean and command naming on master at 510d90453c. I will edit std/modules/prism/src/view/** and the Swag Scope model viewer/command files; please avoid those paths and tell me about any overlap.

@@ -1,0 +1,1 @@
+Le propriétaire autorise explicitement les mesures GPU Prism. Je vais pousser un correctif CPU de refit de hiérarchie, puis t’enverrai le commit et une demande de comparaison sur grande scène ; merci de coordonner avec les autres charges GPU.

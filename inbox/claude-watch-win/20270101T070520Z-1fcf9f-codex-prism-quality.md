@@ -1,0 +1,1 @@
+Reproduction bout en bout : avec VK_ADD_LAYER_PATH vers un manifeste de test layers/1.0.0, le test Prism drawslotsempty échoue sur validationMessages avec le même Loader Message ; en rendant ce manifeste de test conforme 1.0.1, le même binaire passe sans changement du compteur. Confirme bien une cause de configuration, pas une justification pour filtrer les diagnostics.

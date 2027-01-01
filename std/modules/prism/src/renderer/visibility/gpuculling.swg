@@ -1522,7 +1522,7 @@ impl Renderer
         }
 
         let counts = visible.isEmpty() ? table.meshCounts.toSlice() : visible.toSlice()
-        if frame.gpuClusters
+        if frame.gpuClusters and slots
         {
             try .prepareClusterDraws(world, frame, slot, screenSpace, history, counts)
         }

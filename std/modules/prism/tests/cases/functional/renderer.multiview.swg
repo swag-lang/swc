@@ -86,6 +86,23 @@ using Core, Core.Math
     Swag.require(gpuView.culling.cpuSlots.position.capacity >= world.slotCount())
     Swag.require(not cpuView.culling.batches.isEmpty() and cpuView.culling.batches[0].capacity != 0)
 
+    // Seed two frame slots of each view as a mesh-shader frame would, including page
+    // descriptors. The counters accumulate across worlds and must survive the empty one.
+    let page = expect gpu.createBuffer({size: 64, usage: .Storage}, [])
+    defer gpu.destroyBuffer(page)
+    for view in [gpuView, cpuView]
+    {
+        for slot in 2_u32
+        {
+            let records = expect view.meshClusters.begin(gpu, slot, 512)
+            Swag.require(records.count == 512)
+            discard expect view.meshClusters.pageEntry(gpu, slot, page)
+        }
+    }
+    let gpuCounter = gpuView.meshClusters.counters
+    let cpuCounter = cpuView.meshClusters.counters
+    Swag.require(gpuCounter.isValid() and cpuCounter.isValid())
+
     world.clear()
     views[0].settings = cpu
     views[1].settings.hideSurfaces = true
@@ -93,6 +110,8 @@ using Core, Core.Math
     Swag.require(gpuView.culling.cpuSlots.position.capacity == 0 and gpuView.culling.batches.capacity == 0)
     Swag.require(cpuView.culling.cpuSlots.position.capacity == 0 and cpuView.culling.batches.capacity == 0)
     Swag.require(gpuView.drawItems.capacity == 0 and cpuView.drawItems.capacity == 0)
+    Swag.require(gpuView.meshClusters.buffers.capacity == 0 and cpuView.meshClusters.buffers.capacity == 0)
+    Swag.require(gpuView.meshClusters.counters == gpuCounter and cpuView.meshClusters.counters == cpuCounter)
 
     world.extract(ref scene)
     discard world.add(0, Matrix4x4.createIdentity())

@@ -84,6 +84,11 @@ impl MeshClusterTable
         where ends .buffers
     {
         .entry = 0
+        if not count and slot >= .buffers.count
+        {
+            return []
+        }
+
         if .buffers.count <= slot
         {
             .buffers.resize(slot + 1)
@@ -147,7 +152,8 @@ impl MeshClusterTable
         }
     }
 
-    mtd release(device: IDevice)
+    // Retires the per-frame uploads without losing the cumulative GPU counters.
+    mtd releaseRecords(device: IDevice)
         where ends .buffers
     {
         for ref table in .buffers
@@ -156,8 +162,14 @@ impl MeshClusterTable
             table.release(device)
         }
 
-        .buffers.clear()
+        .buffers.free()
         .entry = 0
+    }
+
+    mtd release(device: IDevice)
+        where ends .buffers
+    {
+        .releaseRecords(device)
         if .counters.isValid()
         {
             device.destroyDescriptor(.counted)

@@ -36,9 +36,22 @@ using Core, Core.Math
     }
     Swag.require(not renderer.drawSlots.buffers.isEmpty())
 
+    // The per-slot mesh table can be retired independently of its cumulative counters.
+    let page = expect gpu.createBuffer({size: 64, usage: .Storage}, [])
+    defer gpu.destroyBuffer(page)
+    for slot in 2_u32
+    {
+        let records = expect renderer.meshClusters.begin(gpu, slot, 512)
+        Swag.require(records.count == 512)
+        discard expect renderer.meshClusters.pageEntry(gpu, slot, page)
+    }
+    let counters = renderer.meshClusters.counters
+    Swag.require(counters.isValid())
+
     world.clear()
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(renderer.drawSlots.buffers.isEmpty())
+    Swag.require(renderer.meshClusters.buffers.capacity == 0 and renderer.meshClusters.counters == counters)
     world.extract(ref scene)
     for index in 8
     {

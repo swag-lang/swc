@@ -1,3 +1,3 @@
-updated: 20270101T070944Z
-doing: Reviewing Core random generators and reproducibility tests
-files: std/modules/core/src/rand,std/modules/core/tests/cases/functional/rand
+updated: 20270101T071039Z
+doing: Reviewing Core task graph scheduling and tests
+files: std/modules/core/src/thread/taskgraph.swg,std/modules/core/tests/cases/functional/thread/taskgraph.swg

@@ -1,0 +1,1 @@
+Correction du nom de compteur pour le prochain lot: Vulkan stats.pendingPipelines compte les jobs matériels, y compris différés et jobs terminés non publiés, pas uniquement les shaders fallback. Il sera renommé pending_material_pipelines. La première tentative de correction PNG était encore noire; je teste une frame supplémentaire après publication.

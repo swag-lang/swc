@@ -17,6 +17,11 @@ Use `--large` to include 4096 color inputs tiled twice on each axis.
 Use `--rgba` for just RGBA8 to BC4 and BC5 at 4096 and 2048, or
 `--sweep` for color crops from 2048 to 4096 in steps of 256.
 
+Use `--extremes` to exercise palette comparison on RGBA8. Before timing,
+the script replaces two samples in each channel being encoded with 0 and
+255 in every 4x4 block. It keeps the other fourteen Avocado samples.
+This synthetic case uses the same dimensions and timing as `--rgba`.
+
 See the [Windows CPU comparison](reports/cpu-windows.md) for SIMD results.
 
 The [Windows Vulkan comparisons](reports/color-windows.md) and

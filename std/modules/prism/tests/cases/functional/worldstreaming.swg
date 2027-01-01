@@ -333,6 +333,7 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(renderer.imageStreamingStats().active == 1)
     Swag.require(cells.setVisible(20, false) and world.instanceCount() == 0 and cells.isReady(20))
     cells.clear()
+    Swag.require(cells.cells.capacity == 0 and cells.fades.capacity == 0)
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().proxies == 0 and renderer.imageStreamingStats().resident == 0)
 
     // Count each shared resource once even when both the first and later meshes recur.

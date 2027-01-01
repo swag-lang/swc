@@ -422,7 +422,7 @@ internal impl Renderer
         frame.cameraPosition        = [eye.x, eye.y, eye.z, 1]
         frame.materialTime          = cameraFrame.materialTime
         frame.lens                  = [cameraFrame.lens.x, cameraFrame.lens.y, 0, 0]
-        frame.lightDirection        = [toLight.x, toLight.y, toLight.z, 0]
+        frame.lightDirection        = [toLight.x, toLight.y, toLight.z, .settings.directLightOnly ? 1_f32 : 0_f32]
         frame.lightColor            = [.settings.headlight, .settings.headlight, .settings.headlight, 1]
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
         frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, .settings.screenSpace.debugView == .Clusters ? 1_f32 : 0_f32]

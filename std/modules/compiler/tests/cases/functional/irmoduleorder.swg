@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -44,14 +45,16 @@ func buildProgram(places: [..] const u32)->IrModule
 }
 
 // Adds a function that nothing calls, with a value that leads to another one.
-func addUnused(module: *IrModule)
+func addUnused(source: IrModule)->IrModule
 {
+    var module = source
     let offset = module.data.count
-    module.data.resize(offset + 32)
     module.variables.add(IrVariable{offset, 25, 8, true})
+    module.data.resize(offset + 32)
     module.relocations.add(IrRelocation{offset: offset + 8, target: 16})
-    var b = IrWriter.start(module, "unused", .I64, [])
+    var b = IrWriter.start(ref module, "unused", .I64, [])
     b.ret(b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: offset)))
+    return module
 }
 
 func orderOf(module: *IrModule, start: u32)->Array!{u32}
@@ -74,7 +77,7 @@ func orderOf(module: *IrModule, start: u32)->Array!{u32}
     for seed in 40_u64
     {
         var module = buildProgram(places.toSlice())
-        addUnused(ref module)
+        module = addUnused(module)
 
         // Removing first what is not used changes nothing.
         var other = module

@@ -959,3 +959,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   data, translation or renderer capability. Document Prism equivalents and explicit fallbacks for
   Lumen, virtual shadows and unsupported volume effects. No baked contribution is counted twice.
 - Related: app.scope.model.029, app.scope.model.030, std.prism.validation.037.
+
+### app.scope.model.053 — Show the statistics of a scene
+
+- Tags: #design #ux #3d
+- Evidence: `prism.scene.stats` counts the nodes, meshes, triangles, materials, textures, lights, decals
+  and cameras of a scene, and `prism.scene.node.list` and `prism.scene.light.list` list two of these
+  families with their values. Only a command reads them: the status bar shows the triangles alone.
+- Next: Choose where the result is shown. The first idea is a panel opened from the Lens or from the
+  triangle count of the status bar, with a total per family and, on a click, the list of its items.
+  The HUD keeps the frame times and the warnings.
+- Done when: The viewer shows the totals and the details of every family that a command lists, and both
+  read the same operation.
+- Related: app.scope.model.052.

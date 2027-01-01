@@ -121,9 +121,9 @@ impl Wavefront
 
     // A lane shares the atomic progress of the rows. It uses `front` only to identify its cells.
     private func runLane(front: u64,
-                         work: *const func||(*const WaveCell),
-                         next: *AtomicValue!{u32},
-                         done: [..] AtomicValue!{u32},
+                         work:    *const func||(*const WaveCell),
+                         next:    *AtomicValue!{u32},
+                         done:    [..] AtomicValue!{u32},
                          columns: u32)
     {
         for

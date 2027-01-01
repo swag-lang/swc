@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -37,6 +38,33 @@ func messageAfter(change: func(function: *IrFunction))->String
 {
     var module = buildValid()
     change(ref module.functions[0])
+    var check = verifyModule(ref module)
+    Swag.require(not check.isValid())
+    return check.message
+}
+
+private func messageAfterNop()->String
+{
+    var module = buildValid()
+    module.functions[0].code.add(IrInst{op: .Nop, dst: NoValue})
+    var check = verifyModule(ref module)
+    Swag.require(not check.isValid())
+    return check.message
+}
+
+private func messageAfterBlock()->String
+{
+    var module = buildValid()
+    discard module.functions[0].addBlock()
+    var check = verifyModule(ref module)
+    Swag.require(not check.isValid())
+    return check.message
+}
+
+private func messageAfterSlot()->String
+{
+    var module = buildValid()
+    discard module.functions[0].addSlot(8, 3)
     var check = verifyModule(ref module)
     Swag.require(not check.isValid())
     return check.message
@@ -109,15 +137,15 @@ func messageAfter(change: func(function: *IrFunction))->String
                  "function 0 `valid`, block 0, instruction 1 (Jump): ends the block before its last instruction")
     Swag.require(messageAfter(func(f) { f.blocks[1] = {6, 5} }) ==
                  "function 0 `valid`, instruction 5 (CallHost): belongs to no block")
-    Swag.require(messageAfter(func(f) { f.code.add(IrInst{op: .Nop, dst: NoValue}) }) ==
+    Swag.require(messageAfterNop() ==
                  "function 0 `valid`, instruction 11 (Nop): belongs to no block")
     Swag.require(messageAfter(func(f) { f.blocks[1] = {4, 7} }) ==
                  "function 0 `valid`, block 1: starts at instruction 4, inside of block 0")
     Swag.require(messageAfter(func(f) { f.blocks[1].count = 7 }) ==
                  "function 0 `valid`, block 1: ends after the 11 instructions of the function")
-    Swag.require(messageAfter(func(f) { discard f.addBlock() }) ==
+    Swag.require(messageAfterBlock() ==
                  "function 0 `valid`, block 2: no instruction")
-    Swag.require(messageAfter(func(f) { discard f.addSlot(8, 3) }) ==
+    Swag.require(messageAfterSlot() ==
                  "function 0 `valid`: slot 1 has alignment 3, not a power of two up to 16")
     Swag.require(messageAfter(func(f) { f.values[9] = .Void }) == "function 0 `valid`: value 9 has no type")
 }

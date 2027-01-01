@@ -135,7 +135,7 @@ impl OrbitCamera
         return true
     }
 
-    // Frames the scene from its first visible camera, or from the bounds.
+    // Frames the scene from [[Prism.Scene.openingCamera]], from its first visible camera, or from the bounds.
     //
     // Pass a camera index to select a different authored view. The orbit keeps the authored
     // position, heading, and vertical field of view or magnification, and uses world +Y as up.
@@ -149,6 +149,13 @@ impl OrbitCamera
         if scene.cameras.isEmpty()
         {
             return false
+        }
+
+        if cameraIndex == NoCamera and
+           scene.openingCamera != NoCamera and
+           .fitSceneBounds(scene, bounds, scene.openingCamera)
+        {
+            return true
         }
 
         let reached    = scene.reachedNodes()

@@ -29,6 +29,14 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
     return item.priority
 }
 
+#test
+{
+    var queue: PriorityQueue!{s32}
+    let failed = Swag.catchPanic(func|ref queue|() { queue.push(1) })
+    Swag.require(failed.raised and failed.message() == "priority queue has not been initialized with a comparator")
+    Swag.require(queue.isEmpty())
+}
+
 // Empty queues reject every operation that needs a top element.
 #test
 {

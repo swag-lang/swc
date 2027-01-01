@@ -826,7 +826,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Tags: #optim #test #memory #gpu #rendering #3d
 - Next: Measure the remaining draw and GPU previous-transform tables with sparse high slots.
   Compare shared immutable catalogs, paged columns and stable indirection at 100k, 1M and
-  10M slots where supported.
+  10M slots where supported. Reclaim a hand-off packet's retained storage when the producer
+  stops after publishing an empty world while an older packet is still in flight, without racing
+  the reader or waiting for another publication.
 - Evidence: At 1M slots the fresh log uses 16 MiB, draw and culling records about 168 MiB per
   full table and previous GPU transforms about 61 MiB per temporal view before headroom.
 - Progress: Per-view CPU snapshots retain only the live transforms and generations of sparse

@@ -326,3 +326,40 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     let fresh = expect encoder.encodeBc7(cutout)
     Swag.require(Slice.equals(second.data(), fresh.data()))
 }
+
+// Exercise every combination of channel low bits. A tie must favor even,
+// and rounding a zero component to odd must produce one.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    var image = Image.create(64, 1, .RGBA8)
+    for pattern in 16_u32
+    {
+        for pixel in 4_u32
+        {
+            for channel in 4_u32
+            {
+                let base = channel == 3 ? 128_u32 : channel == 2 ? 254_u32 : 0_u32
+                image.pixels[pattern * 16 + pixel * 4 + channel] = cast(u8, base + ((pattern >> channel) & 1))
+            }
+        }
+    }
+
+    let encoded = expect encoder.encodeBc7(image)
+    let decoded = expect encoded.decode()
+    for pattern in 16_u32
+    {
+        let bit = Swag.countOnes(pattern) > 2 ? 1_s32 : 0_s32
+        for channel in 4_u32
+        {
+            let at    = pattern * 16 + channel
+            let value = cast(s32, image.pixels[at])
+            Swag.require(decoded.pixels[at] == cast(u8, nearestParityValue(value, bit, 0)))
+        }
+    }
+}

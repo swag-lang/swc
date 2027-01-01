@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -507,9 +508,9 @@ func requireApart(source, expected: string, loc = #callerlocation)
     for setup, i in ["items[i].a = i\nitems[i].b = 5", "set(ref items[i], i)"]
     {
         let source = Format.toString(Source, setup, "dest")
-        let parsed = ParsedSources.from([source.toString()])
         for checked in [true, false]
         {
+            let parsed = ParsedSources.from([source.toString()])
             let lowered = lowerSources(parsed.sources.toSlice(), {isFile: true, safety: {borrows: true, bounds: checked}})
             Swag.require(lowered.errorCount == 0)
             requireCallCount(ref lowered.module, "sum", checked ? 1 + cast(u32, i) : 6 - cast(u32, i))

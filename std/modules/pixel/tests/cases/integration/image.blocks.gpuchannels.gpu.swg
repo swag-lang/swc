@@ -1,0 +1,39 @@
+#global #[Swag.StrictSafety]
+#global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+func verifyVulkanChannels(hardware: bool) fail
+{
+    let device = try Gpu.VulkanDevice.open({requireHardwareCompute: hardware, validation: not #hastag("Pixel.DisableVulkanValidation")})
+    defer Gpu.VulkanDevice.close(device)
+    var encoder: GpuTextureEncoder
+    try encoder.open(device)
+    defer encoder.close()
+
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130]]
+    {
+        requireChannelBlocks(ref encoder, lineBlocksImage(size[0], size[1]))
+    }
+
+    // Cross the band threshold with partial rows on both axes. Successive
+    // formats reuse the same slots with different packed strides.
+    let large = lineBlocksImage(1031, 1025)
+    requireChannelBlocks(ref encoder, large)
+    requireChannelBlocks(ref encoder, large.convertedSamplesTo(.RGB8))
+    requireChannelBlocks(ref encoder, noisyBlocksImage())
+    Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+}
+
+#[Swag.TestTag("integration.image.compute.hardware")]
+#test
+{
+    expect verifyVulkanChannels(true)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    expect verifyVulkanChannels(false)
+}

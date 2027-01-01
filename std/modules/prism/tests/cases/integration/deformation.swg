@@ -39,7 +39,8 @@ using Core, Core.Math, Gpu.Vulkan
     let descriptor = table.descriptor
     requireError(try table.replace(gpu, TooLarge + 256, [], minimumCapacity: TooLarge), Errors.OverflowError)
     Swag.require(table.buffer == retained and table.descriptor == descriptor)
-    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(device.stats().validationMessages == 0)
 }
 
 // A growing Vulkan array copies its retained prefix even when its headroom is trimmed.
@@ -66,7 +67,8 @@ using Core, Core.Math, Gpu.Vulkan
         Swag.require(contents[index] == cast(f32, index + 1))
     }
 
-    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(device.stats().validationMessages == 0)
 }
 
 // The offset every variant of the test cube ends up at.

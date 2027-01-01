@@ -87,6 +87,7 @@ func callBitStreamPeekUnchecked32(stream: *Compress.BitStream)
             let message = Format.toString("BITSTREAM DIVERGE bitPos=% w=% got=% exp=%", bitPos, w, got, exp)
             Swag.require(false, message.toString())
         }
+
         bitPos += w
     }
 }

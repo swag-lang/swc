@@ -1492,3 +1492,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and 14 overflows. The case fails alone at 80b52e6e78 and later; it passes on a Windows GPU. An
   earlier failing case of the file can hide it.
 - Done when: The case passes on lavapipe.
+
+### std.prism.geometry.122 — Measure mesh page descriptor preparation on large scenes
+
+- Tags: #optim #memory #validate #gpu #rendering #3d
+- Next: Measure unique page buffers, references, descriptor creation, CPU time and retained index
+  bytes per view and frame slot on large streamed scenes, including changes in residency.
+- Evidence: The per-slot page index avoids linear searches from 32 pages onward. On a Xeon 8573C,
+  eight paired single-core runs with simulated constant-time descriptor creation and retirement
+  took 16.05 to 0.25 ms for 4,096 pages and four references per page. At 32 pages the same
+  scenario took 1.92 to 2.12 µs. The index used 192 KiB at 4,096
+  pages per slot, plus 56 bytes of metadata, and is freed when the world empties. These are
+  synthetic CPU results.
+- Done when: Report CPU p50/p95/p99 and peak memory on production scenes and verify descriptor
+  lifetime and pixels on physical GPUs through streaming, eviction, and view churn.
+- Related: std.prism.geometry.001, std.prism.streaming.081

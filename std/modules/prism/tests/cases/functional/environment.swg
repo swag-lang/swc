@@ -240,3 +240,90 @@ func blackImage(width, height: s32)->Pixel.Image
         }
     }
 }
+
+// Returns a cubemap whose faces each have one color, in the shape `columns` by `rows`. `places`
+// gives the squares of +X, -X, +Y, -Y, +Z and -Z from the top left.
+func cubeImage(columns, rows: s32, places: [6] struct {column, row: s32})->Pixel.Image
+{
+    const Size = 4
+    var result = blackImage(columns * Size, rows * Size)
+    let texels = cast([*] Vector3, result.pixels.storage())
+    for place, face in places
+    {
+        for index in Size * Size
+        {
+            let row = result.height - 1 - (place.row * Size + index / Size)
+            texels[row * result.width + place.column * Size + index % Size] = {cast(f32, face) + 1, 0, 0}
+        }
+    }
+
+    return result
+}
+
+// Returns the face that a panorama shows toward a direction, as [[cubeImage]] numbers it.
+func faceToward(panorama: Pixel.Image, direction: Vector3)->f32
+{
+    let azimuth   = Math.atan2(direction.z, direction.x) / Math.ConstF32.TwoPi + 0.5
+    let elevation = Math.acos(-direction.y) / Math.ConstF32.Pi
+    let column    = Math.min(cast(s32, azimuth * cast(f32, panorama.width)), panorama.width - 1)
+    let row       = Math.min(cast(s32, elevation * cast(f32, panorama.height)), panorama.height - 1)
+    let texels    = cast([*] const Vector3, panorama.pixels.storage())
+    return texels[row * panorama.width + column].x - 1
+}
+
+// Every shape of a cubemap image puts its faces at the same directions: the front of the pictures
+// along -Z, and their right along +X.
+#test
+{
+    let images: [4] Pixel.Image = [cubeImage(6, 1, [{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}]),
+                                   cubeImage(1, 6, [{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}]),
+                                   cubeImage(4, 3, [{2, 1}, {0, 1}, {1, 0}, {1, 2}, {1, 1}, {3, 1}]),
+                                   cubeImage(3, 4, [{2, 1}, {0, 1}, {1, 0}, {1, 2}, {1, 1}, {1, 3}])]
+    let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, -1}, {0, 0, 1}]
+    for ref image in images
+    {
+        Swag.require(Prism.Environment.isCubeImage(image))
+        let panorama = expect Prism.Environment.cubePanorama(image)
+        Swag.require(panorama.width == 16 and panorama.height == 8 and panorama.pixelFormat == .RGBF32)
+        for direction, face in directions
+        {
+            Swag.require(faceToward(panorama, direction) == cast(f32, face))
+        }
+    }
+
+    // Other axes turn the faces, here to the world of Unreal.
+    let turned = expect Prism.Environment.cubePanorama(images[0], {right: {1, 0, 0}, top: {0, 0, 1}, front: {0, 1, 0}})
+    Swag.require(faceToward(turned, {0, 0, 1}) == 2 and faceToward(turned, {0, 1, 0}) == 4)
+
+    Swag.require(not Prism.Environment.isCubeImage(blackImage(16, 8)))
+    let flat = catch Prism.Environment.cubePanorama(blackImage(16, 8)) orelse Pixel.Image{}
+    Swag.require(not flat.isValid())
+}
+
+// The pictures of the faces are not mirrored, and six images give the panorama of one.
+#test
+{
+    const Size = 8
+    var faces: [6] Pixel.Image
+    for ref face in faces
+    {
+        deref face = blackImage(Size, Size)
+    }
+
+    // A light at the top right of the front.
+    let front = cast([*] Vector3, faces[4].pixels.storage())
+    for index in 4
+    {
+        front[(Size - 1 - index / 2) * Size + Size - 1 - index % 2] = {1, 1, 1}
+    }
+
+    let panorama = expect Prism.Environment.cubePanorama(faces)
+    Swag.require(faceToward(panorama, Vector3{0.8, 0.8, -1}.normalized()) > -0.1)
+    Swag.require(faceToward(panorama, Vector3{-0.8, 0.8, -1}.normalized()) == -1)
+    Swag.require(faceToward(panorama, Vector3{0.8, -0.8, -1}.normalized()) == -1)
+    Swag.require(faceToward(panorama, Vector3{0.8, 0.8, 1}.normalized()) == -1)
+
+    faces[3] = blackImage(Size, Size + 1)
+    let uneven = catch Prism.Environment.cubePanorama(faces) orelse Pixel.Image{}
+    Swag.require(not uneven.isValid())
+}

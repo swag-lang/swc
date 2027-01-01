@@ -254,3 +254,49 @@ const WavesCamera = OrbitCamera{target: {0, 0, 0}, distance: 0.68, sceneRadius: 
     camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
     compareClusters({name: "shadows", cells: 48, samples: 1, gpuCut: true, shadows: true, levelError: 1}, 48, camera)
 }
+
+// Mesh-shader records are dropped with the world, but their counters and pixels survive reload.
+#[Swag.TestTag("functional.renderer.meshclustersempty")]
+#test
+{
+    let device = expect openCpuTestDevice(meshShaders: true)
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 48, height: 48})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let document = writeWavesDocument(ref files, 64, 0.025)
+    let scene = expect Scene.load(document.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let path = ClusterPath{name: "empty and reload", cells: 64, samples: 1}
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), path, true)
+    let camera = WavesCamera
+    let clear = Vector4{0, 0, 0, 1}
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshRuns > 0)
+    expect renderer.render(ref world, camera, target, clear)
+    let before = expect Prism.readTarget(gpu, target)
+    let counters = renderer.meshClusters.counters
+    Swag.require(counters.isValid() and not renderer.meshClusters.buffers.isEmpty())
+    renderer.finishFrames()
+    let counted = readFloats(gpu, counters, 0, 4)
+    let launched = cast #bit (u32, counted[0])
+    Swag.require(launched > 0)
+
+    world.clear()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.meshClusters.buffers.capacity == 0 and renderer.meshClusters.counters == counters)
+    let empty = expect Prism.readTarget(gpu, target)
+    Swag.require(countDifferent(before, empty) > 0)
+    renderer.finishFrames()
+    let retained = readFloats(gpu, counters, 0, 4)
+    Swag.require(cast #bit (u32, retained[0]) == launched)
+
+    world.extract(ref scene)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshRuns > 0)
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(not renderer.meshClusters.buffers.isEmpty() and renderer.meshClusters.counters == counters)
+    Swag.require(countDifferent(before, expect Prism.readTarget(gpu, target)) == 0)
+}

@@ -11,6 +11,8 @@ const RestoreDiagnostic = "diagnostic"
 const RestoreExposure   = "exposure"
 const RestoreRotation   = "rotation"
 const RestoreSky        = "sky"
+const RestoreShadows    = "shadows"
+const RestoreIndirect   = "indirect"
 const RestoreAll        = "all"
 
 // Returns the name `restore:` gives to the switch `option`.
@@ -69,6 +71,10 @@ impl ModelView
         {
             .addBadge(RestoreLighting, HudTexts.ui_NeutralLighting)
         }
+        else if .showMode() == .DirectLight
+        {
+            .addBadge(RestoreLighting, HudTexts.ui_DirectLight)
+        }
 
         let view = .renderView()
         if view != .None
@@ -85,6 +91,17 @@ impl ModelView
         for option in [ViewSwitch.Normals, .Bounds, .Grid] where .settings.isOn(option)
         {
             .addBadge(switchRestoreKey(option), hudSwitchLabel(option))
+        }
+
+        let factory = Prism.RenderOptions.preset(.prism.quality)
+        if .prism.shadows.enabled != factory.shadows.enabled
+        {
+            .addBadge(RestoreShadows, "Shadows", .prism.shadows.enabled ? "On" : HudTexts.ui_Off, .Setting)
+        }
+
+        if .prism.globalIllumination.enabled != factory.globalIllumination.enabled
+        {
+            .addBadge(RestoreIndirect, "Global illumination", .prism.globalIllumination.enabled ? "On" : HudTexts.ui_Off, .Setting)
         }
 
         let mode = .lightingMode()
@@ -138,6 +155,14 @@ impl ModelView
 
         case RestoreDiagnostic:
             catch .showDiagnostic(Diagnostics[0])
+
+        case RestoreShadows:
+            .prism.shadows.enabled = Prism.RenderOptions.preset(.prism.quality).shadows.enabled
+            .prism.apply()
+
+        case RestoreIndirect:
+            .prism.globalIllumination.enabled = Prism.RenderOptions.preset(.prism.quality).globalIllumination.enabled
+            .prism.apply()
 
         case RestoreExposure:
             .settings.exposureStops = 0

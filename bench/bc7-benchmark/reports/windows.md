@@ -413,3 +413,225 @@ All three 2048 chains now favored the hybrid path twice. The sum of their
 medians fell from 56.2 to 39.0 ms and from 56.8 to 39.4 ms respectively.
 This supports testing warm RTX cooking at 2048. The 384 crossover belongs
 to the generated benchmark and does not establish a Prism switching rule.
+
+## Minimum over error and palette index
+
+Windows tested `55c3b8288e` at `b4e3a2d23c` (shader `4876554061909449173`).
+The low four bits of the integer being minimized hold the palette index.
+All generated and nine Avocado hashes matched `6105bc9e56`. Both adapters
+passed parity. Two Prism runs passed with zero state mismatches.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) | Previous GPU p50 (ms) |
+| --- | ---: | ---: | ---: |
+| RTX 384 opaque | 1.86 | 1.14 / 1.30 | 1.47 |
+| RTX 384 cutout | 1.65 | 1.20 / 1.26 | 1.55 |
+| RTX 512 opaque | 3.15 | 1.81 / 1.87 | 2.39 |
+| RTX 512 cutout | 2.86 | 1.91 / 2.00 | 2.42 |
+| RTX 1024 opaque | 14.51 | 6.01 / 6.27 | 8.22 |
+| RTX 1024 cutout | 13.15 | 6.46 / 6.83 | 8.59 |
+| RTX 2048 opaque | 57.72 | 22.69 / 23.16 | 31.32 |
+| RTX 2048 cutout | 52.88 | 24.46 / 24.97 | 32.59 |
+| Iris Xe 2048 opaque | 59.86 | 74.51 / 86.58 | 94.40 |
+| Iris Xe 2048 cutout | 52.09 | 73.83 / 84.85 | 92.80 |
+
+RTX used 20 warm samples and Iris Xe five. With the new shader and a cold
+driver cache the first call took 716 ms on RTX and 1.73 s on Iris Xe.
+The following cells give the two RTX hybrid cooking medians in milliseconds
+for Avocado, five warm samples per run.
+
+| Map | 512 | 1024 | 2048 |
+| --- | ---: | ---: | ---: |
+| Base color | 1.9 / 1.8 | 3.8 / 3.8 | 11.1 / 10.8 |
+| Metallic roughness | 0.7 / 0.7 | 2.2 / 2.1 | 8.0 / 7.8 |
+| Normal | 1.9 / 1.9 | 5.1 / 4.8 | 16.7 / 16.4 |
+
+## Direct endpoint quantization
+
+Windows tested `ae08a64f5b` at `7167b69505` (shader `18110082566453361558`).
+Rounding within a parity class now uses integer shifts. The functional test
+compared all 1536 input combinations with exhaustive search. Both adapters
+passed parity, both Prism runs passed and all benchmark and Avocado hashes
+were unchanged. The new shader's first call took 0.66 s on RTX and 1.57 s
+on Iris Xe. Warm samples numbered 20 on RTX and five on Iris Xe.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 256 opaque | 0.88 | 0.70 / 0.75 |
+| RTX 256 cutout | 0.89 | 0.72 / 0.74 |
+| RTX 384 opaque | 1.85 | 1.09 / 1.15 |
+| RTX 384 cutout | 1.67 | 1.05 / 1.18 |
+| RTX 512 opaque | 3.15 | 1.66 / 1.74 |
+| RTX 512 cutout | 2.91 | 1.77 / 1.83 |
+| RTX 1024 opaque | 13.67 | 5.51 / 5.81 |
+| RTX 1024 cutout | 12.55 | 5.93 / 6.15 |
+| RTX 2048 opaque | 57.77 | 21.08 / 21.55 |
+| RTX 2048 cutout | 53.42 | 22.35 / 22.98 |
+| Iris Xe 2048 opaque | 58.31 | 73.78 / 84.82 |
+| Iris Xe 2048 cutout | 54.29 | 75.40 / 86.84 |
+
+Avocado CPU / hybrid warm medians in milliseconds per full chain, five samples
+per run on RTX. At 1024 the normal map advantage was just 0.2–0.4 ms.
+
+| Map and side (px) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Base color 2048 | 17.1 / 10.8 | 17.8 / 11.2 |
+| Metallic roughness 2048 | 17.5 / 8.0 | 16.7 / 8.9 |
+| Normal 2048 | 21.2 / 15.8 | 21.8 / 16.5 |
+| Base color 1024 | 4.4 / 3.7 | 4.7 / 3.8 |
+| Metallic roughness 1024 | 3.1 / 2.1 | 3.7 / 2.4 |
+| Normal 1024 | 5.0 / 4.8 | 5.2 / 4.8 |
+| Base color 512 | 1.6 / 1.9 | 1.7 / 2.0 |
+| Metallic roughness 512 | 0.7 / 0.7 | 1.1 / 0.8 |
+| Normal 512 | 1.5 / 1.9 | 1.5 / 1.9 |
+
+## Selecting indices only for the winning partition
+
+Windows tested `5a3b95f124` at `dcb1a43f03` (shader `14600212295693609388`).
+The search now scores each partition without storing two temporary arrays
+of texel indices. It computes the indices for the selected partition before
+refinement. Both adapters passed parity. The generated inputs and all nine
+Avocado cases retained their block hashes and PSNR.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 128 opaque | 0.43 | 0.55 / 0.73 |
+| RTX 128 cutout | 0.42 | 0.56 / 0.63 |
+| RTX 192 opaque | 0.59 | 0.55 / 0.62 |
+| RTX 192 cutout | 0.60 | 0.57 / 0.62 |
+| RTX 256 opaque | 0.84 | 0.68 / 0.73 |
+| RTX 256 cutout | 0.90 | 0.68 / 0.69 |
+| RTX 512 opaque | 3.17 | 1.69 / 1.76 |
+| RTX 512 cutout | 2.92 | 1.75 / 1.81 |
+| RTX 1024 opaque | 14.07 | 5.55 / 5.75 |
+| RTX 1024 cutout | 12.75 | 5.86 / 6.02 |
+| RTX 2048 opaque | 59.38 | 20.94 / 21.35 |
+| RTX 2048 cutout | 54.06 | 22.49 / 22.91 |
+| Iris Xe 2048 opaque | 58.28 | 73.79 / 84.70 |
+| Iris Xe 2048 cutout | 54.52 | 65.84 / 79.95 |
+
+Over 20 warm RTX samples the last change was close to neutral. Against
+`6105bc9e56`, the combined changes reduced RTX 2048 opaque time from
+31.32 to 20.94 ms and cutout time from 32.59 to 22.49 ms. Iris Xe cutout
+improved over the previous shader in five samples, but still lost to CPU.
+The first call with the new shader took 0.72 s on RTX and 1.59 s on Iris Xe.
+
+Two RTX Prism runs passed. Each cell shows CPU / hybrid warm medians in
+milliseconds per full chain over five samples.
+
+| Avocado map and side (px) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Base color 2048 | 17.4 / 10.8 | 16.6 / 10.8 |
+| Metallic roughness 2048 | 17.3 / 8.1 | 16.8 / 7.8 |
+| Normal 2048 | 20.6 / 15.8 | 20.6 / 16.1 |
+| Base color 1024 | 4.4 / 3.8 | 4.6 / 3.9 |
+| Metallic roughness 1024 | 3.0 / 2.2 | 2.9 / 2.1 |
+| Normal 1024 | 5.2 / 4.9 | 5.0 / 4.8 |
+| Base color 512 | 1.6 / 1.9 | 1.6 / 1.9 |
+| Metallic roughness 512 | 0.8 / 0.7 | 0.8 / 0.8 |
+| Normal 512 | 1.5 / 1.8 | 1.5 / 1.9 |
+
+The warm RTX generated inputs were close to even at 192 and clearly faster
+on GPU from 256. For complete Avocado chains the first tested size with
+three consistent wins was 1024. The margin for the normal map at 1024
+was just 0.2–0.3 ms. At 2048 the sums of medians were 55.3 / 34.7 ms and
+54.0 / 34.7 ms. These are sums of individual measurements on one asset,
+not timings of concurrent streaming or a general threshold for other GPUs.
+
+## Subset endpoints in one pass
+
+Windows tested `191a28eb19` (shader `5827936548409062635`). Each channel
+extremum carries a four-bit texel index, with reversed indices for maxima
+to preserve the earliest texel on ties. Both adapters passed parity. Prism
+passed twice and all generated and nine Avocado hashes matched. The first
+call with this shader took 0.73 s on RTX and 1.55 s on Iris Xe.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) | Previous GPU p50 (ms) |
+| --- | ---: | ---: | ---: |
+| RTX 256 opaque | 0.96 | 0.57 / 0.65 | 0.68 |
+| RTX 256 cutout | 0.85 | 0.62 / 0.67 | 0.68 |
+| RTX 512 opaque | 3.24 | 1.52 / 1.59 | 1.69 |
+| RTX 512 cutout | 2.95 | 1.54 / 1.63 | 1.75 |
+| RTX 1024 opaque | 14.10 | 4.81 / 5.08 | 5.55 |
+| RTX 1024 cutout | 13.38 | 5.33 / 5.50 | 5.86 |
+| RTX 2048 opaque | 58.50 | 18.46 / 18.60 | 20.94 |
+| RTX 2048 cutout | 53.94 | 19.89 / 20.39 | 22.49 |
+| Iris Xe 2048 opaque | 58.77 | 60.59 / 75.99 | 73.79 |
+| Iris Xe 2048 cutout | 53.49 | 67.45 / 75.90 | 65.84 |
+
+Warm medians used 20 samples on RTX and five on Iris Xe. RTX took about
+12% less time at 2048. The Iris Xe opaque run approached CPU time, while
+cutout remained slower than CPU. Prism CPU / hybrid warm medians below
+are milliseconds per full chain over five samples on RTX.
+
+| Avocado map and side (px) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Base color 2048 | 18.4 / 11.1 | 17.7 / 10.7 |
+| Metallic roughness 2048 | 16.3 / 8.5 | 18.0 / 8.2 |
+| Normal 2048 | 21.0 / 15.2 | 21.0 / 15.1 |
+| Base color 1024 | 4.9 / 3.9 | 4.6 / 3.7 |
+| Metallic roughness 1024 | 3.1 / 2.1 | 3.2 / 2.2 |
+| Normal 1024 | 5.4 / 4.7 | 5.6 / 4.7 |
+| Base color 512 | 1.8 / 1.9 | 1.6 / 1.8 |
+| Metallic roughness 512 | 0.8 / 0.8 | 0.8 / 0.7 |
+| Normal 512 | 1.6 / 1.8 | 1.6 / 1.8 |
+
+## Rejected distance buckets in workgroup memory
+
+Windows tested `3f4aa8e971` at `7da8ca06c6` (shader `2549782335134667419`).
+Classifying all 64 partitions once into bit masks increased workgroup
+storage from 6 to 8.5 KiB. All 65,536 cluster masks yielded the same ID
+order in a separate enumeration. Both adapters passed parity, both Prism
+runs passed and the output hashes matched.
+
+At 2048 the RTX median over 20 warm samples improved from 18.46 to 17.01 ms
+for opaque and from 19.89 to 18.75 ms for cutout. Iris Xe regressed. Windows
+alternated the two shaders on Iris Xe under the same conditions, with ten
+warm samples per case. The table follows execution order.
+
+| Shader revision | Opaque p50 (ms) | Cutout p50 (ms) |
+| --- | ---: | ---: |
+| `191a28eb19` | 63.8 | 62.9 |
+| `3f4aa8e971` | 80.8 | 87.0 |
+| `191a28eb19` | 62.1 | 63.5 |
+| `3f4aa8e971` | 88.1 | 96.8 |
+
+The repeatable Iris Xe regression ruled out keeping this change across
+devices. Further measurements use the packed shortlist of `191a28eb19`.
+
+## Majority parity with the packed shortlist
+
+Windows tested `357c996576` at `4009eeb849` (shader `15600117607778892556`).
+Modes 3 and 6 can choose parity by counting low bits because an unmatched
+bit costs exactly one squared unit. The new test covers all 16 combinations
+of RGBA low bits. Both GPUs passed parity and both Prism runs passed.
+Generated hashes, PSNR and all nine Avocado hashes matched `191a28eb19`.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 256 opaque | 0.90 | 0.60 / 0.67 |
+| RTX 256 cutout | 0.93 | 0.63 / 0.66 |
+| RTX 512 opaque | 3.38 | 1.49 / 1.54 |
+| RTX 512 cutout | 3.01 | 1.54 / 1.61 |
+| RTX 1024 opaque | 14.10 | 4.78 / 4.90 |
+| RTX 1024 cutout | 12.59 | 5.20 / 5.46 |
+| RTX 2048 opaque | 58.20 | 18.14 / 18.58 |
+| RTX 2048 cutout | 55.07 | 19.72 / 19.92 |
+| Iris Xe 2048 opaque | 58.63 | 68.80 / 134.00 |
+| Iris Xe 2048 cutout | 54.33 | 61.00 / 73.90 |
+
+RTX used 20 warm samples and Iris Xe ten. Relative to `5a3b95f124`, the RTX
+2048 median fell 13.4% for opaque and 12.3% for cutout. Most of the gain
+came from the one-pass extrema. The additional change from `191a28eb19`
+was small compared to run variation. The Iris Xe opaque p95 was especially
+variable, and CPU medians remained lower for both Iris Xe cases.
+
+Each pair below gives two RTX hybrid Prism medians in milliseconds per full
+chain over five warm samples each. The two 2048 sums of medians were 34.0
+and 33.7 ms, close to the prior 34.7 ms. The generated benchmark speedup
+does not transfer in full to cooking.
+
+| Avocado map | 512 | 1024 | 2048 |
+| --- | ---: | ---: | ---: |
+| Base color | 1.9 / 1.9 | 3.9 / 3.6 | 10.8 / 10.9 |
+| Metallic roughness | 0.7 / 0.7 | 2.2 / 2.2 | 8.3 / 7.9 |
+| Normal | 1.7 / 1.7 | 4.7 / 4.6 | 14.9 / 14.9 |

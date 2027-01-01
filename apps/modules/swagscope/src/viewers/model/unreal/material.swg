@@ -40,6 +40,8 @@ struct MaterialLibrary
 {
     materials:    HashTable!{String, u32}
     textures:     HashTable!{String, MaterialTextureLoad}
+    primitiveSources:  HashTable!{u32, MaterialExport}     // Export of each material that reads the numbers of its component,
+    primitiveVariants: HashTable!{String, u32}     // and its copies, by material and numbers.
     incomplete:   HashSet!{String}
     missingMaterials: HashSet!{String}
     missingTextures:  HashSet!{String}
@@ -53,6 +55,13 @@ struct MaterialLibrary
     landscapes:   HashTable!{String, HashTable!{String, SurfaceSource}}
     layerNames:   HashTable!{String, String}
     landscapeFailures: HashTable!{String, String}
+}
+
+private struct MaterialExport
+{
+    path:   String     // Name of the material in the report.
+    file:   String
+    number: u64
 }
 
 private struct MaterialTextureLoad
@@ -92,7 +101,7 @@ impl MaterialLibrary
                     fail InvalidFormatError{"Invalid Unreal material reference."}
                 }
 
-                index = try .readMaterial(scene, mounts, package, package.exports[cast(u64, reference - 1)], path)
+                index = try .readMaterial(scene, mounts, package, cast(u64, reference - 1), path)
             }
             else
             {
@@ -106,7 +115,7 @@ impl MaterialLibrary
                     }
                     else
                     {
-                        index = try .readMaterial(scene, mounts, ref source, object, path)
+                        index = try .readMaterial(scene, mounts, ref source, number, path)
                         .materials[resolved] = index
                     }
 
@@ -125,6 +134,41 @@ impl MaterialLibrary
         }
 
         .materials[path] = index
+        return index
+    }
+
+    // Returns the material `source` as a component that stores the numbers `primitive` shows it.
+    mtd primitiveMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, source: u32, primitive: [..] const f32)->u32
+    {
+        let saved = .primitiveSources.tryFind(source)
+        if not primitive.count or not saved
+        {
+            return source
+        }
+
+        let origin = saved.value
+        var key    = Format.toString("%#%", origin.file, origin.number)
+        for value in primitive
+        {
+            key += Format.toString("/%", value)
+        }
+
+        if let variant = .primitiveVariants.tryFind(key)
+        {
+            return variant.value
+        }
+
+        var index = source
+        catch
+        {
+            let owner = try Package.load(origin.file)
+            index = try .readMaterial(scene, mounts, ref owner, origin.number, origin.path, primitive)
+        } as error
+        {
+            .report.add(origin.path, .Material, .Approximate, Errors.message(error))
+        }
+
+        .primitiveVariants[key] = index
         return index
     }
 
@@ -243,9 +287,12 @@ impl MaterialLibrary
         return index
     }
 
-    private mtd readMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, path: string)->u32 fail
+    // Adds the material of the export `number` of `package`, which `path` names in the report.
+    private mtd readMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, number: u64, path: string,
+                             primitive: [..] const f32 = [])->u32 fail
     {
-        var input    = try readSurface(mounts, package, object)
+        let object   = package.exports[number]
+        var input    = try readSurface(mounts, package, object, primitive)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
                                       vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
@@ -385,6 +432,16 @@ impl MaterialLibrary
             material.setTexture(.Emissive, .texture(scene, mounts, emission, .Color))
         }
 
+        // An unlit surface of Unreal shows its emission alone, and one of Prism shows its base color. A
+        // base color that stands for an emission nobody could read remains.
+        if material.unlit and (emission.present or (not albedo.present and not input.approximate))
+        {
+            material.baseColor = {material.emissive.x, material.emissive.y, material.emissive.z, material.baseColor.w}
+            material.setTexture(.BaseColor, emission.present ? .texture(scene, mounts, emission, .Color) : {})
+            material.emissive = {}
+            material.setTexture(.Emissive, {})
+        }
+
         if material.alphaMode != .Opaque and coverage.present
         {
             if coverage.vertexColor
@@ -471,6 +528,11 @@ impl MaterialLibrary
             }
         }
         scene.materials.add(#move material)
+        if input.readsPrimitive and not primitive.count
+        {
+            .primitiveSources[index] = {String.from(path), String.from(package.path), number}
+        }
+
         return index
     }
 

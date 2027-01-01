@@ -129,6 +129,7 @@ struct SurfaceSource
     doubleSided:       bool
     unlit:             bool
     approximate:       bool
+    readsPrimitive:    bool     // Whether the numbers of each placed component change the surface.
     unavailableParent: String
 }
 
@@ -149,6 +150,36 @@ struct MaterialParameters
     blendColor:     bool
     skyDirectional: bool
     skyDirection:   Vector3
+    primitive:      [..] const f32 = []     // Numbers of the placed component that the custom primitive data nodes read.
+    readsPrimitive: maybe *bool             // Set when such a node is read.
+}
+
+impl MaterialParameters
+{
+    // Takes the `width` numbers that a parameter bound to the custom primitive data reads from
+    // `index`. Returns false when the component gives none and the parameter keeps its default.
+    mtd const readPrimitive(index, width: u32, value: *Vector4)->bool
+    {
+        if let flag = .readsPrimitive
+        {
+            deref flag = true
+        }
+
+        if not .primitive.count
+        {
+            return false
+        }
+
+        // A component that stores fewer numbers leaves zero in the others.
+        var lanes: [4] f32
+        for lane in width where cast(u64, index) + lane < .primitive.count
+        {
+            lanes[lane] = .primitive[cast(u64, index) + lane]
+        }
+
+        deref value = width == 1 ? Vector4{lanes[0], lanes[0], lanes[0], lanes[0]} : Vector4{lanes[0], lanes[1], lanes[2], lanes[3]}
+        return true
+    }
 }
 
 #[Swag.EnumFlags]
@@ -294,15 +325,17 @@ func bakeSkyPanorama(package: *const Package, input: [..] const u8, parameters: 
     return #move image
 }
 
-func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->SurfaceSource fail
+func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, primitive: [..] const f32 = [])->SurfaceSource fail
 {
-    var parameters: MaterialParameters
+    var readsPrimitive = false
+    var parameters     = MaterialParameters{primitive: primitive, readsPrimitive: ref readsPrimitive}
     var settings:   SurfaceSettings
     var result = try readSurfaceObject(mounts, package, object, ref parameters, ref settings, 0)
     result.alphaMode   = settings.alphaMode
     result.cutoff      = settings.cutoff
     result.doubleSided = settings.doubleSided
     result.unlit       = settings.unlit
+    result.readsPrimitive = readsPrimitive
     return #move result
 }
 
@@ -1497,6 +1530,8 @@ func readSignal(package: *const Package, bytes: [..] const u8, parameters: *Mate
     var a, b, alpha, input, coordinates, functionInputs, switchValue, low, high: [..] const u8 = []
     var functionRef:   s32
     var defaultSwitch: bool
+    var fromPrimitive: bool
+    var primitiveIndex: u32
     var constantA     = 0_f32
     var constantB     = multiply or divide ? 1_f32 : (kind == "MaterialExpressionPower" ? 2_f32 : 0_f32)
     var constantAlpha = 0.5_f32
@@ -1512,6 +1547,9 @@ func readSignal(package: *const Package, bytes: [..] const u8, parameters: *Mate
         {
         case "ParameterName":
             name = String.toLower(try package.readNumberedName(ref value), .Unicode)
+
+        case "bUseCustomPrimitiveData": fromPrimitive = property.truth
+        case "PrimitiveDataIndex":      primitiveIndex = try value.number!{u8}()
 
         case "Texture":
             texture = package.importPath(try value.number!{s32}())
@@ -1729,6 +1767,11 @@ func readSignal(package: *const Package, bytes: [..] const u8, parameters: *Mate
 
     if kind == "MaterialExpressionScalarParameter" or kind == "MaterialExpressionVectorParameter"
     {
+        if fromPrimitive and parameters.readPrimitive(primitiveIndex, kind == "MaterialExpressionScalarParameter" ? 1 : 4, ref factor)
+        {
+            return {factor: factor, present: true}
+        }
+
         let list = kind == "MaterialExpressionScalarParameter" ? parameters.scalars.toSlice() : parameters.colors.toSlice()
         if let override = findParameter(list, name)
         {

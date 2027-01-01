@@ -1069,6 +1069,12 @@ impl MaterialReader
             }
         }
 
+        if not .key.has(SurfaceKey.Unlit)
+        {
+            // A surface cannot reflect more light than it receives, whatever tint multiplies its map.
+            result.baseColor = clamp(result.baseColor, splat3(0), splat3(1))
+        }
+
         result.metallic  = clamp(result.metallic, 0.0_f32, 1.0_f32)
         result.roughness = clamp(result.roughness, 0.0_f32, 1.0_f32)
         if .key.has(SurfaceKey.SurfaceLayers)

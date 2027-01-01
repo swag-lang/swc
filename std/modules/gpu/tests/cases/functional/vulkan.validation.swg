@@ -14,6 +14,9 @@ using Core, Gpu.Vulkan
     const General = VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
     const Validation = VkDebugUtilsMessageTypeFlagBitsEXT.VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
     const SplitText = "vkQueueSubmit2(): pSubmits[0].pCommandBufferInfos[3].commandBuffer resumes a render pass instance, but there is no suspended render pass instance."
+    Swag.require(validationMessageSource(General, "Loader Message") == "vulkan loader")
+    Swag.require(validationMessageSource(Validation, "Loader Message") == "vulkan validation")
+    Swag.require(validationMessageSource(General, "other") == "vulkan validation")
     for id, index in ids
     {
         var name = String.from("transient queue")
@@ -39,6 +42,20 @@ using Core, Gpu.Vulkan
         let object = ref message.objects[0]
         Swag.require(object.type == .VK_OBJECT_TYPE_QUEUE and object.handle == 7 and object.name == "transient queue")
     }
+}
+
+// The native test callback ignores warnings but must count errors from the loader too.
+#test
+{
+    let before = Swag.atomicLoad(ref g_ValidationErrors)
+    let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Loader Message".buffer,
+                                                   pMessage: "synthetic loader error".buffer}
+    discard onDebugMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                           .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, null)
+    Swag.require(Swag.atomicLoad(ref g_ValidationErrors) == before)
+    discard onDebugMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                           .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, null)
+    Swag.require(Swag.atomicLoad(ref g_ValidationErrors) == before + 1)
 }
 
 // The split-pass report is waived for the checked submission, in the plain form of a 1.4 layer

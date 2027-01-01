@@ -30,6 +30,20 @@ using Core, Core.Math
     Swag.require(shown.resolution.maxPixels == settings.resolution.maxPixels)
 }
 
+// The direct light mode keeps the lights, their shadows and the exposure, and turns off every other light.
+#test
+{
+    var settings: RenderSettings
+    settings.setQuality(.High)
+    settings.bloom.intensity = 1
+    let shown = settings.inMode(.DirectLight)
+    Swag.require(shown.directLightOnly and not shown.neutralLighting and not settings.directLightOnly)
+    Swag.require(shown.shadows.enabled == settings.shadows.enabled and shown.autoExposure.enabled == settings.autoExposure.enabled)
+    Swag.require(not shown.globalIllumination.enabled and not shown.tracedReflections.enabled and not shown.volumetricFog.enabled)
+    Swag.require(not shown.screenSpace.diffuse.enabled and not shown.screenSpace.reflections.enabled and not shown.screenSpace.occlusion.enabled)
+    Swag.require(shown.environmentIntensity == 0 and shown.bloom.intensity == 0)
+}
+
 // The ambient occlusion mode keeps the occlusion alone: no other term of the lighting stays on,
 // but the render size and the upscaling of the quality level hold.
 #test

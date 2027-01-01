@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -16,5 +17,10 @@ func mixHash(hash, value: u64)->u64
 // some.
 func hashItems!{T}(items: [..] const T)->u64
 {
-    return Hash.xxHash64(Swag.makeSlice(cast([*] const u8, items.buffer), items.count * #sizeof(T)), items.count)
+    var bytes: [..] const u8
+    #[Swag.Trusted("items owns count contiguous T values, so count times sizeof(T) bytes belong to its buffer")]
+    {
+        bytes = Swag.makeSlice(cast([*] const u8, items.buffer), items.count * #sizeof(T))
+    }
+    return Hash.xxHash64(bytes, items.count)
 }

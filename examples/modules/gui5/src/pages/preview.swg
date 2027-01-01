@@ -1,6 +1,8 @@
+#global #[Swag.StrictSafety]
 using Core, Gui, Pixel
 
 func createPreviewPage(parent: *Wnd)
+    where waits
 {
     let layout = getPagePanelLayout(parent)
     let left   = createPanel(parent,

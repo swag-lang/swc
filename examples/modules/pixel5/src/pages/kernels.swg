@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 func buildKernelImage(source: Image, kernel: Image.Kernel)->Image
@@ -59,6 +60,7 @@ func buildKernelCards(source: Image)
 }
 
 func drawKernelPage(painter: *Pixel.Painter)
+    where waits
 {
     drawPageHeader(painter,
                    "Pixel kernels and grading",

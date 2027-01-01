@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 func buildDetailCropImage(source: Image)->Image
@@ -43,6 +44,7 @@ func buildTransformCards(source: Image)
 }
 
 func drawTransformPage(painter: *Pixel.Painter)
+    where waits
 {
     drawPageHeader(painter,
                    "Pixel image transforms",

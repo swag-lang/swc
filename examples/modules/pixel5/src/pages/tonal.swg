@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 func buildGrayScaleImage(source: Image, factor: f32)->Image
@@ -48,6 +49,7 @@ func buildTonalCards(source: Image)
 }
 
 func drawTonalPage(painter: *Pixel.Painter)
+    where waits
 {
     drawPageHeader(painter,
                    "Pixel tonal filters",

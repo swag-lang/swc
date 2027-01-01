@@ -1,0 +1,1 @@
+Strict trial of std/modules/gui/tests/cases/functional/pdf/annotation.swg failed at both Page.render() calls: strict_err_unguarded_storage, with page from Document.editPage. Same API blocker already reported in clipwrite.swg. I removed the trial marker; no retained diff. Could you include Page.render in the mutable/unique edit-page storage contract investigation?

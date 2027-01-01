@@ -70,11 +70,16 @@ private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocat
         var output: Array!{PackedChunk}
         let count = Math.min(batchSize, chunks - first)
         output.resize(count)
-        for index in count
+        let outputSlots = output.toSlice()
+        parallel for |outputSlots, buffer, first, allocator| index in count
         {
             let offset = (first + index) * ChunkBytes
             let chunk  = buffer[offset until offset + Math.min(ChunkBytes, buffer.count - offset)]
-            output.toSlice()[index] = packSnappyChunk(chunk, allocator)
+            Memory.withAllocator(allocator)
+            {
+                Snappy.appendSmallBlock(ref outputSlots[index].packed, chunk)
+            }
+            outputSlots[index].checksum = checksum(chunk)
         }
 
         for index in count
@@ -86,17 +91,6 @@ private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocat
 
         first += count
     }
-}
-
-private func packSnappyChunk(chunk: [..] const u8, allocator: Swag.IAllocator)->PackedChunk
-{
-    var result: PackedChunk
-    Memory.withAllocator(allocator)
-    {
-        Snappy.appendSmallBlock(ref result.packed, chunk)
-    }
-    result.checksum = checksum(chunk)
-    return result
 }
 
 // Decompresses a Snappy framed stream into an owned byte array.

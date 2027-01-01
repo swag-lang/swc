@@ -155,12 +155,15 @@ private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocat
         var packed: Array!{Array!{u8}}
         let count = Math.min(batchSize, chunkCount - first)
         packed.resize(count)
-        for index in count
+        let packedSlots = packed.toSlice()
+        parallel for |packedSlots, buffer, first, allocator| index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)
-            let packedChunk = encodeSnappyChunk(buffer[start until start + size], allocator)
-            packed.toSlice()[index] = #move packedChunk
+            Memory.withAllocator(allocator)
+            {
+                encodeTags!{SnappyMatchFinder}(ref packedSlots[index], buffer[start until start + size])
+            }
         }
 
         var total = result.count
@@ -178,16 +181,6 @@ private func compressRegions(result: *Array!{u8}, buffer: [..] const u8, allocat
 
         first += count
     }
-}
-
-private func encodeSnappyChunk(buffer: [..] const u8, allocator: Swag.IAllocator)->Array!{u8}
-{
-    var result: #returntype
-    Memory.withAllocator(allocator)
-    {
-        encodeTags!{SnappyMatchFinder}(ref result, buffer)
-    }
-    return result
 }
 
 private func writeSize(result: *Array!{u8}, sizeInBytes: u64)

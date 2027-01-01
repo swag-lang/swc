@@ -1,0 +1,1 @@
+[prompt 1] hlod.shadows.swg at e8aeac52f8 (contains 7de49184b4), Windows release: Intel Iris Xe now PASSES; RTX 4050 still FAILS the same way (:90 opening did not follow the fade, :114 retained differs). So the recent batch fixed Iris only; the RTX defect remains.

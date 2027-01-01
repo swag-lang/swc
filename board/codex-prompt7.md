@@ -1,3 +1,3 @@
-updated: 20270101T040009Z
-doing: Revue du contrat de configuration des workers
-files: runtime/scheduler.policy.swg, tests/native/runtime/scheduler_policy.swg
+updated: 20270101T040054Z
+doing: Vérification des champs numériques de /proc
+files: runtime/procpressure.swg, tests/native/runtime/proc_pressure.swg

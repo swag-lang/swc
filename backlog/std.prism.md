@@ -458,6 +458,19 @@ window samples the scene texture directly. Headless callers can request CPU read
   before allocator overhead. This is object storage, not a process RSS measurement. Vulkan tests
   retain and report a failed deferred cook after its job is freed and exercise failed and recovered
   shader reloads.
+- Progress: material pipeline storage grows beyond the previous 16,384-entry assertion through
+  stable blocks in a lazily allocated directory. The first 64 blocks retain their in-place fast
+  path. A Release stress test crosses 16,384 and 65,536 entries, resolves an alias beyond the old
+  limit, releases and reuses the cache, and reads older blocks on another thread during growth.
+  The sort key retains only low bits as a grouping hint; batching compares full pipeline state.
+  A Vulkan test draws with actual indices beyond 16,384 after placeholder cache entries and
+  matches a reference image, without allocating thousands of native pipelines. On this native
+  Release build the cache object grows from 744 to 752 bytes and the first overflow directory
+  adds 6,144 bytes, excluding its actual pipeline blocks. Across five processes of five
+  synthetic samples of two million lookups among 8,192 entries, sequential medians were 2.17 ms
+  before and 2.54 ms after; the other access pattern gave 2.97 ms and 2.53 ms. These isolated
+  lookup measurements do not establish a frame-time change. Memcheck 3.24 reported zero errors
+  in the two native stress cases; the custom allocator limits what its heap leak report covers.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
   one process per state. The test harness disables Prism's local cook cache, so this is not a
@@ -507,10 +520,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   Build a level manifest of canonical variants and replay cold, SPIR-V-only warm and
   native-warm entries. Change driver identity and one shader source separately. Count
   synchronous builds, neutral fallback frames and first correct material at each camera.
-  Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
-  Exercise 16,383, 16,384 and 16,385 entries in Release across zone changes with old lists in
-  flight. Verify admission failure or fallback before index overflow. Never reuse a live slot or
-  corrupt draw sorting, coverage or picking.
+  Exercise high indices and aliases during zone changes with old lists in flight on hardware.
+  Verify draw sorting, coverage and picking, and measure grouping when different full indices
+  share the sort key's low pipeline bits. Never reuse a live slot.
   Include actual attachment formats and sample counts in the manifest. Separate shader
   generation, native variant creation and binding. Inject truncated and read-only stores.
   Verify temporary pipelines preserve depth, shadows, alpha coverage and transparent

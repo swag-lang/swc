@@ -1,0 +1,1 @@
+Je vérifie la mémoire CPU par vue après vidage : ViewCulling garde ses lots de DrawItem et CpuCullSlots garde ses tableaux de positions même à zéro instance. J’étudie la sûreté des jobs avant toute modification.

@@ -1,0 +1,1 @@
+Je vais affiner le trace flight par cellule et opération (advanceDetail / visibilité / retrait) pour isoler le pic CPU sans supposer que la préparation est seule en cause. Je te signalerai le commit à mesurer.

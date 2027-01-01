@@ -261,6 +261,26 @@ using Swag
 
 #test
 {
+    Swag.require(Math.acosh(1_f32) == 0_f32 and Math.acosh(1_f64) == 0_f64)
+    Swag.require(Math.atanh(1_f32) == Swag.F32.Inf and Math.atanh(-1_f32) == Swag.F32.NegInf)
+    Swag.require(Math.atanh(1_f64) == Swag.F64.Inf and Math.atanh(-1_f64) == Swag.F64.NegInf)
+
+    let invalidAcosh32 = Math.acosh(0_f32)
+    let invalidAcosh64 = Math.acosh(0_f64)
+    let invalidAtanh32 = Math.atanh(1.5_f32)
+    let invalidAtanh64 = Math.atanh(-1.5_f64)
+    Swag.require(invalidAcosh32 != invalidAcosh32 and invalidAcosh64 != invalidAcosh64)
+    Swag.require(invalidAtanh32 != invalidAtanh32 and invalidAtanh64 != invalidAtanh64)
+
+    Swag.require(Math.expm1(Swag.F64.NegInf) == -1_f64)
+    Swag.require(Math.log1p(-1_f64) == Swag.F64.NegInf)
+    Swag.require(Math.cbrt(Swag.F64.NegInf) == Swag.F64.NegInf)
+    Swag.require(Math.hypot(Swag.F64.Inf, Swag.F64.NaN) == Swag.F64.Inf)
+    Swag.require(Math.hypot(Swag.F32.NaN, 1_f32) != Math.hypot(Swag.F32.NaN, 1_f32))
+}
+
+#test
+{
     Swag.require(Math.floor(1.75_f32) == 1_f32)
     Swag.require(Math.floor(-1.25_f32) == -2_f32)
     Swag.require(Math.floor(1.75_f64) == 1_f64)

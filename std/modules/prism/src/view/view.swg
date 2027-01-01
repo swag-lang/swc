@@ -191,6 +191,7 @@ struct View
     pipelineStatistics: bool
 
     hudSettings:    ViewHud        // What the view tells over following frames.
+    qualityName:    String         // Shown after the times of the frames.
     badges:         ViewBadges     // What the owner set with [[Prism.View.setBadges]].
     badgesRevision: u64            // Changes with `badges`.
 

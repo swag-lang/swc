@@ -425,6 +425,11 @@ internal impl ViewOutput
     mtd takeHudSettings(view: *const View)
     {
         .hudState.settings = view.hudSettings
+        if .hudState.quality != view.qualityName
+        {
+            .hudState.quality = view.qualityName
+        }
+
         if .hudState.ownerRevision != view.badgesRevision
         {
             .hudState.owner         = view.badges

@@ -56,6 +56,7 @@ impl RenderOptions
         where ends any DebugDraw.Hud.groups
     {
         view.setRenderSettings(.render)
+        view.setQualityName(.quality.displayName())
         var hud = .hud
         hud.scale = hudScale
         view.setHud(hud)

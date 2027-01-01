@@ -324,6 +324,22 @@ enum RenderQuality
     Reference     // Four samples at the target's size, up to 2560 by 1440 pixels, with the direct lighting only: no effect keeps a history, nothing reads the clock, so a frame depends on the scene and the camera alone. For tests, goldens and captures.
 }
 
+impl RenderQuality
+{
+    // Returns the English name of the preset, as the HUD of a view shows it.
+    mtd const displayName()->string
+    {
+        switch me
+        {
+        case .Low:       return "Low"
+        case .Medium:    return "Medium"
+        case .High:      return "High"
+        case .UltraHigh: return "Ultra High"
+        case .Reference: return "Reference"
+        }
+    }
+}
+
 // What a frame shows where no surface is drawn.
 enum BackgroundMode
 {
@@ -435,12 +451,12 @@ impl RenderSettings
     // at 0.025, metered exposure, volumetric scattering (which runs only where a medium exists,
     // [[Prism.VolumetricFogSettings.density]] or a [[Prism.FogVolume]]), emissive lighting (which
     // traces only where a surface emits) and the GPU culling and light clusters (which run only
-    // on a device with compute and indirect draws). All but `Low` enable contact shadows,
-    // and `High` and `UltraHigh` enable temporal anti-aliasing, traced reflections and
-    // [[Prism.FinalGatherMode.Adaptive]]. `High` and `UltraHigh` draw a single-sampled scene
-    // through the `visibilityBuffer` with the `softwareRaster` of small triangles, draw the
-    // clusters of streamed shadow casters through the `shadowMeshShaders`, and leave anti-aliasing to the
-    // temporal pass and the upscaler; a frame on a device without `DeviceFeatures.primitiveIds`,
+    // on a device with compute and indirect draws). All but `Low` enable contact shadows and
+    // temporal anti-aliasing, and draw a single-sampled scene through the `visibilityBuffer`, so
+    // that a camera draws its triangles once. `High` and `UltraHigh` enable traced reflections and
+    // [[Prism.FinalGatherMode.Adaptive]], use the `softwareRaster` of small triangles, and draw the
+    // clusters of streamed shadow casters through the `shadowMeshShaders`. The temporal pass and the
+    // upscaler leave no work to multisampling; a frame on a device without `DeviceFeatures.primitiveIds`,
     // `DeviceFeatures.fragmentInt64Atomics` or `DeviceFeatures.meshShaders` draws through the
     // forward pass, the hardware rasterizer or indexed draws instead. Each selects a ray-march resolution and
     // sample budget appropriate to its frame-time target.
@@ -480,10 +496,10 @@ impl RenderSettings
         .gpuCulling       = true
 
         // Opaque surfaces are shaded once per pixel from a single-sampled visibility buffer, small
-        // triangles rasterized in compute; temporal anti-aliasing and the upscaler smooth the
+        // triangles rasterized in compute by the advanced levels; temporal anti-aliasing and the upscaler smooth the
         // edges. The camera draws the clusters of streamed meshes indexed, and the shadow views,
         // whose pages cull clusters, through the task and mesh stages.
-        .visibilityBuffer  = advanced
+        .visibilityBuffer  = not low
         .softwareRaster    = advanced
         .meshShaders       = false
         .shadowMeshShaders = advanced
@@ -500,7 +516,7 @@ impl RenderSettings
         .screenSpace.diffuse.iterations  = low ? 16 : 32
 
         // Temporal upscaling also uses the clipping threshold when native TAA is off.
-        .screenSpace.antiAliasing.enabled   = advanced
+        .screenSpace.antiAliasing.enabled   = not low
         .screenSpace.antiAliasing.clipGamma = ultra ? 0.8 : 1
 
         // Low can still show individual effects in the viewer's diagnostic views.
@@ -546,7 +562,7 @@ impl RenderSettings
         case .Low, .Medium:
             .resolution.maxPixels               = low ? 960 * 540 : 1280 * 720
             .resolution.minScale                = low ? 0.5 : 0.6
-            .samples = low ? 1 : 2
+            .samples = 1
             .globalIllumination.rayBudget       = low ? 16384 : 32768
             .screenSpace.diffuse.samples        = low ? 1 : 2
             .screenSpace.occlusion.slices       = 1

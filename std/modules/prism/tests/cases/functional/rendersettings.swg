@@ -49,11 +49,11 @@ using Core.Math
         }
 
         Swag.require((settings.tracedReflections.resolution == .Full) == (quality == .UltraHigh))
-        Swag.require(settings.screenSpace.antiAliasing.enabled == advanced)
+        Swag.require(settings.screenSpace.antiAliasing.enabled == (quality != .Low))
         Swag.require(settings.resolution.dynamic, "every level follows the frame time")
         Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
-        Swag.require(settings.visibilityBuffer == advanced and settings.softwareRaster == advanced)
-        Swag.require(settings.samples == 1 or not advanced, "the visibility buffer draws a single-sampled scene")
+        Swag.require(settings.visibilityBuffer == (quality != .Low) and settings.softwareRaster == advanced)
+        Swag.require(settings.samples == 1, "no level multisamples a scene that the temporal passes smooth")
         Swag.require(not settings.meshShaders and settings.shadowMeshShaders == advanced)
     }
 }
@@ -137,7 +137,6 @@ using Core.Math
     let fogTiles       = [16_u32, 16, 16, 8]
     let fogSlices      = [32_u32, 48, 64, 128]
     let fogLights      = [0_u32, 4, 8, 16]
-    let msaa           = [1_u32, 2, 1, 1]
     let reflectionTaps = [1_u32, 1, 3, 5]
     let previousLevels = [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     for previous in previousLevels
@@ -156,7 +155,7 @@ using Core.Math
             Swag.require(Core.Math.isEqualEpsilon(settings.resolution.minScale, floors[index], 1e-5) and settings.resolution.maxScale == 1,
                          Core.Format.toString("preset % has scale bounds % to %", quality, settings.resolution.minScale, settings.resolution.maxScale))
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
-            Swag.require(settings.samples == msaa[index] and screen.diffuse.samples == samples)
+            Swag.require(settings.samples == 1 and screen.diffuse.samples == samples)
             let gi = settings.globalIllumination
             Swag.require(gi.raysPerProbe == (index >= 2 ? 128 : 64))
             Swag.require(gi.rayBudget == gi.raysPerProbe * 256 * samples)
@@ -173,20 +172,20 @@ using Core.Math
             Swag.require(settings.volumetricFog.localLights == fogLights[index])
             Swag.require(settings.volumetricFog.localShadows == (index >= 2))
             Swag.require((settings.volumetricFog.noiseStrength > 0) == (quality != .Low))
-            Swag.require(settings.visibilityBuffer == (index >= 2) and settings.softwareRaster == (index >= 2))
+            Swag.require(settings.visibilityBuffer == (quality != .Low) and settings.softwareRaster == (index >= 2))
             Swag.require(not settings.meshShaders and settings.shadowMeshShaders == (index >= 2))
         }
     }
 }
 
-// Leaving `High` for `Medium` gives back the multisampled forward path, and coming back restores
+// Leaving `High` for `Low` gives back the forward path, and coming back restores
 // the single-sampled visibility path, whatever a caller changed in between.
 #test
 {
     var settings: RenderSettings
     settings.setQuality(.High)
-    settings.setQuality(.Medium)
-    Swag.require(settings.samples == 2)
+    settings.setQuality(.Low)
+    Swag.require(settings.samples == 1)
     Swag.require(not settings.visibilityBuffer and
                  not settings.softwareRaster and
                  not settings.meshShaders and
@@ -270,7 +269,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         renderer.settings.resolution.dynamic = false
         renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
         let advanced = quality == .High or quality == .UltraHigh
-        Swag.require(livePasses(ref renderer, "anti-aliasing") == (advanced ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "anti-aliasing") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
         Swag.require(livePasses(ref renderer, "diffuse trace") == (advanced ? 0 : 1))
         Swag.require(livePasses(ref renderer, "adaptive final gather") == (advanced ? 1 : 0))

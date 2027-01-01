@@ -247,10 +247,11 @@ impl DepthPyramid
         let first = Swag.min(Swag.max(cast(S32x2, Swag.floor((box.low * 0.5 + 0.5) * size)) - 1, 0), last)
         let end   = Swag.min(Swag.max(cast(S32x2, Swag.floor((box.high * 0.5 + 0.5) * size)) + 1, 0), last)
 
-        // Take the finest level where the pixels are in at most two texels along each axis. Texel `c` of level `l` starts at
+        // Take the finest level where the pixels are in at most four texels along each axis: fewer texels
+        // would reach far past a small box, where a gap of a rough surface shows a farther depth. Texel `c` of level `l` starts at
         // `c * 2^(l + 1)`. The last texel of a compact level can cover extra edge pixels, which clamp to that texel here.
         var level = 0_s32
-        while level + 1 < .levels and Swag.vecAny((end >> (level + 1)) - (first >> (level + 1)) > 1)
+        while level + 1 < .levels and Swag.vecAny((end >> (level + 1)) - (first >> (level + 1)) > 3)
         {
             level += 1
         }

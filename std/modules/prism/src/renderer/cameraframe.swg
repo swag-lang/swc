@@ -61,7 +61,7 @@ struct CameraFrame
     orbit:             OrbitCamera     // Pose used for continuity checks on orbit views.
     nearPlane:         f32
     farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
-    clusterScale:      f32 = 1     // Linear fraction of output samples on the adaptive raster grid.
+    clusterScale:      f32 = 1     // Linear fraction of the output samples that the frame draws.
     lodPixels:         f32         // Output pixels per scene unit at depth one.
     explicitCamera:    bool        // Whether the projection came directly from the host.
     lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.
@@ -162,7 +162,7 @@ impl CameraFrame
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(scale), Upscaler.supports(features))
         .width          = size.width
         .height         = size.height
-        .clusterScale   = resolution.dynamic and .outputHeight > 0 ? Math.min(1.0_f32, cast(f32, .height) / .outputHeight) : 1
+        .clusterScale   = .outputHeight > 0 ? Math.min(1.0_f32, cast(f32, .height) / .outputHeight) : 1
         .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves

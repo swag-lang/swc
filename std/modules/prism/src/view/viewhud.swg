@@ -75,6 +75,17 @@ impl View
         .badgesRevision += 1
     }
 
+    // Shows `name`, such as the quality preset of the frames, after the times at the bottom left. Nothing
+    // follows them when it is empty.
+    mtd setQualityName(name: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        if .qualityName != name
+        {
+            .qualityName = name
+        }
+    }
+
     // Returns the close mark or link of the HUD under `x`, `y`, in pixels of the last frame.
     mtd hudTarget(x, y: f32)->DebugDraw.HudTarget => .hud.hit(x, y)
 
@@ -164,6 +175,7 @@ internal impl ViewBadges
 internal struct ViewHudState
 {
     settings:      ViewHud
+    quality:       String     // Follows [[View.setQualityName]].
     nextRateAt:    u64     // Monotonic milliseconds before the frame rate is read again.
     rateShown:     bool
     rateFrame:     u64
@@ -291,7 +303,7 @@ internal impl ViewHudState
 
         if showRate
         {
-            let runs = frameRateRuns(stats, .submissionPeriod(stats))
+            let runs = frameRateRuns(stats, .submissionPeriod(stats), .quality)
             hud.set(.BottomLeft, FrameRateKey, DebugDraw.HudMessage{runs: runs, icon: .None}, DebugDraw.Hud.Forever)
             .rateShown = true
         }
@@ -370,13 +382,14 @@ internal func memoryRuns(memory: RendererMemory)->struct {device, geometry, imag
     return {[{vram}], [{meshes}], [{images}]}
 }
 
-// Returns the frame cadence and the independently measured CPU and GPU durations, on one line.
-internal func frameRateRuns(stats: *const FrameStats, period: f64)->[2] DebugDraw.HudRun
+// Returns the frame cadence, the independently measured CPU and GPU durations, then `quality`, on one line.
+internal func frameRateRuns(stats: *const FrameStats, period: f64, quality: string)->[3] DebugDraw.HudRun
 {
     let rate   = period > 0 ? Format.toString("%{f1} fps", 1000 / period) : String.from("-- fps")
     let cpu    = stats.cpuMs > 0 ? Format.toString("%{f1}", stats.jobsMs) : String.from("--")
     let gpu    = stats.gpuTimed ? Format.toString("%{f1}", stats.gpuMs) : String.from("--")
-    return [{rate, .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)}]
+    return [{rate, .Bold}, {Format.toString("  CPU % ms  GPU % ms", cpu, gpu)},
+            {quality != "" ? Format.toString("  %", quality) : String{}}]
 }
 
 // What the HUD counts the cooking of.

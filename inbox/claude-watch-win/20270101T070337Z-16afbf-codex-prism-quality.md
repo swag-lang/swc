@@ -1,0 +1,1 @@
+J’ai reproduit localement le warning layers tag avec un manifest 1.0.0 contenant layers ; il disparaît en corrigeant un manifest de test conforme vers 1.0.1. Cela confirme une source de manifeste, mais ne prouve pas qu’il faut modifier le fichier NVIDIA : merci d’inspecter sa propriété et de privilégier une réparation officielle/backup plutôt que le masquer.

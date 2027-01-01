@@ -72,7 +72,7 @@ impl Renderer
     // Uploads `scene` as [[Prism.Renderer.upload]] does, without waiting for the frames in flight,
     // which must read nothing of the scene it replaces: a frame calls it from the job it runs
     // before the others ([[Prism.Renderer.renderPrepared]]), once the frame before has completed.
-    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
+    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = [], profileParent: ProfileJob = {}) fail
     {
         try scene.validateTerrainMaterials()
         try scene.validateBakedIrradiance()
@@ -99,9 +99,21 @@ impl Renderer
 
         let features = .device.features()
         var animated = findAnimatedMaterials(scene)
-        var geometry = try .prepareSceneGeometry(scene, animated.toSlice(), uses.toSlice())
+        var geometry: SceneGeometry
+        scope
+        {
+            let preparing = .frameProfiler.beginJob("prepare scene geometry", profileParent)
+            defer .frameProfiler.endJob(preparing)
+            geometry = try .prepareSceneGeometry(scene, animated.toSlice(), uses.toSlice())
+        }
         defer #fail .releasePreparedSceneGeometry(ref geometry)
-        var bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
+        var bindings: SceneBindings
+        scope
+        {
+            let preparing = .frameProfiler.beginJob("prepare scene bindings", profileParent)
+            defer .frameProfiler.endJob(preparing)
+            bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
+        }
 
         .releaseScene()
         defer #fail .releaseScene()
@@ -120,7 +132,12 @@ impl Renderer
         .uploadedTextureBytes = bindings.textureBytes
 
         // Images the importer left in their files stream in over the following frames.
-        try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice())
+        scope
+        {
+            let starting = .frameProfiler.beginJob("start scene streaming", profileParent)
+            defer .frameProfiler.endJob(starting)
+            try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice())
+        }
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
         .uploadedTextureBytes += .bakedLightVolume.bytes

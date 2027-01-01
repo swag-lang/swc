@@ -1206,6 +1206,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict code. The typed f32 conversion validates the same plain spellings as the reflected
   conversion. Native Release and Release Safe preserve the command fixtures and the sampled
   numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
+  `Commands.argumentsFromJson` remains unmarked: strict checking reports invalidated JSON reader
+  views around `beginStruct`, `visitArray` and `skipValue`, a missing callback effect for the
+  result buffer, and stored captures in the shared command tests.
 - Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
   The borrowed regular expression case still runs. It needs a contract that ends the working
   state of the borrowed expression while preserving the address the matcher retains. Returning
@@ -1401,11 +1404,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   local atomic capture is rejected as `strict_err_stored_capture`; the variadic `Threading.wait`
   also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. A
   separate noncapturing callback gets the same errors through `Threading.wait(ref thread)`,
-  while `thread.wait()` passes, isolating the variadic-call effect check. The driver also verifies
-  that the capturing case stays refused. `waituntil.strict.swg` now checks a no-capture named
-  callback through `waitUntil`, a module atomic flag and `thread.wait()`: one native Release test
-  passes and the test checks on Windows. The original captured-local case still needs a tracked
-  native-thread loan and join effect.
+  while `thread.wait()` passes, isolating the variadic-call effect check. Replacing the variadic
+  join with `thread.wait()` in the capturing case leaves `strict_err_stored_capture`: the checker
+  refuses the callback capture before it can judge whether the direct join ends the loan. The
+  driver also verifies that the capturing case stays refused. `waituntil.strict.swg` now checks a
+  no-capture named callback through `waitUntil`, a module atomic flag and `thread.wait()`: one
+  native Release test passes and the test checks on Windows. The original captured-local case still
+  needs a tracked native-thread loan and join effect.
 - Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
   state views another object it owns. The checker still reports `strict_err_shared_argument` for
   this self-contained case. Views of a different owner, passed alongside or left outside the
@@ -1421,6 +1426,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- The small `serialization/tagbin/serializer.swg` extension remains unmarked: strict checking
+  reports a possible ownership cycle when it adds an encoded `Value` to its named fields. Its
+  focused test also exposes ended-view and shared-argument errors through `startNamed`, section
+  changes and `end`, so this serializer needs the underlying field and receiver contracts before
+  its body and tests can migrate.
 - `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
   read that observes the existing terminator without changing it. `text/format.borrowed.swg`
   needs the contract that formatting reads the borrowed arguments before replacement ends them.

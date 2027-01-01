@@ -46,7 +46,7 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
 
 // Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
 // clusters, then the casters drawn at their classic level.
-func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64}
+func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters, classic, offsets, unstepped, classicAfterEmpty: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -66,16 +66,32 @@ func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, c
     let words = cast([*] const u32, bytes.buffer)
 
     var result: #returntype
+    var view = Swag.U32.Max
+    var emptyCluster = false
     for bucket in culling.shadowBuckets
     {
         let drawn = Math.min(words[bucket.count], bucket.capacity)
+        if view != bucket.view
+        {
+            view = bucket.view
+            emptyCluster = false
+        }
         if bucket.level == NoLevel
         {
             result.clusters += drawn
+            emptyCluster = emptyCluster or drawn == 0
         }
         else
         {
             result.classic += drawn
+            result.classicAfterEmpty += emptyCluster ? drawn : 0
+        }
+
+        for index in drawn
+        {
+            let offset = cast #bit (f32, words[bucket.position + bucket.capacity + index])
+            result.offsets += cast(u64, offset > 0)
+            result.unstepped += cast(u64, offset != casterOffsetStep(offset))
         }
     }
 
@@ -103,8 +119,8 @@ func cpuCasters(renderer: *const Renderer)->u64
 // casters' clusters cut on the GPU for the shadow views and drawn by indirect draws from the page
 // pool, streamed from what the GPU's cut reads back, give the same pixels as those the CPU cuts
 // and draws one by one. Every view seeds its casters from the shadow culling and the CPU queues no
-// view of the cut: a caster of the ground whose classic level is cheaper, in the widest cascade,
-// draws that level from the GPU, as the CPU's decides.
+// view of the cut. A classic level is chosen only if it is resident; the separate seeded-caster
+// case exercises that choice explicitly.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -144,11 +160,12 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(culling.clusters and culling.shadowBuckets.count > 0, "the GPU cuts no shadow caster")
     Swag.require(casters > 0, "the GPU's cut draws no cluster in the shadow views")
     Swag.require(cpuCasters(ref onGpu) < cpuCasters(ref cpu), "the CPU still lists the casters the GPU cuts")
-    Swag.require(draws.classic > 0 and culling.classicCasters > 0, "the GPU draws no caster at its classic level: the test shows nothing of the gate")
+    Swag.require(draws.offsets > 0 and draws.unstepped == 0, "the GPU did not step its caster offsets like the CPU")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(seededShadowViews(ref onGpu).views == onGpu.shadows.viewCount, "a shadow view does not seed its casters")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the casters the GPU cuts shadow other pixels than those the CPU cuts")
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "cluster cut")
     let buckets = culling.shadowBuckets.count
 
     // The casters' distances from the light, which the GPU's cut writes for each cluster, move
@@ -294,10 +311,9 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(biasedMesh.pixels.toSlice() != image.pixels.toSlice())
 }
 
-// A streamed scene whose shadow views are retained keeps the image of one that draws them every
-// frame, over several times the frames a cluster nothing asks for stays resident: the views drawn
-// again now and then keep the clusters of their casters, and the clusters of a finer cut draw their
-// views again as they arrive.
+// A streamed scene retains the same image and shadow depth as a fresh draw of its resident cut,
+// over several times the frames a cluster nothing asks for stays resident: the views drawn again
+// now and then keep their casters, and a finer cut draws its views again as its clusters arrive.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -325,17 +341,22 @@ func cpuCasters(renderer: *const Renderer)->u64
     camera.sceneRadius = 2
     camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
 
-    var redrawing = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
     var retaining = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
     retaining.retainShadowAtlas = true
     let draws = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
     for error in [1_f32, 0.25]
     {
-        redrawing.setMeshShadowLevelError(error)
         retaining.setMeshShadowLevelError(error)
-        let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
-        let image    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
-        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the retained shadows differ from those drawn every frame")
+        let image = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+        Swag.require(retaining.shadows.retainsViews(), "the shadow views were not retained")
+        var retainedDepth, redrawnDepth: Array!{u8}
+        expect gpu.readTextureBytes({retaining.shadows.atlas}, ref retainedDepth)
+        retaining.dropRetainedShadows = true
+        expect retaining.render(ref world, camera, target, {0, 0, 0, 1})
+        let expected = expect Prism.readTarget(gpu, target)
+        expect gpu.readTextureBytes({retaining.shadows.atlas}, ref redrawnDepth)
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the retained shadows differ from a fresh draw")
+        Swag.require(retainedDepth.toSlice() == redrawnDepth.toSlice(), "the retained shadow depth differs from a fresh draw")
 
         // What the settling loaded and no view needs any more leaves within one retention. A needed
         // cluster that left would be loaded again when its views renew their demand.
@@ -361,9 +382,10 @@ func cpuCasters(renderer: *const Renderer)->u64
     // An instance that moves draws its shadows again.
     let still = expect Prism.readTarget(gpu, target)
     world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.1, 0.05, 0}))
+    let moved = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
     retaining.dropRetainedShadows = true
-    let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
-    let moved    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+    expect retaining.render(ref world, camera, target, {0, 0, 0, 1})
+    let expected = expect Prism.readTarget(gpu, target)
     Swag.require(moved.pixels.toSlice() == expected.pixels.toSlice() and moved.pixels.toSlice() != still.pixels.toSlice(), "the retained shadows of a moved instance differ")
 }
 
@@ -430,6 +452,39 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
                          Format.toString("shadow cascade % differs from the CPU cut during %", index, phase))
         }
     }
+}
+
+// A seeded shadow view may draw no clusters and many classic casters. Its classic indirect draw
+// must still cover the same atlas depth as the CPU cut after an empty counted cluster draw.
+#[Swag.TestTag("integration.renderer.vulkan.shadowclassic")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.06)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = shadowGrid(ref scene)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+
+    var cpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
+    discard drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    var onGpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
+    let draws = shadowCutDraws(gpu, ref onGpu)
+    Swag.require(draws.classicAfterEmpty > 0 and draws.clusters > 0, "the cut draws no classic casters after an empty cluster bucket")
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
 }
 
 // Neither seeded nor CPU-queued casters allocate commands for page chunks
@@ -541,6 +596,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     Swag.require(culling.seeded and culling.seeds[0].shadow != Shading.CutNone, "the shadow culling seeds no caster of the cut")
     Swag.require(views.views == onGpu.shadows.viewCount and draws.clusters > 0, "the seeded casters draw no cluster")
     Swag.require(draws.classic > 0, "no seeded caster draws its classic level: the test shows nothing of the gate")
+    Swag.require(draws.unstepped == 0, "the seeded casters did not step their offsets like the CPU")
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
@@ -613,6 +669,15 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     gpuStream.meshes[gpuIndex].clustersFailed = true
     Swag.require(not onGpu.seedsClusterCut(0) and onGpu.primitives[0].indexCount > 0)
 
+    // Both renderers have the coarsest classic level, but only one may have prepared its optional
+    // distant tail. Compare the same geometry through the retirement frame, then restore both tails.
+    let cpuCoarsest = cpu.primitives[0].levelFirst + cpu.primitives[0].levelCount - 1
+    let gpuCoarsest = onGpu.primitives[0].levelFirst + onGpu.primitives[0].levelCount - 1
+    let cpuDistant = cpu.meshLevels[cpuCoarsest].distantCount
+    let gpuDistant = onGpu.meshLevels[gpuCoarsest].distantCount
+    cpu.meshLevels[cpuCoarsest].distantCount = 0
+    onGpu.meshLevels[gpuCoarsest].distantCount = 0
+
     // Fix the fallback at the coarsest classic level, which is already resident in both renderers.
     cpu.setMeshLevelError(1e6)
     cpu.setMeshShadowLevelError(1e6)
@@ -632,6 +697,8 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
                  "the shadow views lost the classic casters of the retired root")
     requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "root retirement")
 
+    cpu.meshLevels[cpuCoarsest].distantCount = cpuDistant
+    onGpu.meshLevels[gpuCoarsest].distantCount = gpuDistant
     cpuStream.meshes[cpuIndex].clustersFailed = false
     gpuStream.meshes[gpuIndex].clustersFailed = false
     cpu.setMeshLevelError(1)

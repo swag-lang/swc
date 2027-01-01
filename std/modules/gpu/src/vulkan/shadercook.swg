@@ -67,7 +67,7 @@ struct VulkanCookJob
     cancelled:  bool           // The result belongs to a destroyed pipeline or a discarded reload.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
-    searched:   bool           // The job has a lookup, and no lane takes it before its end.
+    searched:   bool           // The job has a lookup, and no lane takes it before its end unless it is essential.
     lookup:     Swag.Work      // Finds the stages in the cache before a lane takes the job.
     origin:     Swag.AtomicValue!{u32}     // A [[VulkanStageOrigin]].
     found:      VulkanStageWords     // The stages of a `Cached` job, owned by the lookup, then by the lane.

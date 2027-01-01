@@ -684,101 +684,106 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     constants.drawSlots    = cut.entry
     constants.levelFade    = 0
     constants.casterOffset = 0
-    for bucket, index in buckets
+    // Some drivers carry the count of an indirect-count draw into a later indexed indirect
+    // draw. Draw the instanced classic buckets before any cluster bucket can leave such a count.
+    for round in 2
     {
-        let gpu         = ref renderer.primitives[bucket.primitive]
-        let countBuffer = counts.isValid() ? counts.buffer : cut.buffer
-        let countOffset = counts.isValid() ? counts.offset + index * DrawGate.ArgumentBytes : cast(u64, bucket.count) * #sizeof(u32)
-        if renderer.casterOffsets
+        for bucket, index in buckets where (round == 0) == bucket.isInstanced()
         {
-            constants.casterOffset = -cast(f32, bucket.capacity)
-        }
-
-        // Through the mesh stages, the task stage reads the count and arguments of the bucket's
-        // draws, and the mesh stage the distance of each caster after its slot.
-        if bucket.meshPipeline != PipelineCache.Missing
-        {
-            meshPipelines.bind(commands, bucket.meshPipeline)
-            pipeline = Swag.U32.Max
-            var push = Shading.MeshletPush{forward: constants}
-            push.forward.material  = gpu.material
-            push.forward.draw      = bucket.position
-            push.forward.drawSlots = 0
-            push.clusters          = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
-            push.cut               = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
-            push.occlusion[0]      = counts.isValid() ? 1 : 0     // Enables packed cluster bounds testing against a virtual page.
-            if binBase and bucket.pageBin != NoLevel
+            let gpu         = ref renderer.primitives[bucket.primitive]
+            let countBuffer = counts.isValid() ? counts.buffer : cut.buffer
+            let countOffset = counts.isValid() ? counts.offset + index * DrawGate.ArgumentBytes : cast(u64, bucket.count) * #sizeof(u32)
+            if renderer.casterOffsets
             {
-                let bin = binBase + bucket.pageBin
-                push.occlusion = [counts.entry, bin, 0, 0]
+                constants.casterOffset = -cast(f32, bucket.capacity)
+            }
+
+            // Through the mesh stages, the task stage reads the count and arguments of the bucket's
+            // draws, and the mesh stage the distance of each caster after its slot.
+            if bucket.meshPipeline != PipelineCache.Missing
+            {
+                meshPipelines.bind(commands, bucket.meshPipeline)
+                pipeline = Swag.U32.Max
+                var push = Shading.MeshletPush{forward: constants}
+                push.forward.material  = gpu.material
+                push.forward.draw      = bucket.position
+                push.forward.drawSlots = 0
+                push.clusters          = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
+                push.cut               = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+                push.occlusion[0]      = counts.isValid() ? 1 : 0     // Enables packed cluster bounds testing against a virtual page.
+                if binBase and bucket.pageBin != NoLevel
+                {
+                    let bin = binBase + bucket.pageBin
+                    push.occlusion = [counts.entry, bin, 0, 0]
+                    commands.setPushConstants(push)
+                    commands.drawMeshTasksIndirect(counts.buffer, cast(u64, bin) * #sizeof(u32), 1)
+                    continue
+                }
+
                 commands.setPushConstants(push)
-                commands.drawMeshTasksIndirect(counts.buffer, cast(u64, bin) * #sizeof(u32), 1)
+                let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
+                if renderer.device.features().indirectCount
+                {
+                    commands.drawMeshTasksIndirectCount(cut.buffer, record, countBuffer, countOffset, 1)
+                }
+                else
+                {
+                    commands.drawMeshTasksIndirect(cut.buffer, record, 1)
+                }
+
                 continue
             }
 
-            commands.setPushConstants(push)
-            let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
-            if renderer.device.features().indirectCount
+            if bucket.pipeline != pipeline
             {
-                commands.drawMeshTasksIndirectCount(cut.buffer, record, countBuffer, countOffset, 1)
+                pipelines.bind(commands, bucket.pipeline)
+                pipeline = bucket.pipeline
+            }
+
+            let compact = binBase and bucket.pageBin != NoLevel and bucket.isInstanced()
+            constants.drawSlots = compact ? counts.entry : cut.entry
+            constants.draw     = compact ? binBase + bucket.pageBin + 5 : bucket.position
+            constants.material = gpu.material
+            if bucket.level != NoLevel
+            {
+                let level = ref renderer.meshLevels[bucket.level]
+                commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
+                if level.extras.isValid()
+                {
+                    commands.setVertexBuffer(1, level.extras, gpu.extraStride)
+                }
+
+                commands.setIndexBuffer(level.indices, .U32)
+                commands.setPushConstants(constants)
             }
             else
             {
-                commands.drawMeshTasksIndirect(cut.buffer, record, 1)
+                // Each caster is one draw of the indices of its page.
+                commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
+                commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
             }
 
-            continue
-        }
-
-        if bucket.pipeline != pipeline
-        {
-            pipelines.bind(commands, bucket.pipeline)
-            pipeline = bucket.pipeline
-        }
-
-        let compact = binBase and bucket.pageBin != NoLevel and bucket.isInstanced()
-        constants.drawSlots = compact ? counts.entry : cut.entry
-        constants.draw     = compact ? binBase + bucket.pageBin + 5 : bucket.position
-        constants.material = gpu.material
-        if bucket.level != NoLevel
-        {
-            let level = ref renderer.meshLevels[bucket.level]
-            commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
-            if level.extras.isValid()
+            if compact
             {
-                commands.setVertexBuffer(1, level.extras, gpu.extraStride)
+                commands.drawIndexedIndirect(counts.buffer, cast(u64, binBase + bucket.pageBin) * #sizeof(u32), 1)
             }
-
-            commands.setIndexBuffer(level.indices, .U32)
-            commands.setPushConstants(constants)
-        }
-        else
-        {
-            // Each caster is one draw of the indices of its page.
-            commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
-            commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
-        }
-
-        if compact
-        {
-            commands.drawIndexedIndirect(counts.buffer, cast(u64, binBase + bucket.pageBin) * #sizeof(u32), 1)
-        }
-        else if binBase and bucket.pageBin != NoLevel
-        {
-            let bin = cast(u64, binBase + bucket.pageBin)
-            commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)
-        }
-        else if counts.isValid() and (bucket.capacity == 1 or bucket.isInstanced())
-        {
-            commands.drawIndexedIndirect(counts.buffer, countOffset, 1)
-        }
-        else if bucket.isInstanced()
-        {
-            commands.drawIndexedIndirect(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), 1)
-        }
-        else
-        {
-            commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
+            else if binBase and bucket.pageBin != NoLevel
+            {
+                let bin = cast(u64, binBase + bucket.pageBin)
+                commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)
+            }
+            else if counts.isValid() and (bucket.capacity == 1 or bucket.isInstanced())
+            {
+                commands.drawIndexedIndirect(counts.buffer, countOffset, 1)
+            }
+            else if bucket.isInstanced()
+            {
+                commands.drawIndexedIndirect(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), 1)
+            }
+            else
+            {
+                commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
+            }
         }
     }
 }

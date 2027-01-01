@@ -294,8 +294,9 @@ impl VulkanDevice
                 break
             }
 
-            // The end of a lookup calls the lanes again.
-            if compiles and (origin == .Missing or not job.searched)
+            // The end of a lookup calls the lanes again. An essential job does not wait for it,
+            // as no other work may take its lane meanwhile: the lane waits for the lookup.
+            if essential or (compiles and (origin == .Missing or not job.searched))
             {
                 chosen = Math.min(chosen, index)
             }

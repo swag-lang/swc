@@ -791,19 +791,12 @@ struct ShadowCaster
     moving:   bool
 }
 
-// The bits of an offset below those that [[casterOffsetStep]] keeps: two of its mantissa.
-private const CasterOffsetShift = 21_u32
-
 // Returns the distance a caster moves away from the light for an error of `offset`: the next of
 // four steps an octave, at most a quarter farther.
 //
 // The error follows the scale of the instance. Without the steps, the instances of one level
 // scaled at random would each need a draw of their own.
-func casterOffsetStep(offset: f32)->f32
-{
-    let below = (1_u32 << CasterOffsetShift) - 1
-    return offset > 0 ? cast #bit (f32, (LightGrid.bits(offset) + below) & ~below) : 0
-}
+func casterOffsetStep(offset: f32)->f32 => Shading.steppedCasterOffset(offset)
 
 private impl Renderer
 {
@@ -922,7 +915,7 @@ private impl Renderer
         for ref caster, index in .shadowCasters
         {
             let level = cast(u64, caster.level & ((1_u32 << 21) - 1))
-            let step  = cast(u64, LightGrid.bits(caster.offset) >> CasterOffsetShift)
+            let step  = cast(u64, LightGrid.bits(caster.offset) >> Shading.CasterOffsetShift)
             .shadowCasterKeys.add((level << 43) | (step << 32) | index)
         }
 

@@ -195,6 +195,9 @@ It reports frames with no drawn triangles or shadow casters in
 `flight-coverage-summary`, and fails if those counts have not recovered by the last frame.
 These are renderer counters, not a pixel-coverage test; inspect captured frames when diagnosing
 a missing surface. The initial camera warm-up is outside the flight timings even with a cold cache.
+`flight-scatter-summary` reports the peak and final numbers of placed objects and impostors and
+the final counts of terrain-covered and ready cells. With tracing, `flight-scatter-step` gives
+the same values for each update, including when a later check fails.
 
 For a stationary opening without that warm-up, set `SWAG_PRISM_TERRAIN_COLD_START=1`.
 It renders the requested number of frames with the flight's normal shadows, fog and raster

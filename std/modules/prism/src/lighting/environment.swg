@@ -293,10 +293,11 @@ impl EnvironmentBaker
         where ends device
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
+        const formats: [5] TextureFormat = [.Rgba16Float, .Rgba16Float, .Rgba32Float, .Rgba16Float, .Rgba16Float]
         let swag: [5] StageSource = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
         for source, index in swag
         {
-            device.prepareGraphics(passDesc(source, names[index]))
+            device.prepareGraphics(preparedPassDesc(source, names[index], formats[index]))
         }
     }
 
@@ -308,6 +309,16 @@ impl EnvironmentBaker
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
+    }
+
+    // The usual cube and BRDF targets are half-float; spherical harmonics use full float.
+    // Other cube formats can still specialize a variant when they are first requested.
+    internal func preparedPassDesc(source: StageSource, name: string, format: TextureFormat)->PipelineDesc
+        where result from source or name
+    {
+        var desc = passDesc(source, name)
+        desc.attachments = {color: format, samples: 1, depth: false}
+        return desc
     }
 
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
@@ -337,7 +348,7 @@ impl EnvironmentBaker
 
         result.equirectPipeline   = try result.createPass(EquirectSwag, name: "equirect.frag")
         result.specularPipeline   = try result.createPass(SpecularSwag, name: "specular.frag")
-        result.irradiancePipeline = try result.createPass(IrradianceSwag, name: "irradiance.frag")
+        result.irradiancePipeline = try result.createPass(IrradianceSwag, name: "irradiance.frag", format: .Rgba32Float)
 
         // Preserve the scalar summation order of CPU reference images.
         if device is VulkanDevice and features.compute and features.storageTextures
@@ -1017,8 +1028,8 @@ private impl EnvironmentBaker
     }
 
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
-    mtd createPass(source: StageSource, name: string = "environment")->PipelineHandle fail
+    mtd createPass(source: StageSource, name: string = "environment", format: TextureFormat = .Rgba16Float)->PipelineHandle fail
     {
-        return try .device.createPipeline(passDesc(source, name))
+        return try .device.createPipeline(preparedPassDesc(source, name, format))
     }
 }

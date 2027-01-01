@@ -402,6 +402,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   and visibility-pipeline preparation took 0.0001 ms. The frame recorded three attachment-variant
   misses and no blocking shader compilation. The misses do not establish where the CPU time went;
   distinguish material pipeline creation from other work inside the draw loop.
+- A second exact-pipeline RTX trace at `27e46af408`, also after warming the driver cache, had a
+  19.7 ms maximum. In its slowest frame, `build camera draws` took 14.4 ms; twelve material
+  pipeline preparations totalled 14.3 ms, including 13.6 ms in device pipeline creation. This
+  identifies native pipeline creation as the main cost on that frame even though no shader
+  compilation blocked. Measure the interactive deferred policy separately before applying
+  the result to `Prism.View`.
 - Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
   the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
@@ -422,6 +428,19 @@ window samples the scene texture directly. Headless callers can request CPU read
   the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
   images resident while reporting zero drawn triangles. Initial cached pipelines are allowed to
   delay their first surface; the flight's warm-up must also wait for coverage before timing motion.
+- After that warm-up was corrected, one interactive-policy flight on RTX 4050 at `ca918f1d16`
+  reported no frames without drawn geometry or shadow casters over 120 steps, median 2.43 ms,
+  p95 3.87 ms and maximum 5.89 ms. It failed the final scatter coverage check, so these numbers
+  do not validate the complete scene. The fixture submits through synchronous `Renderer.render`,
+  not the asynchronous `Prism.View` path; compare a loaded view separately.
+- Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
+  returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
+  one process per state. The image was not verified complete. On the separate-cache run, scene
+  extraction took 7 ms, scene upload 1.85 ms, environment preparation 1.59 s and graph binding
+  0.49 s. A second separate-cache run placed 1.56 s of environment work in its command submission
+  and saw three first-draw Vulkan variants. Preparing the default filter formats removed those
+  three misses in another run, but its submission still took 1.39 s: no latency improvement is
+  established. GPU spans on this software device include CPU execution and submission gaps.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
@@ -1871,6 +1890,44 @@ window samples the scene texture directly. Headless callers can request CPU read
   at line 147: a caster takes a classic level only when it is already resident, so the test's ground draws none.
   Both show with `python3 tools/tool.py std test prism -bc release --test-file clustershadows.swg --test-tag
   integration.renderer.vulkan`.
+- Outcome: the GPU cut now rounds caster offsets to the same upward steps as the CPU cut. The first
+  case checks the actual GPU offsets and again compares the frame exactly; it no longer assumes a
+  classic level is resident. A separate seeded-caster case exercises that classic choice. On llvmpipe
+  25 with validation, the first case passes and its offset check fails with the previous shader.
+  The separate seeded-caster case reached its classic-level assertion but still failed its
+  fourth-cascade depth comparison after the offset fix; investigate that difference and the
+  remaining cases independently.
+- Outcome: the CPU shadow cut also keeps clusters when the classic fallback it would select is
+  not resident, as the GPU gate already did. The first case now compares the depths of all four
+  cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
+  virtual-shadow cut can still select its coarser resident classic level at the normal shadow
+  error. The seeded-caster depth discrepancy remains open.
+- Outcome: `clusterpages.swg` now waits for the finest drawn representation instead of every
+  classic level. Its zero-error paged frame still matches the quantized reference pixel for pixel,
+  and the test asserts that pages were drawn. On llvmpipe 25 with validation, all five tagged
+  cases pass; the former wait timed out after the shadow cut stopped loading unnecessary levels.
+- Outcome: the seeded-caster retirement test compares the coarsest classic geometry on both
+  renderers. Only the GPU-cut renderer had prepared an optional, much smaller distant tail, so
+  selecting it on one side made the two frames differ despite matching shadow depths. The test
+  temporarily excludes those tails for the fallback comparison and restores them before root
+  re-admission; its exact image and depth checks pass on llvmpipe 25 with validation.
+- Outcome: the retained-shadow test compares a retained frame and atlas with a fresh draw by the
+  same renderer, so its residency cannot differ between the two sides. It also checks the retained
+  image over 360 frames per error and compares a moved instance with a fresh draw. On llvmpipe 25
+  with validation the selected case passes; two independent renderers had different resident levels
+  and produced different depths, while forcing a redraw of the retained cut changed none at either error.
+  The seven `integration.renderer.vulkan` cases of `clustershadows.swg` pass together, including
+  mesh stages and virtual pages; `shadowclassic` and `shadowchunks` pass separately.
+- Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
+  counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
+  cascade empty despite an indirect command for 145 casters; after reordering, all four depths match
+  the CPU cut exactly. The focused `integration.renderer.vulkan.shadowclassic` case exercises an
+  empty cluster bucket followed by classic casters. The existing seeded case's later retirement
+  comparison is covered separately above.
+- Tradeoff to measure: in the first software Vulkan case this rule changed the CPU shadow list
+  from 39 to 67 casters as the fourth cascade kept clusters instead of one classic draw. It
+  avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw
+  work; compare loaded scenes with many casters before attributing a performance gain to it.
 
 ## Previous entry identifiers
 

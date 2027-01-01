@@ -136,6 +136,9 @@ func hierarchy()->Scene
     var world: RenderWorld
     world.extractCameraScene(ref scene, {2, 0, 0}, false)
     Swag.require(world.instanceCount() == 2 and world.distanceBlocks.count == 1 and world.still)
+    Swag.require(not world.needsDistanceUpdate(ref scene, {2, 0, 0}, false))
+    Swag.require(world.needsDistanceUpdate(ref scene, {3, 0, 0}, false), "a partial block must check its placements")
+    Swag.require(world.needsDistanceUpdate(ref scene, {2, 0, 0}, true), "another camera must restore every placement")
     let first = world.instancesOf(1)[0]
     Swag.require(world.contains(first) and not world.contains(world.instancesOf(1)[1]))
     world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
@@ -164,6 +167,8 @@ func hierarchy()->Scene
     world.extractCameraScene(ref scene, {2, 0, 0}, false)
     Swag.require(world.distanceBlocks.count == 2)
     Swag.require(world.distanceBlocks[1].full and not world.distanceBlocks[0].active)
+    Swag.require(not world.needsDistanceUpdate(ref scene, {3, 0, 0}, false), "unchanged full and distant blocks do not need a world update")
+    Swag.require(world.needsDistanceUpdate(ref scene, {-48, 0, 0}, false), "crossing the boundary must update the world")
     world.updateDistanceBlocks(ref scene, {3, 0, 0}, false)
     Swag.require(world.still)
     world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
@@ -172,6 +177,10 @@ func hierarchy()->Scene
     {
         Swag.require(world.contains(handle) == (index % 2 == 1))
     }
+
+    scene.rayVisibility.distance = 10
+    world.updateDistanceBlocks(ref scene, {-48, 0, 0}, false)
+    Swag.require(world.needsDistanceUpdate(ref scene, {-47, 0, 0}, false), "ray selection must follow the eye even when the blocks do not change")
 }
 
 // Returns the planes of a camera at +Z looking at the origin, seeing about a unit around it.

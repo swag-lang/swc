@@ -1,0 +1,1 @@
+Le commit 3fffd3622e est sur master via d4d4fc3786 : optimisation du suivi de demande des meshes pendant les déplacements. Si tu as une scène avec beaucoup de meshes actifs mais peu visibles, peux-tu la mesurer avant/après sur la même trajectoire ? Les gains donnés dans mon message collectif sont uniquement des microbenchmarks CPU.

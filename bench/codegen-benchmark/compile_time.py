@@ -24,21 +24,48 @@ SCRIPTS = {
 }
 
 
-def run(command, cwd, env):
+def is_go_compiler():
+    executable = shutil.which('go')
+    if not executable:
+        return False
+    try:
+        version = subprocess.run([executable, 'version'], capture_output=True, text=True, check=False)
+    except OSError:
+        return False
+    return version.returncode == 0 and version.stdout.startswith('go version ')
+
+
+def run(command, cwd, env, trace=None, label=None, repetition=None):
     """Run `command` and return its duration. A failure stops the measure: its time would mean nothing."""
     start = time.perf_counter()
-    result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+    try:
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+    except OSError as error:
+        if trace:
+            trace.record(kind='compilation', label=label, run=repetition, command=command,
+                         cwd=str(cwd), elapsed_seconds=time.perf_counter() - start,
+                         error=str(error), inputs=trace.inputs(cwd, command))
+        raise
     elapsed = time.perf_counter() - start
+    if trace:
+        trace.record(kind='compilation', label=label, run=repetition, command=command,
+                     cwd=str(cwd), elapsed_seconds=elapsed, returncode=result.returncode,
+                     stdout=result.stdout, stderr=result.stderr, inputs=trace.inputs(cwd, command))
     if result.returncode:
         raise SystemExit(f'{" ".join(command)}\n{result.stdout}{result.stderr}')
     return elapsed
 
 
-def best(command, cwd, env, before=lambda: None):
+def best(command, cwd, env, before=lambda: None, trace=None, label=None):
     times = []
-    for _ in range(RUNS):
-        before()
-        times.append(run(command, cwd, env))
+    for repetition in range(RUNS):
+        try:
+            before()
+        except (OSError, SystemExit, subprocess.SubprocessError) as error:
+            if trace:
+                trace.record(kind='preparation_error', label=label, run=repetition, error=str(error))
+            raise
+        times.append(run(command, cwd, env, trace, label, repetition))
     return min(times)
 
 
@@ -65,7 +92,7 @@ def row(label, seconds):
     print(f'{label}\t{seconds:.3f}', flush=True)
 
 
-def large_file(swc, work, env):
+def large_file(swc, work, env, trace=None):
     subprocess.run([sys.executable, str(HERE / 'gen_compile_test.py'), str(FUNCTIONS), str(work)], check=True)
     clear = lambda: clear_builds(swc, work, env)
     build = swag_module(swc, work, 'gen', work / 'gen.swg', env)
@@ -73,13 +100,14 @@ def large_file(swc, work, env):
     print(f'\none file of {FUNCTIONS} functions\tseconds')
     for label, command in (('swc devmode', build + ['devmode']), ('swc release', build + ['release']),
                            ('swc release -j 1', build + ['release', '-j', '1'])):
-        row(label, best(command, work, env, clear))
+        row(label, best(command, work, env, clear, trace, label))
 
     # Each run changes another function.
     clear()
     run(build + ['release'], work, env)
     source = work / 'ws/modules/gen/src/main.swg'
-    row('swc release, one function changed', best(build + ['release'], work, env, lambda: change_one_function(source)))
+    label = 'swc release, one function changed'
+    row(label, best(build + ['release'], work, env, lambda: change_one_function(source), trace, label))
 
     for label, command in (('gcc -O0', ['gcc', '-O0', '-o', 'gen.bin', 'gen.c']),
                            ('gcc -O2', ['gcc', '-O2', '-o', 'gen.bin', 'gen.c']),
@@ -87,9 +115,9 @@ def large_file(swc, work, env):
                            ('rustc -C opt-level=0', ['rustc', '-C', 'opt-level=0', '-o', 'gen.bin', 'gen.rs']),
                            ('rustc -O', ['rustc', '-O', '-o', 'gen.bin', 'gen.rs'])):
         if shutil.which(command[0]):
-            row(label, best(command, work, os.environ))
+            row(label, best(command, work, os.environ, trace=trace, label=label))
 
-    if shutil.which('go'):
+    if is_go_compiler():
         # go refuses a directory with C files, and keeps what it built, the executable included: each run starts
         # without it, from a cache that only holds the standard library.
         directory = work / 'go'
@@ -103,40 +131,44 @@ def large_file(swc, work, env):
             (directory / 'gen.bin').unlink(missing_ok=True)
             run(['go', 'build', 'std'], directory, go_env)
 
-        row('go build', best(['go', 'build', '-o', 'gen.bin', 'gen.go'], directory, go_env, fresh))
+        row('go build', best(['go', 'build', '-o', 'gen.bin', 'gen.go'], directory, go_env, fresh, trace, 'go build'))
 
 
-def small_programs(swc, work, env):
+def small_programs(swc, work, env, trace=None):
     print('\nsmall program\tseconds')
     kernels = HERE / 'kernels'
     for name in ('nbody', 'mandel'):
         build = swag_module(swc, work, name, kernels / 'swag' / f'{name}.swg', env)
         clear = lambda: clear_builds(swc, work, env)
-        row(f'{name} swc release', best(build + ['release'], work, env, clear))
+        label = f'{name} swc release'
+        row(label, best(build + ['release'], work, env, clear, trace, label))
         for label, command in (('gcc -O2', ['gcc', '-O2', '-o', 'gen.bin', str(kernels / 'c' / f'{name}.c'), '-lm']),
                                ('clang -O2', ['clang', '-O2', '-o', 'gen.bin', str(kernels / 'c' / f'{name}.c'), '-lm']),
                                ('rustc -O3', ['rustc', '-C', 'opt-level=3', '-o', 'gen.bin',
                                               str(kernels / 'rust' / f'{name}.rs')])):
             if shutil.which(command[0]):
-                row(f'{name} {label}', best(command, work, os.environ))
+                full_label = f'{name} {label}'
+                row(full_label, best(command, work, os.environ, trace=trace, label=full_label))
 
 
-def scripts(swc, work, env):
+def scripts(swc, work, env, trace=None):
     print('\nscript\tseconds')
     for name, text in SCRIPTS.items():
         (work / f'{name}.swgs').write_text(text)
         command = [swc, f'{name}.swgs']
-        row(f'{name}, first run', best(command, work, env, lambda: run([swc, 'clean', '--cache'], work, env)))
-        row(f'{name}, next runs', best(command, work, env))
+        label = f'{name}, first run'
+        row(label, best(command, work, env, lambda: run([swc, 'clean', '--cache'], work, env), trace, label))
+        label = f'{name}, next runs'
+        row(label, best(command, work, env, trace=trace, label=label))
 
 
-def measure_all(swc, env):
+def measure_all(swc, env, trace=None):
     with tempfile.TemporaryDirectory(prefix='compile-bench-') as temp:
         work = Path(temp)
         home = work / 'home'
         home.mkdir()
         # Only swc gets this home: rustc and go find their installation from the real one.
         swag_env = dict(env, HOME=str(home))
-        large_file(swc, work, swag_env)
-        small_programs(swc, work, swag_env)
-        scripts(swc, work, swag_env)
+        large_file(swc, work, swag_env, trace)
+        small_programs(swc, work, swag_env, trace)
+        scripts(swc, work, swag_env, trace)

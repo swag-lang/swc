@@ -13,9 +13,6 @@ using Core, Gui, Video, Audio, Viewers
         let encoded = expect File.readAllBytes(scopeTestFixturePath(fixture))
         discard expect File.writeAllBytes(renamed, encoded.toSlice())
         Swag.require(not Reader.canOpen(renamed))
-        var format: StreamFormat
-        Swag.require(Reader.tryDetectFormat(encoded.toSlice(), ref format))
-        Swag.require(format.matches(fixture))
         var reader = expect Reader.openMemory("", encoded.toSlice(), pictureOnly: true)
         let frame  = expect reader.decodeFrame(0)
         Swag.require(frame.width > 0 and frame.height > 0, fixture)
@@ -31,6 +28,4 @@ using Core, Gui, Video, Audio, Viewers
         Swag.require(view.video.width() > 0 and view.video.height() > 0 and not view.hasFailure, fixture)
     }
 
-    Swag.require(not Reader.tryDetectFormat("RIFF0000WAVE"))
-    Swag.require(not Reader.tryDetectFormat("YUV4MPEG2 notes about a new video\n"))
 }

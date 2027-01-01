@@ -1849,9 +1849,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
   matches names within the audited source set. Resolved calls across module boundaries and the
   application's full import graph are still outside the inventory.
-- Evidence: on Release, `std` plus `apps` audit to 2,139/3,974 strict active files on Linux and
-  2,046/3,869 on Windows in Build mode. With `--include-tests`, they audit to 4,076/7,467 on Linux
-  and 3,915/7,278 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
+- Evidence: on Release, `std` plus `apps` audit to 2,128/3,958 strict active files on Linux and
+  2,035/3,853 on Windows in Build mode. With `--include-tests`, they audit to 4,075/7,464 on Linux
+  and 3,914/7,275 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
   compiler's runtime setup it rejects reserved internal identifiers, so runtime sources need their
   actual build and test paths checked separately.
 - Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
@@ -1865,9 +1865,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 567 of 581. All three module
-  setup files are strict. Of 782 application test files, 492 remain unmarked. Scope's strict
-  sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
+  the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 437 of 583. All three module
+  setup files are strict. Of 786 application test files, 492 remain unmarked. Scope's strict
+  sources include the INI, Properties, JSON and TOML document models, ODP drawing-path reader,
+  thumbnail renderer and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
@@ -1876,13 +1877,36 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `evt.icon.imageList` in `updateFromTable`, and missing `waits` clauses for icon construction and
   `timeline.stop`. The marker was removed and the Release application build passes; the action
   needs its GUI contracts before it can join the strict sources.
-- Evidence: the `Package.DocumentProperties.read` case is strict in `docproperties.read.swg` and
-  passes in Release on Linux. The `ViewerFileFacts.clipboardText` model test is strict in
+- Evidence: the Swag Vault options scrolling test is strict in `options.scrolling.swg`, passes in
+  Release on Linux and checks on Windows. The remaining `options.access.swg` language-switch test
+  passes in both checks, but a strict probe reports ended views after `g_App.setLanguage` and
+  `window.lens.close`; it remains unmarked pending those GUI lifetime contracts.
+- Evidence: the rejected-unmount status case is strict in `launchrequest.status.swg`, passes in
+  Release on Linux and checks on Windows. The two remaining `launchrequest.swg` cases pass natively
+  on Linux and check on Windows.
+- Evidence: video signature detection is strict in `signature.detect.swg` and passes in Release on
+  Linux; the remaining viewer-opening cases in `signature.swg` pass natively alongside the sound
+  and MP4 signature cases.
+- Evidence: the preview pool's bounded work and storage release case is strict in
+  `previewpool.model.swg` and passes in Release on Linux. Windows checking stops earlier in Prism's
+  compile-time shader generation, before this case is checked.
+- Evidence: the internal ODP drawing-path reader is strict in `viewers/odp/drawingpath.swg`; its
+  Release check and the 43 selected ODP tests pass on Linux. The Swag Vault mount privacy test still
+  reports ended views after `drives.add` and `MountedDrives.detach`, so its marker remains off until
+  the GUI and collection lifetime contracts can express how to reacquire the window.
+- Evidence: `renderViewerThumbnail` is strict with `where waits`; all 69 selected thumbnail tests
+  pass in Release on Linux. The Windows semantic check stops in Prism's compile-time shader
+  generation before these call sites are checked.
+- Evidence: `Viewers.Package.DocumentProperties` is strict after declaring the synchronous ZIP
+  reads as `where waits` on its two `read` overloads and the private part reader. Its focused
+  `Package.DocumentProperties.read` test is strict in `docproperties.read.swg` and passes in Release
+  on Linux. The `ViewerFileFacts.clipboardText` model test is strict in
   `viewerfilefacts.model.swg`, and the Properties document parser test is strict in `properties.parse.swg`;
   both also pass in Release on Linux. The remaining five `docproperties.swg` tests, two
-  `viewerfilefacts.swg` tests and the `properties.swg` UI test pass natively on Linux. Syntax audits
-  count Scope tests at 237/593 strict on Linux and 238/589 on Windows. The Windows semantic checks
-  for these three strict files are blocked before their test bodies by 74 Prism compile-time errors
+  `viewerfilefacts.swg` tests and the `properties.swg` UI test pass natively on Linux. Release
+  audits count Scope production at 146/582 strict on Linux and 145/580 on Windows, and tests at
+  239/595 on Linux and 240/591 on Windows. The Windows semantic checks
+  for these five strict files are blocked before their test bodies by 74 Prism compile-time errors
   in `#run` shader generation that calls `GetCurrentProcessId`, plus an unused parameter in
   `visibilityraster.swg`; this does not establish a Windows test pass.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
@@ -1905,13 +1929,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   cases pass natively in both Release configurations and check for Windows.
 - Evidence: Swag Vault's `volume.rename.swg` test is strict after reopening into a second local
   handle instead of overwriting the closed `Volume`. Its Release test passes on Linux and checks
-  on Windows; the Vault audits report 15/30 strict test files on Linux and 12/27 on Windows.
+  on Windows.
 - Evidence: the pure `vaultLaunchFile` selection test is strict in `launchrequest.selection.swg`;
   its Release test passes on Linux and checks on Windows. The first-launch empty-access test is
   strict in `launchrequest.access.swg`; its Release test also passes on Linux and checks on Windows.
-  The remaining three `launchrequest.swg` tests pass natively on Linux and check on Windows. The
+  The remaining two `launchrequest.swg` tests pass natively on Linux and check on Windows. The
   all four `access.swg` credential and key-slot tests are strict and pass in Release on Linux;
-  they check on Windows. The Vault audits report 17/32 strict test files on Linux and 14/29 on Windows.
+  they check on Windows. The Vault audits report 19/34 strict test files on Linux and 16/31 on Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.

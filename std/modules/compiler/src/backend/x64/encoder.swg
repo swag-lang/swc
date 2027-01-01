@@ -531,11 +531,11 @@ impl Assembler
         .op(0, 0x03 | (cast(u32, what) << 3), wide ? 0x48 : 0, dst, src)
     }
 
-    // Adds a word from a register or memory, keeping its carry flag.
-    mtd addWord(dst: Reg, src: Operand)
+    // Computes a word operation from a register or memory, keeping its carry flag.
+    mtd aluWord(what: Alu, dst: Reg, src: Operand)
         where ends .fixups
     {
-        .op(0x66, 0x03, 0, dst, src)
+        .op(0x66, 0x03 | (cast(u32, what) << 3), 0, dst, src)
     }
 
     // `dst op= src`, where `dst` is in memory.
@@ -673,18 +673,18 @@ impl Assembler
         }
     }
 
-    // Adds a word, retaining its carry flag for a checked operation.
-    mtd addWordImm(dst: Reg, imm: s32)
+    // Computes a word operation by a constant, retaining its carry flag.
+    mtd aluWordImm(what: Alu, dst: Reg, imm: s32)
     {
         let short = cast(s32, cast #wrap(s16, imm))
         if fits8(short)
         {
-            .op(0x66, 0x83, 0, cast(u8, Alu.Add), regOperand(dst), 1)
+            .op(0x66, 0x83, 0, cast(u8, what), regOperand(dst), 1)
             .byte(cast #wrap(u8, short))
         }
         else
         {
-            .op(0x66, 0x81, 0, cast(u8, Alu.Add), regOperand(dst), 2)
+            .op(0x66, 0x81, 0, cast(u8, what), regOperand(dst), 2)
             .byte(cast #wrap(u8, short))
             .byte(cast #wrap(u8, short >> 8))
         }

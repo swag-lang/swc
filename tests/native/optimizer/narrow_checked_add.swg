@@ -15,6 +15,12 @@ func add(value, amount: u16)
     output = value + amount
 }
 
+#[Swag.NoInline]
+func subtract(value, amount: u16)
+{
+    output = value - amount
+}
+
 #test
 {
     increment(Swag.U16.Max - 1)
@@ -29,4 +35,10 @@ func add(value, amount: u16)
     let variableCaught = Swag.catchPanic(func() { add(40000, 30000) })
     Swag.require(variableCaught.raised)
     Swag.require(output == 62000)
+
+    subtract(62000, 30000)
+    Swag.require(output == 32000)
+    let borrowCaught = Swag.catchPanic(func() { subtract(10000, 30000) })
+    Swag.require(borrowCaught.raised)
+    Swag.require(output == 32000)
 }

@@ -572,7 +572,84 @@ private func recordFlightTiming(timings: *Array!{FlightTiming}, trace: *Array!{F
     }
 }
 
-func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: maybe *VulkanDevice = null) fail
+private struct ColdFlightSample
+{
+    elapsedMicros, terrainMicros, scatterMicros, renderMicros: u64
+    requested, newRequests, meshResident, meshActive, meshFailed: u32
+    imageDrawable, imageActive, imageMissing, imageFailed: u32
+    triangles, shadowTriangles: u64
+    pendingPipelines: u32
+    blockingCompiles: u64
+}
+
+// A stationary opening view, measured before the normal fixture's warm-up. These samples
+// describe calls and renderer counters; they do not prove presentation or pixel coverage.
+private func captureColdFlight(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld,
+                               scatter: *WorldStreaming, cells: [..] FlightScatterCell, impostors: [..] FlightImpostor,
+                               camera: OrbitCamera, width, height, frames: u32, startup: *const Time.Stopwatch,
+                               vulkan: maybe *VulkanDevice) fail
+{
+    let target = try gpu.createTarget({width: width, height: height})
+    defer gpu.destroyTarget(target)
+    let focus = flightFocus(camera)
+    let eye = camera.position()
+    var samples: Array!{ColdFlightSample}
+    var timings: Array!{FlightTiming}
+    var trace: Array!{FlightTraceFrame}
+    let tracing = Env.variable("SWAG_PRISM_TERRAIN_TRACE") == "1"
+    let profiler = renderer.profiler()
+    if tracing
+    {
+        profiler.setEnabled(true)
+        profiler.setFrameObserver(func|ref timings, ref trace|(stats) { recordFlightTiming(ref timings, ref trace, true, stats) })
+    }
+    defer profiler.setFrameObserver(null)
+    defer printFlightTrace(trace.toSlice())
+    defer
+    {
+        Console.printf("flight-cold-start viewport=%x% vulkan=% shadows=% fog=%\n", width, height, vulkan != null,
+                       renderer.settings.shadows.enabled, renderer.settings.volumetricFog.enabled)
+        for ref sample, step in samples
+        {
+            Console.printf("flight-cold-step step=% elapsed_us=% terrain_us=% scatter_us=% render_us=% requested=% new=% mesh_resident=% mesh_active=% mesh_failed=% image_drawable=% image_active=% image_missing=% image_failed=% triangles=% shadow_triangles=% pending_shader_cooks=% blocking_compiles=%\n",
+                           step, sample.elapsedMicros, sample.terrainMicros, sample.scatterMicros, sample.renderMicros,
+                           sample.requested, sample.newRequests, sample.meshResident, sample.meshActive, sample.meshFailed,
+                           sample.imageDrawable, sample.imageActive, sample.imageMissing, sample.imageFailed, sample.triangles,
+                           sample.shadowTriangles, sample.pendingPipelines, sample.blockingCompiles)
+        }
+    }
+
+    for _ in frames
+    {
+        var timer: Time.Stopwatch
+        timer.start()
+        let terrainJob = tracing ? profiler.beginJob(FlightTerrainJob) : ProfileJob{}
+        let cut = try terrain.updateView(camera, height, 1.0 / 24, viewportWidth: width)
+        profiler.endJob(terrainJob)
+        let terrainMicros = timer.elapsedMicroseconds()
+        timer.restart()
+        let scatterJob = tracing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
+        discard try updateFlightGroundCover(terrain, scatter, cells, impostors, focus, eye)
+        profiler.endJob(scatterJob)
+        let scatterMicros = timer.elapsedMicroseconds()
+        timer.restart()
+        try renderer.render(world, camera, target, {})
+        let renderMicros = timer.elapsedMicroseconds()
+        let mesh = renderer.meshStreamingStats()
+        let images = renderer.imageStreamingStats()
+        var native: VulkanDeviceStats
+        if vulkan
+        {
+            native = vulkan.stats()
+        }
+        samples.add({startup.elapsedMicroseconds(), terrainMicros, scatterMicros, renderMicros,
+                     cut.requested, cut.newRequests, mesh.resident, mesh.active, mesh.failed,
+                     images.drawable, images.active, images.visibleMissing, images.failed, mesh.drawnTriangles,
+                     mesh.shadowTriangles, native.pendingPipelines, native.blockingCompiles})
+    }
+}
+
+func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *const Time.Stopwatch, vulkan: maybe *VulkanDevice = null) fail
 {
     if frames < 12 or frames > 360
     {
@@ -686,7 +763,13 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: may
 
     let initial = flightCamera(0)
     let height = width * 9 / 16
-    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width, trace: tracing)
+    if Env.variable("SWAG_PRISM_TERRAIN_COLD_START") == "1"
+    {
+        try captureColdFlight(gpu, ref renderer, ref terrain, ref world, ref scatter, scatterCells.toSlice(), impostors.toSlice(), initial, width, height, frames, startup, vulkan)
+        return
+    }
+    try warmCamera(gpu, ref renderer, ref terrain, ref world, initial, flightFocus(initial), viewportHeight: height, viewportWidth: width,
+                   trace: tracing, vulkan: vulkan, waitCoverage: asyncPipelines)
     let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
 

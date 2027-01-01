@@ -1369,9 +1369,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `thread/event.threaded.swg` passes an event through the erased `Thread.userParam`, and the
   callback type does not declare `waits`. `thread/event.status-error.swg` needs the local
   allocator's context lifetime under design.safety.032 and guarded recording of the panic hook.
-- `thread/waituntil.swg` still needs the thread callback capture lifetime and wait effects: marking
-  the file strict rejects the reference to the local atomic flag stored by `Thread.init` and the
-  subsequent `Threading.wait(ref thread)`. The thread is joined before the local flag ends.
+- `thread/waituntil.swg` still needs the thread callback capture lifetime and wait effects. A
+  trial marking `Thread.userLambda` as a view can now state that the published thread keeps that
+  closure. It still reports ended views in other Thread callers and the variadic `Threading.wait`.
+  A sound migration must also track the captured storage across the native thread: `Thread.opDrop`
+  asserts that it was waited for but does not itself join, and `userLambda` can be replaced before
+  `start`. Require a join on every path and check concurrent accesses before accepting the capture.
 - `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
   shared area table. Check the same non-atomic calculation at each of its lane counts.
 - `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends

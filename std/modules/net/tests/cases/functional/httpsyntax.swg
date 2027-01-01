@@ -87,6 +87,9 @@ func parseHeaders(response: *Http.Response, lines: [..] const string)->Http.Head
         Swag.require(parseHeaders(ref response, ["HTTP/1.1 200 OK\r\n", line]) == .Malformed)
     }
 
+    var folded: Http.Response
+    Swag.require(parseHeaders(ref folded, ["HTTP/1.1 200 OK\r\n", "X: value\r\n", " continuation\x01\r\n"]) == .Malformed)
+
     var response: Http.Response
     var bytes:    Array!{u8}
     bytes.resize(Http.MaxLocationBytes + 1)

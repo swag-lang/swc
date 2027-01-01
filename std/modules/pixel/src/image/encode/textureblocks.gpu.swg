@@ -259,15 +259,10 @@ impl GpuTextureEncoder
         if split
         {
             bytes.reserve(outputSize)
-            if channels == 1
+            let capacity = inputSize / height * Math.min(height, band * 4)
+            #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
             {
-                // Pack color rows in parallel into disjoint host memory. The upload
-                // mapping itself is borrowed from the device and cannot go to workers.
-                let capacity = inputSize / height * Math.min(height, band * 4)
-                #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
-                {
-                    staging.resizeUninitialized(capacity)
-                }
+                staging.resizeUninitialized(capacity)
             }
         }
 
@@ -283,21 +278,37 @@ impl GpuTextureEncoder
             if staging.count
             {
                 let staged = staging.toSlice()[until uploadSize]
-                packRedBand(data, staged, width, source.pixelFormat == .RGB8)
-                try slot.prepare(device, staged, uploadSize, size, width, 1, .Gray8)
+                let rgb = source.pixelFormat == .RGB8
+                if index >= 2
+                {
+                    // Prepare the next upload while the caller waits for this
+                    // slot and copies its previous result. Join before upload.
+                    var jobs: Swag.TaskGroup
+                    jobs.spawn(func|data, staged, width, rgb, channels|()
+                    {
+                        packColorBand(data, staged, width, rgb, channels)
+                    })
+                    try slot.collect(device, bytes)
+                }
+                else
+                {
+                    packColorBand(data, staged, width, rgb, channels)
+                }
+
+                try slot.prepare(device, staged, uploadSize, size, width, channels, .Gray8)
             }
             else
             {
                 try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
             }
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
-            if index != 0
-            {
-                try .buffers[(index - 1) & 1].collect(device, bytes)
-            }
         }
 
-        try .buffers[(count - 1) & 1].collect(device, bytes)
+        for index in count - Math.min(count, 2) until count
+        {
+            try .buffers[index & 1].collect(device, bytes)
+        }
+
         if .buffers[0].inputBytes + .buffers[0].outputBytes + .buffers[1].inputBytes + .buffers[1].outputBytes > Hardware.freeMemoryShare(0, 64)
         {
             .buffers[0].release(device)
@@ -1578,20 +1589,34 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
 }
 
-private func packRedBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
+private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
     where lends target
     where waits
 {
-    let rows = Swag.partsOf(target, (width + 3) & ~3_u64)
+    if channels == 1
+    {
+        packBand!{1}(pixels, target, width, rgb)
+    }
+    else
+    {
+        packBand!{2}(pixels, target, width, rgb)
+    }
+}
+
+private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
+    where lends target
+    where waits
+{
+    let rows = Swag.partsOf(target, ((width + 3) & ~3_u64) * CHANNELS)
     parallel for |pixels, const rows, width, rgb| y in rows.count()
     {
         if rgb
         {
-            packChannelRows!{1, 3}(pixels[y * width * 3 to], rows[y], width)
+            packChannelRows!{CHANNELS, 3}(pixels[y * width * 3 to], rows[y], width)
         }
         else
         {
-            packChannelRows!{1}(pixels[y * width * 4 to], rows[y], width)
+            packChannelRows!{CHANNELS}(pixels[y * width * 4 to], rows[y], width)
         }
     }
 }

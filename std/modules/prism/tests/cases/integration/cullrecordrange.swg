@@ -77,5 +77,21 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(table.cullBuffer.buffer == buffer and table.cullBinding() == binding)
     Swag.require(countDifferent(moved, expect readTarget(gpu, target)) == 0)
+
+    // Drop the paged tables with the last instance, then compare the rebuilt
+    // tables with a fresh renderer after the world is populated again.
+    world.clear()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(not renderer.drawTable().buffer.buffer.isValid() and not renderer.drawTable().cullBuffer.buffer.isValid())
+    world.extract(ref scene)
+    discard world.add(0, Matrix4x4.createTranslation({-0.65, 0.4, 0}))
+    discard world.add(0, shifted)
+    expect renderer.render(ref world, camera, target, clear)
+    let restored = expect readTarget(gpu, target)
+    var fresh = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    fresh.settings = renderer.settings
+    expect fresh.upload(ref scene)
+    expect fresh.render(ref world, camera, target, clear)
+    Swag.require(countDifferent(restored, expect readTarget(gpu, target)) == 0)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

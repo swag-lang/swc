@@ -68,6 +68,45 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
 }
 
+// Unloading the last instance retires both tables and their staging storage, including
+// paged descriptors. A later world must upload fresh draws and culling records.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 4096
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 160)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.drawPages.active and table.cullPages.active and table.hasHierarchy())
+    let drawBuffer = table.buffer.buffer
+    let cullBuffer = table.cullBuffer.buffer
+    requireCullMirror(ref device, ref table, ref world)
+
+    world.clear()
+    expect table.upload(gpu, ref world, true)
+    Swag.require(device.kinds[drawBuffer.id - 1] == .Free and device.kinds[cullBuffer.id - 1] == .Free)
+    Swag.require(not table.buffer.buffer.isValid() and not table.cullBuffer.buffer.isValid() and
+                 not table.drawPages.active and not table.cullPages.active and not table.hasHierarchy())
+    Swag.require(table.records.capacity == 0 and table.cullRecords.capacity == 0 and
+                 table.tree.elements.capacity == 0 and table.tree.leafOf.capacity == 0 and
+                 table.tree.parents.capacity == 0 and table.drawPages.entries.capacity == 0 and
+                 table.cullPages.entries.capacity == 0)
+    expect table.upload(gpu, ref world, false)
+
+    world.extract(ref scene)
+    discard addGrid(ref world, 0, 0, 4)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer.isValid() and table.cullBuffer.buffer.isValid() and table.records.count == 4)
+    requireCullMirror(ref device, ref table, ref world)
+}
+
 // A dense table keeps its slot records current while the tree is unavailable. A completed
 // build catches up with a small movement, and a burst invalidates an older topology.
 #test
@@ -123,6 +162,20 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(table.treeBuild != null)
     expect table.upload(gpu, ref world, false)
     Swag.require(not table.hasHierarchy() and not table.cullBuffer.buffer.isValid())
+
+    // Emptying the world abandons any pending build without publishing its old tree.
+    world.clear()
+    expect table.upload(gpu, ref world, true)
+    if let job = table.treeBuild
+    {
+        Swag.require(job.abandoned)
+        job.work.wait()
+    }
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.treeBuild and table.records.capacity == 0 and table.cullRecords.capacity == 0)
+    world.extract(ref scene)
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
 }
 
 // Small arrivals inside the reserved capacity update both draw tables in place.
@@ -397,6 +450,8 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(not table.buffer.buffer.isValid() and table.models.capacity == 0 and
                  table.recent.capacity == 0 and table.changes.capacity == 0 and
                  table.dirty.indices.capacity == 0 and table.dirty.runs.capacity == 0)
+    Swag.require(not renderer.drawTable().buffer.buffer.isValid() and
+                 not renderer.drawTable().cullBuffer.buffer.isValid())
 
     let freshInstance = world.add(0, Matrix4x4.createTranslation({0, 3, 0}))
     expect renderer.render(ref world, camera, target, {})

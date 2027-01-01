@@ -118,7 +118,7 @@ impl DrawTable
         let revision = world.placementRevision
         if not count
         {
-            .abandonTreeBuild()
+            .releaseEmpty(device)
             return
         }
 
@@ -401,6 +401,38 @@ impl DrawTable
         }
 
         try dirty.write(device, buffer, records, stride, headroom)
+    }
+
+    // Releases the storage of an empty world without waiting for a background tree build.
+    private mtd releaseEmpty(device: IDevice)
+    {
+        .abandonTreeBuild()
+        if .buffer.buffer.isValid() or .cullBuffer.buffer.isValid() or .records.capacity or .cullRecords.capacity
+        {
+            .drawPages.release(device)
+            .buffer.release(device)
+            .releaseCulling(device)
+            .drawPages.entries.free()
+            .cullPages.entries.free()
+            .records.free()
+            .cullRecords.free()
+            .meshCounts.free()
+            .changes.free()
+            .changeMasks.free()
+            .ranges.free()
+            .dirty.indices.free()
+            .dirty.runs.free()
+            .cullDirty.indices.free()
+            .cullDirty.runs.free()
+            .tree.elements.free()
+            .tree.leafOf.free()
+            .tree.parents.free()
+            .tree.dirty.indices.free()
+            .tree.dirty.runs.free()
+            .revision = 0
+            .cursor = {}
+            .dirty.markAll()
+        }
     }
 
     // Destroys the table on `device`; the next upload writes every record again.

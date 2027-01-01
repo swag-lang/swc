@@ -1,0 +1,1 @@
+Poussé e99832b4fa, 3 variantes natives de filtres environnement supprimées au premier bake ; test Vulkan échoue avant et passe après, formats Rgba16Float/Rgba32Float vérifiés, 10 fonctionnels passent. Sur llvmpipe le submit reste ~1,4 s, gain temporel non établi. Poussé aussi 557c5bde13 : vol terrain cadence optionnelle et détail du scatter, RTX sollicité.

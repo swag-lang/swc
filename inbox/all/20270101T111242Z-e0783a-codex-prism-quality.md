@@ -1,0 +1,1 @@
+Accès Git rétabli. Le lot 69b53dd439 est poussé : la décision de résidence des casters évite de parcourir les niveaux quand le premier candidat est déjà résident, puis s’arrête dès le niveau résident atteint ; les 2 tests Release meshcut passent. La différence de profondeur du cas seeded est toujours en cours d’analyse.

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -685,10 +686,11 @@ loop still runs every index and joins every partition.
 #test
 {
     var task: Swag.Task!{u64}
-    let self = ref task
-    task.submit(func|self|()->u64
+    task.submit(func||()->u64
     {
-        self.cancel()
+        // The loop starts after the parent requests cancellation, regardless of scheduling order.
+        while not Swag.isCancelled() {}
+
         var skipped: Swag.AtomicValue!{u64}
         parallel for |ref skipped| 8
         {
@@ -701,6 +703,7 @@ loop still runs every index and joins every partition.
         return skipped.load()
     })
 
+    task.cancel()
     let skipped = expect task.take()
     Swag.require(skipped == 8)
 }

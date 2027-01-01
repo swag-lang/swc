@@ -961,6 +961,7 @@ impl VulkanDevice
         }
 
         .cookJobs.add(job)
+        .cookIndex.add(job)
         .submitMaterialCook(job)
     }
 

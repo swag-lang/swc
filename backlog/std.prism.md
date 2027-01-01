@@ -433,6 +433,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   p95 3.87 ms and maximum 5.89 ms. It failed the final scatter coverage check, so these numbers
   do not validate the complete scene. The fixture submits through synchronous `Renderer.render`,
   not the asynchronous `Prism.View` path; compare a loaded view separately.
+- Progress: `VulkanDevice.isCompiling` indexes pending material cooks by their full pipeline
+  handle instead of scanning all jobs on every query. Duplicate jobs for one handle still use the
+  first match in the current array, including cancelled jobs, and a reused slot's generation stays
+  distinct. In five native synthetic processes, each querying all 10,000 fake pending jobs five
+  times, the median fell from 2.255 s for the original scan to 1.562 ms for indexed lookups;
+  these are isolated CPU measurements, not frame timings. At 10,000 simultaneous distinct handles
+  the table held 32,768 slots of 32 bytes (1 MiB); its capacity remains available after jobs
+  finish. Measure a real cold scene and its frame percentiles before attributing a visible gain.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
   one process per state. The test harness disables Prism's local cook cache, so this is not a

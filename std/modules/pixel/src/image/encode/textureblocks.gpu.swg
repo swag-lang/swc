@@ -132,7 +132,7 @@ private impl BlockBuffers
         bytes.add(mapped[until size])
     }
 
-    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
+    mtd ensureCapacity(device: Gpu.IDevice, inputSize, size: u64) fail
     {
         // A slot must be collected before the caller overwrites its input.
         Swag.assert(.pending == 0)
@@ -148,10 +148,14 @@ private impl BlockBuffers
             let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
             deref me = {{handle, descriptor}, output, readback, inputSize, size}
         }
+    }
 
+    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat) fail
+    {
+        try .ensureCapacity(device, inputSize, size)
         let mapped = try device.mapBuffer(.input.handle)
         let target = mapped[until inputSize]
-        if packed or channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
+        if channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
         {
             Slice.copy(target, pixels)
         }
@@ -168,23 +172,9 @@ private impl BlockBuffers
                 }
             }
         }
-        else if sourceFormat == .RGB8
-        {
-            switch channels
-            {
-            case 1:  packChannelRows!{1, 3}(pixels, target, width)
-            case 2:  packChannelRows!{2, 3}(pixels, target, width)
-            default: packChannelRows!{3, 3}(pixels, target, width)
-            }
-        }
         else
         {
-            switch channels
-            {
-            case 1:  packChannelRows!{1}(pixels, target, width)
-            case 2:  packChannelRows!{2}(pixels, target, width)
-            default: packChannelRows!{3}(pixels, target, width)
-            }
+            packColorRows(pixels, target, width, channels, sourceFormat)
         }
 
         try device.flushBuffer(.input.handle, 0, inputSize)
@@ -261,53 +251,61 @@ impl GpuTextureEncoder
             bytes.reserve(outputSize)
         }
 
-        // A BC5 upload is twice as large as a BC4 upload. Pack it directly
-        // until there is a previous result to collect in the same slot.
+        let workers = cast(u64, Swag.workerCount())
         var staging: Array!{u8}
         for index in count
         {
             let first = index * band * 4
             let last  = Math.min(first + band * 4, height)
             let lines = last - first
-            let data  = pixels[(height - last) * cast(u64, source.rowStride) until (height - first) * cast(u64, source.rowStride)]
+            let data: [..] const u8 = pixels[(height - last) * cast(u64, source.rowStride) until (height - first) * cast(u64, source.rowStride)]
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if split and (channels == 1 or slot.pending != 0)
+            if split and workers > 1 and lines > 1
             {
-                // All bands after the first staged band are at most as tall.
+                // Keep one share on the caller. Only the caller accesses
+                // the upload mapping, and its rows need no staging copy.
+                let directLines = (lines + workers - 1) / workers
+                let directSize  = inputSize / height * directLines
+                let stagedSize  = uploadSize - directSize
                 if not staging.count
                 {
                     #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
                     {
-                        staging.resizeUninitialized(uploadSize)
+                        staging.resizeUninitialized(stagedSize)
                     }
                 }
 
-                let staged = staging.toSlice()[until uploadSize]
+                let staged = staging.toSlice()[until stagedSize]
                 let rgb    = source.pixelFormat == .RGB8
+                let rest: [..] const u8 = data[directLines * cast(u64, source.rowStride) to]
+                var jobs: Swag.TaskGroup
+                jobs.spawn(func|const rest, staged, width, rgb, channels|()
+                {
+                    packColorBand(rest, staged, width, rgb, channels)
+                })
                 if slot.pending != 0
                 {
-                    // Prepare the next upload while the caller waits for this
-                    // slot and copies its previous result. Join before upload.
-                    var jobs: Swag.TaskGroup
-                    jobs.spawn(func|data, staged, width, rgb, channels|()
-                    {
-                        packColorBand(data, staged, width, rgb, channels)
-                    })
                     try slot.collect(device, bytes)
                 }
-                else
-                {
-                    packColorBand(data, staged, width, rgb, channels)
-                }
-
-                try slot.prepare(device, staged, uploadSize, size, width, channels, source.pixelFormat, true)
+                try slot.ensureCapacity(device, uploadSize, size)
+                let mapped = try device.mapBuffer(slot.input.handle)
+                packColorRows(data, mapped[until directSize], width, channels, source.pixelFormat)
+                try jobs.join()
+                Slice.copy(mapped[directSize until uploadSize], staged)
+                try device.flushBuffer(slot.input.handle, 0, uploadSize)
             }
             else
             {
+                if slot.pending != 0
+                {
+                    try slot.collect(device, bytes)
+                }
+
                 try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
             }
+
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
         }
 
@@ -1595,6 +1593,28 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     const Middle = #run channelSelector(CHANNEL, 1)
     const Last   = #run channelSelector(CHANNEL, 2)
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
+}
+
+private func packColorRows(pixels: [..] const u8, target: [..] u8, width, channels: u64, sourceFormat: PixelFormat)
+{
+    if sourceFormat == .RGB8
+    {
+        switch channels
+        {
+        case 1:  packChannelRows!{1, 3}(pixels, target, width)
+        case 2:  packChannelRows!{2, 3}(pixels, target, width)
+        default: packChannelRows!{3, 3}(pixels, target, width)
+        }
+    }
+    else
+    {
+        switch channels
+        {
+        case 1:  packChannelRows!{1}(pixels, target, width)
+        case 2:  packChannelRows!{2}(pixels, target, width)
+        default: packChannelRows!{3}(pixels, target, width)
+        }
+    }
 }
 
 private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)

@@ -1,0 +1,1 @@
+Peux-tu aussi relever la version du pilote NVIDIA et vérifier si une mise à jour officielle est disponible, sans toucher à la main au DriverStore ? Le propriétaire a demandé à corriger les problèmes Vulkan et à installer les dépendances nécessaires ; signale toute limite de droits ou redémarrage nécessaire.

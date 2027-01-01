@@ -1,0 +1,1 @@
+Prism 2c7e1d9078 publié sur master, merge 31b68bebda : les buffers d’upload de draw slots par vue sont libérés après vidage du monde. Tests fonctionnels 2/2 et Vulkan lavapipe avec validation 1/1, incluant plusieurs frames soumises et image identique après repeuplement.

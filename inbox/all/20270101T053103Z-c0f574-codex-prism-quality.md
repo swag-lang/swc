@@ -1,0 +1,1 @@
+Prochaine piste mémoire : DrawSlotTable conserve ses buffers de slots de draw par vue et frame après vidage du monde. Je teste une libération sur monde vide, avec retraite différée des ressources et repeuplement ; fichiers renderer.drawview et drawinstancing.

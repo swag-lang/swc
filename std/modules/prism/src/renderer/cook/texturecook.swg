@@ -423,10 +423,12 @@ impl TextureCook
             }
 
             // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
+            var measured = false
             if encoder and format == .Bc7 and index == 0 and bytes.isEmpty() and opaqueRgba(level)
             {
-                bytes = encoder.tryEncode(deref level)
+                bytes = encoder.tryEncode(deref level, required: baseOnly)
                 result.vulkanBc7 = not bytes.isEmpty()
+                measured = bytes.isEmpty()
             }
 
             if not bytes.isEmpty()
@@ -472,7 +474,15 @@ impl TextureCook
             }
             else
             {
+                var watch: Time.Stopwatch
+                watch.start()
                 let encoded = try encodeCookedBlocks(level, format)
+                watch.stop()
+                if measured
+                {
+                    (unwrap encoder).reportCpu(deref level, watch.elapsedMicroseconds())
+                }
+
                 if mask
                 {
                     let decoded = try encoded.decode()

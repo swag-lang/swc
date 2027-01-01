@@ -1,0 +1,1 @@
+Deuxième lot Prism publié : fc792702ad, merge bca175be51. La table des transformations précédentes libère son buffer GPU et ses tableaux CPU par vue quand le monde est vide ou immuable ; test de suppression totale puis repeuplement, gpuculling Release 21/21.

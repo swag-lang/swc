@@ -99,6 +99,30 @@ func measureColors(normal, scalar: Pixel.Image, rgbaOnly = false)
     }
 
     let mode = Env.argument(3) orelse ""
+    if mode == "extremes"
+    {
+        // Force two reserved samples in each block. Keep the remaining
+        // samples from the original maps, including their spatial variation.
+        Swag.require(scalar.width == normal.width and scalar.height == normal.height and scalar.rowStride == normal.rowStride)
+        for y in 0 until scalar.height / 4
+        {
+            for x in 0 until scalar.width / 4
+            {
+                let at = cast(u64, y * 4 * scalar.rowStride + x * 16)
+                scalar.pixels[at]     = 0
+                scalar.pixels[at + 4] = 255
+                normal.pixels[at]     = 0
+                normal.pixels[at + 4] = 255
+                normal.pixels[at + 1] = 255
+                normal.pixels[at + 5] = 0
+            }
+        }
+
+        measureColors(tileTwice(normal), tileTwice(scalar), true)
+        measureColors(normal, scalar, true)
+        return
+    }
+
     if mode == "large" or mode == "sweep" or mode == "rgba"
     {
         let tiledNormal = tileTwice(normal)

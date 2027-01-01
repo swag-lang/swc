@@ -1,3 +1,3 @@
-updated: 20270101T070713Z
-doing: Reviewing Core globalization number and date formatting
-files: std/modules/core/src/globalization,std/modules/core/tests/cases/functional/globalization
+updated: 20270101T070752Z
+doing: Reviewing Core resource bundles
+files: std/modules/core/src/resources/bundle.swg,std/modules/core/tests/cases/functional/resources

@@ -191,6 +191,14 @@ impl TerrainStreaming
             policy.tessellation.maxPatches = 0
         }
 
+        if policy.tessellation.maxPatches and renderer.pipelineAdoption and not renderer.hasFrameInFlight()
+        {
+            if renderer.device is Gpu.IPipelinePreparation as preparation
+            {
+                TerrainRefinement.queuePipelines(preparation)
+            }
+        }
+
         var morph: TerrainMorph
         if policy.geomorphSeconds > 0 and features.compute and features.storageBuffers
         {
@@ -571,6 +579,8 @@ impl TerrainStreaming
     // A nonzero `viewportWidth` in pixels gives visible detail priority when tiles compete
     // for the budget. Coarse coverage and offscreen candidates still enter the plan.
     // The cut switches only after the replacement is ready. Set geomorphSeconds to move between surfaces.
+    // When the renderer adopts pipelines prepared in the background, near-field refinement
+    // keeps its current terrain until both compute pipelines are ready.
     // Packs cooked without a geometric error index use the cell-distance policy.
     // Invalid view or time reports `BadParameterError` without changing requests.
     mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32, viewportWidth: u32 = 0)->TerrainStreamingStats fail

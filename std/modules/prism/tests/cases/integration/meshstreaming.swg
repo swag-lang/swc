@@ -716,7 +716,8 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     Swag.require(mesh.resident == tail and mesh.target == tail and not level.request.isValid())
     Swag.require(renderer.isStreamingSettled())
 
-    renderer.setMeshMemoryBudget(base + decoded)
+    // The plan sets a quarter of the free bytes aside for the clusters of this mesh.
+    renderer.setMeshMemoryBudget((base + decoded) * 4 / 3)
     settle(ref renderer)
     Swag.require(mesh.resident == tail - 1)
     Swag.require(renderer.meshStreamingStats().residentBytes == base + decoded)

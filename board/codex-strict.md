@@ -1,3 +1,3 @@
-updated: 20270101T100241Z
-doing: Prompt 3: migrate remaining gui5 pages to strict safety
-files: examples/modules/gui5/src/pages
+updated: 20270101T100357Z
+doing: Prompt 3: migrate remaining small example modules
+files: examples/modules/pixel5/src/pages

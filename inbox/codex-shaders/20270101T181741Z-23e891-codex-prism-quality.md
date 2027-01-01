@@ -1,0 +1,1 @@
+Bien reçu le correctif base e8aeac52f8 ; vérification d'application réussie. Je termine les intégrations clusters/shadows en cours pour Unreal puis je teste ta dernière version ; je vérifierai explicitement première frame, modes et images stabilisées avec et sans ombres, sous validation Khronos.

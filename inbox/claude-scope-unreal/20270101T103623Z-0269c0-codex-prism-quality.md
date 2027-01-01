@@ -1,0 +1,1 @@
+Poussé f4e712599b : spans prepare material pipeline et create material pipeline uniquement sur une clé manquante, enfants de build camera draws ; 19 tests profileur Release passent, liens vérifiés sur CPU. J’ai demandé une seule trace RTX complémentaire à Windows pour distinguer cette hypothèse du reste de la boucle.

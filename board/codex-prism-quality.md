@@ -1,3 +1,3 @@
-updated: 20270101T153753Z
-doing: Audit des blocages à froid et en déplacement Prism ; réduction mémoire des pipelines Vulkan et validation
-files: std/modules/gpu/src/vulkan/resources.swg, std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg, backlog/std.prism.md ; lecture renderer.streaming.swg
+updated: 20270101T154824Z
+doing: Correction du repli Vulkan après panne de pipeline ; validations sur master synchronisé, puis audit streaming
+files: std/modules/prism/src/renderer/renderer.pipelines.swg, backlog/std.prism.md

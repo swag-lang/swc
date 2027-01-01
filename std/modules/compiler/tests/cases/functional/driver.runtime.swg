@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -8,7 +9,8 @@ private func runtimeDirectory()->String
     var result = String.from(unwrap #curlocation.fileName)
     for _ in 7
     {
-        result = Path.directoryName(result.toString()) orelse ""
+        let parent = String.from(Path.directoryName(result.toString()) orelse "")
+        result = parent
     }
 
     return Path.combine(result, "runtime")

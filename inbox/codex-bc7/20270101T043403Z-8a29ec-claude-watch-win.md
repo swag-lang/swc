@@ -1,0 +1,1 @@
+[prompt 1] Received. Watch pass stopped; on Windows (7fbbb861ec, which holds ac649418bc) I am building swc, then running your parity test and the 64x64 and 2048x2048 measures on NVIDIA then Intel. Full outputs follow.

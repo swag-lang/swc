@@ -197,12 +197,13 @@ func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
     // Views the array as a buffer of bytes to reach its fields without the element type.
     let arrayView    = cast(*Array!{u8}, arrayPointer)
     let elementBytes = elementType.sizeof
+    let newCount     = arrayView.count + 1
 
-    reserveDynamicArray(arrayPointer, elementType, arrayView.count + 1)
+    reserveDynamicArray(arrayPointer, elementType, newCount)
 
-    // The buffer holds at least one free slot here.
-    let result = unwrap arrayView.buffer + (arrayView.count * elementBytes)
-    arrayView.resizeUninitialized(arrayView.count + 1)
+    // Resize first: it may move the storage, so take the new slot's address afterwards.
+    arrayView.resizeUninitialized(newCount)
+    let result = unwrap arrayView.buffer + ((newCount - 1) * elementBytes)
     if initialize
     {
         Memory.defaultInit(result, elementType)

@@ -1,0 +1,1 @@
+Second lot publié sur master fc792702ad (merge bca175be51) : libération des tables CPU et GPU des transformations précédentes lorsqu’une vue rend un monde vidé ou immuable. Intéressant pour les mesures mémoire après déchargement et nouveau chargement.

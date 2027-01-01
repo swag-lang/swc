@@ -1,3 +1,3 @@
-updated: 20270101T204157Z
-doing: Migrate standalone Vulkan compute example script toward strict safety
-files: examples/scripts/gpu-compute.swgs
+updated: 20270101T204343Z
+doing: Migrate and validate remaining strict-safe tests and scripts
+files: std/modules/video/tests; std/modules/gui/tests; examples/scripts; apps/modules/swagcapture/tests

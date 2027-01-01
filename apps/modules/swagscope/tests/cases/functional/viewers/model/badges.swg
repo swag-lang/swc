@@ -88,7 +88,7 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
     view.collectBadges()
     Swag.require(view.badges.count == 2)
     Swag.require(view.badges[0].key == RestoreLighting and view.badges[1].key == "bounds")
-    Swag.require(g_ModelMemory.settings.boundsVisible and g_ModelMemory.settings.neutralLighting)
+    Swag.require(g_ModelMemory.settings.boundsVisible and g_ModelMemory.settings.mode == .Neutral)
 
     view.restore(RestoreLighting)
     view.collectBadges()

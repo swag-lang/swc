@@ -129,6 +129,7 @@ private struct MaterialBaker
     depthFade:       bool
     cameraFade:      bool
     faceOn:          bool
+    unpainted:       bool     // The paint of the mesh was left out.
     translucent:     bool
     decal:           bool
     upright:         bool     // The normal of the surface was read as the one of a wall.
@@ -750,8 +751,9 @@ private impl MaterialBaker
         case "VertexColor":
             return .colorOutput(constantValue({1, 1, 1, 1}, 4), output)
 
-        // Mesh paint is not read, so the material shows what it does without it.
+        // Paint covers the mesh once while other textures repeat: only a shader reads both.
         case "MeshPaintTextureReplace":
+            .unpainted = .unpainted or .parameters.readPaint().count != 0
             return try .input(frame, object, "Default", depth)
 
         case "NaniteReplace", "ShadowReplace", "LightmassReplace", "GIReplace":
@@ -976,7 +978,7 @@ private impl MaterialBaker
             return .masked(try .input(frame, object, "Input", depth), chosen)
 
         case "StaticComponentMaskParameter":
-            return .masked(try .input(frame, object, "Input", depth), try .channelMask(package, object))
+            return .masked(try .input(frame, object, "Input", depth), try .parameters.channelMask(package, object))
 
         case "ConstantBiasScale":
             let moved = .add(try .input(frame, object, "Input", depth), scalarValue(try graphFloat(package, object, "Bias", 1)))
@@ -1109,24 +1111,6 @@ private impl MaterialBaker
         }
 
         return output ? .colorOutput(constantValue(value, 4), output) : constantValue(value, 4)
-    }
-
-    mtd channelMask(package: *const Package, object: ObjectExport)->[4] bool fail
-    {
-        let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
-        var result: [4] bool
-        if let saved = findParameter(.parameters.masks.toSlice(), name)
-        {
-            let lanes = saved.value.factor
-            return [lanes.x != 0, lanes.y != 0, lanes.z != 0, lanes.w != 0]
-        }
-
-        for field, lane in ["DefaultR", "DefaultG", "DefaultB", "DefaultA"]
-        {
-            result[lane] = try graphFlag(package, object, field)
-        }
-
-        return result
     }
 
     mtd platformSwitch(frame: *BakeScope, object: ObjectExport, kind: string, depth: u32)->BakeValue fail
@@ -1686,6 +1670,59 @@ private impl MaterialBake
     }
 }
 
+// The shading model of a flat surface of water, over a volume that the scene behind it bounds.
+const LiquidModel = "MSM_SingleLayerWater"
+
+// What the water under such a surface does to the light, per meter.
+struct LiquidMedium
+{
+    scattering: Vector3
+    absorption: Vector3
+    isKnown:    bool
+}
+
+// Reads the medium of the water that the graph of a material of the model [[LiquidModel]] describes.
+func readLiquid(mounts: *ProjectMounts, package: *const Package, parameters: *const MaterialParameters)->LiquidMedium fail
+{
+    const PerMeter = 100_f32
+    var result = LiquidMedium{isKnown: true}
+    var baker  = MaterialBaker{mounts: mounts, parameters: parameters}
+    let frame  = ref baker.scopes.addBack({source: package}).value
+    for object in package.exports where package.className(object) == "MaterialExpressionSingleLayerWaterMaterialOutput"
+    {
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        var property = Property{}
+        while try package.readProperty(ref reader, ref property)
+        {
+            let name = package.name(property.nameIndex)
+            if name != "ScatteringCoefficients" and name != "AbsorptionCoefficients"
+            {
+                continue
+            }
+
+            let value = try baker.link(frame, property.data, 0)
+            if value.kind != .Constant
+            {
+                result.isKnown = result.isKnown and value.kind == .Missing
+                continue
+            }
+
+            let rate = Vector3{Math.max(value.value.x, 0), Math.max(value.value.y, 0), Math.max(value.value.z, 0)} * PerMeter
+            if name == "ScatteringCoefficients"
+            {
+                result.scattering = rate
+            }
+            else
+            {
+                result.absorption = rate
+            }
+        }
+    }
+
+    return result
+}
+
 // What the settings of a material say about its graph.
 struct BakeSettings
 {
@@ -1804,6 +1841,12 @@ func bakeMaterial(mounts: *ProjectMounts, package: *const Package, object: Objec
         bake.problems.add("The static preview evaluates camera depth fade beyond its fade distance.")
     }
 
+    if baker.unpainted
+    {
+        bake.addSpatialMark()
+        bake.problems.add("The paint of the mesh is missing.")
+    }
+
     if baker.upright
     {
         bake.addSpatialMark()
@@ -1844,6 +1887,7 @@ private impl MaterialBaker
                 name != "" and
                 name != "MSM_DefaultLit" and
                 name != "MSM_Unlit" and
+                name != LiquidModel and
                 name != "MSM_FromMaterialExpression"
         {
             result.problems.add(Format.toString("Prism has no equivalent of the shading model %.", name))
@@ -1876,10 +1920,10 @@ private impl MaterialBaker
             .requireConstant(ref result, bundle, .Anisotropy, 0)
         }
 
-        if settings.alphaMode == .Blend
+        if settings.alphaMode == .Blend or name == LiquidModel
         {
             .convert(ref result, bundle, .Opacity, .Opacity, .Scalar)
-            if not decal
+            if settings.alphaMode == .Blend and not decal
             {
                 .requireConstant(ref result, bundle, .Refraction, 1)
             }

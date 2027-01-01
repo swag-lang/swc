@@ -43,6 +43,34 @@ func readTexture(package: *const Package, object: ObjectExport, maximumPixels = 
     return {image: try decodeTextureSource(ref stored.source, bytes.toSlice()), srgb: stored.srgb, flipGreen: stored.flipGreen}
 }
 
+// Opens the texture that `reference` names: a content path, or the file of a package and the
+// one-based number of one of its exports.
+func openTexture(mounts: *ProjectMounts, reference: string)->struct {package: Package, number: u64} fail
+    where ends mounts.engine
+    where ends mounts.plugins
+{
+    let mark = Utf8.lastIndexOf(reference, '#'_rune)
+    if not isContentReference(reference) and mark != Swag.U64.Max
+    {
+        let number = try StrConv.toU64(reference[mark + 1 until reference.count])
+        var owner  = try Package.load(reference[0 until mark])
+        if not number or number > owner.exports.count
+        {
+            fail InvalidFormatError{"Invalid Unreal texture reference."}
+        }
+
+        return {#move owner, number - 1}
+    }
+
+    var package = try loadMountedAsset(mounts, reference)
+    for object, number in package.exports where package.className(object) == "Texture2D"
+    {
+        return {#move package, number}
+    }
+
+    fail UnsupportedFormatError{"The Unreal package has no Texture2D export."}
+}
+
 // Reads what describes a texture and leaves its pixels in the package.
 //
 // With `cube`, a texture of six slices is described as one image that holds them from top to bottom.

@@ -471,6 +471,7 @@ struct VulkanDevice
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe IDeviceProfile
     pipelineObserver:  maybe IPipelineObserver
+    cookIndex:         VulkanCookIndex
     cookJobs:          Array!{*VulkanCookJob}
     waitingCooks:      Array!{*VulkanCookJob}     // Cooks no lane took yet, oldest first.
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the lanes, until a creation takes them.

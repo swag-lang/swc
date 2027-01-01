@@ -13,6 +13,14 @@ using Core, Viewers.Model.Unreal
     Swag.require(rayVisibilitySettings("[Other]\nr.RayTracing.Culling=3\nr.RayTracing.Culling.Radius=200").distance == 0)
 }
 
+// The project gives the local exposure of every view.
+#test
+{
+    let look = configuredLook("[/Script/Engine.RendererSettings]\nr.DefaultFeature.LocalExposure.HighlightContrastScale=0.8\r\nr.DefaultFeature.LocalExposure.ShadowContrastScale=0.6\n")
+    Swag.require(look.localContrast.x == 0.6 and look.localContrast.y == 0.8 and look.localContrast.z == 1)
+    Swag.require(configuredLook("").localContrast.x == 1)
+}
+
 // A disabled partition retains its runtime spatial grid. Do not infer the
 // streaming flag from the presence of the grid or its positive load range.
 #test

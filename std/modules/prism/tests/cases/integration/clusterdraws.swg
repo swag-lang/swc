@@ -1089,7 +1089,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 0, deferMaterialPipelines: true)
     renderer.settings.gpuOcclusion = false
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     discard drawClusters(gpu, ref renderer, ref world, crop, gpuTarget, 4,
                          func(r: *Renderer)->bool => r.seedsClusterCut(0) and r.primitives[0].indexCount != 0)
     device.waitForShaderCooks()

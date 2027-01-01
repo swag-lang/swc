@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Static Sanity Checks
@@ -52,7 +53,7 @@ in 'release', where the runtime guard is off.
 > which are part of the language rather than of this layer: no attribute and no build
 > configuration turns them off. See the 'Borrowing' section.
 */
-var sanityGlobalValue: s32
+tls var sanityGlobalValue: s32
 
 func sanityGlobalAddress()->*s32
 {
@@ -95,10 +96,11 @@ the 'Swag.AllocatorDiagnostics' capability is enabled by default in 'devmode' an
 */
 #test
 {
-    func exampleAlloc(size: u64)->maybe *void
+    func exampleAlloc()->maybe *void
     {
         var req: Swag.AllocatorRequest
-        req.size = size
+        req.size      = #sizeof(s32)
+        req.alignment = #alignof(s32)
         let allocItf = unwrap Swag.getContext().allocator
         allocItf.alloc(ref req)
         return req.address
@@ -113,15 +115,18 @@ the 'Swag.AllocatorDiagnostics' capability is enabled by default in 'devmode' an
         allocItf.free(ref req)
     }
 
-    let p    = cast(*s32, unwrap exampleAlloc(4))
-    let same = p
-    deref p = 1
-    exampleFree(p, 4)
+    #[Swag.Trusted("The allocator returns one aligned s32, which is freed only after its write")]
+    {
+        let p    = cast(*s32, unwrap exampleAlloc())
+        let same = p
+        deref p = 1
+        exampleFree(p, #sizeof(s32))
 
-    // let x = deref p       // Uncomment: error, use of a freed pointer (proven)
-    // let y = deref same    // Uncomment: error, the copy names the same block (proven)
-    // exampleFree(p, 4)    // Uncomment: error, the pointer is freed twice (proven)
-    discard same
+        // let x = deref p       // Uncomment: error, use of a freed pointer (proven)
+        // let y = deref same    // Uncomment: error, the copy names the same block (proven)
+        // exampleFree(p, #sizeof(s32))    // Uncomment: error, the pointer is freed twice (proven)
+        discard same
+    }
 }
 
 /**
@@ -162,7 +167,7 @@ Like safety, sanity can be disabled per scope with the attribute. Disabling
 use-after-free, double-free and use-after-move proofs. It does **not** reach the
 borrow rules: those are language rules and stay on.
 */
-var sanityOptedOutValue: s32
+tls var sanityOptedOutValue: s32
 
 #[Swag.Sanity(.Lifecycle, false), Swag.Sanity(.Memory, false)]
 func sanityOptedOut()->*s32

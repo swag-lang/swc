@@ -65,6 +65,7 @@ private struct MeshSource
     payload:  PayloadLocation
     form:     MeshForm
     lightmap: LightmapLayoutSettings = {coordinate: -1}
+    painted:  bool     // Builds the coordinates that the editor generates, which place the paint of a component.
 }
 
 struct StaticMaterialSlot
@@ -117,7 +118,7 @@ func meshWorkspace(package: *const Package, objectIndex: u64)->u64
     }
 }
 
-func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
+func readMesh(package: *const Package, objectIndex: u64, painted = false)->ImportedMesh fail
 {
     let object = package.exports[objectIndex]
     if package.className(object) == "SkeletalMesh"
@@ -127,7 +128,7 @@ func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
 
     catch
     {
-        return try readPackageMesh(package, objectIndex)
+        return try readPackageMesh(package, objectIndex, painted)
     } as error
     {
         if error is UnsupportedFormatError
@@ -162,7 +163,7 @@ func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
     }
 }
 
-private func readPackageMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
+private func readPackageMesh(package: *const Package, objectIndex: u64, painted: bool)->ImportedMesh fail
 {
     let source = package.exports[objectIndex]
     if package.version == 0
@@ -192,6 +193,7 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
 
     // A Nanite asset may retain a separate high resolution editor source.
     // Prefer it, but a missing virtualized payload must not hide a usable LOD.
+    let layout = painted ? try readLightmapLayoutSettings(package, source) : LightmapLayoutSettings{coordinate: -1}
     var reason: String
     let stored = catch readStoredBounds(package, source) orelse Prism.Bounds{}
     for high in [true, false]
@@ -213,13 +215,19 @@ private func readPackageMesh(package: *const Package, objectIndex: u64)->Importe
                 }
 
                 var archive = Archive{bytes: package.bytes(), offset: payload.offset}
-                var place   = MeshSource{payload: payload}
+                var place   = MeshSource{payload: payload, lightmap: layout, painted: painted}
                 let bytes   = try archive.read(payload.size)
 
                 // The stored box holds the mesh built from the ordinary source.
                 let bounds      = high ? Prism.Bounds{} : stored
                 var description = try readMeshDescription(bytes, package.version, ref place, scanning: staysInPackage(payload), bounds: bounds)
-                var imported    = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), place)
+                if painted and not description.scanning
+                {
+                    description.generateCoordinates(layout)
+                    try description.summarize()
+                }
+
+                var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source), place)
                 imported.geometryReason = #move reason
                 return #move imported
             } as error
@@ -383,6 +391,41 @@ private impl MeshDescription
         }
 
         return coordinate
+    }
+
+    // Adds the coordinates that the build of the editor generates for a mesh, without the evidence
+    // that a baked light map needs. A layout that cannot be built again keeps the source coordinates.
+    mtd generateCoordinates(settings: LightmapLayoutSettings)
+    {
+        if .uv.isEmpty()
+        {
+            return
+        }
+
+        var triangles: Array!{u32}
+        for triangle in .triangles.count / 3 where .isActive(triangle)
+        {
+            triangles.add(.triangles.toSlice()[triangle * 3 until triangle * 3 + 3])
+        }
+
+        let source = settings.source >= 0 and cast(u64, settings.source) < .uv.count ? cast(u32, settings.source) : 0_u32
+        let input  = LightmapChartInput{positions: .positions.toSlice(), vertices: .vertices.toSlice(), triangles: triangles.toSlice(),
+                                        coordinates: .uv[source].toSlice()}
+        var packed = repackLightmapIslands(input, .normals.toSlice(), settings)
+        if packed.isEmpty()
+        {
+            packed = .uv[source]
+        }
+
+        let channel = cast(u64, settings.destination)
+        if channel < .uv.count
+        {
+            .uv[channel] = #move packed
+        }
+        else
+        {
+            .uv.add(#move packed)
+        }
     }
 
     mtd readAttributes(reader: *PayloadReader, element: string, modern: bool, countedNames = false) fail
@@ -1039,7 +1082,7 @@ private func previewCell(point: Vector3, bounds: Prism.Bounds, side: u32)->u32
 private impl MeshSource
 {
     // Change it with the geometry a decode builds.
-    const Version = 1_u64
+    const Version = 2_u64
 
     // Describes the triangles of `groups` where the package stores them.
     mtd const describe(summary: *const MeshSummary, groups: [..] const u32, triangles: u64)->Prism.PrimitiveFile fail
@@ -1049,11 +1092,15 @@ private impl MeshSource
         parameters.addLittleEndian(cast(u32, .payload.storage))
         parameters.addLittleEndian(.payload.rawSize)
         parameters.add(Swag.makeSlice(cast([*] const u8, ref .lightmap), #sizeof(LightmapLayoutSettings)))
+        parameters.addLittleEndian(cast(u32, .painted))
         parameters.addLittleEndian(cast(u32, groups.count))
         parameters.add(Swag.makeSlice(cast([*] const u8, groups.buffer), groups.count * 4))
 
+        // The build adds its coordinates after the others when the source has none in their place.
+        let sets = summary.uv + (.painted and cast(u32, .lightmap.destination) >= summary.uv ? 1_u32 : 0_u32)
+
         // The arrays of the description, which the decode holds beside the primitive it builds.
-        let corner  = 4_u64 + (summary.hasNormals ? 12 : 0) + (summary.hasColors ? 16 : 0) + summary.uv * 8
+        let corner  = 4_u64 + (summary.hasNormals ? 12 : 0) + (summary.hasColors ? 16 : 0) + sets * 8
         var working = summary.corners * corner + summary.indices * 4 + summary.indices / 3 * 4 + summary.positions * 20
         if .form == .Legacy or .form == .Raw
         {
@@ -1072,7 +1119,7 @@ private impl MeshSource
         var ranges: Array!{Prism.GeometryRange}
         ranges.add({path: .payload.path, offset: .payload.offset, size: .payload.size})
         var previewWorking = 0_u64
-        if .form == .Description or .form == .CountedDescription
+        if not .painted and (.form == .Description or .form == .CountedDescription)
         {
             // The preview reads only the attributes of the surviving corners, in source order.
             previewWorking = working - summary.corners * (corner - 4)
@@ -1081,7 +1128,7 @@ private impl MeshSource
         let decoder = Prism.PrimitiveDecoder.create!{MeshPrimitiveDecoder}(Version, parameters.toSlice(), working, previewWorking)
         return try Prism.PrimitiveFile.external(decoder,
                                                 #move ranges,
-                                                {texCoordSets: Math.min(summary.uv, Prism.PrimitiveDecoder.MaxTexCoordSets), hasNormals: summary.hasNormals, hasColors: summary.hasColors},
+                                                {texCoordSets: Math.min(sets, Prism.PrimitiveDecoder.MaxTexCoordSets), hasNormals: summary.hasNormals, hasColors: summary.hasColors},
                                                 summary.bounds,
                                                 vertices,
                                                 triangles * 3)
@@ -1129,6 +1176,7 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
     let rawSize = try reader.number!{u64}()
     var lightmap: LightmapLayoutSettings
     Memory.copy(ref lightmap, (try reader.read(#sizeof(LightmapLayoutSettings))).buffer, #sizeof(LightmapLayoutSettings))
+    let painted = (try reader.number!{u32}()) != 0
     var groups: Array!{u32}
     let count = try reader.number!{u32}()
     for _ in count
@@ -1145,8 +1193,13 @@ private func decodeMeshPart(ranges: [..] const ([..] const u8), parameters: [..]
     let kind = cast #bit(MeshForm, cast(u8, form))
     if kind == .Description or kind == .CountedDescription
     {
-        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false, cancelled: cancelled, preview: side != 0)
-        if side
+        description = try decodeMeshDescription(ranges[0], rawSize, countedNames: kind == .CountedDescription, scanning: false, cancelled: cancelled,
+                                                preview: side != 0 and not painted)
+        if painted
+        {
+            description.generateCoordinates(lightmap)
+        }
+        else if side
         {
             var selected: Array!{u64}
             var result = try description.part(groups.toSlice(), side, bounds, cancelled, ref selected)

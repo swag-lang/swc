@@ -35,7 +35,7 @@ using Core.Math
     let target = expect gpu.createTarget({width: Size, height: Size})
     defer gpu.destroyTarget(target)
     let camera = frontCamera()
-    renderer.settings = RenderSettings{neutralLighting: true, toneMapper: .Clamp, samples: 1,
+    renderer.settings = RenderSettings{mode: .Neutral, toneMapper: .Clamp, samples: 1,
                                        drawsPerList: 0, balanceLists: false}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let reference = expect readTarget(gpu, target)

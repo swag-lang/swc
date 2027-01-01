@@ -14,7 +14,7 @@ using Core, Core.Math
     scene.nodes.clear()
     scene.roots.clear()
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings = RenderSettings{neutralLighting: true, samples: 1}
+    renderer.settings = RenderSettings{mode: .Neutral, samples: 1}
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)

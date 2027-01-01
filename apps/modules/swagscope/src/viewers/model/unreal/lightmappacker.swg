@@ -9,6 +9,7 @@ private const FirstSupportedLayout = 3
 private const ForcedPaddingLayout  = 7
 private const TwoAxisLayout        = 8
 private const ExtentScoreLayout    = 9
+private const LastSupportedLayout  = 10
 private const MaximumAtlasSide     = 2048
 private const MaximumFitWork       = 64_000_000_u64
 private const MaximumPackingPasses = 24
@@ -76,7 +77,7 @@ private struct AtlasSearch
 func repackLightmapIslands(mesh: LightmapChartInput, normals: [..] const Vector3, settings: LightmapLayoutSettings)->Array!{Vector2}
 {
     if settings.version < FirstSupportedLayout or
-       settings.version > ExtentScoreLayout or
+       settings.version > LastSupportedLayout or
        settings.resolution <= 2 or
        settings.resolution > MaximumAtlasSide
     {

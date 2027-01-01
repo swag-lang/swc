@@ -12,7 +12,7 @@ struct TonemapPush
     bloomLevels:                        s32       // Total bloom weight, negative when the bloom result is at quarter resolution.
     opticalShift:                       F32x2     // Offset added to display XY in [-1, 1] to measure from the optical axis.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of the final bloom level, exposure state and local map; zero for none.
-    post:                               F32x4     // Bloom intensity, source dimensions, then two half floats for saturation.
+    post:                               F32x4     // Bloom intensity, negative to add the bloom, source dimensions, then two half floats for saturation.
     contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
     lutTexture:                         u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
     lutControls:                        u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
@@ -305,7 +305,7 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
     var behind = push.background.xyz
     if push.bloom != 0
     {
-        glow = bloomAt(push, place, outputSize) / Swag.abs(cast(f32, push.bloomLevels)) * push.post.x
+        glow = bloomAt(push, place, outputSize) / Swag.abs(cast(f32, push.bloomLevels)) * Swag.abs(push.post.x)
         if covered < 1
         {
             backgroundLight = saturate(backgroundLight + toneMap(push, glow * scale * transmission))
@@ -341,18 +341,21 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
     // tone curve.
     var color      = Swag.max(scene.xyz / Swag.max(scene.w, 1e-6), splat3(0))
     var localScale = 1.0_f32
+    var hasLocalGlow: bool
     if push.local != 0
     {
         let pixelLog  = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6))
-        let globalLog = bufferAt!{F32x4}(push.exposure)[0].z
+        let metered   = bufferAt!{F32x4}(push.exposure)[0]
+        let globalLog = metered.z
         let localLog  = localLuminance(push, place, outputSize, pixelLog, globalLog)
         let amounts   = Swag.Shader.unpackHalf2x16(push.contrast)
         let detail    = Swag.Shader.unpackHalf2x16(push.grade[7]).y
-        if detail > 0
+        hasLocalGlow  = detail > 0
+        if hasLocalGlow
         {
-            // The camera may have reached its EV limit. Center the local correction on exposed middle gray even when the histogram
-            // has not.
-            let base  = localLog + Swag.log2(Swag.max(scale, 1e-20) / 0.18)
+            // The camera may have reached its EV limit. Center the local correction on middle gray even when the histogram has not. The
+            // compensation moves this gray with the picture.
+            let base  = localLog + metered.w - Swag.log2(0.18_f32)
             let slope = base < 0 ? amounts.x : amounts.y
             localScale = Swag.exp2(base * (slope - 1) + (pixelLog - localLog) * (detail - 1))
         }
@@ -377,10 +380,20 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
         color.z = Swag.max(0, blue.z + color.z * (1 - clamp(blue.w, 0.0_f32, 1.0_f32)))
     }
 
-    // Bloom replaces a share of the frame by the average of its blurred levels.
+    // Bloom replaces a share of the frame by the average of its blurred levels, or adds to it. A detailed local exposure is already in
+    // the bloom.
     if push.bloom != 0
     {
-        color = color * (1 - push.post.x) + glow
+        color *= 1 - Swag.max(push.post.x, 0)
+        if hasLocalGlow
+        {
+            color      = color * localScale + glow
+            localScale = 1
+        }
+        else
+        {
+            color += glow
+        }
     }
 
     let grainAmount = (push.toneAndGrain >> 8) & 255

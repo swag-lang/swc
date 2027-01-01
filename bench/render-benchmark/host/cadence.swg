@@ -172,7 +172,7 @@ func replayCadence(gpu: IDevice, recording: maybe *RecordingDevice, mode: Cadenc
         feed.view        = {view: renderer.createView(),
                             camera: {distance: 4, halfHeight: 2, sceneRadius: 2},
                             target: try gpu.createTarget({width: 16, height: 16}),
-                            settings: {neutralLighting: true, samples: 1}}
+                            settings: {mode: .Neutral, samples: 1}}
         feed.previous = try gpu.createTarget({width: 16, height: 16})
     }
 

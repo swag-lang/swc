@@ -44,7 +44,8 @@ The function can read and replace `baseColor` (linear RGB), `metallic`, `roughne
 (each in [0, 1]) on the surface, and `emission` (linear RGB radiance). The initial values come
 from the material and its textures. `specularTint` and `scatterTint` multiply the specular reflectance and
 diffuse transmission respectively. Both default to white. `opacity` replaces the one of a blended
-material when it is not negative, its initial value. A shader can also write a world-space `normal`, or set
+material when it is not negative, its initial value, and one minus it replaces the transmission of a
+transmissive one. A shader can also write a world-space `normal`, or set
 `tangentNormal` to a nonzero signed normal in the surface tangent frame.
 
 The source can also define `func displaceMaterial(input: *const MaterialShaderInput)->F32x3`.

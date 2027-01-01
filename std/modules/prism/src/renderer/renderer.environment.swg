@@ -107,7 +107,7 @@ impl Renderer
 
         let solar   = .settings.solarSky.enabled
         .frameAtmosphere = {}
-        if world.drawAtmosphere and .settings.useSceneAtmosphere and not solar and not .settings.neutralLighting
+        if world.drawAtmosphere and .settings.useSceneAtmosphere and not solar and not .settings.isNeutral()
         {
             .frameAtmosphere = buildFrameAtmosphere(world.lights.records.toSlice())
         }
@@ -179,14 +179,14 @@ impl Renderer
         }
 
         let environment = unwrap .frameEnvironment
-        let authored = .settings.useSceneEnvironmentIntensity and not solar and not .settings.neutralLighting
+        let authored = .settings.useSceneEnvironmentIntensity and not solar and not .settings.isNeutral()
         environment.intensity = .settings.environmentIntensity * (authored ? world.environmentIntensity : 1)
         environment.rotation  = Quaternion.fromAxisAngle({0, 1, 0}, azimuth)
     }
 
     internal mtd const frameSun()->RenderLight
     {
-        if not .settings.solarSky.enabled and not .settings.neutralLighting
+        if not .settings.solarSky.enabled and not .settings.isNeutral()
         {
             if let sky = .frameEnvironment where sky.panoramaSun.live and sky.intensity > 0
             {
@@ -197,7 +197,7 @@ impl Renderer
             }
         }
 
-        if not .settings.solarSky.enabled or not .solarEnvironment or .settings.neutralLighting
+        if not .settings.solarSky.enabled or not .solarEnvironment or .settings.isNeutral()
         {
             return {}
         }

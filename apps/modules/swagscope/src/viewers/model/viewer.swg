@@ -38,8 +38,7 @@ func viewerPlugin()->Viewer.Plugin
 struct ViewerSettings
 {
     displayView:           Prism.ScreenSpaceDebugView = .None
-    neutralLighting:       bool
-    directLighting:        bool            // Whether the surfaces are plain and show the direct light of the scene alone.
+    mode:                  Prism.RenderMode = .Lit     // What the model shows while `displayView` names no buffer.
     environmentBackground: bool = true     // Whether the selected sky is active.
     exposureStops:         f32
     environmentRotation:   f32
@@ -103,7 +102,7 @@ const HudTexts: Texts = {}
 // background and the diagnostics. Their rows stay out of the options, where a change would not
 // show.
 const HostRenderSettings: [?] string = [
-    "exposure", "background", "neutralLighting", "directLightOnly", "hideSurfaces", "environmentIntensity",
+    "mode", "exposure", "background", "environmentIntensity",
     "environmentRotation", "solarSky.enabled", "solarSky.hour", "screenSpace.debugView",
     "globalIllumination.debugView"]
 
@@ -308,23 +307,26 @@ func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 6
 
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 
-// How the render-mode menu shows the model: lit, at the quality of its choice, or one picture of it
-// alone with no lighting but its own. The modes that strip the lighting keep the resolution of the
-// quality level, which is a choice of its own.
-enum ShowMode: u8
+// One quality level, as `scope.model.setQuality quality:` names it. It says how well the model is drawn,
+// whatever the render mode shows of it.
+struct QualityChoice
 {
-    Lit
-    Neutral
-    DirectLight
-    AmbientOcclusion
+    name:    string
+    quality: Prism.RenderQuality
 }
 
-// One entry of the render-mode menu, and of `scope.model.setRenderMode mode:`.
+const QualityChoices: [?] QualityChoice = [
+    {"low",    .Low},
+    {"medium", .Medium},
+    {"high",   .High},
+    {"ultra",  .UltraHigh}]
+
+// One picture of the model, as `scope.model.setRenderMode mode:` names it. It says what is drawn, at the
+// quality level of the options.
 struct RenderModeChoice
 {
-    name:    string     // Value of `mode:`.
-    quality: Prism.RenderQuality     // Quality level of a lit model; ignored for the other modes.
-    mode:    ShowMode
+    name: string
+    mode: Prism.RenderMode
 }
 
 // How the frame of a model is split between cameras, rendered in one batch of the same scene.
@@ -377,15 +379,12 @@ func arrangementLabel(arrangement: ViewArrangement)->string
     }
 }
 
-// The quality levels first, then the pictures that are not the lit model: one choice, one check.
 const RenderModes: [?] RenderModeChoice = [
-    {"low",            .Low,       .Lit},
-    {"medium",         .Medium,    .Lit},
-    {"high",           .High,      .Lit},
-    {"ultra",          .UltraHigh, .Lit},
-    {"neutral",        .Low,       .Neutral},
-    {"direct",         .Low,       .DirectLight},
-    {"ao",             .Low,       .AmbientOcclusion}]
+    {"lit",              .Lit},
+    {"neutral",          .Neutral},
+    {"direct",           .DirectLight},
+    {"directUntextured", .DirectLightUntextured},
+    {"ao",               .AmbientOcclusion}]
 
 private func lightingLabel(mode: LightingMode)->string
 {
@@ -419,13 +418,12 @@ private const RenderViews: [?] RenderViewChoice = [
 private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion, .Clusters]
 
 // A diagnostic of the renderer, as `scope.model.setDiagnostic view:` names it: a screen-space
-// buffer, a view of the probes or of the instance BVH, or a lighting without some of its terms.
+// buffer, or a view of the probes or of the instance BVH.
 struct RendererDiagnostic
 {
     name:     string
     screen:   Prism.ScreenSpaceDebugView
     probe:    Prism.ProbeDebugView
-    lighting: string = ""     // `direct` or `unshadowed` for automation, empty otherwise.
 }
 
 const Diagnostics: [?] RendererDiagnostic = [
@@ -443,9 +441,7 @@ const Diagnostics: [?] RendererDiagnostic = [
     {name: "probe-state", probe: .ProbeState},
     {name: "probe-light", probe: .IrradianceAtlas},
     {name: "probe-depth", probe: .VisibilityAtlas},
-    {name: "bvh", probe: .InstanceBvh},
-    {name: "direct", lighting: "direct"},
-    {name: "unshadowed", lighting: "unshadowed"}]
+    {name: "bvh", probe: .InstanceBvh}]
 
 // Returns the diagnostic named `name`, or null.
 func diagnosticNamed(name: string)->maybe *const RendererDiagnostic
@@ -479,16 +475,17 @@ private func renderViewId(view: Prism.ScreenSpaceDebugView)->WndId
     return ""
 }
 
-// Returns how the render-mode menu names `choice`.
-func renderModeChoiceLabel(choice: RenderModeChoice)->string
+// Returns how the render-mode menu names `mode`.
+func renderModeLabel(mode: Prism.RenderMode)->string
 {
     let strings = texts()
-    switch choice.mode
+    switch mode
     {
-    case .Lit:              return qualityLabel(choice.quality)
-    case .Neutral:          return strings.ui_NeutralLighting
-    case .DirectLight:      return strings.ui_DirectLight
-    case .AmbientOcclusion: return strings.ui_AmbientOcclusion
+    case .Lit, .Overlays:        return strings.ui_Shaded
+    case .Neutral:               return strings.ui_NeutralLighting
+    case .DirectLight:           return strings.ui_DirectLight
+    case .DirectLightUntextured: return strings.ui_DirectLightUntextured
+    case .AmbientOcclusion:      return strings.ui_AmbientOcclusion
     }
 }
 
@@ -536,7 +533,7 @@ private func renderDebugLabel(view: Prism.ProbeDebugView)->string
 }
 
 // Returns the localized label of a quality preset.
-private func qualityLabel(quality: Prism.RenderQuality)->string
+func qualityLabel(quality: Prism.RenderQuality)->string
 {
     let strings = texts()
     switch quality
@@ -563,7 +560,7 @@ func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceD
         return .Lit
     }
 
-    return settings.neutralLighting ? .Neutral : settings.directLighting ? .DirectLight : .Lit
+    return settings.mode
 }
 
 // Returns how the render thread lights and exposes the frames.
@@ -572,13 +569,8 @@ func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceD
 // override the light, the exposure, the background and the diagnostics.
 func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView, customSky = false, sunlight = 0_f32)->Prism.RenderSettings
 {
-    // The model shows one picture at a time: the occlusion alone, the surfaces alone, or the lit
-    // model. The mode strips the lighting; the quality of the options keeps its resolution.
     var result = base
-    result.neutralLighting       = false
-    result.directLightOnly       = false
-    result.hideSurfaces          = false
-    result = result.inMode(renderMode(settings, displayView))
+    let mode   = renderMode(settings, displayView)
     result.screenSpace.debugView = displayView
     switch displayView
     {
@@ -606,13 +598,7 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         result.environmentIntensity = Math.max(0.35, sunlight * 0.07)
     }
 
-    if result.directLightOnly
-    {
-        result.environmentIntensity = 0
-        result.background = .Color
-    }
-
-    let solar = sky and settings.solarSky and not result.directLightOnly
+    let solar = sky and settings.solarSky
     result.solarSky = {solar, cast(f32, settings.solarMinute) / 60}
     if solar
     {
@@ -624,12 +610,12 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
         result.environmentRotation = Angle.fromDegrees(settings.environmentRotation)
     }
 
-    if not result.neutralLighting and not result.directLightOnly and displayView == .None
+    if mode == .Lit and displayView == .None
     {
         result.globalIllumination.debugView = settings.renderDebugView
     }
 
-    return result
+    return result.inMode(mode)
 }
 
 // The first scene of an import, handed by the worker to the window while the import goes on.
@@ -909,7 +895,6 @@ struct ModelView
     player:             Prism.AnimationPlayer
     animationClock:     Time.Stopwatch
     cameraCadence:      CameraCadence
-    automationLighting: string = ""
 }
 
 impl ModelView
@@ -1322,16 +1307,16 @@ impl ModelView
     {
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
         result.useSceneEnvironmentIntensity = .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty() and
-                                              not result.neutralLighting and not result.directLightOnly and .renderView() == .None
+                                              result.mode == .Lit and .renderView() == .None
         result.useSceneAtmosphere = result.useSceneEnvironmentIntensity
-        if not result.neutralLighting and .renderView() == .None
+        if result.mode != .Neutral and .renderView() == .None
         {
             if result.useSceneEnvironmentIntensity
             {
                 .unrealSkyAppearance.apply(ref result)
             }
 
-            if .unrealFog and not result.directLightOnly
+            if .unrealFog and result.mode != .DirectLightUntextured
             {
                 result.volumetricFog.enabled = true
             }
@@ -1353,20 +1338,6 @@ impl ModelView
         if .usesPanoramaSun() and result.shadows.enabled and not result.solarSky.enabled and result.environmentIntensity > 0
         {
             result.contactShadows.enabled = true
-        }
-
-        if .automationLighting == "direct"
-        {
-            result.globalIllumination.enabled      = false
-            result.screenSpace.diffuse.enabled     = false
-            result.screenSpace.occlusion.enabled   = false
-            result.screenSpace.reflections.enabled = false
-        }
-
-        if .automationLighting == "unshadowed"
-        {
-            result.shadows.enabled        = false
-            result.contactShadows.enabled = false
         }
 
         return result
@@ -1978,7 +1949,6 @@ impl ModelView
     mtd resetRendering(remember = true)
     {
         catch .resetSky(remember)
-        .automationLighting = ""
         .settings = {}
         .restore(RestoreShadows)
         .restore(RestoreIndirect)
@@ -2135,7 +2105,7 @@ impl ModelView
 
     mtd showsNeutralLighting()->bool
     {
-        return .settings.neutralLighting and .settings.displayView == .None
+        return .settings.mode == .Neutral and .settings.displayView == .None
     }
 
     // Adds what the model shows, the shaded model or one property of its surfaces, then the
@@ -2163,91 +2133,49 @@ impl ModelView
         }
     }
 
-    // Returns what the model shows: the lit model, the surfaces alone for the neutral
-    // lighting, or the occlusion alone. Another buffer of the renderer shows as the lit model.
-    mtd showMode()->ShowMode
+    // Returns what the model shows. Another buffer of the renderer shows as the lit model.
+    mtd showMode()->Prism.RenderMode => renderMode(ref .settings, .renderView())
+
+    mtd isShown(mode: Prism.RenderMode)->bool => .showMode() == mode and (mode != .Lit or .renderView() == .None)
+
+    // Shows one picture of the model from the next frame on, at the same quality level. The
+    // other diagnostics of the renderer go with the choice, since the model shows one picture at a time.
+    // Each view has its own mode.
+    mtd setRenderMode(mode: Prism.RenderMode) fail
     {
-        let view = .renderView()
-        if view == .AmbientOcclusion
-        {
-            return .AmbientOcclusion
-        }
-
-        if view != .None
-        {
-            return .Lit
-        }
-
-        return .settings.neutralLighting ? .Neutral : .settings.directLighting ? .DirectLight : .Lit
-    }
-
-    // Reports whether `choice` is what the model shows now. A lit model checks the quality level
-    // alone while no other buffer of the renderer replaces its picture.
-    mtd isShown(choice: RenderModeChoice)->bool
-    {
-        if .showMode() != choice.mode
-        {
-            return false
-        }
-
-        return choice.mode != .Lit or (.renderView() == .None and choice.quality == .prism.quality)
-    }
-
-    // Returns how the render-mode button names what the model shows.
-    mtd renderModeLabel()->string
-    {
-        for choice in RenderModes where .isShown(choice)
-        {
-            return renderModeChoiceLabel(choice)
-        }
-
-        return texts().ui_Shaded
-    }
-
-    // Shows the model as `choice` says, from the next frame on: a quality level for the lit
-    // model, or one picture of it alone. The other diagnostics of the renderer go with the choice,
-    // since the model shows one picture at a time. Each view has its own mode.
-    mtd setRenderMode(choice: RenderModeChoice) fail
-    {
-        if choice.mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
+        if mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
         {
             fail Swag.SystemError{"The current graphics device does not offer that picture"}
         }
 
-        if choice.mode == .Lit
-        {
-            .prism.select(choice.quality)
-        }
-
-        .automationLighting        = ""
-        .settings.renderDebugView  = .None
-        .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
-        .settings.neutralLighting  = choice.mode == .Neutral
-        .settings.directLighting   = choice.mode == .DirectLight
+        .settings.renderDebugView = .None
+        .settings.displayView     = mode == .AmbientOcclusion ? .AmbientOcclusion : .None
+        .settings.mode            = mode == .AmbientOcclusion ? .Lit : mode
         .showInspection()
         .gridChanged()
     }
 
-    // Offers the quality levels, then the pictures that show the model with no lighting but their
-    // own, with what the model shows checked. Each entry is the named command
-    // `scope.model.setRenderMode`, as the lens and automation run it.
+    // Offers what the model shows, then how well it is drawn: two choices, each with its own check. Their
+    // entries are the named commands `scope.model.setRenderMode` and `scope.model.setQuality`, as the lens
+    // and automation run them.
     mtd showRenderModeMenu()
         where ends any SurfaceWnd.children
         where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
-        var lit  = true
         for choice in RenderModes
         {
-            if lit and choice.mode != .Lit
-            {
-                menu.addSeparator()
-                lit = false
-            }
-
             let unavailable = choice.mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
             let argument    = Format.toString("mode: %", choice.name)
-            menu.addItem(renderModeChoiceLabel(choice), ModelCommands.RenderMode, disabled: unavailable, checked: .isShown(choice)).setArguments([argument.toString()])
+            menu.addItem(renderModeLabel(choice.mode), ModelCommands.RenderMode, disabled: unavailable, checked: .isShown(choice.mode)).setArguments([argument.toString()])
+        }
+
+        menu.addSeparator()
+        for choice in QualityChoices
+        {
+            let label    = Format.toString(texts().ui_QualityLevel, qualityLabel(choice.quality))
+            let argument = Format.toString("quality: %", choice.name)
+            menu.addItem(label.toString(), ModelCommands.Quality, checked: choice.quality == .prism.quality).setArguments([argument.toString()])
         }
 
         discard menu.doModal(.modeButton, autoDestroy: true)
@@ -2255,15 +2183,15 @@ impl ModelView
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)
     {
-        let shown = .renderView() == view and .showsNeutralLighting() == neutral and not .settings.directLighting
+        let mode: Prism.RenderMode = neutral ? .Neutral : .Lit
+        let shown = .renderView() == view and .settings.mode == mode
         if not .canShowRenderView(view) or shown
         {
             return
         }
 
-        .settings.displayView     = view
-        .settings.neutralLighting = neutral
-        .settings.directLighting  = false
+        .settings.displayView = view
+        .settings.mode        = mode
         .gridChanged()
     }
 
@@ -2319,14 +2247,12 @@ impl ModelView
 
     // Shows the renderer diagnostic `diagnostic`, or the shaded model for `normal`.
     mtd showDiagnostic(diagnostic: RendererDiagnostic) fail
-        where .automationLighting keeps diagnostic
     {
         if not .canShowRenderView(diagnostic.screen)
         {
             fail Swag.SystemError{"The current graphics device does not offer that diagnostic"}
         }
 
-        .automationLighting = diagnostic.lighting
         .setRenderView(diagnostic.screen)
         .setRenderDebugView(diagnostic.probe)
         .cameraRevision += 1
@@ -2337,8 +2263,7 @@ impl ModelView
     {
         let screen = .renderView()
         for ref entry in Diagnostics where entry.screen == screen and
-                                           entry.probe == .settings.renderDebugView and
-                                           entry.lighting == .automationLighting
+                                           entry.probe == .settings.renderDebugView
         {
             return entry
         }
@@ -3359,7 +3284,7 @@ private impl ModelView
         // A view of a renderer buffer that is not an inspection view, offered to whoever
         // searches for it, as `scope.model.setDiagnostic` offers it to automation.
         let shown = .diagnostic()
-        for ref entry in Diagnostics where entry.lighting == "" and (entry.screen == .None or not Slice.contains(InspectionViews, entry.screen))
+        for ref entry in Diagnostics where entry.screen == .None or not Slice.contains(InspectionViews, entry.screen)
         {
             let title = Format.toString("% · %", local.ui_Diagnostic, diagnosticLabel(deref entry))
             entries.addInvocation(ModelTuning,

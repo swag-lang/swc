@@ -60,14 +60,14 @@ struct VulkanCookJob
     fragment:   KeptStage
     fallback:   VulkanShaderText     // Baked stages for a program that cannot compile shaders.
     state:      VulkanPipelineState
-    result:     VulkanPipeline     // The pipeline built from the cooked shaders.
+    result:     VulkanPipeline     // The built pipeline, or its retained cookError on failure.
     built:      bool
-    error:      Swag.Error     // Preserves the failure type and message across the lane.
     stageError: bool           // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled:  bool           // The result belongs to a destroyed pipeline or a discarded reload.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
     searched:   bool           // The job has a lookup, and no lane takes it before its end unless it is essential.
+    waiting:    bool           // In the lane queue, guarded by the device's pipelineLock.
     lookup:     Swag.Work      // Finds the stages in the cache before a lane takes the job.
     origin:     Swag.AtomicValue!{u32}     // A [[VulkanStageOrigin]].
     found:      VulkanStageWords     // The stages of a `Cached` job, owned by the lookup, then by the lane.
@@ -78,6 +78,69 @@ struct VulkanCookJob
     folder:     u32     // The [[VulkanShaderReload.folder]] that they come from.
     reloadSave: u64     // The save that supplied these stage texts.
     shaderHash: u64     // The hash to remember once the new stage texts are published.
+}
+
+// The device thread owns the jobs and this index. A pipeline can temporarily have more than
+// one job during cancellation and reload; those uncommon lookups keep the array's first match.
+struct VulkanCookIndexEntry
+{
+    job:   maybe *VulkanCookJob
+    count: u64
+}
+
+struct VulkanCookIndex
+{
+    entries: HashTable!{u64, VulkanCookIndexEntry}
+}
+
+impl VulkanCookIndex
+{
+    mtd add(job: *VulkanCookJob)
+    {
+        let entry = ref .entries.findOrAdd(job.pipeline).value
+        if not entry.count
+        {
+            entry.job = job
+        }
+        entry.count += 1
+    }
+
+    // `jobs` is the array after removing `job`; removeAt may have reordered it.
+    mtd remove(job: *VulkanCookJob, jobs: [..] const (*VulkanCookJob))
+    {
+        let found = unwrap .entries.tryFind(job.pipeline)
+        found.value.count -= 1
+        if not found.value.count
+        {
+            .entries.remove(job.pipeline)
+        }
+        else if found.value.count == 1
+        {
+            for remaining in jobs where remaining.pipeline == job.pipeline
+            {
+                found.value.job = remaining
+                break
+            }
+        }
+    }
+
+    mtd const find(pipeline: u64, jobs: [..] const (*VulkanCookJob))->maybe *VulkanCookJob
+    {
+        let found = .entries.tryFind(pipeline)
+        if not found
+        {
+            return null
+        }
+        if found.value.count == 1
+        {
+            return found.value.job
+        }
+        for job in jobs where job.pipeline == pipeline
+        {
+            return job
+        }
+        return null
+    }
 }
 
 struct VulkanShaderText
@@ -186,14 +249,14 @@ impl VulkanCookJob
         let queue    = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
         device.profilePipelineQueue(queue, .state.name, .queuedNs)
         let ticket = observer?.begin(.state.name, queued: true) orelse 0
-        defer observer?.finish(ticket, .error.isEmpty())
+        defer observer?.finish(ticket, .result.cookError.isEmpty())
         if not .built
         {
             if not .reloaded.isEmpty()
             {
                 .result = catch device.buildReloaded(me) as failure
                 {
-                    .error.capture(failure)
+                    .result.cookError.capture(failure)
                     return
                 }
 
@@ -204,7 +267,7 @@ impl VulkanCookJob
             var stages = catch .loadStages(device) as failure
             {
                 .stageError = true
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
 
@@ -220,7 +283,7 @@ impl VulkanCookJob
                 }
             } as failure
             {
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
 
@@ -237,7 +300,7 @@ impl VulkanCookJob
 
             discard catch device.createVariant(ref .result, format.colors, format.samples, format.depth) as failure
             {
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
         }
@@ -941,6 +1004,7 @@ impl VulkanDevice
         job.essential = essential
         job.fallback  = fallback
         .cookJobs.add(job)
+        .cookIndex.add(job)
         .submitMaterialCook(job)
     }
 
@@ -959,6 +1023,7 @@ impl VulkanDevice
         .pipelineLock.lock()
         .pipelineQueueOrder += 1
         job.queueOrder = .pipelineQueueOrder
+        job.waiting = true
         .waitingCooks.add(job)
 
         if not job.built and job.reloaded.isEmpty()
@@ -979,7 +1044,7 @@ impl VulkanDevice
     // compilation, or never does.
     public mtd isCompiling(handle: PipelineHandle)->bool
     {
-        for job in .cookJobs where job.pipeline == handle.id
+        if let job = .cookIndex.find(handle.id, .cookJobs.toSlice())
         {
             return job.stageOrigin() == .Missing or not job.searched
         }
@@ -1004,7 +1069,7 @@ impl VulkanDevice
         {
             job.cancelled = job.cancelled or not findResource(ref .pipelines, job.pipeline)
             stale  = stale or job.folder != reload.folder or job.reloadSave != reload.status.saves
-            failed = failed or (not job.cancelled and not job.error.isEmpty())
+            failed = failed or (not job.cancelled and not job.result.cookError.isEmpty())
         }
 
         if stale or failed
@@ -1019,7 +1084,7 @@ impl VulkanDevice
                     reload.hasWaiting    = reload.hasWaiting or stale
                 }
 
-                job.cancelled = stale or job.error.isEmpty()
+                job.cancelled = stale or job.result.cookError.isEmpty()
             }
 
             return true
@@ -1077,7 +1142,7 @@ impl VulkanDevice
 
             let owned = findResource(ref .pipelines, job.pipeline)
             job.cancelled = job.cancelled or not owned
-            if owned and not job.cancelled and job.error.isEmpty()
+            if owned and not job.cancelled and job.result.cookError.isEmpty()
             {
                 if job.reloaded.isEmpty()
                 {
@@ -1103,13 +1168,13 @@ impl VulkanDevice
             {
                 .endReload(job)
             }
-            else if not job.error.isEmpty()
+            else if not job.result.cookError.isEmpty()
             {
                 .counters.failedCooks += 1
                 if owned and job.deferred and not job.cancelled
                 {
                     owned.stageError = job.stageError
-                    owned.cookError  = #move job.error
+                    owned.cookError  = #move job.result.cookError
                 }
             }
 
@@ -1118,8 +1183,9 @@ impl VulkanDevice
                 .destroyPipelineNow(ref job.result)
             }
 
-            Memory.delete(job)
             .cookJobs.removeAt(index)
+            .cookIndex.remove(job, .cookJobs.toSlice())
+            Memory.delete(job)
         }
 
         if .reload.hasBatch and publishReload
@@ -1218,6 +1284,10 @@ impl VulkanDevice
         var jobs: Array!{*VulkanPreparedPipeline}
         .pipelineLock.lock()
         .pipelineLaneLimit = 0
+        for job in .waitingCooks
+        {
+            job.waiting = false
+        }
         .waitingCooks.clear()
         swap(ref jobs, ref .preparedJobs)
         for job in jobs
@@ -1250,6 +1320,7 @@ impl VulkanDevice
         }
 
         .cookJobs.clear()
+        .cookIndex.entries.clear()
         for lane in .pipelineLanes
         {
             lane.executor.close()

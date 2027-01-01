@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -18,8 +19,8 @@ using Core
     Swag.require(preserved != null and preserved.id == destination)
     expect volume.commit()
     volume.close()
-    volume = expect Volume.open(path, "rename cycle password")
-    let reopened = volume.resolve("/source/child/target")
+    var reopenedVolume = expect Volume.open(path, "rename cycle password")
+    let reopened       = reopenedVolume.resolve("/source/child/target")
     Swag.require(reopened != null and reopened.id == destination)
-    volume.close()
+    reopenedVolume.close()
 }

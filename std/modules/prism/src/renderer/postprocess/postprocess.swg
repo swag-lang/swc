@@ -20,8 +20,9 @@ struct BloomLevel
 // source, with the 13-tap filter of Jimenez 2014. Bloom runs the rest of his chain as compute
 // dispatches over one storage buffer. It downsamples, then upsamples the weighted levels
 // with a tent filter. Above 1080 lines, weight moves from the finest level to one additional
-// coarsest level to keep the glow's spread across the view. The output pass divides by the
-// total weight to keep the energy of the frame.
+// coarsest level to keep the glow's spread across the view. The lobes of the settings give each
+// level a weight of its own instead. The output pass divides by the total weight to keep the
+// energy of the frame.
 // Exposure metering counts the post source into a center and highlight-weighted 64-bin
 // log-luminance histogram, then one workgroup turns it into the exposure of the frame, kept in a
 // small buffer that the output pass reads and the next frame adapts from; the GPU never waits for
@@ -48,7 +49,8 @@ struct PostProcess
     bloomOffset:       u32     // First texel of the final result.
     splitBloom:        bool    // The half-size bloom level is in its own storage buffer.
     quarterBloom:      bool    // The first downsample is the finest level that the device can run.
-    bloomSpread:       f32     // Weight shifted from fine to coarse, negative for the reverse.
+    bloomWeights:      Array!{f32}     // Weight of each level. Those of a shaped glow sum to one.
+    bloomWeight:       s32     // Their sum.
     histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
     exposure:          BufferHandle     // EV100, exposure scale and the global log-luminance average.
@@ -105,7 +107,7 @@ impl PostProcess
     const MinLog2               = -16.0_f32
     const RangeLog2             = 32.0_f32
     const HistogramWeightBase   = 16.0_f32
-    const HistogramWeightAccent = 8.0_f32
+    const HistogramWeightAccent = 8.0_f32     // Largest extra weight of the center, and of the highlights.
     const LocalMapStep          = 8_u32
 
     // Bounds the offset accumulator even when every texel lands in the same bin.
@@ -166,7 +168,7 @@ impl PostProcess
             return
         }
 
-        if meter and not bloom and settings.autoExposure.localStrength <= 0 and ((width | height) & 1) == 0
+        if meter and not bloom and not settings.autoExposure.adaptsLocally() and ((width | height) & 1) == 0
         {
             if not .sceneHistogramPipeline.isValid()
             {
@@ -203,7 +205,7 @@ impl PostProcess
             .bloomPipeline = try requestComputePipeline(device, adoption, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
         }
 
-        if .bloomSpread != 0 and not .spreadPipeline.isValid()
+        if .hasWeightedBloom() and not .spreadPipeline.isValid()
         {
             .spreadPipeline = try requestComputePipeline(device, adoption, BloomSpreadShaders, cast(u32, #sizeof(Shading.BloomPush)))
             if not .spreadPipeline.isValid()
@@ -225,7 +227,7 @@ impl PostProcess
                 .resolvePipeline = try requestComputePipeline(device, adoption, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
             }
 
-            if settings.autoExposure.localStrength > 0 and not .localPipeline.isValid()
+            if settings.autoExposure.adaptsLocally() and not .localPipeline.isValid()
             {
                 .localPipeline = try requestComputePipeline(device, adoption, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
             }
@@ -325,6 +327,64 @@ impl PostProcess
                               limits.maxDispatchGroups[2] >= 1)
     }
 
+    // Returns the level whose blur has a standard deviation of `radius` widths of a frame of `width`. The
+    // one of level zero is about 2.35 texels of the frame, and each next one doubles it.
+    private func lobeLevel(width: u32, radius: f32)->f32 => Math.max(0, Math.log2(Math.max(radius * width, 1) / 2.35))
+
+    // Returns the levels that the widest of `lobes` needs.
+    private func lobeLevels(width: u32, lobes: [..] const BloomLobe)->u32
+    {
+        var last = 1_f32
+        for lobe in lobes
+        {
+            last = Math.max(last, lobeLevel(width, lobe.radius))
+        }
+
+        return cast(u32, Math.ceil(last)) + 1
+    }
+
+    // Shares the weight of each lobe between the two levels around it. Nothing reads the levels before `first`.
+    private mtd shapeBloom(width: u32, lobes: [..] const BloomLobe, first: u32)
+    {
+        for ref weight in .bloomWeights
+        {
+            deref weight = 0
+        }
+
+        var total = 0_f32
+        let last  = cast(f32, .levels.count - 1)
+        for lobe in lobes
+        {
+            let level = Math.clamp(lobeLevel(width, lobe.radius), cast(f32, first), last)
+            let fine  = cast(u32, level)
+            let part  = level - cast(f32, fine)
+            .bloomWeights[fine] += lobe.weight * (1 - part)
+            if part > 0
+            {
+                .bloomWeights[fine + 1] += lobe.weight * part
+            }
+
+            total += lobe.weight
+        }
+
+        for ref weight in .bloomWeights
+        {
+            deref weight /= Math.max(total, 1e-6)
+        }
+
+        .bloomWeight = 1
+    }
+
+    private mtd const hasWeightedBloom()->bool
+    {
+        for weight in .bloomWeights where weight != 1
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Keeps the metering source at half resolution. If the largest bloom output is too large,
     // use the next level and stop building smaller ones before the chain exceeds its binding.
     mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true, limits: maybe *const DeviceFeatures = null)
@@ -338,13 +398,20 @@ impl PostProcess
         let indexedLimit = Math.min(maxTexels, cast(u64, Swag.S32.Max))
         let halfFits     = finalTexels <= indexedLimit and bloomDispatchFits(sourceWidth, sourceHeight, limits)
         let bloomFits    = halfFits or bloomDispatchFits(sourceWidth / 2, sourceHeight / 2, limits)
-        let wanted       = bloom.intensity > 0 and bloomFits ? bloom.levels : 1
-        let adaptSpread  = halfFits and allowSpread and wanted > 1
+        let shaped       = allowSpread and bloom.lobes.count > 0
+        let wanted       = bloom.intensity > 0 and bloomFits ? (shaped ? lobeLevels(width, bloom.lobes) : bloom.levels) : 1
+        let adaptSpread  = halfFits and allowSpread and not shaped and wanted > 1
         let extend       = adaptSpread and height > ReferenceHeight and wanted < 32
         let coarseLimit  = halfFits ? Swag.U32.Max : cast(u32, indexedLimit)
         bloomLevels(width, height, wanted + cast(u32, extend), ref .levels, coarseLimit)
-        .bloomSpread = 0
-        if adaptSpread and .levels.count > 1
+        .bloomWeights.clear()
+        for _ in .levels.count { .bloomWeights.add(1) }
+        .bloomWeight = cast(s32, .levels.count) - cast(s32, not halfFits)
+        if shaped and .levels.count > 1
+        {
+            .shapeBloom(width, bloom.lobes, cast(u32, not halfFits))
+        }
+        else if adaptSpread and .levels.count > 1
         {
             // One mip step covers a factor of two in angular spread. Below the
             // reference size, transfer weight from the existing coarsest level.
@@ -353,7 +420,10 @@ impl PostProcess
             let coarseSpan = cast(f32, Math.min(width, height)) / cast(f32, 1_u64 << .levels.count)
             let minimum    = -Math.clamp((coarseSpan - 4) * 0.25, 0.0_f32, 1.0_f32)
             let maximum    = .levels.count > wanted ? 1.0_f32 : 0.0_f32
-            .bloomSpread   = Math.clamp(shift, minimum, maximum)
+            let moved      = Math.clamp(shift, minimum, maximum)
+            .bloomWeights[0]                 = 1 - moved
+            .bloomWeights[.levels.count - 1] = moved < 0 ? 1 + moved : maximum > 0 ? moved : 1
+            .bloomWeight -= cast(s32, maximum > 0)
         }
 
         .bloomOffset  = 0
@@ -415,42 +485,6 @@ impl PostProcess
             recorders.add(ref .sourcePass)
         }
 
-        if bloom
-        {
-            let chain = graph.createBuffer("bloom chain", {size: .chainTexels * #sizeof(Vector4), usage: .Storage | .CopySource})
-            var destination: GraphResource
-            if .splitBloom
-            {
-                let bytes = cast(u64, level.width) * level.height * #sizeof(Vector4)
-                destination = graph.createBuffer("bloom output", {size: bytes, usage: .Storage | .CopySource})
-            }
-
-            .bloomPass = {pipeline: .bloomPipeline,
-                          spreadPipeline: .spreadPipeline,
-                          chain: chain,
-                          destination: destination,
-                          source: source,
-                          levels: .levels.toSlice(),
-                          firstLevel: cast(u32, .quarterBloom),
-                          bloomOffset: .bloomOffset,
-                          spread: .bloomSpread}
-            let blurred = graph.addPass("bloom", .Compute)
-            graph.read(blurred, source)
-            graph.write(blurred, chain)
-            if destination.isValid()
-            {
-                graph.write(blurred, destination)
-            }
-
-            recorders.add(ref .bloomPass)
-
-            output.bloom = destination.isValid() ? destination : chain
-            let weight = cast(s32, .levels.count) - cast(s32, .quarterBloom or .bloomSpread > 0)
-            output.constants.bloomLevels = .quarterBloom ? -weight : weight
-            output.constants.bloomTexel  = .bloomOffset
-            output.constants.post.x      = settings.bloom.intensity
-        }
-
         if metering
         {
             let histogram = graph.importBuffer("exposure histogram", .histogram)
@@ -459,7 +493,8 @@ impl PostProcess
             let fractionScale              = histogramFractionScale(level.width, level.height)
             .exposurePass.counting.tables   = [.histogramEntry.index, 0, .samplerEntry.index, fractionScale]
             .exposurePass.counting.size     = [cast(s32, level.width), cast(s32, level.height), cast(s32, HistogramStripes), 0]
-            .exposurePass.counting.range    = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
+            .exposurePass.counting.range    = [MinLog2, RangeLog2, HistogramWeightBase,
+                                               Math.clamp(auto.meterFocus * HistogramWeightBase, 0, HistogramWeightAccent)]
             .exposurePass.resolving         = .exposureConstants(settings)
             .exposurePass.resolving.extra.y = fractionScale > 0 ? 1 / cast(f32, fractionScale) : 0
             let metered = graph.addPass("exposure", .Compute)
@@ -478,7 +513,7 @@ impl PostProcess
             graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
 
-            if auto.localStrength > 0 and .localPipeline.isValid()
+            if auto.adaptsLocally() and .localPipeline.isValid()
             {
                 let width  = (level.width + LocalMapStep - 1) / LocalMapStep
                 let height = (level.height + LocalMapStep - 1) / LocalMapStep
@@ -499,6 +534,48 @@ impl PostProcess
                 output.constants.contrast  = auto.localContrast.z > 0 ?
                                              packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
             }
+        }
+
+        if bloom
+        {
+            let chain = graph.createBuffer("bloom chain", {size: .chainTexels * #sizeof(Vector4), usage: .Storage | .CopySource})
+            var destination: GraphResource
+            if .splitBloom
+            {
+                let bytes = cast(u64, level.width) * level.height * #sizeof(Vector4)
+                destination = graph.createBuffer("bloom output", {size: bytes, usage: .Storage | .CopySource})
+            }
+
+            .bloomPass = {pipeline: .bloomPipeline,
+                          spreadPipeline: .spreadPipeline,
+                          chain: chain,
+                          destination: destination,
+                          source: source,
+                          levels: .levels.toSlice(),
+                          firstLevel: cast(u32, .quarterBloom),
+                          bloomOffset: .bloomOffset,
+                          weights: .bloomWeights.toSlice()}
+            let blurred = graph.addPass("bloom", .Compute)
+            graph.read(blurred, source)
+            if metering and auto.localContrast.z > 0 and output.localExposure.isValid()
+            {
+                // The bloom spreads the picture that the local exposure leaves.
+                .bloomPass.local = [.exposureEntry.index, output.constants.contrast]
+                graph.read(blurred, output.exposure)
+            }
+
+            graph.write(blurred, chain)
+            if destination.isValid()
+            {
+                graph.write(blurred, destination)
+            }
+
+            recorders.add(ref .bloomPass)
+
+            output.bloom = destination.isValid() ? destination : chain
+            output.constants.bloomLevels = .quarterBloom ? -.bloomWeight : .bloomWeight
+            output.constants.bloomTexel  = .bloomOffset
+            output.constants.post.x      = settings.bloom.adds ? -settings.bloom.intensity : settings.bloom.intensity
         }
     }
 
@@ -541,6 +618,7 @@ private impl PostProcess
         result.range   = [MinLog2, RangeLog2, settings.exposure.scale, auto.compensation]
         result.limits  = [auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile]
         result.extra   = [auto.highPercentile, 0]
+        result.gray    = -Math.log2(1.2 * Math.max(auto.middleGray, 1e-4))
         .meteredFrames = Math.min(.meteredFrames, Swag.U32.Max - 1) + 1
         return result
     }
@@ -579,7 +657,8 @@ struct BloomPass
     levels:         [..] const BloomLevel = []
     firstLevel:     u32
     bloomOffset:    u32
-    spread:         f32
+    weights:        [..] const f32 = []
+    local:          [2] u32
 }
 
 impl IRenderPass for BloomPass
@@ -609,6 +688,7 @@ impl IRenderPass for BloomPass
 
         var constants: Shading.BloomPush
         constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, 0, 0]
+        constants.local  = [.local[0], .local[1]]
         commands.setPipeline(.pipeline)
         for index in 1 to last
         {
@@ -621,7 +701,6 @@ impl IRenderPass for BloomPass
 
         // The coarsest level enters the first upsample. The finest enters the last one.
         let final        = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
-        let coarseWeight = .spread < 0 ? 1 + .spread : .spread
         var active       = .pipeline
         for index in reversed(last - .firstLevel)
         {
@@ -630,17 +709,17 @@ impl IRenderPass for BloomPass
             let written     = .levels[level]
             let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            let weightCoarser = level + 1 == last and .spread != 0
-            let weightCurrent = index == 0 and .spread != 0
-            let pipeline      = weightCoarser or weightCurrent ? .spreadPipeline : .pipeline
+            let coarseWeight  = level + 1 == last ? .weights[last] : 1
+            let weight        = .weights[level]
+            let pipeline      = coarseWeight != 1 or weight != 1 ? .spreadPipeline : .pipeline
             if active != pipeline
             {
                 commands.setPipeline(pipeline)
                 active = pipeline
             }
 
-            constants.tables[2] = cast #bit (u32, weightCoarser ? coarseWeight : 1.0_f32)
-            constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weightCurrent ? 1 - .spread : 1.0_f32)]
+            constants.tables[2] = cast #bit (u32, coarseWeight)
+            constants.offsets   = [coarser.offset, destination, written.offset, cast #bit (u32, weight)]
             constants.tables[3] = index == 0 ? final : 1
             step(commands, chain, constants, written, index != 0)
         }

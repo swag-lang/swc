@@ -68,7 +68,21 @@ struct BloomSettings
     public
     {
         intensity: f32         // Share of the frame replaced by its blur, from 0 (off) to 1; about 0.04 looks like a clean lens.
-        levels:    u32 = 6     // Levels from half resolution down at 1080 lines. Each additional level doubles the glow's reach.
+        levels:    u32 = 6     // Levels from half resolution down at 1080 lines. Each additional level doubles the glow's reach. Ignored with `lobes`.
+        #[Gui.Properties.Description("Adds the glow to the frame instead of replacing a share of the frame by it")]
+        adds:      bool        // Adds the blur to the frame, which then keeps its own light, instead of replacing a share of it.
+        #[Gui.Properties.Hidden]
+        lobes:     [..] const BloomLobe = []     // Shape of the glow as a sum of blurs. Empty weighs every level alike. The settings borrow the slice.
+    }
+}
+
+// One blur of a glow.
+struct BloomLobe
+{
+    public
+    {
+        radius: f32     // Standard deviation of the blur, in widths of the frame.
+        weight: f32     // Weight of the blur beside the other lobes.
     }
 }
 
@@ -207,6 +221,7 @@ struct AutoExposure
         minEv100:        f32     = -4            // Darkest exposure value: scenes darker than it render darker.
         maxEv100:        f32     = 16            // Brightest exposure value: scenes brighter than it render brighter.
         compensation:    f32                     // Stops added to the metered exposure; positive brightens.
+        middleGray:      f32     = 0.125 / 1.2   // Exposed luminance that the metered average takes, before `compensation`.
         localStrength:   f32     = 0.125         // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
         lowPercentile:   f32     = 0.1           // Share of the darkest pixels left out of the average.
         highPercentile:  f32     = 0.9           // Share of pixels, from the darkest, beyond which the brightest are left out.
@@ -216,12 +231,18 @@ struct AutoExposure
         shadowSaturation: f32    = 1             // Color saturation in the shadows, before the global saturation.
         shadowPower:     Vector3 = {1, 1, 1}     // RGB exponents at black, blended into the main correction.
         shadowGain:      Vector3 = {1, 1, 1}     // RGB gains of the shadow correction.
-        localContrast:   Vector3                 // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
+        localContrast:   Vector3                 // Local shadow, highlight and detail contrast about a gray of 18%, which `compensation` moves. Zero uses localStrength.
         shadowRange:     f32                     // Upper luminance of the shadow correction. Zero disables it.
         filmCurve:       Vector3                 // Optional log film slope, toe and shoulder for the neutral mapper. Zero keeps its standard curve.
+        meterFocus:      f32     = 0.5           // Extra weight of the center of the frame, then of its highlights, in the average. Zero weighs all pixels alike.
         meterSurfaces:   bool                    // Meter pixels with geometry when the frame provides single-sample depth.
         adaptationSpeed: f32     = 2             // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
+}
+
+internal impl AutoExposure
+{
+    mtd const adaptsLocally()->bool => .localStrength > 0 or .localContrast.z > 0
 }
 
 // How a [[Prism.Renderer]] brings a frame rendered below the size of its target up to that size
@@ -306,6 +327,9 @@ impl ResolutionSettings
 
 // A preset that trades frame time for image quality, or that renders the same image every time.
 //
+// It says how well a frame is drawn. What the frame shows of the scene is a separate choice, its [[Prism.RenderMode]]: every
+// mode can be drawn at every level.
+//
 // [[Prism.RenderSettings.setQuality]] applies the preset to the largest render size, in pixels,
 // which the upscaler brings to the target's size ([[Prism.ResolutionSettings]]), to multisampling,
 // screen-space effects, volumetric scattering, temporal anti-aliasing and shadow budgets. The
@@ -314,7 +338,7 @@ impl ResolutionSettings
 // A level turns a technique on whenever its budget allows it; whether the technique then costs
 // anything follows the scene and the device. Fog runs only where a medium exists, emissive
 // lighting only where a surface emits, traced passes only where the device traces rays.
-// `Reference` is the one preset that is about what a frame shows rather than what it costs.
+// `Reference` is the one preset that is about repeatable frames rather than what they cost.
 enum RenderQuality
 {
     Low           // At most 960 by 540 pixels, single-sampled, without contact shadows, screen-space AO or reflections.
@@ -383,6 +407,8 @@ struct RenderSettings
 {
     public
     {
+        #[Gui.Properties.Name("Render Mode")]
+        mode: RenderMode = .Lit     // What the frame shows of the scene, at any quality level. Select it with [[Prism.RenderSettings.inMode]], which also turns off what the mode leaves out.
         #[Gui.Properties.Category("Camera")]
         exposure:   Exposure           // Camera exposure applied to scene radiance.
         toneMapper: ToneMapper = .PbrNeutral     // Curve from exposed radiance to display range.
@@ -401,9 +427,6 @@ struct RenderSettings
         environmentBackgroundTint: Vector3 = Vector3.One  // Linear tint applied only to the visible environment.
         environmentRotation:  Angle       // Counter-clockwise turn of the environment about +Y, seen from above.
         headlight:            f32         // Irradiance of the headlight on a surface facing it; zero for none.
-        neutralLighting:      bool        // Inspects base colors with a bright, shadow-free camera light, independent of the scene and exposure.
-        directLightOnly:      bool        // Inspects the lights of the scene: every opaque surface is the same matte gray, without its textures or any light but the direct one of the lights, exposed as the lit picture. Surfaces that emit keep their glow, and blended ones disappear.
-        hideSurfaces:         bool        // Leaves the meshes and the water of the scene out of the picture, whose background, points, lines, particles and overlays still draw. A picking frame then finds no surface.
         #[Gui.Properties.Category("Lighting")]
         shadows:            ShadowSettings                 // Shadows of the scene's punctual lights.
         globalIllumination: GlobalIlluminationSettings     // Diffuse indirect light from ray-traced probe volumes.
@@ -431,14 +454,14 @@ struct RenderSettings
         softwareRaster:    bool            // Whether a frame through the `visibilityBuffer` rasterizes the groups of small triangles of its opaque and alpha-masked, undeformed draws in a compute pass into a 64-bit buffer of depth and triangle per pixel, testing a masked material's alpha at each pixel center, and draws the groups of larger triangles and the triangles that cross the view's edge through the hardware. A masked draw with vertex colors or a second set of coordinates stays on the hardware. Needs `DeviceFeatures.fragmentInt64Atomics`, `compute` and `indirect`; a frame without them draws every triangle through the hardware, and the images are those of the visibility buffer. With `gpuCulling`, the first lists of the instances and clusters the GPU culls or cuts are rasterized the same way, through an indirect dispatch.
         meshShaders:       bool            // Whether every pass of the camera that draws the opaque clusters of streamed meshes (the depth prepass, the `visibilityBuffer`, the G-buffer of the screen-space lighting and the forward pass) draws them through task and mesh stages instead of one indexed draw per cluster. A task invocation skips a cluster outside the view, one whose triangles all face away from the camera (its normal cone, where back faces are culled), and, in the forward pass of a frame that can reduce its depth to a pyramid (as `gpuOcclusion` does), one hidden behind what the frame drew first; with `gpuCulling`, the clusters the GPU cuts are drawn by one indirect mesh task draw per bucket of the cut, which tests the frustum and the pyramid itself. Needs `DeviceFeatures.meshShaders`; the images are those of the indexed draws. The shadow casters the GPU cuts take the same stages.
         shadowMeshShaders: bool            // Whether the shadow casters the GPU cuts draw through task and mesh stages without `meshShaders`: the task stage skips the clusters outside each page of the virtual shadow maps, which an indexed draw cannot. The camera then draws one indexed draw per cluster, whose vertices the hardware shades once.
-        #[Gui.Properties.After("neutralLighting")]
+        #[Gui.Properties.After("headlight")]
         solarSky: SolarSkySettings     // Procedural atmosphere and primary direct sun, enabled by default.
     }
 }
 
 impl RenderSettings
 {
-    // Sets the rendering and post-processing budgets of `quality` while preserving exposure and background.
+    // Sets the rendering and post-processing budgets of `quality` while preserving exposure, background and [[Prism.RenderSettings.mode]].
     //
     // The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame.
     // [[Prism.DynamicResolution]] starts at the largest size the target and budget allow.

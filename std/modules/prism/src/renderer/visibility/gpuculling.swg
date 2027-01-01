@@ -58,7 +58,7 @@ struct CullFilter
     revision:   u64                             // Changes when the two lists do.
     clusters:   bool                            // Whether the frame cuts the camera's cluster hierarchies on the GPU ([[GpuClusterCut]]).
     seeds:      maybe *const ClusterSeedSet     // The primitives whose cut's views the instance culling seeds ([[Renderer.refreshClusterSeeds]]), which the two lists then count as drawn; null when it seeds none.
-    hidden:     bool                            // Whether the frame draws no instance at all, on the CPU or on the GPU ([[Prism.RenderSettings.hideSurfaces]]).
+    hidden:     bool                            // Whether the frame draws no instance at all, on the CPU or on the GPU ([[Prism.RenderSettings.mode]]).
 }
 
 // The instance slots whose draws the camera culls on the CPU while the GPU culls the others:
@@ -1383,7 +1383,7 @@ impl Renderer
     mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64, seeding: maybe *const ClusterSeedSet = null)->CullFilter
         where result from me or seeding
     {
-        if settings.hideSurfaces
+        if settings.mode == .Overlays
         {
             return {hidden: true}
         }

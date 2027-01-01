@@ -442,7 +442,7 @@ func computeTexels(program: *const TexelProgram, images: [..] const SourceTextur
     }
 
     // The curve of a byte costs more than the graph. These steps are finer than any of its codes.
-    if usage == .Color
+    if usage == .Color or usage == .ShaderColor
     {
         job.shades.resize(ShadeCount)
         for index in ShadeCount
@@ -641,7 +641,7 @@ private func encodeTexel(value: Vector4, usage: ImageUsage, shades: [..] const u
 {
     switch usage
     {
-    case .Color:
+    case .Color, .ShaderColor:
         return [shade(value.x, shades), shade(value.y, shades), shade(value.z, shades)]
 
     case .Data, .LinearColor:

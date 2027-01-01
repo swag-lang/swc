@@ -194,7 +194,7 @@ internal impl Renderer
         {
             prepared.opaqueSunOnly = false
             if renderer.lighting and
-               not request.settings.neutralLighting and
+               not request.settings.isNeutral() and
                request.settings.shadows.enabled and
                not request.settings.shadows.virtual.enabled and
                not renderer.frameSun().live and
@@ -227,7 +227,7 @@ internal impl Renderer
         })
         result.first[0] = result.draws
         result.lists    = result.draws
-        if .lighting and not request.settings.neutralLighting
+        if .lighting and not request.settings.isNeutral()
         {
             let onGpu = request.settings.gpuLightClusters and .device.features().compute
             let grid  = jobs.pool(func|renderer, profiler, world, prepared, onGpu|(_)
@@ -375,7 +375,7 @@ internal impl Renderer
         let preparation = ref .viewPreparation
         let trace       = jobs.device(func|renderer, profiler, world, frame, preparation|(_) fail
         {
-            let neutral  = renderer.settings.neutralLighting
+            let neutral  = renderer.settings.isNeutral()
             let uniforms = ref preparation.frame
 
             // The headlight stands in for punctual lighting in a world without any lights.
@@ -793,7 +793,7 @@ internal impl Renderer
     mtd const hasTracedStreamingWork()->bool
     {
         // The proxies that neutral lighting holds back are no work until another view needs them.
-        if .settings.neutralLighting
+        if .settings.isNeutral()
         {
             return not .rayScene.materialsDirty.isClean() or
                    not .rayStructures.proxyBuilds.isEmpty() or
@@ -1131,7 +1131,7 @@ internal impl Renderer
         try .rayStructures.publishBuiltProxies(.device)
 
         // Neutral lighting traces nothing. The proxies wait for another view, so the time of the frame goes to what it shows.
-        let traces = not .settings.neutralLighting
+        let traces = not .settings.isNeutral()
         if traces and budget.hasRoom()
         {
             try .updateTracedScene(budget)

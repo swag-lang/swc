@@ -30,7 +30,7 @@ using Core, Core.Math, Core.Threading
     camera.fit(scene.bounds())
     var side = camera
     side.orbit(Angle.fromDegrees(75), Angle.fromDegrees(20))
-    let settings = RenderSettings{neutralLighting: true, toneMapper: .Clamp, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, toneMapper: .Clamp, samples: 1}
     let offset = Vector3{0.18, 0.1, 0}
     var reference: RenderWorld
     reference.extract(ref scene)
@@ -166,7 +166,7 @@ impl IDevice for QueueTraceDevice
     defer gpu.destroyTarget(secondary)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let views: [2] RenderView = [
         {view: renderer.createView(), target: primary,   camera: camera, settings: settings},
         {view: renderer.createView(), target: secondary, camera: camera, settings: settings}]
@@ -496,7 +496,7 @@ impl IRenderPass for NativeTicketProbePass
     defer gpu.destroyTarget(firstTarget)
     let secondTarget = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(secondTarget)
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let firstView: [1] RenderView = [{view: firstRenderer.createView(), target: firstTarget, settings: settings}]
     let secondView: [1] RenderView = [{view: secondRenderer.createView(), target: secondTarget, settings: settings}]
     var firstWorld, secondWorld: RenderWorld

@@ -151,6 +151,28 @@ impl FrameConstants
         return withAlpha(light.xyz, strength)
     }
 
+    // Returns the light of the scene under the surface of a liquid, which fades on its way down to it, then back to the surface.
+    private mtd const lightThroughLiquid(surface: *const LitSurface, draw: *const DrawConstants, at: F32x4)->F32x3
+    {
+        let layers = ref surface.layers
+        let most   = layers.thickness * draw.meanScale()
+        var length = most
+        if .transmissionDepth.x != 0
+        {
+            let depth  = fetchTexel(.transmissionDepth.x, cast(S32x2, at.xy)).x
+            let ndc    = at.xy / .viewport.xy * 2 - 1
+            let bottom = transform(.inverseViewProjection, [ndc.x, ndc.y, depth * 2 - 1, 1])
+            let path   = bottom.xyz / bottom.w - surface.place
+            length = Swag.min(Swag.sqrt(Swag.vecDot(path, path)), most)
+        }
+
+        let normal = normalize(surface.core.normal)
+        let bent   = refractVolumeRay(-surface.view, normal, 1 / layers.ior)
+        let light  = .sceneThrough(surface, bent * length, layers.ior, at)
+        let down   = length * Swag.abs(Swag.vecDot(surface.view, surface.face))
+        return attenuate(light, splat3(length + down), layers.medium, layers.reach)
+    }
+
     // Returns the light refracted through the volume of `surface`, before the Fresnel term, as `getIBLVolumeRefraction` of the Sample
     // Viewer does.
     mtd const refractedLight(surface: *const LitSurface, draw: *const DrawConstants, at: F32x4)->F32x3
@@ -159,6 +181,11 @@ impl FrameConstants
         let layers = ref surface.layers
         let normal = surface.core.normal
         let tint   = surface.core.baseColor
+        if layers.fillsScene
+        {
+            return .lightThroughLiquid(surface, draw, at)
+        }
+
         if key.has(SurfaceKey.Dispersion)
         {
             // Each channel has its own index around the one of the material.

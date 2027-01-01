@@ -422,6 +422,7 @@ impl View
                    requestedAt: requestedAt}
         let metering = .settings.autoExposure.enabled and not camera.metering.fixed
         if .sceneMetering.enabled or not .sceneVolumes.isEmpty() or
+           camera.metering.overrideGrade or
            (metering and (camera.metering.overrideRange or camera.metering.rangeWeights != Vector2.Zero or camera.metering.compensation != 0))
         {
             var meter = .sceneMetering
@@ -433,6 +434,20 @@ impl View
             for ref volume in .sceneVolumes
             {
                 blendMetering(ref meter, volume, camera.position())
+            }
+
+            if camera.metering.overrideGrade
+            {
+                let grade = ref camera.metering.grade
+                meter.colorGain        = grade.colorGain
+                meter.colorPower       = grade.colorPower
+                meter.saturation       = grade.saturation
+                meter.shadowGain       = grade.shadowGain
+                meter.shadowPower      = grade.shadowPower
+                meter.shadowSaturation = grade.shadowSaturation
+                meter.shadowRange      = grade.shadowRange
+                meter.filmCurve        = grade.filmCurve
+                meter.localContrast    = grade.localContrast
             }
 
             if metering
@@ -476,7 +491,7 @@ impl View
             }
         }
 
-        if camera.metering.fixed and not .settings.neutralLighting
+        if camera.metering.fixed and not .settings.isNeutral()
         {
             let cameraExposure = Exposure.fromEv100(camera.metering.minEv100).compensated(camera.metering.compensation)
             .wanted.settings.exposure.scale *= cameraExposure.scale
@@ -1288,17 +1303,13 @@ internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 
 private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, eye: Vector3)
 {
-    let lo       = volume.bounds.min
-    let hi       = volume.bounds.max
-    let closest  = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
-    let distance = (eye - closest).length()
-    if distance > volume.blend
+    let weight = volume.weightAt(eye)
+    if weight <= 0
     {
         return
     }
 
-    let weight = volume.blend > 0 ? 1 - distance / volume.blend : 1
-    let local  = volume.metering
+    let local = volume.metering
     meter.minEv100     += (local.minEv100 - meter.minEv100) * weight
     meter.maxEv100     += (local.maxEv100 - meter.maxEv100) * weight
     meter.compensation += (local.compensation - meter.compensation) * weight

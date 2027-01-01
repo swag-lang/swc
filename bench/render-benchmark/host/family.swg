@@ -224,7 +224,7 @@ func replayFamily(count, sizeMode, mode: u32, reference: *FamilyReference, nativ
         discard world.add(0, Matrix4x4.createTranslation({x, y, 0}))
     }
 
-    let settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 256}
+    let settings = RenderSettings{mode: .Neutral, samples: 1, drawsPerList: 256}
     var overlay: FamilyOverlay
     let overlays: [1] IRenderOverlay = [ref overlay]
     var inputs: [8] ViewTexture

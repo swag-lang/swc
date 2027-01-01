@@ -304,7 +304,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     renderer.settings.gpuCulling      = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -357,7 +357,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     renderer.settings.gpuCulling      = true
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
@@ -560,7 +560,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     renderer.settings.gpuCulling      = true
     renderer.settings.samples         = 1
     let target = expect gpu.createTarget({width: 64, height: 48})

@@ -461,7 +461,7 @@ impl IOverlayRecorder for OverlayBatchInputs
             overlay.buffers[index]  = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
             overlay.textures[index] = expect gpu.createTexture({width: 1, height: 1, mipmaps: false}, [])
             deref view = {view: renderer.createView(), target: expect gpu.createTarget({width: 16, height: 16}),
-                          settings: {neutralLighting: true, samples: 1}, overlays: overlays}
+                          settings: {mode: .Neutral, samples: 1}, overlays: overlays}
         }
 
         var world: RenderWorld

@@ -70,7 +70,7 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
 {
     var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, brdfTableSize: 16, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
-    renderer.settings.neutralLighting  = true
+    renderer.settings.mode             = .Neutral
     renderer.settings.visibilityBuffer = visibility
     expect renderer.upload(scene)
     var world: RenderWorld

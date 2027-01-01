@@ -36,7 +36,7 @@ let layout: [2] Prism.ViewComposition = [
 
 var leftSettings: Prism.RenderSettings
 var rightSettings: Prism.RenderSettings
-rightSettings.neutralLighting = true
+rightSettings.mode = .Neutral
 let views: [2] Prism.RenderView = [
     {view: leftView, target: left, camera: leftCamera, settings: leftSettings},
     {view: rightView, target: right, camera: rightCamera, settings: rightSettings},

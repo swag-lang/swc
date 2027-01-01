@@ -409,7 +409,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
     let rig      = Prism.AnimationRig.create(ref scene)
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     renderer.settings.shadows.enabled = false
     expect renderer.upload(ref scene)
     var world: Prism.RenderWorld

@@ -23,6 +23,7 @@ struct SurfaceLayers
     thickness:             f32     // Of the volume behind it.
     dispersion:            f32
     refractionPlane:       bool
+    fillsScene:            bool
     medium:                F32x3     // White light after `reach` in the volume.
     reach:                 f32       // Zero for a clear volume.
     scatter:               f32       // Share of the light that spreads through the sheet.
@@ -125,6 +126,13 @@ impl MaterialReader
         }
 
         result.transmission = .transmission()
+        #static if HasMaterialShader
+        {
+            if .key.has(SurfaceKey.Transmission) and core.shaderOpacity >= 0
+            {
+                result.transmission = 1 - core.shaderOpacity
+            }
+        }
         result.ior = .material.dielectric.x
         if .key.has(SurfaceKey.Volume)
         {
@@ -132,7 +140,8 @@ impl MaterialReader
             result.thickness       = values.x * .read(.Thickness).y
             result.reach           = values.y
             result.dispersion      = values.z
-            result.refractionPlane = values.w > 0
+            result.refractionPlane = values.w == 1
+            result.fillsScene      = values.w == 2
             result.medium          = .material.attenuationColor.xyz
         }
 

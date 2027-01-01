@@ -41,7 +41,7 @@ using Core, Core.Math
     defer gpu.destroyTarget(a)
     defer gpu.destroyTarget(b)
     let camera = frontCamera()
-    let settings = RenderSettings{neutralLighting: true, toneMapper: .Clamp, samples: 1, gpuCulling: true, gpuOcclusion: false}
+    let settings = RenderSettings{mode: .Neutral, toneMapper: .Clamp, samples: 1, gpuCulling: true, gpuOcclusion: false}
     var views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: a, settings: settings},
         {view: renderer.createView(), camera: camera, target: b, settings: settings}]

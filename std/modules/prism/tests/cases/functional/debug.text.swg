@@ -209,7 +209,7 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 
     settings.screenSpace.debugView = .Normals
-    settings.neutralLighting       = true
+    settings.mode                  = .Neutral
     state.updateModes(ref hud, settings)
     Swag.require(hud.badges.items.count == 2 and not hud.badges.items[0].dismissible)
     Swag.require(hud.lineCount(.TopLeft) == 0 and hud.lineCount(.BottomRight) == 0)

@@ -44,7 +44,7 @@ struct LightRecord
     kind:      u32       // A [[LightShape]] in the low byte, then a bit for a surface that emits from its two faces.
     intensity: F32x3     // Lux, candela, or nits for a rectangle and a disk.
     shadow:    u32       // First shadow view, or [[NoShadowView]].
-    cone:      F32x2     // Scale and offset of the falloff of a spot.
+    cone:      F32x2     // Scale and offset of the falloff of a spot, or cosine and length of the barn doors of a rectangle.
     shadows:   U32x2     // In X, count in the low byte and the baked light key above it. Y is the cube face mask or the directional light slot.
     axisX:     F32x4     // Axis of a tube or of the width, then its half extent, a radius, or the sine of the angular radius of the sun.
     axisY:     F32x4     // Axis of the height, then its half extent, the radius of a tube, or the cosine of the angular radius of the sun.
@@ -52,10 +52,36 @@ struct LightRecord
 
 #assert(#sizeof(LightRecord) == 6 * 16)
 
+// The part of the surface of a sized light that a point sees.
+struct LightOpening
+{
+    center: F32x3     // From the point.
+    extent: F32x2     // Half extents along the axes of the light.
+    share:  f32       // Of the whole surface.
+}
+
 impl LightRecord
 {
+    // Returns what a point `toLight` away from the light sees of its surface.
+    mtd const opening(toLight: F32x3)->LightOpening
+    {
+        let extent: F32x2 = [.axisX.w, .axisY.w]
+        if .shape() != .Rect or .cone.y <= 0
+        {
+            return {toLight, extent, 1}
+        }
+
+        let facing   = -Swag.vecDot(toLight, .direction)
+        let receiver: F32x3 = [-Swag.vecDot(toLight, .axisX.xyz), -Swag.vecDot(toLight, .axisY.xyz), .isTwoSided() ? Swag.abs(facing) : facing]
+        let range    = barnDoorOpening(receiver, extent, .cone)
+        let middle   = 0.5 * (range.xy + range.zw)
+        let seen     = 0.5 * (range.zw - range.xy)
+        return {toLight + .axisX.xyz * middle.x + .axisY.xyz * middle.y, seen, seen.x * seen.y / (extent.x * extent.y)}
+    }
+
     mtd const shape()->LightShape    => cast #bit (LightShape, .kind & 0xFF)
     mtd const isTwoSided()->bool     => (.kind & 0x100) != 0
+    mtd const hasSquaredRange()->bool => (.kind & 0x200) != 0
     mtd const isDirectional()->bool  => .shape() == .Directional
     mtd const isFlat()->bool         => .shape() == .Rect or .shape() == .Disk
     mtd const shadowViewCount()->u32 => .shadows.x & 0xFF
@@ -67,7 +93,7 @@ impl LightRecord
     // Returns the vector from a point to the light, a unit one for a directional light.
     mtd const toward(place: F32x3)->F32x3 => .isDirectional() ? -.direction : .position.xyz - place
 
-    // Returns the smooth window that brings the light to zero at its range (KHR_lights_punctual).
+    // Returns the smooth window that brings the light to zero at its range: that of KHR_lights_punctual, or its square.
     mtd const window(distance: f32)->f32
     {
         if .position.w <= 0
@@ -77,7 +103,8 @@ impl LightRecord
 
         let ratio  = distance / .position.w
         let square = ratio * ratio
-        return Swag.max(1 - square * square, 0)
+        let fade   = Swag.max(1 - square * square, 0)
+        return .hasSquaredRange() ? fade * fade : fade
     }
 
     // Returns the falloff of a spot toward a point `toLight` away from it, one for another light.
@@ -433,16 +460,16 @@ impl CosineFrame
         return clippedFormFactor(ellipseFormFactor(.turned(center), .turned(a), .turned(b)))
     }
 
-    // Returns the form factor of the shape of a sized local light, seen from `place`: the rectangle, the disk, the outline of the
+    // Returns the form factor of `opening`, what a point sees of the shape of a sized local light: the rectangle, the disk, the outline of the
     // sphere, or a rectangle that faces the point in place of the tube, as wide, and as long with its caps.
-    mtd const formFactor(light: *const LightRecord, place: F32x3)->f32
+    mtd const formFactor(light: *const LightRecord, opening: *const LightOpening)->f32
     {
-        let center = light.position.xyz - place
+        let center = opening.center
         let axisX  = light.axisX.xyz
         switch light.shape()
         {
         case .Rect:
-            return .parallelogram(center, axisX * light.axisX.w, light.axisY.xyz * light.axisY.w)
+            return .parallelogram(center, axisX * opening.extent.x, light.axisY.xyz * opening.extent.y)
 
         case .Disk:
             return .ellipse(center, axisX * light.axisX.w, light.axisY.xyz * light.axisY.w)

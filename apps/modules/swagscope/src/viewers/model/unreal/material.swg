@@ -5,6 +5,9 @@ using Core, Core.Math, Core.Errors
 
 // Approximate the unavailable Interchange function with an energy-conserving metal/roughness
 // conversion. Estimate metalness from the diffuse and specular intensity at normal incidence.
+// Depth in meters of a surface of water with nothing behind it.
+private const LiquidDepth = 1000_f32
+
 private const InterchangePhongShader = """
     func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
     {
@@ -40,8 +43,8 @@ struct MaterialLibrary
 {
     materials:    HashTable!{String, u32}
     textures:     HashTable!{String, MaterialTextureLoad}
-    primitiveSources:  HashTable!{u32, MaterialExport}     // Export of each material that reads the numbers of its component,
-    primitiveVariants: HashTable!{String, u32}     // and its copies, by material and numbers.
+    componentSources:  HashTable!{u32, MaterialExport}     // Export of each material that reads what its component gives,
+    componentVariants: HashTable!{String, u32}     // and its copies, by material and inputs.
     incomplete:   HashSet!{String}
     missingMaterials: HashSet!{String}
     missingTextures:  HashSet!{String}
@@ -137,23 +140,23 @@ impl MaterialLibrary
         return index
     }
 
-    // Returns the material `source` as a component that stores the numbers `primitive` shows it.
-    mtd primitiveMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, source: u32, primitive: [..] const f32)->u32
+    // Returns the material `source` as a component that gives it `component` shows it.
+    mtd componentMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, source: u32, component: ComponentInputs)->u32
     {
-        let saved = .primitiveSources.tryFind(source)
-        if not primitive.count or not saved
+        let saved = .componentSources.tryFind(source)
+        if component.isEmpty() or not saved
         {
             return source
         }
 
         let origin = saved.value
-        var key    = Format.toString("%#%", origin.file, origin.number)
-        for value in primitive
+        var key    = Format.toString("%#%:%", origin.file, origin.number, component.paint)
+        for value in component.primitive
         {
             key += Format.toString("/%", value)
         }
 
-        if let variant = .primitiveVariants.tryFind(key)
+        if let variant = .componentVariants.tryFind(key)
         {
             return variant.value
         }
@@ -162,13 +165,13 @@ impl MaterialLibrary
         catch
         {
             let owner = try Package.load(origin.file)
-            index = try .readMaterial(scene, mounts, ref owner, origin.number, origin.path, primitive)
+            index = try .readMaterial(scene, mounts, ref owner, origin.number, origin.path, component)
         } as error
         {
             .report.add(origin.path, .Material, .Approximate, Errors.message(error))
         }
 
-        .primitiveVariants[key] = index
+        .componentVariants[key] = index
         return index
     }
 
@@ -289,10 +292,10 @@ impl MaterialLibrary
 
     // Adds the material of the export `number` of `package`, which `path` names in the report.
     private mtd readMaterial(scene: *Prism.Scene, mounts: *ProjectMounts, package: *const Package, number: u64, path: string,
-                             primitive: [..] const f32 = [])->u32 fail
+                             component: ComponentInputs = {})->u32 fail
     {
         let object   = package.exports[number]
-        var input    = try readSurface(mounts, package, object, primitive)
+        var input    = try readSurface(mounts, package, object, component)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
                                       vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
@@ -310,7 +313,7 @@ impl MaterialLibrary
             var bound = true
             for ref binding in shader.textures
             {
-                let usage = materialGraphColor(binding.slot) ? ImageUsage.Color :
+                let usage = materialGraphColor(binding.slot) ? ImageUsage.ShaderColor :
                             binding.linearColor ? ImageUsage.LinearColor : binding.normal ? ImageUsage.Normal : ImageUsage.Data
                 let texture = .texture(scene, mounts, ref binding.value, usage)
                 if not texture.isPresent()
@@ -368,6 +371,22 @@ impl MaterialLibrary
                     material.setTexture(binding.slot, {})
                 }
                 approximate = true
+            }
+        }
+
+        if input.isLiquid and material.alphaMode == .Opaque
+        {
+            // What covers the water keeps its own colors, and the water shows the rest of the scene behind it.
+            let extinction = input.liquid.scattering + input.liquid.absorption
+            let strongest  = Math.max(extinction.x, Math.max(extinction.y, extinction.z))
+            let isShaded   = boundGraph and (shader.outputs & (1_u32 << cast(u32, SurfaceInput.Opacity))) != 0
+            material.transmission      = isShaded ? 1 : opacity.present ? 1 - Math.saturate(channelFactor(opacity)) : 0
+            material.volume.thickness  = LiquidDepth
+            material.volume.fillsScene = true
+            if strongest > 0
+            {
+                material.volume.attenuationDistance = 1 / strongest
+                material.volume.attenuationColor    = {Math.exp(-extinction.x / strongest), Math.exp(-extinction.y / strongest), Math.exp(-extinction.z / strongest)}
             }
         }
 
@@ -528,9 +547,9 @@ impl MaterialLibrary
             }
         }
         scene.materials.add(#move material)
-        if input.readsPrimitive and not primitive.count
+        if input.readsComponent and component.isEmpty()
         {
-            .primitiveSources[index] = {String.from(path), String.from(package.path), number}
+            .componentSources[index] = {String.from(path), String.from(package.path), number}
         }
 
         return index
@@ -630,7 +649,7 @@ impl MaterialLibrary
         }
 
         var index = Prism.NoTexture
-        var problem = String.from("The Unreal package has no Texture2D export.")
+        var problem: String
         catch
         {
             if isComputed
@@ -639,14 +658,12 @@ impl MaterialLibrary
             }
             else if value.blend.isEmpty()
             {
-                let package = try loadMountedAsset(mounts, value.texture)
-                for object in package.exports where package.className(object) == "Texture2D"
-                {
-                    let stored = try locateTexture(ref package, object)
-                    let source = TextureProgram.fromSource(ref stored)
-                    index = try .recordProgram(scene, TextureProgram.prepared(ref source, usage, value), package.name(object.nameIndex), ref package)
-                    break
-                }
+                let asset   = try openTexture(mounts, value.texture)
+                let package = ref asset.package
+                let object  = package.exports[asset.number]
+                let stored  = try locateTexture(package, object)
+                let source  = TextureProgram.fromSource(ref stored)
+                index = try .recordProgram(scene, TextureProgram.prepared(ref source, usage, value), package.name(object.nameIndex), package)
             }
             else
             {
@@ -866,20 +883,21 @@ func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const Su
     {
         let code   = cast(u8, index)
         let sample = code / 255.0
-        var value  = (usage == .Color or usage == .LinearColor) and texture.srgb ? Pixel.Color{r: code, g: code, b: code, a: code}.toLinear() :
+        var value  = (usage == .Color or usage == .LinearColor or usage == .ShaderColor) and texture.srgb ? Pixel.Color{r: code, g: code, b: code, a: code}.toLinear() :
                      Vector4{sample, sample, sample, sample}
         for operation in input.operations
         {
             value = surfaceOperation(value, operation)
         }
 
-        if usage == .Color
+        if usage == .Color or usage == .ShaderColor
         {
-            // Unreal connects coverage separately from its RGB inputs.
+            // Unreal connects the coverage of a surface separately from its RGB inputs.
             table[index] = [Pixel.linearToSrgbByte(Math.saturate(value.x)),
                             Pixel.linearToSrgbByte(Math.saturate(value.y)),
                             Pixel.linearToSrgbByte(Math.saturate(value.z)),
-                            input.singleChannel and input.channel == 3 ? Pixel.linearToSrgbByte(Math.saturate(value.w)) : 255]
+                            input.singleChannel and input.channel == 3 ? Pixel.linearToSrgbByte(Math.saturate(value.w)) :
+                            usage == .ShaderColor ? byteSample(value.w) : 255]
         }
         else
         {

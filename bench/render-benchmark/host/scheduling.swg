@@ -216,7 +216,7 @@ func replay(mode: ReplayMode, warmup, sampleCount: u32, native: maybe *VulkanDev
     let mapTarget  = try gpu.createTarget({width: 20, height: 20})
     defer gpu.destroyTarget(mainTarget)
     defer gpu.destroyTarget(mapTarget)
-    let settings   = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 64}
+    let settings   = RenderSettings{mode: .Neutral, samples: 1, drawsPerList: 64}
     let mainCamera = OrbitCamera{distance: 32, halfHeight: 8, sceneRadius: 16}
     let mapCamera  = OrbitCamera{distance: 5, halfHeight: 0.6, sceneRadius: 3}
     let requests: [2] RenderView = [

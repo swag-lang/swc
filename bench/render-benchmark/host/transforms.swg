@@ -126,7 +126,7 @@ func replayDirty(mode: DirtyMode) fail
     defer gpu.destroyTarget(target)
     let views: [1] RenderView = [{view: renderer.createView(), target: target,
                                  camera: {distance: 60, halfHeight: 18, sceneRadius: 40},
-                                 settings: {neutralLighting: true, samples: 1, drawsPerList: 256}}]
+                                 settings: {mode: .Neutral, samples: 1, drawsPerList: 256}}]
     const Densities: [4] u32 = [1, 13, 50, 100]
     var graph: TaskGraph
     var reports: [1] ViewSubmission

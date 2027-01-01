@@ -104,7 +104,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     view.useNormalLighting()
     Swag.require(view.settings.solarSky and
                  view.settings.environmentBackground and
-                 not view.settings.neutralLighting)
+                 view.settings.mode == .Lit)
     view.stepExposure(-8)
     view.setQuality(.Low)
     host.clickWnd(grid)

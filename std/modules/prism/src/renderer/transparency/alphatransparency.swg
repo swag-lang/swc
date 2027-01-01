@@ -89,7 +89,7 @@ impl Renderer
 {
     mtd const supportsOrderedAlpha(settings: *const RenderSettings, features: DeviceFeatures, width, height, samples: u32)->bool
     {
-        return not settings.neutralLighting and
+        return not settings.isNeutral() and
                samples == 1 and
                .alphaClearPipeline.isValid() and
                AlphaResources.supports(features, width, height, .deviceMemory)

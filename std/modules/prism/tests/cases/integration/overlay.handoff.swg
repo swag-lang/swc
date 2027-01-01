@@ -366,7 +366,7 @@ impl IOverlayRecorder for HostWaitOverlay
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     var views: [2] RenderView = [
         {view: renderer.createView(), target: primary, camera, settings},
         {view: renderer.createView(), target: secondary, camera, settings}]

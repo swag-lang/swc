@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Single-Value Pointers
@@ -63,6 +64,7 @@ otherwise the value cannot be moved from safely.
 {
     struct NonNullPointerHolder
     {
+        #[Swag.View]
         ptr: *u8
     }
 
@@ -171,6 +173,7 @@ func readProvenCount(p: maybe *AssertProofDoc)->s64
     struct OptChainRefDoc
     {
         count: s64
+        #[Swag.View]
         next:  maybe *OptChainRefDoc
     }
 
@@ -329,6 +332,7 @@ alias DocSlot = maybe *SlotTargetDoc
 
 struct SlotBoxDoc
 {
+    #[Swag.View]
     slot: DocSlot
 }
 
@@ -360,9 +364,9 @@ impl SlotBoxDoc
 /**
 # Deferred Initialization with `late`
 
-The `late` keyword declares a **non-null** field or **global variable** whose storage
-starts unset (zero/null) and receives its value during setup — an initialization function,
-a constructor, the first stage of `main`. It replaces a nullable `maybe T = null` +
+The `late` keyword declares a **non-null** field whose storage starts unset (zero/null)
+and receives its value during setup — an initialization function, a constructor, the first
+stage of `main`. It replaces a nullable `maybe T = null` +
 `!`-at-every-use pattern for values that are guaranteed to be set before first use but
 cannot be initialized at their declaration.
 
@@ -381,25 +385,30 @@ struct LateDocResource
     weight: s32
 }
 
-var g_lateDocStorage: LateDocResource
+struct LateDocResources
+{
+    #[Swag.View]
+    late resource: *LateDocResource
+}
 
-late var g_lateDocResource: *LateDocResource     // non-null type, set later
+tls var g_lateDocStorage: LateDocResource
+tls var g_lateDocResources: LateDocResources
 
 func setupLateDocResource()
 {
     g_lateDocStorage.weight = 5
-    g_lateDocResource       = ref g_lateDocStorage
+    g_lateDocResources.resource = ref g_lateDocStorage
 }
 
 #test
 {
     // The type is non-null: no '!', no null test needed at the use site.
-    #assert(#typeof(g_lateDocResource) == *LateDocResource)
+    #assert(#typeof(g_lateDocResources.resource) == *LateDocResource)
 
     setupLateDocResource()
 
     // Guarded read yields the value directly.
-    Swag.require(g_lateDocResource.weight == 5)
+    Swag.require(g_lateDocResources.resource.weight == 5)
 }
 
 /**
@@ -435,7 +444,10 @@ parenthesize the dereference.
     // To index the pointed value, parenthesize the dereference.
     var grid: [2, 3] s32
     let gp = ref grid
-    (deref gp)[1, 2] = 5
+    #[Swag.Trusted("The pointer names the fixed two-by-three grid")]
+    {
+        (deref gp)[1, 2] = 5
+    }
     Swag.require(grid[1, 2] == 5)
 }
 
@@ -451,11 +463,17 @@ The caller is responsible for providing storage large enough for the requested t
 {
     var f = 1.0_f32
     let p = ref f
-    Swag.require(deref cast(*const u32, p) == 0x3F80_0000)     // The float's bit pattern, not a conversion
+    #[Swag.Trusted("The u32 view reads the four bytes of the live f32")]
+    {
+        Swag.require(deref cast(*const u32, p) == 0x3F80_0000)     // The float's bit pattern, not a conversion
+    }
 
     var value = 0_s32
     let vp    = ref value
-    deref cast(*u32, vp) = 0xFFFF_FFFF     // Writes through the reinterpreted place
+    #[Swag.Trusted("The u32 view writes the four bytes of the live s32")]
+    {
+        deref cast(*u32, vp) = 0xFFFF_FFFF     // Writes through the reinterpreted place
+    }
     Swag.require(value == -1)
 }
 
@@ -473,13 +491,16 @@ an array provides a fixed shape: `(deref (cast(*[4] u32, p)))[1]` names its seco
     }
 
     // Walk the same storage as four words.
-    let words = cast([*] u32, bytes.buffer)
-    Swag.require(words[0] == 0x0302_0100)
-    Swag.require(words[1] == 0x0706_0504)
+    #[Swag.Trusted("The sixteen-byte array contains four aligned u32 values")]
+    {
+        let words = cast([*] u32, bytes.buffer)
+        Swag.require(words[0] == 0x0302_0100)
+        Swag.require(words[1] == 0x0706_0504)
 
-    // Or name a fixed array shape.
-    let p = bytes.buffer
-    Swag.require((deref cast(*const ([4] u32), p))[1] == 0x0706_0504)
+        // Or name a fixed array shape.
+        let p = bytes.buffer
+        Swag.require((deref cast(*const ([4] u32), p))[1] == 0x0706_0504)
+    }
 }
 
 /**
@@ -494,8 +515,11 @@ rejected: it would read as a read-only pointer, which the language does not offe
 #test
 {
     let str = "string"
-    let ptr: *const u8 = str.buffer
-    Swag.require(deref ptr == 's')     // Reading through the pointer is fine,
+    #[Swag.Trusted("The string literal has six bytes and ptr reads its first byte")]
+    {
+        let ptr: *const u8 = str.buffer
+        Swag.require(deref ptr == 's')     // Reading through the pointer is fine,
+    }
     // but assigning to 'deref ptr' would be rejected
 }
 
@@ -561,13 +585,16 @@ This is particularly useful when traversing arrays or buffers via pointers.
     var arr = [1, 2, 3, 4]
     let ptr = cast([*] s32, ref arr[0])
     Swag.require(#typeof(ptr) == #type [*] s32)
-    let value1 = ptr[0]
-    Swag.require(value1 == 1)
-    #assert(#typeof(value1) == s32)
-    let value2 = ptr[1]
-    Swag.require(value2 == 2)
-    #assert(#typeof(value2) == s32)
-    let value = deref ptr
-    Swag.require(value == 1)
-    #assert(#typeof(value) == s32)
+    #[Swag.Trusted("The four-element array backs ptr at element zero")]
+    {
+        let value1 = ptr[0]
+        Swag.require(value1 == 1)
+        #assert(#typeof(value1) == s32)
+        let value2 = ptr[1]
+        Swag.require(value2 == 2)
+        #assert(#typeof(value2) == s32)
+        let value = deref ptr
+        Swag.require(value == 1)
+        #assert(#typeof(value) == s32)
+    }
 }

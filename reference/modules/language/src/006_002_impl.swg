@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Struct Methods and Constants
@@ -85,24 +86,27 @@ alias ReflectedMyStructMethod = func(*MyStruct)->s32
 
 #test
 {
-    let type    = assume cast(*const Swag.TypeInfoStruct, #type MyStruct)
-    let methods = unwrap type.methods
-    var returnX: maybe *const Swag.TypeValue
-
-    for ref method in methods
+    #[Swag.Trusted("The type literal names the exported descriptor, and returnX has the declared method signature")]
     {
-        if method.name == "returnX"
+        let type    = assume cast(*const Swag.TypeInfoStruct, #type MyStruct)
+        let methods = unwrap type.methods
+        var returnX: maybe *const Swag.TypeValue
+
+        for ref method in methods
         {
-            returnX = method
-            break
+            if method.name == "returnX"
+            {
+                returnX = method
+                break
+            }
         }
+
+        Swag.require(returnX != null)
+        let method = returnX
+        Swag.require(method.pointedType!.kind == .Func)
+
+        var value: MyStruct
+        let call = cast(ReflectedMyStructMethod, unwrap method.value)
+        Swag.require(call(ref value) == 5)
     }
-
-    Swag.require(returnX != null)
-    let method = returnX
-    Swag.require(method.pointedType!.kind == .Func)
-
-    let call = cast(ReflectedMyStructMethod, unwrap method.value)
-    var value: MyStruct
-    Swag.require(call(ref value) == 5)
 }

@@ -86,5 +86,7 @@ struct CameraMetering
         maxEv100:      f32      // Upper EV100 limit when the range is overridden.
         fixed:         bool      // Uses minEv100 and compensation as manual exposure, scaled by the view's exposure.
         rangeWeights:  Vector2   // Independent weights for authored limits when overrideRange is false.
+        overrideGrade: bool      // Whether `grade` replaces the color correction of the scene and its volumes.
+        grade:         AutoExposure     // Gains, exponents, saturations, shadow range and film curve of this camera. The view ignores its exposure.
     }
 }

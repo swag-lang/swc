@@ -17,6 +17,11 @@ struct RenderModeRequest
     mode: String
 }
 
+struct QualityRequest
+{
+    quality: String
+}
+
 struct AnimationRequest
 {
     #[CommandLine.ArgParams(help: "Play the animation, or pause it.")]
@@ -267,11 +272,24 @@ impl ModelView
         discard try Commands.parse(ref input, arguments)
         for choice in RenderModes where input.mode == choice.name
         {
-            try .setRenderMode(choice)
+            try .setRenderMode(choice.mode)
             return
         }
 
         fail BadParameterError{"Unknown render mode"}
+    }
+
+    mtd setQualityCommand(arguments: [..] const string) fail
+    {
+        var input: QualityRequest
+        discard try Commands.parse(ref input, arguments)
+        for choice in QualityChoices where input.quality == choice.name
+        {
+            .setQuality(choice.quality)
+            return
+        }
+
+        fail BadParameterError{"Unknown render quality"}
     }
 
     mtd setDiagnosticCommand(arguments: [..] const string) fail

@@ -10,7 +10,7 @@ struct ExposurePush
     limits: F32x4     // Lowest and highest EV100, share of the change applied this frame, low percentile.
     extra:  F32x2     // High percentile and inverse fixed-point sub-bin scale.
     cut:    Sampled   // The existing one-texel camera cut flag, when available.
-    unused: u32
+    gray:   f32       // EV100 of a luminance of one for the middle gray of the meter.
 }
 
 private const BinCount = 64_u32
@@ -46,10 +46,10 @@ func meteredExposure(push: *const ExposurePush, bins, moments: [BinCount] u32, b
         seen      += count
     }
 
-    // The histogram holds exposed luminance: remove the manual scale, then the saturation based EV100 of the
-    // average, log2(L * 100 / 12.5).
+    // The histogram holds exposed luminance: remove the manual scale, then the saturation based EV100 that
+    // exposes the average as the middle gray.
     let result = sumWeight > 0 ? sumLog / sumWeight : push.range.x
-    let target = clamp(result - Swag.log2(push.range.z) + 3, push.limits.x, push.limits.y) - push.range.w
+    let target = clamp(result - Swag.log2(push.range.z) + push.gray, push.limits.x, push.limits.y) - push.range.w
     return {push.tables.z != 0 or cut ? target : before + (target - before) * push.limits.z, result}
 }
 
@@ -77,11 +77,12 @@ func resolveExposure(push: ExposurePush)
         return
     }
 
-    // EV100, factor on exposed radiance, global log average.
+    // EV100, factor on exposed radiance, global log average, and log2 of this factor without the compensation.
     let state   = writableAt!{F32x4}(push.tables.y)
     let before  = state[0]
     let cut     = push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5
     let metered = meteredExposure(ref push, Bins, Moments, before.x, before.z, cut)
     let scale   = 1 / (1.2 * Swag.exp2(metered.ev))
-    state[0] = [metered.ev, scale / push.range.z, metered.average, 0]
+    let factor  = scale / push.range.z
+    state[0] = [metered.ev, factor, metered.average, Swag.log2(factor) - push.range.w]
 }

@@ -763,7 +763,7 @@ impl LightRecord
         {
             let area = .shape() == .Rect ? 4 * .axisX.w * .axisY.w : Pi * .axisX.w * .axisX.w
             square = Swag.max(distance * distance + area / Pi, 1e-6)
-            window *= area * (.isTwoSided() ? Swag.abs(facing) : Swag.max(facing, 0))
+            window *= area * (.isTwoSided() ? Swag.abs(facing) : Swag.max(facing, 0)) * .opening(toward * distance).share
         }
 
         return .scatteredIntensity() * (window / square)

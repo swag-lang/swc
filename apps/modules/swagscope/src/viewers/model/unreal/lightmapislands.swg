@@ -8,12 +8,14 @@ using Core, Core.Math
 private const CornerTolerance          = 0.00002_f32
 private const MaximumCornerComparisons = 4_000_000
 private const MaximumCornerPairs       = 262_144
+private const EdgeLengthScale          = 10
 
 struct LightmapIsland
 {
     min, max: Vector2
     density:  Vector2
     area:     f32
+    edges:    f32     // Length of the triangle edges in the source coordinates.
     first:    u32
     count:    u32
     id:       u32
@@ -129,7 +131,7 @@ func findLightmapIslands(mesh: LightmapChartInput, normals: [..] const Vector3, 
         let chart = result.islands.backPtr()
         islandIds[t] = chart.id
         chart.count  += 1
-        measureIslandTriangle(chart, positions.toSlice(), result.coordinates.toSlice(), t, signs[t])
+        measureIslandTriangle(chart, positions.toSlice(), result.coordinates.toSlice(), t, signs[t], settings.version)
         result.triangles.add(t)
     }
 
@@ -268,7 +270,7 @@ private func findChartRoot(parents: [..] u32, index: u32)->u32
     return root
 }
 
-private func measureIslandTriangle(chart: *LightmapIsland, positions: [..] const Vector3, coords: [..] const Vector2, t: u32, signedArea: f32)
+private func measureIslandTriangle(chart: *LightmapIsland, positions: [..] const Vector3, coords: [..] const Vector2, t: u32, signedArea: f32, version: s32)
 {
     let index = t * 3
     for uv in coords[index until index + 3]
@@ -281,8 +283,18 @@ private func measureIslandTriangle(chart: *LightmapIsland, positions: [..] const
     let v = coords[index + 2] - coords[index]
     let a = positions[index + 1] - positions[index]
     let b = positions[index + 2] - positions[index]
+    chart.area += Math.abs(signedArea)
+    if version >= EdgeLengthScale
+    {
+        let w      = coords[index + 2] - coords[index + 1]
+        let c      = positions[index + 2] - positions[index + 1]
+        let length = atlasVectorLength(a) + atlasVectorLength(b) + atlasVectorLength(c)
+        chart.density += {length, length}
+        chart.edges   += atlasPlanarLength(u) + atlasPlanarLength(v) + atlasPlanarLength(w)
+        return
+    }
+
     chart.density += {atlasVectorLength(atlasScaledDifference(a, b, v.y, u.y)), atlasVectorLength(atlasScaledDifference(b, a, u.x, v.x))}
-    chart.area    += Math.abs(signedArea)
 }
 
 private func pickAxis(value: Vector2, axis: u32)->f32 => axis == 0 ? value.x : value.y
@@ -431,6 +443,7 @@ private func mergeLightmapIslands(charts: *LightmapIslands, version: s32)
 
                 island.joins[side + 1] = neighbor.joins[side + 1]
                 island.area            += neighbor.area
+                island.edges           += neighbor.edges
                 island.density         += neighbor.density
                 neighbor.count         = 0
                 disconnectChartSide(charts, neighbor, side ^ 2)
@@ -454,7 +467,16 @@ private func mergeLightmapIslands(charts: *LightmapIslands, version: s32)
             continue
         }
 
-        island.density *= 1 / Math.max(island.area, 1e-8)
+        if version < EdgeLengthScale
+        {
+            island.density *= 1 / Math.max(island.area, 1e-8)
+        }
+        else
+        {
+            let scale = island.edges < 1e-8 ? 1_f32 : island.density.x / island.edges
+            island.density = {scale, scale}
+        }
+
         i += 1
     }
 }
@@ -474,6 +496,8 @@ func atlasVectorLength(value: Vector3)->f32
 {
     return Math.sqrt((value.x * value.x + value.y * value.y) + value.z * value.z)
 }
+
+private func atlasPlanarLength(value: Vector2)->f32 => Math.sqrt(value.x * value.x + value.y * value.y)
 
 #[Swag.Inline]
 func atlasCross(a, b: Vector2)->f32 => a.x * b.y - a.y * b.x

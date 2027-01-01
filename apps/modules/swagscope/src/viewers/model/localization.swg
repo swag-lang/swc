@@ -83,6 +83,7 @@ struct Texts
     ui_NaturalLighting:            string = "Normal Lighting"
     ui_NeutralLighting:            string = "Neutral Lighting"
     ui_DirectLight:                string = "Direct Light"
+    ui_DirectLightUntextured:      string = "Direct Light, Untextured"
     ui_AmbientOcclusion:           string = "Ambient Occlusion (AO)"
     ui_IndirectDiffuse:            string = "Indirect Diffuse Lighting"
     ui_Reflections:                string = "Screen-Space Reflections"
@@ -99,6 +100,7 @@ struct Texts
     ui_ViewOptions:                string = "Current 3D View"         // Section of the options page with the renderer settings of the model shown.
     ui_RendererOptions:            string = "Renderer Options"        // Row of the viewer's options that opens every renderer setting.
     ui_RenderQuality:              string = "Render Quality"
+    ui_QualityLevel:               string = "% Quality"     // One quality level in the menu of the render modes.
     ui_QualityLow:                 string = "Low"
     ui_QualityMedium:              string = "Medium"
     ui_QualityHigh:                string = "High"

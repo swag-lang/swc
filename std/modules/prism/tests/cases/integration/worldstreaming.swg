@@ -64,7 +64,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     world.extract(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
 
-    let settings = RenderSettings{neutralLighting: true, samples: 1, toneMapper: .Clamp}
+    let settings = RenderSettings{mode: .Neutral, samples: 1, toneMapper: .Clamp}
     let camera   = OrbitCamera{distance: 4, sceneRadius: 20}
     var views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: front, settings: settings},

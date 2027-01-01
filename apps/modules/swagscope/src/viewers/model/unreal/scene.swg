@@ -84,6 +84,7 @@ struct Component
     decals:      bool    = true     // Whether the decals of the level are projected onto it.
     overrides:   Array!{s32}
     primitive:   Array!{f32}        // Custom primitive data that the materials read.
+    paint:       String             // Reference of the texture painted on the mesh.
 }
 
 impl Component
@@ -354,6 +355,7 @@ private impl SceneReader
             if .mapStack.count == 1
             {
                 .lighting.extendedExposure = extendedExposure(.mounts.game, package.version != 0)
+                .lighting.projectLook = projectLook(.mounts.game)
                 .result.scene.rayVisibility = projectRayVisibility(.mounts.game)
                 catch
                 {
@@ -662,6 +664,7 @@ private impl SceneReader
                         }
 
                         attachMapCamera(scene, cast(u32, node), #move camera)
+                        try .lighting.readCameraLook(package, object, cast(u32, scene.nodes.count - 1))
                     }
                 } as error
                 {
@@ -946,10 +949,10 @@ private impl SceneReader
                      try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
                      rootNode
         var mesh   = try .placedMesh(package, object, className, ref component)
-        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals or component.primitive.count)
+        if mesh != Prism.NoMesh and (not component.castShadow or not component.decals or component.primitive.count or not component.paint.isEmpty())
         {
             mesh = try .applyOverrides(package, mesh, [], shadowless: not component.castShadow, decalless: not component.decals,
-                                       primitiveData: component.primitive.toSlice())
+                                       inputs: {component.primitive.toSlice(), component.paint.toString()})
         }
 
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
@@ -1013,7 +1016,7 @@ private impl SceneReader
                 return Prism.NoMesh
             }
 
-            let mesh = try .componentMesh(package, component.mesh, skeletal: className == "SkeletalMeshComponent")
+            let mesh = try .componentMesh(package, component.mesh, skeletal: className == "SkeletalMeshComponent", painted: not component.paint.isEmpty())
             return try .applyOverrides(package, mesh, component.overrides.toSlice())
         }
 
@@ -1116,7 +1119,41 @@ private impl SceneReader
         return try loadAssetFile(ref .mounts, file)
     }
 
-    mtd componentMesh(package: *const Package, reference: s32, skeletal = false)->u32 fail
+    // The paint of a component is placed by coordinates that the build of its mesh can generate. Only
+    // the painted placements carry them.
+    mtd paintedMesh(key: string)->u32 fail
+    {
+        let name = Format.toString("%#painted", key)
+        if let cached = .loaded.tryFind(name)
+        {
+            return cached.value < 0 ? Prism.NoMesh : cast(u32, cached.value)
+        }
+
+        var meshIndex: s32 = -1
+        catch
+        {
+            let asset = try loadMountedAsset(ref .mounts, key)
+            for object, index in asset.exports where asset.className(object) == "StaticMesh"
+            {
+                let layout = try readLightmapLayoutSettings(ref asset, object)
+                if layout.generate and layout.destination > 0
+                {
+                    meshIndex = cast(s32, try .placeMesh(ref asset, try readMesh(ref asset, index, painted: true), key))
+                }
+
+                break
+            }
+        }
+        {
+            // The mesh is placed without them.
+            try checkCancellation()
+        }
+
+        .loaded[name] = meshIndex
+        return meshIndex < 0 ? Prism.NoMesh : cast(u32, meshIndex)
+    }
+
+    mtd componentMesh(package: *const Package, reference: s32, skeletal = false, painted = false)->u32 fail
     {
         if reference == 0
         {
@@ -1135,6 +1172,15 @@ private impl SceneReader
         }
 
         let key = imported.toString()
+        if painted and not skeletal
+        {
+            let mesh = try .paintedMesh(key)
+            if mesh != Prism.NoMesh
+            {
+                return mesh
+            }
+        }
+
         if let cached = .loaded.tryFind(key)
         {
             return cached.value < 0 ? Prism.NoMesh : cast(u32, cached.value)
@@ -1278,9 +1324,9 @@ private impl SceneReader
     }
 
     mtd applyOverrides(package: *const Package, mesh: u32, references: [..] const s32, shadowless = false, decalless = false,
-                       primitiveData: [..] const f32 = [])->u32 fail
+                       inputs: ComponentInputs = {})->u32 fail
     {
-        if mesh == Prism.NoMesh or (not references.count and not shadowless and not decalless and not primitiveData.count)
+        if mesh == Prism.NoMesh or (not references.count and not shadowless and not decalless and inputs.isEmpty())
         {
             return mesh
         }
@@ -1296,7 +1342,7 @@ private impl SceneReader
             let reference     = slot < references.count ? references[slot] : 0_s32
             let overrideIndex = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
             let surface       = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
-            let placed        = .materialLibrary.primitiveMaterial(ref .result.scene, ref .mounts, surface, primitiveData)
+            let placed        = .materialLibrary.componentMaterial(ref .result.scene, ref .mounts, surface, inputs)
             let material      = .placedMaterial(placed, shadowless, decalless)
             changed = changed or material != primitive.material
             materials.add(material)
@@ -1443,6 +1489,11 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
                     }
                 }
             }
+
+        // Written by the editor, which paints a mesh into a texture of its component.
+        case "MeshPaintTexture":
+            let texture  = try value.number!{s32}()
+            result.paint = texture > 0 ? Format.toString("%#%", package.path, texture) : package.importPath(texture)
 
         case "bReceivesDecals":
             result.decals   = property.truth

@@ -54,7 +54,7 @@ const PaintedMaterial = """
     defer closeCpuTestDevice(device)
     var renderer = expect Renderer.create(device, {quality: .Reference, cook: {enabled: false}})
     renderer.settings = cpuRenderSettings()
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.upload(ref scene)
 
     let registered = renderer.materials[0].materialShader
@@ -103,7 +103,7 @@ const PaintedMaterial = """
     pose.players.clear()
     pose.evaluate(ref world)
 
-    renderer.settings.neutralLighting = false
+    renderer.settings.mode = .Lit
     renderer.settings.environmentIntensity = 0
     expect renderer.render(ref world, moved, target, {0, 0, 0, 1})
     let lit = (expect Prism.readTarget(device, target)).pixelColor(32, 32)

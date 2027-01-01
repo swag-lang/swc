@@ -55,10 +55,22 @@ impl MaterialGraphValue
 
 struct MaterialGraphScope
 {
-    package: *const Package
+    source:  maybe *const Package
     output:  HashTable!{u64, MaterialGraphValue}
     parent:  maybe *MaterialGraphScope
     call:    ObjectExport
+    calls:   HashTable!{u64, *MaterialGraphScope}     // By the offset of each call, so that its outputs share their values.
+}
+
+impl MaterialGraphScope
+{
+    mtd const package()->*const Package => unwrap .source
+}
+
+private struct MaterialGraphFunction
+{
+    path:    String
+    package: Package
 }
 
 struct MaterialColorGraph
@@ -71,8 +83,11 @@ struct MaterialColorGraph
     count:      u32
     uniforms:   Array!{MaterialCollectionParameter}
     visits:     u32
+    values:     HashTable!{String, MaterialGraphValue}     // By expression: the layers and the outputs of a material read the same textures the same way.
     specialized: bool
     missingDistanceField: bool
+    scopes:     List!{MaterialGraphScope}     // Lists keep their items in place.
+    functions:  List!{MaterialGraphFunction}
     displaced: bool     // The material moves its vertices, so positions with and without the offset differ.
 }
 
@@ -95,16 +110,51 @@ impl MaterialColorGraph
     mtd emit(expression: string, variation = MaterialGraphVariation.Uniform, components = 4_u32,
              format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
+        var result = MaterialGraphValue{variation: variation, components: components, format: format}
+        if let known = .values.tryFind(expression)
+        {
+            if known.value.format == format
+            {
+                result.id = known.value.id
+                return result
+            }
+        }
+
         .count += 1
         let type = format == .Unsigned ? "U32x4" : "F32x4"
         .code += Format.toString("    let v%: % = %\n", .count, type, expression)
-        return {id: .count, variation: variation, components: components, format: format}
+        result.id = .count
+        .values[String.from(expression)] = result
+        return result
+    }
+
+    // Forgets the code written after a point, whose text held `codeSize` bytes and `count` values.
+    mtd rewind(codeSize: u64, count: u32)
+    {
+        .code.truncate(codeSize)
+        .count = count
+        var dropped: Array!{String}
+        for ref expression, value in .values where value.id > count
+        {
+            dropped.add(expression)
+        }
+
+        for expression in dropped
+        {
+            discard .values.remove(expression)
+        }
     }
 
     mtd emitProjected(center, x, y: string, components: u32, format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
         let type = format == .Unsigned ? "U32x4" : "F32x4"
+        let count = .count
         let value = .emit(center, .Projected, components, format)
+        if value.id <= count
+        {
+            return value
+        }
+
         // These taps are only used when the graph eventually samples a texture at this coordinate.
         .code += Format.toString("    let x%: % = %\n    let y%: % = %\n    discard x%\n    discard y%\n",
                                  value.id, type, x, value.id, type, y, value.id, value.id)
@@ -158,6 +208,11 @@ impl MaterialColorGraph
     // Keep shader expressions independent of where the material record places a parameter.
     mtd authoredValue(value: Vector4, components: u32)->MaterialGraphValue
     {
+        for ref current, i in .uniforms where current.key.isEmpty() and current.value == value and current.components == components
+        {
+            return .emit(Format.toString("materialParameter%", i), components: components).known(value)
+        }
+
         let index = .uniforms.count
         .uniforms.add({value: value, components: components})
         return .emit(Format.toString("materialParameter%", index), components: components).known(value)
@@ -179,13 +234,13 @@ impl MaterialColorGraph
     mtd operand(frame: *MaterialGraphScope, object: ObjectExport, field, fallback: string,
                 defaultValue: f32, depth: u32)->MaterialGraphValue fail
     {
-        let source = try landscapeExpressionProperty(frame.package, object, field)
+        let source = try landscapeExpressionProperty(frame.package(), object, field)
         if source.count >= 4 and Math.readLittleEndian!{s32}(source, 0)
         {
             return try .lower(frame, source, depth + 1)
         }
 
-        let raw = try landscapeExpressionProperty(frame.package, object, fallback)
+        let raw = try landscapeExpressionProperty(frame.package(), object, fallback)
         var reader = Archive{bytes: raw}
         let value = raw.count == 4 ? try finiteFloat(ref reader) : defaultValue
         return .constant({value, value, value, value})
@@ -198,7 +253,7 @@ impl MaterialColorGraph
             return {}
         }
 
-        let expression = landscapeExpression(frame.package, input)
+        let expression = landscapeExpression(frame.package(), input)
         let output = Math.readLittleEndian!{u32}(input, 4)
         if not expression
         {
@@ -213,11 +268,11 @@ impl MaterialColorGraph
 
         .visits += 1
         try checkCancellation()
-        let object = frame.package.exports[expression - 1]
+        let object = frame.package().exports[expression - 1]
         let value = try .lowerExpression(frame, object, input, output, depth)
         if not value.id and .blockedNode.isEmpty()
         {
-            .blockedNode = String.from(frame.package.className(object))
+            .blockedNode = String.from(frame.package().className(object))
         }
 
         discard frame.output.add(key, value)
@@ -228,7 +283,7 @@ impl MaterialColorGraph
     // of the same expression, so its path is separate from the numeric cache.
     mtd attribute(frame: *MaterialGraphScope, input: [..] const u8, pin: SurfacePin, depth: u32)->MaterialGraphValue fail
     {
-        let package = frame.package
+        let package = frame.package()
         let link = try expressionLink(package, input)
         let index = link.expression
         if not index or depth >= 64 or .visits >= 512
@@ -250,6 +305,13 @@ impl MaterialColorGraph
 
         case "MaterialExpressionMaterialFunctionCall":
             return try .lowerCall(frame, object, output, depth, pin)
+
+        case "MaterialExpressionFunctionInput":
+            if let parent = frame.parent
+            {
+                let call = LandscapeCall{package: parent.package(), object: frame.call}
+                return try .attribute(parent, try landscapeCallInput(ref call, try landscapeExpressionProperty(package, object, "Id")), pin, depth + 1)
+            }
 
         case "MaterialExpressionSetMaterialAttributes":
             let inputs = try nativeElements(package, try landscapeExpressionProperty(package, object, "Inputs"))
@@ -277,6 +339,18 @@ impl MaterialColorGraph
                 return try .attribute(frame, try landscapeExpressionProperty(package, object, "MaterialAttributes"), pin, depth + 1)
             }
 
+        case "MaterialExpressionBlendMaterialAttributes":
+            let first  = try .attribute(frame, try landscapeExpressionProperty(package, object, "A"), pin, depth + 1)
+            let second = try .attribute(frame, try landscapeExpressionProperty(package, object, "B"), pin, depth + 1)
+            if not .blockedNode.isEmpty() or (not first.id and not second.id)
+            {
+                return {}
+            }
+
+            let share = try .operand(frame, object, "Alpha", "ConstAlpha", 0.5, depth)
+            return .apply("(@0 + (@1 - @0) * @2)", [first.id ? first : .constant(rule.value, rule.width),
+                                                    second.id ? second : .constant(rule.value, rule.width), share], rule.width)
+
         case "MaterialExpressionRayTracingQualitySwitch":
             return try .attribute(frame, try landscapeExpressionProperty(package, object, "Normal"), pin, depth + 1)
 
@@ -299,7 +373,7 @@ impl MaterialColorGraph
     mtd lowerExpression(frame: *MaterialGraphScope, object: ObjectExport, input: [..] const u8,
                         output, depth: u32)->MaterialGraphValue fail
     {
-        let package = frame.package
+        let package = frame.package()
         let kind = package.className(object)
         switch kind
         {
@@ -324,7 +398,7 @@ impl MaterialColorGraph
         case "MaterialExpressionFunctionInput":
             if frame.parent
             {
-                let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+                let call = LandscapeCall{package: frame.parent.package(), object: frame.call}
                 let id = try landscapeExpressionProperty(package, object, "Id")
                 let source = try landscapeCallInput(ref call, id)
                 if landscapeExpression(call.package, source)
@@ -355,6 +429,10 @@ impl MaterialColorGraph
 
         case "MaterialExpressionStaticSwitchParameter":
             return try .lower(frame, try landscapeSwitchInput(package, object, .parameters), depth + 1)
+
+        case "MaterialExpressionMeshPaintTextureReplace":
+            let field = .parameters.readPaint().count ? "MeshPaintTexture" : "Default"
+            return try .lower(frame, try landscapeExpressionProperty(package, object, field), depth + 1)
 
         case "MaterialExpressionVertexColor":
             if output > 5
@@ -440,6 +518,22 @@ impl MaterialColorGraph
                 offset = .apply("(@0 - Swag.floor(@0))", [offset], 2)
             }
             return .apply("(@0 + @1)", [uv, offset], 2)
+
+        case "MaterialExpressionRotator":
+            .specialized = true
+            let coordinate = try landscapeExpressionProperty(package, object, "Coordinate")
+            let index = try landscapeExpressionProperty(package, object, "ConstCoordinate")
+            let uv = landscapeExpression(package, coordinate) ? try .lower(frame, coordinate, depth + 1) : .texCoord(index.count ? cast(u32, index[0]) : 0)
+            let time = try landscapeExpressionProperty(package, object, "Time")
+            let clock = landscapeExpression(package, time) ? try .lower(frame, time, depth + 1) : .emit("splat4(input.time)", .Uniform, 1)
+            let speed = .constant({try materialGraphFloat(package, object, "Speed", 0.25), 0, 0, 0}, 1)
+            let x = try materialGraphFloat(package, object, "CenterX", 0.5)
+            let y = try materialGraphFloat(package, object, "CenterY", 0.5)
+            let center = .constant({x, y, 0, 0}, 2)
+            let angle  = .apply("(@0 * @1)", [clock, speed], 1)
+            let turn   = .apply("[Swag.cos(@0.x), -Swag.sin(@0.x), Swag.sin(@0.x), Swag.cos(@0.x)]", [angle], 4)
+            let place  = .apply("(@0 - @1)", [uv, center], 2)
+            return .apply("([Swag.vecDot(@0.xy, @1.xy), Swag.vecDot(@0.zw, @1.xy), 0, 0] + @2)", [turn, place, center], 2)
 
         case "MaterialExpressionFresnel":
             .specialized = true
@@ -646,24 +740,24 @@ impl MaterialColorGraph
 
         case "MaterialExpressionComponentMask":
             let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
-            var channels: Array!{u32}
-            for channel, index in ["R", "G", "B", "A"] where try materialGraphBool(package, object, channel)
+            var chosen: [4] bool
+            for channel, index in ["R", "G", "B", "A"]
             {
-                channels.add(cast(u32, index))
+                chosen[index] = try materialGraphBool(package, object, channel)
             }
-            if channels.count == 1
-            {
-                return .apply(Format.toString("splat4(@0[%])", channels[0]), [operand], 1)
-            }
-            if channels.count >= 2
-            {
-                var fields: [4] String
-                for index in 4_u32
-                {
-                    fields[index] = index < channels.count ? Format.toString("@0[%]", channels[index]) : String.from("0.0_f32")
-                }
-                return .apply(Format.toString("[%, %, %, %]", fields[0], fields[1], fields[2], fields[3]), [operand], cast(u32, channels.count))
-            }
+            return .maskChannels(operand, chosen)
+
+        case "MaterialExpressionStaticComponentMaskParameter":
+            let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            return .maskChannels(operand, try .parameters.channelMask(package, object))
+
+        case "MaterialExpressionRemap", "MaterialExpressionMaterialXRemap":
+            let value = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
+            let low   = try .operand(frame, object, "InputLow", "InputLowDefault", 0, depth)
+            let high  = try .operand(frame, object, "InputHigh", "InputHighDefault", 1, depth)
+            let start = try .operand(frame, object, "TargetLow", "TargetLowDefault", 0, depth)
+            let end   = try .operand(frame, object, "TargetHigh", "TargetHighDefault", 1, depth)
+            return .apply("(@3 + (@0 - @1) * (@4 - @3) / (@2 - @1))", [value, low, high, start, end])
 
         case "MaterialExpressionSaturate", "MaterialExpressionAbs":
             let operand = try .lower(frame, try landscapeExpressionProperty(package, object, "Input"), depth + 1)
@@ -766,7 +860,7 @@ impl MaterialColorGraph
 
     mtd const staticValue(frame: *MaterialGraphScope, input: [..] const u8, depth: u32)->s32 fail
     {
-        let package = frame.package
+        let package = frame.package()
         let expression = landscapeExpression(package, input)
         if not expression or depth >= 64
         {
@@ -787,7 +881,7 @@ impl MaterialColorGraph
         case "MaterialExpressionFunctionInput":
             if frame.parent
             {
-                let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+                let call = LandscapeCall{package: frame.parent.package(), object: frame.call}
                 let source = try landscapeCallInput(ref call, try landscapeExpressionProperty(package, object, "Id"))
                 if landscapeExpression(call.package, source)
                 {
@@ -807,7 +901,7 @@ impl MaterialColorGraph
 
     mtd lowerCall(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32, pin = SurfacePin.Unknown)->MaterialGraphValue fail
     {
-        let package = frame.package
+        let package = frame.package()
         let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
         if not isContentReference(path)
         {
@@ -852,25 +946,45 @@ impl MaterialColorGraph
             }
         }
 
-        let function = try loadMountedAsset(.mounts, path)
         let outputId = try landscapeFunctionOutputId(package, object, output)
         if outputId.count != 16
         {
             return {}
         }
 
-        var nested = MaterialGraphScope{package: ref function, call: object, parent: frame}
+        var nested: *MaterialGraphScope
+        if let known = frame.calls.tryFind(object.offset)
+        {
+            nested = known.value
+        }
+        else
+        {
+            nested = ref .scopes.addBack({source: try .function(path), call: object, parent: frame}).value
+            frame.calls[object.offset] = nested
+        }
+
+        let function = nested.package()
         for item in function.exports where function.className(item) == "MaterialExpressionFunctionOutput"
         {
-            let id = try landscapeExpressionProperty(ref function, item, "Id")
+            let id = try landscapeExpressionProperty(function, item, "Id")
             if Slice.equals(id, outputId)
             {
-                let source = try landscapeExpressionProperty(ref function, item, "A")
-                return pin == .Unknown ? try .lower(ref nested, source, depth + 1) : try .attribute(ref nested, source, pin, depth + 1)
+                let source = try landscapeExpressionProperty(function, item, "A")
+                return pin == .Unknown ? try .lower(nested, source, depth + 1) : try .attribute(nested, source, pin, depth + 1)
             }
         }
 
         return {}
+    }
+
+    private mtd function(path: string)->*const Package fail
+    {
+        for ref known in .functions where known.path == path
+        {
+            return ref known.package
+        }
+
+        return ref .functions.addBack({String.from(path), try loadMountedAsset(.mounts, path)}).value.package
     }
 
     mtd texCoord(index: u32, scaleU = 1_f32, scaleV = 1_f32)->MaterialGraphValue
@@ -893,17 +1007,23 @@ impl MaterialColorGraph
             return {}
         }
 
-        let package = frame.package
+        let package = frame.package()
         let kind = package.className(object)
         if kind == "MaterialExpressionFunctionInput" and frame.parent
         {
-            let call = LandscapeCall{package: frame.parent.package, object: frame.call}
+            let call = LandscapeCall{package: frame.parent.package(), object: frame.call}
             let given = try landscapeCallInput(ref call, try landscapeExpressionProperty(package, object, "Id"))
             let index = landscapeExpression(call.package, given)
             if index
             {
                 return try .textureSource(frame.parent, call.package.exports[index - 1], depth + 1, sampler)
             }
+        }
+
+        if kind == "MaterialExpressionMeshPaintTextureObject"
+        {
+            deref sampler = "SAMPLERTYPE_Color"
+            return String.from(.parameters.readPaint())
         }
 
         if kind != "MaterialExpressionTextureObject" and kind != "MaterialExpressionTextureObjectParameter" and
@@ -928,11 +1048,12 @@ impl MaterialColorGraph
 
     mtd lowerTexture(frame: *MaterialGraphScope, object: ObjectExport, output, depth: u32)->MaterialGraphValue fail
     {
-        let package = frame.package
+        let package = frame.package()
         let mipMode = try materialGraphName(package, object, "MipValueMode")
         let samplerSource = try materialGraphName(package, object, "SamplerSource")
+        var clamped = samplerSource == "SSM_Clamp_WorldGroupSettings"
         if output > 5 or (not mipMode.isEmpty() and mipMode != "TMVM_None") or
-           (not samplerSource.isEmpty() and samplerSource != "SSM_FromTextureAsset" and samplerSource != "SSM_Wrap_WorldGroupSettings")
+           (not clamped and not samplerSource.isEmpty() and samplerSource != "SSM_FromTextureAsset" and samplerSource != "SSM_Wrap_WorldGroupSettings")
         {
             return {}
         }
@@ -950,7 +1071,10 @@ impl MaterialColorGraph
             return {}
         }
 
-        if not isContentReference(path)
+        // Unreal clamps the paint of a mesh.
+        let painted = path == .parameters.component.paint and not path.isEmpty()
+        clamped = clamped or painted
+        if not painted and not isContentReference(path)
         {
             return {}
         }
@@ -969,7 +1093,7 @@ impl MaterialColorGraph
             return {}
         }
 
-        let map = .textureMap(path, color, normal)
+        let map = .textureMap(path, color, normal, clamped)
         if not map.count
         {
             if .blockedNode.isEmpty()
@@ -996,6 +1120,26 @@ impl MaterialColorGraph
         return .sampleTexture(map, uv, output)
     }
 
+    mtd maskChannels(operand: MaterialGraphValue, chosen: [4] bool)->MaterialGraphValue
+    {
+        var fields = [String.from("0.0_f32"), String.from("0.0_f32"), String.from("0.0_f32"), String.from("0.0_f32")]
+        var count  = 0_u32
+        for index in 4_u32 where chosen[index]
+        {
+            fields[count] = Format.toString("@0[%]", index)
+            count += 1
+        }
+
+        if not count
+        {
+            return {}
+        }
+
+        let pattern = count == 1 ? Format.toString("splat4(%)", fields[0]) :
+                      Format.toString("[%, %, %, %]", fields[0], fields[1], fields[2], fields[3])
+        return .apply(pattern, [operand], count)
+    }
+
     mtd sampleTexture(map: string, uv: MaterialGraphValue, output: u32)->MaterialGraphValue
     {
         // Coordinates that a texture warps keep the footprint of those that it moves.
@@ -1017,7 +1161,7 @@ impl MaterialColorGraph
         return .emit(text, .Fragment).bounded(1)
     }
 
-    mtd textureMap(path: string, color: bool, normal = false)->string
+    mtd textureMap(path: string, color: bool, normal = false, clamped = false)->string
     {
         var used = 0_u32
         var extra = 0_u32
@@ -1026,14 +1170,14 @@ impl MaterialColorGraph
             if not binding.indexName.isEmpty()
             {
                 extra += 1
-                if binding.value.texture == path and binding.linearColor == color and binding.normal == normal
+                if binding.value.texture == path and binding.value.clamped == clamped and binding.linearColor == color and binding.normal == normal
                 {
                     return binding.indexName.toString()
                 }
                 continue
             }
             used |= 1_u32 << cast(u32, binding.slot)
-            if binding.value.texture == path and (materialGraphColor(binding.slot) or binding.linearColor) == color and binding.normal == normal
+            if binding.value.texture == path and binding.value.clamped == clamped and (materialGraphColor(binding.slot) or binding.linearColor) == color and binding.normal == normal
             {
                 return materialGraphMapName(binding.slot)
             }
@@ -1043,12 +1187,12 @@ impl MaterialColorGraph
                      .ShaderData0, .ShaderData1, .ShaderData2, .ShaderData3, .ShaderData4, .ShaderData5, .ShaderData6]
             where color == materialGraphColor(slot) and not (used & (1_u32 << cast(u32, slot)))
         {
-            .textures.add({value: {texture: String.from(path), present: true}, slot: slot, normal: normal})
+            .textures.add({value: {texture: String.from(path), present: true, clamped: clamped}, slot: slot, normal: normal})
             return materialGraphMapName(slot)
         }
 
         // The indexed table reads linear data. Decode sRGB before filtering and mip generation.
-        .textures.add({value: {texture: String.from(path), present: true}, normal: normal,
+        .textures.add({value: {texture: String.from(path), present: true, clamped: clamped}, normal: normal,
                        linearColor: color, indexName: Format.toString("%", extra)})
         return .textures.backPtr().indexName.toString()
     }
@@ -1111,7 +1255,7 @@ private func materialGraphFloat(package: *const Package, object: ObjectExport, f
     return value.bytes.count == 4 ? try finiteFloat(ref value) : fallback
 }
 
-private func materialGraphBool(package: *const Package, object: ObjectExport, field: string)->bool fail
+func materialGraphBool(package: *const Package, object: ObjectExport, field: string)->bool fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
@@ -1162,10 +1306,11 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         // Each output has an independent scope. A failed layer must not starve
         // subsequent outputs of their traversal allowance.
         graph.visits = 0
+        graph.scopes.clear()
         graph.missingDistanceField = false
         graph.blockedNode.clear()
         graph.specialized = false
-        var frame = MaterialGraphScope{package: package}
+        var frame = MaterialGraphScope{source: package}
         var value: MaterialGraphValue
         catch
         {
@@ -1186,9 +1331,8 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
                 result.blockedNode = String.from(graph.blockedNode)
                 result.blockedInput = labels[i]
             }
-            graph.code.truncate(codeSize)
+            graph.rewind(codeSize, values)
             graph.textures.resize(textures)
-            graph.count = values
             graph.uniforms.resize(uniforms)
             continue
         }
@@ -1216,7 +1360,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         var vertex = MaterialColorGraph{mounts: mounts, parameters: parameters}
         let saved = graph.textures.count
         vertex.textures = #move graph.textures
-        var vertexScope = MaterialGraphScope{package: package}
+        var vertexScope = MaterialGraphScope{source: package}
         let offset = try vertex.lower(ref vertexScope, inputs.offset, 0)
         if offset.id and not vertex.missingDistanceField and offset.limit >= 0 and Math.isFinite(offset.limit)
         {

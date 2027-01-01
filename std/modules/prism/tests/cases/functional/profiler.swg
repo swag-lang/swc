@@ -564,7 +564,7 @@ impl ITimestampCalibration for CalibratedDevice
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     let views: [1] RenderView = [{view: renderer.createView(), target: target,
-                                 settings: {neutralLighting: true, samples: 1}}]
+                                 settings: {mode: .Neutral, samples: 1}}]
     var world: RenderWorld
     var reports: [1] ViewSubmission
     var graph: Threading.TaskGraph

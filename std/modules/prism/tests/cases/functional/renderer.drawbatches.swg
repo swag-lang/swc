@@ -28,7 +28,7 @@ using Core, Core.Math
     camera.fit(world.bounds())
     let target = expect gpu.createTarget({width: 48, height: 48})
     defer gpu.destroyTarget(target)
-    renderer.settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 256, balanceLists: false}
+    renderer.settings = RenderSettings{mode: .Neutral, samples: 1, drawsPerList: 256, balanceLists: false}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     var checked: u32

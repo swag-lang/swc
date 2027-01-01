@@ -99,7 +99,7 @@ internal impl Renderer
     {
         let prepared = ref .viewPreparation
 
-        d.neutral = .settings.neutralLighting
+        d.neutral = .settings.isNeutral()
 
         d.target     = d.request.target
         d.background = d.request.background

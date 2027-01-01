@@ -126,7 +126,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect particleRenderer(gpu)
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{unlit: true, alphaMode: .Blend, baseColor: {0, 0, 1, 0.9}})
     addSquare(ref scene, 0.9, 0, 0)

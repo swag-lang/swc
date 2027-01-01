@@ -83,6 +83,8 @@ cmd_RenderMode   Mode de rendu
 ui_NaturalLighting Éclairage normal
 ui_NeutralLighting Éclairage neutre
 ui_DirectLight Éclairage direct
+ui_DirectLightUntextured Éclairage direct, sans textures
+ui_QualityLevel Qualité : %
 ui_AmbientOcclusion Occlusion ambiante (AO)
 ui_IndirectDiffuse Éclairage diffus indirect
 ui_Reflections    Reflets en espace écran

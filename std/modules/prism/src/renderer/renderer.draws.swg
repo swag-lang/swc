@@ -299,7 +299,7 @@ internal impl Renderer
             let hasSun          = .frameSun().live
             var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
             var pointLightsOnly = .lighting and
-                                  not .settings.neutralLighting and
+                                  not .settings.isNeutral() and
                                   not .settings.shadows.enabled and
                                   not hasSun and
                                   world.lightCount() > 0
@@ -748,8 +748,9 @@ internal func orderedBits(value: f32)->u32
 
 impl Renderer
 {
-    // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
-    // material, then the index of the draw, which keeps the cull order within a material.
+    // Layout of an opaque draw sort key, from the most significant bit: a pipeline grouping
+    // hint, a primitive grouping hint, then the draw index. Higher pipeline and primitive bits
+    // may collide; recording and instance batching still compare the complete draw state.
     internal const PipelineShift = 50_u64
 
     internal const PipelineMask = (1_u64 << 14) - 1

@@ -124,12 +124,14 @@ struct SurfaceSource
     spatialProblems:   u64     // Bits of the problems that a complete translated shader answers.
     shader:            MaterialShaderSource
     phong:             PhongInputs
+    liquid:            LiquidMedium     // Of a surface of water.
+    isLiquid:          bool
     alphaMode:         Prism.AlphaMode
     cutoff:            f32 = 0.33333
     doubleSided:       bool
     unlit:             bool
     approximate:       bool
-    readsPrimitive:    bool     // Whether the numbers of each placed component change the surface.
+    readsComponent:    bool     // Whether what each placed component gives changes the surface.
     unavailableParent: String
 }
 
@@ -138,6 +140,18 @@ struct Parameter
     name:  String
     value: SurfaceValue
     normalSample: bool
+}
+
+// What the component that wears a material gives it.
+struct ComponentInputs
+{
+    primitive: [..] const f32 = []     // Numbers that the custom primitive data nodes read.
+    paint:     string = ""             // Reference of the texture painted on its mesh.
+}
+
+impl ComponentInputs
+{
+    mtd const isEmpty()->bool => not .primitive.count and not .paint.count
 }
 
 struct MaterialParameters
@@ -150,8 +164,8 @@ struct MaterialParameters
     blendColor:     bool
     skyDirectional: bool
     skyDirection:   Vector3
-    primitive:      [..] const f32 = []     // Numbers of the placed component that the custom primitive data nodes read.
-    readsPrimitive: maybe *bool             // Set when such a node is read.
+    component:      ComponentInputs
+    readsComponent: maybe *bool     // Set when a node that the component feeds is read.
 }
 
 impl MaterialParameters
@@ -160,25 +174,54 @@ impl MaterialParameters
     // `index`. Returns false when the component gives none and the parameter keeps its default.
     mtd const readPrimitive(index, width: u32, value: *Vector4)->bool
     {
-        if let flag = .readsPrimitive
-        {
-            deref flag = true
-        }
-
-        if not .primitive.count
+        .markComponent()
+        if not .component.primitive.count
         {
             return false
         }
 
         // A component that stores fewer numbers leaves zero in the others.
         var lanes: [4] f32
-        for lane in width where cast(u64, index) + lane < .primitive.count
+        for lane in width where cast(u64, index) + lane < .component.primitive.count
         {
-            lanes[lane] = .primitive[cast(u64, index) + lane]
+            lanes[lane] = .component.primitive[cast(u64, index) + lane]
         }
 
         deref value = width == 1 ? Vector4{lanes[0], lanes[0], lanes[0], lanes[0]} : Vector4{lanes[0], lanes[1], lanes[2], lanes[3]}
         return true
+    }
+
+    // Returns the texture painted on the mesh of the component, or nothing when it is not painted.
+    mtd const readPaint()->string
+    {
+        .markComponent()
+        return .component.paint
+    }
+
+    mtd const channelMask(package: *const Package, object: ObjectExport)->[4] bool fail
+    {
+        let name = String.toLower(try materialGraphName(package, object, "ParameterName"), .Unicode)
+        var result: [4] bool
+        if let saved = findParameter(.masks.toSlice(), name)
+        {
+            let lanes = saved.value.factor
+            return [lanes.x != 0, lanes.y != 0, lanes.z != 0, lanes.w != 0]
+        }
+
+        for field, lane in ["DefaultR", "DefaultG", "DefaultB", "DefaultA"]
+        {
+            result[lane] = try materialGraphBool(package, object, field)
+        }
+
+        return result
+    }
+
+    private mtd const markComponent()
+    {
+        if let flag = .readsComponent
+        {
+            deref flag = true
+        }
     }
 }
 
@@ -325,17 +368,17 @@ func bakeSkyPanorama(package: *const Package, input: [..] const u8, parameters: 
     return #move image
 }
 
-func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, primitive: [..] const f32 = [])->SurfaceSource fail
+func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, component: ComponentInputs = {})->SurfaceSource fail
 {
-    var readsPrimitive = false
-    var parameters     = MaterialParameters{primitive: primitive, readsPrimitive: ref readsPrimitive}
+    var readsComponent = false
+    var parameters     = MaterialParameters{component: component, readsComponent: ref readsComponent}
     var settings:   SurfaceSettings
     var result = try readSurfaceObject(mounts, package, object, ref parameters, ref settings, 0)
     result.alphaMode   = settings.alphaMode
     result.cutoff      = settings.cutoff
     result.doubleSided = settings.doubleSided
     result.unlit       = settings.unlit
-    result.readsPrimitive = readsPrimitive
+    result.readsComponent = readsComponent
     return #move result
 }
 
@@ -458,6 +501,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     // Prism projects the texels and the factors of a decal, and evaluates no shader for it.
     let domain  = Archive{bytes: try landscapeExpressionProperty(package, object, "MaterialDomain")}
     let isDecal = domain.bytes.count >= 4 and package.name(Math.readLittleEndian!{u32}(domain.bytes.buffer)) == "MD_DeferredDecal"
+    let isLiquid = not isDecal and settings.model == LiquidModel
     if settings.useMaterialAttributes
     {
         result = try readMaterialAttributes(mounts, package, attributes, parameters)
@@ -468,7 +512,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
     }
     else
     {
-        result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend)
+        result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend or isLiquid)
         result.approximate = result.approximate or (inputs.approximate & ~result.shader.outputs) != 0
     }
 
@@ -484,7 +528,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
         if result.approximate and not isDecal and (inputs.front.count or settings.useMaterialAttributes)
         {
             let bundle = inputs.front.count ? inputs.front : attributes
-            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend, bundle,
+            result.shader = try translateMaterial(mounts, package, ref inputs, parameters, settings.tangentNormal, settings.unlit, settings.alphaMode == .Blend or isLiquid, bundle,
                                                   result.blockedProblem[cast(u32, SurfaceInput.Specular)] != 0,
                                                   result.blockedProblem[cast(u32, SurfaceInput.Subsurface)] != 0)
         }
@@ -503,6 +547,12 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
                 result.values[slot] = fallback.values[slot]
             }
         }
+    }
+
+    if isLiquid
+    {
+        result.liquid   = try readLiquid(mounts, package, parameters)
+        result.isLiquid = true
     }
 
     if not settings.unlit

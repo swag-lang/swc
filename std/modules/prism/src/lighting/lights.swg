@@ -32,13 +32,14 @@ internal struct RenderLight
     direction:       Vector3     // Unit direction the light travels, along the node's -Z axis.
     kind:            LightKind
     radiance:        Vector3     // Color times intensity: lux, candela or nits, by kind.
-    spotScale:       f32         // Scale of the cosine to the axis in the spot falloff.
-    spotOffset:      f32         // Offset of the scaled cosine in the spot falloff.
+    spotScale:       f32         // Scale of the cosine to the axis in the spot falloff, or cosine of the barn doors of a rectangle.
+    spotOffset:      f32         // Offset of the scaled cosine in the spot falloff, or length of these barn doors, zero for none.
     axisX:           Vector3     // Unit node X axis: the tube axis, the width of a rectangle.
     extentX:         f32         // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
     axisY:           Vector3     // Unit node Y axis: the height of a rectangle.
     extentY:         f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
     twoSided:        bool        // Whether a rectangle or disk emits from both faces.
+    squaredRange:    bool        // Whether the fade toward the range is squared.
     live:            bool        // Whether the slot holds a light.
     fromPanorama:    bool        // A separate source, never the replacement of an authored sun.
     atmosphereSlot:  u8          // Directional source slot in the scene's atmosphere, or zero.
@@ -63,6 +64,7 @@ internal impl RenderLight
         result.indirectScale   = Math.max(light.indirectScale, 0)
         result.bakedShadowKey  = light.bakedShadowKey <= 0xFF_FFFF ? light.bakedShadowKey : 0
         result.twoSided        = light.twoSided
+        result.squaredRange    = light.squaredRange
         result.live            = true
         result.atmosphereSlot  = light.kind == .Directional ? light.atmosphereSlot : 0
 
@@ -93,6 +95,11 @@ internal impl RenderLight
         case .Rect:
             result.extentX = Math.max(light.width, 0) * 0.5
             result.extentY = Math.max(light.height, 0) * 0.5
+
+            // Flaps opened flat hide nothing.
+            let cosine = Math.cos(light.barnDoorAngle.radians)
+            result.spotScale  = cosine
+            result.spotOffset = cosine > 0.035 ? Math.max(light.barnDoorLength, 0) : 0
 
         case .Disk:
             result.extentX = radius

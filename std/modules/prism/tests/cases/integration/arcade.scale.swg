@@ -108,10 +108,10 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
         Swag.check(holes == 0, "the background shows through the back wall")
     }
 
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.render(ref world, camera, target, Background)
     Swag.require(renderer.emissiveLighting.frame == 0)
-    renderer.settings.neutralLighting = false
+    renderer.settings.mode = .Lit
     expect renderer.render(ref world, camera, target, Background)
     Swag.require(renderer.emissiveLighting.frame == 1)
 }

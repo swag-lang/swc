@@ -945,3 +945,19 @@ private impl RayScene
         }
     }
 }
+
+// A View's render-only mirror preserves authored identities used for ray coverage.
+#test
+{
+    var scene = screenCube()
+    scene.nodes[0].instances.add(Transform3{{2, 0, 0}, Quaternion.Identity, Vector3.One})
+    scene.nodes[0].instances.add(Transform3{{4, 0, 0}, Quaternion.Identity, Vector3.One})
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receiveForRender(ref mirror) == 1)
+    Swag.require(mirror.nodeWorlds.isEmpty())
+    let sourceSeeds = RayScene.placementCoverageSeeds(ref source)
+    let mirrorSeeds = RayScene.placementCoverageSeeds(ref mirror)
+    Swag.require(sourceSeeds.toSlice() == mirrorSeeds.toSlice())
+}

@@ -433,6 +433,53 @@ window samples the scene texture directly. Headless callers can request CPU read
   p95 3.87 ms and maximum 5.89 ms. It failed the final scatter coverage check, so these numbers
   do not validate the complete scene. The fixture submits through synchronous `Renderer.render`,
   not the asynchronous `Prism.View` path; compare a loaded view separately.
+- Progress: `VulkanDevice.isCompiling` indexes pending material cooks by their full pipeline
+  handle instead of scanning all jobs on every query. Duplicate jobs for one handle still use the
+  first match in the current array, including cancelled jobs, and a reused slot's generation stays
+  distinct. In five native synthetic processes, each querying all 10,000 fake pending jobs five
+  times, the median fell from 2.255 s for the original scan to 1.562 ms for indexed lookups;
+  these are isolated CPU measurements, not frame timings. At 10,000 simultaneous distinct handles
+  the table held 32,768 slots of 32 bytes (1 MiB); its capacity remains available after jobs
+  finish. On RTX 4050 at 192x120, a terrain flight with the same pose, one warm-up and three
+  alternating samples per version gave maximum handoff times of 10.46/9.58/8.43 ms before and
+  14.71/11.04/9.04 ms after. This shows no gain above noise; the flight created only about 31
+  pipelines at its peak and pending jobs were not counted. Measure a cold, large-queue scene and
+  its frame percentiles before attributing a visible gain.
+- Progress: checking whether a material cook waits for a lane no longer searches the waiting
+  array for each job during publication. A flag under the same pipeline lock follows each
+  enqueue, lane admission and queue clearing at shutdown; a lane still takes the job and submits
+  its work under that lock. In five native synthetic processes with 10,000 waiting jobs and
+  50,000 uncontended-lock queries, the median fell from 81.4 ms for the scans to 2.49 ms for the
+  flag, with flag samples from 1.23 to 77.6 ms under host contention. These are isolated wall
+  times, not frame timings. The flag occupies existing padding in the measured 4,240-byte job.
+- Progress: a material cook now retains its error in the result pipeline's existing error owner
+  instead of reserving a second owner in every job. On the native Release build used for this
+  audit, `VulkanCookJob` shrank from 4,240 to 2,944 bytes, saving 12.36 MiB for 10,000 live jobs
+  before allocator overhead. This is object storage, not a process RSS measurement. Vulkan tests
+  retain and report a failed deferred cook after its job is freed and exercise failed and recovered
+  shader reloads.
+- Progress: a Vulkan pipeline allocates its retained error owner only when cooking fails. Copies
+  retain independent ownership, and an error is still available after the originating cook job
+  is destroyed. On this native Release build, `VulkanPipeline` shrank from 1,808 to 520 bytes
+  and `VulkanCookJob` from 2,944 to 1,656 bytes. Each reduction saves 1,288 bytes per live object;
+  these are structure sizes rather than RSS measurements, and a failure allocates its error owner.
+  Memcheck 3.24 reported conditional reads in `Swag.__closeMessages` for both error tests; the same
+  report also occurs with an ordinary `catch` that does not use this owner, and is being investigated
+  separately. No other Memcheck errors were reported in these tests; the custom allocator limits
+  what its heap leak report covers.
+- Progress: material pipeline storage grows beyond the previous 16,384-entry assertion through
+  stable blocks in a lazily allocated directory. The first 64 blocks retain their in-place fast
+  path. A Release stress test crosses 16,384 and 65,536 entries, resolves an alias beyond the old
+  limit, releases and reuses the cache, and reads older blocks on another thread during growth.
+  The sort key retains only low bits as a grouping hint; batching compares full pipeline state.
+  A Vulkan test draws with actual indices beyond 16,384 after placeholder cache entries and
+  matches a reference image, without allocating thousands of native pipelines. On this native
+  Release build the cache object grows from 744 to 752 bytes and the first overflow directory
+  adds 6,144 bytes, excluding its actual pipeline blocks. Across five processes of five
+  synthetic samples of two million lookups among 8,192 entries, sequential medians were 2.17 ms
+  before and 2.54 ms after; the other access pattern gave 2.97 ms and 2.53 ms. These isolated
+  lookup measurements do not establish a frame-time change. Memcheck 3.24 reported zero errors
+  in the two native stress cases; the custom allocator limits what its heap leak report covers.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
   one process per state. The test harness disables Prism's local cook cache, so this is not a
@@ -443,6 +490,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   three misses in another run, but its submission still took 1.39 s: no latency improvement is
   established. GPU spans on this software device include CPU execution and submission gaps. The
   environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
+- Evidence: a bounded worker look-ahead for per-primitive UV-density calculation was tested
+  during `prepareSceneGeometry` on 128 distinct meshes totaling 640,000 mapped triangles, using
+  the recording device. The isolated calculation fell from about 5.9–6.7 ms serial to 2.8–3.0 ms
+  in one three-sample sweep, but five alternating process pairs showed no clear full-upload gain:
+  the median of each process's third upload was 64.5 ms before and 62.8 ms with the prototype,
+  with much larger outliers in both. The prototype was discarded; these synthetic numbers do
+  not measure GPU upload or first visible frame. Profile larger file-backed scenes before
+  introducing parallel work or delaying the first primitive to calculate every density in advance.
 - Evidence: RTX 4050 `prismbench` on a file-backed tern inlet at 960x540, with fresh local
   asset-cook and shader caches then reused, returned its first readback at 3.30 s cold and
   45/44 ms warm, measured from import. Device and renderer opening took another 1.92 s cold
@@ -474,10 +529,9 @@ window samples the scene texture directly. Headless callers can request CPU read
   Build a level manifest of canonical variants and replay cold, SPIR-V-only warm and
   native-warm entries. Change driver identity and one shader source separately. Count
   synchronous builds, neutral fallback frames and first correct material at each camera.
-  Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
-  Exercise 16,383, 16,384 and 16,385 entries in Release across zone changes with old lists in
-  flight. Verify admission failure or fallback before index overflow. Never reuse a live slot or
-  corrupt draw sorting, coverage or picking.
+  Exercise high indices and aliases during zone changes with old lists in flight on hardware.
+  Verify draw sorting, coverage and picking, and measure grouping when different full indices
+  share the sort key's low pipeline bits. Never reuse a live slot.
   Include actual attachment formats and sample counts in the manifest. Separate shader
   generation, native variant creation and binding. Inject truncated and read-only stores.
   Verify temporary pipelines preserve depth, shadows, alpha coverage and transparent
@@ -1551,6 +1605,20 @@ window samples the scene texture directly. Headless callers can request CPU read
   three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
   the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
   frames; measure mixed and all-streamed Unreal views separately.
+- Evidence: `Renderer.streamingAllowsOverlap` rejects early preparation whenever any image or
+  mesh streaming entry is active, including fully resident entries. The functional renderer test
+  confirms that an active cell disables overlap and that it resumes after the last cell retires.
+  This is a conservative ownership boundary: publication at handover can change the resources
+  and lists that early preparation reads. Separate or snapshot those reads and mutations before
+  allowing a loaded streamed world to overlap frames; measure the effect on a moving `View`
+  with identical poses and residency. The test proves the scheduling choice, not its cost.
+- Evidence: a native Linux probe of `RaySelection.update` with one million slots compared the
+  existing temporary bitmap with an in-place bitmap and atomic change flag. Across five
+  alternating process pairs, each reporting three 20-update averages, the median stable-selection
+  cost was 1.46 ms before and 1.49 ms after; when half the slots changed each update it was
+  2.82 ms before and 3.12 ms after. The in-place variant was discarded. Avoiding only the
+  125,000-byte temporary bitmap did not improve this scan; investigate spatial selection or
+  reuse across small camera moves, preserving boundary changes and ray identity.
 - Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
   RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
   with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491
@@ -1877,6 +1945,18 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.212 — Release host data that loading and streaming no longer read
 
 - Tags: #optim #memory #3d #streaming
+- Progress: frame-only world mirrors in `View` release the producer's node parents, world
+  transforms, reachability, visibility and refresh revisions after a full handoff. The producer
+  keeps them; placement maps and deformation palettes stay in the mirrors for rays and drawing.
+  Public `WorldHandoff.receive` and `receiveFrame` keep their previous full snapshot. The first
+  handoff still copies those arrays before releasing them; later relays from the reduced mirror
+  do not copy them.
+- Evidence: a native Linux synthetic run with 200,000 nodes, one producer, one mirror and two
+  frame relays retained 46.8 MB of these arrays before and none in the render-only mirrors.
+  Across three alternating process pairs, resident and peak RSS at the final snapshot fell by
+  31–44 MiB. The individual node transforms were simple translations. This is not a measurement
+  of an Unreal level, and the first copy's transient peak remains. A single-mirror sample
+  returned the arrays to the allocator but did not reduce RSS.
 - Evidence: a reading audit of 2026-12-31, not measured. The first upload of a still world now writes its draw
   records in chunks and keeps no mirror; its upload staging, about 280 MB for two million slots, still lives until
   the submission. `RenderWorld` keeps per-slot columns that stay zero in a still world, about 25 bytes a slot, and

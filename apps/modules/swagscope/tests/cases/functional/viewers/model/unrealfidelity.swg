@@ -539,10 +539,18 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     volume.bounds.add({1, 1, 1})
     volume.meter.minEv100     = 9
     volume.meter.compensation = 2
-    volume.look = {written: .Main, gain: {3, 3, 3}, weight: 1}
+    // The contrast is saved without being overridden, and changes nothing.
+    volume.look = {written: .Gain, gain: {3, 3, 3}, contrast: {0.8, 0.8, 0.8}, weight: 1}
     lighting.localVolumes.add(volume)
 
-    let grade = ColorGrade{look: {written: .Main, gain: {1.5, 1.5, 1.5}}}
+
+    // A camera in the brush writes its shadows over the gain of the volume.
+    scene.nodes.add({translation: Vector3{10, 0, 0}, camera: 0})
+    scene.roots.add(1)
+    scene.cameras.add({})
+    lighting.cameraLooks.add({node: 1, look: {written: .ShadowGain, shadowGain: {2, 2, 2}, weight: 1}})
+
+    let grade = ColorGrade{look: {written: .Gain, gain: {1.5, 1.5, 1.5}}}
     lighting.finishMetering(ref scene, ref grade)
     Swag.require(scene.metering.enabled and scene.meteringVolumes.count == 1)
     let local = ref scene.meteringVolumes[0]
@@ -550,6 +558,10 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(local.metering.minEv100 == 9 and local.metering.maxEv100 == scene.metering.maxEv100)
     Swag.require(Math.abs(local.metering.compensation - scene.metering.compensation - 1) < 1e-5)
     Swag.require((local.metering.colorGain - Vector3{2, 2, 2}).length() < 1e-5)
+    Swag.require((local.metering.colorPower - Vector3.One).length() < 1e-5)
+    let camera = ref scene.cameras[0].metering
+    Swag.require(camera.overrideGrade and (camera.grade.colorGain - Vector3{2, 2, 2}).length() < 1e-5)
+    Swag.require((camera.grade.shadowGain - Vector3{4, 4, 4}).length() < 1e-5 and camera.grade.shadowRange == 0.09)
 }
 
 // The white balance keeps a gray under daylight, and cools a picture lit by a warmer white.
@@ -792,7 +804,7 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     var mounts: ProjectMounts
     var parameters: MaterialParameters
     var package = linkedMaterialGraph(false)
-    var frame = MaterialGraphScope{package: ref package}
+    var frame = MaterialGraphScope{source: ref package}
     let input: [8] u8 = [6, 0, 0, 0, 0, 0, 0, 0]
     var graph = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
     package.names[12] = String.from("MaterialExpressionPanner")
@@ -801,7 +813,7 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(Utf8.contains(graph.code.toString(), "input.time"))
     package.names[12] = String.from("MaterialExpressionFresnel")
     var other = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
-    var fresnel = MaterialGraphScope{package: ref package}
+    var fresnel = MaterialGraphScope{source: ref package}
     let factor = expect other.lower(ref fresnel, input, 0)
     Swag.require(factor.variation == .Fragment and factor.components == 1)
     Swag.require(Utf8.contains(other.code.toString(), "input.shadingNormal"))
@@ -919,7 +931,7 @@ private func verifyImportedBlend(custom: bool)
     let device = expect Prism.openCpuDevice()
     defer Gpu.CpuDevice.close(device)
     var renderer = expect Prism.Renderer.create(device, {quality: .Low, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.upload(ref scene)
     let gpu: Prism.IDevice = device
     let target = expect gpu.createTarget({width: 64, height: 64})

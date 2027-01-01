@@ -241,6 +241,11 @@ struct VolumeParameters
         attenuationDistance: f32     = Swag.F32.Inf     // Distance light travels before its color becomes `attenuationColor`.
         attenuationColor:    Vector3 = {1, 1, 1}        // Linear color that white light takes after `attenuationDistance`.
         refractionPlane:     bool                       // Stop the projected transmission ray at local Z = 0 if it crosses from positive Z within `thickness`.
+
+        // The surface is the top of a liquid that reaches down to the opaque surfaces behind it, `thickness` deep at most. Its depth is
+        // the one of the scene, its base color leaves the light through it alone, and the light crosses it on its way down as well.
+        // `refractionPlane` is then ignored.
+        fillsScene:          bool
     }
 }
 
@@ -519,7 +524,8 @@ impl Material
     // Reports whether shading reads the tangent frame of the surface.
     //
     // A normal texture, a clearcoat normal texture under a clearcoat layer, anisotropy and fibers orient
-    // their values along the tangent; an unlit material reads none. A primitive drawn with such a
+    // their values along the tangent, and a material shader can write a tangent-space normal; an unlit
+    // material reads none. A primitive drawn with such a
     // material needs tangents, which [[Prism.Primitive.generateTangents]] provides when the source
     // file has none.
     mtd const readsTangentFrame()->bool
@@ -530,6 +536,7 @@ impl Material
         }
 
         return .texture(.Normal).isPresent() or
+               .materialShader != NoMaterialShader or
                (.clearcoat.factor > 0 and .texture(.ClearcoatNormal).isPresent()) or
                .anisotropy.strength > 0 or
                .fiber.enabled

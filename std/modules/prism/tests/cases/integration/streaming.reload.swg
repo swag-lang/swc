@@ -100,7 +100,7 @@ func replaceableImage(files: *DocumentFiles, name: string, color: Pixel.Color)->
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1, toneMapper: .Clamp}
+    let settings = RenderSettings{mode: .Neutral, samples: 1, toneMapper: .Clamp}
     let views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: front, settings: settings},
         {view: renderer.createView(), camera: camera, target: side, settings: settings}]
@@ -161,7 +161,7 @@ func replaceableImage(files: *DocumentFiles, name: string, color: Pixel.Color)->
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1, toneMapper: .Clamp}
+    let settings = RenderSettings{mode: .Neutral, samples: 1, toneMapper: .Clamp}
     let views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: front, settings: settings},
         {view: renderer.createView(), camera: camera, target: side, settings: settings}]

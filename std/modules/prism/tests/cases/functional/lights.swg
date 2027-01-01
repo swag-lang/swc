@@ -99,6 +99,15 @@ func litScene()->Scene
     Swag.require(RenderLight.from(Light{kind: .Directional}).reach(1) == Swag.F32.Max)
 }
 
+// The range of a light fades it by the window of glTF, or by the square of it.
+#test
+{
+    let linear  = Shading.LightRecord{position: [0, 0, 0, 4], kind: cast(u32, LightKind.Point)}
+    let squared = Shading.LightRecord{position: [0, 0, 0, 4], kind: cast(u32, LightKind.Point) | 0x200}
+    Swag.require(linear.window(2) == 15.0 / 16 and squared.window(2) == 225.0 / 256)
+    Swag.require(linear.window(5) == 0 and squared.window(5) == 0)
+}
+
 // Refreshing a moved or hidden node moves or removes its light, and showing it again adds one.
 #test
 {
@@ -251,6 +260,28 @@ func litScene()->Scene
     Swag.require(round.isDirectional() and round.isSized())
     Swag.require(Math.abs(round.axisX.w - Angle.fromDegrees(1).sin()) < 1e-6)
     Swag.require(Math.abs(round.axisY.w - Angle.fromDegrees(1).cos()) < 1e-6)
+}
+
+// The barn doors of a rectangle hide it from the points beside their opening: a point in front sees all of it, one on the side a part,
+// and one behind a door nothing. Doors that are wide open hide nothing.
+#test
+{
+    var world: RenderWorld
+    let place = Matrix4x4.createIdentity()
+    let shut  = world.addLight(Light{kind: .Rect, width: 2, height: 2, intensity: 5, barnDoorAngle: Angle.fromDegrees(45), barnDoorLength: 1}, place)
+    let open  = world.addLight(Light{kind: .Rect, width: 2, height: 2, intensity: 5, barnDoorAngle: Angle.fromDegrees(90), barnDoorLength: 1}, place)
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    let doors = grid.gpuLights[grid.lightIndex(shut.slot)]
+    let none  = grid.gpuLights[grid.lightIndex(open.slot)]
+
+    // The light faces -Z: `toLight` of a point in front of it has a positive z.
+    Swag.require(Math.abs(doors.opening([0, 0, 4]).share - 1) < 1e-4)
+    let side = doors.opening([-8, 0, 4]).share
+    Swag.require(side > 0 and side < 0.9)
+    Swag.require(Math.abs(doors.opening([8, 0, 4]).share - side) < 1e-4)
+    Swag.require(doors.opening([-40, 0, 4]).share < 1e-4)
+    Swag.require(none.opening([-40, 0, 4]).share == 1)
 }
 
 // Changing a light's parameters keeps where it stands; an area light reaches as far as a point

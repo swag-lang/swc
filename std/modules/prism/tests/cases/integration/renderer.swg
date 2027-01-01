@@ -63,7 +63,7 @@ func redCube()->Prism.Scene
     let dark = expect Prism.readTarget(gpu, target)
     Swag.require(dark.pixelColor(32, 24).r < 10)
 
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let preview = expect Prism.readTarget(gpu, target)
     let bright  = preview.pixelColor(32, 24)

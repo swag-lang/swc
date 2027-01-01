@@ -1,0 +1,1 @@
+Poussé 8362a71d2e : ombres classiques de la coupe GPU avant les commandes indirect-count ; sur Mesa une cascade était vide. Tests shadowclassic avant/après, multi-chunks et pages virtuelles verts. Ce lot est sur master si tu actives les ombres sur le corridor.

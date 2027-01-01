@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -76,15 +77,17 @@ private func addChoice(module: *IrModule, shape: BaseShape)
         optimizeSafely(ref optimized)
         for index in 1_u64 until 4
         {
-            var expected = 0_u64
-            for variant, i in [ref original, ref module, ref optimized]
-            {
-                var cells = [10_u64, 11, 12, 13]
-                let place = cast(u64, ref cells)
-                let found = runOver(variant, 0, cells, [place, index, place]) - (shape == .Returned or shape == .Variable ? place : 0)
-                expected = i == 0 ? found : expected
-                Swag.require(found == expected)
-            }
+            var originalCells  = [10_u64, 11, 12, 13]
+            var sunkCells      = originalCells
+            var optimizedCells = originalCells
+            let originalPlace  = cast(u64, ref originalCells)
+            let sunkPlace      = cast(u64, ref sunkCells)
+            let optimizedPlace = cast(u64, ref optimizedCells)
+            let adjustment     = shape == .Returned or shape == .Variable
+            let expected       = runOver(ref original, 0, originalCells, [originalPlace, index, originalPlace]) - (adjustment ? originalPlace : 0)
+            let sunk           = runOver(ref module, 0, sunkCells, [sunkPlace, index, sunkPlace]) - (adjustment ? sunkPlace : 0)
+            let found          = runOver(ref optimized, 0, optimizedCells, [optimizedPlace, index, optimizedPlace]) - (adjustment ? optimizedPlace : 0)
+            Swag.require(sunk == expected and found == expected)
         }
     }
 }

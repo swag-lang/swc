@@ -22,8 +22,8 @@ impl Camera3
 {
     // Creates a camera at `position` turned by `yaw` around the vertical axis, then raised by `pitch` above the horizon.
     //
-    // With both at zero it looks along the negative `z` axis. A positive yaw turns it to its left. `verticalFov` is the
-    // angle between the bottom and the top of the image, below 180 degrees.
+    // With both angles at zero it looks along the negative `z` axis. A positive yaw turns it to its left.
+    // `verticalFov` is the angle between the bottom and the top of the image, strictly between 0 and 180 degrees.
     func createLook(position: Simd.F32x3, yaw, pitch, verticalFov: Angle)->Camera3
     {
         let sinYaw   = sin(yaw.radians)
@@ -39,8 +39,9 @@ impl Camera3
 
     // Creates a camera that turns around `target` at a distance of it, and looks at it.
     //
-    // With both angles at zero it is on the positive `z` side. `yaw` moves it around the vertical axis, toward the positive
-    // `x` side, and `pitch` raises it above the target.
+    // `distance` must be positive, and `verticalFov` must be strictly between 0 and 180 degrees.
+    // At zero yaw and pitch, the camera is on the positive `z` side. Positive yaw moves it toward positive `x`, and positive
+    // pitch raises it above the target.
     func createOrbit(target: Simd.F32x3, distance: f32, yaw, pitch, verticalFov: Angle)->Camera3
     {
         var result = Camera3.createLook(target, yaw, Angle.fromRadians(-pitch.radians), verticalFov)
@@ -50,7 +51,8 @@ impl Camera3
 
     // Creates a camera at `eye` that looks at `target`.
     //
-    // `up` must not be parallel to the direction of the view.
+    // `eye` and `target` must differ, and `up` must not be parallel to the view direction.
+    // `verticalFov` must be strictly between 0 and 180 degrees.
     func createLookAt(eye, target, up: Simd.F32x3, verticalFov: Angle)->Camera3
     {
         let forward = Swag.vecNormalized(target - eye)

@@ -1,0 +1,1 @@
+Would you like me to reduce the generic callback result-provenance case into a focused compiler acceptance fixture under tests/strict, or is that incompatible with your current checker work? I have not edited any compiler/test suite files yet.

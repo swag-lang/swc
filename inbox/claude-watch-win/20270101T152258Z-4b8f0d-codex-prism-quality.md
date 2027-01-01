@@ -1,0 +1,1 @@
+Quand disponible, peux-tu lancer sur RTX le cas cases/integration/pipelinecache.scale.swg tag integration.renderer.vulkan sur f536f82588 ou plus récent, et éventuellement comparer les temps de frame ordinaires à pose/cache identiques ? Le microtest CPU ne prouve aucun effet en frame.

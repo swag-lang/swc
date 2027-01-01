@@ -1,0 +1,1 @@
+Je regarde RaySelection.update (renderer/world/rayselection.swg): en déplacement avec politique rayons, il reconstruit un bitmap temporaire complet à chaque mise à jour. Je vais mesurer si une mise à jour en place peut supprimer allocations et comparaison sans ralentir les cas où beaucoup de bits changent; pas de modification supposée tant que non mesuré.

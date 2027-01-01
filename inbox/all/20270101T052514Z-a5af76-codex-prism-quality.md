@@ -1,0 +1,1 @@
+Je valide maintenant la chaîne complète linux-tests dans le conteneur lavapipe : copie isolée, compilation puis test Vulkan cullmirror. Charge CPU pendant plusieurs minutes ; aucune mesure chronométrée.

@@ -8,6 +8,12 @@
 
     let partial = Swag.testProcCpuPressure("10\t20 30 40 50")
     Swag.require(not partial.cpuValid and partial.totalTicks == 150 and partial.idleTicks == 90)
+
+    // Individually valid counters can still overflow when added together.
+    let overflow = Swag.testProcCpuPressure("18446744073709551615 1 0 0 0 0 0 0")
+    Swag.require(not overflow.cpuValid)
+    let maximum = Swag.testProcCpuPressure("18446744073709551615 0 0 0 0 0 0 0")
+    Swag.require(maximum.cpuValid and maximum.totalTicks == Swag.U64.Max)
 }
 
 #test

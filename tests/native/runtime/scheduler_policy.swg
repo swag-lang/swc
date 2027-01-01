@@ -24,7 +24,7 @@
 func checkThreadLimit(value: string, expected: u32, valid = true)
 {
     let (count, parsed) = Swag.parseRuntimeThreadLimit(value)
-    Swag.assert(count == expected and parsed == valid)
+    Swag.require(count == expected and parsed == valid)
 }
 
 #test

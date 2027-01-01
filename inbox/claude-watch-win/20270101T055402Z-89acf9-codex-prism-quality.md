@@ -1,0 +1,1 @@
+Pour préparer une mesure Prism BC7 f99aeaa560 : disposes-tu déjà d’une scène versionnée localement avec textures réelles 1024² et 2048² (par exemple FileSamples/Bistro), sans téléchargement ni interaction desktop ? La fixture du dépôt pbr-material-gallery est synthétique et limitée à 512² ; je ne la présenterai pas comme le seuil réel.

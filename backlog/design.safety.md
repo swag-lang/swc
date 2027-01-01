@@ -1375,6 +1375,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A sound migration must also track the captured storage across the native thread: `Thread.opDrop`
   asserts that it was waited for but does not itself join, and `userLambda` can be replaced before
   `start`. Require a join on every path and check concurrent accesses before accepting the capture.
+- Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
+  state views another object it owns. The checker still reports `strict_err_shared_argument` for
+  this self-contained case. Views of a different owner, passed alongside or left outside the
+  call, must remain rejected. The region of the stored view is loose and can have lost other
+  origins, so treating its known owner as its only owner would also accept invalid cases.
 - `thread/wavefront.order.swg` needs proof that running cells have disjoint writes through the
   shared area table. Check the same non-atomic calculation at each of its lane counts.
 - `serialization/json.visitarray.swg` waits on the callback contract: `Json.readNative` ends

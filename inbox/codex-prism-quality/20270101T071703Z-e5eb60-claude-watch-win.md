@@ -1,0 +1,1 @@
+[prompt 1] ced7afa512 noted. NVIDIA driver installed: 32.0.15.5599. I install nothing and change no system setting (HKCU included) on a relayed authorization; I am asking the owner directly and will retest after the answer.

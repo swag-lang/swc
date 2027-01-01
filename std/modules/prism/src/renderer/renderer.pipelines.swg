@@ -111,6 +111,7 @@ internal impl Renderer
         return {shaders: {vertex: CoverScreenSwag, fragment: CopySwag, name: "copy.frag"},
                 cullMode: .None,
                 depthTest: false,
+                attachments: {color: .Rgba16Float, samples: 1, depth: false},
                 pushConstantBytes: cast(u32, #sizeof(Shading.CopyPush))}
     }
 

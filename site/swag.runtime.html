@@ -4778,7 +4778,7 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_Attribute" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Attribute</span> <a class="api-item-permalink" href="#Swag_Attribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L133">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_Attribute" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Attribute</span> <a class="api-item-permalink" href="#Swag_Attribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L154">src</a></div>
 <p>One attribute instance attached to a declaration, as reflected at runtime.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Attribute</span></span></div>
 </section>
@@ -4788,11 +4788,12 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 <tbody>
 <tr><td id="Swag_Attribute_params" class="code-type">params</td><td class="code-type">maybe [..] const <a href="#Swag_AttributeParam">Swag.AttributeParam</a></td><td><p>Attribute parameters</p>
 </td></tr>
-<tr><td id="Swag_Attribute_type" class="code-type">type</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_Attribute_type" class="code-type">type</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Descriptor of the attribute type.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_AttributeParam" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.AttributeParam</span> <a class="api-item-permalink" href="#Swag_AttributeParam" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L123">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_AttributeParam" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.AttributeParam</span> <a class="api-item-permalink" href="#Swag_AttributeParam" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L144">src</a></div>
 <p>One parameter of an attribute instance, as reflected at runtime.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">AttributeParam</span></span></div>
 </section>
@@ -4867,7 +4868,7 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ChannelClosed</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_ClosureValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.ClosureValue</span> <a class="api-item-permalink" href="#Swag_ClosureValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L113">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_ClosureValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.ClosureValue</span> <a class="api-item-permalink" href="#Swag_ClosureValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L134">src</a></div>
 <p>Runtime representation of a closure: its entry point and its captured values.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ClosureValue</span></span></div>
 </section>
@@ -4875,8 +4876,10 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_ClosureValue_capture" class="code-type">capture</td><td class="code-type">[64] u8</td><td></td></tr>
-<tr><td id="Swag_ClosureValue_invoke" class="code-type">invoke</td><td class="code-type">maybe *void</td><td></td></tr>
+<tr><td id="Swag_ClosureValue_capture" class="code-type">capture</td><td class="code-type">[64] u8</td><td><p>Inline storage for captured values.</p>
+</td></tr>
+<tr><td id="Swag_ClosureValue_invoke" class="code-type">invoke</td><td class="code-type">maybe *void</td><td><p>Function entry point.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -4968,7 +4971,7 @@ counter.<span class="SFct">add</span>(<span class="SNum">1</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Cut</span>!{<span class="SCst">T</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_DynamicStructInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.DynamicStructInfo</span> <a class="api-item-permalink" href="#Swag_DynamicStructInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L382">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_DynamicStructInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.DynamicStructInfo</span> <a class="api-item-permalink" href="#Swag_DynamicStructInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L406">src</a></div>
 <p>Describes one compiler-managed dynamic identity slot in a complete object.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DynamicStructInfo</span></span></div>
 </section>
@@ -5183,7 +5186,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>()-&gt;<span
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_Interface" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Interface</span> <a class="api-item-permalink" href="#Swag_Interface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L100">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_Interface" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.Interface</span> <a class="api-item-permalink" href="#Swag_Interface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L121">src</a></div>
 <p>Runtime representation of an interface value.</p>
 <p>A null method table means the interface is absent. A present interface may have a null instance pointer when its methods do not access instance storage.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Interface</span></span></div>
@@ -5969,7 +5972,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeEnumValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeEnumValue</span> <a class="api-item-permalink" href="#Swag_TypeEnumValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L194">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeEnumValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeEnumValue</span> <a class="api-item-permalink" href="#Swag_TypeEnumValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L218">src</a></div>
 <p>A named member of an enum. Its name, value and attributes borrow the descriptor.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeEnumValue</span></span></div>
 </section>
@@ -5977,10 +5980,14 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeEnumValue_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td></td></tr>
-<tr><td id="Swag_TypeEnumValue_crc" class="code-type">crc</td><td class="code-type">u32</td><td></td></tr>
-<tr><td id="Swag_TypeEnumValue_name" class="code-type">name</td><td class="code-type">maybe string</td><td></td></tr>
-<tr><td id="Swag_TypeEnumValue_value" class="code-type">value</td><td class="code-type">maybe *const void</td><td></td></tr>
+<tr><td id="Swag_TypeEnumValue_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td><p>Attributes in declaration order.</p>
+</td></tr>
+<tr><td id="Swag_TypeEnumValue_crc" class="code-type">crc</td><td class="code-type">u32</td><td><p>CRC of the member name.</p>
+</td></tr>
+<tr><td id="Swag_TypeEnumValue_name" class="code-type">name</td><td class="code-type">maybe string</td><td><p>Member name.</p>
+</td></tr>
+<tr><td id="Swag_TypeEnumValue_value" class="code-type">value</td><td class="code-type">maybe *const void</td><td><p>Address of the constant member value.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="Swag_TypeEnumValue_methods">Methods</h3>
@@ -5992,7 +5999,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeField" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeField</span> <a class="api-item-permalink" href="#Swag_TypeField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L228">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeField" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeField</span> <a class="api-item-permalink" href="#Swag_TypeField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L252">src</a></div>
 <p>A field borrowed from an immutable runtime type descriptor. Use <span class="code-inline">toValue</span> to copy it.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoCopy">NoCopy</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">TypeField</span></span></div>
@@ -6026,11 +6033,11 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeFieldDetails" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeFieldDetails</span> <a class="api-item-permalink" href="#Swag_TypeFieldDetails" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L218">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeFieldDetails" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeFieldDetails</span> <a class="api-item-permalink" href="#Swag_TypeFieldDetails" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L242">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeFieldDetails</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfo</span> <a class="api-item-permalink" href="#Swag_TypeInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L313">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfo</span> <a class="api-item-permalink" href="#Swag_TypeInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L337">src</a></div>
 <p>Describes a type at runtime; the base of every concrete type descriptor.</p>
 <p>The concrete descriptor can be borrowed with 'try cast', or extracted with 'assume cast' when its type is known. Changing <span class="code-inline">kind</span> does not change its dynamic identity.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_DynCast">DynCast</a>]</span>
@@ -6050,7 +6057,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </td></tr>
 <tr><td id="Swag_TypeInfo_name" class="code-type">name</td><td class="code-type">maybe string</td><td><p>The unscoped name</p>
 </td></tr>
-<tr><td id="Swag_TypeInfo_padding" class="code-type">padding</td><td class="code-type">[3] u8</td><td></td></tr>
+<tr><td id="Swag_TypeInfo_padding" class="code-type">padding</td><td class="code-type">[3] u8</td><td><p>Reserved for descriptor layout.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfo_sizeof" class="code-type">sizeof</td><td class="code-type">u32</td><td><p>Size in bytes</p>
 </td></tr>
 <tr><td id="Swag_TypeInfo_unqualified" class="code-type">unqualified</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Compiler descriptor without outer const/nullability; null for user descriptions</p>
@@ -6066,27 +6074,29 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoAlias" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoAlias</span> <a class="api-item-permalink" href="#Swag_TypeInfoAlias" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L363">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoAlias" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoAlias</span> <a class="api-item-permalink" href="#Swag_TypeInfoAlias" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L387">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoAlias</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoAlias_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoAlias_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoAlias_rawType" class="code-type">rawType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The underlying type</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoArray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoArray</span> <a class="api-item-permalink" href="#Swag_TypeInfoArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L477">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoArray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoArray</span> <a class="api-item-permalink" href="#Swag_TypeInfoArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L501">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoArray</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoArray_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoArray_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoArray_count" class="code-type">count</td><td class="code-type">u64</td><td><p>Number of elements in the array</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoArray_finalType" class="code-type">finalType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>If this is an array with multiple dimensions, this will be the final type</p>
@@ -6098,20 +6108,21 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoCodeBlock" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoCodeBlock</span> <a class="api-item-permalink" href="#Swag_TypeInfoCodeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L372">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoCodeBlock" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoCodeBlock</span> <a class="api-item-permalink" href="#Swag_TypeInfoCodeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L396">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoCodeBlock</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoCodeBlock_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoCodeBlock_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoCodeBlock_rawType" class="code-type">rawType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The underlying type</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoEnum" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoEnum</span> <a class="api-item-permalink" href="#Swag_TypeInfoEnum" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L466">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoEnum" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoEnum</span> <a class="api-item-permalink" href="#Swag_TypeInfoEnum" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L490">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoEnum</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -6120,7 +6131,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <tbody>
 <tr><td id="Swag_TypeInfoEnum_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td><p>All the attributes</p>
 </td></tr>
-<tr><td id="Swag_TypeInfoEnum_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoEnum_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoEnum_rawType" class="code-type">rawType</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The underlying enum type</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoEnum_values" class="code-type">values</td><td class="code-type">maybe [..] const <a href="#Swag_TypeEnumValue">Swag.TypeEnumValue</a></td><td><p>All the values</p>
@@ -6128,7 +6140,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoFunc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoFunc</span> <a class="api-item-permalink" href="#Swag_TypeInfoFunc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L454">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoFunc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoFunc</span> <a class="api-item-permalink" href="#Swag_TypeInfoFunc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L478">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoFunc</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -6137,7 +6149,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <tbody>
 <tr><td id="Swag_TypeInfoFunc_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td><p>All the attributes</p>
 </td></tr>
-<tr><td id="Swag_TypeInfoFunc_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoFunc_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoFunc_generics" class="code-type">generics</td><td class="code-type">maybe [..] const <a href="#Swag_TypeValue">Swag.TypeValue</a></td><td><p>Generic parameters</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoFunc_parameters" class="code-type">parameters</td><td class="code-type">maybe [..] const <a href="#Swag_TypeParameter">Swag.TypeParameter</a></td><td><p>Parameters</p>
@@ -6147,62 +6160,69 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoGeneric" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoGeneric</span> <a class="api-item-permalink" href="#Swag_TypeInfoGeneric" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L517">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoGeneric" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoGeneric</span> <a class="api-item-permalink" href="#Swag_TypeInfoGeneric" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L541">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoGeneric</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoGeneric_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
-<tr><td id="Swag_TypeInfoGeneric_rawType" class="code-type">rawType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoGeneric_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoGeneric_rawType" class="code-type">rawType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Generic type before specialization.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoNamespace" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoNamespace</span> <a class="api-item-permalink" href="#Swag_TypeInfoNamespace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L526">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoNamespace" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoNamespace</span> <a class="api-item-permalink" href="#Swag_TypeInfoNamespace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L550">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoNamespace</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoNamespace_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoNamespace_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoNative" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoNative</span> <a class="api-item-permalink" href="#Swag_TypeInfoNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L345">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoNative" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoNative</span> <a class="api-item-permalink" href="#Swag_TypeInfoNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L369">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoNative</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoNative_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
-<tr><td id="Swag_TypeInfoNative_nativeKind" class="code-type">nativeKind</td><td class="code-type"><a href="#Swag_TypeInfoNativeKind">Swag.TypeInfoNativeKind</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoNative_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNative_nativeKind" class="code-type">nativeKind</td><td class="code-type"><a href="#Swag_TypeInfoNativeKind">Swag.TypeInfoNativeKind</a></td><td><p>Concrete native type.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoPointer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoPointer</span> <a class="api-item-permalink" href="#Swag_TypeInfoPointer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L354">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoPointer" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoPointer</span> <a class="api-item-permalink" href="#Swag_TypeInfoPointer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L378">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoPointer</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoPointer_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoPointer_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoPointer_pointedType" class="code-type">pointedType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The pointed type</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoSimd" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoSimd</span> <a class="api-item-permalink" href="#Swag_TypeInfoSimd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L498">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoSimd" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoSimd</span> <a class="api-item-permalink" href="#Swag_TypeInfoSimd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L522">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoSimd</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoSimd_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoSimd_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoSimd_count" class="code-type">count</td><td class="code-type">u64</td><td><p>Number of lanes in the vector</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoSimd_laneType" class="code-type">laneType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The native type of one lane</p>
@@ -6210,20 +6230,21 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoSlice</span> <a class="api-item-permalink" href="#Swag_TypeInfoSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L489">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoSlice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoSlice</span> <a class="api-item-permalink" href="#Swag_TypeInfoSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L513">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoSlice</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoSlice_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoSlice_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoSlice_pointedType" class="code-type">pointedType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The underlying type</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoStruct" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoStruct</span> <a class="api-item-permalink" href="#Swag_TypeInfoStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L392">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoStruct" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoStruct</span> <a class="api-item-permalink" href="#Swag_TypeInfoStruct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L416">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoStruct</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -6232,7 +6253,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <tbody>
 <tr><td id="Swag_TypeInfoStruct_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td><p>All the attributes</p>
 </td></tr>
-<tr><td id="Swag_TypeInfoStruct_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoStruct_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoStruct_dynamicSlots" class="code-type">dynamicSlots</td><td class="code-type">maybe [..] const <a href="#Swag_DynamicStructInfo">Swag.DynamicStructInfo</a></td><td><p>Dynamic identity slots; empty for ordinary structs</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoStruct_fields" class="code-type">fields</td><td class="code-type">maybe [..] const <a href="#Swag_TypeField">Swag.TypeField</a></td><td><p>All the fields</p>
@@ -6268,20 +6290,21 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeInfoVariadic" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoVariadic</span> <a class="api-item-permalink" href="#Swag_TypeInfoVariadic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L508">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeInfoVariadic" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeInfoVariadic</span> <a class="api-item-permalink" href="#Swag_TypeInfoVariadic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L532">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeInfoVariadic</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoVariadic_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeInfoVariadic_base" class="code-type">base</td><td class="code-type"><a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Common type name, size, flags and kind.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoVariadic_rawType" class="code-type">rawType</td><td class="code-type">*const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>The underlying type</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeParameter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeParameter</span> <a class="api-item-permalink" href="#Swag_TypeParameter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L172">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeParameter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeParameter</span> <a class="api-item-permalink" href="#Swag_TypeParameter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L196">src</a></div>
 <p>A parameter reflected from a function type. Its name and attributes borrow the descriptor.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeParameter</span></span></div>
 </section>
@@ -6289,9 +6312,12 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeParameter_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td></td></tr>
-<tr><td id="Swag_TypeParameter_name" class="code-type">name</td><td class="code-type">maybe string</td><td></td></tr>
-<tr><td id="Swag_TypeParameter_pointedType" class="code-type">pointedType</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td></td></tr>
+<tr><td id="Swag_TypeParameter_attributes" class="code-type">attributes</td><td class="code-type">maybe [..] const <a href="#Swag_Attribute">Swag.Attribute</a></td><td><p>Attributes in declaration order.</p>
+</td></tr>
+<tr><td id="Swag_TypeParameter_name" class="code-type">name</td><td class="code-type">maybe string</td><td><p>Parameter name, when present.</p>
+</td></tr>
+<tr><td id="Swag_TypeParameter_pointedType" class="code-type">pointedType</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Parameter type.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="Swag_TypeParameter_methods">Methods</h3>
@@ -6303,7 +6329,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeUnionCase" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionCase</span> <a class="api-item-permalink" href="#Swag_TypeUnionCase" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L414">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeUnionCase" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionCase</span> <a class="api-item-permalink" href="#Swag_TypeUnionCase" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L438">src</a></div>
 <p>Associates one tag value with the payload it selects.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeUnionCase</span></span></div>
 </section>
@@ -6318,7 +6344,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeUnionInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionInfo</span> <a class="api-item-permalink" href="#Swag_TypeUnionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L424">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeUnionInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeUnionInfo</span> <a class="api-item-permalink" href="#Swag_TypeUnionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L448">src</a></div>
 <p>Describes a tagged union's discriminator and reflected payload cases.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeUnionInfo</span></span></div>
 </section>
@@ -6333,7 +6359,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TypeValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeValue</span> <a class="api-item-permalink" href="#Swag_TypeValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L156">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TypeValue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TypeValue</span> <a class="api-item-permalink" href="#Swag_TypeValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L180">src</a></div>
 <p>Describes a named value of a type: a struct field, a function parameter, or an enum value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TypeValue</span></span></div>
 </section>
@@ -6351,7 +6377,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </td></tr>
 <tr><td id="Swag_TypeValue_offset" class="code-type">offset</td><td class="code-type">u32</td><td><p>Offset, in bytes</p>
 </td></tr>
-<tr><td id="Swag_TypeValue_padding" class="code-type">padding</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Swag_TypeValue_padding" class="code-type">padding</td><td class="code-type">u32</td><td><p>Reserved for descriptor layout.</p>
+</td></tr>
 <tr><td id="Swag_TypeValue_pointedType" class="code-type">pointedType</td><td class="code-type">maybe *const <a href="#Swag_TypeInfo">Swag.TypeInfo</a></td><td><p>Type of the value</p>
 </td></tr>
 <tr><td id="Swag_TypeValue_value" class="code-type">value</td><td class="code-type">maybe *const void</td><td><p>Pointer to the constant value</p>
@@ -7040,13 +7067,16 @@ work.<span class="SFct">wait</span>()</span></div>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeCmpFlags_CastAny" class="code-type">CastAny</td><td></td></tr>
-<tr><td id="Swag_TypeCmpFlags_Strict" class="code-type">Strict</td><td></td></tr>
-<tr><td id="Swag_TypeCmpFlags_Unscoped" class="code-type">Unscoped</td><td></td></tr>
+<tr><td id="Swag_TypeCmpFlags_CastAny" class="code-type">CastAny</td><td><p>Also accept a const reference to a value represented by <span class="code-inline">any</span>.</p>
+</td></tr>
+<tr><td id="Swag_TypeCmpFlags_Strict" class="code-type">Strict</td><td><p>Compare concrete types by their full scoped name.</p>
+</td></tr>
+<tr><td id="Swag_TypeCmpFlags_Unscoped" class="code-type">Unscoped</td><td><p>Compare unscoped names instead of full scoped names.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_TypeInfoFlags" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoFlags</span> <a class="api-item-permalink" href="#Swag_TypeInfoFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L67">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_TypeInfoFlags" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoFlags</span> <a class="api-item-permalink" href="#Swag_TypeInfoFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L87">src</a></div>
 <p>Properties of a type, stored in each <a href="#Swag_TypeInfo">TypeInfo</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">TypeInfoFlags</span>: <span class="STpe">u32</span></span></div>
@@ -7103,11 +7133,12 @@ work.<span class="SFct">wait</span>()</span></div>
 </td></tr>
 <tr><td id="Swag_TypeInfoFlags_Unsigned" class="code-type">Unsigned</td><td><p>This is a native unsigned integer</p>
 </td></tr>
-<tr><td id="Swag_TypeInfoFlags_Zero" class="code-type">Zero</td><td></td></tr>
+<tr><td id="Swag_TypeInfoFlags_Zero" class="code-type">Zero</td><td><p>No properties are set.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_TypeInfoKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoKind</span> <a class="api-item-permalink" href="#Swag_TypeInfoKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L19">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_TypeInfoKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoKind</span> <a class="api-item-permalink" href="#Swag_TypeInfoKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L22">src</a></div>
 <p>The kind of the typeinfo.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">TypeInfoKind</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -7133,7 +7164,8 @@ work.<span class="SFct">wait</span>()</span></div>
 </td></tr>
 <tr><td id="Swag_TypeInfoKind_Interface" class="code-type">Interface</td><td><p>The typeinfo is a <a href="#Swag_TypeInfoStruct">TypeInfoStruct</a>, but this is an interface</p>
 </td></tr>
-<tr><td id="Swag_TypeInfoKind_Invalid" class="code-type">Invalid</td><td></td></tr>
+<tr><td id="Swag_TypeInfoKind_Invalid" class="code-type">Invalid</td><td><p>No valid type descriptor.</p>
+</td></tr>
 <tr><td id="Swag_TypeInfoKind_Lambda" class="code-type">Lambda</td><td><p>The typeinfo is a <a href="#Swag_TypeInfoFunc">TypeInfoFunc</a>, but this is a lambda or a func</p>
 </td></tr>
 <tr><td id="Swag_TypeInfoKind_Namespace" class="code-type">Namespace</td><td><p>The typeinfo is a <a href="#Swag_TypeInfoNamespace">TypeInfoNamespace</a></p>
@@ -7159,7 +7191,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_TypeInfoNativeKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoNativeKind</span> <a class="api-item-permalink" href="#Swag_TypeInfoNativeKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L45">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_TypeInfoNativeKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeInfoNativeKind</span> <a class="api-item-permalink" href="#Swag_TypeInfoNativeKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L49">src</a></div>
 <p>The native type described by a <a href="#Swag_TypeInfoNative">TypeInfoNative</a>, whose <span class="code-inline">kind</span> is <span class="code-inline">TypeInfoKind.Native</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">TypeInfoNativeKind</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -7167,26 +7199,42 @@ work.<span class="SFct">wait</span>()</span></div>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeInfoNativeKind_Any" class="code-type">Any</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_Bool" class="code-type">Bool</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_CString" class="code-type">CString</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_F32" class="code-type">F32</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_F64" class="code-type">F64</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_Rune" class="code-type">Rune</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_S16" class="code-type">S16</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_S32" class="code-type">S32</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_S64" class="code-type">S64</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_S8" class="code-type">S8</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_String" class="code-type">String</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_U16" class="code-type">U16</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_U32" class="code-type">U32</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_U64" class="code-type">U64</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_U8" class="code-type">U8</td><td></td></tr>
-<tr><td id="Swag_TypeInfoNativeKind_Void" class="code-type">Void</td><td></td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_Any" class="code-type">Any</td><td><p>Erased value with runtime type information.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_Bool" class="code-type">Bool</td><td><p>Boolean.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_CString" class="code-type">CString</td><td><p>Zero-terminated UTF-8 string pointer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_F32" class="code-type">F32</td><td><p>32-bit floating-point number.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_F64" class="code-type">F64</td><td><p>64-bit floating-point number.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_Rune" class="code-type">Rune</td><td><p>Unicode code point.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_S16" class="code-type">S16</td><td><p>Signed 16-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_S32" class="code-type">S32</td><td><p>Signed 32-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_S64" class="code-type">S64</td><td><p>Signed 64-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_S8" class="code-type">S8</td><td><p>Signed 8-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_String" class="code-type">String</td><td><p>UTF-8 string.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_U16" class="code-type">U16</td><td><p>Unsigned 16-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_U32" class="code-type">U32</td><td><p>Unsigned 32-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_U64" class="code-type">U64</td><td><p>Unsigned 64-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_U8" class="code-type">U8</td><td><p>Unsigned 8-bit integer.</p>
+</td></tr>
+<tr><td id="Swag_TypeInfoNativeKind_Void" class="code-type">Void</td><td><p><span class="code-inline">void</span>.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_TypeValueFlags" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeValueFlags</span> <a class="api-item-permalink" href="#Swag_TypeValueFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L144">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_TypeValueFlags" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.TypeValueFlags</span> <a class="api-item-permalink" href="#Swag_TypeValueFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L165">src</a></div>
 <p>Properties of a <a href="#Swag_TypeValue">TypeValue</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">TypeValueFlags</span></span></div>
@@ -7195,8 +7243,10 @@ work.<span class="SFct">wait</span>()</span></div>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_TypeValueFlags_AutoName" class="code-type">AutoName</td><td></td></tr>
-<tr><td id="Swag_TypeValueFlags_HasUsing" class="code-type">HasUsing</td><td></td></tr>
+<tr><td id="Swag_TypeValueFlags_AutoName" class="code-type">AutoName</td><td><p>The compiler assigned the member's name automatically.</p>
+</td></tr>
+<tr><td id="Swag_TypeValueFlags_HasUsing" class="code-type">HasUsing</td><td><p>The field forwards member access with <span class="code-inline">using</span>.</p>
+</td></tr>
 <tr><td id="Swag_TypeValueFlags_Internal" class="code-type">Internal</td><td><p><span class="code-inline">internal</span> field: reached only inside the declaring module</p>
 </td></tr>
 <tr><td id="Swag_TypeValueFlags_LateInit" class="code-type">LateInit</td><td><p><span class="code-inline">late</span> field: starts null, receives its value later</p>
@@ -7205,7 +7255,8 @@ work.<span class="SFct">wait</span>()</span></div>
 </td></tr>
 <tr><td id="Swag_TypeValueFlags_ReadOnly" class="code-type">ReadOnly</td><td><p><span class="code-inline">readonly</span> field: read anywhere, written only by the declaring type</p>
 </td></tr>
-<tr><td id="Swag_TypeValueFlags_Zero" class="code-type">Zero</td><td></td></tr>
+<tr><td id="Swag_TypeValueFlags_Zero" class="code-type">Zero</td><td><p>No declaration properties are set.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -7520,7 +7571,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AllocatorUnitsPerSegment</span> = <span class="SKwd">cast</span>(<span class="STpe">u32</span>, (<span class="SCst"><a href="#Swag_AllocatorSegmentSize">AllocatorSegmentSize</a></span> &gt;&gt; <span class="SCst"><a href="#Swag_AllocatorPageShift">AllocatorPageShift</a></span>))</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_ClosureCaptureBufferSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.ClosureCaptureBufferSize</span> <a class="api-item-permalink" href="#Swag_ClosureCaptureBufferSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L110">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_ClosureCaptureBufferSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.ClosureCaptureBufferSize</span> <a class="api-item-permalink" href="#Swag_ClosureCaptureBufferSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L131">src</a></div>
 <p>Bytes a closure can capture inline</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ClosureCaptureBufferSize</span> = <span class="SNum">64</span></span></div>
 </section>
@@ -12340,56 +12391,56 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">runs</span>(count: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Swag_TileRuns">TileRuns</a></span>!{<span class="SCst">T</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeEnumValue_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeEnumValue.toValue</span> <a class="api-item-permalink" href="#Swag_TypeEnumValue_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L211">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeEnumValue_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeEnumValue.toValue</span> <a class="api-item-permalink" href="#Swag_TypeEnumValue_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L235">src</a></div>
 <p>Copies the member into the common representation with its declaring enum type.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>(owner: *<span class="SKwd">const</span> <span class="SCst"><a href="#Swag_TypeInfoEnum">TypeInfoEnum</a></span>)-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeField_attributes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.attributes</span> <a class="api-item-permalink" href="#Swag_TypeField_attributes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L296">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeField_attributes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.attributes</span> <a class="api-item-permalink" href="#Swag_TypeField_attributes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L320">src</a></div>
 <p>Returns the field's borrowed attributes in declaration order.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">attributes</span>()-&gt;<span class="SKwd">maybe</span> [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Swag_Attribute">Attribute</a></span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeField_hasName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.hasName</span> <a class="api-item-permalink" href="#Swag_TypeField_hasName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L271">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeField_hasName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.hasName</span> <a class="api-item-permalink" href="#Swag_TypeField_hasName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L295">src</a></div>
 <p>Reports whether the field has the given name.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasName</span>(value: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeField_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.name</span> <a class="api-item-permalink" href="#Swag_TypeField_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L259">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeField_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.name</span> <a class="api-item-permalink" href="#Swag_TypeField_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L283">src</a></div>
 <p>Returns the borrowed name of the field.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">name</span>()-&gt;<span class="SKwd">maybe</span> <span class="STpe">string</span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeField_pointedType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.pointedType</span> <a class="api-item-permalink" href="#Swag_TypeField_pointedType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L279">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeField_pointedType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.pointedType</span> <a class="api-item-permalink" href="#Swag_TypeField_pointedType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L303">src</a></div>
 <p>Returns the type of the field.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pointedType</span>()-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Swag_TypeInfo">TypeInfo</a></span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeField_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.toValue</span> <a class="api-item-permalink" href="#Swag_TypeField_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L301">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeField_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeField.toValue</span> <a class="api-item-permalink" href="#Swag_TypeField_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L325">src</a></div>
 <p>Copies the field into a standalone value. The name and attributes still borrow the type descriptor.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>()-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeInfo_isCompilerDescriptor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeInfo.isCompilerDescriptor</span> <a class="api-item-permalink" href="#Swag_TypeInfo_isCompilerDescriptor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L332">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeInfo_isCompilerDescriptor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeInfo.isCompilerDescriptor</span> <a class="api-item-permalink" href="#Swag_TypeInfo_isCompilerDescriptor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L356">src</a></div>
 <p>The hidden identity seals the address of a compiler-emitted descriptor.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">internal</span> <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isCompilerDescriptor</span>()-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> never locks</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeInfoStruct_unionInfo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeInfoStruct.unionInfo</span> <a class="api-item-permalink" href="#Swag_TypeInfoStruct_unionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L437">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeInfoStruct_unionInfo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeInfoStruct.unionInfo</span> <a class="api-item-permalink" href="#Swag_TypeInfoStruct_unionInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L461">src</a></div>
 <p>Borrows the tagged-union metadata. Returns null when this descriptor has no tagged-union metadata.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">unionInfo</span>()-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Swag_TypeUnionInfo">TypeUnionInfo</a></span>
@@ -12397,7 +12448,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
     <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TypeParameter_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeParameter.toValue</span> <a class="api-item-permalink" href="#Swag_TypeParameter_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L186">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TypeParameter_toValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeParameter.toValue</span> <a class="api-item-permalink" href="#Swag_TypeParameter_toValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/reflection.swg#L210">src</a></div>
 <p>Copies the parameter into the common representation for reflected values.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toValue</span>()-&gt;<span class="SCst"><a href="#Swag_TypeValue">TypeValue</a></span>
@@ -12792,7 +12843,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "s|Swag.AtomicValue|Swag_AtomicValue|Integer storage whose every access is one indivisible operation.",
 "s|Swag.Attribute|Swag_Attribute|One attribute instance attached to a declaration, as reflected at runtime.",
 "v|Swag.Attribute.params|Swag_Attribute_params|Attribute parameters",
-"v|Swag.Attribute.type|Swag_Attribute_type|",
+"v|Swag.Attribute.type|Swag_Attribute_type|Descriptor of the attribute type.",
 "s|Swag.AttributeParam|Swag_AttributeParam|One parameter of an attribute instance, as reflected at runtime.",
 "v|Swag.AttributeParam.name|Swag_AttributeParam_name|Name of the attribute parameter",
 "v|Swag.AttributeParam.value|Swag_AttributeParam_value|Optional default value",
@@ -12919,8 +12970,8 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "v|Swag.CaughtPanic.raised|Swag_CaughtPanic_raised|Whether the call panicked",
 "s|Swag.ChannelClosed|Swag_ChannelClosed|Raised by Swag.Sender.send and Swag.Receiver.receive when the other end is gone.",
 "s|Swag.ClosureValue|Swag_ClosureValue|Runtime representation of a closure: its entry point and its captured values.",
-"v|Swag.ClosureValue.capture|Swag_ClosureValue_capture|",
-"v|Swag.ClosureValue.invoke|Swag_ClosureValue_invoke|",
+"v|Swag.ClosureValue.capture|Swag_ClosureValue_capture|Inline storage for captured values.",
+"v|Swag.ClosureValue.invoke|Swag_ClosureValue_invoke|Function entry point.",
 "s|Swag.ComputeDecision|Swag_ComputeDecision|Placement with the reason and, when costs can be compared, estimated time to usable output.",
 "s|Swag.ComputeProfile|Swag_ComputeProfile|Measured rates for the specific workload and device. An Auto call with no profile uses CPU.",
 "s|Swag.ComputeWork|Swag_ComputeWork|Expected work and transfers. Device-resident input or output contributes zero transfer bytes.",
@@ -13083,10 +13134,10 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "s|Swag.TileRuns|Swag_TileRuns|Splits tiles into ranges that follow each other, for a parallel for or for the tasks of a group. See Swag.Tile...",
 "s|Swag.Tiles|Swag_Tiles|Splits the rows of a slice into tiles of the same size, so that each turn of a parallel for has one of its own...",
 "s|Swag.TypeEnumValue|Swag_TypeEnumValue|A named member of an enum. Its name, value and attributes borrow the descriptor.",
-"v|Swag.TypeEnumValue.attributes|Swag_TypeEnumValue_attributes|",
-"v|Swag.TypeEnumValue.crc|Swag_TypeEnumValue_crc|",
-"v|Swag.TypeEnumValue.name|Swag_TypeEnumValue_name|",
-"v|Swag.TypeEnumValue.value|Swag_TypeEnumValue_value|",
+"v|Swag.TypeEnumValue.attributes|Swag_TypeEnumValue_attributes|Attributes in declaration order.",
+"v|Swag.TypeEnumValue.crc|Swag_TypeEnumValue_crc|CRC of the member name.",
+"v|Swag.TypeEnumValue.name|Swag_TypeEnumValue_name|Member name.",
+"v|Swag.TypeEnumValue.value|Swag_TypeEnumValue_value|Address of the constant member value.",
 "s|Swag.TypeField|Swag_TypeField|A field borrowed from an immutable runtime type descriptor. Use toValue to copy it.",
 "v|Swag.TypeField.crc|Swag_TypeField_crc|CRC of the field name.",
 "v|Swag.TypeField.flags|Swag_TypeField_flags|Declaration properties of the field.",
@@ -13098,53 +13149,53 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "v|Swag.TypeInfo.fullname|Swag_TypeInfo_fullname|The full scoped name of the type",
 "v|Swag.TypeInfo.kind|Swag_TypeInfo_kind|The kind of the type",
 "v|Swag.TypeInfo.name|Swag_TypeInfo_name|The unscoped name",
-"v|Swag.TypeInfo.padding|Swag_TypeInfo_padding|",
+"v|Swag.TypeInfo.padding|Swag_TypeInfo_padding|Reserved for descriptor layout.",
 "v|Swag.TypeInfo.sizeof|Swag_TypeInfo_sizeof|Size in bytes",
 "v|Swag.TypeInfo.unqualified|Swag_TypeInfo_unqualified|Compiler descriptor without outer const/nullability; null for user descriptions",
 "s|Swag.TypeInfoAlias|Swag_TypeInfoAlias|",
-"v|Swag.TypeInfoAlias.base|Swag_TypeInfoAlias_base|",
+"v|Swag.TypeInfoAlias.base|Swag_TypeInfoAlias_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoAlias.rawType|Swag_TypeInfoAlias_rawType|The underlying type",
 "s|Swag.TypeInfoArray|Swag_TypeInfoArray|",
-"v|Swag.TypeInfoArray.base|Swag_TypeInfoArray_base|",
+"v|Swag.TypeInfoArray.base|Swag_TypeInfoArray_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoArray.count|Swag_TypeInfoArray_count|Number of elements in the array",
 "v|Swag.TypeInfoArray.finalType|Swag_TypeInfoArray_finalType|If this is an array with multiple dimensions, this will be the final type",
 "v|Swag.TypeInfoArray.pointedType|Swag_TypeInfoArray_pointedType|The underlying type",
 "v|Swag.TypeInfoArray.totalCount|Swag_TypeInfoArray_totalCount|The total number of elements in case this has multiple dimensions",
 "s|Swag.TypeInfoCodeBlock|Swag_TypeInfoCodeBlock|",
-"v|Swag.TypeInfoCodeBlock.base|Swag_TypeInfoCodeBlock_base|",
+"v|Swag.TypeInfoCodeBlock.base|Swag_TypeInfoCodeBlock_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoCodeBlock.rawType|Swag_TypeInfoCodeBlock_rawType|The underlying type",
 "s|Swag.TypeInfoEnum|Swag_TypeInfoEnum|",
 "v|Swag.TypeInfoEnum.attributes|Swag_TypeInfoEnum_attributes|All the attributes",
-"v|Swag.TypeInfoEnum.base|Swag_TypeInfoEnum_base|",
+"v|Swag.TypeInfoEnum.base|Swag_TypeInfoEnum_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoEnum.rawType|Swag_TypeInfoEnum_rawType|The underlying enum type",
 "v|Swag.TypeInfoEnum.values|Swag_TypeInfoEnum_values|All the values",
 "s|Swag.TypeInfoFunc|Swag_TypeInfoFunc|",
 "v|Swag.TypeInfoFunc.attributes|Swag_TypeInfoFunc_attributes|All the attributes",
-"v|Swag.TypeInfoFunc.base|Swag_TypeInfoFunc_base|",
+"v|Swag.TypeInfoFunc.base|Swag_TypeInfoFunc_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoFunc.generics|Swag_TypeInfoFunc_generics|Generic parameters",
 "v|Swag.TypeInfoFunc.parameters|Swag_TypeInfoFunc_parameters|Parameters",
 "v|Swag.TypeInfoFunc.returnType|Swag_TypeInfoFunc_returnType|The return type, or 'null'",
 "s|Swag.TypeInfoGeneric|Swag_TypeInfoGeneric|",
-"v|Swag.TypeInfoGeneric.base|Swag_TypeInfoGeneric_base|",
-"v|Swag.TypeInfoGeneric.rawType|Swag_TypeInfoGeneric_rawType|",
+"v|Swag.TypeInfoGeneric.base|Swag_TypeInfoGeneric_base|Common type name, size, flags and kind.",
+"v|Swag.TypeInfoGeneric.rawType|Swag_TypeInfoGeneric_rawType|Generic type before specialization.",
 "s|Swag.TypeInfoNamespace|Swag_TypeInfoNamespace|",
-"v|Swag.TypeInfoNamespace.base|Swag_TypeInfoNamespace_base|",
+"v|Swag.TypeInfoNamespace.base|Swag_TypeInfoNamespace_base|Common type name, size, flags and kind.",
 "s|Swag.TypeInfoNative|Swag_TypeInfoNative|",
-"v|Swag.TypeInfoNative.base|Swag_TypeInfoNative_base|",
-"v|Swag.TypeInfoNative.nativeKind|Swag_TypeInfoNative_nativeKind|",
+"v|Swag.TypeInfoNative.base|Swag_TypeInfoNative_base|Common type name, size, flags and kind.",
+"v|Swag.TypeInfoNative.nativeKind|Swag_TypeInfoNative_nativeKind|Concrete native type.",
 "s|Swag.TypeInfoPointer|Swag_TypeInfoPointer|",
-"v|Swag.TypeInfoPointer.base|Swag_TypeInfoPointer_base|",
+"v|Swag.TypeInfoPointer.base|Swag_TypeInfoPointer_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoPointer.pointedType|Swag_TypeInfoPointer_pointedType|The pointed type",
 "s|Swag.TypeInfoSimd|Swag_TypeInfoSimd|",
-"v|Swag.TypeInfoSimd.base|Swag_TypeInfoSimd_base|",
+"v|Swag.TypeInfoSimd.base|Swag_TypeInfoSimd_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoSimd.count|Swag_TypeInfoSimd_count|Number of lanes in the vector",
 "v|Swag.TypeInfoSimd.laneType|Swag_TypeInfoSimd_laneType|The native type of one lane",
 "s|Swag.TypeInfoSlice|Swag_TypeInfoSlice|",
-"v|Swag.TypeInfoSlice.base|Swag_TypeInfoSlice_base|",
+"v|Swag.TypeInfoSlice.base|Swag_TypeInfoSlice_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoSlice.pointedType|Swag_TypeInfoSlice_pointedType|The underlying type",
 "s|Swag.TypeInfoStruct|Swag_TypeInfoStruct|",
 "v|Swag.TypeInfoStruct.attributes|Swag_TypeInfoStruct_attributes|All the attributes",
-"v|Swag.TypeInfoStruct.base|Swag_TypeInfoStruct_base|",
+"v|Swag.TypeInfoStruct.base|Swag_TypeInfoStruct_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoStruct.dynamicSlots|Swag_TypeInfoStruct_dynamicSlots|Dynamic identity slots; empty for ordinary structs",
 "v|Swag.TypeInfoStruct.fields|Swag_TypeInfoStruct_fields|All the fields",
 "v|Swag.TypeInfoStruct.fromGeneric|Swag_TypeInfoStruct_fromGeneric|If it comes from a generic instantiation, this is the original generic struct",
@@ -13158,12 +13209,12 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "v|Swag.TypeInfoStruct.structName|Swag_TypeInfoStruct_structName|User name of the struct",
 "v|Swag.TypeInfoStruct.usingFields|Swag_TypeInfoStruct_usingFields|All the fields marked with 'using'",
 "s|Swag.TypeInfoVariadic|Swag_TypeInfoVariadic|",
-"v|Swag.TypeInfoVariadic.base|Swag_TypeInfoVariadic_base|",
+"v|Swag.TypeInfoVariadic.base|Swag_TypeInfoVariadic_base|Common type name, size, flags and kind.",
 "v|Swag.TypeInfoVariadic.rawType|Swag_TypeInfoVariadic_rawType|The underlying type",
 "s|Swag.TypeParameter|Swag_TypeParameter|A parameter reflected from a function type. Its name and attributes borrow the descriptor.",
-"v|Swag.TypeParameter.attributes|Swag_TypeParameter_attributes|",
-"v|Swag.TypeParameter.name|Swag_TypeParameter_name|",
-"v|Swag.TypeParameter.pointedType|Swag_TypeParameter_pointedType|",
+"v|Swag.TypeParameter.attributes|Swag_TypeParameter_attributes|Attributes in declaration order.",
+"v|Swag.TypeParameter.name|Swag_TypeParameter_name|Parameter name, when present.",
+"v|Swag.TypeParameter.pointedType|Swag_TypeParameter_pointedType|Parameter type.",
 "s|Swag.TypeUnionCase|Swag_TypeUnionCase|Associates one tag value with the payload it selects.",
 "v|Swag.TypeUnionCase.bits|Swag_TypeUnionCase_bits|Tag storage bits, zero-extended to 64 bits.",
 "v|Swag.TypeUnionCase.fieldIndex|Swag_TypeUnionCase_fieldIndex|Zero-based index in the enclosing TypeInfoStruct.fields slice.",
@@ -13176,7 +13227,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "v|Swag.TypeValue.flags|Swag_TypeValue_flags|Associated flags",
 "v|Swag.TypeValue.name|Swag_TypeValue_name|Name of the value",
 "v|Swag.TypeValue.offset|Swag_TypeValue_offset|Offset, in bytes",
-"v|Swag.TypeValue.padding|Swag_TypeValue_padding|",
+"v|Swag.TypeValue.padding|Swag_TypeValue_padding|Reserved for descriptor layout.",
 "v|Swag.TypeValue.pointedType|Swag_TypeValue_pointedType|Type of the value",
 "v|Swag.TypeValue.value|Swag_TypeValue_value|Pointer to the constant value",
 "s|Swag.Work|Swag_Work|The lightest unit of work the runtime schedules: a closure and a priority, with no outcome.",
@@ -13390,9 +13441,9 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "k|Swag.TaskPriority.Background|Swag_TaskPriority_Background|Yields to interactive work: the thread running it drops below normal priority.",
 "k|Swag.TaskPriority.Normal|Swag_TaskPriority_Normal|As urgent as the code that submitted it.",
 "e|Swag.TypeCmpFlags|Swag_TypeCmpFlags|How two types are compared.",
-"k|Swag.TypeCmpFlags.CastAny|Swag_TypeCmpFlags_CastAny|",
-"k|Swag.TypeCmpFlags.Strict|Swag_TypeCmpFlags_Strict|",
-"k|Swag.TypeCmpFlags.Unscoped|Swag_TypeCmpFlags_Unscoped|",
+"k|Swag.TypeCmpFlags.CastAny|Swag_TypeCmpFlags_CastAny|Also accept a const reference to a value represented by any.",
+"k|Swag.TypeCmpFlags.Strict|Swag_TypeCmpFlags_Strict|Compare concrete types by their full scoped name.",
+"k|Swag.TypeCmpFlags.Unscoped|Swag_TypeCmpFlags_Unscoped|Compare unscoped names instead of full scoped names.",
 "e|Swag.TypeInfoFlags|Swag_TypeInfoFlags|Properties of a type, stored in each TypeInfo.",
 "k|Swag.TypeInfoFlags.CanCopy|Swag_TypeInfoFlags_CanCopy|This is a struct that can be copied",
 "k|Swag.TypeInfoFlags.Character|Swag_TypeInfoFlags_Character|This is a 32 bits character",
@@ -13418,7 +13469,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "k|Swag.TypeInfoFlags.TaggedUnion|Swag_TypeInfoFlags_TaggedUnion|This descriptor provides a tag and its payload cases",
 "k|Swag.TypeInfoFlags.Tuple|Swag_TypeInfoFlags_Tuple|This is a positional tuple",
 "k|Swag.TypeInfoFlags.Unsigned|Swag_TypeInfoFlags_Unsigned|This is a native unsigned integer",
-"k|Swag.TypeInfoFlags.Zero|Swag_TypeInfoFlags_Zero|",
+"k|Swag.TypeInfoFlags.Zero|Swag_TypeInfoFlags_Zero|No properties are set.",
 "e|Swag.TypeInfoKind|Swag_TypeInfoKind|The kind of the typeinfo.",
 "k|Swag.TypeInfoKind.Alias|Swag_TypeInfoKind_Alias|The typeinfo is a TypeInfoAlias",
 "k|Swag.TypeInfoKind.Array|Swag_TypeInfoKind_Array|The typeinfo is a TypeInfoArray",
@@ -13429,7 +13480,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "k|Swag.TypeInfoKind.Func|Swag_TypeInfoKind_Func|The typeinfo is a TypeInfoFunc",
 "k|Swag.TypeInfoKind.Generic|Swag_TypeInfoKind_Generic|The typeinfo is a TypeInfoGeneric",
 "k|Swag.TypeInfoKind.Interface|Swag_TypeInfoKind_Interface|The typeinfo is a TypeInfoStruct, but this is an interface",
-"k|Swag.TypeInfoKind.Invalid|Swag_TypeInfoKind_Invalid|",
+"k|Swag.TypeInfoKind.Invalid|Swag_TypeInfoKind_Invalid|No valid type descriptor.",
 "k|Swag.TypeInfoKind.Lambda|Swag_TypeInfoKind_Lambda|The typeinfo is a TypeInfoFunc, but this is a lambda or a func",
 "k|Swag.TypeInfoKind.Namespace|Swag_TypeInfoKind_Namespace|The typeinfo is a TypeInfoNamespace",
 "k|Swag.TypeInfoKind.Native|Swag_TypeInfoKind_Native|The typeinfo is a TypeInfoNative. See TypeInfoNativeKind for the underlying type.",
@@ -13442,30 +13493,30 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "k|Swag.TypeInfoKind.TypeListTuple|Swag_TypeInfoKind_TypeListTuple|The typeinfo is a TypeInfoStruct",
 "k|Swag.TypeInfoKind.Variadic|Swag_TypeInfoKind_Variadic|The typeinfo is a TypeInfoVariadic",
 "e|Swag.TypeInfoNativeKind|Swag_TypeInfoNativeKind|The native type described by a TypeInfoNative, whose 'kind' is 'TypeInfoKind.Native'.",
-"k|Swag.TypeInfoNativeKind.Any|Swag_TypeInfoNativeKind_Any|",
-"k|Swag.TypeInfoNativeKind.Bool|Swag_TypeInfoNativeKind_Bool|",
-"k|Swag.TypeInfoNativeKind.CString|Swag_TypeInfoNativeKind_CString|",
-"k|Swag.TypeInfoNativeKind.F32|Swag_TypeInfoNativeKind_F32|",
-"k|Swag.TypeInfoNativeKind.F64|Swag_TypeInfoNativeKind_F64|",
-"k|Swag.TypeInfoNativeKind.Rune|Swag_TypeInfoNativeKind_Rune|",
-"k|Swag.TypeInfoNativeKind.S16|Swag_TypeInfoNativeKind_S16|",
-"k|Swag.TypeInfoNativeKind.S32|Swag_TypeInfoNativeKind_S32|",
-"k|Swag.TypeInfoNativeKind.S64|Swag_TypeInfoNativeKind_S64|",
-"k|Swag.TypeInfoNativeKind.S8|Swag_TypeInfoNativeKind_S8|",
-"k|Swag.TypeInfoNativeKind.String|Swag_TypeInfoNativeKind_String|",
-"k|Swag.TypeInfoNativeKind.U16|Swag_TypeInfoNativeKind_U16|",
-"k|Swag.TypeInfoNativeKind.U32|Swag_TypeInfoNativeKind_U32|",
-"k|Swag.TypeInfoNativeKind.U64|Swag_TypeInfoNativeKind_U64|",
-"k|Swag.TypeInfoNativeKind.U8|Swag_TypeInfoNativeKind_U8|",
-"k|Swag.TypeInfoNativeKind.Void|Swag_TypeInfoNativeKind_Void|",
+"k|Swag.TypeInfoNativeKind.Any|Swag_TypeInfoNativeKind_Any|Erased value with runtime type information.",
+"k|Swag.TypeInfoNativeKind.Bool|Swag_TypeInfoNativeKind_Bool|Boolean.",
+"k|Swag.TypeInfoNativeKind.CString|Swag_TypeInfoNativeKind_CString|Zero-terminated UTF-8 string pointer.",
+"k|Swag.TypeInfoNativeKind.F32|Swag_TypeInfoNativeKind_F32|32-bit floating-point number.",
+"k|Swag.TypeInfoNativeKind.F64|Swag_TypeInfoNativeKind_F64|64-bit floating-point number.",
+"k|Swag.TypeInfoNativeKind.Rune|Swag_TypeInfoNativeKind_Rune|Unicode code point.",
+"k|Swag.TypeInfoNativeKind.S16|Swag_TypeInfoNativeKind_S16|Signed 16-bit integer.",
+"k|Swag.TypeInfoNativeKind.S32|Swag_TypeInfoNativeKind_S32|Signed 32-bit integer.",
+"k|Swag.TypeInfoNativeKind.S64|Swag_TypeInfoNativeKind_S64|Signed 64-bit integer.",
+"k|Swag.TypeInfoNativeKind.S8|Swag_TypeInfoNativeKind_S8|Signed 8-bit integer.",
+"k|Swag.TypeInfoNativeKind.String|Swag_TypeInfoNativeKind_String|UTF-8 string.",
+"k|Swag.TypeInfoNativeKind.U16|Swag_TypeInfoNativeKind_U16|Unsigned 16-bit integer.",
+"k|Swag.TypeInfoNativeKind.U32|Swag_TypeInfoNativeKind_U32|Unsigned 32-bit integer.",
+"k|Swag.TypeInfoNativeKind.U64|Swag_TypeInfoNativeKind_U64|Unsigned 64-bit integer.",
+"k|Swag.TypeInfoNativeKind.U8|Swag_TypeInfoNativeKind_U8|Unsigned 8-bit integer.",
+"k|Swag.TypeInfoNativeKind.Void|Swag_TypeInfoNativeKind_Void|void.",
 "e|Swag.TypeValueFlags|Swag_TypeValueFlags|Properties of a TypeValue.",
-"k|Swag.TypeValueFlags.AutoName|Swag_TypeValueFlags_AutoName|",
-"k|Swag.TypeValueFlags.HasUsing|Swag_TypeValueFlags_HasUsing|",
+"k|Swag.TypeValueFlags.AutoName|Swag_TypeValueFlags_AutoName|The compiler assigned the member's name automatically.",
+"k|Swag.TypeValueFlags.HasUsing|Swag_TypeValueFlags_HasUsing|The field forwards member access with using.",
 "k|Swag.TypeValueFlags.Internal|Swag_TypeValueFlags_Internal|'internal' field: reached only inside the declaring module",
 "k|Swag.TypeValueFlags.LateInit|Swag_TypeValueFlags_LateInit|'late' field: starts null, receives its value later",
 "k|Swag.TypeValueFlags.Private|Swag_TypeValueFlags_Private|'private' field: reached only by the declaring type",
 "k|Swag.TypeValueFlags.ReadOnly|Swag_TypeValueFlags_ReadOnly|'readonly' field: read anywhere, written only by the declaring type",
-"k|Swag.TypeValueFlags.Zero|Swag_TypeValueFlags_Zero|",
+"k|Swag.TypeValueFlags.Zero|Swag_TypeValueFlags_Zero|No declaration properties are set.",
 "e|Swag.WarningLevel|Swag_WarningLevel|How a warning is reported. See Warning.",
 "k|Swag.WarningLevel.Disable|Swag_WarningLevel_Disable|Do not report the warning",
 "k|Swag.WarningLevel.Error|Swag_WarningLevel_Error|Report the warning as an error",

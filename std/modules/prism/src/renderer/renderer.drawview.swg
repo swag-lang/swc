@@ -297,6 +297,7 @@ internal impl Renderer
         if not d.world.slotCount()
         {
             .drawSlots.release(.device)
+            .meshClusters.releaseRecords(.device)
             .viewState.shadowCulling.releaseEmpty(.device)
             .gpuCulling.release(.device)
             .gpuCulling.history = false

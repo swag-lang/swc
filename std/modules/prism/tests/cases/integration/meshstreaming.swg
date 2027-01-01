@@ -580,7 +580,10 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     let plain     = expect Scene.load(path.toString())
     var reference = streamingRenderer(gpu, ref plain, directory.toString())
     reference.settings.shadows.enabled = false
-    let expected = drawFrames(gpu, ref reference, ref plain, camera, target, 2)
+    var referenceWorld: RenderWorld
+    referenceWorld.extract(ref plain)
+    drawMeshesUntil(ref reference, ref referenceWorld, camera, target, func(renderer: *Renderer)->bool => not renderer.drawItems.isEmpty())
+    let expected = drawFrames(gpu, ref reference, ref referenceWorld, camera, target, 1)
 
     let deferred = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: RenderWorld

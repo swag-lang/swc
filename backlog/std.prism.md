@@ -1551,6 +1551,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
   the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
   frames; measure mixed and all-streamed Unreal views separately.
+- Evidence: a native Linux probe of `RaySelection.update` with one million slots compared the
+  existing temporary bitmap with an in-place bitmap and atomic change flag. Across five
+  alternating process pairs, each reporting three 20-update averages, the median stable-selection
+  cost was 1.46 ms before and 1.49 ms after; when half the slots changed each update it was
+  2.82 ms before and 3.12 ms after. The in-place variant was discarded. Avoiding only the
+  125,000-byte temporary bitmap did not improve this scan; investigate spatial selection or
+  reuse across small camera moves, preserving boundary changes and ray identity.
 - Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
   RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
   with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491

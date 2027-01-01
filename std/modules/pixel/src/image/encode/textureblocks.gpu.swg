@@ -7,18 +7,19 @@ using Core, Core.Math.Simd
 // Open it once for a series of images. It keeps its pipelines and reuses buffers for images that
 // fit while memory permits. Use the encoder and its device from one thread
 // at a time. Close the encoder before the device.
-// [[Pixel.CompressedTextureSource.encode]] is the encoder of the CPU, which searches more modes.
+// [[Pixel.CompressedTextureSource.encode]] is the encoder of the CPU, which searches more modes for BC7.
 #[Swag.Opaque, Swag.NoCopy]
 public struct GpuTextureEncoder
 {
     device:  maybe Gpu.IDevice
     compute: Gpu.ComputeContext
     buffers: BlockBuffers
+    fits:    ImageComputeBuffer
 }
 
 public impl GpuTextureEncoder
 {
-    // Returns a number that changes with the shaders, to tell apart the blocks kept from two of their versions.
+    // Returns a number that changes with the BC7 shader, to tell apart the blocks kept from two of their versions.
     func identity()->u64 => Hash.xxHash64(Slice.asBytes(Swag.shaderOf(fitBlock).words))
 
     // Borrows `device` until [[Pixel.GpuTextureEncoder.close]].
@@ -37,10 +38,43 @@ public impl GpuTextureEncoder
         if let device = .device
         {
             .buffers.release(device)
+            if .fits.handle.id
+            {
+                releaseImageComputeBuffer(device, .fits)
+                .fits = {}
+            }
         }
 
         .compute.close()
         .device = null
+    }
+
+    // Encodes red as unsigned BC4 and waits for the owned, top-first blocks.
+    // Converts to RGBA8 and repeats edge texels as [[Pixel.CompressedTextureSource.encode]] does.
+    // Fails for a closed encoder, an empty image or a device limit exceeded.
+    mtd encodeBc4(image: Image)->CompressedTextureSource fail
+        where waits
+    {
+        return try .encodeLevel(image, .BC4)
+    }
+
+    // Encodes red and green as unsigned BC5 with the same conversion, order and failures as
+    // [[Pixel.GpuTextureEncoder.encodeBc4]]. The returned blocks match [[Pixel.CompressedTextureSource.encode]].
+    mtd encodeBc5(image: Image)->CompressedTextureSource fail
+        where waits
+    {
+        return try .encodeLevel(image, .BC5)
+    }
+
+    // Encodes red and green as BC5 followed by blue as BC4 in one dispatch and waits for both planes.
+    // Returns the same owned bytes as [[Pixel.CompressedTextureSource.encodeNormalPlanes]], with the
+    // same conversion, order and failures as [[Pixel.GpuTextureEncoder.encodeBc4]].
+    mtd encodeNormalPlanes(image: Image)->Array!{u8} fail
+        where waits
+    {
+        var result: #returntype
+        try .encodeInto(image, .BC5, true, ref result)
+        return result
     }
 
     // Encodes `image` as BC7 blocks, the first row of blocks at the top, and waits for the result.
@@ -54,12 +88,7 @@ public impl GpuTextureEncoder
     mtd encodeBc7(image: Image)->CompressedTextureSource fail
         where waits
     {
-        if let device = .device
-        {
-            return try .encodeBc7On(device, image)
-        }
-
-        fail ImageProcessingError{"the texture encoder must be open before it encodes"}
+        return try .encodeLevel(image, .BC7)
     }
 }
 
@@ -99,7 +128,7 @@ private impl BlockBuffers
             deref me = {{handle, descriptor}, output, readback, pixels.count, size}
         }
 
-        // The previous dispatch completed before encodeBc7 returned.
+        // The previous dispatch completed before the encoder returned.
         let mapped = try device.mapBuffer(.input.handle)
         Slice.copy(mapped[until pixels.count], pixels)
         try device.flushBuffer(.input.handle, 0, pixels.count)
@@ -108,10 +137,25 @@ private impl BlockBuffers
 
 impl GpuTextureEncoder
 {
-    private mtd encodeBc7On(device: Gpu.IDevice, image: Image)->CompressedTextureSource fail
+    private mtd encodeLevel(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
         where waits
     {
-        let outputSize = try compressedBlockByteCount(.BC7, image.width, image.height)
+        var result = CompressedTextureSource.encodedLevel(image, format)
+        try .encodeInto(image, format, false, ref result.blocks)
+        return result
+    }
+
+    private mtd encodeInto(image: Image, format: CompressedTextureFormat, blue: bool, bytes: *Array!{u8}) fail
+        where waits
+    {
+        if not .device
+        {
+            fail ImageProcessingError{"the texture encoder must be open before it encodes"}
+        }
+
+        let device: Gpu.IDevice = .device
+        let size = try compressedBlockByteCount(format, image.width, image.height)
+        let outputSize = blue ? size + size / 2 : size
         var converted: Image
         var source     = ref image
         if image.pixelFormat != .RGBA8
@@ -141,7 +185,28 @@ impl GpuTextureEncoder
                                height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
-        try .compute.dispatch(ref commands, fitBlock, push, (width + 3) / 4, (height + 3) / 4)
+        let columns = (width + 3) / 4
+        let rows    = (height + 3) / 4
+        if format == .BC7
+        {
+            try .compute.dispatch(ref commands, fitBlock, push, columns, rows)
+        }
+        else
+        {
+            // Upload the exact CPU scores once. Both tables pack two 16-bit scores per word.
+            let tables = TextureBlocks.bc4Fits()
+            if not .fits.handle.id
+            {
+                let data = Slice.asBytes(Slice.ofValue(tables))
+                .fits = try createImageComputeBuffer(device, data.count, data, .Storage)
+            }
+
+            let params = ChannelPush{push.source, push.destination, width, height,
+                                     try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor),
+                                     cast(u32, tables.whole.count), blue ? 3 : format == .BC5 ? 2 : 1}
+            try .compute.dispatch(ref commands, fitChannels, params, columns, rows)
+        }
+
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
         commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
@@ -152,16 +217,13 @@ impl GpuTextureEncoder
         try device.invalidateBuffer(readback, 0, outputSize)
 
         let mapped = try device.mapBuffer(readback)
-        var result: #returntype
-        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: mapped[until outputSize])
+        bytes.add(mapped[until outputSize])
 
         // Limit retained upload and readback memory without limiting the image size.
         if .buffers.inputBytes + .buffers.outputBytes > Hardware.freeMemoryShare(0, 64)
         {
             .buffers.release(device)
         }
-
-        return result
     }
 }
 
@@ -1334,5 +1396,118 @@ private func fitBlock(push: BlockPush)
     for i in 4_u32
     {
         blocks[start + i] = block.words[i]
+    }
+}
+
+private struct ChannelPush
+{
+    source:      Gpu.Canvas.ConstElements!{u32}
+    destination: Gpu.Canvas.Elements!{u32}
+    width:       u32
+    height:      u32
+    fits:        Gpu.Canvas.ConstElements!{u32}
+    innerOffset: u32
+    channels:    u32
+}
+
+// Each invocation reads a block once for all planes. Index 5 straddles the two words.
+#[Swag.Shader.Compute(FitGroupSide, FitGroupSide)]
+private func fitChannels(push: ChannelPush)
+{
+    let at          = Swag.Shader.globalInvocationId().xy
+    let size: U32x2 = [push.width, push.height]
+    let grid        = (size + 3) / 4
+    if Swag.vecAny(at >= grid)
+    {
+        return
+    }
+
+    let pixels = push.source.items()
+    let fits   = push.fits.items()
+    let output = push.destination.items()
+    let block  = at.y * grid.x + at.x
+    let lane   = Swag.Shader.localInvocationIndex()
+    for i in 16_u32
+    {
+        let corner: U32x2 = [i % 4, i / 4]
+        let point         = Swag.min(at * 4 + corner, size - 1)
+        BlockTexels[i * FitGroupLanes + lane] = pixels[(push.height - 1 - point.y) * push.width + point.x]
+    }
+
+    for channel in push.channels
+    {
+        let shift = channel * 8
+        var low = 255_u32
+        var high = 0_u32
+        var innerLow = 255_u32
+        var innerHigh = 0_u32
+        for i in 16_u32
+        {
+            let value = (BlockTexels[i * FitGroupLanes + lane] >> shift) & 255
+            low       = Swag.min(low, value)
+            high      = Swag.max(high, value)
+            innerLow  = Swag.min(innerLow, value == 0 ? 255 : value)
+            innerHigh = Swag.max(innerHigh, value == 255 ? 0 : value)
+        }
+
+        var first  = high | (low << 8)
+        var second = 0_u32
+        var best   = 0xFFFFFFFF_u32
+        let trials = low == high ? 0_u32 : low == 0 or high == 255 ? 2_u32 : 1_u32
+        for trial in trials
+        {
+            if best == 0
+            {
+                break
+            }
+
+            let inner = trial == 1
+            let start = inner ? innerLow : low
+            let span  = (inner ? innerHigh : high) - start
+            let row   = span * (span + 1) / 2 + (inner ? push.innerOffset : 0)
+            var lo    = inner ? innerLow | (innerHigh << 8) : first
+            var hi    = 0_u32
+            var error = 0_u32
+            for i in 16_u32
+            {
+                let value = (BlockTexels[i * FitGroupLanes + lane] >> shift) & 255
+                var score = 0_u32
+                if inner and (value == 0 or value == 255)
+                {
+                    score = value == 0 ? 6 : 7
+                }
+                else
+                {
+                    let slot = row + value - start
+                    score = (fits[slot >> 1] >> ((slot & 1) * 16)) & 65535
+                }
+
+                error += score >> 3
+                let code = score & 7
+                if i < 6
+                {
+                    lo |= code << (16 + 3 * i)
+                    if i == 5
+                    {
+                        hi |= code >> 1
+                    }
+                }
+                else
+                {
+                    hi |= code << (3 * i - 16)
+                }
+            }
+
+            if error < best
+            {
+                best   = error
+                first  = lo
+                second = hi
+            }
+        }
+
+        let offset = channel == 2 ? grid.x * grid.y * 4 + block * 2 : block * (push.channels == 1 ? 2 : 4) + channel * 2
+        output[offset]     = first
+        output[offset + 1] = second
     }
 }

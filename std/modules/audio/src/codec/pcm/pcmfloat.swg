@@ -73,9 +73,9 @@ private func convertToFloat32!{SampleBytes: u64, SourceEncoding: SoundFileEncodi
 // A value beyond single precision is as good as infinite.
 private func narrowSample(bits: u64)->f32
 {
-    const Largest = 3.4e38_f64
+    const Largest = cast(f64, Swag.F32.Max)
     let sample = cast #bit(f64, bits)
-    return sample > -Largest and sample < Largest ? cast(f32, sample) : 0
+    return sample >= -Largest and sample <= Largest ? cast(f32, sample) : 0
 }
 
 impl ICodec for CodecPcmToFloat32

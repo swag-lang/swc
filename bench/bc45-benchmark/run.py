@@ -11,7 +11,9 @@ import tempfile
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bands", nargs="+", type=int, help="compare band counts for large color images")
-    parser.add_argument("--large", action="store_true", help="also measure tiled 4096 color inputs")
+    sizes = parser.add_mutually_exclusive_group()
+    sizes.add_argument("--sweep", action="store_true", help="measure color cases from 2048 to 4096 in steps of 256")
+    sizes.add_argument("--large", action="store_true", help="also measure tiled 4096 color inputs")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     fixture = root / "apps/modules/swagscope/tests/fixtures/glb/avocado.glb"
@@ -32,7 +34,9 @@ def main():
             args.extend(["--run-arg", str(path)])
         command = [str(compiler), "run", "-f", "bench/bc45-benchmark/bc45.swgs",
                    "-e", "native", "-bc", "release", *args]
-        if options.large:
+        if options.sweep:
+            command.extend(["--run-arg", "sweep"])
+        elif options.large:
             command.extend(["--run-arg", "large"])
         if not options.bands:
             return subprocess.call(command, cwd=root)

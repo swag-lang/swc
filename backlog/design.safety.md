@@ -1025,6 +1025,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: runtime source preparation checks its comment stripping and line preservation in
+  strict code over a bounded allocation. The raw allocation-to-slice adapter remains trusted.
+  Its fixture covers CRLF, inline and whole-line comments and a final line without a newline.
+  In a coordinated quiet window, one Release compiler with four workers compiled the same
+  compiler module in three alternating runs. Median wall time was 3.266 s before and 3.250 s
+  after; process CPU was 5.206 s and 5.150 s; peak RSS was 323,320 and 324,732 KiB. These
+  small samples do not establish a performance change.
 - Evidence: the compiler driver runtime fixtures check in strict code, including the test-module
   runtime source boundary. The path walk copies each parent before replacing its source string.
   Four cases pass natively on Linux and check on Windows; their shared driver remains outside
@@ -1386,6 +1393,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A sound migration must also track the captured storage across the native thread: `Thread.opDrop`
   asserts that it was waited for but does not itself join, and `userLambda` can be replaced before
   `start`. Require a join on every path and check concurrent accesses before accepting the capture.
+- Evidence: `driver.strictthread.swg` checks the real Core API across a workspace boundary. The
+  local atomic capture is rejected as `strict_err_stored_capture`; the variadic `Threading.wait`
+  also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. The
+  driver test passes because it verifies these current diagnostics.
 - Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
   state views another object it owns. The checker still reports `strict_err_shared_argument` for
   this self-contained case. Views of a different owner, passed alongside or left outside the

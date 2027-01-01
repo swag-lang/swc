@@ -1,0 +1,1 @@
+Je vais ajouter au benchmark terrain une trace optionnelle par tâche CPU et passe GPU, pour localiser le pic RTX ~2–3 s sur le trajet en monde chargé. Fichiers visés : bench/render-benchmark/terrain/flight.swg et README.md. Option désactivée par défaut ; je préserve le benchmark existant.

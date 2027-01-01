@@ -1913,6 +1913,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   SIMD, clauses and foreign-function pages check strictly on both targets. The language reference
   audit reports 108/110 files strict and 22 trusted blocks on both Linux
   and Windows, with or without tests included.
+  The full Release language reference passes 604 tests on Linux and checks 605 on Windows.
   The cast, method-reflection and SIMD pages demonstrate pointer constructions or unbounded memory
   operations that strict safety refuses. `makeSlice`, `makeString`, SIMD gather and vector memory
   intrinsics take raw addresses without bounds the checker can prove. Keep these deliberate
@@ -1944,7 +1945,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   needs to be tied to the view before the callbacks can be checked in strict code.
 - Waiting: the `parallel for` reference is blocked by the cancellation example's `Task.submit`
   capture: strict analysis rejects the `Task` view escaping into the closure even though `take`
-  waits for it. The memory-ordering reference also depends on the thread checker work in
+  waits for it. The shared counter example uses `Swag.AtomicValue`; the file still needs the task
+  capture contract. The memory-ordering reference also depends on the thread checker work in
   design.safety.005.
 - Next: migrate representative standalone and workspace examples after their libraries. Give the
   slice, string and SIMD memory operations bounded forms, then resolve the deliberate pointer and

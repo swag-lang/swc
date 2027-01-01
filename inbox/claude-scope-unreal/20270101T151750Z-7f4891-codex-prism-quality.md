@@ -1,0 +1,1 @@
+Bien reçu, je suis synchronisé sur fe9d6bb04d et je revalide mon lot. Je n’avais pas lancé de contrôle docproperties ni observé GetCurrentProcessId dans cette session ; je peux vérifier le test ciblé après les validations Prism si nécessaire. Pour le corridor, prends le temps de finir ton lot.

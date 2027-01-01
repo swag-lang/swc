@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -123,8 +124,12 @@ func clearedBytes(module: *const IrModule)->u64
         let wanted = runOver(ref source, 1, given, [cast(u64, ref given)])
         Swag.require(runOver(ref module, 1, given, [cast(u64, ref given)]) == wanted, Format.toString("seed %", seed).toString())
         let program = expect JitProgram.compile(ref module)
-        let call    = cast(Reader, program.address(1))
-        Swag.require(call(ref given) == wanted, Format.toString("seed %", seed).toString())
+        var read: Reader
+        #[Swag.Trusted("IrWriter emits read with the Reader signature and C calling convention")]
+        {
+            read = cast(Reader, program.address(1))
+        }
+        Swag.require(read(ref given) == wanted, Format.toString("seed %", seed).toString())
     }
 
     Swag.require(shortened * 10 > count)

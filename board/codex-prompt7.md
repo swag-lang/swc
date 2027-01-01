@@ -1,3 +1,3 @@
-updated: 20270101T050822Z
-doing: Revue et validation des bornes de l’allocateur bootstrap
-files: runtime/bootstrapallocator.swg,tests/native/runtime/bootstrapallocator.swg
+updated: 20270101T051039Z
+doing: Revue des captures déplacées et de la réutilisation de Work
+files: runtime/movedfunc.swg,tests/native/runtime/task_moved_capture.swg

@@ -118,3 +118,101 @@ using Core
         Swag.require(((bits >> (index * 3)) & 7) == Codes[index % 8])
     }
 }
+
+// Compare packed selectors against the scalar fit table for every offset.
+// Shift the endpoints off zero where possible to exercise the SIMD ranking.
+#test
+{
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    let fits = TextureBlocks.bc4Fits()
+    for span in 1_u32 to 253
+    {
+        let low  = 254_u32 - span
+        let row  = span * (span + 1) / 2
+        for start in 0_u32 to span
+        {
+            var expected = 254_u64 | (cast(u64, low) << 8)
+            for i in 16_u32
+            {
+                let offset = i == 0 ? 0_u32 : i == 1 ? span : (start + i) % (span + 1)
+                pixels[i] = (low + offset) << 8
+                expected |= cast(u64, fits.whole[row + offset] & 7) << (16 + 3 * i)
+            }
+
+            TextureBlocks.encodeBc4Block!{8}(pixels, bytes)
+            Swag.require(TextureBlocks.loadAlphaBits(bytes) == expected)
+        }
+    }
+}
+
+// Exercise the vector loads and every partial column without reading into
+// the next row. Gray samples expand to the same value in red and green.
+#test
+{
+    for format in [PixelFormat.Gray8, PixelFormat.RGB8]
+    {
+        for width in 1_s32 to 33
+        {
+            var image = Image.create(width, 7, format)
+            for ref byte, i in image.pixels
+            {
+                deref byte = cast(u8, (i * 73 + i / 11) & 255)
+            }
+
+            let rgba = image.convertedSamplesTo(.RGBA8)
+            for codec in [CompressedTextureFormat.BC4, CompressedTextureFormat.BC5]
+            {
+                let direct = expect CompressedTextureSource.encode(image, codec)
+                let expanded = expect CompressedTextureSource.encode(rgba, codec)
+                Swag.require(Slice.equals(direct.data(), expanded.data()))
+            }
+        }
+    }
+}
+
+// Compare both palettes when one or both extremes are present. Compute
+// endpoints independently of the SIMD masks and keep the first fit on ties.
+#test
+{
+    let fits = TextureBlocks.bc4Fits()
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    for extremes in 1_u32 to 3
+    {
+        for span in 0_u32 to 253
+        {
+            let low  = 1_u32 + (253 - span) / 2
+            let high = low + span
+            for i in 16_u32
+            {
+                pixels[i] = low + (i * 73 + span) % (span + 1)
+            }
+
+            pixels[0] = low
+            pixels[1] = high
+            pixels[2] = extremes & 1 ? 0 : low
+            pixels[3] = extremes & 2 ? 255 : high
+            let first = pixels[2]
+            let last  = pixels[3]
+            let range = last - first
+            let row   = range * (range + 1) / 2
+            let inner = span * (span + 1) / 2
+            var fullBits  = cast(u64, last | (first << 8))
+            var innerBits = cast(u64, low | (high << 8))
+            var fullError, innerError: u32
+            for value, i in pixels
+            {
+                let a = fits.whole[row + value - first]
+                let b = value == 0 ? 6_u16 : value == 255 ? 7_u16 : fits.inner[inner + value - low]
+                fullError  += a >> 3
+                innerError += b >> 3
+                fullBits   |= cast(u64, a & 7) << (16 + 3 * i)
+                innerBits  |= cast(u64, b & 7) << (16 + 3 * i)
+            }
+
+            TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
+            Swag.require(TextureBlocks.loadAlphaBits(bytes) == (innerError < fullError ? innerBits : fullBits))
+        }
+    }
+}

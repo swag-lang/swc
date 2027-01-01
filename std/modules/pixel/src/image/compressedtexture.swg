@@ -263,7 +263,7 @@ impl CompressedTextureSource
     // partition of its texels (modes 1 and 3) when it is opaque, a separate line of alpha
     // (mode 5) and two lines of RGBA colors (mode 7) otherwise, and keeps the mode of least
     // error. An opaque block decodes to alpha 255 and a transparent one to alpha 0 exactly. The
-    // image is read as RGBA8, converted first when it has another format; texels past an edge
+    // image is read as RGBA8. BC4 and BC5 also read RGB8 and Gray8 directly. Texels past an edge
     // that is not a multiple of four repeat the last column or row. Linear light keeps its sample
     // values. Runs of blocks are encoded
     // in parallel on the runtime pool. Another format fails with
@@ -314,7 +314,8 @@ impl CompressedTextureSource
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
         var result    = encodedLevel(image, format)
         result.blocks.resize(byteCount)
-        if image.pixelFormat == .RGBA8
+        let direct = (format == .BC4 or format == .BC5) and (image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8)
+        if image.pixelFormat == .RGBA8 or direct
         {
             encodeBlocks(ref image, format, result.blocks.toSlice(), error)
         }
@@ -351,6 +352,16 @@ impl CompressedTextureSource
         return result
     }
 
+    private func encodeChannels!{FORMAT: CompressedTextureFormat}(image: *const Image, output: [..] u8)
+    {
+        switch image.pixelFormat
+        {
+        case .Gray8: TextureBlocks.encodeBlocks!{FORMAT, false, false, 1}(image, output)
+        case .RGB8:  TextureBlocks.encodeBlocks!{FORMAT, false, false, 3}(image, output)
+        default:     TextureBlocks.encodeBlocks!{FORMAT}(image, output)
+        }
+    }
+
     private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8, error: maybe *TextureBlocks.Bc1Error)
     {
         if error
@@ -362,8 +373,8 @@ impl CompressedTextureSource
         switch format
         {
         case .BC1: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC1}(image, output)
-        case .BC4: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC4}(image, output)
-        case .BC5: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5}(image, output)
+        case .BC4: encodeChannels!{CompressedTextureFormat.BC4}(image, output)
+        case .BC5: encodeChannels!{CompressedTextureFormat.BC5}(image, output)
         case .BC7: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC7}(image, output)
         default:   Swag.assert(false)
         }

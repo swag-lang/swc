@@ -3,11 +3,11 @@
 
 using Core, Core.Math
 
-// Writes the blocks of an RGBA8 image into `output`, the first row of blocks at the top of
+// Writes the blocks of an image into `output`, the first row of blocks at the top of
 // the image: [[Pixel.Image]] rows are stored bottom first, so block row zero reads the last rows.
 // Texels past the right or bottom edge repeat the last column or row. Runs of `RunBlocks` blocks
 // are encoded in parallel. With `BLUE`, `blue` receives the BC4 blocks of the third channel.
-func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE: bool = false}(image: *const Image, output: [..] u8, error: maybe *Bc1Error = null, blue: [..] u8 = [])
+func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE: bool = false, STEP: u64 = 4}(image: *const Image, output: [..] u8, error: maybe *Bc1Error = null, blue: [..] u8 = [])
     where lends blue
     where lends output
 {
@@ -54,16 +54,55 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
             for y in 4_u32
             {
                 let top    = Math.min(row * 4 + y, height - 1)
-                let source = pixels[(height - 1 - top) * stride to][until width * 4]
-                if column * 4 + 4 <= width
+                let source = pixels[(height - 1 - top) * stride to][until width * STEP]
+                let start = column * 4 * STEP
+                #static if STEP == 3
                 {
-                    Slice.storeAt(texels[0 to], y * 4, Slice.loadAt!{Simd.U32x4}(source, column * 16))
-                    continue
+                    // The shuffle consumes twelve bytes. Only load a full
+                    // vector if its four unused bytes still belong to the row.
+                    if start + 16 <= source.count
+                    {
+                        const Channels: Simd.U8x16 = [0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128]
+                        let rgb = Slice.loadAt!{Simd.U8x16}(source, start)
+                        Slice.storeAt(texels[0 to], y * 4, cast #bit(Simd.U32x4, Simd.shuffle(rgb, Channels)))
+                        continue
+                    }
+                }
+                else if STEP == 1
+                {
+                    if start + 4 <= source.count
+                    {
+                        let gray = Simd.splat(Slice.loadAt!{u32}(source, start))
+                        const Repeat: Simd.U8x16 = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
+                        let values = Simd.shuffle(cast #bit(Simd.U8x16, gray), Repeat)
+                        Slice.storeAt(texels[0 to], y * 4, cast #bit(Simd.U32x4, values))
+                        continue
+                    }
+                }
+                else
+                {
+                    if start + 16 <= source.count
+                    {
+                        Slice.storeAt(texels[0 to], y * 4, Slice.loadAt!{Simd.U32x4}(source, start))
+                        continue
+                    }
                 }
 
                 for x in 4_u32
                 {
-                    texels[y * 4 + x] = Slice.loadAt!{u32}(source, Math.min(column * 4 + x, width - 1) * 4)
+                    let at = Math.min(column * 4 + x, width - 1) * STEP
+                    #static if STEP == 3
+                    {
+                        texels[y * 4 + x] = cast(u32, source[at]) | (cast(u32, source[at + 1]) << 8) | (cast(u32, source[at + 2]) << 16)
+                    }
+                    else if STEP == 1
+                    {
+                        texels[y * 4 + x] = cast(u32, source[at]) * 0x01010101
+                    }
+                    else
+                    {
+                        texels[y * 4 + x] = Slice.loadAt!{u32}(source, at)
+                    }
                 }
             }
 

@@ -10,7 +10,6 @@ import tempfile
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--bands", nargs="+", type=int, help="compare band counts for large color images")
     sizes = parser.add_mutually_exclusive_group()
     sizes.add_argument("--sweep", action="store_true", help="measure color cases from 2048 to 4096 in steps of 256")
     sizes.add_argument("--rgba", action="store_true", help="only measure BC5 and BC4 from RGBA8 at 4096 and 2048")
@@ -41,16 +40,7 @@ def main():
             command.extend(["--run-arg", "sweep"])
         elif options.large:
             command.extend(["--run-arg", "large"])
-        if not options.bands:
-            return subprocess.call(command, cwd=root)
-        for count in options.bands:
-            if count <= 0:
-                parser.error("band counts must be positive")
-            print(f"bands={count}", flush=True)
-            result = subprocess.call([*command, "--tag", f"Pixel.ChannelBands:u32={count}"], cwd=root)
-            if result:
-                return result
-        return 0
+        return subprocess.call(command, cwd=root)
 
 
 if __name__ == "__main__":

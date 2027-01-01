@@ -1,7 +1,6 @@
 #import("pixel", location: "swag@std")
-#import("gpu", location: "swag@std")
 
-using Core, Gpu
+using Core
 
 enum ChannelCase
 {
@@ -20,21 +19,12 @@ struct ChannelSample
     planes:  Array!{u8}
 }
 
-func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel.GpuTextureEncoder)->ChannelSample
+func sampleChannels(image: Pixel.Image, mode: ChannelCase)->ChannelSample
 {
     var result: #returntype
     var watch: Time.Stopwatch
     watch.start()
-    if encoder
-    {
-        switch mode
-        {
-        case .Red, .Gray, .RgbRed: result.blocks = expect encoder.encodeBc4(image)
-        case .XY, .RgbXY:          result.blocks = expect encoder.encodeBc5(image)
-        case .XYZ:                 result.planes = expect encoder.encodeNormalPlanes(image)
-        }
-    }
-    else if mode == .XYZ
+    if mode == .XYZ
     {
         result.planes = expect Pixel.CompressedTextureSource.encodeNormalPlanes(image)
     }
@@ -48,44 +38,24 @@ func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel
     return result
 }
 
-func verifyChannels(cpu, gpu: *const ChannelSample, mode: ChannelCase)
+// Keep the first result for byte comparisons outside the timed region.
+func measureChannels(image: Pixel.Image, mode: ChannelCase)
 {
-    if mode == .XYZ
+    let first = sampleChannels(image, mode)
+    let bytes = mode == .XYZ ? first.planes.toSlice() : first.blocks.data()
+    Swag.require(bytes.count != 0)
+    var times: Array!{u64}
+    for _ in 20
     {
-        Swag.require(cpu.planes.count and Slice.equals(cpu.planes.toSlice(), gpu.planes.toSlice()))
-    }
-    else
-    {
-        Swag.require(cpu.blocks.data().count and Slice.equals(cpu.blocks.data(), gpu.blocks.data()))
-    }
-}
-
-// One separate warmup pair per case, then twenty pairs with alternating order.
-func measureChannels(image: Pixel.Image, mode: ChannelCase, encoder: *Pixel.GpuTextureEncoder)
-{
-    var cpuTimes, gpuTimes: Array!{u64}
-    for sample in 21_u32
-    {
-        let first = sampleChannels(image, mode, sample & 1 == 0 ? null : encoder)
-        let last  = sampleChannels(image, mode, sample & 1 == 0 ? encoder : null)
-        let cpu = sample & 1 == 0 ? ref first : ref last
-        let gpu = sample & 1 == 0 ? ref last : ref first
-        verifyChannels(cpu, gpu, mode)
-        if sample == 0
-        {
-            Console.printf("case=% width=% cpu_first_us=% gpu_first_us=%\n", mode, image.width, cpu.elapsed, gpu.elapsed)
-        }
-        else
-        {
-            cpuTimes.add(cpu.elapsed)
-            gpuTimes.add(gpu.elapsed)
-        }
+        let sample = sampleChannels(image, mode)
+        let current = mode == .XYZ ? sample.planes.toSlice() : sample.blocks.data()
+        Swag.require(Slice.equals(bytes, current))
+        times.add(sample.elapsed)
     }
 
-    Slice.sort(cpuTimes.toSlice())
-    Slice.sort(gpuTimes.toSlice())
-    Console.printf("case=% width=% cpu_p50_us=% cpu_p95_us=% gpu_p50_us=% gpu_p95_us=%\n",
-                   mode, image.width, cpuTimes[9], cpuTimes[18], gpuTimes[9], gpuTimes[18])
+    Slice.sort(times.toSlice())
+    Console.printf("case=% width=% cpu_first_us=% cpu_p50_us=% cpu_p95_us=% hash=%\n",
+                   mode, image.width, first.elapsed, times[9], times[18], Hash.xxHash64(bytes))
 }
 
 // Repeat the original texels at the larger size without interpolating or
@@ -106,17 +76,17 @@ func tileTwice(image: Pixel.Image)->Pixel.Image
     return tiled
 }
 
-func measureColors(normal, scalar: Pixel.Image, encoder: *Pixel.GpuTextureEncoder, rgbaOnly = false)
+func measureColors(normal, scalar: Pixel.Image, rgbaOnly = false)
 {
-    measureChannels(normal, .XY, encoder)
-    measureChannels(scalar, .Red, encoder)
+    measureChannels(normal, .XY)
+    measureChannels(scalar, .Red)
     if rgbaOnly
     {
         return
     }
 
-    measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY, encoder)
-    measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed, encoder)
+    measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY)
+    measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed)
 }
 
 #main
@@ -128,14 +98,6 @@ func measureColors(normal, scalar: Pixel.Image, encoder: *Pixel.GpuTextureEncode
         scalar.pixels[i * 4] = scalar.pixels[i * 4 + 1]
     }
 
-    let device = try VulkanDevice.open({requireHardwareCompute: true})
-    defer VulkanDevice.close(device)
-    let gpu: IDevice = device
-    Console.printf("adapter=%\n", gpu.features().identity)
-    var encoder: Pixel.GpuTextureEncoder
-    try encoder.open(device)
-    defer encoder.close()
-
     let mode = Env.argument(3) orelse ""
     if mode == "large" or mode == "sweep" or mode == "rgba"
     {
@@ -146,38 +108,35 @@ func measureColors(normal, scalar: Pixel.Image, encoder: *Pixel.GpuTextureEncode
             var side = normal.width
             while side < tiledNormal.width
             {
-                measureColors(tiledNormal.cropped(0, 0, side, side), tiledScalar.cropped(0, 0, side, side), ref encoder)
+                measureColors(tiledNormal.cropped(0, 0, side, side), tiledScalar.cropped(0, 0, side, side))
                 side += 256
             }
         }
 
-        measureColors(tiledNormal, tiledScalar, ref encoder, mode == "rgba")
+        measureColors(tiledNormal, tiledScalar, mode == "rgba")
     }
 
     while mode != "sweep" and normal.width >= 256
     {
         if mode == "rgba"
         {
-            measureColors(normal, scalar, ref encoder, true)
+            measureColors(normal, scalar, true)
             break
         }
 
-
-        measureChannels(normal, .XY, ref encoder)
-        measureChannels(normal, .XYZ, ref encoder)
-        measureChannels(scalar, .Red, ref encoder)
+        measureChannels(normal, .XY)
+        measureChannels(normal, .XYZ)
+        measureChannels(scalar, .Red)
         var gray = Pixel.Image.create(scalar.width, scalar.height, .Gray8)
         for i in gray.pixels.count
         {
             gray.pixels[i] = scalar.pixels[i * 4]
         }
 
-        measureChannels(gray, .Gray, ref encoder)
-        measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY, ref encoder)
-        measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed, ref encoder)
+        measureChannels(gray, .Gray)
+        measureChannels(normal.convertedSamplesTo(.RGB8), .RgbXY)
+        measureChannels(scalar.convertedSamplesTo(.RGB8), .RgbRed)
         normal.resize(normal.width / 2, normal.height / 2, .Area)
         scalar.resize(scalar.width / 2, scalar.height / 2, .Area)
     }
-
-    Swag.require(device.stats().stateMismatches == 0)
 }

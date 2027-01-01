@@ -460,3 +460,117 @@ U reduced the mean of the two Iris BC5 RGBA8 medians at 2048 from
 1868 to 1526.5 µs relative to T. V raised it to 2063 µs. At 4096 the
 RTX results varied considerably between V runs. Neither version beat the
 CPU from RGBA8. V was discarded.
+
+## Paired BC5 uploads
+
+Z (measured at 0567135635 with --large twice per adapter) combines
+batched host packing, vector block stores and paired red and green
+words. W, X and Y were not measured separately. Each cell gives GPU /
+CPU p50 in µs. Both runs matched the CPU byte for byte. The 4096
+case repeats the 2048 image twice along each axis.
+
+| Adapter | Side | Format | Source | Z run 1 | Z run 2 |
+| --- | ---: | --- | --- | ---: | ---: |
+| RTX | 4096 | BC5 | RGBA8 | 5417 / 3945 | 5405 / 3986 |
+| RTX | 4096 | BC4 | RGBA8 | 3214 / 2682 | 3285 / 2725 |
+| RTX | 4096 | BC5 | RGB8 | 5336 / 6419 | 5047 / 6297 |
+| RTX | 4096 | BC4 | RGB8 | 3125 / 5013 | 2919 / 4924 |
+| RTX | 2048 | BC5 | RGBA8 | 1512 / 938 | 1492 / 943 |
+| RTX | 2048 | BC4 | RGBA8 | 902 / 609 | 926 / 626 |
+| RTX | 2048 | BC5 | RGB8 | 1567 / 1352 | 1577 / 1363 |
+| RTX | 2048 | BC4 | RGB8 | 968 / 941 | 963 / 983 |
+| Iris | 4096 | BC5 | RGBA8 | 5496 / 4114 | 5326 / 3980 |
+| Iris | 4096 | BC4 | RGBA8 | 3144 / 2748 | 3000 / 2698 |
+| Iris | 4096 | BC5 | RGB8 | 5000 / 6478 | 4873 / 6407 |
+| Iris | 4096 | BC4 | RGB8 | 2695 / 5005 | 2752 / 5097 |
+| Iris | 2048 | BC5 | RGBA8 | 1961 / 999 | 1666 / 989 |
+| Iris | 2048 | BC4 | RGBA8 | 903 / 676 | 943 / 657 |
+| Iris | 2048 | BC5 | RGB8 | 1636 / 1426 | 1636 / 1422 |
+| Iris | 2048 | BC4 | RGB8 | 860 / 993 | 839 / 1156 |
+
+Compared with U, the mean of the two RTX BC5 RGBA8 medians at 2048
+fell from 1714 to 1502 µs. Iris rose from 1526.5 to 1813.5 µs.
+At 4096 both adapters beat the CPU in both RGB8 cases, but neither
+won either RGBA8 case. These two sizes do not establish an RGBA8
+crossover.
+
+## Parallel readback on RGBA8
+
+The focused --rgba run compares the reference (fd2a46ee4a) with AB
+(03b8184130), which copies completed bands on workers while preparing
+the next upload. The two versions ran twice each in the same Windows
+session. Each cell gives GPU / CPU p50 in µs. Every block matched.
+
+| Adapter | Side | Format | Reference 1 | Reference 2 | AB 1 | AB 2 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| RTX | 4096 | BC5 | 5433 / 3980 | 5456 / 3976 | 5415 / 4188 | 5209 / 4109 |
+| RTX | 4096 | BC4 | 3336 / 2669 | 3363 / 2628 | 3295 / 2729 | 3372 / 2649 |
+| RTX | 2048 | BC5 | 1522 / 968 | 1527 / 939 | 1451 / 941 | 1545 / 951 |
+| RTX | 2048 | BC4 | 943 / 655 | 898 / 622 | 859 / 636 | 908 / 645 |
+| Iris | 4096 | BC5 | 5604 / 4049 | 5165 / 3948 | 4988 / 4038 | 5206 / 4218 |
+| Iris | 4096 | BC4 | 3102 / 2698 | 3002 / 2669 | 3068 / 2777 | 3005 / 2803 |
+| Iris | 2048 | BC5 | 1552 / 1018 | 1550 / 1009 | 1514 / 957 | 1436 / 1014 |
+| Iris | 2048 | BC4 | 950 / 678 | 786 / 647 | 647 / 635 | 785 / 700 |
+
+At 4096 the BC5 mean of two GPU medians fell by 2.4% on RTX and
+5.3% on Iris. The run ranges overlap on Iris. The 4096 BC4 change
+was below 1% on both adapters. The CPU won all pairs.
+
+## Fused readback and packing
+
+AD (c6c2e9250f) waited for a slot before distributing both operations
+in one parallel loop. Two Windows runs per adapter with --rgba again
+matched the CPU exactly. Each cell gives GPU / CPU p50 in µs.
+
+| Adapter | Side | Format | AD 1 | AD 2 |
+| --- | ---: | --- | ---: | ---: |
+| RTX | 4096 | BC5 | 5552 / 4017 | 5548 / 4016 |
+| RTX | 4096 | BC4 | 3135 / 2729 | 3187 / 2668 |
+| RTX | 2048 | BC5 | 1588 / 946 | 1533 / 910 |
+| RTX | 2048 | BC4 | 854 / 617 | 850 / 613 |
+| Iris | 4096 | BC5 | 5727 / 4049 | 5647 / 4125 |
+| Iris | 4096 | BC4 | 2936 / 2683 | 3266 / 2880 |
+| Iris | 2048 | BC5 | 1839 / 945 | 1768 / 1012 |
+| Iris | 2048 | BC4 | 768 / 637 | 753 / 665 |
+
+BC5 slowed down on both adapters relative to AB. On Iris the mean
+of the two BC5 medians rose by 11.6% at 4096 and 22.3% at 2048.
+The small BC4 improvement on RTX did not carry over to Iris.
+Keep AB's overlap between packing and the wait for the previous result.
+
+## Reusing the output for temporary input
+
+AE (5e77fe30a6) restores AB's scheduling and reduces endpoints and
+errors per row in the shader. The unfilled suffix of the output holds
+packed samples until upload. This removes one 2 MiB temporary allocation
+at both tested sizes for BC4 and BC5. A first band too large for the
+output goes straight to the upload buffer.
+
+For a padded row of P channel bytes, four input rows occupy 4P bytes
+and one row of compressed blocks occupies 2P. When reusing a slot,
+the preceding and current bands still have their output space free.
+The preceding band is at least as tall as the current one. Together
+their output ranges therefore hold the current upload, even for a
+short last band. The worker writes only the suffix while the caller
+reads back into the disjoint prefix.
+
+Each cell gives GPU / CPU p50 in µs for one Windows --rgba run.
+
+| Adapter | Side | Format | AE 1 | AE 2 |
+| --- | ---: | --- | ---: | ---: |
+| RTX | 4096 | BC5 | 5247 / 4007 | 5397 / 4167 |
+| RTX | 4096 | BC4 | 3187 / 2697 | 3298 / 2683 |
+| RTX | 2048 | BC5 | 1449 / 930 | 1465 / 944 |
+| RTX | 2048 | BC4 | 840 / 624 | 882 / 662 |
+| Iris | 4096 | BC5 | 5026 / 3965 | 5236 / 4006 |
+| Iris | 4096 | BC4 | 3124 / 2701 | 3170 / 2860 |
+| Iris | 2048 | BC5 | 1688 / 927 | 1632 / 960 |
+| Iris | 2048 | BC4 | 742 / 625 | 857 / 647 |
+
+Every output matched the CPU. At 4096 the BC5 mean of two medians
+changed by less than 1% on both adapters relative to AB. At 2048,
+BC4 and BC5 took 2.5% and 2.7% less time on RTX but 11.7% and 12.5%
+more time on Iris. The shader and allocation changes were measured
+together in a separate session from AB, so the timings cannot isolate
+their effects. AE saves temporary memory but has no demonstrated
+speedup across adapters. The CPU won all 16 RGBA8 pairs.

@@ -1,0 +1,1 @@
+Poussé f79162b60a : clusterpages.swg attend la représentation la plus fine effectivement dessinée et exige drawnRegions>0 ; comparaison exacte des pixels conservée. Les 5 cas integration.renderer.vulkan ont tous tourné et passé sous llvmpipe 25 + validation. Ancienne attente time-out après 65052b1ff5 ; aucun correctif de rendu masqué.

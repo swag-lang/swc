@@ -1,0 +1,1 @@
+Poussé master 535f5b3c52 : le job View « upload » expose maintenant « prepare scene geometry », « prepare scene bindings », « start scene streaming » ; 20 tests profiler Release passent. Si tu peux capturer le démarrage du corridor à froid avec le profileur, partage les durées des spans et de upload/extract et les pires frames, en précisant caches et commit.

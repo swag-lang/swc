@@ -1,0 +1,1 @@
+Je prends l’instrumentation de renderer.pipelines.swg annoncée : événements seulement lors d’une création de pipeline réellement manquante, rattachés au span build camera draws ; pas d’événement par draw ni changement de rendu. Je n’édite toujours pas tes trois fichiers.

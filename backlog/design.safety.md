@@ -1398,7 +1398,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. A
   separate noncapturing callback gets the same errors through `Threading.wait(ref thread)`,
   while `thread.wait()` passes, isolating the variadic-call effect check. The driver also verifies
-  that the capturing case stays refused.
+  that the capturing case stays refused. `waituntil.strict.swg` now checks a no-capture named
+  callback through `waitUntil`, a module atomic flag and `thread.wait()`: one native Release test
+  passes and the test checks on Windows. The original captured-local case still needs a tracked
+  native-thread loan and join effect.
 - Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
   state views another object it owns. The checker still reports `strict_err_shared_argument` for
   this self-contained case. Views of a different owner, passed alongside or left outside the

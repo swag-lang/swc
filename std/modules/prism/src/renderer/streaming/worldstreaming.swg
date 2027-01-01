@@ -1206,7 +1206,7 @@ impl WorldStreaming
                         // Cell placements start with undeformed geometry. The canonical Vulkan
                         // pipeline also covers mirrored placements, and classic draws cover pending pages.
                         let pipelines = try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false)
-                        ready = (try renderer.cameraPipelinesReady(pipelines, optional: true)) and ready
+                        ready = (try renderer.cameraPipelinesReady(primitive, pipelines, optional: true)) and ready
                     }
                     {
                         return false

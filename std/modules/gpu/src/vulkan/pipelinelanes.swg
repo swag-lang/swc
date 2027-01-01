@@ -314,7 +314,7 @@ impl VulkanDevice
     // Returns whether a lane may compile shaders now, called under the lock.
     //
     // A compilation leaves a lane free, when there are several: a pipeline found in the cache must
-    // not wait for it, as a renderer holds its picture until that pipeline is there.
+    // not wait for it, as a renderer draws its surfaces only once that pipeline is there.
     private mtd mayCompile()->bool
     {
         for lane in .pipelineLanes

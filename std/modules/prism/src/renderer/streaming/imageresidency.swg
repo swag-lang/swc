@@ -274,6 +274,19 @@ internal impl ImageStreaming
         }
     }
 
+    // Reports whether an image has no level yet and reads its first ones from a cooked pack or a
+    // KTX2 file, or looks for that pack. A cook lasts too long to count.
+    mtd const awaitsFirstLevel(index: u32)->bool
+    {
+        let image = ref .images[index]
+        if image.priority <= 0 or image.repairing or image.retryBytes or image.readFailures
+        {
+            return false
+        }
+
+        return image.stage == .Header or (image.stage == .Levels and image.resident >= image.levels.levelCount)
+    }
+
     // Reports whether an image waits for a level it requested.
     mtd const isLoading(image: *const StreamedImage)->bool
     {

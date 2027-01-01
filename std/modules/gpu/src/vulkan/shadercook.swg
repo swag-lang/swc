@@ -961,8 +961,7 @@ impl VulkanDevice
         job.queueOrder = .pipelineQueueOrder
         .waitingCooks.add(job)
 
-        // The lookup of a program without a compiler also chooses between two pairs of stages.
-        if not job.built and job.reloaded.isEmpty() and job.fallback.vertex.isEmpty()
+        if not job.built and job.reloaded.isEmpty()
         {
             job.searched = true
             job.lookup.submit(func|device = me, job|()
@@ -976,22 +975,17 @@ impl VulkanDevice
         .startPipelines()
     }
 
-    // Returns whether a pipeline that needs no compilation is still on its way. A renderer that
-    // draws meanwhile shows the fallback of a material whose shaders are in the cache.
-    //
-    // Call on the device thread. Publishes the pipelines that are ready.
-    public mtd awaitsCachedPipelines()->bool
+    // Reports whether the shaders of `handle` are in no cache, so that its pipeline comes after a
+    // compilation, or never does.
+    public mtd isCompiling(handle: PipelineHandle)->bool
     {
-        .publishCompletedPipelines()
-        for job in .cookJobs where job.searched and not job.cancelled
+        for job in .cookJobs where job.pipeline == handle.id
         {
-            if job.stageOrigin() != .Missing and job.pending()
-            {
-                return true
-            }
+            return job.stageOrigin() == .Missing or not job.searched
         }
 
-        return false
+        // Without a job, it is ready or it failed.
+        return not (catch .materialPipelineReady(handle, optional: true) orelse false)
     }
 
     // A save can publish only once every live pipeline can take its result.

@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 import compile_time
+import sample_trace
 
 HERE = Path(__file__).resolve().parent
 KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel', 'fib',
@@ -45,7 +46,7 @@ TOOLS = {
 EXT = {'c': 'c', 'rust': 'rs', 'go': 'go', 'swag': 'swg'}
 
 
-def build_swag(swc, kernel, work, env, config='release'):
+def build_swag(swc, kernel, work, env, config='release', trace=None):
     workspace = work / 'swag-ws'
     if not (workspace / 'modules' / kernel).exists():
         subprocess.run([swc, 'new', 'module', kernel, '--workspace', str(workspace)],
@@ -53,23 +54,31 @@ def build_swag(swc, kernel, work, env, config='release'):
     shutil.copy(HERE / 'kernels' / 'swag' / f'{kernel}.swg', workspace / 'modules' / kernel / 'src' / 'main.swg')
     result = subprocess.run([swc, 'build', '-w', str(workspace), '-m', kernel, '-bc', config],
                             capture_output=True, text=True, env=env)
+    if trace and result.returncode:
+        trace.record(kind='build_error', kernel=kernel, tag=config, returncode=result.returncode,
+                     stdout=result.stdout, stderr=result.stderr)
     exe = workspace / '.output' / kernel / 'executable' / config / 'x86_64' / kernel
     return exe if result.returncode == 0 and exe.exists() else None
 
 
-def build(tag, kernel, work, swc, env):
+def build(tag, kernel, work, swc, env, trace=None):
     if tag == 'swag':
-        return build_swag(swc, kernel, work, env)
+        return build_swag(swc, kernel, work, env, trace=trace)
     if tag == 'release-safe':
-        return build_swag(swc, kernel, work, env, tag)
+        return build_swag(swc, kernel, work, env, tag, trace)
     language, prefix = TOOLS[tag]
     source = HERE / 'kernels' / language / f'{kernel}.{EXT[language]}'
     exe = work / f'{kernel}.{tag}'
     command = prefix + ['-o', str(exe), str(source)] + (['-lm'] if language == 'c' else [])
-    return exe if subprocess.run(command, capture_output=True).returncode == 0 else None
+    result = subprocess.run(command, capture_output=True, text=bool(trace),
+                            errors='replace' if trace else None)
+    if trace and result.returncode:
+        trace.record(kind='build_error', kernel=kernel, tag=tag, command=command,
+                     returncode=result.returncode, stdout=result.stdout, stderr=result.stderr)
+    return exe if result.returncode == 0 else None
 
 
-def measure(exes, runs, cpu):
+def measure(exes, runs, cpu, trace=None, kernel=None):
     """Times the executables of one kernel, one run of each in turn, and returns the best time and last line of each.
 
     The order is reversed every other turn, so that a slow moment of the machine reaches all of them alike.
@@ -81,8 +90,17 @@ def measure(exes, runs, cpu):
     for run in range(runs):
         for tag in order if run % 2 == 0 else order[::-1]:
             start = time.perf_counter()
-            process = subprocess.run(prefix + [str(exes[tag])], capture_output=True, text=True)
+            try:
+                process = subprocess.run(prefix + [str(exes[tag])], capture_output=True, text=True)
+            except OSError as error:
+                if trace:
+                    trace.record(kind='execution', kernel=kernel, tag=tag, run=run,
+                                 elapsed_seconds=time.perf_counter() - start, error=str(error))
+                raise
             elapsed = (time.perf_counter() - start) * 1000
+            event = trace.record(kind='execution', kernel=kernel, tag=tag, run=run,
+                                 elapsed_seconds=elapsed / 1000, returncode=process.returncode,
+                                 stdout=process.stdout, stderr=process.stderr) if trace else None
             if process.returncode:
                 raise RuntimeError(f'{tag}: exit {process.returncode}: {process.stderr.strip()}')
             output = process.stdout.split()
@@ -91,6 +109,8 @@ def measure(exes, runs, cpu):
             if expected is None:
                 expected = output
             elif output != expected:
+                if event is not None:
+                    event['error'] = 'output differs from the first run'
                 raise RuntimeError(f'{tag}: output {output} differs from {expected}')
             best[tag] = min(best.get(tag, elapsed), elapsed)
             outputs[tag] = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
@@ -104,19 +124,41 @@ def main():
     parser.add_argument('--kernels', default=','.join(KERNELS))
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--cpu', type=int, help='pin each run to this CPU (Linux taskset)')
+    parser.add_argument('--samples', help='write all observations as JSON to a new file outside the checkout')
     parser.add_argument('--only', choices=('code', 'compile', 'verify'),
                         help='measure code or compile times, or verify each checksum once')
     args = parser.parse_args()
     env = dict(os.environ)
     env.setdefault('SWAG_PATH', str(HERE.parents[1]))
     compiler = str(Path(args.compiler).resolve())
+    if args.samples and args.only == 'verify':
+        parser.error('--samples records measurements, not --only verify')
     if args.only == 'verify':
         verify_kernels(args.kernels.split(','), compiler, env)
         return
-    if args.only != 'compile':
-        run_kernels(args, compiler, env)
-    if args.only != 'code':
-        compile_time.measure_all(compiler, env)
+    trace = None
+    if args.samples:
+        try:
+            trace = sample_trace.SampleTrace(args.samples, HERE.parents[1], compiler,
+                                             ('gcc', 'clang', 'rustc', 'go'),
+                                             args.kernels.split(','), args.runs, args.cpu, args.only)
+            trace.data['compile_functions'] = compile_time.FUNCTIONS
+            trace.data['compile_runs'] = compile_time.RUNS
+            trace.data['swag_path'] = env.get('SWAG_PATH')
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    error = None
+    try:
+        if args.only != 'compile':
+            run_kernels(args, compiler, env, trace)
+        if args.only != 'code':
+            compile_time.measure_all(compiler, env, trace)
+    except BaseException as caught:
+        error = caught
+        raise
+    finally:
+        if trace:
+            trace.close(error)
 
 
 def available_tools():
@@ -127,8 +169,7 @@ def available_tools():
             continue
         if tag == 'go':
             # Some systems have an unrelated executable named `go`.
-            version = subprocess.run([executable, 'version'], capture_output=True, text=True, check=False)
-            if version.returncode or not version.stdout.startswith('go version '):
+            if not compile_time.is_go_compiler():
                 continue
         available.append(tag)
     return available
@@ -166,18 +207,38 @@ def verify_kernels(kernels, compiler, env):
     print(f'Checksums agree for {len(kernels)} across {", ".join(tags)}')
 
 
-def run_kernels(args, compiler, env):
+def run_kernels(args, compiler, env, trace=None):
     tags = ['swag', 'release-safe'] + available_tools()
+    if trace:
+        trace.record(kind='available', tags=tags, missing=[tag for tag in TOOLS if tag not in tags])
     print('kernel\t' + '\t'.join(tags))
     with tempfile.TemporaryDirectory(prefix='codegen-bench-') as temp:
         work = Path(temp)
         for kernel in args.kernels.split(','):
-            exes = {tag: build(tag, kernel, work, compiler, env) for tag in tags}
+            exes = {}
+            for tag in tags:
+                language = 'swag' if tag in ('swag', 'release-safe') else TOOLS[tag][0]
+                source = HERE / 'kernels' / language / f'{kernel}.{EXT[language]}'
+                try:
+                    exes[tag] = (build(tag, kernel, work, compiler, env, trace) if trace
+                                 else build(tag, kernel, work, compiler, env))
+                except (OSError, subprocess.SubprocessError) as error:
+                    if trace:
+                        trace.record(kind='build_error', kernel=kernel, tag=tag, error=str(error),
+                                     source=str(source), source_sha256=trace.hash_file(source),
+                                     stdout=str(getattr(error, 'stdout', '') or ''),
+                                     stderr=str(getattr(error, 'stderr', '') or ''))
+                    raise
+                if trace:
+                    exe = exes[tag]
+                    trace.record(kind='build', kernel=kernel, tag=tag, success=exe is not None,
+                                 source=str(source), source_sha256=trace.hash_file(source),
+                                 executable_sha256=trace.hash_file(exe) if exe else None)
             missing = [tag for tag, exe in exes.items() if exe is None]
             if missing:
                 raise RuntimeError(f'{kernel}: build failed for {", ".join(missing)}')
             try:
-                best, outputs = measure(exes, args.runs, args.cpu)
+                best, outputs = measure(exes, args.runs, args.cpu, trace, kernel)
             except RuntimeError as error:
                 raise RuntimeError(f'{kernel}: {error}') from error
             cells = [f'{best[tag]:.0f}' for tag in tags]

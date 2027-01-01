@@ -1544,6 +1544,17 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
     return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
+// Gather four reds and four greens per 128-bit lane, then pair adjacent
+// groups so a single interleave per plane finishes the transpose.
+#[Swag.Inline]
+private func gatherRedGreen(a, b: U32x8)->U64x4
+{
+    const Pick: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
+    let left  = shuffle(cast #bit(U8x32, a), join(Pick, Pick))
+    let right = shuffle(cast #bit(U8x32, b), join(Pick, Pick))
+    return cast #bit(U64x4, interleaveLow(cast #bit(U32x8, left), cast #bit(U32x8, right)))
+}
+
 // RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
 // set contributes zero, so the three shuffles can be combined without blending.
 private func channelSelector(channel, vector: u32)->U8x16
@@ -1624,15 +1635,24 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
                 let b = Slice.loadAt!{U32x8}(source, x * 4 + 32)
                 let c = Slice.loadAt!{U32x8}(source, x * 4 + 64)
                 let d = Slice.loadAt!{U32x8}(source, x * 4 + 96)
-                Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
-                #static if CHANNELS >= 2
+                #static if CHANNELS == 2
                 {
-                    Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+                    const Order: U32x8 = [0, 4, 1, 5, 2, 6, 3, 7]
+                    let ab = gatherRedGreen(a, b)
+                    let cd = gatherRedGreen(c, d)
+                    let red   = permute(cast #bit(U32x8, interleaveLow(ab, cd)), Order)
+                    let green = permute(cast #bit(U32x8, interleaveHigh(ab, cd)), Order)
+                    Slice.storeAt(row, x, cast #bit(U8x32, red))
+                    Slice.storeAt(row, pitch + x, cast #bit(U8x32, green))
                 }
-
-                #static if CHANNELS == 3
+                else
                 {
-                    Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                    Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
+                    #static if CHANNELS == 3
+                    {
+                        Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+                        Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                    }
                 }
             }
 

@@ -130,4 +130,55 @@ The table uses the same GPU / CPU convention as J.
 | Iris | 1024 | BC5 | RGB8 | 710 / 342 | 658 / 342 |
 
 K gave no consistent end-to-end improvement across adapters and sizes.
-The retained implementation uses J for both formats.
+K was removed before measuring L.
+
+## Gathering two planes from RGBA8
+
+L (`8dbe9de920`, measured at `234ecc331c`) extracts both BC5 channels with
+one byte shuffle per input vector and interleaves groups of four samples.
+The resulting upload layout and shader are identical to J. Each cell gives
+the GPU / CPU p50 in µs for one run with `--large`. All bytes matched.
+
+| Adapter | Side | Run 1 | Run 2 |
+| --- | ---: | ---: | ---: |
+| RTX | 4096 | 6697 / 4121 | 6580 / 4029 |
+| RTX | 2048 | 1731 / 1027 | 1773 / 1012 |
+| RTX | 1024 | 451 / 278 | 425 / 269 |
+| Iris | 4096 | 6981 / 4119 | 6945 / 4151 |
+| Iris | 2048 | 2147 / 1023 | 2145 / 1017 |
+| Iris | 1024 | 562 / 288 | 788 / 249 |
+
+At 4096 the mean of the two GPU medians dropped from 7238 to 6638.5 µs
+on RTX (8.3%) and from 7193.5 to 6963 µs on Iris (3.2%) relative to J.
+Both runs improved on both adapters at this size. Smaller sizes showed
+mixed results. The CPU remained faster for BC5 from RGBA8 at every size.
+
+## Specializing the two palettes
+
+M (`2a21672010`, measured at `e2cc3a76c0`) retained L's upload code.
+It specialized the shader for the two endpoint palettes and reduced extrema
+and errors by row. All outputs matched. Times are GPU / CPU p50 in µs.
+
+| Adapter | Side | Format | Source | Run 1 | Run 2 |
+| --- | ---: | --- | --- | ---: | ---: |
+| RTX | 4096 | BC5 | RGBA8 | 6765 / 4219 | 6761 / 4030 |
+| RTX | 4096 | BC4 | RGBA8 | 3829 / 2716 | 3685 / 2594 |
+| RTX | 4096 | BC5 | RGB8 | 6545 / 6790 | 6190 / 6372 |
+| RTX | 4096 | BC4 | RGB8 | 3458 / 5101 | 3440 / 4827 |
+| RTX | 2048 | BC5 | RGBA8 | 1845 / 970 | 1683 / 965 |
+| RTX | 2048 | BC4 | RGBA8 | 906 / 630 | 909 / 629 |
+| RTX | 2048 | BC5 | RGB8 | 1781 / 1369 | 1719 / 1364 |
+| RTX | 2048 | BC4 | RGB8 | 1007 / 1001 | 977 / 945 |
+| Iris | 4096 | BC5 | RGBA8 | 6901 / 4205 | 7150 / 4066 |
+| Iris | 4096 | BC4 | RGBA8 | 3418 / 2656 | 3456 / 2667 |
+| Iris | 4096 | BC5 | RGB8 | 6917 / 6587 | 6560 / 6472 |
+| Iris | 4096 | BC4 | RGB8 | 3108 / 4993 | 3213 / 4882 |
+| Iris | 2048 | BC5 | RGBA8 | 1940 / 1040 | 2247 / 1025 |
+| Iris | 2048 | BC4 | RGBA8 | 1127 / 652 | 1195 / 648 |
+| Iris | 2048 | BC5 | RGB8 | 2343 / 1502 | 2020 / 1407 |
+| Iris | 2048 | BC4 | RGB8 | 1230 / 1019 | 1013 / 987 |
+
+Compared with L for BC5 from RGBA8 and J for the other inputs, M showed
+no consistent gain. At 4096, BC5 from RGB8 narrowly beat the CPU in both
+RTX runs and lost in both Iris runs. The retained encoder is L. No automatic
+CPU/GPU selection was added.

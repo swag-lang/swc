@@ -130,6 +130,13 @@ build. Tools missing from `PATH` are skipped.
 writes, two small kernels, and the start of a script. `--runs` and `--cpu` only apply to the kernels:
 a compile time is the best of three runs on all the cores, except the line with `-j 1`.
 
+Add `--samples /tmp/codegen-samples.json` to keep every execution and compilation time, in order,
+along with the inputs, tool identities, affinity, outputs and failures. The path must be a new file
+outside the checkout. The printed minima do not change. The file records missing tools: a run with
+missing references does not establish parity with all of them. Hashing the inputs and executables
+adds work between measurements, so compare distributions from runs made with the same option. The
+trace is written when the runner ends, including when a handled error stops it.
+
 The argument of `fib` is only known when the program runs, so no compiler can compute the result while it compiles.
 `swc` rewrites the recursion into a short computation, so its row no longer measures calls.
 

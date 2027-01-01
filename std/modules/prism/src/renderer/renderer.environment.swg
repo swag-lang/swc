@@ -11,7 +11,7 @@ impl Renderer
     // Lights following frames with the environment of an equirectangular radiance image.
     //
     // The image is laid out as [[Prism.EnvironmentBaker.bake]] reads it, such as a Radiance `.hdr`
-    // or OpenEXR panorama decoded by [[Pixel.Image]]. The renderer keeps the last few environments
+    // or OpenEXR panorama decoded by [[Pixel.Image]], or a cubemap in one image. The renderer keeps the last few environments
     // it baked, recognized by the content of their image and `options`, so that switching back to
     // one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.
     // With `extractSun`, a dominant HDR source above the horizon becomes a shadow-casting
@@ -61,7 +61,7 @@ impl Renderer
                 fail Cook.MemoryBudgetError{"the panorama could not reserve CPU cook memory"}
             }
 
-            var residual = image.convertedTo(.RGBF32)
+            var residual = Environment.isCubeImage(image) ? try Environment.cubePanorama(image) : image.convertedTo(.RGBF32)
             let sun = splitPanoramaSun(ref residual)
             deref baked = try .baker.bake(residual, options)
             baked.panoramaSun = sun

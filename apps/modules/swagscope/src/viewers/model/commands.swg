@@ -159,7 +159,7 @@ impl IActionUI for ModelCommands
             case .RenderMode:
                 evt.name         = "Set Render Mode"
                 evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
-                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, or ao."
+                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, direct, or ao."
                 evt.argumentType = RenderModeRequest
 
             case .ViewLayout:

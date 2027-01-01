@@ -269,6 +269,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     sampler.times.add(2)
     clip.samplers.add(#move sampler)
     scene.animations.add(#move clip)
+    scene.nodes[0].children.add(cast(u32, scene.nodes.count))
+    scene.nodes.add({light: cast(u32, scene.lights.count), translation: {1, 2, 3}})
+    scene.lights.add({kind: .Rect, intensity: 50, width: 2})
 
     let summary  = Prism.SceneSummary.of(ref scene)
     var camera:  Prism.OrbitCamera
@@ -317,6 +320,19 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     expect catalog.run("main", "prism.scene.node.list", ["offset:", "1", "count:", "1"], func|ref nodes|(value) fail { nodes = Format.toString("%", value) })
     Swag.require(Utf8.contains(nodes.toString(), "total"))
     requireError(try catalog.run("main", "prism.scene.node.list", ["count:", "0"]))
+
+    var lit = false
+    expect catalog.run("main", "prism.scene.light.list", [], func|ref lit, ref scene|(value) fail
+    {
+        if value is Prism.SceneLightList as list
+        {
+            let world = scene.worldTransforms()[scene.nodes.count - 1]
+            lit = list.lights.count == 1 and list.lights[0].node == scene.nodes.count - 1 and
+                  list.lights[0].light.kind == .Rect and list.lights[0].light.intensity == 50 and
+                  list.lights[0].position == world.transformPoint({0, 0, 0}) and list.lights[0].direction.z < 0
+        }
+    })
+    Swag.require(lit)
 
     var clips = 0_u64
     var length: f32
@@ -519,4 +535,27 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     requireError(try catalog.run("main", toggle, ["durationMs: 1"]))
     Swag.require(view.profileStatus().phase == .Idle)
+}
+
+// The opening camera of a scene frames it in the place of the first one, unless a caller names a camera or nothing places it.
+#test
+{
+    var scene: Prism.Scene
+    for index in 3
+    {
+        scene.cameras.add({})
+        scene.nodes.add({translation: {cast(f32, index) * 10, 0, 5}, camera: index == 2 ? Prism.NoCamera : cast(u32, index)})
+        scene.roots.add(cast(u32, index))
+    }
+
+    for opening in [Prism.NoCamera, 0, 1, 2]
+    {
+        scene.openingCamera = opening
+        let expected = opening == 1 ? 10_f32 : 0_f32
+        var orbit: Prism.OrbitCamera
+        Swag.require(orbit.fitScene(ref scene))
+        Swag.require(Math.abs(orbit.position().x - expected) < 1e-4)
+        Swag.require(Math.abs(Prism.SceneSummary.of(ref scene).authored.position().x - expected) < 1e-4)
+        Swag.require(orbit.fitScene(ref scene, 0) and Math.abs(orbit.position().x) < 1e-4)
+    }
 }

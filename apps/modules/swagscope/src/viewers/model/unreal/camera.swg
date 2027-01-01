@@ -168,6 +168,31 @@ func readMapCamera(package: *const Package, object: ObjectExport, extendedExposu
     return #move camera
 }
 
+// Returns whether the actor of the camera component `object` is the view that the first player starts with.
+func activatesForFirstPlayer(package: *const Package, object: ObjectExport)->bool fail
+{
+    if object.outer <= 0 or cast(u64, object.outer) > package.exports.count
+    {
+        return false
+    }
+
+    var reader = try package.objectData(package.exports[cast(u64, object.outer - 1)])
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        if package.name(property.nameIndex) == "AutoActivateForPlayer"
+        {
+            var value = Archive{bytes: property.data}
+            return property.data.count == 1 ?
+                   (try value.number!{u8}()) == 1 :
+                   package.name(try package.readName(ref value)) == "EAutoReceiveInput::Player0"
+        }
+    }
+
+    return false
+}
+
 func attachMapCamera(scene: *Prism.Scene, component: u32, camera: #move Prism.Camera)
     where ends scene.cameras
     where ends scene.nodes

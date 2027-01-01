@@ -21,6 +21,11 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
     let neutral = shownSettings({neutralLighting: true}, .High)
     Swag.require(neutral.neutralLighting and neutral.screenSpace.debugView == .None)
 
+    // The direct light keeps the shadows of the level, and no sky lights the surfaces.
+    let direct = shownSettings({directLighting: true}, .High)
+    Swag.require(direct.directLightOnly and not direct.neutralLighting and direct.shadows.enabled == lit.shadows.enabled)
+    Swag.require(not direct.globalIllumination.enabled and direct.environmentIntensity == 0)
+
     let occlusion = shownSettings({}, .High, .AmbientOcclusion)
     Swag.require(not occlusion.neutralLighting and occlusion.screenSpace.debugView == .AmbientOcclusion)
     Swag.require(occlusion.screenSpace.occlusion.enabled and
@@ -57,7 +62,7 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
     Swag.require(not third.neutralLighting and third.screenSpace.debugView == .None and third.shadows.enabled)
 }
 
-// The menu offers the four quality levels, then the two pictures, each under its own name.
+// The menu offers the four quality levels, then the three pictures, each under its own name.
 #test
 {
     var names: Array!{string}
@@ -70,7 +75,8 @@ func shownSettings(settings: Viewers.Model.ViewerSettings, quality: Prism.Render
         Swag.require(Viewers.Model.renderModeChoiceLabel(choice).count != 0)
     }
 
-    Swag.require(names.count == 6 and lit == 4)
+    Swag.require(names.count == 7 and lit == 4)
     Swag.require(Viewers.Model.RenderModes[4].mode == .Neutral)
-    Swag.require(Viewers.Model.RenderModes[5].mode == .AmbientOcclusion)
+    Swag.require(Viewers.Model.RenderModes[5].mode == .DirectLight)
+    Swag.require(Viewers.Model.RenderModes[6].mode == .AmbientOcclusion)
 }

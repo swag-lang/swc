@@ -376,8 +376,11 @@ using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
     var lighting: LightingReader
     expect lighting.readSceneLighting(ref scene, ref package, {size: package.data.count}, "PostProcessVolume")
     let meter = scene.metering
-    Swag.require(meter.enabled and meter.minEv100 == meter.maxEv100 and meter.compensation == 10.5)
-    Swag.require(Math.abs(meter.minEv100 - Math.log2(960_f32)) < 1e-5)
+    Swag.require(meter.enabled and meter.minEv100 == meter.maxEv100)
+
+    // Unreal exposes by 2^(compensation - EV100), and Prism by that over 1.2.
+    let exposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
+    Swag.require(Math.abs(Math.log2(exposure.scale) - (10.5 - Math.log2(960_f32))) < 1e-4)
     Swag.require(lighting.gradeReference == -1 and lighting.gradeIntensity == 0.5)
     var mounts: ProjectMounts
     var report: ImportReport
@@ -479,8 +482,9 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
         graphProperty(ref package.data, 6, 5, Swag.makeSlice(cast([*] const u8, ref weight), 4))
         package.data.addLittleEndian(0_u64)
         let camera = expect readMapCamera(ref package, {offset: start, size: package.data.count - start})
-        Swag.require(camera.metering.fixed == (weight > 0) and camera.metering.minEv100 == 0)
-        Swag.require(camera.metering.compensation == 2 * weight)
+        Swag.require(camera.metering.fixed == (weight > 0))
+        let exposure = Prism.Exposure.fromEv100(camera.metering.minEv100).compensated(camera.metering.compensation)
+        Swag.require(weight > 0 ? Math.abs(Math.log2(exposure.scale) - 2 * weight) < 1e-4 : camera.metering.compensation == 0)
     }
 }
 
@@ -521,6 +525,38 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(pixels[0] == Vector3.Zero and pixels[128 * 63].x > 0.99)
     Swag.require(pixels[128 * 63].x == pixels[128 * 63].z)
     Swag.require(not parameters.skyDirectional)
+}
+
+// A volume that acts in its brush alone writes its own settings over those of the level, in the space of its component.
+#test
+{
+    var scene: Prism.Scene
+    var lighting: LightingReader
+    scene.nodes.add({translation: Vector3{10, 0, 0}})
+    scene.roots.add(0)
+    var volume = PostProcessVolume{bounded: true, blend: 1.5, exposureMin: true, exposureBias: true}
+    volume.bounds.add({-1, -1, -1})
+    volume.bounds.add({1, 1, 1})
+    volume.meter.minEv100     = 9
+    volume.meter.compensation = 2
+    volume.look = {written: .Main, gain: {3, 3, 3}, weight: 1}
+    lighting.localVolumes.add(volume)
+
+    let grade = ColorGrade{look: {written: .Main, gain: {1.5, 1.5, 1.5}}}
+    lighting.finishMetering(ref scene, ref grade)
+    Swag.require(scene.metering.enabled and scene.meteringVolumes.count == 1)
+    let local = ref scene.meteringVolumes[0]
+    Swag.require(local.bounds.min == Vector3{9, -1, -1} and local.bounds.max == Vector3{11, 1, 1} and local.blend == 1.5)
+    Swag.require(local.metering.minEv100 == 9 and local.metering.maxEv100 == scene.metering.maxEv100)
+    Swag.require(Math.abs(local.metering.compensation - scene.metering.compensation - 1) < 1e-5)
+    Swag.require((local.metering.colorGain - Vector3{2, 2, 2}).length() < 1e-5)
+}
+
+// The white balance keeps a gray under daylight, and cools a picture lit by a warmer white.
+#test
+{
+    Swag.require((whiteBalance(6500, 0) - Vector3.One).length() < 3e-3)
+    Swag.require((whiteBalance(5600, 0.05) - Vector3{0.9384, 0.9984, 1.2253}).length() < 3e-3)
 }
 
 // Levels layer their unbound look settings, independently of their exposure.

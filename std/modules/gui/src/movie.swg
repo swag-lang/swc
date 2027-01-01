@@ -22,7 +22,7 @@ struct Movie
         frameDurationSeconds: f32  = 0.05                   // Display duration of a sprite-sheet frame or of a frame with no encoded duration, in seconds; must be positive.
         usesFrameDurations         = true                   // Whether encoded frame durations are honored; when `false`, every frame lasts `frameDurationSeconds`.
         usesEncodedLoops           = true                   // Whether a looping animation stops after its encoded play count.
-        maxCacheBytes:        u64  = 64 * 1024 * 1024_u64 // Minimum budget of cached pixel bytes; zero disables frame caching.
+        maxCacheBytes:        u64  = 64 * 1024 * 1024_u64 // Maximum budget of cached pixel bytes; zero disables frame caching.
         sigFrameChanged:      SigArray!{func||(*Movie)}     // Emitted after the current frame changes, through playback or a seek.
         sigDecodeFailed:      SigArray!{func||(*Movie)}     // Emitted when a frame fails to decode after loading; playback pauses and `failureReason` says why.
 
@@ -50,7 +50,7 @@ struct Movie
 
 private impl Movie
 {
-    mtd cacheBudget()->u64 => .maxCacheBytes ? Hardware.memoryShare(.maxCacheBytes) : 0
+    mtd cacheBudget()->u64 => .maxCacheBytes
 
     mtd cacheFrame(index: s32, frame: Image)
     {

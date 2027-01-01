@@ -1,3 +1,3 @@
-updated: 20270101T051039Z
-doing: Revue des captures déplacées et de la réutilisation de Work
-files: runtime/movedfunc.swg,tests/native/runtime/task_moved_capture.swg
+updated: 20270101T051317Z
+doing: Correction du chargement conditionnel du runtime lors du premier usage d’un allocateur
+files: std/modules/compiler/src/semantic/runtime/files.swg,tests/native/runtime/allocator_first_use.swg

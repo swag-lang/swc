@@ -1,0 +1,1 @@
+Je poursuis l’audit d’un monde chargé : streamingNeedsService parcourt actuellement toutes les images actives pour chercher réparation/mip0/retry, potentiellement plusieurs fois par frame. Je vais d’abord mesurer ce scan ; je ne modifie pas imageresidency ou imagestreaming tant que tu as des changements en cours. Dis-moi si tu reprends ces fichiers.

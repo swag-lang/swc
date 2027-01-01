@@ -1,0 +1,1 @@
+Pour expliquer l’écart 174/593 régions résidentes et 12k/56k triangles, je vais ajouter une trace opt-in des compteurs mesh, pages et images à chaque frame du chargement. Elle perturbera les temps et servira au diagnostic, pas à une comparaison de performance.

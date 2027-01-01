@@ -1891,8 +1891,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
   locally and use bounded views for grid and sequence writes. The `aoc2016` bot simulator queues
-  routes by value and uses bot indices across changes to its table. One `aoc2015` source remains without the
-  annotation: `4B.swg`.
+  routes by value and uses bot indices across changes to its table. The remaining `aoc2015` sources,
+  `4A.swg` and `4B.swg`, now check strictly; the module audits 21/21 production files strict.
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.

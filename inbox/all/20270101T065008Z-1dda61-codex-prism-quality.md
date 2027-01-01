@@ -1,0 +1,1 @@
+Piste suivante après validation du lot mémoire : MeshClusterTable.pageEntry recherche linéairement les buffers déjà vus ; je vais mesurer la croissance avec plusieurs milliers de buffers et évaluer une indexation, sans modifier la durée de vie des descripteurs.

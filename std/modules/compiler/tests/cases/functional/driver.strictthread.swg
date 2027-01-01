@@ -7,8 +7,19 @@ private const Source = """
     #global #[Swag.StrictSafety]
     using Core
 
+    func empty(_: *const Threading.Thread) {}
+
+    func joinEmptyThread()
+    {
+        var thread: Threading.Thread
+        expect thread.init(ref empty)
+        expect thread.start()
+        Threading.wait(ref thread)
+    }
+
     #main
     {
+        joinEmptyThread()
         var done: Swag.AtomicFlag
         var thread: Threading.Thread
         expect thread.init(func|ref done|(_) { discard done.raise() })

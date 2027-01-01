@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -11,8 +12,9 @@ enum Form
 }
 
 // Shifts by an amount that comes from byte `argument & 7` of a table, with the check that release-safe adds.
-func makeByteShift(module: *IrModule, form: Form)
+func makeByteShiftData(form: Form)->IrModule
 {
+    var module: IrModule
     module.data.resize(64)
     for i in 8
     {
@@ -23,8 +25,13 @@ func makeByteShift(module: *IrModule, form: Form)
     {
         module.data[20] = 8
     }
+    return module
+}
 
-    var b      = IrWriter.start(module, "byteshift", .I64, [.I64])
+func makeByteShift(form: Form)->IrModule
+{
+    var module = makeByteShiftData(form)
+    var b      = IrWriter.start(ref module, "byteshift", .I64, [.I64])
     let one    = b.integer(.I64, 1)
     let size   = b.integer(.I64, 8)
     let base   = b.op(.GlobalAddress, .I64, imm: 16)
@@ -53,14 +60,15 @@ func makeByteShift(module: *IrModule, form: Form)
             inst.detail = 1
         }
     }
+
+    return module
 }
 
 #test
 {
     for form in [Form.Constant, .TooLarge, .Written, .Shifted]
     {
-        var module: IrModule
-        makeByteShift(ref module, form)
+        var module = makeByteShift(form)
         Swag.require(verifyModule(ref module).isValid())
         let old      = module
         let function = ref module.functions[0]

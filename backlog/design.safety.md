@@ -951,25 +951,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
   All 13 standard module setup files have the file-level annotation. The target-aware
-  inventory with tests counts 1,793 of 3,196 production files and 1,117 of 2,741 test files
-  strict for Linux. It counts 1,707 of 3,098 production files and 1,080 of 2,653 test files
+  inventory with tests counts 1,942 of 3,205 production files and 1,657 of 2,745 test files
+  strict for Linux. It counts 1,856 of 3,107 production files and 1,591 of 2,656 test files
   strict for Windows.
 
   | Area | Unmarked source files | Unmarked test files |
   | --- | ---: | ---: |
-  | `runtime` | 26 of 58 | |
-  | `linux` | 0 of 57 | 0 of 3 |
-  | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 57 of 407 | 78 of 351 |
-  | `net` | 3 of 30 | 4 of 20 |
-  | `truetype` | 0 of 40 | 1 of 31 |
-  | `audio` | 7 of 141 | 22 of 111 |
-  | `screen` | 1 of 4 | 2 of 8 |
-  | `pixel` | 43 of 495 | 98 of 488 |
-  | `gpu` | 61 of 176 | 26 of 175 |
-  | `video` | 98 of 320 | 132 of 206 |
-  | `gui` | 210 of 283 | 338 of 365 |
-  | `compiler` | 492 of 580 | 360 of 425 |
+  | `runtime` | 50 of 58 | |
+  | `linux` | 56 of 57 | 0 of 3 |
+  | `win32` | 25 of 29 | 0 of 9 |
+  | `core` | 232 of 411 | 78 of 360 |
+  | `net` | 10 of 30 | 4 of 20 |
+  | `truetype` | 37 of 40 | 1 of 31 |
+  | `audio` | 11 of 141 | 22 of 111 |
+  | `screen` | 4 of 4 | 2 of 8 |
+  | `pixel` | 53 of 497 | 98 of 490 |
+  | `gpu` | 65 of 175 | 28 of 178 |
+  | `video` | 106 of 320 | 118 of 206 |
+  | `gui` | 209 of 284 | 333 of 366 |
+  | `compiler` | 336 of 549 | 62 of 399 |
   | `swc` command | 0 of 1 | |
 
 - Evidence: the runtime checks compressed debug-table headers and symbol entries in strict code
@@ -1849,9 +1849,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
   matches names within the audited source set. Resolved calls across module boundaries and the
   application's full import graph are still outside the inventory.
-- Evidence: on Release, `std` plus `apps` audit to 2,128/3,958 strict active files on Linux and
-  2,035/3,853 on Windows in Build mode. With `--include-tests`, they audit to 4,075/7,464 on Linux
-  and 3,914/7,275 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
+- Evidence: on Release, `std` plus `apps` audit to 2,132/3,961 strict active files on Linux and
+  2,039/3,856 on Windows in Build mode. With `--include-tests`, they audit to 4,081/7,470 on Linux
+  and 3,920/7,281 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
   compiler's runtime setup it rejects reserved internal identifiers, so runtime sources need their
   actual build and test paths checked separately.
 - Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
@@ -1865,10 +1865,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 437 of 583. All three module
+  the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 435 of 583. All three module
   setup files are strict. Of 786 application test files, 492 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models, ODP drawing-path reader,
-  thumbnail renderer and the RTF scanner,
+  thumbnail renderer, PowerPoint speaker notes reader and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
@@ -1897,6 +1897,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `renderViewerThumbnail` is strict with `where waits`; all 69 selected thumbnail tests
   pass in Release on Linux. The Windows semantic check stops in Prism's compile-time shader
   generation before these call sites are checked.
+- Evidence: PowerPoint speaker-note parsing is strict with `where waits` on the shape and text
+  parsers; all 46 selected notes tests pass in Release on Linux. Windows checking is blocked by the
+  same Prism compile-time shader errors before this code is reached.
+- Evidence: ODP speaker-note parsing is strict with `where waits` for text parsing; the same 46
+  PowerPoint and ODP notes tests pass in Release on Linux.
 - Evidence: `Viewers.Package.DocumentProperties` is strict after declaring the synchronous ZIP
   reads as `where waits` on its two `read` overloads and the private part reader. Its focused
   `Package.DocumentProperties.read` test is strict in `docproperties.read.swg` and passes in Release
@@ -1904,7 +1909,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `viewerfilefacts.model.swg`, and the Properties document parser test is strict in `properties.parse.swg`;
   both also pass in Release on Linux. The remaining five `docproperties.swg` tests, two
   `viewerfilefacts.swg` tests and the `properties.swg` UI test pass natively on Linux. Release
-  audits count Scope production at 146/582 strict on Linux and 145/580 on Windows, and tests at
+  audits count Scope production at 148/582 strict on Linux and 147/580 on Windows, and tests at
   239/595 on Linux and 240/591 on Windows. The Windows semantic checks
   for these five strict files are blocked before their test bodies by 74 Prism compile-time errors
   in `#run` shader generation that calls `GetCurrentProcessId`, plus an unused parameter in

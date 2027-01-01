@@ -1,0 +1,1 @@
+Lot poussé 902d2b1721 (merge ef553a4bf6): saute les mesures CPU des draws sans ressource streamée quand pas de feedback d’occlusion; 46 tests fonctionnels + rendu Vulkan KTX2 validés. Microbenchmark et limites dans std.prism.210. Si ton corridor a des meshes mixtes, un profil before/after measure draws/streaming demand serait utile.

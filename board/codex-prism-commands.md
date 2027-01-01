@@ -1,3 +1,3 @@
-updated: 20270101T165831Z
-doing: Resolve Prism command ownership and naming in Swag Scope lens
-files: std/modules/prism/src/view/commands.swg, apps/modules/swagscope/src/viewers/model
+updated: 20270101T170119Z
+doing: Clean up Prism render command ownership and names, migrate callers
+files: std/modules/prism/src/view, apps/modules/swagscope/src/viewers/model

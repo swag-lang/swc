@@ -73,9 +73,9 @@ resources
   output color target 96x96 Rgba16Float s1 sampled, transient
   exposure buffer 16 bytes Storage | CopySource, imported
   post source texture 48x48 Rgba16Float renderable, transient
-  bloom chain buffer 49120 bytes Storage | CopySource, transient
   exposure histogram buffer 4096 bytes Storage | CopySource, imported
   local exposure buffer 576 bytes Storage, transient
+  bloom chain buffer 49120 bytes Storage | CopySource, transient
 passes
   pass 0 "light clusters" Compute, queue Graphics
     uses light data:StorageWrite
@@ -362,22 +362,22 @@ passes
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 8, sizes 8
     P48: 1 draws, 1 triangles
-  pass 53 "bloom" Compute, queue Graphics
-    uses post source:Sampled, bloom chain:StorageWrite
-    dispatches 10 (groups 67), indirect dispatches 0
-    push constants 10, bytes 480, sizes 48
-    P49: 10 dispatches
-  pass 54 "exposure" Compute, queue Graphics
+  pass 53 "exposure" Compute, queue Graphics
     uses post source:Sampled, camera cut:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
     push constants 2, bytes 128, sizes 64
+    P49: 1 dispatches
     P50: 1 dispatches
-    P51: 1 dispatches
-  pass 55 "local exposure" Compute, queue Graphics
+  pass 54 "local exposure" Compute, queue Graphics
     uses post source:Sampled, local exposure:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 48, sizes 48
-    P52: 1 dispatches
+    P51: 1 dispatches
+  pass 55 "bloom" Compute, queue Graphics
+    uses post source:Sampled, bloom chain:StorageWrite
+    dispatches 10 (groups 67), indirect dispatches 0
+    push constants 10, bytes 640, sizes 64
+    P52: 10 dispatches
   pass 56 "output" Graphics, queue Graphics
     uses output color:Sampled, bloom chain:StorageRead, exposure:StorageRead, local exposure:StorageRead, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000

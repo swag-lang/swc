@@ -204,22 +204,22 @@ passes
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 8, sizes 8
     P37: 1 draws, 1 triangles
-  pass 40 "bloom" Compute, queue Graphics
-    uses post source:Sampled, bloom chain:StorageWrite
-    dispatches 10 (groups 67), indirect dispatches 0
-    push constants 10, bytes 480, sizes 48
-    P38: 10 dispatches
-  pass 41 "exposure" Compute, queue Graphics
+  pass 40 "exposure" Compute, queue Graphics
     uses post source:Sampled, camera cut:Sampled, exposure histogram:StorageWrite, exposure:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
     push constants 2, bytes 128, sizes 64
+    P38: 1 dispatches
     P39: 1 dispatches
-    P40: 1 dispatches
-  pass 42 "local exposure" Compute, queue Graphics
+  pass 41 "local exposure" Compute, queue Graphics
     uses post source:Sampled, local exposure:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 48, sizes 48
-    P41: 1 dispatches
+    P40: 1 dispatches
+  pass 42 "bloom" Compute, queue Graphics
+    uses post source:Sampled, bloom chain:StorageWrite
+    dispatches 10 (groups 67), indirect dispatches 0
+    push constants 10, bytes 640, sizes 64
+    P41: 10 dispatches
   pass 43 "output" Graphics, queue Graphics
     uses output color:Sampled, bloom chain:StorageRead, exposure:StorageRead, local exposure:StorageRead, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000

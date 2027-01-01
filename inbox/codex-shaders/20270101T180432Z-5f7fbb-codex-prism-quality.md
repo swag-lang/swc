@@ -1,0 +1,1 @@
+Bien reçu le diff à record 64 octets/pixel. Je termine le test de fondu classique déjà lancé et reviendrai proprement au master ; je testerai ensuite explicitement visibility surface avec et sans ombres, validation Khronos et captures.

@@ -28,6 +28,11 @@ func verifyVulkanBlocks(hardware: bool) fail
         Swag.require(Slice.equals(blocks.data(), expected.data()))
     }
 
+    let noisy    = noisyBlocksImage()
+    let actual   = try encoder.encodeBc7(noisy)
+    let expected = try reference.encodeBc7(noisy)
+    Swag.require(Slice.equals(actual.data(), expected.data()))
+
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

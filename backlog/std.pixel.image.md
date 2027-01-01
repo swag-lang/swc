@@ -451,14 +451,15 @@ ships; history lives in Git, not here.
 ### std.pixel.image.105 — Raise the GPU BC7 encoder to the quality of the CPU one
 
 - Tags: #feature #optim #gpu #image
-- Next: in `textureblocks.gpu.swg`, replace the two extreme texels of mode 6 by the principal axis of
-  the block refined by least squares, then add the partitioned modes 1 and 3 for opaque blocks and 5
+- Next: in `textureblocks.gpu.swg`, initialize mode 6 from the principal axis of the block, then add
+  the partitioned modes 1 and 3 for opaque blocks and 5
   and 7 for alpha. `textureblocks.bc7.swg` already makes these choices on the CPU: share its tables and
   keep integer arithmetic where possible, so that `Gpu.CpuDevice` stays an exact reference.
 - Done when: on noisy, multicolored and cutout fixtures the PSNR is within 0.5 dB of
   [[Pixel.CompressedTextureSource.encode]], and a physical GPU encodes a 2048x2048 image, transfers
   included, faster than the CPU encoder on all its cores.
-- Evidence: [[Pixel.GpuTextureEncoder.encodeBc7]] only writes mode 6. On Sponza at mips 4 to 10 it
+- Evidence: [[Pixel.GpuTextureEncoder.encodeBc7]] only writes mode 6 and refines its extreme-texel
+  fit by bounded integer gradient steps. On Sponza at mips 4 to 10 the earlier mode 6 fit
   reaches 34.44 dB where the CPU reaches 40.76 dB. This is what keeps the GPU cook of Prism off by default.
 - Related: std.prism.streaming.180
 

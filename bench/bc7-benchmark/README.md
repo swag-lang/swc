@@ -1,0 +1,52 @@
+# BC7 CPU and GPU benchmark
+
+This probe encodes the same image with Pixel's parallel CPU BC7 encoder and the Vulkan
+compute encoder. It decodes both outputs and reports RGBA PSNR in 8-bit sample space as
+well as host time to completed, readable blocks. A PSNR difference at most 0.5 dB is the
+project's quality target; do not claim a speedup at equivalent quality when it is larger.
+Inspect cutout coverage and texture appearance separately: RGBA PSNR alone does not establish
+equivalent visual quality.
+
+Build the checkout-local compiler with `python tools/tool.py swc`. From the repository root,
+run the following in PowerShell, replacing the image with an absolute path to a 2048 × 2048
+texture. Repeat with representative opaque, multicolored, noisy and alpha textures. Use the
+same input, compiler, worker limit and machine for both encoders.
+
+For a reproducible synthetic input, this command creates a new 2048 × 2048 PNG without extra
+dependencies. Add `--alpha` and choose another filename for a binary cutout variant. The tool
+refuses to overwrite a file. These inputs supplement real textures; they do not represent a
+complete image corpus.
+
+```powershell
+python bench/bc7-benchmark/generate.py C:\absolute\path\bc7-opaque.png
+```
+
+```powershell
+$env:SWAG_VULKAN_ADAPTER = "NVIDIA"
+& .\tools\compiler\swc\.output\release\swc.exe run -f bench/bc7-benchmark/bc7.swgs -e native -bc release --run-arg 'C:\absolute\path\texture.png' --run-arg gpu --run-arg 5
+```
+
+The `gpu` backend requires a physical Vulkan compute adapter and fails if none is available.
+Select the adapter using `SWAG_VULKAN_ADAPTER`; run once per adapter. Use `softgpu` with a
+small image for a correctness check, never as a physical GPU performance result. For example,
+on Linux from the repository root:
+
+```sh
+tools/compiler/swc/.output/release/swc run -f bench/bc7-benchmark/bc7.swgs -e native -bc release --run-arg "$PWD/std/modules/pixel/tests/fixtures/png/basi0g08.png" --run-arg softgpu --run-arg 1
+```
+
+Each process runs one first sample followed by the requested number of warm samples, from 1
+to 100. CPU and GPU calls alternate, CPU first. Image loading, conversion to RGBA8, hashing,
+decoding and PSNR are outside the timing. Each GPU sample includes buffer allocation, upload,
+dispatch, wait, readback and output construction. It reuses the device and encoder; the first
+call includes pipeline preparation. Device startup and encoder opening are printed separately.
+The CPU call uses the encoder's default parallel worker pool. Times are nanoseconds, with
+nearest-rank p50 and p95 of the warm samples. Five warm samples are a quick check; use at least
+20 for a performance report and repeat in fresh processes on an otherwise idle machine.
+
+The output identifies the adapter and driver, image dimensions, hash of the converted input,
+shader hash, and hashes of both compressed results. All later samples must match their first
+result. PSNR is calculated across all four channels, including opaque alpha; an exact match is
+reported as 99 dB. The CPU and GPU hashes need not match. Report image source, image hash,
+revision, OS, CPU, GPU, driver, worker count and all timing and quality fields with results.
+The shader currently writes only mode 6, so its quality can be substantially below the CPU's.

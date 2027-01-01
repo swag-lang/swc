@@ -3,6 +3,32 @@
 
 using Core
 
+// Refit endpoints on multicolored blocks; the extreme-texel fit exceeds this error bound.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    let image   = noisyBlocksImage()
+    let blocks  = expect encoder.encodeBc7(image)
+    let decoded = expect blocks.decode()
+    var error   = 0_u64
+    for sample, index in image.pixels
+    {
+        let delta = cast(s32, sample) - cast(s32, decoded.pixels[index])
+        error += cast(u64, delta * delta)
+        if index % 4 == 3
+        {
+            Swag.require(decoded.pixels[index] == 255)
+        }
+    }
+
+    Swag.require(error < 2_500_000)
+}
+
 #test
 {
     let device = expect Gpu.CpuDevice.open({checkShaders: true})

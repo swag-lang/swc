@@ -38,7 +38,7 @@ public impl GpuTextureEncoder
 
     // Encodes `image` as BC7 blocks, the first row of blocks at the top, and waits for the result.
     //
-    // Every block uses mode 6, one line of RGBA colors between two of its texels: noisy and multicolored
+    // Every block uses mode 6, one line of RGBA colors fitted to its texels: noisy and multicolored
     // blocks lose more than with [[Pixel.CompressedTextureSource.encode]]. A block whose texels are all opaque
     // keeps alpha 255. The image is read as RGBA8, converted first when it has another format. Texels past an edge
     // that is not a multiple of four repeat the last column or row. An empty image fails with
@@ -216,26 +216,90 @@ private func fitBlock(push: BlockPush)
     low  = quantizeEnd(low, parity)
     high = quantizeEnd(high, parity)
 
-    var palette: [16] S32x4
-    for i in 16_u32
-    {
-        let weight = Mode6Weights[i]
-        palette[i] = (low * (64 - weight) + high * weight + 32) >> 6
-    }
-
     var indices: [16] u32
-    for i in 16_u32
+    var bestError = 0x7FFFFFFF_s32
+
+    // Keep the original fit unless a quantized refinement actually reduces its error.
+    for iteration in 3_u32
     {
-        var best = squaredError(texels[i] - palette[0])
-        indices[i] = 0
-        for entry in 1_u32 until 16
+        var palette: [16] S32x4
+        for i in 16_u32
         {
-            let error = squaredError(texels[i] - palette[entry])
-            if error < best
+            let weight = Mode6Weights[i]
+            palette[i] = (low * (64 - weight) + high * weight + 32) >> 6
+        }
+
+        var candidate: [16] u32
+        var error = 0_s32
+        for i in 16_u32
+        {
+            var best = squaredError(texels[i] - palette[0])
+            for entry in 1_u32 until 16
             {
-                best       = error
-                indices[i] = entry
+                let distance = squaredError(texels[i] - palette[entry])
+                if distance < best
+                {
+                    best         = distance
+                    candidate[i] = entry
+                }
             }
+
+            error += best
+        }
+
+        if error >= bestError
+        {
+            break
+        }
+
+        bestError = error
+        indices   = candidate
+        if iteration == 2 or error == 0
+        {
+            break
+        }
+
+        // A bounded integer gradient step corrects both endpoints against the selected indices.
+        // Weights scaled to sixteen keep every intermediate within signed 32 bits.
+        var lowDelta, highDelta: S32x4
+        var lowScale, highScale: s32
+        for i in 16_u32
+        {
+            let weight   = (Mode6Weights[indices[i]] + 2) / 4
+            let inverse  = 16 - weight
+            let residual = texels[i] - palette[indices[i]]
+            lowDelta  += residual * inverse
+            highDelta += residual * weight
+            lowScale  += inverse * inverse
+            highScale += weight * weight
+        }
+
+        let previousLow  = low
+        let previousHigh = high
+        if lowScale > 0
+        {
+            low = quantizeEnd(Swag.min(Swag.max(low + lowDelta * 16 / lowScale, 0), 255), parity)
+        }
+
+        if highScale > 0
+        {
+            high = quantizeEnd(Swag.min(Swag.max(high + highDelta * 16 / highScale, 0), 255), parity)
+        }
+
+        // Restore the last accepted endpoints if the candidate is rejected on the next turn.
+        var refinedError = 0_s32
+        for i in 16_u32
+        {
+            let weight = Mode6Weights[indices[i]]
+            let color  = (low * (64 - weight) + high * weight + 32) >> 6
+            refinedError += squaredError(texels[i] - color)
+        }
+
+        if refinedError >= bestError
+        {
+            low  = previousLow
+            high = previousHigh
+            break
         }
     }
 

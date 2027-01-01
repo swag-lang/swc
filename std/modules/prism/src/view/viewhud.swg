@@ -457,13 +457,13 @@ internal impl ViewPrepareGroup
 
 // Keeps each kind's final counts for the log's exit transition. Failures leave a dismissible warning.
 //
-// A pipeline compiles its shaders before the driver builds it, so one row counts both: the
-// shader compilations, which only some pipelines need, have no row of their own.
-internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
+// Pipelines have no row: most of them read their shaders from the cache, and only the ones that
+// miss compile, which the shaders count.
+internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, failedPipeline: string)
     where ends hud.groups
 {
     var busy = false
-    for count, index in cooks where index != cast(u32, ViewCook.Shaders) and (count.queued or count.cooking)
+    for count, index in cooks where index != cast(u32, ViewCook.Pipelines) and (count.queued or count.cooking)
     {
         busy = true
         break
@@ -483,7 +483,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         let wasBusy = last.queued != 0 or last.cooking != 0
         let isBusy  = count.queued != 0 or count.cooking != 0
         let key     = cookKey(kind)
-        if kind != .Shaders and (isBusy or wasBusy)
+        if kind != .Pipelines and (isBusy or wasBusy)
         {
             if not wasBusy
             {
@@ -498,15 +498,12 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
             {
                 hud.finishProgress(PrepareGroup, key, progress)
             }
-            else if kind == .Pipelines or
-                    count.queued != last.queued or
+            else if count.queued != last.queued or
                     count.cooking != last.cooking or
                     count.cooked != last.cooked or
                     count.failed != last.failed
             {
-                // A name stands for the whole row only while its pipeline is the last one building.
-                let named = kind == .Pipelines and count.cooking == 1 and activePipeline.count
-                hud.setProgress(PrepareGroup, key, named ? activePipeline : cookName(kind), progress)
+                hud.setProgress(PrepareGroup, key, cookName(kind), progress)
             }
         }
 

@@ -351,7 +351,7 @@ impl CpuDevice
     mtd stats()->CpuDeviceStats
     {
         var result  = .counters
-        let shaders = (.shaderCache?.counts() orelse {0, 0})
+        let shaders = (.shaderCache?.counts() orelse {0, 0, 0})
         result.shaderCompiles = shaders.compiled
         result.shadersFound   = shaders.found
         return result

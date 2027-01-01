@@ -1133,6 +1133,18 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         settleClusters(ref renderer, ref world, near, target)
         let back = renderer.meshStreamingStats()
         Swag.require(back.loader.bytesRead == away.loader.bytesRead and back.loadedRegions == away.loadedRegions, "a view coming back read its clusters again")
+
+        // Out of view for longer than that, they stay too, as nothing else needs their room.
+        var behind = near
+        behind.target = {0, 0, 1000}
+        for _ in MeshStreaming.RetainedPlans + 8
+        {
+            expect renderer.render(ref world, behind, target, {0, 0, 0, 1})
+        }
+
+        settleClusters(ref renderer, ref world, near, target)
+        let returned = renderer.meshStreamingStats()
+        Swag.require(returned.loader.bytesRead == back.loader.bytesRead and returned.loadedRegions == back.loadedRegions, "a mesh that left the view read its clusters again")
         (unwrap renderer.meshStreaming).retention = 0
 
         renderer.setMeshLevelError(1)

@@ -31,6 +31,20 @@ struct VulkanPipelineState
     name:             String     // Name of the shader modules, from `ShaderSources.name`.
 }
 
+// The stages of a graphics pipeline, as a lookup or a compilation gives them.
+struct VulkanStageWords
+{
+    vertex, fragment, task, mesh: StageWords
+}
+
+// What the lookup of the stages of a [[VulkanCookJob]] found.
+enum VulkanStageOrigin: u32
+{
+    Unknown      // The lookup has not ended, or the job does none.
+    Cached       // A tier holds every stage: only the driver has work left.
+    Missing      // A stage must be compiled.
+}
+
 // The shaders of a pipeline created from its fallback, cooking on a pipeline lane of the device,
 // and the pipeline built from them there.
 //
@@ -53,6 +67,10 @@ struct VulkanCookJob
     cancelled:  bool           // The result belongs to a destroyed pipeline or a discarded reload.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
+    searched:   bool           // The job has a lookup, and no lane takes it before its end.
+    lookup:     Swag.Work      // Finds the stages in the cache before a lane takes the job.
+    origin:     Swag.AtomicValue!{u32}     // A [[VulkanStageOrigin]].
+    found:      VulkanStageWords     // The stages of a `Cached` job, owned by the lookup, then by the lane.
     work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
     queueOrder: u64
@@ -145,7 +163,7 @@ impl VulkanPreparedPipeline
 
 impl VulkanCookJob
 {
-    mtd pending()->bool => (unwrap .device).isCookWaiting(me) or .work.isPending()
+    mtd pending()->bool => (unwrap .device).isCookWaiting(me) or .lookup.isPending() or .work.isPending()
 
     // Finishes the cook, on the calling thread when no lane took it yet.
     mtd wait()
@@ -225,8 +243,44 @@ impl VulkanCookJob
         }
     }
 
-    private mtd loadStages(device: *VulkanDevice)->struct {vertex, fragment, task, mesh: StageWords} fail
+    mtd const stageOrigin()->VulkanStageOrigin => cast #bit (VulkanStageOrigin, .origin.load())
+
+    // Finds every stage in the cache. A lane takes the jobs that need no compilation first.
+    mtd findStages(device: *VulkanDevice)
     {
+        var stages: VulkanStageWords
+        let known = findInto(device, .vertex, .Vertex, "vertex", ref stages.vertex) and
+                    findInto(device, .fragment, .Fragment, "fragment", ref stages.fragment) and
+                    findInto(device, .task, .Task, "task", ref stages.task) and
+                    findInto(device, .mesh, .Mesh, "mesh", ref stages.mesh)
+        if known
+        {
+            .found = #move stages
+        }
+
+        .origin.store(cast(u32, known ? VulkanStageOrigin.Cached : VulkanStageOrigin.Missing))
+    }
+
+    private func findInto(device: *VulkanDevice, stage: KeptStage, kind: ShaderTextStage, name: string, words: *StageWords)->bool
+    {
+        if stage.isEmpty()
+        {
+            return true
+        }
+
+        var found = device.findStage(stageRequest(stage.source(), kind, name))
+        deref words = #move found.words
+        return found.found
+    }
+
+    private mtd loadStages(device: *VulkanDevice)->VulkanStageWords fail
+    {
+        .lookup.wait()
+        if .stageOrigin() == .Cached
+        {
+            return #move .found
+        }
+
         if not .mesh.isEmpty()
         {
             var stages: #returntype
@@ -906,8 +960,38 @@ impl VulkanDevice
         .pipelineQueueOrder += 1
         job.queueOrder = .pipelineQueueOrder
         .waitingCooks.add(job)
+
+        // The lookup of a program without a compiler also chooses between two pairs of stages.
+        if not job.built and job.reloaded.isEmpty() and job.fallback.vertex.isEmpty()
+        {
+            job.searched = true
+            job.lookup.submit(func|device = me, job|()
+            {
+                job.findStages(device)
+                device.startPipelines()
+            }, .Background)
+        }
+
         .pipelineLock.unlock()
         .startPipelines()
+    }
+
+    // Returns whether a pipeline that needs no compilation is still on its way. A renderer that
+    // draws meanwhile shows the fallback of a material whose shaders are in the cache.
+    //
+    // Call on the device thread. Publishes the pipelines that are ready.
+    public mtd awaitsCachedPipelines()->bool
+    {
+        .publishCompletedPipelines()
+        for job in .cookJobs where job.searched and not job.cancelled
+        {
+            if job.stageOrigin() != .Missing and job.pending()
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // A save can publish only once every live pipeline can take its result.
@@ -1161,6 +1245,7 @@ impl VulkanDevice
 
         for job in .cookJobs
         {
+            job.lookup.wait()
             job.work.wait()
             if job.built
             {

@@ -110,7 +110,18 @@ def main():
 
 
 def available_tools():
-    return [tag for tag, (_, prefix) in TOOLS.items() if shutil.which(prefix[0])]
+    available = []
+    for tag, (_, prefix) in TOOLS.items():
+        executable = shutil.which(prefix[0])
+        if not executable:
+            continue
+        if tag == 'go':
+            # Some systems have an unrelated executable named `go`.
+            version = subprocess.run([executable, 'version'], capture_output=True, text=True, check=False)
+            if version.returncode or not version.stdout.startswith('go version '):
+                continue
+        available.append(tag)
+    return available
 
 
 def verify_kernels(kernels, compiler, env):

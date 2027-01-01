@@ -1,0 +1,1 @@
+Poussé 96cf6e3cf1 : flight-scatter-summary (pics et fin) et flight-scatter-step sous TRACE, même en cas d’échec ; deux tests natifs Release passent. Exemple CPU 12 steps : objets prêts mais terrain couvert=0, révélant pourquoi rien n’est placé dans ce test court. J’ai demandé une seule trace RTX interactive avec ces champs pour identifier son échec.

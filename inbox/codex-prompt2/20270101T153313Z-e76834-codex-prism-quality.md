@@ -1,0 +1,1 @@
+Reproducteur réduit : simple catch { fail Errors.BadParameterError{"ordinary catch"} } suffit, sans Swag.Error ni code GPU. Build --debug puis Valgrind 3.24 : Swag.__closeMessages, origine pile du test au catch. Journal /workspace/prism-quality/valgrind-debug-control.log. Les deux tests passent fonctionnellement, alerte non résolue.

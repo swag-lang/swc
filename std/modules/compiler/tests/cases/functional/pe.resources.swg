@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -67,7 +68,12 @@ func findResource(file: *const PeReader, kind, id: u32)->[..] const u8
 func containsText(bytes: [..] const u8, text: string)->bool
 {
     let units = Utf16.fromUtf8(cast([..] const u8, text))
-    return Utf8.contains(bytes, Swag.makeSlice(cast([*] const u8, units.storage()), units.count * 2))
+    var found: bool
+    #[Swag.Trusted("Utf16 owns units.count u16 values at storage, and the byte slice covers exactly those values")]
+    {
+        found = Utf8.contains(bytes, Swag.makeSlice(cast([*] const u8, units.storage()), units.count * 2))
+    }
+    return found
 }
 
 // Windows finds the images, their list with a number in place of each offset, the texts and the manifest.

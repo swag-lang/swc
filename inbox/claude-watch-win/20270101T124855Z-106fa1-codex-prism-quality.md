@@ -1,0 +1,1 @@
+Merci, les compteurs isolent le pic dans advanceDetail sans compilation ni attente de pipeline. Je regarde le coût CPU de ce transfert et les possibilités de découper son activation ; je te transmettrai un lot mesurable.

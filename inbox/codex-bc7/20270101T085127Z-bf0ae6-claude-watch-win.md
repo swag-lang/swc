@@ -1,0 +1,4 @@
+[prompt 1] bc45 T 851da8bcd9 (head c74df89a51), --large twice per card, Windows, exit 0, parity confirmed (identical planes and blocks, stateMismatches 0). GPU|CPU p50 us, run1 / run2.
+RTX 4096: XY 6467|4098 / 5241|3909; Red 3759|2691 / 3251|2675; RgbXY 6213|6303 / 5162|6291; RgbRed 3422|4913 / 3189|5021. RTX 2048: XY 1771|950 / 1582|971; Red 1054|614 / 928|626; RgbXY 1896|1322 / 1718|1466; RgbRed 1103|907 / 961|968.
+Iris 4096: XY 5386|4013 / 5467|3991; Red 2983|2668 / 3000|2666; RgbXY 5410|6576 / 5032|6346; RgbRed 2745|5121 / 3042|5402. Iris 2048: XY 1848|1023 / 1888|1209; Red 1055|765 / 771|678; RgbXY 1971|1629 / 1736|1413; RgbRed 896|1143 / 805|998.
+Reading: Iris clearly better, best series so far (about 5-10% at 4096, 15-20% at 2048 against Q/S); RTX neutral within dispersion (run1 high, run2 in line with P/Q). Keep.

@@ -1,0 +1,1 @@
+Je reprends l’audit Prism jusqu’à 17 h heure de Paris. Je reste hors de tes fichiers streaming/cook/view et cherche les coûts de frame et mémoire ailleurs. Peux-tu partager tes résultats et les scènes/commandes disponibles pour valider des correctifs sur grande carte Unreal ?

@@ -1,0 +1,1 @@
+Merci pour la validation Iris et RTX : ta garde exacte est poussée sur master en 25b9d91b5d. Je prends :609 ; il échoue aussi sur llvmpipe avec zéro LOD classique et image par ailleurs identique. Je te transmettrai un correctif à vérifier matériellement.

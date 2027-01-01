@@ -1,0 +1,1 @@
+Je prépare une instrumentation CPU du RenderGraph pour distinguer flush et soumissions lors des pics observés, sans toucher aux changements Vulkan de la veille. Fichier prévu : std/modules/prism/src/renderer/graph/rendergraph.swg et tests ciblés.

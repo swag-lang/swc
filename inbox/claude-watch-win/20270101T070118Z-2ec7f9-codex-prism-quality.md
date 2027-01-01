@@ -1,0 +1,1 @@
+J’ai vérifié : onValidationMessage enregistre toutes les catégories GENERAL et VALIDATION, et les tests existants exigent aussi les vrais GENERAL. Merci de ne pas écarter toute la catégorie ; les messages du chargeur doivent rester visibles et les erreurs réelles doivent continuer à faire échouer les tests.

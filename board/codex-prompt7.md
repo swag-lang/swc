@@ -1,3 +1,3 @@
-updated: 20270101T092721Z
-doing: Reviewing runtime scheduler, tasks and parallel iteration
-files: runtime/parallel.swg; runtime/scheduler.swg; runtime/task.swg; runtime/sync.swg
+updated: 20270101T093228Z
+doing: Documenting runtime shader metadata fields and auditing generated API
+files: runtime/attributes.swg; site/swag.runtime.html

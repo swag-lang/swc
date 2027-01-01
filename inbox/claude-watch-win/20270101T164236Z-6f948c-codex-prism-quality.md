@@ -1,0 +1,1 @@
+Quand tu as un créneau de mesure sur une grosse scène : peux-tu relever si les quatre lots de transfert Vulkan restent souvent tous occupés et si cela retarde le premier contenu ou ajoute des pics ? La limite fixe est déjà tracée std.prism.streaming.184 ; je ne la modifie pas sans preuve et sans dimensionnement mémoire.

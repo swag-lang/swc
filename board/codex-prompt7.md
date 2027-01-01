@@ -1,3 +1,3 @@
-updated: 20270101T072725Z
-doing: Reviewing Core UTF-8/UTF-16 encoding
-files: std/modules/core/src/text/encoding.swg,std/modules/core/src/text/utf8.swg,std/modules/core/src/text/utf16.swg,std/modules/core/src/text/unicode.swg,std/modules/core/src/text/unicodetables.swg,std/modules/core/tests/cases/functional/text/encoding.swg,std/modules/core/tests/cases/functional/text/utf8.swg,std/modules/core/tests/cases/functional/text/utf16.swg,std/modules/core/tests/cases/functional/text/unicode.swg
+updated: 20270101T072950Z
+doing: Reviewing Core diagnostic console and debugger
+files: std/modules/core/src/diagnostics/console.swg,std/modules/core/src/diagnostics/console.linux.swg,std/modules/core/src/diagnostics/console.win32.swg,std/modules/core/src/diagnostics/debugger.linux.swg,std/modules/core/src/diagnostics/debugger.win32.swg,std/modules/core/tests/cases/functional/diagnostics/console.silence.swg,std/modules/core/tests/cases/integration/diagnostics/debugger.linux.swg,std/modules/core/tests/cases/integration/diagnostics/debugger.logging.linux.swg

@@ -425,3 +425,38 @@ Both RGB8 cases beat the CPU in both 4096 runs on each adapter. Only
 Iris BC4 from RGB8 won both 2048 runs. The CPU was faster from RGBA8.
 The RTX runs varied considerably. These measurements precede U's packed
 offset arithmetic (`5adba53b52`).
+
+## Packed offsets and sharing upload work
+
+U (`5adba53b52`, measured at `4db2f0506e`) computes four offsets with
+one subtraction. Each byte is at least the minimum, so no borrow can
+cross a byte boundary. V (`1af77acfc8`, measured at `61bb107aba`) also
+packed a share of each band directly on the caller while workers packed
+the remaining rows in host storage.
+
+Each cell is GPU / CPU p50 in µs for one Windows `--large` run. Every
+output matched. Both adapters share the same Intel Core i7-13700H laptop.
+
+| Adapter | Side | Format | Source | U run 1 | U run 2 | V run 1 | V run 2 |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Iris | 2048 | BC4 | RGB8 | 865 / 984 | 840 / 1009 | 844 / 1095 | 896 / 1051 |
+| Iris | 2048 | BC4 | RGBA8 | 910 / 619 | 737 / 681 | 854 / 734 | 849 / 675 |
+| Iris | 2048 | BC5 | RGB8 | 1995 / 1374 | 1751 / 1385 | 2427 / 1432 | 2146 / 1460 |
+| Iris | 2048 | BC5 | RGBA8 | 1517 / 981 | 1536 / 994 | 2026 / 1330 | 2100 / 1009 |
+| Iris | 4096 | BC4 | RGB8 | 2675 / 4903 | 2792 / 4984 | 2863 / 5262 | 2729 / 4968 |
+| Iris | 4096 | BC4 | RGBA8 | 3031 / 2611 | 3167 / 2739 | 3010 / 2727 | 2937 / 2670 |
+| Iris | 4096 | BC5 | RGB8 | 4826 / 6303 | 4893 / 6396 | 5280 / 6428 | 5050 / 6380 |
+| Iris | 4096 | BC5 | RGBA8 | 5451 / 3922 | 5649 / 3998 | 5506 / 4033 | 5905 / 3952 |
+| RTX | 2048 | BC4 | RGB8 | 966 / 978 | 968 / 1021 | 1064 / 961 | 951 / 979 |
+| RTX | 2048 | BC4 | RGBA8 | 931 / 626 | 1010 / 675 | 1026 / 656 | 924 / 648 |
+| RTX | 2048 | BC5 | RGB8 | 1593 / 1358 | 1691 / 1427 | 1758 / 1383 | 1549 / 1344 |
+| RTX | 2048 | BC5 | RGBA8 | 1714 / 1050 | 1714 / 1023 | 1806 / 1063 | 1551 / 1015 |
+| RTX | 4096 | BC4 | RGB8 | 3346 / 5294 | 3335 / 5206 | 3695 / 5151 | 3401 / 5014 |
+| RTX | 4096 | BC4 | RGBA8 | 3328 / 2617 | 3428 / 2627 | 3818 / 2759 | 3359 / 2649 |
+| RTX | 4096 | BC5 | RGB8 | 5426 / 6561 | 5594 / 6772 | 5942 / 6685 | 5192 / 6250 |
+| RTX | 4096 | BC5 | RGBA8 | 5544 / 3959 | 5543 / 3986 | 6105 / 4083 | 5371 / 3937 |
+
+U reduced the mean of the two Iris BC5 RGBA8 medians at 2048 from
+1868 to 1526.5 µs relative to T. V raised it to 2063 µs. At 4096 the
+RTX results varied considerably between V runs. Neither version beat the
+CPU from RGBA8. V was discarded.

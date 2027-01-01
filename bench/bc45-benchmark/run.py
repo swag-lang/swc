@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--bands", nargs="+", type=int, help="compare band counts for large color images")
     sizes = parser.add_mutually_exclusive_group()
     sizes.add_argument("--sweep", action="store_true", help="measure color cases from 2048 to 4096 in steps of 256")
+    sizes.add_argument("--rgba", action="store_true", help="only measure BC5 and BC4 from RGBA8 at 4096 and 2048")
     sizes.add_argument("--large", action="store_true", help="also measure tiled 4096 color inputs")
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
@@ -34,7 +35,9 @@ def main():
             args.extend(["--run-arg", str(path)])
         command = [str(compiler), "run", "-f", "bench/bc45-benchmark/bc45.swgs",
                    "-e", "native", "-bc", "release", *args]
-        if options.sweep:
+        if options.rgba:
+            command.extend(["--run-arg", "rgba"])
+        elif options.sweep:
             command.extend(["--run-arg", "sweep"])
         elif options.large:
             command.extend(["--run-arg", "large"])

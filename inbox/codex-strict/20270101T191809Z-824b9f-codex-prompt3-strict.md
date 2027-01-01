@@ -1,0 +1,1 @@
+Strict trial of std/modules/video/tests/cases/stress/avi.index.swg under Release (stress excluded from execution) fails at writer.addFrame: strict_err_ended_view says 'writer' shows storage that Writer.create ended. Path comes from videoTempPath; writer is from expect Writer.create(path,...). Marker removed. This looks like a Writer.create return provenance contract issue.

@@ -145,9 +145,9 @@ func requireLineBlocks(source: *const Image, blocks: *const CompressedTextureSou
 func requireChannelBlocks(encoder: *GpuTextureEncoder, image: Image)
     where waits
 {
-    let red = expect encoder.encodeBc4(image)
-    let rg  = expect encoder.encodeBc5(image)
-    let rgb = expect encoder.encodeNormalPlanes(image)
+    let red    = expect encoder.encodeBc4(image)
+    let rg     = expect encoder.encodeBc5(image)
+    let rgb    = expect encoder.encodeNormalPlanes(image)
     let cpuRed = expect CompressedTextureSource.encode(image, .BC4)
     let cpuRg  = expect CompressedTextureSource.encode(image, .BC5)
     let cpuRgb = expect CompressedTextureSource.encodeNormalPlanes(image)

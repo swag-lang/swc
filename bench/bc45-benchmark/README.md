@@ -18,5 +18,6 @@ microseconds over twenty pairs with alternating order. GPU timing includes host
 packing, upload, submission, synchronization, readback and owned output. Device
 startup is excluded. Compare the same adapter, source images and compiler.
 
+The [Pixel Windows results](reports/pixel-windows.md) compare GPU variants with the CPU.
 The [original Windows report](reports/windows.md) used the historical harness
 at revision d886d108e5. Its cooking measurements are separate from this Pixel probe.

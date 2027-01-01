@@ -1,0 +1,1 @@
+Piste environnement confirmée localement : bake solaire à froid crée 3 variantes natives pendant submit (1,42 s de submit sur llvmpipe), les descripteurs des passes ne précisent pas leurs formats. J’essaie en copie isolée la préparation Rgba16Float/Rgba32Float ; aucune modification de ton éclairage pour l’instant.

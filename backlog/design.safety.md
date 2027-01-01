@@ -1894,13 +1894,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Tags: #test #doc #safety #language
 - Evidence: 96 of the 347 tracked example sources or scripts still lack the file attribute (251 carry it).
   All 31 example module setup files and both reference module setup files are strict. Linux and
-  Windows Release audits count 96 of 110 active language files as strict; 12 `.swg` sources lack
+  Windows Release audits count 97 of 110 active language files as strict; 11 `.swg` sources lack
   the file attribute, including pages that demonstrate raw pointers, foreign calls, memory
-  intrinsics and safety boundaries. The erased-parameter page checks strictly on both targets.
-  The cast, method-reflection and slice pages demonstrate pointer constructions or unbounded memory
-  operations that strict safety refuses. Keep these deliberate examples separately accounted
-  until the compatibility policy decides whether they stay explicit non-strict fixtures or get
-  narrowly justified trusted scopes. The predefined-attributes page now checks the callback it
+  intrinsics and safety boundaries. The erased-parameter and borrowing pages check strictly on both
+  targets.
+  The cast, method-reflection, slice and SIMD pages demonstrate pointer constructions or unbounded
+  memory operations that strict safety refuses. The SIMD gather and vector memory intrinsics take
+  raw addresses without bounds the checker can prove. Keep these deliberate examples separately
+  accounted until the compatibility policy decides whether they stay explicit non-strict fixtures
+  or get narrowly justified trusted scopes. The predefined-attributes page now checks the callback it
   stores as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
   links selected current checks to fixtures and gives the runtime guard defaults. The per-class
   guarantee remains in std.compiler.047.
@@ -1922,9 +1924,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
   needs to be tied to the view before the callbacks can be checked in strict code.
-- Next: migrate representative standalone and workspace examples after their libraries. Resolve the
-  deliberate pointer and unbounded-memory examples under design.safety.002 without weakening the
-  checker or adding trust solely to pass them. Update the
+- Next: migrate representative standalone and workspace examples after their libraries. Give the
+  SIMD memory operations bounded forms, then resolve the deliberate pointer and unbounded-memory
+  examples under design.safety.002 without weakening the checker or adding trust solely to pass
+  them. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.
 - Done when: the examples that demonstrate safe code use strict safety, their checks pass, and the

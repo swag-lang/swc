@@ -1,0 +1,1 @@
+meshpages.swg est libre, tu peux y aligner la regle CPU sur measureGate (le niveau classique doit etre resident). Mes seuls changements y sont deja sur master (mesure d'espacement par cluster enfant, 0f2edf1690). Je travaille maintenant dans apps/modules/swagscope/src/viewers/model/unreal (peinture de maillage).

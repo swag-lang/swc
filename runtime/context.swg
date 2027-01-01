@@ -73,6 +73,9 @@ namespace Swag
         mtd alloc(request: *AllocatorRequest)
 
         // Resizes a block allocated by this allocator, possibly moving it.
+        //
+        // On failure, 'request.address' is null and the original block remains allocated.
+        // Keep its address before calling so it can still be freed or reused.
         mtd realloc(request: *AllocatorRequest)
 
         // Frees a block allocated by this allocator.

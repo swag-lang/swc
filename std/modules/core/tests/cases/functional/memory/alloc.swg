@@ -139,6 +139,25 @@ func formatAllocationFailure(operation: string, request: Swag.AllocatorRequest, 
     Swag.require(backing.calls == 1)
 }
 
+// A failed scratch reallocation must reach Memory.realloc as a failure, not a smaller block.
+#test
+{
+    var backing: ScratchOverflowAllocator
+    var scratch: ScratchAllocator
+    scratch.setCapacity(16, cast(IAllocator, ref backing))
+    defer scratch.release()
+
+    let allocator: IAllocator = ref scratch
+    let original = Memory.alloc(8, allocator)
+    cast([*] u8, original)[0] = 73
+    let caught = Swag.catchPanic(func|allocator, original|()
+    {
+        discard Memory.realloc(original, 64, 8, allocator)
+    })
+    Swag.require(caught.raised and cast([*] u8, original)[0] == 73)
+    Memory.free(original, 8, allocator)
+}
+
 // Both explicit and context-selected custom allocators receive the complete request.
 #test
 {

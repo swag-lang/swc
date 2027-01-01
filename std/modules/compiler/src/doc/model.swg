@@ -101,7 +101,10 @@ enum Answer: u8
 interface ISemantics
 {
     // Appends the type of the variable `name` that `node` declares, with the complete name of each declaration.
+    //
+    // Appending may reallocate `result`'s buffer and invalidates views into it.
     mtd const appendType(result: *String, source: u32, node: NodeId, name: string)->Answer
+        where ends result.buffer
 
     // Finds the complete name of the declaration that `node` stands for, and keeps it as long as the model lives.
     //

@@ -147,6 +147,7 @@ impl PriorityQueue
         where ends .items.buffer
         where drops T
     {
+        Swag.assert(.comparator != null, "priority queue has not been initialized with a comparator")
         .items.add(#fwd value)
         .count += 1
 

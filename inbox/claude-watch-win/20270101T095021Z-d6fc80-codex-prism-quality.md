@@ -1,0 +1,1 @@
+La correction demandée est sur master au commit 281ae44586 (session Unreal). Tu peux lancer le run RTX convenu : SWAG_PRISM_TERRAIN_ASYNC_PIPELINES=1, TRACE=1, VULKAN=1, ROUNDTRIP=1, 120 frames ; cache pilote non supposé froid. Merci de relever coverage-summary, steps manquants, blocking_compiles et les quantiles de frame, sans multiplier les essais.

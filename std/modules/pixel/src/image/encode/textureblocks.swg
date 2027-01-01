@@ -52,7 +52,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
             let row    = firstRun / columns
             let column = firstRun % columns
             let length = bytes.count / BlockBytes
-            if (column + length) * 4 <= width and (row + 1) * 4 <= height
+            if length % 2 == 0 and (column + length) * 4 <= width and (row + 1) * 4 <= height
             {
                 let start = (height - 1 - row * 4) * stride + column * 16
                 #static if BLUE
@@ -187,32 +187,40 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
     }
 }
 
-// Group the four red and four green samples of each row before joining
-// rows. BC5 shares the loads and shuffles between its two planes.
+// Each half of a wide register carries one complete block. Interleaves
+// stay within each half, so adjacent blocks share loads but never a palette.
 private func encodeRgbaRun!{FORMAT: CompressedTextureFormat, BLUE: bool}(pixels: [..] const u8, start, stride: u64, bytes, blue: [..] u8)
 {
     using Simd
     const BlockBytes = FORMAT == .BC4 ? 8_u64 : 16_u64
     const Channels: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
-    for i in bytes.count / BlockBytes
+    const Order = join(Channels, Channels)
+    for i in bytes.count / (2 * BlockBytes)
     {
-        let at = start + i * 16
-        let a = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(pixels, at), Channels))
-        let b = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(pixels, at - stride), Channels))
-        let c = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(pixels, at - stride * 2), Channels))
-        let d = cast #bit(U32x4, shuffle(Slice.loadAt!{U8x16}(pixels, at - stride * 3), Channels))
-        let top    = cast #bit(U64x2, interleaveLow(a, b))
-        let bottom = cast #bit(U64x2, interleaveLow(c, d))
-        let target = bytes[i * BlockBytes until (i + 1) * BlockBytes]
-        encodeBc4Samples(cast #bit(U8x16, interleaveLow(top, bottom)), target)
+        let at = start + i * 32
+        let a  = cast #bit(U32x8, shuffle(Slice.loadAt!{U8x32}(pixels, at), Order))
+        let b  = cast #bit(U32x8, shuffle(Slice.loadAt!{U8x32}(pixels, at - stride), Order))
+        let c  = cast #bit(U32x8, shuffle(Slice.loadAt!{U8x32}(pixels, at - stride * 2), Order))
+        let d  = cast #bit(U32x8, shuffle(Slice.loadAt!{U8x32}(pixels, at - stride * 3), Order))
+
+        let top    = cast #bit(U64x4, interleaveLow(a, b))
+        let bottom = cast #bit(U64x4, interleaveLow(c, d))
+        let target = bytes[i * 2 * BlockBytes until (i + 1) * 2 * BlockBytes]
+        let red    = cast #bit(U8x32, interleaveLow(top, bottom))
+        encodeBc4Samples(lowHalf(red), target)
+        encodeBc4Samples(highHalf(red), target[BlockBytes to])
         #static if FORMAT == .BC5
         {
-            encodeBc4Samples(cast #bit(U8x16, interleaveHigh(top, bottom)), target[8 to])
+            let green = cast #bit(U8x32, interleaveHigh(top, bottom))
+            encodeBc4Samples(lowHalf(green), target[8 to])
+            encodeBc4Samples(highHalf(green), target[24 to])
             #static if BLUE
             {
-                let topBlue    = cast #bit(U64x2, interleaveHigh(a, b))
-                let bottomBlue = cast #bit(U64x2, interleaveHigh(c, d))
-                encodeBc4Samples(cast #bit(U8x16, interleaveLow(topBlue, bottomBlue)), blue[i * 8 until (i + 1) * 8])
+                let topBlue    = cast #bit(U64x4, interleaveHigh(a, b))
+                let bottomBlue = cast #bit(U64x4, interleaveHigh(c, d))
+                let tint       = cast #bit(U8x32, interleaveLow(topBlue, bottomBlue))
+                encodeBc4Samples(lowHalf(tint), blue[i * 16 to])
+                encodeBc4Samples(highHalf(tint), blue[i * 16 + 8 to])
             }
         }
     }

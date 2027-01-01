@@ -394,6 +394,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   time budget is checked between operations, so one device or driver call can overrun it. Capture
   `Wait for streaming step` and `Publish streamed assets` alongside frame times on a cold large
   scene to establish how much each path contributes before changing their synchronization.
+- Evidence: `ImagePlanner.hasPendingInput` scans all demanded textures to recognize an unchanged
+  sample after the demand frame advances. In one native Release process on this shared Linux
+  machine, five hot samples of 25 scans took 392–542 µs with 10,000 sequential entries and
+  4,201–4,785 µs with 100,000. These isolated scans are not frame times; the check occurs on
+  streaming service and settled queries, not unconditionally on every frame. Profile an actual
+  large scene and its access pattern before adding state to avoid the scan.
 - Progress: before reusing a material's last drawn pipeline, the renderer checks that it is still
   usable. A shader-stage failure now falls back instead of returning the failed pipeline to the
   draw. On Vulkan llvmpipe the visibility-buffer fault-injection test failed at the next render

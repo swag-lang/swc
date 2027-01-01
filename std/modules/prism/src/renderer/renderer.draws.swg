@@ -150,6 +150,7 @@ internal impl Renderer
         let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged, baseOnly: isResolved, profileParent: profileParent)
         return {shading: shading,
                 resolve: .visibilityFrame ? resolve : PipelineCache.Missing,
+                awaited: isResolved ? resolve : PipelineCache.Missing,
                 depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged, profileParent: profileParent),
                 gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing,
                 visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing}
@@ -162,18 +163,24 @@ internal impl Renderer
                     try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
                     try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
                     try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional) and
-                    try .resolveReady(gpu, pipelines.resolve) and
+                    try .resolveReady(gpu, pipelines.awaited) and
                     .materialTexturesReady(gpu.material)
         if ready
         {
-            gpu.shown = true
+            // Before the classification of the pixels is there, a surface enters with the base shading, and
+            // keeps waiting for its resolve.
+            gpu.shown = gpu.shown or
+                        pipelines.awaited == PipelineCache.Missing or
+                        not .pipelineAdoption or
+                        .visibilityTiles.ready()
         }
 
         return ready
     }
 
     // Reports whether a surface can enter the picture as regards its resolve `resolve`. The base shading
-    // stands in for a compilation alone, as in [[Renderer.drawableMaterial]].
+    // stands in for a compilation alone, as in [[Renderer.drawableMaterial]]. This holds before the first
+    // frame of the visibility buffer as well, whose forward pass has the base shading.
     private mtd resolveReady(gpu: *const GpuPrimitive, resolve: u32)->bool fail
     {
         return resolve == PipelineCache.Missing or
@@ -409,6 +416,15 @@ internal impl Renderer
         .visibilityFrame     = keepsVisibility
         .visibilityInGBuffer = keepsVisibility and .visibilityJoinsGBuffer
 
+        // The resolves of the surfaces are not ready without the classification of the pixels.
+        if let adoption = .pipelineAdoption where not pickOnly and .visibilityWanted
+        {
+            if .device.features().compute and not .visibilityTiles.ready()
+            {
+                .visibilityTiles.adoptPipelines(adoption)
+            }
+        }
+
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
         .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
@@ -443,11 +459,6 @@ internal impl Renderer
             if let adoption = .pipelineAdoption where .visibilityFrame
             {
                 let features = .device.features()
-                if features.compute and not .visibilityTiles.ready()
-                {
-                    .visibilityTiles.adoptPipelines(adoption)
-                }
-
                 if not .visibilityInGBuffer and
                    .settings.softwareRaster and
                    features.compute and

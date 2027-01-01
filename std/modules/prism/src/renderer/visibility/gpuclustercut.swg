@@ -351,6 +351,7 @@ struct CameraPipelines
     gbuffer:    u32 = PipelineCache.Missing
     visibility: u32 = PipelineCache.Missing
     resolve:    u32 = PipelineCache.Missing     // The resolve of the visibility buffer that shades it instead of the forward pass.
+    awaited:    u32 = PipelineCache.Missing     // That resolve, in a frame that does not draw into the visibility buffer yet as well.
 }
 
 // A seeded primitive whose camera views decide in the frame between its clusters and its classic

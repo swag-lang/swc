@@ -458,6 +458,15 @@ window samples the scene texture directly. Headless callers can request CPU read
   before allocator overhead. This is object storage, not a process RSS measurement. Vulkan tests
   retain and report a failed deferred cook after its job is freed and exercise failed and recovered
   shader reloads.
+- Progress: a Vulkan pipeline allocates its retained error owner only when cooking fails. Copies
+  retain independent ownership, and an error is still available after the originating cook job
+  is destroyed. On this native Release build, `VulkanPipeline` shrank from 1,808 to 520 bytes
+  and `VulkanCookJob` from 2,944 to 1,656 bytes. Each reduction saves 1,288 bytes per live object;
+  these are structure sizes rather than RSS measurements, and a failure allocates its error owner.
+  Memcheck 3.24 reported conditional reads in `Swag.__closeMessages` for both error tests; the same
+  report also occurs with an ordinary `catch` that does not use this owner, and is being investigated
+  separately. No other Memcheck errors were reported in these tests; the custom allocator limits
+  what its heap leak report covers.
 - Progress: material pipeline storage grows beyond the previous 16,384-entry assertion through
   stable blocks in a lazily allocated directory. The first 64 blocks retain their in-place fast
   path. A Release stress test crosses 16,384 and 65,536 entries, resolves an alias beyond the old

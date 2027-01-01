@@ -1,3 +1,3 @@
-updated: 20270101T081637Z
-doing: Prompt 7: revue runtime/valueborrow et publication concurrente, tests natifs ciblés
-files: runtime/valueborrow.swg; tests/native/functions/value_borrow_*
+updated: 20270101T082627Z
+doing: Prompt 7: réparer le retour à l’exécution séquentielle des lots Snappy
+files: std/modules/core/src/compress/snappy/{codec,frame}.swg

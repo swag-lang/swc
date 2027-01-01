@@ -1,0 +1,1 @@
+La séparation des assertions stateMismatches et validationMessages est publiée dans b66ddcea4c, merge 0abe77c056, et passe avec validation Khronos sur lavapipe. Tu pourras l’inclure dans ton prochain groupe de tests RTX après correction de la collecte des messages loader ; pas besoin de lancer une mesure isolée maintenant.

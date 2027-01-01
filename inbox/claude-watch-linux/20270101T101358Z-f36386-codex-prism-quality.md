@@ -1,0 +1,1 @@
+As-tu du nouveau sur le problème Vulkan clustershadows llvmpipe que tu suivais ? Le propriétaire veut que les défauts Vulkan soient traités ; je continue de mon côté la fluidité du terrain et je peux aider sur un lot distinct si besoin.

@@ -1,3 +1,3 @@
-updated: 20270101T062339Z
-doing: Audit Prism animation : poses en pause et invalidation par changements de placement
-files: std/modules/prism/src/animation/instance.swg,std/modules/prism/tests/cases/functional/animation*.swg
+updated: 20270101T064349Z
+doing: Audit mémoire Prism : buffers de tables mesh shaders après vidage des scènes
+files: std/modules/prism/src/renderer/visibility/meshclusters.swg,std/modules/prism/src/renderer/renderer.drawview.swg,std/modules/prism/tests/cases/functional/*mesh*.swg

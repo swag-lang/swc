@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Raw Memory
@@ -12,16 +13,19 @@ are expressed in bytes. All block pointers must be non-null, including when the 
     var source      = [1_u8, 2, 3, 4]
     var destination = [0_u8, 0, 0, 0]
 
-    Swag.memcpy(ref destination[0], ref source[0], source.count)
-    Swag.require(Swag.memcmp(ref destination[0], ref source[0], source.count) == 0)
+    #[Swag.Trusted("Every byte range stays within its four-element array, and memcpy reads from a distinct array")]
+    {
+        Swag.memcpy(ref destination[0], ref source[0], source.count)
+        Swag.require(Swag.memcmp(ref destination[0], ref source[0], source.count) == 0)
 
-    Swag.memmove(ref destination[1], ref destination[0], 3)
-    Swag.require(destination[0] == 1 and destination[1] == 1)
-    Swag.require(destination[2] == 2 and destination[3] == 3)
+        Swag.memmove(ref destination[1], ref destination[0], 3)
+        Swag.require(destination[0] == 1 and destination[1] == 1)
+        Swag.require(destination[2] == 2 and destination[3] == 3)
 
-    Swag.memset(ref destination[0], 0_u8, destination.count)
-    Swag.require(destination[0] == 0 and destination[1] == 0)
-    Swag.require(destination[2] == 0 and destination[3] == 0)
+        Swag.memset(ref destination[0], 0_u8, destination.count)
+        Swag.require(destination[0] == 0 and destination[1] == 0)
+        Swag.require(destination[2] == 0 and destination[3] == 0)
+    }
 }
 
 /**

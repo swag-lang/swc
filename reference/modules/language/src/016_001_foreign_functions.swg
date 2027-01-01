@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Foreign Functions
@@ -52,8 +53,11 @@ linker. It does not declare functions by itself.
 
     #test
     {
-        Swag.require(GetCurrentProcessId() != 0)
-        Sleep(0)
+        #[Swag.Trusted("The Windows APIs use the declared C ABI and Sleep(0) does not retain its arguments")]
+        {
+            Swag.require(GetCurrentProcessId() != 0)
+            Sleep(0)
+        }
     }
 }
 

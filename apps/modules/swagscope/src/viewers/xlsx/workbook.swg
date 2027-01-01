@@ -571,7 +571,7 @@ private func referenceInputBytes()->u64 => Hardware.memoryShare(128 * 1024 * 102
 private func referenceModelBytes()->u64 => Hardware.memoryShare(8 * 1024 * 1024_u64)
 
 // A larger worksheet shows its first rows before the worker has read them all.
-private func previewPartBytes()->u64 => Hardware.memoryShare(4 * 1024 * 1024_u64)
+private const PreviewPartBytes = 4 * 1024 * 1024_u64
 private const PreviewRows      = 256_u64
 
 func checkWorkbookVersion(fileName: string, version: File.Version) fail
@@ -685,7 +685,7 @@ private impl WorksheetReader
 
         var sheet   = worksheetPlaceholder(reference)
         let content = try .parts.rawText(reference.path, required: true, limit: .budget)
-        if publish and content.count > previewPartBytes()
+        if publish and content.count > PreviewPartBytes
         {
             discard catch .publishFirstRows(book, reference, index, content, ref .theme, publish)
         }

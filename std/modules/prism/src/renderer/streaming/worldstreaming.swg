@@ -91,6 +91,14 @@ private struct CellImage
     required: bool
 }
 
+// Opt-in breakdown of the pipeline checks for one cell transition.
+private struct CellPipelineTrace
+{
+    resolveTicks: u64
+    readyTicks:   u64
+    primitives:   u64
+}
+
 private struct StreamCell
 {
     placements: Array!{StreamCellPlacement}
@@ -1186,7 +1194,17 @@ impl WorldStreaming
     {
         let started = .traceThresholdUs ? Time.monotonicTicks() : 0_u64
         var publicationTicks = 0_u64
-        defer if started { .traceSlow("pipelines", proxy, started, publicationTicks) }
+        var trace: CellPipelineTrace
+        defer if started
+        {
+            .traceSlow("pipelines", proxy, started, publicationTicks)
+            if Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started) / 1000 >= .traceThresholdUs
+            {
+                Console.printf("world-streaming-pipelines cell=% primitives=% resolve_us=% ready_us=%\n",
+                               proxy, trace.primitives, Gpu.monotonicTicksToNanoseconds(trace.resolveTicks) / 1000,
+                               Gpu.monotonicTicksToNanoseconds(trace.readyTicks) / 1000)
+            }
+        }
         let renderer = unwrap .renderer
         if let device = renderer.deferredPipelines
         {
@@ -1206,7 +1224,7 @@ impl WorldStreaming
             if fading or not detailed
             {
                 let cell = unwrap .cells.tryFind(proxy)
-                ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer())
+                ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer(), started ? ref trace : null)
             }
 
             if fading or detailed
@@ -1214,7 +1232,7 @@ impl WorldStreaming
                 for child in children
                 {
                     let cell = unwrap .cells.tryFind(child)
-                    ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer()) and ready
+                    ready = .cellPipelinesReady(ref cell.value, fading, camera.usesGBuffer(), started ? ref trace : null) and ready
                 }
             }
 
@@ -1224,7 +1242,7 @@ impl WorldStreaming
         return true
     }
 
-    private mtd cellPipelinesReady(cell: *const StreamCell, fading, gbuffer: bool)->bool
+    private mtd cellPipelinesReady(cell: *const StreamCell, fading, gbuffer: bool, trace: maybe *CellPipelineTrace)->bool
     {
         let renderer = unwrap .renderer
         var ready = true
@@ -1239,8 +1257,16 @@ impl WorldStreaming
                     {
                         // Cell placements start with undeformed geometry. The canonical Vulkan
                         // pipeline also covers mirrored placements, and classic draws cover pending pages.
+                        let resolving = trace ? Time.monotonicTicks() : 0_u64
                         let pipelines = try renderer.cameraPipelines(primitive, false, false, fading, gbuffer, false)
+                        let checking = trace ? Time.monotonicTicks() : 0_u64
                         ready = (try renderer.cameraPipelinesReady(primitive, pipelines, optional: true)) and ready
+                        if let detail = trace
+                        {
+                            detail.resolveTicks += checking - resolving
+                            detail.readyTicks += Time.monotonicTicks() - checking
+                            detail.primitives += 1
+                        }
                     }
                     {
                         return false

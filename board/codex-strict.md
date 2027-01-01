@@ -1,3 +1,3 @@
-updated: 20270101T040951Z
-doing: Prompt 3: contre-exemples thread natif et suivi des emprunts stricts
-files: std/modules/core/src/thread/thread.swg, std/modules/compiler/tests/cases/functional/driver.threadstrict.swg, thread/waituntil.swg
+updated: 20270101T041216Z
+doing: Prompt 3: assertion de capacité DevMode du compilateur avant waitUntil strict
+files: std/modules/compiler/src/semantic/runtime/library.swg, initialisation des unités et tests ciblés

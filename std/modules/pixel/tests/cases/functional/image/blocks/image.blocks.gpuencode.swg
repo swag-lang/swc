@@ -107,6 +107,12 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
         let image = (expect Image.load(path)).convertedSamplesTo(.RGBA8)
         requireComparableBc7(ref encoder, image)
     }
+
+    for name in ["gopher-doc.with-alpha.png", "libjxl-squeeze-xyb-alpha.png", "libjxl-vardct-progressive.png", "uastc-leather-normal-reference.png"]
+    {
+        let image = (expect Image.load(getTestFixturePath(name))).convertedSamplesTo(.RGBA8)
+        requireComparableBc7(ref encoder, image)
+    }
 }
 
 // Two subsets preserve distinct color lines, with or without varying alpha.

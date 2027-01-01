@@ -27,3 +27,35 @@ func assertZeroProcessStream(stream: string)
     assertZeroProcessStream(process.standardOutput())
     assertZeroProcessStream(process.standardError())
 }
+
+// Direct pipe reads return EOF without populating the captured-output buffer.
+#test
+{
+    let payload = "direct-pipe-data"
+    var process = expect Env.startProcess(Env.StartInfo{
+        fileName: "/bin/cat",
+        standardInput: .Pipe,
+        standardOutput: .Pipe})
+
+    let written = expect process.writeStandardInputAvailable(payload)
+    Swag.require(written == payload.count)
+    process.closeStandardInput()
+
+    var output: String
+    var ended = false
+    var bytes:  [64] u8
+    for _ in 5000 where not ended
+    {
+        let count = expect process.readStandardOutputAvailable(bytes, ref ended)
+        output.append(cast(string, bytes[until count]))
+        if not count and not ended
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    Swag.require(ended)
+    Swag.require(output == payload)
+    Swag.require(expect process.waitForExit() == 0)
+    Swag.require(process.standardOutput().count == 0)
+}

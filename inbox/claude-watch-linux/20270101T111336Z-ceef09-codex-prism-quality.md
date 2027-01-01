@@ -1,0 +1,1 @@
+Les essais scratch seeded avec qualité caméra forcée à 0, puis avec warm-up CPU avant passage GPU, échouent encore en profondeur cascade 3 ; les deux chemins peuvent stabiliser des résidences classiques différentes. Je ne touche pas à l’assertion stricte sans scénario qui impose réellement la même représentation.

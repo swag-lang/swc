@@ -387,3 +387,41 @@ The ascending sweep ended with two losses. The runs do not isolate the
 cause of this variability. Both adapters share one laptop and the larger
 images reuse the same source maps. No device-specific tuning or automatic
 CPU/GPU routing follows from these results.
+
+## Exact palettes for narrow channel ranges
+
+T (`851da8bcd9`, measured at `c74df89a51`) replaces sixteen per-texel
+score lookups with a packed selector word when the channel range is one
+through seven. The palette covers all integer offsets in that range.
+The table takes the first matching selector, as the CPU does.
+
+About 89% of roughness blocks and 39% of each normal channel's blocks
+in the original Avocado maps have ranges from one through seven. Other
+textures can use this path much less often.
+
+Two Windows runs per adapter with `--large`. All bytes matched. Each
+cell gives GPU / CPU p50 in µs including transfers.
+
+| Adapter | Side | Format | Source | Run 1 | Run 2 |
+| --- | ---: | --- | --- | ---: | ---: |
+| RTX | 4096 | BC5 | RGBA8 | 6467 / 4098 | 5241 / 3909 |
+| RTX | 4096 | BC4 | RGBA8 | 3759 / 2691 | 3251 / 2675 |
+| RTX | 4096 | BC5 | RGB8 | 6213 / 6303 | 5162 / 6291 |
+| RTX | 4096 | BC4 | RGB8 | 3422 / 4913 | 3189 / 5021 |
+| RTX | 2048 | BC5 | RGBA8 | 1771 / 950 | 1582 / 971 |
+| RTX | 2048 | BC4 | RGBA8 | 1054 / 614 | 928 / 626 |
+| RTX | 2048 | BC5 | RGB8 | 1896 / 1322 | 1718 / 1466 |
+| RTX | 2048 | BC4 | RGB8 | 1103 / 907 | 961 / 968 |
+| Iris | 4096 | BC5 | RGBA8 | 5386 / 4013 | 5467 / 3991 |
+| Iris | 4096 | BC4 | RGBA8 | 2983 / 2668 | 3000 / 2666 |
+| Iris | 4096 | BC5 | RGB8 | 5410 / 6576 | 5032 / 6346 |
+| Iris | 4096 | BC4 | RGB8 | 2745 / 5121 | 3042 / 5402 |
+| Iris | 2048 | BC5 | RGBA8 | 1848 / 1023 | 1888 / 1209 |
+| Iris | 2048 | BC4 | RGBA8 | 1055 / 765 | 771 / 678 |
+| Iris | 2048 | BC5 | RGB8 | 1971 / 1629 | 1736 / 1413 |
+| Iris | 2048 | BC4 | RGB8 | 896 / 1143 | 805 / 998 |
+
+Both RGB8 cases beat the CPU in both 4096 runs on each adapter. Only
+Iris BC4 from RGB8 won both 2048 runs. The CPU was faster from RGBA8.
+The RTX runs varied considerably. These measurements precede U's packed
+offset arithmetic (`5adba53b52`).

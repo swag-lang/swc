@@ -1,3 +1,3 @@
-updated: 20270101T083118Z
-doing: reviewing Core cryptographic checksum and authenticated-encryption changes
-files: std/modules/core/src/crypto/{adler32,aesgcm,chacha20poly1305,poly1305}.swg; related Core crypto tests
+updated: 20270101T083220Z
+doing: reviewing runtime allocator page and budget changes
+files: runtime/allocator.swg runtime/allocator.pages.swg runtime/allocator.testing.swg; tests/native/runtime/allocator*

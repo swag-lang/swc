@@ -118,7 +118,10 @@ private struct BlockPush
 private const Mode6Weights: [16] s32 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 private const Mode5Weights: [4] s32  = [0, 21, 43, 64]
 private const Mode1Weights: [8] s32  = [0, 9, 18, 27, 37, 46, 55, 64]
-private const PartitionCandidates    = 32_u32
+
+// Spend more partition fits on blocks whose single-line error suggests more detail.
+private const PartitionCandidates = 32_u32
+private const DetailedBlockError  = 10000_s32
 
 // Store the subset mask and its second anchor together without 64-bit shader arithmetic.
 private const GpuPartitions = gpuPartitions()
@@ -162,6 +165,21 @@ private struct PartitionEnd
     bit:   u32
 }
 
+// Among codes of one parity, compare the nearest code and its neighbor toward the sample.
+internal func nearestParityValue(value, bit, maxCode, shift: s32)->s32
+{
+    let rounded       = (value * maxCode + 127) / 255
+    let center        = Swag.min(Swag.max((rounded & ~1) + bit, bit), maxCode - 1 + bit)
+    let centerValue   = shift == 0 ? center : (center << shift) | (center >> (8 - 2 * shift))
+    let adjacent      = Swag.min(Swag.max(center + (value < centerValue ? -2 : 2), bit), maxCode - 1 + bit)
+    let adjacentValue = shift == 0 ? adjacent : (adjacent << shift) | (adjacent >> (8 - 2 * shift))
+    let centerDelta   = value - centerValue
+    let adjacentDelta = value - adjacentValue
+    let centerError   = centerDelta * centerDelta
+    let adjacentError = adjacentDelta * adjacentDelta
+    return adjacentError < centerError or (adjacentError == centerError and adjacent < center) ? adjacentValue : centerValue
+}
+
 // Pick a shared endpoint parity by actual expanded RGB or RGBA error.
 private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
 {
@@ -180,23 +198,9 @@ private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
                 continue
             }
 
-            let rounded = (value[channel] * maxCode + 127) / 255
-            let center  = (rounded & ~1) + bit
-            var best    = 0x7FFFFFFF_s32
-            for offset in 3_s32
-            {
-                let code     = Swag.min(Swag.max(center + (offset - 1) * 2, bit), maxCode - 1 + bit)
-                let expanded = alpha ? (code << 2) | (code >> 4) : code
-                let delta    = value[channel] - expanded
-                let distance = delta * delta
-                if distance < best
-                {
-                    best = distance
-                    decoded[channel] = expanded
-                }
-            }
-
-            error += best
+            decoded[channel] = nearestParityValue(value[channel], bit, maxCode, alpha ? 2 : 0)
+            let delta = value[channel] - decoded[channel]
+            error += delta * delta
         }
 
         if error < bestError
@@ -216,21 +220,7 @@ private func quantizeMode1End(value: S32x4, bit: s32)->S32x4
     var result: S32x4 = [0, 0, 0, 255]
     for channel in 3_u32
     {
-        let rounded = (value[channel] * 127 + 127) / 255
-        let center  = (rounded & ~1) + bit
-        var best    = 0x7FFFFFFF_s32
-        for offset in 3_s32
-        {
-            let code     = Swag.min(Swag.max(center + (offset - 1) * 2, bit), 126 + bit)
-            let expanded = (code << 1) | (code >> 6)
-            let delta    = value[channel] - expanded
-            let error    = delta * delta
-            if error < best
-            {
-                best = error
-                result[channel] = expanded
-            }
-        }
+        result[channel] = nearestParityValue(value[channel], bit, 127, 1)
     }
 
     return result
@@ -729,7 +719,9 @@ private func fitBlock(push: BlockPush)
     var hasPartition   = false
     if partitionError > 128 and not transparent
     {
-        var cluster = 0_u32
+        // Detailed blocks use the wider shortlist; gentle blocks usually settle earlier.
+        let candidateLimit = partitionError < DetailedBlockError ? 16_u32 : PartitionCandidates
+        var cluster        = 0_u32
         for i in 16_u32
         {
             var first = texels[i] - low
@@ -860,35 +852,42 @@ private func fitBlock(push: BlockPush)
                         }
                     }
 
-                    endsLow[subset]  = quantizePartitionEnd(first, not opaque)
-                    endsHigh[subset] = quantizePartitionEnd(last, not opaque)
-                    var palette: [4] S32x4
-                    for entry in 4_u32
+                    if error < partitionError
                     {
-                        let weight = Mode5Weights[entry]
-                        palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
-                    }
-
-                    for i in 16_u32
-                    {
-                        if ((mask >> i) & 1) == subset
+                        endsLow[subset]  = quantizePartitionEnd(first, not opaque)
+                        endsHigh[subset] = quantizePartitionEnd(last, not opaque)
+                        var palette: [4] S32x4
+                        for entry in 4_u32
                         {
-                            var best = 0x7FFFFFFF_s32
-                            for entry in 4_u32
+                            let weight = Mode5Weights[entry]
+                            palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
+                        }
+
+                        for i in 16_u32
+                        {
+                            if ((mask >> i) & 1) == subset
                             {
-                                let distance = squaredError(texels[i] - palette[entry])
-                                if distance < best
+                                var best = 0x7FFFFFFF_s32
+                                for entry in 4_u32
                                 {
-                                    best = distance
-                                    candidateIndices[i] = entry
+                                    let distance = squaredError(texels[i] - palette[entry])
+                                    if distance < best
+                                    {
+                                        best = distance
+                                        candidateIndices[i] = entry
+                                    }
+                                }
+
+                                error += best
+                                if error >= partitionError
+                                {
+                                    break
                                 }
                             }
-
-                            error += best
                         }
                     }
 
-                    if opaque
+                    if opaque and error1 < partitionError
                     {
                         var bestQuantization = 0x7FFFFFFF_s32
                         for bit in 2_s32
@@ -933,8 +932,18 @@ private func fitBlock(push: BlockPush)
                                 }
 
                                 error1 += best
+                                if error1 >= partitionError
+                                {
+                                    break
+                                }
                             }
                         }
+                    }
+
+                    // Neither mode can recover once both partial errors exceed the best block.
+                    if error >= partitionError and (not opaque or error1 >= partitionError)
+                    {
+                        break
                     }
                 }
 
@@ -961,13 +970,13 @@ private func fitBlock(push: BlockPush)
                 }
 
                 tested += 1
-                if tested == PartitionCandidates
+                if tested == candidateLimit
                 {
                     break
                 }
             }
 
-            if tested == PartitionCandidates
+            if tested == candidateLimit
             {
                 break
             }

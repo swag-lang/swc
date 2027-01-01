@@ -33,6 +33,11 @@ func verifyVulkanBlocks(hardware: bool) fail
     let expected = try reference.encodeBc7(noisy)
     Swag.require(Slice.equals(actual.data(), expected.data()))
 
+    let noisyAlpha         = noisyAlphaEdgesImage()
+    let actualNoisyAlpha   = try encoder.encodeBc7(noisyAlpha)
+    let expectedNoisyAlpha = try reference.encodeBc7(noisyAlpha)
+    Swag.require(Slice.equals(actualNoisyAlpha.data(), expectedNoisyAlpha.data()))
+
     let crossed       = crossedBlocksImage()
     let actualAlpha   = try encoder.encodeBc7(crossed)
     let expectedAlpha = try reference.encodeBc7(crossed)

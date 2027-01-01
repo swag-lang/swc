@@ -3,6 +3,36 @@
 
 using Core
 
+// Every endpoint value and parity selects the first closest expanded code.
+#test
+{
+    for shift in [0_s32, 1, 2]
+    {
+        let maximum = shift == 0 ? 255 : shift == 1 ? 127 : 63
+        for value in 0_s32 to 255
+        {
+            for bit in 2_s32
+            {
+                var bestError = Swag.S32.Max
+                var expected  = 0_s32
+                for code in 0_s32 to maximum where code & 1 == bit
+                {
+                    let expanded = shift == 0 ? code : (code << shift) | (code >> (8 - 2 * shift))
+                    let delta    = value - expanded
+                    let error    = delta * delta
+                    if error < bestError
+                    {
+                        bestError = error
+                        expected  = expanded
+                    }
+                }
+
+                Swag.require(nearestParityValue(value, bit, maximum, shift) == expected)
+            }
+        }
+    }
+}
+
 func squaredImageError(source, actual: Image)->u64
 {
     var error = 0_u64
@@ -36,11 +66,30 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     defer encoder.close()
 
     requireComparableBc7(ref encoder, noisyBlocksImage())
+    requireComparableBc7(ref encoder, noisyAlphaEdgesImage())
     requireComparableBc7(ref encoder, partitionBlocksImage(false))
     requireComparableBc7(ref encoder, partitionBlocksImage(true))
     requireComparableBc7(ref encoder, crossedBlocksImage())
     requireComparableBc7(ref encoder, syntheticBlocksImage(false))
     requireComparableBc7(ref encoder, syntheticBlocksImage(true))
+}
+
+// Binary cutout texels remain on the same side of the usual alpha threshold.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    let image   = syntheticBlocksImage(true)
+    let blocks  = expect encoder.encodeBc7(image)
+    let decoded = expect blocks.decode()
+    for sample, index in image.pixels where index % 4 == 3
+    {
+        Swag.require((sample >= 128) == (decoded.pixels[index] >= 128))
+    }
 }
 
 // Color textures from different materials stay within the same quality bound.

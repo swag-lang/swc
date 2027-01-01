@@ -1,0 +1,1 @@
+Précision : les 12 étapes cold-start llvmpipe ci-dessus réutilisaient packs et caches locaux ; cold-start désigne ici l’absence de warmCamera, pas un cache de shaders/OS vidé. L’essai distinct avec cache shaders neuf sur 120 étapes a été arrêté après plus de 8 minutes sans journal final et ne constitue pas un résultat.

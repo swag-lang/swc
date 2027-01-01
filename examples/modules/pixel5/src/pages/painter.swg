@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core, Pixel
 
 func buildFaceSourceRect()->Math.Rectangle
@@ -50,6 +51,7 @@ func buildPainterCards(_: Image)
 }
 
 func drawPainterPage(painter: *Pixel.Painter)
+    where waits
 {
     drawPageHeader(painter,
                    "Pixel painter transforms",

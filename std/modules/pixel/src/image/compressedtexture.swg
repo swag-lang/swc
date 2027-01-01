@@ -312,7 +312,7 @@ impl CompressedTextureSource
         }
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
-        var result = encodedLevel(image, format)
+        var result    = encodedLevel(image, format)
         result.blocks.resize(byteCount)
         if image.pixelFormat == .RGBA8
         {

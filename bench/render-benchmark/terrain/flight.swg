@@ -414,13 +414,15 @@ private struct FlightTraceFrame
     startNs:  u64
     submitNs: u64
     gpuTimed: bool
+    droppedJobs: u32
     jobs:     Array!{JobTiming}
     passes:   Array!{PassTiming}
 }
 
 private func captureFlightTrace(frames: *Array!{FlightTraceFrame}, stats: *const FrameStats)
 {
-    var frame = FlightTraceFrame{frame: stats.frameIndex, startNs: stats.startNs, submitNs: stats.submitNs, gpuTimed: stats.gpuTimed}
+    var frame = FlightTraceFrame{frame: stats.frameIndex, startNs: stats.startNs, submitNs: stats.submitNs,
+                                 gpuTimed: stats.gpuTimed, droppedJobs: stats.droppedJobs}
     frame.jobs.add(stats.jobs.toSlice())
     frame.passes.add(stats.passes.toSlice())
     frames.add(#move frame)
@@ -430,7 +432,8 @@ private func printFlightTrace(frames: [..] const FlightTraceFrame)
 {
     for ref frame in frames
     {
-        Console.printf("flight-trace-frame frame=% start_ns=% submit_ns=% gpu_timed=%\n", frame.frame, frame.startNs, frame.submitNs, frame.gpuTimed)
+        Console.printf("flight-trace-frame frame=% start_ns=% submit_ns=% gpu_timed=% dropped_jobs=%\n",
+                       frame.frame, frame.startNs, frame.submitNs, frame.gpuTimed, frame.droppedJobs)
         for ref job in frame.jobs
         {
             Console.printf("flight-job frame=% thread=% parent=% wait=% critical=% ready_ns=% start_ms=% end_ms=% cpu_ms=% name=%\n",
@@ -445,9 +448,36 @@ private func printFlightTrace(frames: [..] const FlightTraceFrame)
     }
 }
 
+private struct FlightDeviceTrace
+{
+    step:   u32
+    before: VulkanDeviceStats
+    after:  VulkanDeviceStats
+}
+
+private func printFlightDevices(samples: [..] const FlightDeviceTrace, timings: [..] const FlightTiming)
+{
+    for ref sample in samples
+    {
+        let known = sample.step < timings.count
+        let frame = known ? timings[sample.step].frame : 0_u64
+        Console.printf("flight-device step=% frame=% frame_known=% variant_misses=% blocking_compiles=% shader_compiles=% prepared=% adopted=% awaited=% swapped=% pending=% allocated_bytes=% used_bytes=% budget_denials=%\n",
+                       sample.step, frame, known,
+                       sample.after.variantMisses - sample.before.variantMisses,
+                       sample.after.blockingCompiles - sample.before.blockingCompiles,
+                       sample.after.shaderCompiles - sample.before.shaderCompiles,
+                       sample.after.preparedPipelines - sample.before.preparedPipelines,
+                       sample.after.adoptedPipelines - sample.before.adoptedPipelines,
+                       sample.after.awaitedPipelines - sample.before.awaitedPipelines,
+                       sample.after.swappedPipelines - sample.before.swappedPipelines,
+                       sample.after.pendingPipelines, sample.after.allocatedBytes, sample.after.usedBytes,
+                       sample.after.budgetDenials - sample.before.budgetDenials)
+    }
+}
+
 #test
 {
-    var stats = FrameStats{frameIndex: 7, startNs: 10, submitNs: 20, gpuTimed: true}
+    var stats = FrameStats{frameIndex: 7, startNs: 10, submitNs: 20, gpuTimed: true, droppedJobs: 2}
     stats.jobs.add(JobTiming{name: "streaming demand", thread: 3, parent: 2, waits: true, critical: true, readyNs: 12, startMs: 1, endMs: 3, cpuMs: 2})
     stats.jobs.add(JobTiming{name: FlightTerrainJob, cpuMs: 0.25})
     stats.passes.add(PassTiming{name: "opaque", queue: .Graphics, startMs: 4, endMs: 9, gpuMs: 5})
@@ -459,11 +489,14 @@ private func printFlightTrace(frames: [..] const FlightTraceFrame)
     stats.passes.clear()
     recordFlightTiming(ref timings, ref frames, true, ref stats)
     Swag.require(timings.count == 2 and timings[0].terrainMs == 0.25)
-    Swag.require(frames.count == 1 and frames[0].frame == 7 and frames[0].startNs == 10 and frames[0].submitNs == 20 and frames[0].gpuTimed)
+    Swag.require(frames.count == 1 and frames[0].frame == 7 and frames[0].startNs == 10 and frames[0].submitNs == 20 and
+                 frames[0].gpuTimed and frames[0].droppedJobs == 2)
     Swag.require(frames[0].jobs.count == 2 and frames[0].jobs[0].name == "streaming demand" and
                  frames[0].jobs[0].parent == 2 and frames[0].jobs[0].waits and frames[0].jobs[0].critical and frames[0].jobs[0].cpuMs == 2)
     Swag.require(frames[0].passes.count == 1 and frames[0].passes[0].name == "opaque" and frames[0].passes[0].gpuMs == 5)
     printFlightTrace(frames.toSlice())
+    let device = FlightDeviceTrace{before: {variantMisses: 3, blockingCompiles: 4}, after: {variantMisses: 5, blockingCompiles: 7}}
+    printFlightDevices(Swag.makeSlice(ref device, 1), timings.toSlice())
 }
 
 // The benchmark observer receives the renderer's real frame jobs, not just constructed records.
@@ -539,7 +572,7 @@ private func recordFlightTiming(timings: *Array!{FlightTiming}, trace: *Array!{F
     }
 }
 
-func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
+func captureFlight(gpu: IDevice, output: string, width, frames: u32, vulkan: maybe *VulkanDevice = null) fail
 {
     if frames < 12 or frames > 360
     {
@@ -579,6 +612,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
     var timings: Array!{FlightTiming}
     var trace: Array!{FlightTraceFrame}
+    var deviceTrace: Array!{FlightDeviceTrace}
     var renderer = try Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 32, brdfTableSamples: 64})
     renderer.settings = renderSettings(.Alpine)
     let features   = gpu.features()
@@ -666,6 +700,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
 
     defer profiler.setFrameObserver(null)
     defer printFlightTrace(trace.toSlice())
+    defer printFlightDevices(deviceTrace.toSlice(), timings.toSlice())
     var low, high: s32
     low = Swag.S32.Max
     high = Swag.S32.Min
@@ -683,6 +718,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     var peakImpostors: u32
     for i in frames
     {
+        var before: VulkanDeviceStats
+        if let native = vulkan where tracing
+        {
+            before = native.stats()
+        }
         let hold   = Math.min(12, frames / 2)
         let travel = Math.clamp(cast(f32, i) / cast(f32, frames - 1 - hold), 0, 1)
         let t = roundTrip ? Math.clamp(1.5 - Math.abs(3 * travel - 1.5), 0, 1) : travel
@@ -706,6 +746,10 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
         try renderer.render(ref world, camera, target, {})
+        if let native = vulkan where tracing
+        {
+            deviceTrace.add({step: i, before: before, after: native.stats()})
+        }
         let meshes = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
         worstMesh    = Math.max(worstMesh, meshes.residentBytes)

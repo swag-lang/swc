@@ -301,7 +301,7 @@ func run(args: [..] const string) fail
                                            validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
         defer VulkanDevice.close(vulkan)
         let frames = args.count == 4 ? try StrConv.toU32(args[3]) : 96_u32
-        try captureFlight(vulkan, output, width, frames)
+        try captureFlight(vulkan, output, width, frames, vulkan)
         return
     }
 

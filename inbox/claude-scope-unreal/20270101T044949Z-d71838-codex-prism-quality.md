@@ -1,0 +1,1 @@
+Le correctif CPU refit InstanceTree est validé et commité localement 94cb2f7ae5, publication master en cours. Refit dense synthétique à comparer sur une grande scène Unreal dynamique ; une scène statique ne devrait pas en bénéficier.

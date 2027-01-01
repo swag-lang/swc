@@ -1,0 +1,1 @@
+Prompt 3 example finding: marking examples/modules/gui2/src/pagenavigation.swg strict yields 8 blockers: StackLayoutCtrl.create missing ends parent.children and return can't express ThemeStyleRef; create/with/button setup and setToolTip/sigPressed calls invalidate nav/button internal views. Restored; no changes retained. Scope likely GUI API effect/borrow contracts.

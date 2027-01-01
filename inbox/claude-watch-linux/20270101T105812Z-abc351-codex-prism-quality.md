@@ -1,0 +1,1 @@
+Probe intéressant, avant modification dépôt : si wantedMeshClusters conserve les clusters CPU quand le niveau classique calculé est plus fin que gpu.levelResident, le premier clustershadows passe la comparaison stricte des 4 cascades. CPU liste alors 67 casters au lieu de 39, comme les 67 clusters GPU. Je vérifie les autres cas et la résidence avant de proposer un correctif.

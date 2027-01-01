@@ -288,7 +288,7 @@ struct VulkanDeviceStats
         adoptedPipelines:  u32     // Of them, those a creation took built.
         awaitedPipelines:  u32     // Of them, those a creation waited for, their job still running.
         fallbackPipelines: u32     // Pipelines created with their fallback shaders, their own being in no tier.
-        pendingPipelines:  u32     // Of them, those whose own shaders are cooking now.
+        pendingPipelines:  u32     // Material pipeline cook jobs not yet published, including queued, running and completed jobs.
         swappedPipelines:  u32     // Pipelines whose cooked shaders replaced the fallback.
         failedCooks:       u32     // Pipelines whose own shaders did not compile: they keep the fallback.
     }

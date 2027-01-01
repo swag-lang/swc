@@ -557,6 +557,34 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     Console.println("ok import_us=", imported, " device_us=", opened, " environment_us=", baked, " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best, " triangles=", triangles, " nodes=", nodes, " meshes=", meshes, " materials=", materials, " images=", images, " lights=", lights, " animations=", animations, " posed_clips=", posed)
 }
 
+// A render after a wait can request more pipelines and publishes completed cooks only
+// after preparing its draw list. Require a second stable render to consume that publication.
+private struct CapturePipelineProgress
+{
+    settled: bool
+}
+
+private impl CapturePipelineProgress
+{
+    mtd update(before, after, pending: u32)->bool
+    {
+        let current = before == after and pending == 0
+        let ready = .settled and current
+        .settled = current
+        return ready
+    }
+}
+
+#test
+{
+    var progress: CapturePipelineProgress
+    Swag.require(not progress.update(12, 13, 0))
+    Swag.require(not progress.update(13, 13, 0))
+    Swag.require(not progress.update(13, 13, 1))
+    Swag.require(not progress.update(13, 13, 0))
+    Swag.require(progress.update(13, 13, 0))
+}
+
 // Mesh readiness can regress while the images are still loading. Check the current
 // streaming state at the frame that declares full detail, not only an earlier idle point.
 private struct MeshLoadingProgress
@@ -764,7 +792,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         if traceLoading
         {
             let shaders = vulkan.stats()
-            Console.printf("loading-frame frame=% elapsed_us=% mesh_ready=% mesh_idle_frames=% mesh_resident=% mesh_primitives=% mesh_levels=% mesh_regions=% mesh_pending_regions=% mesh_pending_packs=% mesh_queued=% mesh_reading=% mesh_waiting=% mesh_decoding=% mesh_ready_queue=% drawn_triangles=% drawn_regions=% images=% images_settled=% images_visible=% images_visible_settled=% image_queued=% image_reading=% image_waiting=% image_decoding=% pending_fallback_shaders=% prepared_pipelines=% adopted_pipelines=%\n",
+            Console.printf("loading-frame frame=% elapsed_us=% mesh_ready=% mesh_idle_frames=% mesh_resident=% mesh_primitives=% mesh_levels=% mesh_regions=% mesh_pending_regions=% mesh_pending_packs=% mesh_queued=% mesh_reading=% mesh_waiting=% mesh_decoding=% mesh_ready_queue=% drawn_triangles=% drawn_regions=% images=% images_settled=% images_visible=% images_visible_settled=% image_queued=% image_reading=% image_waiting=% image_decoding=% pending_material_pipelines=% prepared_pipelines=% adopted_pipelines=%\n",
                            frames, watch.elapsedMicroseconds(), placed, meshProgress.idleFrames, meshStats.resident, meshStats.primitives,
                            meshStats.residentLevels, meshStats.residentRegions, meshStats.pendingRegions, meshStats.pendingPacks,
                            meshStats.loader.queued, meshStats.loader.reading, meshStats.loader.waiting, meshStats.loader.decoding,
@@ -791,10 +819,28 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     deref stage = "shaders"
     var cookWatch: Time.Stopwatch
     cookWatch.start()
-    while vulkan.stats().pendingPipelines
+    if options.deferMaterialPipelines
     {
-        vulkan.waitForShaderCooks()
-        try renderer.render(world, camera, target, background)
+        var progress: CapturePipelineProgress
+        for
+        {
+            let before = vulkan.stats().preparedPipelines
+            vulkan.waitForShaderCooks()
+            try renderer.render(world, camera, target, background)
+            let after = vulkan.stats()
+            if progress.update(before, after.preparedPipelines, after.pendingPipelines)
+            {
+                break
+            }
+        }
+    }
+    else
+    {
+        while vulkan.stats().pendingPipelines
+        {
+            vulkan.waitForShaderCooks()
+            try renderer.render(world, camera, target, background)
+        }
     }
 
     let cooked = cookWatch.elapsedMicroseconds()
@@ -805,6 +851,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     }
 
     image = try Prism.readTarget(device, target)
+    let captured = watch.elapsedMicroseconds()
 
     deref stage = "level change"
     let pop = try measureLevelChange(device, ref renderer, world, camera, target, background, options)
@@ -851,6 +898,8 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     frames > 1 ? ready : first,
                     " full_detail_us=",
                     full,
+                    " capture_readback_us=",
+                    captured,
                     " frames_to_full=",
                     frames,
                     " settle_frames=",
@@ -946,7 +995,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
                     cookStats.sources.bytesHashed,
                     " source_lookups=",
                     cookStats.sources.lookups,
-                    " full_frame_pending_fallback_shaders=",
+                    " full_frame_pending_material_pipelines=",
                     fullShaders.pendingPipelines,
                     " full_frame_prepared_pipelines=",
                     fullShaders.preparedPipelines,

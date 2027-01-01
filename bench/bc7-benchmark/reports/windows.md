@@ -118,3 +118,25 @@ GPU times against the adaptive search in `3dfd7b4318`.
 The RTX 4050 took over twice as long at 512 pixels. Iris Xe results varied by
 input. Testing stopped before 2048 pixels. Further experiments use the adaptive
 search as their baseline.
+
+## Packed texels in workgroup memory
+
+Windows tested `f1f60f42db` at `957c6ee7b5` (shader `17281485941517962717`).
+Each workgroup uses 4 KiB for the 64 blocks of packed RGBA8 texels. The search
+matches `3dfd7b4318`. Both adapters passed parity with validation disabled.
+The block hashes matched the adaptive search and each other, preserving the
+PSNR values above. These are five warm samples per case in Release.
+
+| Input | CPU p50 range (ms) | RTX 4050 p50 / p95 (ms) | Iris Xe p50 / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture | 0.2–0.4 | 4.0 / 4.2 | 6.6 / 20.0 |
+| 256 × 256 opaque | 0.85–1.0 | 5.0 / 5.9 | 12.1 / 14.8 |
+| 256 × 256 cutout | 0.85–1.0 | 4.7 / 5.3 | 7.4 / 10.1 |
+| 512 × 512 opaque | 2.8–3.6 | 8.6 / 8.7 | 18.6 / 20.5 |
+| 512 × 512 cutout | 2.8–3.6 | 9.3 / 9.4 | 18.5 / 24.0 |
+| 2048 × 2048 opaque | 51–58 | 68.3 / 82.3 | 267 / 304 |
+| 2048 × 2048 cutout | 51–58 | 68.1 / 81.9 | 276 / 277 |
+
+CPU ranges group all runs of the same size. At 2048 pixels the RTX 4050 took
+about 45% of its previous time. The Iris Xe improved at 512 and 2048 pixels
+but regressed for 256 opaque. The CPU still won at every tested size.

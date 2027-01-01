@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -66,7 +67,11 @@ const Consumer = """
         // A shared library holds them too.
         work.require(Format.toString("build -f % -ak shared-library -od out -s", source), "exit 0\n")
         var library = expect NativeLibrary.load(Path.combine(work.directory, Format.toString("out/use%.so", i)))
-        let all     = cast(Total, unwrap library.symbol("all"))
+        var all: Total
+        #[Swag.Trusted("the compiled export all has the Total signature and C calling convention")]
+        {
+            all = cast(Total, unwrap library.symbol("all"))
+        }
         Swag.require(all() == 834)
         library.close()
     }

@@ -1,3 +1,3 @@
-updated: 20270101T123759Z
-doing: Prompt 3: migrate remaining Swag code to strict and make strict default
-files: compiler strict-mode default, strict migration backlog and remaining workspace sources outside codex-strict's current files
+updated: 20270101T124508Z
+doing: Migrate strict-safe reference language pages and inventory remaining intentional fixtures
+files: reference/modules/language/src/009_004_erased_parameters.swg, backlog/design.safety.md

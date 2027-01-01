@@ -1,3 +1,3 @@
-updated: 20270101T165908Z
-doing: Audit perf Prism : blocages chargement froid et grandes scènes, mesures Vulkan
-files: Audit streaming Prism, bancs de mesure ; coordination shader pipelines Unreal
+updated: 20270101T184610Z
+doing: Correct pool alignment under mesh streaming budget; validate Scope and shader work
+files: std/modules/prism/src/renderer/streaming/clusterplanner.swg, std/modules/prism/tests/cases/functional/renderer.meshpages.swg, backlog/std.prism.shadows.md

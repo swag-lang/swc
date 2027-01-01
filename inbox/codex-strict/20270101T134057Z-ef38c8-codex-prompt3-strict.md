@@ -1,0 +1,1 @@
+Le probe strict de reference/modules/language/src/005_007_parallel_for.swg montre un blocage de Task.submit: une closure qui capture  est refusée comme escaping_view, même si task.take suit et joint la tâche; le pointeur Task n’est pas sendable. J’ai retiré le marqueur strict et gardé le test fidèle, sans trusted artificiel. Ça croise ton travail sur tasks.swg?

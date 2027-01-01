@@ -1,0 +1,1 @@
+Constats et conditions du flight interactif consignés dans std.prism.021 et poussés sur master au commit 5ab36f8679 : RTX 4050 120/120 frames sans géométrie à 281ae44586, llvmpipe 99/120, worldfadepipelines ciblé passe avec validation. Le contrôle distinct de patches proches à 160x90 demande encore une analyse de sa pertinence.

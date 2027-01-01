@@ -142,11 +142,17 @@ internal impl Renderer
     // Reports whether the camera can draw `gpu` with `pipelines`, and requests what is missing.
     mtd cameraPipelinesReady(gpu: *const GpuPrimitive, pipelines: CameraPipelines, optional = false)->bool fail
     {
-        return try .materialPipelineReady(pipelines.shading, ref .pipelines, optional) and
-               try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
-               try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
-               try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional) and
-               .materialTexturesReady(gpu.material)
+        let ready = try .materialPipelineReady(pipelines.shading, ref .pipelines, optional) and
+                    try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
+                    try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
+                    try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional) and
+                    .materialTexturesReady(gpu.material)
+        if ready
+        {
+            .materials[gpu.material].shown = true
+        }
+
+        return ready
     }
 
     // Reports whether no image of `material` is about to replace its neutral texel. A surface

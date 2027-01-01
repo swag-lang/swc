@@ -37,7 +37,8 @@ internal const CpuBrdfTableSize    = 64_u32
 internal const CpuBrdfTableSamples = 128_u32
 
 // Pipelines a primitive resolves: one per shading pass, mirroring and deformation.
-internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1)
+internal const PipelineSlots = 4 * ShadingPassCount
+internal const ShadingPassCount = cast(u32, ShadingPass.VisibilityResolve) + 1
 
 // What the passes read for one material.
 internal struct GpuMaterial
@@ -53,6 +54,8 @@ internal struct GpuMaterial
     frontFaceShadow: bool
     texturesReady:   bool     // No image of it was about to replace its neutral texel, at the last check.
     castsNoShadow:   bool     // Whether light passes it without being filtered.
+    shown:           bool     // The camera has drawn a surface of it: it never leaves the picture to wait for a pipeline.
+    readyPipelines:  [ShadingPassCount * 2] u32     // One more than the cache index of its last ready pipeline, by pass and by [[PipelineSlots]] deformation.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.

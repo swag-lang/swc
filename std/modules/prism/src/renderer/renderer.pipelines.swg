@@ -251,16 +251,16 @@ internal impl Renderer
         if pass == .Shadow and .activeView.isValid()
         {
             let cache = ref .viewState.shadowPipelines
-            return try .drawableMaterial(cache, key, cache.find(key), baseOnly)
+            return try .drawableMaterial(cache, ref .materials[gpu.material], key, cache.find(key), baseOnly)
         }
 
         let previous = gpu.pipelines[slot]
         if previous != PipelineCache.Missing and .pipelines.key(previous).matches(key)
         {
-            return try .drawableMaterial(ref .pipelines, key, previous, baseOnly)
+            return try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, previous, baseOnly)
         }
 
-        let index = try .drawableMaterial(ref .pipelines, key, .pipelines.find(key), baseOnly)
+        let index = try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, .pipelines.find(key), baseOnly)
         if .pipelines.key(index).matches(key)
         {
             gpu.pipelines[slot] = index
@@ -272,7 +272,7 @@ internal impl Renderer
     // Returns the variant to draw for `key`, and requests the exact one. The shared fallback goes first
     // in the queue: otherwise a cold scene can show only its sky while resident geometry waits behind
     // many expensive cooks.
-    mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
+    mtd drawableMaterial(cache: *PipelineCache, material: *GpuMaterial, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
     {
         let missing = PipelineCache.Missing
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
@@ -280,7 +280,7 @@ internal impl Renderer
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
             let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
-            let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
+            let drawable = try .drawableMaterial(cache, material, normal, original, baseOnly)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
         }
 
@@ -292,8 +292,15 @@ internal impl Renderer
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
 
+        let camera = isCameraPass(key.pass())
+        let last   = ref material.readyPipelines[cast(u32, key.pass()) * 2 + (key.has(ShaderKey.DeformedBit) or key.has(ShaderKey.PagedBit) ? 1 : 0)]
         if exact != missing and try .materialPipelineReady(exact, cache, optional: true)
         {
+            if camera
+            {
+                deref last = exact + 1
+            }
+
             return exact
         }
 
@@ -329,9 +336,21 @@ internal impl Renderer
         // The lanes build the fallbacks first, whatever the order of the requests.
         let own = exact != missing ? exact : cache.add(key, try .compile(key))
 
+        if not camera
+        {
+            return fallback
+        }
+
+        // A surface keeps its look when only its textures or its dither change.
+        if deref last and cache.key(deref last - 1).sharesLook(key)
+        {
+            return deref last - 1
+        }
+
         // The fallback stands in for a compilation. A material whose shaders are in the cache only
-        // waits for the driver: the camera draws the surface once its own pipeline is there.
-        return isCameraPass(key.pass()) and not .deferredPipelines.isCompiling(cache.handle(own)) ? own : fallback
+        // waits for the driver: the camera draws the surface once its own pipeline is there. One
+        // that is already in the picture stays there.
+        return material.shown or .deferredPipelines.isCompiling(cache.handle(own)) ? fallback : own
     }
 
     // Passes that draw a surface only once all its pipelines are ready ([[cameraPipelinesReady]]).

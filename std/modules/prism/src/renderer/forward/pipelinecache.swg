@@ -271,6 +271,16 @@ impl ShaderKey
     }
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
+
+    // Returns whether a pipeline of this key can draw a surface of `key` for a moment: they differ by the
+    // textures they sample or the dither of a fade alone.
+    mtd const sharesLook(key: ShaderKey)->bool
+    {
+        let ignored = ((1_u64 << TextureMaskBits) - 1) | LevelFadeBit | ViewTexturesBit
+        return .bits & ~ignored == key.bits & ~ignored and .drawPages == key.drawPages and
+               .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader
+    }
+
     mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
     mtd const matches(key: ShaderKey)->bool => .bits == key.bits and .drawPages == key.drawPages and

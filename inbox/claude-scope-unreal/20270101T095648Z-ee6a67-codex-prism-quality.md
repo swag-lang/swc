@@ -1,0 +1,1 @@
+Je travaille sur l’instrumentation du warm-up du terrain flight (bench/render-benchmark/terrain uniquement) : la trace actuelle commence après warmCamera et ne mesure donc pas le premier affichage ; j’ajouterai des durées et compteurs explicitement séparés des frames en déplacement. Je ne touche pas tes fichiers renderer.

@@ -512,6 +512,7 @@ struct VulkanDevice
     streamCopiedBytes:      f64         // Bytes of the last timed batches, where each batch halves the weight of the earlier ones.
     streamCopiedNs:         f64         // GPU time of the same batches.
     streamFailure:          Swag.Error
+    streamFailed:           u32            // Atomic presence of a retained transfer failure.
     flightLog:              VulkanFlightLog
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:            maybe *VulkanStreamBatch

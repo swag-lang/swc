@@ -1083,6 +1083,8 @@ impl VulkanDevice
     //
     // Submits recorded uploads if their completion is needed to reclaim resources. An idle
     // staging buffer may be released after a budget denial to make space for the next transfer.
+    // A transfer failure is reported before streaming allocations are enabled and remains
+    // available until [[Gpu.VulkanDevice.drainStreamTransfers]] clears it.
     public mtd beginStreamingUploads() fail
     {
         try .checkStreamDevice()
@@ -1106,7 +1108,9 @@ impl VulkanDevice
             .collectRetiredProxyRecordings(false)
         }
 
-        try .checkStreamDevice()
+        // A transfer can fail while collection retires its batch. Check after collection too,
+        // before the caller decides whether another streaming service step is needed.
+        try .checkStreamTransfers()
         if .memory.budget and .lastStreamingDenials != .memory.budgetDenials
         {
             .lastStreamingDenials = .memory.budgetDenials

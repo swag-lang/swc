@@ -2,6 +2,19 @@
 
 using Core, Core.Errors, Gui
 
+struct CaptureImageRequest
+{
+    file: String
+    width, height: u32
+}
+
+struct CaptureFramesRequest
+{
+    directory: String
+    prefix: String
+    width, height, frames: u32
+}
+
 struct DiagnosticRequest
 {
     view: String
@@ -77,6 +90,7 @@ impl ModelView
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
         try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
+        try catalog.join(.commandTarget, label, [.captureImageBinding(), .captureFramesBinding()])
         if not .unrealReport.file.isEmpty()
         {
             try catalog.join(.commandTarget, label, [.unrealReportBinding()])
@@ -173,6 +187,50 @@ impl ModelView
                     }
 
                     view.replayAnimation()
+                }}
+    }
+
+    private mtd captureImageBinding()->Commands.Binding
+    {
+        return {spec: {name: "prism.captureImage", title: "Capture Prism Image",
+                       description: "Render the current model view to a lossless PNG at the requested pixel size.",
+                       argumentHelp: "Use file: with the PNG path and width: and height: in pixels.",
+                       argumentRequired: true, argumentType: CaptureImageRequest},
+                disabled: not .view or not .paintedFrames or .captureActive(),
+                invoke: func|view = me|(_, arguments, _) fail
+                {
+                    var input: CaptureImageRequest
+                    let parsed = try Commands.parse(ref input, arguments)
+                    if not parsed.isSet(ref input.file) or input.file.isEmpty() or
+                       not parsed.isSet(ref input.width) or not parsed.isSet(ref input.height) or
+                       not input.width or not input.height
+                    {
+                        fail BadParameterError{"Image capture needs a file path and positive pixel dimensions"}
+                    }
+
+                    view.beginImageCapture(input.file, input.width, input.height)
+                }}
+    }
+
+    private mtd captureFramesBinding()->Commands.Binding
+    {
+        return {spec: {name: "prism.captureFrames", title: "Capture Prism Frames",
+                       description: "Write a numbered lossless PNG sequence from consecutive model frames.",
+                       argumentHelp: "Use directory: and prefix: for output names, width: and height: in pixels, and frames: for the number of images.",
+                       argumentRequired: true, argumentType: CaptureFramesRequest},
+                disabled: not .view or not .paintedFrames or .captureActive(),
+                invoke: func|view = me|(_, arguments, _) fail
+                {
+                    var input: CaptureFramesRequest
+                    let parsed = try Commands.parse(ref input, arguments)
+                    if not parsed.isSet(ref input.directory) or not parsed.isSet(ref input.prefix) or input.prefix.isEmpty() or
+                       not parsed.isSet(ref input.width) or not parsed.isSet(ref input.height) or
+                       not parsed.isSet(ref input.frames) or not input.width or not input.height or not input.frames
+                    {
+                        fail BadParameterError{"Frame capture needs a directory, prefix, positive pixel dimensions, and a positive frame count"}
+                    }
+
+                    view.beginFrameCapture(input.directory, input.prefix, input.width, input.height, input.frames)
                 }}
     }
 

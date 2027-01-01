@@ -851,6 +851,13 @@ struct ModelView
     borrowedTexture:            Texture
     frameWidth:                 u32
     frameHeight:                u32
+    captureWidth:               u32
+    captureHeight:              u32
+    captureRemaining:           u32
+    captureIndex:               u32
+    captureDirectory:           String
+    capturePrefix:              String
+    captureFile:                String
     hudDensity:                 f32     // Zero until the first frame applies the overlay, even on a 1× display.
     cameraRevision:             u64
     frameCameras:               [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
@@ -1348,8 +1355,8 @@ impl ModelView
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
-        let width   = cast(u32, Math.round(rect.width * density))
-        let height  = cast(u32, Math.round(rect.height * density))
+        let width   = .captureWidth ? .captureWidth : cast(u32, Math.round(rect.width * density))
+        let height  = .captureHeight ? .captureHeight : cast(u32, Math.round(rect.height * density))
         if not .view or (.inFlight and not ahead) or .awaitsScene() or width < 1 or height < 1
         {
             return
@@ -1392,6 +1399,55 @@ impl ModelView
         .requestedCamera = .cameraRevision
         .stale           = false
         .inFlight        = true
+    }
+
+    mtd captureActive()->bool => .captureRemaining != 0
+
+    mtd beginImageCapture(file: string, width, height: u32)
+    {
+        .captureFile      = String.from(file)
+        .captureDirectory = ""
+        .capturePrefix    = ""
+        .captureWidth     = width
+        .captureHeight    = height
+        .captureIndex     = 0
+        .captureRemaining = 1
+        .requestFrame(ahead: true)
+    }
+
+    mtd beginFrameCapture(directory, prefix: string, width, height, frames: u32)
+    {
+        .captureFile      = ""
+        .captureDirectory = String.from(directory)
+        .capturePrefix    = String.from(prefix)
+        .captureWidth     = width
+        .captureHeight    = height
+        .captureIndex     = 0
+        .captureRemaining = frames
+        .requestFrame(ahead: true)
+    }
+
+    private mtd saveCapturedFrame(image: *const Pixel.Image) fail
+    {
+        var path = String.from(.captureFile)
+        if path == ""
+        {
+            let file = Format.toString("%-%.png", .capturePrefix, .captureIndex + 1)
+            path = Path.combine(.captureDirectory.toString(), file.toString())
+        }
+
+        let bytes = try Pixel.Png.encodeToBytes(deref image)
+        try File.writeAllBytesAtomic(path.toString(), bytes.toSlice())
+        .captureIndex += 1
+        .captureRemaining -= 1
+        if not .captureRemaining
+        {
+            .captureWidth  = 0
+            .captureHeight = 0
+            .captureFile   = ""
+            .capturePrefix = ""
+            .captureDirectory = ""
+        }
     }
 
     // Prism reserves a readback slot before recording. With both slots
@@ -1492,6 +1548,21 @@ impl ModelView
             return false
         }
 
+        if .captureActive()
+        {
+            discard catch .saveCapturedFrame(ref frame) as error
+            {
+                .captureRemaining = 0
+                .captureWidth = 0
+                .captureHeight = 0
+                .captureFile = ""
+                .capturePrefix = ""
+                .captureDirectory = ""
+                .failure = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
+                .reportFailure()
+            }
+        }
+
         let renderer = .app().renderer
         if not .texture.isValid() or
            .texture.width != frame.width or
@@ -1521,6 +1592,28 @@ impl ModelView
         defer #fail discard view.releaseBorrowedFrame(frame.lease)
         let renderer = try cast(*Pixel.RenderGpu, .app().renderer)
         let texture  = try renderer.borrowTargetColor(frame.target, bottomUp: true)
+        if .captureActive()
+        {
+            let pixelRenderer = assume cast(Pixel.IRenderer, renderer)
+            let pixels = pixelRenderer.readTexturePixels(texture, .RGBA8)
+            if pixels.isEmpty()
+            {
+                fail Errors.BadParameterError{"the Prism frame readback was empty"}
+            }
+
+            var image = Pixel.Image.create(texture.width, texture.height, .RGBA8, pixels.toSlice())
+            discard catch .saveCapturedFrame(ref image) as error
+            {
+                .captureRemaining = 0
+                .captureWidth = 0
+                .captureHeight = 0
+                .captureFile = ""
+                .capturePrefix = ""
+                .captureDirectory = ""
+                .failure = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
+                .reportFailure()
+            }
+        }
         .clearBorrowedTexture()
         .borrowedFrame   = frame
         .borrowedTexture = texture

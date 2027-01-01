@@ -792,13 +792,16 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         if traceLoading
         {
             let shaders = vulkan.stats()
-            Console.printf("loading-frame frame=% elapsed_us=% mesh_ready=% mesh_idle_frames=% mesh_resident=% mesh_primitives=% mesh_levels=% mesh_regions=% mesh_pending_regions=% mesh_pending_packs=% mesh_queued=% mesh_reading=% mesh_waiting=% mesh_decoding=% mesh_ready_queue=% drawn_triangles=% drawn_regions=% images=% images_settled=% images_visible=% images_visible_settled=% image_queued=% image_reading=% image_waiting=% image_decoding=% pending_material_pipelines=% prepared_pipelines=% adopted_pipelines=%\n",
+            let profile = renderer.frameStats()
+            Console.printf("loading-frame frame=% elapsed_us=% mesh_ready=% mesh_idle_frames=% mesh_resident=% mesh_primitives=% mesh_levels=% mesh_regions=% mesh_pending_regions=% mesh_pending_packs=% mesh_queued=% mesh_reading=% mesh_waiting=% mesh_decoding=% mesh_ready_queue=% drawn_triangles=% drawn_regions=% images=% images_settled=% images_visible=% images_visible_settled=% image_queued=% image_reading=% image_waiting=% image_decoding=% pending_material_pipelines=% prepared_pipelines=% adopted_pipelines=% stream_admission_blocked=% profile_frame=% cpu_ms=% wait_ms=% gpu_ms=% gpu_timed=% streaming_ms=%\n",
                            frames, watch.elapsedMicroseconds(), placed, meshProgress.idleFrames, meshStats.resident, meshStats.primitives,
                            meshStats.residentLevels, meshStats.residentRegions, meshStats.pendingRegions, meshStats.pendingPacks,
                            meshStats.loader.queued, meshStats.loader.reading, meshStats.loader.waiting, meshStats.loader.decoding,
                            meshStats.loader.ready, meshStats.drawnTriangles, meshStats.drawnRegions, stats.images, stats.settled,
                            stats.visible, stats.visibleSettled, stats.loader.queued, stats.loader.reading, stats.loader.waiting,
-                           stats.loader.decoding, shaders.pendingPipelines, shaders.preparedPipelines, shaders.adoptedPipelines)
+                           stats.loader.decoding, shaders.pendingPipelines, shaders.preparedPipelines, shaders.adoptedPipelines,
+                           not vulkan.canQueueStreamTransfer(), profile.frameIndex, profile.cpuMs, profile.waitMs,
+                           profile.gpuMs, profile.gpuTimed, profile.jobMs("streaming"))
         }
 
         if placed and stats.settled == stats.images and idle

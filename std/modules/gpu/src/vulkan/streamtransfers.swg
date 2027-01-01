@@ -402,6 +402,7 @@ impl VulkanDevice
         if .streamFailure.isEmpty()
         {
             .streamFailure.capture(error)
+            Swag.atomicStore(ref .streamFailed, 1)
         }
     }
 
@@ -685,8 +686,17 @@ impl VulkanDevice
     //
     // Call on the device owner when serving transfers without a graphics submission. An error
     // remains visible until [[Gpu.VulkanDevice.drainStreamTransfers]] clears the failed sequence.
+    // A check without a retained failure does not wait for an in-progress queue submission.
     public mtd checkStreamTransfers() fail
     {
+        // A queue submission may hold submitLock inside the driver. A healthy poll has no
+        // retained failure to copy and need not wait for that unrelated submission.
+        if not Swag.atomicLoad(ref .streamFailed)
+        {
+            try .checkStreamDevice()
+            return
+        }
+
         var failure: Swag.Error
         scope
         {
@@ -858,6 +868,7 @@ impl VulkanDevice
         {
             Sync.scopedLock(ref .submitLock)
             .streamFailure.reset()
+            Swag.atomicStore(ref .streamFailed, 0)
         }
 
         .streamBatches.clear()

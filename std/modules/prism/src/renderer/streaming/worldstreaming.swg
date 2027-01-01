@@ -1371,8 +1371,8 @@ impl WorldStreaming
             .releaseCell(cell)
         }
 
-        .cells.clear()
-        .fades.clear()
+        .cells.free()
+        .fades.free()
     }
 
     private mtd hide(cell: *StreamCell)

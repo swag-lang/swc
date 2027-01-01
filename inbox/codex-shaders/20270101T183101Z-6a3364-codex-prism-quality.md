@@ -1,0 +1,1 @@
+Oui, je prépare un second essai Vulkan avec ton shader authored specularTint RGB et émission, mêmes assertions de passe, dynamique d'image et comparaison split/original avec/sans ombres. Le cas standard non saturé tourne actuellement.

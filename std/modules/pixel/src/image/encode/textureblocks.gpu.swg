@@ -150,7 +150,7 @@ private impl BlockBuffers
         // The previous dispatch completed before the encoder returned.
         let mapped = try device.mapBuffer(.input.handle)
         let target = mapped[until inputSize]
-        if channels == 4 or (sourceFormat == .Gray8 and width % 4 == 0)
+        if channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
         {
             Slice.copy(target, pixels)
         }
@@ -166,44 +166,6 @@ private impl BlockBuffers
                     target[y * pitch + x] = row[width - 1]
                 }
             }
-        }
-        else if channels <= 2 and pixels.count >= 1024 * 1024
-        {
-            var staging: Array!{u8}
-            #[Swag.Trusted("The row packers write every sample and padding byte before the upload")]
-            {
-                staging.resizeUninitialized(inputSize)
-            }
-
-            let shape = {width, channels, sourceFormat, pixels}
-            let rows  = Swag.partsOf(staging.toSlice(), ((width + 3) & ~3_u64) * channels)
-            parallel for |const shape, rows| y in rows.count()
-            {
-                let step   = shape.sourceFormat == .RGB8 ? 3_u64 : 4_u64
-                let source = shape.pixels[y * shape.width * step to]
-                let output = rows[y]
-                if shape.sourceFormat == .RGB8
-                {
-                    if shape.channels == 1
-                    {
-                        packChannelRows!{1, 3}(source, output, shape.width)
-                    }
-                    else
-                    {
-                        packChannelRows!{2, 3}(source, output, shape.width)
-                    }
-                }
-                else if shape.channels == 1
-                {
-                    packChannelRows!{1}(source, output, shape.width)
-                }
-                else
-                {
-                    packChannelRows!{2}(source, output, shape.width)
-                }
-            }
-
-            Slice.copy(target, staging.toSlice())
         }
         else if sourceFormat == .RGB8
         {
@@ -285,12 +247,28 @@ impl GpuTextureEncoder
                      source.pixelFormat != .Gray8 and
                      width * height >= 1024 * 1024 and
                      rows >= 4
-        let bands = Math.max(cast(u64, #gettag("Pixel.ChannelBands", u32, 2)), 1)
-        let band  = split ? (rows + bands - 1) / bands : rows
-        let count = (rows + band - 1) / band
+        // A two-channel band uploads twice as many bytes per texel.
+        // Keep enough work in each submission to amortize the queue cost.
+        const MinBandSamples = 2_u64 * 1024 * 1024
+        let preferred = Math.max(width * height * channels / MinBandSamples, 2)
+        let requested = #gettag("Pixel.ChannelBands", u32, 0)
+        let bands     = requested == 0 ? preferred : cast(u64, requested)
+        let band      = split ? (rows + bands - 1) / bands : rows
+        let count     = (rows + band - 1) / band
+        var staging: Array!{u8}
         if split
         {
             bytes.reserve(outputSize)
+            if channels == 1
+            {
+                // Pack color rows in parallel into disjoint host memory. The upload
+                // mapping itself is borrowed from the device and cannot go to workers.
+                let capacity = inputSize / height * Math.min(height, band * 4)
+                #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
+                {
+                    staging.resizeUninitialized(capacity)
+                }
+            }
         }
 
         for index in count
@@ -301,7 +279,17 @@ impl GpuTextureEncoder
             let data  = pixels[(height - last) * cast(u64, source.rowStride) until (height - first) * cast(u64, source.rowStride)]
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
-            try slot.prepare(device, data, inputSize / height * lines, size, width, packedNormals ? 4 : channels, source.pixelFormat)
+            let uploadSize = inputSize / height * lines
+            if staging.count
+            {
+                let staged = staging.toSlice()[until uploadSize]
+                packRedBand(data, staged, width, source.pixelFormat == .RGB8)
+                try slot.prepare(device, staged, uploadSize, size, width, 1, .Gray8)
+            }
+            else
+            {
+                try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
+            }
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
             if index != 0
             {
@@ -1577,6 +1565,24 @@ private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x32)->U8x32
     const Middle = #run channelSelector(CHANNEL, 1)
     const Last   = #run channelSelector(CHANNEL, 2)
     return shuffle(a, join(First, First)) | shuffle(b, join(Middle, Middle)) | shuffle(c, join(Last, Last))
+}
+
+private func packRedBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
+    where lends target
+    where waits
+{
+    let rows = Swag.partsOf(target, (width + 3) & ~3_u64)
+    parallel for |pixels, const rows, width, rgb| y in rows.count()
+    {
+        if rgb
+        {
+            packChannelRows!{1, 3}(pixels[y * width * 3 to], rows[y], width)
+        }
+        else
+        {
+            packChannelRows!{1}(pixels[y * width * 4 to], rows[y], width)
+        }
+    }
 }
 
 // A word holds four horizontal samples of one channel. Write directly to the

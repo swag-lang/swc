@@ -12,11 +12,16 @@ func verifyVulkanChannels(hardware: bool) fail
     try encoder.open(device)
     defer encoder.close()
 
-    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130], [1031, 1025]]
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130]]
     {
         requireChannelBlocks(ref encoder, lineBlocksImage(size[0], size[1]))
     }
 
+    // Cross the band threshold with partial rows on both axes. Successive
+    // formats reuse the same slots with different packed strides.
+    let large = lineBlocksImage(1031, 1025)
+    requireChannelBlocks(ref encoder, large)
+    requireChannelBlocks(ref encoder, large.convertedSamplesTo(.RGB8))
     requireChannelBlocks(ref encoder, noisyBlocksImage())
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }

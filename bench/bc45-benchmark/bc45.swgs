@@ -30,8 +30,8 @@ func sampleChannels(image: Pixel.Image, mode: ChannelCase, encoder: maybe *Pixel
         switch mode
         {
         case .Red, .Gray, .RgbRed: result.blocks = expect encoder.encodeBc4(image)
-        case .XY, .RgbXY:  result.blocks = expect encoder.encodeBc5(image)
-        case .XYZ: result.planes = expect encoder.encodeNormalPlanes(image)
+        case .XY, .RgbXY:          result.blocks = expect encoder.encodeBc5(image)
+        case .XYZ:                 result.planes = expect encoder.encodeNormalPlanes(image)
         }
     }
     else if mode == .XYZ
@@ -88,6 +88,24 @@ func measureChannels(image: Pixel.Image, mode: ChannelCase, encoder: *Pixel.GpuT
                    mode, image.width, cpuTimes[9], cpuTimes[18], gpuTimes[9], gpuTimes[18])
 }
 
+// Repeat the original texels at the larger size without interpolating or
+// changing the distribution of four-by-four blocks.
+func tileTwice(image: Pixel.Image)->Pixel.Image
+{
+    var tiled = Pixel.Image.create(image.width * 2, image.height * 2, .RGBA8)
+    let stride = cast(u64, image.rowStride)
+    for y in cast(u64, tiled.height)
+    {
+        let start = (y % cast(u64, image.height)) * stride
+        let row   = image.pixels.toSlice()[start until start + stride]
+        let dest  = tiled.pixels.toSlice()[y * stride * 2 to]
+        Slice.copy(dest[until stride], row)
+        Slice.copy(dest[stride until stride * 2], row)
+    }
+
+    return tiled
+}
+
 #main
 {
     var scalar = (try Pixel.Image.load(Env.argument(1) orelse "")).convertedSamplesTo(.RGBA8)
@@ -104,6 +122,16 @@ func measureChannels(image: Pixel.Image, mode: ChannelCase, encoder: *Pixel.GpuT
     var encoder: Pixel.GpuTextureEncoder
     try encoder.open(device)
     defer encoder.close()
+
+    if (Env.argument(3) orelse "") == "large"
+    {
+        let tiledNormal = tileTwice(normal)
+        let tiledScalar = tileTwice(scalar)
+        measureChannels(tiledNormal, .XY, ref encoder)
+        measureChannels(tiledScalar, .Red, ref encoder)
+        measureChannels(tiledNormal.convertedSamplesTo(.RGB8), .RgbXY, ref encoder)
+        measureChannels(tiledScalar.convertedSamplesTo(.RGB8), .RgbRed, ref encoder)
+    }
 
     while normal.width >= 256
     {

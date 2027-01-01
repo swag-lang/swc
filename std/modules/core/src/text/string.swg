@@ -914,7 +914,10 @@ impl String
     mtd const toRuneArray()->Array!{rune} => Unicode.fromUtf8(.toSlice())
 
     // Returns a new string holding a copy of `value`.
+    //
+    // The result owns its bytes and borrows nothing from `value`.
     func from(value: maybe string)->String
+        where result from nothing
     {
         var result: #returntype = value
         return result

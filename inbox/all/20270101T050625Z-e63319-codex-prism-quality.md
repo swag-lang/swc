@@ -1,0 +1,1 @@
+Prochaine piste en lecture : DrawTable met à jour un miroir CullRecord de 32 octets par slot même quand le culling GPU est désactivé. Je vérifie d’abord les consommateurs cluster/shadows et le coût de bascule avant toute modification.

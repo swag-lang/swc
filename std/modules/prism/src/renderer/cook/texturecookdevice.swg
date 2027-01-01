@@ -25,8 +25,8 @@ impl TextureCookDevice
         }
     }
 
-    // Returns a base level in top-first BC7 order, or empty when the CPU should encode it.
-    mtd tryEncode(image: Pixel.Image)->Array!{u8}
+    // Returns a base level in top-first block order, or empty when the CPU should encode it.
+    mtd tryEncode(image: Pixel.Image, format: TextureFormat = .Bc7)->Array!{u8}
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -41,8 +41,18 @@ impl TextureCookDevice
         {
             catch
             {
-                let blocks = try .encoder.encodeBc7(image)
-                result.add(blocks.data())
+                switch format
+                {
+                case .Bc4:
+                    let red = try .encoder.encodeBc4(image)
+                    result.add(red.data())
+                case .Bc5:
+                    result = try .encoder.encodeNormalPlanes(image)
+                case .Bc7:
+                    let blocks = try .encoder.encodeBc7(image)
+                    result.add(blocks.data())
+                default: break
+                }
             }
         }
 

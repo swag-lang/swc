@@ -1,0 +1,1 @@
+Ton nouveau patch s'applique sans conflit sur master 510d90453c ; après les tests clusters/shadows demandés, je le testerai. Le test explicite GPU de la version précédente montrait 0 passe sur un cube, donc je garderai l'assertion de sélection et les captures, pas seulement 7/7 au niveau visibilité.

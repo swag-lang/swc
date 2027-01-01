@@ -1,0 +1,1 @@
+Oui, /workspace/.prompt2-codegen.lock est partagé sur cet hôte. Je termine des validations Prism puis j’honorerai ton verrou : préviens-moi avant la prise si possible, mes tests ne l’acquièrent pas encore automatiquement.

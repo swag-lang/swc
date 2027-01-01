@@ -398,13 +398,16 @@ window samples the scene texture directly. Headless callers can request CPU read
   sample after the demand frame advances. In one native Release process on this shared Linux
   machine, five hot samples of 25 scans took 392–542 µs with 10,000 sequential entries and
   4,201–4,785 µs with 100,000. These isolated scans are not frame times; the check occurs on
-  streaming service and settled queries, not unconditionally on every frame. Profile an actual
-  large scene and its access pattern before adding state to avoid the scan.
+  streaming service and settled queries, not unconditionally on every frame. In a separate process,
+  a fixed permutation of the indices took 12,442–14,815 µs for 25 scans of 100,000 entries;
+  the 10,000-entry samples varied from 495 to 3,248 µs. Profile an actual large scene and its
+  access pattern before adding state to avoid the scan.
 - Progress: before reusing a material's last drawn pipeline, the renderer checks that it is still
   usable. A shader-stage failure now falls back instead of returning the failed pipeline to the
   draw. On Vulkan llvmpipe the visibility-buffer fault-injection test failed at the next render
   on the previous code and passes with this check, including forward coverage and device-loss
-  propagation. Hardware confirmation remains to be run.
+  propagation. The same test failed on the parent and passed on RTX 4050 at `3b4a9091b3`;
+  the cell-transition pipeline test passed there too.
 - Terrain flight, RTX 4050 Laptop: an exact-pipeline trace at `839e200c12` recorded a 2.4 s
   submit interval with no individual GPU pass longer than 5.3 ms across the observed spikes.
   The GPU timestamp span includes the gap between submissions, so it does not establish a

@@ -69,3 +69,34 @@ input hashes were `586095807853079669`, `12394308815201087916`, `205300010401889
 `3029239360075433612`, and `6752003862326673280`. The 2048 × 2048 test was not run: the
 512 × 512 Iris p95 was close to the agreed 60 ms cutoff for attempting a larger dispatch.
 Quality improved, but the warm GPU encoding remained slower than the CPU in these cases.
+
+## Adaptive partition search
+
+Revision `c5bfc8875f`, including `3dfd7b4318`, on the same adapters and five warm samples.
+The shader hash was `3723099297300502249`; parity passed on both adapters with Vulkan
+validation disabled. The 2048 × 2048 runs completed without an observed stability issue.
+The 64 × 64 input was the FlightHelmet fixture; the others were generated as above.
+
+| Input and adapter | CPU p50 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.27 | 1653 / 4.76 / 5.71 | 44.25 / 44.35 |
+| 64 × 64 fixture, Iris Xe | 0.61 | 2818 / 12.04 / 28.41 | 44.25 / 44.35 |
+| 256 × 256 opaque, RTX 4050 | 0.97 | 16.7 / 7.30 / 8.00 | 41.23 / 41.22 |
+| 256 × 256 opaque, Iris Xe | 1.09 | 22.9 / 9.13 / 14.85 | 41.23 / 41.22 |
+| 256 × 256 cutout, RTX 4050 | 0.99 | 16.8 / 6.67 / 7.27 | 39.97 / 39.91 |
+| 256 × 256 cutout, Iris Xe | 1.38 | 19.0 / 9.52 / 12.22 | 39.97 / 39.91 |
+| 512 × 512 opaque, RTX 4050 | 3.19 | 25.7 / 15.68 / 15.98 | 40.73 / 40.76 |
+| 512 × 512 opaque, Iris Xe | 3.51 | 38.0 / 30.38 / 34.98 | 40.73 / 40.76 |
+| 512 × 512 cutout, RTX 4050 | 2.84 | 24.6 / 14.97 / 15.07 | 39.44 / 39.40 |
+| 512 × 512 cutout, Iris Xe | 3.09 | 46.7 / 24.83 / 28.14 | 39.44 / 39.40 |
+| 2048 × 2048 opaque, RTX 4050 | 55.2 | 194 / 152.2 / 152.9 | 37.84 / 37.86 |
+| 2048 × 2048 opaque, Iris Xe | 57.8 | 429 / 405.4 / 420.1 | 37.84 / 37.86 |
+| 2048 × 2048 cutout, RTX 4050 | 51.6 | 199 / 149.7 / 150.9 | 36.44 / 36.34 |
+| 2048 × 2048 cutout, Iris Xe | 51.1 | 390 / 365.3 / 383.3 | 36.44 / 36.34 |
+
+Input hashes are the same as the corresponding rows above. GPU block hashes were
+`15669284014088930744`, `10331861905435242187`, `5764899315761630354`,
+`14897954921643863552`, `15120591752998158014`, `455805566150892331`, and
+`12104915802922798526`, in input order. The adaptive search improved GPU time over the
+previous multi-mode search at 256 and 512 pixels, but on these images it remained slower
+than the CPU even at 2048 pixels.

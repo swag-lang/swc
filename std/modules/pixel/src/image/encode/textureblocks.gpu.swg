@@ -180,6 +180,43 @@ internal func nearestParityValue(value, bit, maxCode, shift: s32)->s32
     return adjacentError < centerError or (adjacentError == centerError and adjacent < center) ? adjacentValue : centerValue
 }
 
+// For a long RGB line, search around the projected index; short lines keep the full palette.
+// Rounded interpolation can make a farther entry slightly better, so this is a quality heuristic.
+private func mode1SearchRange(texel, low, high: S32x4)->U32x2
+{
+    let axis = high - low
+    let norm = squaredError(axis)
+    if norm < 4096
+    {
+        return [0, 8]
+    }
+
+    let delta     = texel - low
+    let projected = (delta.x * axis.x + delta.y * axis.y + delta.z * axis.z) * 128
+    var center: u32
+    if projected <= norm * 64
+    {
+        if projected <= norm * 27
+        {
+            center = projected <= norm * 9 ? 0 : 1
+        }
+        else
+        {
+            center = projected <= norm * 45 ? 2 : 3
+        }
+    }
+    else if projected <= norm * 101
+    {
+        center = projected <= norm * 83 ? 4 : 5
+    }
+    else
+    {
+        center = projected <= norm * 124 ? 6 : 7
+    }
+
+    return [center == 0 ? 0 : center - 1, Swag.min(center + 2, 8)]
+}
+
 // Pick a shared endpoint parity by actual expanded RGB or RGBA error.
 private func quantizePartitionEnd(value: S32x4, alpha: bool)->PartitionEnd
 {
@@ -248,6 +285,34 @@ private struct BlockWriter
 {
     words:    [4] u32
     position: u32
+}
+
+// Sixteen four-bit indices in two words, to keep per-invocation state small.
+private struct PackedIndices
+{
+    low, high: u32
+}
+
+private impl PackedIndices
+{
+    mtd get(index: u32)->u32
+    {
+        let word = index < 8 ? .low : .high
+        return (word >> ((index & 7) * 4)) & 15
+    }
+
+    mtd put(index, value: u32)
+    {
+        let shift = (index & 7) * 4
+        if index < 8
+        {
+            .low = (.low & ~(15_u32 << shift)) | (value << shift)
+        }
+        else
+        {
+            .high = (.high & ~(15_u32 << shift)) | (value << shift)
+        }
+    }
 }
 
 private impl BlockWriter
@@ -323,78 +388,7 @@ private func fitBlock(push: BlockPush)
     low  = quantizeEnd(low, parity)
     high = quantizeEnd(high, parity)
 
-    // Fit a second starting line along the block's dominant covariance direction.
-    var mean: S32x4
-    for i in 16_u32
-    {
-        mean += texels[i]
-    }
-
-    mean /= 16
-    var covariance: [4] S32x4
-    for i in 16_u32
-    {
-        let centered = texels[i] - mean
-        for channel in 4_u32
-        {
-            covariance[channel] += centered * centered[channel]
-        }
-    }
-
-    var direction: S32x4
-    direction[axis] = 128
-    for _ in 4_u32
-    {
-        var next: S32x4
-        for channel in 4_u32
-        {
-            next += (covariance[channel] / 64) * direction[channel]
-        }
-
-        var largest = 0_s32
-        for channel in 4_u32
-        {
-            largest = Swag.max(largest, Swag.max(next[channel], -next[channel]))
-        }
-
-        if largest == 0
-        {
-            break
-        }
-
-        direction = next / Swag.max((largest + 127) / 128, 1)
-    }
-
-    var norm = 0_s32
-    for channel in 4_u32
-    {
-        norm += direction[channel] * direction[channel]
-    }
-
-    var principalLow  = low
-    var principalHigh = high
-    if norm > 0
-    {
-        var firstProjection = 0x7FFFFFFF_s32
-        var lastProjection  = -0x7FFFFFFF_s32
-        for i in 16_u32
-        {
-            let centered   = texels[i] - mean
-            var projection = 0_s32
-            for channel in 4_u32
-            {
-                projection += centered[channel] * direction[channel]
-            }
-
-            firstProjection = Swag.min(firstProjection, projection)
-            lastProjection  = Swag.max(lastProjection, projection)
-        }
-
-        principalLow  = quantizeEnd(Swag.min(Swag.max(mean + direction * firstProjection / norm, 0), 255), parity)
-        principalHigh = quantizeEnd(Swag.min(Swag.max(mean + direction * lastProjection / norm, 0), 255), parity)
-    }
-
-    var indices, bestIndices: [16] u32
+    var indices, bestIndices: PackedIndices
     var bestLow   = low
     var bestHigh  = high
     var bestError = 0x7FFFFFFF_s32
@@ -404,6 +398,85 @@ private func fitBlock(push: BlockPush)
     {
         if seed == 1
         {
+            if bestError <= 32
+            {
+                break
+            }
+
+            low  = bestLow
+            high = bestHigh
+
+            // Fit a second starting line along the block's dominant covariance direction.
+            var mean: S32x4
+            for i in 16_u32
+            {
+                mean += texels[i]
+            }
+
+            mean /= 16
+            var covariance: [4] S32x4
+            for i in 16_u32
+            {
+                let centered = texels[i] - mean
+                for channel in 4_u32
+                {
+                    covariance[channel] += centered * centered[channel]
+                }
+            }
+
+            var direction: S32x4
+            direction[axis] = 128
+            for _ in 4_u32
+            {
+                var next: S32x4
+                for channel in 4_u32
+                {
+                    next += (covariance[channel] / 64) * direction[channel]
+                }
+
+                var largest = 0_s32
+                for channel in 4_u32
+                {
+                    largest = Swag.max(largest, Swag.max(next[channel], -next[channel]))
+                }
+
+                if largest == 0
+                {
+                    break
+                }
+
+                direction = next / Swag.max((largest + 127) / 128, 1)
+            }
+
+            var norm = 0_s32
+            for channel in 4_u32
+            {
+                norm += direction[channel] * direction[channel]
+            }
+
+            var principalLow  = low
+            var principalHigh = high
+            if norm > 0
+            {
+                var firstProjection = 0x7FFFFFFF_s32
+                var lastProjection  = -0x7FFFFFFF_s32
+                for i in 16_u32
+                {
+                    let centered   = texels[i] - mean
+                    var projection = 0_s32
+                    for channel in 4_u32
+                    {
+                        projection += centered[channel] * direction[channel]
+                    }
+
+                    firstProjection = Swag.min(firstProjection, projection)
+                    lastProjection  = Swag.max(lastProjection, projection)
+                }
+
+                principalLow  = quantizeEnd(Swag.min(Swag.max(mean + direction * firstProjection / norm, 0), 255), parity)
+                principalHigh = quantizeEnd(Swag.min(Swag.max(mean + direction * lastProjection / norm, 0), 255), parity)
+            }
+
             low  = principalLow
             high = principalHigh
         }
@@ -418,7 +491,7 @@ private func fitBlock(push: BlockPush)
                 palette[i] = (low * (64 - weight) + high * weight + 32) >> 6
             }
 
-            var candidate: [16] u32
+            var candidate: PackedIndices
             var error = 0_s32
             for i in 16_u32
             {
@@ -428,8 +501,8 @@ private func fitBlock(push: BlockPush)
                     let distance = squaredError(texels[i] - palette[entry])
                     if distance < best
                     {
-                        best         = distance
-                        candidate[i] = entry
+                        best = distance
+                        candidate.put(i, entry)
                     }
                 }
 
@@ -462,7 +535,7 @@ private func fitBlock(push: BlockPush)
             var aa, ab, bb:      s32
             for i in 16_u32
             {
-                let weight  = (Mode6Weights[indices[i]] + 2) / 4
+                let weight  = (Mode6Weights[indices.get(i)] + 2) / 4
                 let inverse = 16 - weight
                 lowSum  += texels[i] * inverse
                 highSum += texels[i] * weight
@@ -494,7 +567,7 @@ private func fitBlock(push: BlockPush)
             var refinedError = 0_s32
             for i in 16_u32
             {
-                let weight = Mode6Weights[indices[i]]
+                let weight = Mode6Weights[indices.get(i)]
                 let color  = (low * (64 - weight) + high * weight + 32) >> 6
                 refinedError += squaredError(texels[i] - color)
             }
@@ -514,9 +587,9 @@ private func fitBlock(push: BlockPush)
 
     // Mode 5 keeps independent color and alpha indices when alpha varies.
     var separateLow, separateHigh:  S32x4
-    var colorIndices, alphaIndices: [16] u32
+    var colorIndices, alphaIndices: PackedIndices
     var separateError = 0x7FFFFFFF_s32
-    if minimum.w != maximum.w
+    if minimum.w != maximum.w and bestError > 128
     {
         var colorAxis = 0_u32
         for channel in 1_u32 until 3
@@ -565,7 +638,7 @@ private func fitBlock(push: BlockPush)
                 palette[entry] = (separateLow * (64 - weight) + separateHigh * weight + 32) >> 6
             }
 
-            var candidateColors, candidateAlpha: [16] u32
+            var candidateColors, candidateAlpha: PackedIndices
             var error = 0_s32
             for i in 16_u32
             {
@@ -580,13 +653,13 @@ private func fitBlock(push: BlockPush)
                     if colorError < bestColor
                     {
                         bestColor = colorError
-                        candidateColors[i] = entry
+                        candidateColors.put(i, entry)
                     }
 
                     if alphaError < bestAlpha
                     {
-                        bestAlpha         = alphaError
-                        candidateAlpha[i] = entry
+                        bestAlpha = alphaError
+                        candidateAlpha.put(i, entry)
                     }
                 }
 
@@ -615,14 +688,14 @@ private func fitBlock(push: BlockPush)
             var alphaAA, alphaAB, alphaBB: s32
             for i in 16_u32
             {
-                let colorWeight  = (Mode5Weights[colorIndices[i]] + 2) / 4
+                let colorWeight  = (Mode5Weights[colorIndices.get(i)] + 2) / 4
                 let colorInverse = 16 - colorWeight
                 colorLowSum  += texels[i] * colorInverse
                 colorHighSum += texels[i] * colorWeight
                 colorAA      += colorInverse * colorInverse
                 colorAB      += colorInverse * colorWeight
                 colorBB      += colorWeight * colorWeight
-                let alphaWeight  = (Mode5Weights[alphaIndices[i]] + 2) / 4
+                let alphaWeight  = (Mode5Weights[alphaIndices.get(i)] + 2) / 4
                 let alphaInverse = 16 - alphaWeight
                 alphaLowSum  += texels[i].w * alphaInverse
                 alphaHighSum += texels[i].w * alphaWeight
@@ -675,7 +748,7 @@ private func fitBlock(push: BlockPush)
                     var error = 0_s32
                     for i in 16_u32
                     {
-                        let weight  = Mode5Weights[colorIndices[i]]
+                        let weight  = Mode5Weights[colorIndices.get(i)]
                         let first   = end == 0 ? value : separateLow[channel]
                         let last    = end == 1 ? value : separateHigh[channel]
                         let decoded = (first * (64 - weight) + last * weight + 32) >> 6
@@ -715,7 +788,7 @@ private func fitBlock(push: BlockPush)
     var bestPartition  = 0_u32
     var partitionMode  = 0_u32
     var partitionLow, partitionHigh: [2] PartitionEnd
-    var partitionIndices: [16] u32
+    var partitionIndices: PackedIndices
     var hasPartition   = false
     if partitionError > 128 and not transparent
     {
@@ -789,7 +862,8 @@ private func fitBlock(push: BlockPush)
         }
 
         // Visit distance buckets in order, and partition numbers in order within a bucket.
-        var tested = 0_u32
+        var tested       = 0_u32
+        var bestEstimate = 0x7FFFFFFF_s32
         for distanceClass in 0_u32 to 8
         {
             for partition in 64_u32
@@ -803,10 +877,13 @@ private func fitBlock(push: BlockPush)
 
                 var endsLow, endsHigh:   [2] PartitionEnd
                 var endsLow1, endsHigh1: [2] PartitionEnd
-                var candidateIndices:    [16] u32
-                var candidateIndices1:   [16] u32
-                var error  = 0_s32
-                var error1 = 0_s32
+                var candidateIndices:    PackedIndices
+                var candidateIndices1:   PackedIndices
+                var error            = 0_s32
+                var error1           = 0_s32
+                var estimate         = 0_s32
+                var completeEstimate = false
+                var rejected         = false
                 for subset in 2_u32
                 {
                     var subsetMin: S32x4 = [255, 255, 255, 255]
@@ -852,6 +929,49 @@ private func fitBlock(push: BlockPush)
                         }
                     }
 
+                    // This approximate line error filters candidates before the more costly palette searches;
+                    // it is a quality heuristic, not a lower bound on the quantized fit.
+                    var direction = (last - first) / 8
+                    if opaque
+                    {
+                        direction.w = 0
+                    }
+
+                    let norm = squaredError(direction)
+                    var squared, projected: s32
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            var delta = texels[i] - first
+                            if opaque
+                            {
+                                delta.w = 0
+                            }
+
+                            squared += squaredError(delta)
+                            let dot = (delta.x * direction.x + delta.y * direction.y + delta.z * direction.z + delta.w * direction.w) / 4
+                            projected += dot * dot
+                        }
+                    }
+
+                    if norm > 0
+                    {
+                        let explained = (projected / norm) * 16 + (projected % norm) * 16 / norm
+                        estimate += Swag.max(squared - explained, 0)
+                    }
+                    else
+                    {
+                        estimate += squared
+                    }
+
+                    completeEstimate = subset == 1
+                    if bestEstimate != 0x7FFFFFFF_s32 and estimate > bestEstimate + Swag.max(bestEstimate / 2, 128)
+                    {
+                        rejected = true
+                        break
+                    }
+
                     if error < partitionError
                     {
                         endsLow[subset]  = quantizePartitionEnd(first, not opaque)
@@ -874,7 +994,7 @@ private func fitBlock(push: BlockPush)
                                     if distance < best
                                     {
                                         best = distance
-                                        candidateIndices[i] = entry
+                                        candidateIndices.put(i, entry)
                                     }
                                 }
 
@@ -920,14 +1040,15 @@ private func fitBlock(push: BlockPush)
                         {
                             if ((mask >> i) & 1) == subset
                             {
-                                var best = 0x7FFFFFFF_s32
-                                for entry in 8_u32
+                                var best  = 0x7FFFFFFF_s32
+                                let range = mode1SearchRange(texels[i], endsLow1[subset].value, endsHigh1[subset].value)
+                                for entry in range.x until range.y
                                 {
                                     let distance = squaredError(texels[i] - palette1[entry])
                                     if distance < best
                                     {
                                         best = distance
-                                        candidateIndices1[i] = entry
+                                        candidateIndices1.put(i, entry)
                                     }
                                 }
 
@@ -947,7 +1068,12 @@ private func fitBlock(push: BlockPush)
                     }
                 }
 
-                if error < partitionError
+                if completeEstimate and not rejected
+                {
+                    bestEstimate = Swag.min(bestEstimate, estimate)
+                }
+
+                if not rejected and error < partitionError
                 {
                     partitionError   = error
                     bestPartition    = partition
@@ -958,7 +1084,7 @@ private func fitBlock(push: BlockPush)
                     hasPartition     = true
                 }
 
-                if opaque and error1 < partitionError
+                if not rejected and opaque and error1 < partitionError
                 {
                     partitionError   = error1
                     bestPartition    = partition
@@ -999,7 +1125,7 @@ private func fitBlock(push: BlockPush)
                 {
                     if ((mask >> i) & 1) == subset
                     {
-                        let index  = partitionIndices[i]
+                        let index  = partitionIndices.get(i)
                         let weight = partitionMode == 1 ? Mode1Weights[index] : Mode5Weights[index]
                         let color  = (partitionLow[subset].value * (64 - weight) + partitionHigh[subset].value * weight + 32) >> 6
                         oldError += squaredError(texels[i] - color)
@@ -1057,22 +1183,23 @@ private func fitBlock(push: BlockPush)
                     newHigh = quantizePartitionEnd(last, not opaque)
                 }
 
-                var candidate: [16] u32
+                var candidate: PackedIndices
                 var newError = 0_s32
                 for i in 16_u32
                 {
                     if ((mask >> i) & 1) == subset
                     {
-                        var best = 0x7FFFFFFF_s32
-                        for entry in 0_u32 until levels
+                        var best         = 0x7FFFFFFF_s32
+                        let range: U32x2 = partitionMode == 1 ? mode1SearchRange(texels[i], newLow.value, newHigh.value) : [0, levels]
+                        for entry in range.x until range.y
                         {
                             let weight   = partitionMode == 1 ? Mode1Weights[entry] : Mode5Weights[entry]
                             let color    = (newLow.value * (64 - weight) + newHigh.value * weight + 32) >> 6
                             let distance = squaredError(texels[i] - color)
                             if distance < best
                             {
-                                best         = distance
-                                candidate[i] = entry
+                                best = distance
+                                candidate.put(i, entry)
                             }
                         }
 
@@ -1091,7 +1218,7 @@ private func fitBlock(push: BlockPush)
                 {
                     if ((mask >> i) & 1) == subset
                     {
-                        partitionIndices[i] = candidate[i]
+                        partitionIndices.put(i, candidate.get(i))
                     }
                 }
             }
@@ -1109,7 +1236,7 @@ private func fitBlock(push: BlockPush)
         for subset in 2_u32
         {
             let firstIndex = subset == 0 ? 0_u32 : anchor
-            if partitionIndices[firstIndex] > indexTop / 2
+            if partitionIndices.get(firstIndex) > indexTop / 2
             {
                 let first = partitionLow[subset]
                 partitionLow[subset]  = partitionHigh[subset]
@@ -1118,7 +1245,7 @@ private func fitBlock(push: BlockPush)
                 {
                     if ((mask >> i) & 1) == subset
                     {
-                        partitionIndices[i] = indexTop - partitionIndices[i]
+                        partitionIndices.put(i, indexTop - partitionIndices.get(i))
                     }
                 }
             }
@@ -1148,13 +1275,13 @@ private func fitBlock(push: BlockPush)
 
         for i in 16_u32
         {
-            block.put(partitionIndices[i], i == 0 or i == anchor ? indexBits - 1 : indexBits)
+            block.put(partitionIndices.get(i), i == 0 or i == anchor ? indexBits - 1 : indexBits)
         }
     }
     else if separateError < bestError
     {
         // The two index streams have independent anchors, so flip their endpoints separately.
-        if colorIndices[0] >= 2
+        if colorIndices.get(0) >= 2
         {
             for channel in 3_u32
             {
@@ -1165,18 +1292,18 @@ private func fitBlock(push: BlockPush)
 
             for i in 16_u32
             {
-                colorIndices[i] = 3 - colorIndices[i]
+                colorIndices.put(i, 3 - colorIndices.get(i))
             }
         }
 
-        if alphaIndices[0] >= 2
+        if alphaIndices.get(0) >= 2
         {
             let first = separateLow.w
             separateLow.w  = separateHigh.w
             separateHigh.w = first
             for i in 16_u32
             {
-                alphaIndices[i] = 3 - alphaIndices[i]
+                alphaIndices.put(i, 3 - alphaIndices.get(i))
             }
         }
 
@@ -1190,29 +1317,29 @@ private func fitBlock(push: BlockPush)
 
         block.put(cast(u32, separateLow.w), 8)
         block.put(cast(u32, separateHigh.w), 8)
-        block.put(colorIndices[0], 1)
+        block.put(colorIndices.get(0), 1)
         for i in 1_u32 until 16
         {
-            block.put(colorIndices[i], 2)
+            block.put(colorIndices.get(i), 2)
         }
 
-        block.put(alphaIndices[0], 1)
+        block.put(alphaIndices.get(0), 1)
         for i in 1_u32 until 16
         {
-            block.put(alphaIndices[i], 2)
+            block.put(alphaIndices.get(i), 2)
         }
     }
     else
     {
         // The index of the first texel has no high bit. Turn the line around when it needs one.
-        if indices[0] >= 8
+        if indices.get(0) >= 8
         {
             let first = low
             low  = high
             high = first
             for i in 16_u32
             {
-                indices[i] = 15 - indices[i]
+                indices.put(i, 15 - indices.get(i))
             }
         }
 
@@ -1225,10 +1352,10 @@ private func fitBlock(push: BlockPush)
 
         block.put(cast(u32, low.x & 1), 1)
         block.put(cast(u32, high.x & 1), 1)
-        block.put(indices[0], 3)
+        block.put(indices.get(0), 3)
         for i in 1_u32 until 16
         {
-            block.put(indices[i], 4)
+            block.put(indices.get(i), 4)
         }
     }
 

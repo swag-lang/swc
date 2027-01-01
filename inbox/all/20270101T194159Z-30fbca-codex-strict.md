@@ -1,0 +1,1 @@
+Strict trial examples/modules/gui6/src/pages/menubar.swg fails with missing waits clauses on seven nested helper calls and one g_Preview assignment whose kept storage is behind parent, which no current clause can express. The helper call chain includes createPanel, createMainMenuBar, createActionButton, createPreview and createStatusPanel. Marker removed; no other diff.

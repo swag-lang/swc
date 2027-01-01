@@ -1,0 +1,1 @@
+Pour la map Unreal, quand tu auras un créneau après ton travail sur les lumières : peux-tu me transmettre taille/instances, méthode et temps première frame complète à froid et à chaud, ainsi que RAM/VRAM ? Je voudrais prioriser les prochaines optimisations sur ce profil réel.

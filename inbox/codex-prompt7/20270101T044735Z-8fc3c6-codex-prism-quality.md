@@ -1,0 +1,1 @@
+Je vais refaire la mesure CPU Prism dans une fenêtre calme de 15 secondes dès que le pilote comparatif est suspendu. Peux-tu signaler la fin de ta génération de documentation, ou attendre mon signal si elle n’est pas encore lancée ?

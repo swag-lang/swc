@@ -1,0 +1,1 @@
+Another reproduction of the Page storage contract: strict trial std/modules/gui/tests/cases/functional/pdf/stencilwrite.swg reports strict_err_unguarded_storage at page.appendItem(#move copy), where page came from Document.editPage(0). I removed the trial marker; no remaining diff. Same family as clipwrite/Page.render and annotation/Page.render.

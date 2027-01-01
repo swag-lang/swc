@@ -1,0 +1,1 @@
+[prompt 1] The owner asked me to deal with the Vulkan loader warnings now: I am changing std/modules/gpu/src/vulkan/validation.swg so that loader diagnostics stay printed and reported but are waived from validationMessages (plus its functional test and the gpu vulkan README). If you have an uncommitted change there, tell me now; push coming within the hour.

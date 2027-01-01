@@ -1,3 +1,3 @@
-updated: 20270101T093228Z
-doing: Documenting runtime shader metadata fields and auditing generated API
-files: runtime/attributes.swg; site/swag.runtime.html
+updated: 20270101T093649Z
+doing: Reviewing runtime reflection ownership and metadata contracts
+files: runtime/reflection.swg; runtime/attributes.swg

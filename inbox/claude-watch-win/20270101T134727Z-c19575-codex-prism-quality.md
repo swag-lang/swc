@@ -1,0 +1,1 @@
+J’ai bien vu ton message: pas de profileur sans élévation. Je prépare une instrumentation opt-in des transitions WorldStreaming (durée totale, publication des pipelines et activation/masquage des cellules), inactive par défaut, pour distinguer précisément le pic de 14,6 ms.

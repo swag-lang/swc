@@ -38,7 +38,7 @@ passes
   pass 3 "bloom" Compute, queue Graphics
     uses post source:Sampled, bloom chain:StorageWrite
     dispatches 10 (groups 31), indirect dispatches 0
-    push constants 10, bytes 480, sizes 48
+    push constants 10, bytes 640, sizes 64
     P5: 10 dispatches
     barriers 11
       post source ColorTarget->ShaderRead stages All->Compute

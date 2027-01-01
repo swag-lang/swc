@@ -61,12 +61,26 @@ impl PackedShaderFile
         // Two threads that read the same file together both decompress it, and one text stays.
         Memory.useProcessAllocator()
         let bytes = expect Compress.Lz4.decompress(.bytes, .size)
-        #[Swag.Trusted("The storage just allocated holds that many bytes, and is never freed")]
+        #[Swag.Trusted("The storage holds the decompressed bytes, and only the cache keeps it after insertion")]
         {
             let storage = cast([*] u8, Memory.alloc(bytes.count))
             Memory.copy(storage, unwrap bytes.buffer, bytes.count)
-            Sync.scopedLock(ref g_ReadTexts.lock)
-            g_ReadTexts.texts.add(cast(u64, .bytes.buffer), Swag.makeString(storage, bytes.count))
+            var kept = false
+            scope
+            {
+                Sync.scopedLock(ref g_ReadTexts.lock)
+                let key = cast(u64, .bytes.buffer)
+                if not g_ReadTexts.texts.tryFind(key)
+                {
+                    g_ReadTexts.texts.add(key, Swag.makeString(storage, bytes.count))
+                    kept = true
+                }
+            }
+
+            if not kept
+            {
+                Memory.free(storage, bytes.count)
+            }
         }
 
         discard .appendRead(result)

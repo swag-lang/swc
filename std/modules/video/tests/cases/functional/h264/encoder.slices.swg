@@ -261,6 +261,9 @@ func sliceTestPacket(packet: [..] const u8, count, mbWidth, mbHeight: u32, key: 
     requireError(try H264.Encoder.create(64, 64, sliceCount: 5), BadParameterError)
     requireError(try H264.Encoder.create(64, 64, sliceCount: 9), BadParameterError)
 
+    let tallerFrame   = expect sliceTestFrame(64, 144, 1)
     var tallerEncoder = expect H264.Encoder.create(64, 144, sliceCount: 9)
     Swag.require(tallerEncoder.decoderConfig().count > 0)
+    let tallerPacket = expect tallerEncoder.encode(ref tallerFrame, 0, 3_000)
+    sliceTestPacket(tallerPacket.bytes, 9, 4, 9, key: true)
 }

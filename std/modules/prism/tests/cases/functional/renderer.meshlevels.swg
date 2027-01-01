@@ -604,6 +604,7 @@ func checkPacklessDetail(cacheBudget: u64)
     mesh.proxy    = 0
     mesh.stage    = .Levels
     mesh.seen     = true
+    streaming.touchCameraDemand(0)
     encodeGeometry(ref bytes, head, view)
     source.add("level", bytes.toSlice())
     let request = streaming.loader.request({source: ref source, resource: "level", size: bytes.count})

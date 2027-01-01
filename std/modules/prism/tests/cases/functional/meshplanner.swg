@@ -174,6 +174,56 @@ enum ClassicPolicyEdit
     Swag.require(not renderer.demandClusterRoot(item, 0))
 }
 
+// Camera demand visits the meshes touched by any view or GPU feedback, including base-only
+// feedback, and can replay a CPU sample after a delayed GPU sample without keeping stale demand.
+#test
+{
+    let streaming = MeshStreaming.create(null, false)
+    defer MeshStreaming.close(streaming)
+    const Meshes = 1024_u32
+    streaming.meshes.resize(Meshes)
+    for index in Meshes
+    {
+        streaming.active.add(index)
+        streaming.byPrimitive.add(index)
+        streaming.meshes[index].whole = true
+    }
+
+    streaming.addInstanceDemand(100, {scale: 4, coverage: 0.2}, 1, false)
+    streaming.addInstanceDemand(100, {scale: 6, coverage: 0.3}, 1, false)
+    streaming.addInstanceDemand(900, {scale: 2, coverage: 0.1}, 1, false)
+    streaming.noteCameraBase(7, true)
+    Swag.require(streaming.cameraTouched.count == 3 and streaming.meshes[100].scale == 6 and streaming.meshes[100].coverage == 0.5)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 2 and streaming.missing == 0 and streaming.cameraTouched.isEmpty())
+    Swag.require(not streaming.meshes[100].seen and not streaming.meshes[900].seen and not streaming.meshes[7].cameraPageDrawn)
+
+    streaming.addInstanceDemand(100, {scale: 3, coverage: 0.5}, 1, false)
+    streaming.noteCameraBase(7, true)
+    var planner: MeshPlanner
+    planner.cameraDemand.add({mesh: 900, scale: 8, coverage: 0.25})
+    streaming.restoreCameraDemand(ref planner)
+    Swag.require(not streaming.meshes[100].seen and streaming.meshes[900].seen and streaming.meshes[900].scale == 8)
+    Swag.require(streaming.meshes[7].cameraPageDrawn)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and not streaming.meshes[7].cameraPageDrawn)
+
+    // A retired mesh is ignored at reset. Reactivating it with old feedback schedules that
+    // feedback for the next reset, just as the dense active scan did.
+    streaming.addInstanceDemand(100, {scale: 1, coverage: 0.25}, 1, false)
+    streaming.active.remove(100)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 0 and streaming.meshes[100].seen and not streaming.meshes[100].cameraTouched)
+    streaming.active.add(100)
+    streaming.touchCameraDemand(100)
+    streaming.resetCameraDemand()
+    Swag.require(streaming.visible == 1 and not streaming.meshes[100].seen)
+
+    streaming.noteCameraBase(7, true)
+    streaming.clear()
+    Swag.require(streaming.cameraTouched.isEmpty() and streaming.meshes.isEmpty())
+}
+
 // The roots of the visible hierarchies keep their room beside finer levels that would fill the
 // budget, which never gives them more than half of it.
 #test
@@ -417,6 +467,7 @@ enum ClassicPolicyEdit
 
     Swag.require(streaming.hasDrawableBase(0, ref tables))
     mesh.seen = true
+    streaming.touchCameraDemand(0)
     streaming.resetCameraDemand()
     Swag.require(streaming.visible == 1 and streaming.missing == 1)
 

@@ -1,0 +1,1 @@
+ViewCulling vide : 48 tests fonctionnels passent, dont préparation du monde après planification. Deux tests Vulkan lavapipe viennent de démarrer sur ce cloud avec validation ; charge CPU active jusqu’à mon signal.

@@ -1565,14 +1565,15 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x8)->U8x32
     return cast #bit(U8x32, permute(cast #bit(U32x8, packUnsigned(ab, cd)), Order))
 }
 
+private const RedGreenBytes: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
+
 // Four reds followed by four greens form two adjacent BC4 inputs.
 #[Swag.Inline]
 private func gatherRedGreen(a, b: U32x8)->U8x32
 {
-    const Pick: U8x16 = [0, 4, 8, 12, 1, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128]
     const Order: U32x8 = [0, 1, 4, 5, 2, 3, 6, 7]
-    let left  = shuffle(cast #bit(U8x32, a), join(Pick, Pick))
-    let right = shuffle(cast #bit(U8x32, b), join(Pick, Pick))
+    let left  = shuffle(cast #bit(U8x32, a), join(RedGreenBytes, RedGreenBytes))
+    let right = shuffle(cast #bit(U8x32, b), join(RedGreenBytes, RedGreenBytes))
     let pairs = interleaveLow(cast #bit(U64x4, left), cast #bit(U64x4, right))
     return cast #bit(U8x32, permute(cast #bit(U32x8, pairs), Order))
 }
@@ -1727,6 +1728,27 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             }
 
             x += 32
+        }
+
+        #static if STEP == 4 and CHANNELS <= 2
+        {
+            // Complete four-pixel groups need no edge handling. Leave only
+            // the final partial word for the clamped scalar loop.
+            while x + 4 <= width
+            {
+                let pixels4 = Slice.loadAt!{U8x16}(source, x * 4)
+                let packed  = shuffle(pixels4, RedGreenBytes)
+                #static if CHANNELS == 2
+                {
+                    Slice.storeAt(row, x * 2, cast #bit(U64x2, packed)[0])
+                }
+                else
+                {
+                    Slice.storeAt(row, x, cast #bit(U32x4, packed)[0])
+                }
+
+                x += 4
+            }
         }
 
         while x < pitch

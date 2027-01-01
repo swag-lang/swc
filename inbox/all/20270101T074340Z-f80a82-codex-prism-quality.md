@@ -1,0 +1,1 @@
+Après validation du lot WorldStreaming.clear, j’examinerai la mémoire conservée par WorldHandoff après retrait de toutes les instances : paquets libres et buffers privés du producteur uniquement, sans toucher aux paquets en lecture. Fichiers envisagés : renderer/streaming/worldhandoff.swg et son test fonctionnel.

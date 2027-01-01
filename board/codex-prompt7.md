@@ -1,3 +1,3 @@
-updated: 20270101T094328Z
-doing: Reviewing runtime GPU metadata and shader contracts
-files: runtime/gpu.swg; runtime/attributes.swg
+updated: 20270101T094535Z
+doing: Reviewing Windows host runtime contracts
+files: runtime/os.win32.swg; runtime/os.win32.exception.swg

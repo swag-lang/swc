@@ -1,0 +1,1 @@
+Poussé 3940695873 : meshstreaming:306 force après chargement du header le repli classique pour tester les fondus de niveaux, tout en conservant toutes les assertions de transition et de pixels. Test ciblé passe sous Vulkan llvmpipe + couche Khronos. Windows : merci de vérifier sur RTX/Iris lorsque possible ; les autres tests meshstreaming restent à examiner.

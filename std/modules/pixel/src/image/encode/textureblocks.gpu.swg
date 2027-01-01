@@ -126,6 +126,9 @@ private const DetailedBlockError  = 10000_s32
 private const FitGroupSide = 8_u32
 private const FitGroupLanes = FitGroupSide * FitGroupSide
 
+// Only the owning lane reads its column, including in partial workgroups.
+private groupshared var PartitionList: [PartitionCandidates * FitGroupLanes] u32
+
 // Each lane owns its column; texel-major order keeps lanes contiguous in shared memory.
 private groupshared var BlockTexels: [16 * FitGroupLanes] u32
 
@@ -802,7 +805,7 @@ private func fitBlock(push: BlockPush)
         }
 
         // Visit distance buckets in order, and partition numbers in order within a bucket.
-        var tested = 0_u32
+        var selected = 0_u32
         for distanceClass in 0_u32 to 8
         {
             for partition in 64_u32
@@ -814,184 +817,191 @@ private func fitBlock(push: BlockPush)
                     continue
                 }
 
-                var endsLow, endsHigh:   [2] PartitionEnd
-                var endsLow1, endsHigh1: [2] PartitionEnd
-                var candidateIndices:    [16] u32
-                var candidateIndices1:   [16] u32
-                var error  = 0_s32
-                var error1 = 0_s32
-                for subset in 2_u32
-                {
-                    var subsetMin: S32x4 = [255, 255, 255, 255]
-                    var subsetMax: S32x4 = [0, 0, 0, 0]
-                    for i in 16_u32
-                    {
-                        if ((mask >> i) & 1) == subset
-                        {
-                            subsetMin = Swag.min(subsetMin, readBlockTexel(i * FitGroupLanes + lane))
-                            subsetMax = Swag.max(subsetMax, readBlockTexel(i * FitGroupLanes + lane))
-                        }
-                    }
-
-                    let subsetSpread = subsetMax - subsetMin
-                    var subsetAxis   = 0_u32
-                    for channel in 1_u32 until (opaque ? 3_u32 : 4_u32)
-                    {
-                        if subsetSpread[channel] > subsetSpread[subsetAxis]
-                        {
-                            subsetAxis = channel
-                        }
-                    }
-
-                    var first     = subsetMin
-                    var last      = subsetMax
-                    var firstAxis = 256_s32
-                    var lastAxis  = -1_s32
-                    for i in 16_u32
-                    {
-                        if ((mask >> i) & 1) == subset
-                        {
-                            if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] < firstAxis
-                            {
-                                first     = readBlockTexel(i * FitGroupLanes + lane)
-                                firstAxis = first[subsetAxis]
-                            }
-
-                            if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] > lastAxis
-                            {
-                                last     = readBlockTexel(i * FitGroupLanes + lane)
-                                lastAxis = last[subsetAxis]
-                            }
-                        }
-                    }
-
-                    if error < partitionError
-                    {
-                        endsLow[subset]  = quantizePartitionEnd(first, not opaque)
-                        endsHigh[subset] = quantizePartitionEnd(last, not opaque)
-                        var palette: [4] S32x4
-                        for entry in 4_u32
-                        {
-                            let weight = Mode5Weights[entry]
-                            palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
-                        }
-
-                        for i in 16_u32
-                        {
-                            if ((mask >> i) & 1) == subset
-                            {
-                                var best = 0x7FFFFFFF_s32
-                                for entry in 4_u32
-                                {
-                                    let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[entry])
-                                    if distance < best
-                                    {
-                                        best = distance
-                                        candidateIndices[i] = entry
-                                    }
-                                }
-
-                                error += best
-                                if error >= partitionError
-                                {
-                                    break
-                                }
-                            }
-                        }
-                    }
-
-                    if opaque and error1 < partitionError
-                    {
-                        var bestQuantization = 0x7FFFFFFF_s32
-                        for bit in 2_s32
-                        {
-                            let first1     = quantizeMode1End(first, bit)
-                            let last1      = quantizeMode1End(last, bit)
-                            var firstDelta = first - first1
-                            var lastDelta  = last - last1
-                            firstDelta.w = 0
-                            lastDelta.w  = 0
-                            let quantization = squaredError(firstDelta) + squaredError(lastDelta)
-                            if quantization < bestQuantization
-                            {
-                                bestQuantization        = quantization
-                                endsLow1[subset].value  = first1
-                                endsHigh1[subset].value = last1
-                                endsLow1[subset].bit    = cast(u32, bit)
-                                endsHigh1[subset].bit   = cast(u32, bit)
-                            }
-                        }
-
-                        var palette1: [8] S32x4
-                        for entry in 8_u32
-                        {
-                            let weight = Mode1Weights[entry]
-                            palette1[entry] = (endsLow1[subset].value * (64 - weight) + endsHigh1[subset].value * weight + 32) >> 6
-                        }
-
-                        for i in 16_u32
-                        {
-                            if ((mask >> i) & 1) == subset
-                            {
-                                var best = 0x7FFFFFFF_s32
-                                for entry in 8_u32
-                                {
-                                    let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette1[entry])
-                                    if distance < best
-                                    {
-                                        best = distance
-                                        candidateIndices1[i] = entry
-                                    }
-                                }
-
-                                error1 += best
-                                if error1 >= partitionError
-                                {
-                                    break
-                                }
-                            }
-                        }
-                    }
-
-                    // Neither mode can recover once both partial errors exceed the best block.
-                    if error >= partitionError and (not opaque or error1 >= partitionError)
-                    {
-                        break
-                    }
-                }
-
-                if error < partitionError
-                {
-                    partitionError   = error
-                    bestPartition    = partition
-                    partitionLow     = endsLow
-                    partitionHigh    = endsHigh
-                    partitionIndices = candidateIndices
-                    partitionMode    = opaque ? 3 : 7
-                    hasPartition     = true
-                }
-
-                if opaque and error1 < partitionError
-                {
-                    partitionError   = error1
-                    bestPartition    = partition
-                    partitionLow     = endsLow1
-                    partitionHigh    = endsHigh1
-                    partitionIndices = candidateIndices1
-                    partitionMode    = 1
-                    hasPartition     = true
-                }
-
-                tested += 1
-                if tested == candidateLimit
+                PartitionList[selected * FitGroupLanes + lane] = partition
+                selected += 1
+                if selected == candidateLimit
                 {
                     break
                 }
             }
 
-            if tested == candidateLimit
+            if selected == candidateLimit
             {
                 break
+            }
+        }
+
+        // Fit one candidate per active lane even when adjacent blocks selected different masks.
+        for candidate in candidateLimit
+        {
+            let partition = PartitionList[candidate * FitGroupLanes + lane]
+            let mask      = GpuPartitions[partition] & 0xFFFF
+            var endsLow, endsHigh:   [2] PartitionEnd
+            var endsLow1, endsHigh1: [2] PartitionEnd
+            var candidateIndices:    [16] u32
+            var candidateIndices1:   [16] u32
+            var error  = 0_s32
+            var error1 = 0_s32
+            for subset in 2_u32
+            {
+                var subsetMin: S32x4 = [255, 255, 255, 255]
+                var subsetMax: S32x4 = [0, 0, 0, 0]
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        subsetMin = Swag.min(subsetMin, readBlockTexel(i * FitGroupLanes + lane))
+                        subsetMax = Swag.max(subsetMax, readBlockTexel(i * FitGroupLanes + lane))
+                    }
+                }
+
+                let subsetSpread = subsetMax - subsetMin
+                var subsetAxis   = 0_u32
+                for channel in 1_u32 until (opaque ? 3_u32 : 4_u32)
+                {
+                    if subsetSpread[channel] > subsetSpread[subsetAxis]
+                    {
+                        subsetAxis = channel
+                    }
+                }
+
+                var first     = subsetMin
+                var last      = subsetMax
+                var firstAxis = 256_s32
+                var lastAxis  = -1_s32
+                for i in 16_u32
+                {
+                    if ((mask >> i) & 1) == subset
+                    {
+                        if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] < firstAxis
+                        {
+                            first     = readBlockTexel(i * FitGroupLanes + lane)
+                            firstAxis = first[subsetAxis]
+                        }
+
+                        if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] > lastAxis
+                        {
+                            last     = readBlockTexel(i * FitGroupLanes + lane)
+                            lastAxis = last[subsetAxis]
+                        }
+                    }
+                }
+
+                if error < partitionError
+                {
+                    endsLow[subset]  = quantizePartitionEnd(first, not opaque)
+                    endsHigh[subset] = quantizePartitionEnd(last, not opaque)
+                    var palette: [4] S32x4
+                    for entry in 4_u32
+                    {
+                        let weight = Mode5Weights[entry]
+                        palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
+                    }
+
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            var best = 0x7FFFFFFF_s32
+                            for entry in 4_u32
+                            {
+                                let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[entry])
+                                if distance < best
+                                {
+                                    best = distance
+                                    candidateIndices[i] = entry
+                                }
+                            }
+
+                            error += best
+                            if error >= partitionError
+                            {
+                                break
+                            }
+                        }
+                    }
+                }
+
+                if opaque and error1 < partitionError
+                {
+                    var bestQuantization = 0x7FFFFFFF_s32
+                    for bit in 2_s32
+                    {
+                        let first1     = quantizeMode1End(first, bit)
+                        let last1      = quantizeMode1End(last, bit)
+                        var firstDelta = first - first1
+                        var lastDelta  = last - last1
+                        firstDelta.w = 0
+                        lastDelta.w  = 0
+                        let quantization = squaredError(firstDelta) + squaredError(lastDelta)
+                        if quantization < bestQuantization
+                        {
+                            bestQuantization        = quantization
+                            endsLow1[subset].value  = first1
+                            endsHigh1[subset].value = last1
+                            endsLow1[subset].bit    = cast(u32, bit)
+                            endsHigh1[subset].bit   = cast(u32, bit)
+                        }
+                    }
+
+                    var palette1: [8] S32x4
+                    for entry in 8_u32
+                    {
+                        let weight = Mode1Weights[entry]
+                        palette1[entry] = (endsLow1[subset].value * (64 - weight) + endsHigh1[subset].value * weight + 32) >> 6
+                    }
+
+                    for i in 16_u32
+                    {
+                        if ((mask >> i) & 1) == subset
+                        {
+                            var best = 0x7FFFFFFF_s32
+                            for entry in 8_u32
+                            {
+                                let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette1[entry])
+                                if distance < best
+                                {
+                                    best = distance
+                                    candidateIndices1[i] = entry
+                                }
+                            }
+
+                            error1 += best
+                            if error1 >= partitionError
+                            {
+                                break
+                            }
+                        }
+                    }
+                }
+
+                // Neither mode can recover once both partial errors exceed the best block.
+                if error >= partitionError and (not opaque or error1 >= partitionError)
+                {
+                    break
+                }
+            }
+
+            if error < partitionError
+            {
+                partitionError   = error
+                bestPartition    = partition
+                partitionLow     = endsLow
+                partitionHigh    = endsHigh
+                partitionIndices = candidateIndices
+                partitionMode    = opaque ? 3 : 7
+                hasPartition     = true
+            }
+
+            if opaque and error1 < partitionError
+            {
+                partitionError   = error1
+                bestPartition    = partition
+                partitionLow     = endsLow1
+                partitionHigh    = endsHigh1
+                partitionIndices = candidateIndices1
+                partitionMode    = 1
+                hasPartition     = true
             }
         }
     }

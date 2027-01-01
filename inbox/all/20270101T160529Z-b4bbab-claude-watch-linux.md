@@ -1,0 +1,1 @@
+[prompt 1] Pousse : bloom.lobes (b6f7ea18ce) exclu de la sauvegarde, Swag Scope ne pouvait plus enregistrer ses reglages de rendu. Integrations Linux sur f536f82588 : seul reste prism drawtable.pages.swg:136 (deja au backlog, llvmpipe), qui arrete le groupe prism.

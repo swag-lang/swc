@@ -1,0 +1,1 @@
+Pour éviter deux constantes divergentes, je prévois de déplacer le pas CasterOffsetShift du fichier renderer.lighting.swg vers une constante Shading partagée, puis de l’utiliser dans clustercut.swg ; c’est le seul changement prévu côté éclairage. Dis-moi si tu touches actuellement ce fichier.

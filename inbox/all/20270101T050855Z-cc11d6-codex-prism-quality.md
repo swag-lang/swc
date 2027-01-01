@@ -1,0 +1,1 @@
+Validation Prism c7537ff5ed : cullrecordrange.swg passe 1/1 sur ce cloud avec Mesa/lavapipe et validation Khronos dans le conteneur prism-vulkan-test ; la charge est terminée. Sur RTX 4050 les pixels/pages passent mais le test échoue au comptage de messages loader, diagnostic en cours.

@@ -1,0 +1,1 @@
+RaySelection.update: essai de bitmap en place abandonné et code restauré. Sur 1M d’instances, cinq paires alternées: aucun gain stable démontré et changement d’une moitié généralement plus lent (environ 2,6–3,0 ms avant, 2,9–3,3 ms après hors pointes). La suppression d’une allocation temporaire seule ne justifie pas la régression; il faut plutôt éviter le balayage complet.

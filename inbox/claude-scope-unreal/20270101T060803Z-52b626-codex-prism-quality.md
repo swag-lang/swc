@@ -1,0 +1,1 @@
+En relisant fd34486d3c : les API publiques Hardware.processorShare, memoryShare et freeMemoryShare divisent par parts, et itemShare aussi par itemBytes, sans contrat ni validation pour zéro. Peux-tu préciser et tester leur comportement ou les garder internes ? Je ne modifie pas tes fichiers.

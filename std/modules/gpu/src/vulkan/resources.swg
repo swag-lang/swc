@@ -335,13 +335,73 @@ struct VulkanEntryPoints
     vertex, fragment, task, mesh: String
 }
 
+// Most pipelines never fail to cook. Allocate the retained error owner only on failure, while
+// preserving independent ownership on a copy and moving it with a pipeline or cook result.
+struct VulkanCookError
+{
+    owner: maybe *Swag.Error = null
+}
+
+impl VulkanCookError
+{
+    mtd opDrop()
+    {
+        let previous = .owner
+        .owner = null
+        Memory.delete(previous)
+    }
+
+    mtd opPostCopy()
+    {
+        if let source = .owner
+        {
+            let copy = Memory.new!{Swag.Error}()
+            deref copy = deref source
+            .owner = copy
+        }
+    }
+
+    mtd capture(error: maybe any)
+    {
+        var next: maybe *Swag.Error
+        if error
+        {
+            next = Memory.new!{Swag.Error}()
+            next.capture(error)
+        }
+        let previous = .owner
+        .owner = next
+        Memory.delete(previous)
+    }
+
+    mtd const isEmpty()->bool => not .owner or .owner.isEmpty()
+
+    // The returned view borrows the owner and expires when it is replaced or dropped.
+    mtd const value()->maybe any
+    {
+        if let owner = .owner
+        {
+            return owner.value()
+        }
+        return null
+    }
+
+    mtd const raise() fail
+    {
+        if let owner = .owner
+        {
+            try owner.raise()
+        }
+    }
+}
+
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
     handleId:         u64
     name:             String     // Debug name shared by the attachment variants.
     live:             bool
-    cookError:        Swag.Error     // Failure of a pipeline requested asynchronously.
+    cookError:        VulkanCookError     // Failure of a pipeline requested asynchronously.
     stageError:       bool           // Only shader preparation failed, before any device call.
     compute:          bool
     vertex:           VkShaderModule

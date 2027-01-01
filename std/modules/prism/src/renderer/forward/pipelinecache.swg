@@ -310,7 +310,8 @@ impl ShaderKey
 struct PipelineCache
 {
     indices: [4] HashTable!{MaterialPipelineVariant, u32}     // Index of each key by draw record layout and base-color sampling path.
-    blocks:  [PipelineCache.MaxBlocks] maybe *PipelineBlock     // Handles and keys by index.
+    blocks: [PipelineCache.InlineBlocks] maybe *PipelineBlock     // Common block range, in place.
+    directory: maybe *PipelineDirectory     // Stable paths for further blocks, allocated on demand.
     used:    u32     // Pipelines added.
 }
 
@@ -334,15 +335,32 @@ struct PipelineBlock
     originals: [PipelineCache.BlockSize] u32     // Canonical index of an alias, or Missing.
 }
 
+// Three byte-indexed levels address every block representable by a u32 pipeline index. Nodes
+// and blocks never move: frame recording can keep reading older entries as preparation adds new
+// paths. The directory is allocated only after the in-place block range is exhausted.
+struct PipelineLeaf
+{
+    blocks: [256] maybe *PipelineBlock
+}
+
+struct PipelineBranch
+{
+    leaves: [256] maybe *PipelineLeaf
+}
+
+struct PipelineDirectory
+{
+    branches: [256] maybe *PipelineBranch
+}
+
 impl PipelineCache
 {
     // Returned by [[PipelineCache.find]] for a key that has no pipeline yet.
     const Missing = Swag.U32.Max
 
-    // Pipelines a block holds, and blocks of a cache: as many pipelines as the pipeline field of
-    // a draw sort key names.
+    // The low byte selects an entry within a stable block.
     const BlockSize = 256_u32
-    const MaxBlocks = 64_u32
+    const InlineBlocks = 64_u32     // A fast path, not a limit on the number of blocks.
 
     mtd opDrop()
     {
@@ -350,6 +368,74 @@ impl PipelineCache
         {
             Memory.delete(block)
         }
+        if let directory = .directory
+        {
+            for branch in directory.branches where branch
+            {
+                for leaf in branch.leaves where leaf
+                {
+                    for block in leaf.blocks
+                    {
+                        Memory.delete(block)
+                    }
+                    Memory.delete(leaf)
+                }
+                Memory.delete(branch)
+            }
+            Memory.delete(directory)
+        }
+    }
+
+    // Resolves a block that was already published with the entry a frame reads.
+    #[Swag.Inline]
+    private mtd const blockOf(index: u32)->*PipelineBlock
+    {
+        let blockIndex = index / BlockSize
+        if blockIndex < InlineBlocks
+        {
+            return unwrap .blocks[blockIndex]
+        }
+        let directory = unwrap .directory
+        let branch = unwrap directory.branches[index >> 24]
+        let leaf = unwrap branch.leaves[(index >> 16) & 255]
+        return unwrap leaf.blocks[(index >> 8) & 255]
+    }
+
+    // Only the owner adding entries writes the directory; existing paths never change.
+    private mtd ensureBlock(index: u32)->*PipelineBlock
+    {
+        let blockIndex = index / BlockSize
+        if blockIndex < InlineBlocks
+        {
+            if not .blocks[blockIndex]
+            {
+                .blocks[blockIndex] = Memory.new!{PipelineBlock}()
+            }
+            return unwrap .blocks[blockIndex]
+        }
+        if not .directory
+        {
+            .directory = Memory.new!{PipelineDirectory}()
+        }
+        let directory = .directory
+        let first = index >> 24
+        if not directory.branches[first]
+        {
+            directory.branches[first] = Memory.new!{PipelineBranch}()
+        }
+        let branch = unwrap directory.branches[first]
+        let second = (index >> 16) & 255
+        if not branch.leaves[second]
+        {
+            branch.leaves[second] = Memory.new!{PipelineLeaf}()
+        }
+        let leaf = unwrap branch.leaves[second]
+        let third = (index >> 8) & 255
+        if not leaf.blocks[third]
+        {
+            leaf.blocks[third] = Memory.new!{PipelineBlock}()
+        }
+        return unwrap leaf.blocks[third]
     }
 
     private func variantOf(key: ShaderKey)->u32
@@ -368,13 +454,9 @@ impl PipelineCache
     mtd add(key: ShaderKey, pipeline: PipelineHandle, original = Missing)->u32
     {
         let index = .used
-        Swag.assert(index < BlockSize * MaxBlocks, "too many material pipelines")
-        if not .blocks[index / BlockSize]
-        {
-            .blocks[index / BlockSize] = Memory.new!{PipelineBlock}()
-        }
-
-        let block = unwrap .blocks[index / BlockSize]
+        // Missing is reserved by draw records; never hand it out as a live index.
+        Swag.assert(index != Missing, "the material pipeline index space is exhausted")
+        let block = .ensureBlock(index)
         block.handles[index % BlockSize]   = pipeline
         block.keys[index % BlockSize]      = key
         block.originals[index % BlockSize] = original
@@ -385,7 +467,7 @@ impl PipelineCache
 
     mtd const canonicalIndex(index: u32)->u32
     {
-        let original = (unwrap .blocks[index / BlockSize]).originals[index % BlockSize]
+        let original = .blockOf(index).originals[index % BlockSize]
         return original == Missing ? index : original
     }
 
@@ -398,10 +480,17 @@ impl PipelineCache
     }
 
     // Returns the pipeline at the canonical entry of the draw index.
+    #[Swag.Inline]
     mtd const handle(index: u32)->PipelineHandle
     {
-        let original = .canonicalIndex(index)
-        return (unwrap .blocks[original / BlockSize]).handles[original % BlockSize]
+        let block = .blockOf(index)
+        let offset = index % BlockSize
+        let original = block.originals[offset]
+        if original == Missing
+        {
+            return block.handles[offset]
+        }
+        return .blockOf(original).handles[original % BlockSize]
     }
 
     mtd const bind(commands: *CommandList, index: u32)
@@ -411,12 +500,12 @@ impl PipelineCache
     }
 
     // Returns the key of the pipeline at `index`.
-    mtd const key(index: u32)->ShaderKey => (unwrap .blocks[index / BlockSize]).keys[index % BlockSize]
+    mtd const key(index: u32)->ShaderKey => .blockOf(index).keys[index % BlockSize]
 
     // Replaces the pipeline at `index`, which keeps its key, and returns the one it held.
     mtd replace(index: u32, pipeline: PipelineHandle)->PipelineHandle
     {
-        let block = unwrap .blocks[index / BlockSize]
+        let block = .blockOf(index)
         Swag.assert(block.originals[index % BlockSize] == Missing)
         let result = block.handles[index % BlockSize]
         block.handles[index % BlockSize] = pipeline
@@ -431,7 +520,7 @@ impl PipelineCache
     {
         for index in .used
         {
-            device.destroyPipeline((unwrap .blocks[index / BlockSize]).handles[index % BlockSize])
+            device.destroyPipeline(.blockOf(index).handles[index % BlockSize])
         }
 
         .used = 0

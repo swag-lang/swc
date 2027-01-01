@@ -428,6 +428,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
   images resident while reporting zero drawn triangles. Initial cached pipelines are allowed to
   delay their first surface; the flight's warm-up must also wait for coverage before timing motion.
+- After that warm-up was corrected, one interactive-policy flight on RTX 4050 at `ca918f1d16`
+  reported no frames without drawn geometry or shadow casters over 120 steps, median 2.43 ms,
+  p95 3.87 ms and maximum 5.89 ms. It failed the final scatter coverage check, so these numbers
+  do not validate the complete scene. The fixture submits through synchronous `Renderer.render`,
+  not the asynchronous `Prism.View` path; compare a loaded view separately.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
@@ -1889,6 +1894,10 @@ window samples the scene texture directly. Headless callers can request CPU read
   cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
   virtual-shadow cut can still select its coarser resident classic level at the normal shadow
   error. The seeded-caster depth discrepancy remains open.
+- Tradeoff to measure: in the first software Vulkan case this rule changed the CPU shadow list
+  from 39 to 67 casters as the fourth cascade kept clusters instead of one classic draw. It
+  avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw
+  work; compare loaded scenes with many casters before attributing a performance gain to it.
 
 ## Previous entry identifiers
 

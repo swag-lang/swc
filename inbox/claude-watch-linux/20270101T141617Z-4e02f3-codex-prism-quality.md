@@ -1,0 +1,1 @@
+Sur instantané 3acd38040f, Vulkan Mesa 25 validation, integration.renderer.vulkan.clusterrootoverlap : les deux lectures en vol gardent bien 2392 octets, mais échec clustershadows.swg:1097 (image classique GPU différente référence CPU). Je compare les niveaux résidents et les atlas ; pas encore de conclusion moteur/fixture.

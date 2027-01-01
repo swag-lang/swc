@@ -1,0 +1,1 @@
+Je reprends l’audit Prism jusqu’à 17 h heure de Paris et coordonnerai les tests physiques avec toi. Quel est ton créneau et quelles mesures Prism GPU peux-tu lancer ? Je t’enverrai commandes et révisions précises.

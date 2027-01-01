@@ -132,8 +132,10 @@ private impl BlockBuffers
         bytes.add(mapped[until size])
     }
 
-    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat) fail
+    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat, packed = false) fail
     {
+        // A slot must be collected before the caller overwrites its input.
+        Swag.assert(.pending == 0)
         if .inputBytes < inputSize or .outputBytes < size
         {
             .release(device)
@@ -147,10 +149,9 @@ private impl BlockBuffers
             deref me = {{handle, descriptor}, output, readback, inputSize, size}
         }
 
-        // The previous dispatch completed before the encoder returned.
         let mapped = try device.mapBuffer(.input.handle)
         let target = mapped[until inputSize]
-        if channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
+        if packed or channels == 4 or (sourceFormat == .Gray8 and pixels.count == inputSize)
         {
             Slice.copy(target, pixels)
         }
@@ -255,10 +256,16 @@ impl GpuTextureEncoder
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
         let count     = (rows + band - 1) / band
-        var staging: Array!{u8}
         if split
         {
             bytes.reserve(outputSize)
+        }
+
+        // Two-channel staging adds a copy. Keep direct SIMD packing for
+        // short runs where too few slot reuses can hide that copy.
+        var staging: Array!{u8}
+        if split and (channels == 1 or count > 4)
+        {
             let capacity = inputSize / height * Math.min(height, band * 4)
             #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
             {
@@ -278,7 +285,7 @@ impl GpuTextureEncoder
             if staging.count
             {
                 let staged = staging.toSlice()[until uploadSize]
-                let rgb = source.pixelFormat == .RGB8
+                let rgb    = source.pixelFormat == .RGB8
                 if index >= 2
                 {
                     // Prepare the next upload while the caller waits for this
@@ -295,15 +302,21 @@ impl GpuTextureEncoder
                     packColorBand(data, staged, width, rgb, channels)
                 }
 
-                try slot.prepare(device, staged, uploadSize, size, width, channels, .Gray8)
+                try slot.prepare(device, staged, uploadSize, size, width, channels, source.pixelFormat, true)
             }
             else
             {
+                if index >= 2
+                {
+                    try slot.collect(device, bytes)
+                }
+
                 try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
             }
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)
         }
 
+        // Drain the remaining slots in top-to-bottom order.
         for index in count - Math.min(count, 2) until count
         {
             try .buffers[index & 1].collect(device, bytes)

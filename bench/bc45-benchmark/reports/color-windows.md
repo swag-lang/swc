@@ -180,5 +180,97 @@ and errors by row. All outputs matched. Times are GPU / CPU p50 in µs.
 
 Compared with L for BC5 from RGBA8 and J for the other inputs, M showed
 no consistent gain. At 4096, BC5 from RGB8 narrowly beat the CPU in both
-RTX runs and lost in both Iris runs. The retained encoder is L. No automatic
+RTX runs and lost in both Iris runs. The next experiments start from L. No automatic
 CPU/GPU selection was added.
+
+## Overlapping host work with transfers
+
+N (`26a898de9b`, measured at `099b0e040c`) packs each new band into one
+reusable host buffer. After two submissions, workers pack the next input
+while the calling thread waits for the older slot and copies its result.
+O (`96e10beaff`, measured at `2b099c8e52`) alternates two host buffers to
+start packing one band earlier, during upload and submission. Only the
+calling thread accesses Vulkan mappings. Both versions use the same GPU
+shader and verify every output byte against the CPU.
+
+Each cell is GPU / CPU p50 in µs for one run with `--large`.
+
+| Adapter | Side | Format | Source | N run 1 | N run 2 | O run 1 | O run 2 |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Iris | 2048 | BC4 | RGB8 | 1047 / 1272 | 1194 / 938 | 1096 / 1009 | 1492 / 973 |
+| Iris | 2048 | BC4 | RGBA8 | 1102 / 858 | 847 / 753 | 1256 / 679 | 1122 / 677 |
+| Iris | 2048 | BC5 | RGB8 | 2352 / 1707 | 2789 / 1428 | 2198 / 1401 | 2490 / 1503 |
+| Iris | 2048 | BC5 | RGBA8 | 2434 / 1120 | 2319 / 1011 | 2710 / 1009 | 2061 / 1022 |
+| Iris | 4096 | BC4 | RGB8 | 3278 / 5497 | 2960 / 4928 | 3537 / 4986 | 3159 / 4935 |
+| Iris | 4096 | BC4 | RGBA8 | 3295 / 2778 | 3200 / 2710 | 3220 / 2660 | 3465 / 2582 |
+| Iris | 4096 | BC5 | RGB8 | 5695 / 6774 | 6224 / 6453 | 6780 / 6320 | 6134 / 6383 |
+| Iris | 4096 | BC5 | RGBA8 | 6150 / 4132 | 5745 / 3927 | 6124 / 3986 | 6486 / 3922 |
+| RTX | 2048 | BC4 | RGB8 | 962 / 958 | 1128 / 979 | 1106 / 1174 | 1076 / 975 |
+| RTX | 2048 | BC4 | RGBA8 | 910 / 625 | 1054 / 621 | 961 / 644 | 993 / 667 |
+| RTX | 2048 | BC5 | RGB8 | 1543 / 1341 | 1839 / 1335 | 1631 / 1508 | 1700 / 1371 |
+| RTX | 2048 | BC5 | RGBA8 | 1462 / 950 | 1837 / 983 | 1625 / 999 | 1665 / 1029 |
+| RTX | 4096 | BC4 | RGB8 | 3044 / 4973 | 3514 / 4899 | 3397 / 4938 | 3361 / 5034 |
+| RTX | 4096 | BC4 | RGBA8 | 3484 / 2733 | 3625 / 2684 | 3448 / 2654 | 3579 / 2598 |
+| RTX | 4096 | BC5 | RGB8 | 5279 / 6311 | 6335 / 6284 | 5410 / 6449 | 5580 / 6580 |
+| RTX | 4096 | BC5 | RGBA8 | 5397 / 3947 | 6434 / 4051 | 5686 / 4089 | 5494 / 4006 |
+
+At 4096, BC5 from RGB8 won three of four comparisons for each variant.
+The losses occurred on different adapters. BC4 from RGB8 won every time.
+Neither format beat the CPU from RGBA8. O used twice the staging capacity
+without a consistent advantage over N. At 2048 the extra copying hurt BC5
+on Iris, so P uses direct SIMD upload for BC5 runs of up to four bands.
+
+## Band count with one staging buffer
+
+P (`ca9906a8a2`, measured at `8d122055ec`) keeps N's overlapping readback
+with one reusable buffer on long runs. In the 4096 sweep below, each cell
+is one GPU / CPU p50 in µs. Every comparison passed. Reproduce with
+`python bench/bc45-benchmark/run.py --large --bands 6 8 12 16`.
+
+| Adapter | Format | Source | 6 bands | 8 bands | 12 bands | 16 bands |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| RTX | BC5 | RGBA8 | 5837 / 4004 | 5749 / 3968 | 5479 / 4270 | 5592 / 4193 |
+| RTX | BC4 | RGBA8 | 3334 / 2615 | 3366 / 2661 | 3315 / 2862 | 3529 / 2780 |
+| RTX | BC5 | RGB8 | 5813 / 6504 | 5726 / 6549 | 5251 / 6559 | 5418 / 6544 |
+| RTX | BC4 | RGB8 | 3176 / 4948 | 3078 / 4876 | 3199 / 5073 | 3422 / 4892 |
+| Iris | BC5 | RGBA8 | 6339 / 4066 | 6642 / 4095 | 6083 / 4152 | 5857 / 4247 |
+| Iris | BC4 | RGBA8 | 3348 / 2635 | 3092 / 2815 | 3180 / 2719 | 3648 / 2822 |
+| Iris | BC5 | RGB8 | 6834 / 6510 | 6464 / 6528 | 6720 / 6658 | 5836 / 6527 |
+| Iris | BC4 | RGB8 | 2956 / 4948 | 2840 / 5014 | 3037 / 4979 | 3443 / 5055 |
+
+Keep the sample-based defaults of eight bands for BC4 and sixteen for BC5
+at 4096. Twelve bands gave the lowest BC5 times on RTX and sixteen on Iris.
+BC4 was slowest at sixteen bands on both adapters. A single sweep cannot
+establish a device-specific optimum.
+
+## Confirmation with automatic band selection
+
+Two more runs per adapter at `aacdb9118c` with `--large` and no override
+confirmed byte equality and zero device state mismatches. Each pair below
+is GPU / CPU p50 in µs including the host work and transfers.
+
+| Adapter | Side | Format | Source | Run 1 | Run 2 |
+| --- | ---: | --- | --- | ---: | ---: |
+| Iris | 2048 | BC4 | RGB8 | 1025 / 993 | 1038 / 1017 |
+| Iris | 2048 | BC4 | RGBA8 | 1152 / 670 | 1117 / 644 |
+| Iris | 2048 | BC5 | RGB8 | 2373 / 1480 | 2179 / 1404 |
+| Iris | 2048 | BC5 | RGBA8 | 2150 / 1065 | 1882 / 1030 |
+| Iris | 4096 | BC4 | RGB8 | 2959 / 5073 | 2946 / 4953 |
+| Iris | 4096 | BC4 | RGBA8 | 3201 / 2665 | 3211 / 2656 |
+| Iris | 4096 | BC5 | RGB8 | 5761 / 6439 | 5827 / 6476 |
+| Iris | 4096 | BC5 | RGBA8 | 6118 / 3963 | 6093 / 4019 |
+| RTX | 2048 | BC4 | RGB8 | 989 / 1005 | 984 / 968 |
+| RTX | 2048 | BC4 | RGBA8 | 895 / 620 | 892 / 627 |
+| RTX | 2048 | BC5 | RGB8 | 1922 / 1511 | 1786 / 1329 |
+| RTX | 2048 | BC5 | RGBA8 | 1743 / 973 | 1731 / 954 |
+| RTX | 4096 | BC4 | RGB8 | 3003 / 4859 | 3113 / 5247 |
+| RTX | 4096 | BC4 | RGBA8 | 3326 / 2600 | 3458 / 2666 |
+| RTX | 4096 | BC5 | RGB8 | 5042 / 6386 | 5191 / 6421 |
+| RTX | 4096 | BC5 | RGBA8 | 5359 / 3960 | 5569 / 3947 |
+
+For tiled 4096 RGB8, the ratio of CPU time to GPU time was 1.62–1.69
+on RTX and 1.68–1.71 on Iris for BC4. For BC5 it was 1.24–1.27 on RTX
+and 1.11–1.12 on Iris. The CPU won all RGBA8 comparisons. At 2048 only
+one RTX BC4 RGB8 pair favored the GPU. These measurements support trying
+the GPU on large RGB8 inputs on this host. They do not establish an exact
+crossover, particularly for native 4096 assets or different CPUs.

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -121,14 +122,21 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
 
         let expected = expect JitProgram.compile(ref plain)
         let found    = expect JitProgram.compile(ref threaded)
+        var expectedPeek, foundPeek: Peek
+        #[Swag.Trusted("addPeeks emits peek with the Peek signature and C calling convention")]
+        {
+            expectedPeek = cast(Peek, expected.address(0))
+            foundPeek    = cast(Peek, found.address(0))
+        }
+
         for count in 9_u64
         {
             for at in 10_u64
             {
                 var a: [10] u8 = [97, 98, 120, 99, 0, 100, 101, 120, 102, 103]
                 var b = a
-                let x = cast(Peek, expected.address(0))(ref a, count, at)
-                let y = cast(Peek, found.address(0))(ref b, count, at)
+                let x = expectedPeek(ref a, count, at)
+                let y = foundPeek(ref b, count, at)
                 Swag.require(x == y)
                 for i in 10
                 {
@@ -168,11 +176,17 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
     Swag.require(verifyModule(ref module).isValid())
 
     let program = expect JitProgram.compile(ref module)
+    var choose: Choose
+    #[Swag.Trusted("IrWriter emits choose with the Choose signature and C calling convention")]
+    {
+        choose = cast(Choose, program.address(0))
+    }
+
     for x in 2_u64
     {
         for y in 3_u64
         {
-            Swag.require(cast(Choose, program.address(0))(x, y) == 7 + y)
+            Swag.require(choose(x, y) == 7 + y)
         }
     }
 }
@@ -279,6 +293,12 @@ private func testsFailure(module: *const IrModule)->bool
 
         let expected = expect JitProgram.compile(ref plain)
         let found    = expect JitProgram.compile(ref threaded)
+        var expectedRun, foundRun: Run
+        #[Swag.Trusted("addFailure emits the Run signature with the C calling convention")]
+        {
+            expectedRun = cast(Run, expected.address(0))
+            foundRun    = cast(Run, found.address(0))
+        }
         for at in 7_u64
         {
             for number in 2_u64
@@ -286,8 +306,8 @@ private func testsFailure(module: *const IrModule)->bool
                 // The number is an address in the last shape.
                 var a, b: [3] u64
                 let other = shape == .Hidden
-                let x     = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
-                let y     = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
+                let x     = expectedRun(ref a[0], at, other ? cast(u64, ref a[number]) : number)
+                let y     = foundRun(ref b[0], at, other ? cast(u64, ref b[number]) : number)
                 Swag.require(x == y and (a[0] == 0) == (b[0] == 0))
             }
         }
@@ -417,11 +437,18 @@ private func addSearch(module: *IrModule, shape: SearchShape)
         #[Swag.CallingConvention(.C)]
         alias Search = func(u64, u64)->u64
 
+        var expectedSearch, foundSearch: Search
+        #[Swag.Trusted("addSearch emits the Search signature with the C calling convention")]
+        {
+            expectedSearch = cast(Search, expected.address(0))
+            foundSearch    = cast(Search, found.address(0))
+        }
+
         var dice = IrDice{7}
         for at in 400_u64
         {
             let items = cast(u64, dice.below(1 << 21))
-            Swag.require(cast(Search, expected.address(0))(at, items) == cast(Search, found.address(0))(at, items), Format.toString("% %", shape, at).toString())
+            Swag.require(expectedSearch(at, items) == foundSearch(at, items), Format.toString("% %", shape, at).toString())
         }
     }
 }
@@ -505,12 +532,19 @@ private func longestTests(function: *IrFunction, block: u32)->u32
             requireValid(ref module)
             let expected = expect JitProgram.compile(ref source)
             let found    = expect JitProgram.compile(ref module)
+            var expectedWords, foundWords: Words
+            #[Swag.Trusted("addWords emits the Words signature with the C calling convention")]
+            {
+                expectedWords = cast(Words, expected.address(0))
+                foundWords    = cast(Words, found.address(0))
+            }
+
             for size in 8_u64
             {
                 for word in 11_u64
                 {
-                    let x = cast(Words, expected.address(0))(size, word, seed)
-                    let y = cast(Words, found.address(0))(size, word, seed)
+                    let x = expectedWords(size, word, seed)
+                    let y = foundWords(size, word, seed)
                     Swag.require(x == y, Format.toString("seed % size % word %: % and not %", seed, size, word, y, x).toString())
                 }
             }
@@ -664,13 +698,20 @@ private func skipTests(function: *IrFunction)
         requireValid(ref module)
         let expected = expect JitProgram.compile(ref source)
         let found    = expect JitProgram.compile(ref module)
+        var expectedPaths, foundPaths: Paths
+        #[Swag.Trusted("addPaths emits the Paths signature with the C calling convention")]
+        {
+            expectedPaths = cast(Paths, expected.address(0))
+            foundPaths    = cast(Paths, found.address(0))
+        }
+
         for i in 27_u64
         {
             let a = i % 3
             let b = i / 3 % 3
             let c = i / 9
-            let x = cast(Paths, expected.address(0))(a, b, c)
-            let y = cast(Paths, found.address(0))(a, b, c)
+            let x = expectedPaths(a, b, c)
+            let y = foundPaths(a, b, c)
             Swag.require(x == y, Format.toString("seed %, % % %: % and not %", seed, a, b, c, y, x).toString())
         }
     }
@@ -738,10 +779,16 @@ private func addRepeats(module: *IrModule)
         }
 
         let program = expect JitProgram.compile(ref module)
+        var repeats: Repeats
+        #[Swag.Trusted("addRepeats emits the Repeats signature with the C calling convention")]
+        {
+            repeats = cast(Repeats, program.address(0))
+        }
+
         for i in 16_u64
         {
             let isEnd = i & 5 != 5 or i & 8 != 0
-            let found = cast(Repeats, program.address(0))(i & 1, i >> 1 & 1, i >> 2 & 1, i >> 3)
+            let found = repeats(i & 1, i >> 1 & 1, i >> 2 & 1, i >> 3)
             Swag.require(found == (isEnd ? 30_u64 : 10), Format.toString("% gives %", i, found).toString())
         }
     }

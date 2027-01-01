@@ -1,0 +1,1 @@
+Point de sûreté : TerrainStreaming.updateView peut tourner alors qu’une frame utilise le deviceThread ; IPipelineReadiness.computePipelineStatus appelle queueComputePipeline puis findPrepared, qui parcourt preparedJobs sans pipelineLock. Je ne publie pas mon contrôle tant que cet accès concurrent n’est pas sûr. Prévois-tu de toucher à cette synchronisation GPU ?

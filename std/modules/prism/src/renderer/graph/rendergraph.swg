@@ -1090,8 +1090,18 @@ impl RenderGraph
             let submitting = .beginJob("submit")
             defer .endJob(submitting)
             defer .records.finish(.tickets.toSlice())
-            try .records.flush(device, .passes.toSlice())
-            try .submit(device, trace)
+            scope
+            {
+                let flushing = .beginJob("flush graph records", submitting)
+                defer .endJob(flushing)
+                try .records.flush(device, .passes.toSlice())
+            }
+            scope
+            {
+                let queues = .beginJob("submit graph queues", submitting)
+                defer .endJob(queues)
+                try .submit(device, trace)
+            }
         }
         .learnCosts(Time.monotonicTicks() - .startTicks)
         .swapHistories()

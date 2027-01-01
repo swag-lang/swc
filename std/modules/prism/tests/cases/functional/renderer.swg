@@ -2070,6 +2070,21 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     Swag.require(pieces > 1)
     Swag.require(jobs[submit - 1].thread == deviceThread and jobs[submit - 1].startMs >= lastEnd)
+    var flushed, queued: JobTiming
+    for job in jobs where job.parent == submit
+    {
+        if job.name == "flush graph records"
+        {
+            flushed = job
+        }
+        else if job.name == "submit graph queues"
+        {
+            queued = job
+        }
+    }
+
+    Swag.require(flushed.name.count != 0 and queued.name.count != 0)
+    Swag.require(flushed.thread == deviceThread and queued.thread == deviceThread and flushed.endMs <= queued.startMs)
 
     // Both renderers submitted the same lists of the same draws.
     Swag.require(pinned.submissions.count == direct.submissions.count)

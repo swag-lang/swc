@@ -1186,12 +1186,13 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     constants.levelFade    = 0
     constants.casterOffset = 0
 
-    // The buckets of instances draw first: a draw whose count comes from the GPU can leave that
-    // count to the indexed indirect draws after it on some drivers (lavapipe), which would draw
-    // none of their instances after a bucket that drew nothing.
+    // The buckets of instances and of classic levels draw first, each with one indexed indirect
+    // command: a draw whose count comes from the GPU can leave that count to the indexed indirect
+    // draws after it on some drivers (lavapipe), which would draw none of their instances after a
+    // bucket of clusters that drew nothing.
     for round in 2
     {
-        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk and not bucket.seededClassic)
+        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk)
         {
             if pass == .Opaque and bucket.resolve != PipelineCache.Missing
             {

@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -110,6 +111,11 @@ private func termsOf(x: u32)->u32
 
     Swag.require(numPooled > 0)
     let program = expect JitProgram.compile(ref module)
+    var run: Loop
+    #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+    {
+        run = cast(Loop, program.address(0))
+    }
     var from: [100] u32
     for ref x, i in from
     {
@@ -119,7 +125,7 @@ private func termsOf(x: u32)->u32
     for count in 1_u64 until 100
     {
         var into: [100] u32
-        cast(Loop, program.address(0))(ref from, ref into, count)
+        run(ref from, ref into, count)
         for i in cast(u32, into.count)
         {
             let wanted = i < count ? termsOf(from[i]) : 0_u32
@@ -158,13 +164,18 @@ private func termsOf(x: u32)->u32
         Swag.require(body.vectorLoops.count == 1)
         Swag.require(body.vectorLoops[0].homes > 1)
         let program = expect JitProgram.compile(ref module)
+        var run: Loop
+        #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+        {
+            run = cast(Loop, program.address(0))
+        }
         var from, into: [32] u32
         for ref value, i in from
         {
             deref value = cast #wrap(u32, (i + 1) * 0x9E3779B1)
         }
 
-        cast(Loop, program.address(0))(ref from, ref into, count)
+        run(ref from, ref into, count)
         for i in cast(u32, into.count)
         {
             var wanted = i < count ? from[i] : 0_u32

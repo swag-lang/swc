@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -35,7 +36,11 @@ private func checkProducts!{T}(type: IrType, factor: s64)
 
     from[3] = cast #wrap (T, Swag.U64.Max)
     let program = expect JitProgram.compile(ref module)
-    let run     = cast(Loop, program.address(0))
+    var run: Loop
+    #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+    {
+        run = cast(Loop, program.address(0))
+    }
     Swag.require(run(ref from[0], ref into[0], Count) == Count)
     for i in Count
     {

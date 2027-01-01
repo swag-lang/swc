@@ -1,3 +1,3 @@
-updated: 20270101T042847Z
-doing: Documentation des vues de parcours du runtime
-files: runtime/iteration.swg, site/swag.runtime.html
+updated: 20270101T043025Z
+doing: Revue des constantes numériques du runtime
+files: runtime/limits.swg, site/swag.runtime.html

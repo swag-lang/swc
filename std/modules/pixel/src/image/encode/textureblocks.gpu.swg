@@ -216,6 +216,11 @@ private func gpuPartitions()->[64] u32
 
 private func squaredError(delta: S32x4)->s32 => delta.x * delta.x + delta.y * delta.y + delta.z * delta.z + delta.w * delta.w
 
+// Four low bits hold any BC7 index. RGBA8 squared error needs at most 18 bits.
+// Taking the minimum keeps the first entry on ties and writes the index only once.
+private func paletteRank(distance: s32, entry: u32)->s32 => (distance << 4) | cast(s32, entry)
+
+
 // Returns an end of the line on seven bits and the bit that its lanes share: `parity`, or the closest one when it is negative.
 private func quantizeEnd(value: S32x4, parity: s32)->S32x4
 {
@@ -527,18 +532,15 @@ private func fitBlock(push: BlockPush)
             var error = 0_s32
             for i in 16_u32
             {
-                var best = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[0])
-                for entry in 1_u32 until 16
+                let texel = readBlockTexel(i * FitGroupLanes + lane)
+                var best  = 0x7FFFFFFF_s32
+                for entry in 16_u32
                 {
-                    let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[entry])
-                    if distance < best
-                    {
-                        best         = distance
-                        candidate[i] = entry
-                    }
+                    best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
                 }
 
-                error += best
+                candidate[i] = cast(u32, best & 15)
+                error += best >> 4
             }
 
             if error >= seedError
@@ -674,28 +676,20 @@ private func fitBlock(push: BlockPush)
             var error = 0_s32
             for i in 16_u32
             {
+                let texel     = readBlockTexel(i * FitGroupLanes + lane)
                 var bestColor = 0x7FFFFFFF_s32
                 var bestAlpha = 0x7FFFFFFF_s32
                 for entry in 4_u32
                 {
-                    var delta      = readBlockTexel(i * FitGroupLanes + lane) - palette[entry]
-                    let alphaError = delta.w * delta.w
-                    delta.w = 0
-                    let colorError = squaredError(delta)
-                    if colorError < bestColor
-                    {
-                        bestColor = colorError
-                        candidateColors[i] = entry
-                    }
-
-                    if alphaError < bestAlpha
-                    {
-                        bestAlpha         = alphaError
-                        candidateAlpha[i] = entry
-                    }
+                    var delta = texel - palette[entry]
+                    bestAlpha = Swag.min(bestAlpha, paletteRank(delta.w * delta.w, entry))
+                    delta.w   = 0
+                    bestColor = Swag.min(bestColor, paletteRank(squaredError(delta), entry))
                 }
 
-                error += bestColor + bestAlpha
+                candidateColors[i] = cast(u32, bestColor & 15)
+                candidateAlpha[i]  = cast(u32, bestAlpha & 15)
+                error += (bestColor >> 4) + (bestAlpha >> 4)
             }
 
             if error >= separateError
@@ -1009,15 +1003,11 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 4_u32
                         {
-                            let distance = squaredError(texel - palette[entry])
-                            if distance < best
-                            {
-                                best = distance
-                                candidateIndices[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(texel - palette[entry]), entry))
                         }
 
-                        error += best
+                        candidateIndices[i] = cast(u32, best & 15)
+                        error += best >> 4
                         if error >= partitionError
                         {
                             break
@@ -1063,15 +1053,11 @@ private func fitBlock(push: BlockPush)
                         var best = 0x7FFFFFFF_s32
                         for entry in 8_u32
                         {
-                            let distance = squaredError(texel - palette1[entry])
-                            if distance < best
-                            {
-                                best = distance
-                                candidateIndices1[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(texel - palette1[entry]), entry))
                         }
 
-                        error1 += best
+                        candidateIndices1[i] = cast(u32, best & 15)
+                        error1 += best >> 4
                         if error1 >= partitionError
                         {
                             break
@@ -1195,15 +1181,11 @@ private func fitBlock(push: BlockPush)
                         {
                             let weight   = partitionMode == 1 ? Mode1Weights[entry] : Mode5Weights[entry]
                             let color    = (newLow.value * (64 - weight) + newHigh.value * weight + 32) >> 6
-                            let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - color)
-                            if distance < best
-                            {
-                                best         = distance
-                                candidate[i] = entry
-                            }
+                            best = Swag.min(best, paletteRank(squaredError(readBlockTexel(i * FitGroupLanes + lane) - color), entry))
                         }
 
-                        newError += best
+                        candidate[i] = cast(u32, best & 15)
+                        newError += best >> 4
                     }
                 }
 

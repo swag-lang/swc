@@ -19,7 +19,23 @@ using Core
     requireChannelBlocks(ref encoder, image)
     requireChannelBlocks(ref encoder, image.convertedSamplesTo(.RGB8))
     requireChannelBlocks(ref encoder, image.convertedSamplesTo(.Gray8))
-    requireChannelBlocks(ref encoder, Image.create(16, 5, .Gray8))
+    // Every possible SIMD remainder, including row padding for packed samples.
+    for width in 16_s32 until 32
+    {
+        var gray = Image.create(width, 5, .Gray8)
+        var rgb  = Image.create(width, 5, .RGB8)
+        for i in gray.pixels.count
+        {
+            gray.pixels[i]        = cast(u8, (i * 13) & 255)
+            rgb.pixels[i * 3]     = gray.pixels[i]
+            rgb.pixels[i * 3 + 1] = cast(u8, (i * 7) & 255)
+            rgb.pixels[i * 3 + 2] = cast(u8, (i * 31) & 255)
+        }
+
+        requireChannelBlocks(ref encoder, gray)
+        requireChannelBlocks(ref encoder, rgb)
+    }
+
     var small = Image.create(4, 4, .RGBA8)
     for i in 16_u64
     {
@@ -28,8 +44,8 @@ using Core
         small.pixels[4 * i + 2] = 123
     }
 
-    // BC7 uses a device-local destination. Switching paths must also replace
-    // the readback binding when all the smaller levels fit the old buffers.
+    // Switching between packed channels and RGBA must preserve the layout
+    // even when the smaller image fits the retained buffers.
     let before = expect encoder.encodeBc7(small)
     requireChannelBlocks(ref encoder, small)
     let after = expect encoder.encodeBc7(small)

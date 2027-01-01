@@ -1,0 +1,1 @@
+Piste Vulkan en cours : le cas seeded affiche une cascade vide sous Mesa malgré 145 casters classiques ; je teste le même ordre de commandes indirectes que le correctif caméra 77d2e2924d. Je ne touche pas à tes fichiers de viewer.

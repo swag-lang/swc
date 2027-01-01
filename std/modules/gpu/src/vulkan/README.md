@@ -250,8 +250,10 @@ through `VulkanDevice.enabledDeviceExtensions()`.
   barrier at the end of a submission is the device's.
 - Pipelines: variants keyed by color format, samples and depth, created eagerly when
   `AttachmentLayout.samples` is set and otherwise at the first draw (`stats().variantMisses`).
-  Viewport, scissor and vertex strides are dynamic. A `VkPipelineCache` is saved to
-  `<cache>/vulkan-<vendor>-<device>-<driver>.cache`.
+  Viewport, scissor and vertex strides are dynamic. Each variant is built through a
+  `VkPipelineCache` of its own, read from and saved to
+  `<cache>/shaders/vulkan-<vendor>-<device>-<driver>-<pipeline>.cache` and destroyed at once: a shared one
+  would keep the code of every pipeline in memory a second time.
 - `beginDepthPass` begins rendering with only a depth attachment, a view of one level and face.
   The render area is the region, so the clear covers only it; the viewport and scissor are the
   region too, which a shadow atlas tile needs. Its pipelines are the variants of format

@@ -100,16 +100,9 @@ acting on an entry that proposes a boundary change.
     compiled on the frame when a fallback exists; without one it is compiled where it is needed,
     as before. The fallback is the neutral permutation of the pass (`ShaderKey.fallback`), baked
     with the program (`Renderer.bakeFallbacks`, `tools/std/prism/shaders/bake-shaders.swgs`).
-  - Pipelines next (design, not built): `VkPipelineCache` data is a cook layer above shaders,
-    keyed by the device identity (`pipelineCacheUUID`, vendor, device and driver version) and by
-    the keys of the shaders and the pipeline state it was built from. It belongs in the local
-    tier only: its content is the driver's and valid only on the same driver, so publishing it
-    to a shared tier helps only identical machines, and a baked one only the machine that baked
-    it. The device keeps one cache file per identity today (`vulkan-*.cache` in its cache directory);
-    as an asset it would become one pack per pipeline key, so that eviction and invalidation
-    follow the shaders, and a warm start reads only what it draws. On lavapipe the file brings
-    nothing measurable (the warm first frames below are within noise of the cold ones), so this
-    waits for a driver where pipeline creation dominates.
+  - Pipelines: what the driver built for each pipeline is an entry of its own in the local tier
+    (`vulkan-*.cache`), keyed by the adapter, the driver, the code of the stages and the state. It stays local:
+    its content is the driver's and valid only on the same driver. A start reads only what it draws.
 - Evidence: `assets` `tests/cases/functional/cook/` covers identity (same content under
   another path, one byte, a touched file hashed once), the source index (racy window, reload), tiers (one
   machine publishes to a shared directory and another with an empty local tier finds it, copied

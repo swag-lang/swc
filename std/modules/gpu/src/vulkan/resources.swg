@@ -408,6 +408,7 @@ struct VulkanPipeline
     fragment:         VkShaderModule
     task:             VkShaderModule        // Task stage of a mesh pipeline, or none.
     mesh:             VkShaderModule        // Mesh stage of a mesh pipeline, which then has no vertex stage.
+    stages:           u64                   // Hash of the code of its stages.
     entries:          VulkanEntryPoints     // Names of the functions that the stages start with.
     layout:           VkPipelineLayout      // The layout every pipeline shares; none until the pipeline is built.
     pipeline:         VkPipeline            // The compute pipeline.
@@ -426,6 +427,52 @@ struct VulkanPipeline
     slopeBias:        f32
     dynamicDepthBias: bool
     dynamicFrontFace: bool
+}
+
+impl VulkanPipeline
+{
+    // Returns the key in the store of its variant for a pass of these formats: a hash of all that its creation depends on.
+    mtd const variantKey(colors: VulkanPassFormats, samples: u32, depth: bool)->u64
+    {
+        var words: Array!{u32}
+        words.add(samples)
+        words.add(depth ? 1 : 0)
+        words.add(cast(u32, .cullMode))
+        words.add(cast(u32, .frontFace))
+        words.add(.depthTest ? 1 : 0)
+        words.add(.depthWrite ? 1 : 0)
+        words.add(cast(u32, .depthCompare))
+        words.add(.alphaToCoverage ? 1 : 0)
+        words.add(cast(u32, .blend))
+        words.add(cast #bit (u32, .depthBias))
+        words.add(cast #bit (u32, .slopeBias))
+        words.add(.dynamicDepthBias ? 1 : 0)
+        words.add(.dynamicFrontFace ? 1 : 0)
+        for index in colors.count
+        {
+            words.add(cast(u32, colors.formats[index]))
+            words.add(cast(u32, .colorWriteMasks[index]))
+        }
+
+        for attribute in .attributes
+        {
+            words.add(attribute.location)
+            words.add(cast(u32, attribute.format))
+            words.add(attribute.slot)
+            words.add(attribute.offset)
+        }
+
+        return Hash.xxHash64(Slice.asBytes(words.toSlice()), .stages)
+    }
+}
+
+// The driver cache of one pipeline while it is built.
+struct VulkanPipelineCache
+{
+    cache:  VkPipelineCache
+    key:    PipelineCacheKey
+    stored: u64      // Hash of what the store gave.
+    built:  bool     // Whether the driver made the pipeline.
 }
 
 // A sampler whose native value can outlive its handle while submitted work completes.

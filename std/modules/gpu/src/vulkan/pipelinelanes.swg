@@ -32,9 +32,6 @@ impl VulkanPipelineLane
     // Free physical memory each further lane asks for before it starts a pipeline.
     const HeadroomBytes = 1024 * 1024 * 1024_u64
 
-    // Building time after which the pipeline cache is worth a save before the device closes.
-    const UnsavedNs = 2_000_000_000_u64
-
     // Returns how many pipelines a device builds at once: a third of the processor, so that
     // frames and streaming keep the rest. A compile-time run has no threads.
     func defaultCount()->u32 => Swag.jit() ? 0 : Hardware.processorShare(MinCount, 3)
@@ -135,9 +132,8 @@ impl VulkanDevice
             let work = lane.cook ? ref lane.cook.work : ref (unwrap lane.prepared).work
             work.submit(func|device = me, lane|()
             {
-                let start = deviceProfileNow()
                 lane.run()
-                device.releaseLane(lane, deviceProfileNow() - start)
+                device.releaseLane(lane)
             },
                         .Background,
                         ref lane.executor)
@@ -166,67 +162,14 @@ impl VulkanDevice
         return job.waiting
     }
 
-    // Frees `lane`, which spent `elapsed` nanoseconds on its job, and gives the lanes the next ones.
-    private mtd releaseLane(lane: *VulkanPipelineLane, elapsed: u64)
+    // Frees `lane`, and gives the lanes the next ones.
+    private mtd releaseLane(lane: *VulkanPipelineLane)
     {
         .pipelineLock.lock()
         lane.cook        = null
         lane.prepared    = null
-        .pipelineBuildNs += elapsed
-        .saveBuiltPipelines()
         .pipelineLock.unlock()
         .startPipelines()
-    }
-
-    // Saves the pipeline cache off the lanes once they built everything asked of them, called under
-    // the lock: a program that does not close its device would otherwise build it all again.
-    private mtd saveBuiltPipelines()
-    {
-        if not .pipelineStore or
-           .pipelineBuildNs < VulkanPipelineLane.UnsavedNs or
-           .waitingCooks.count or
-           .pipelineSave.isPending()
-        {
-            return
-        }
-
-        for lane in .pipelineLanes where lane.isBusy()
-        {
-            return
-        }
-
-        for job in .preparedJobs where not job.started
-        {
-            return
-        }
-
-        .pipelineBuildNs = 0
-        .pipelineSave.submit(func|device = me|() { device.saveIdlePipelineCache() }, .Background)
-    }
-
-    // Saves the pipeline cache, or leaves it to the end of the driver compilations under way.
-    //
-    // The device thread also compiles, outside the lanes. Intel's driver crashes when the cache is
-    // read while another thread compiles into it, although Vulkan synchronizes both calls.
-    private mtd saveIdlePipelineCache()
-    {
-        if not .pipelineCacheLock.tryLock()
-        {
-            Sync.scopedLock(ref .pipelineLock)
-            .pipelineBuildNs = Math.max(.pipelineBuildNs, VulkanPipelineLane.UnsavedNs)
-            return
-        }
-
-        defer .pipelineCacheLock.unlock()
-        .savePipelineCache()
-    }
-
-    // Ends a driver compilation started under the shared cache lock, and starts the save it held back.
-    mtd endDriverBuild()
-    {
-        .pipelineCacheLock.unlockShared()
-        Sync.scopedLock(ref .pipelineLock)
-        .saveBuiltPipelines()
     }
 
     // Returns a lane that may start a pipeline now, called under the lock.

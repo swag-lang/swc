@@ -716,9 +716,10 @@ impl VulkanDevice
         {
             let driver = .beginPipelineWork("Vulkan create compute pipeline")
             defer driver.finish(asset: name)
-            .pipelineCacheLock.lockShared()
-            defer .endDriverBuild()
-            try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
+            var cache = try .openPipelineCache(words.hash())
+            defer .closePipelineCache(ref cache)
+            try check(.vkd.vkCreateComputePipelines(.device, cache.cache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
+            cache.built = true
         }
 
         .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result.pipeline), name)
@@ -934,6 +935,7 @@ impl VulkanDevice
         result.layout   = .bindless.layout
         result.vertex   = try .createModule(vertex.toSlice(), state.name)
         result.fragment = try .createModule(fragment.toSlice(), state.name)
+        result.stages   = fragment.hash(vertex.hash())
         result.entries  = {vertex: stages[0].entryPoint, fragment: stages[1].entryPoint}
         try .finishPipeline(ref result, state)
         return result
@@ -964,6 +966,7 @@ impl VulkanDevice
 
         result.mesh             = try .createModule(mesh.toSlice(), state.name)
         result.fragment         = try .createModule(fragment.toSlice(), state.name)
+        result.stages           = fragment.hash(mesh.hash(task.hash()))
         result.entries.mesh     = stages[stages.count - 2].entryPoint
         result.entries.fragment = stages[stages.count - 1].entryPoint
         try .finishPipeline(ref result, state)
@@ -1355,8 +1358,6 @@ impl VulkanDevice
         }
 
         .pipelineLanes.clear()
-
-        .pipelineSave.wait()
     }
 
     // Destroys the objects of `owned` once the GPU no longer uses them.

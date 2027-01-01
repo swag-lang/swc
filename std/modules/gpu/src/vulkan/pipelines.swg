@@ -415,9 +415,10 @@ impl VulkanDevice
         {
             let driver = .beginPipelineWork("Vulkan create graphics pipeline")
             defer driver.finish(asset: pipeline.name)
-            .pipelineCacheLock.lockShared()
-            defer .endDriverBuild()
-            try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
+            var cache = try .openPipelineCache(pipeline.variantKey(colors, samples, depth))
+            defer .closePipelineCache(ref cache)
+            try check(.vkd.vkCreateGraphicsPipelines(.device, cache.cache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
+            cache.built = true
         }
 
         .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result), pipeline.name)

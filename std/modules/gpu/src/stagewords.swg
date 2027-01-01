@@ -25,6 +25,8 @@ impl StageWords
     }
 
     mtd const isEmpty()->bool => .toSlice().count == 0
+
+    mtd const hash(seed = 0_u64)->u64 => Hash.xxHash64(Slice.asBytes(.toSlice()), seed)
 }
 
 // A stage kept once the description that gave it is gone: a copy of its text, or the function that the program holds.

@@ -454,12 +454,10 @@ struct VulkanDevice
     freeHeaps:      Array!{u32}
 
     shaderCache:       maybe IShaderStore
-    pipelineCache:     VkPipelineCache
     #[Swag.Owns]
     pipelineStore:     maybe IPipelineStore
-    pipelineCacheKey:  PipelineCacheKey
+    pipelineCacheKey:  PipelineCacheKey      // Of the adapter: each pipeline adds its own part.
     driverCache:       DriverShaderCache     // The cache of the driver that slowed the opening.
-    pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
@@ -467,8 +465,6 @@ struct VulkanDevice
     pipelineLaneLimit: u32            // Lanes that may build at once.
     pipelineQueueOrder: u64          // Sequence of requests queued under the pipeline lock.
     pipelineRound:      u64          // Submissions so far, on the device thread: tells the pipelines that draws still ask for.
-    pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
-    pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe IDeviceProfile
     pipelineObserver:  maybe IPipelineObserver
@@ -692,10 +688,9 @@ impl VulkanDevice
 
     private func allocate()->*VulkanDevice
     {
-        // Entry points and native handles start clear. The work unit needs its own identity.
+        // Entry points and native handles start clear.
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
-        Swag.init(ref result.pipelineSave, 1)
         return result
     }
 
@@ -749,20 +744,6 @@ impl VulkanDevice
 
         scope
         {
-            // Launch the cache read as soon as the adapter is known, beside device creation.
-            var pipelineData: PipelineCacheData
-            var cacheRead:    Swag.Work
-            if let store = result.pipelineStore
-            {
-                let cacheStore: IPipelineStore = store
-                cacheRead.submit(func|cacheStore, key = result.pipelineCacheKey, profile, ref pipelineData|()
-                {
-                    let start = profile ? deviceProfileNow() : 0
-                    pipelineData = catch cacheStore.load(key) orelse PipelineCacheData{}
-                    discard (profile?.startup("Read Vulkan pipeline cache file", start) orelse 0)
-                })
-            }
-
             // The driver creates its D3D11 device beside the Vulkan one, on the same adapter.
             var composition: VulkanCompositionOpening
             #static if #os == Swag.TargetOs.Windows
@@ -778,15 +759,6 @@ impl VulkanDevice
             result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
             result.addPipelineLanes(result.pipelineLaneLimit)
             result.imageExecutor.start("Prism Upload")
-            let awaitingCache = cacheRead.isPending()
-            cacheRead.wait()
-            if awaitingCache
-            {
-                endStage("Wait for Vulkan pipeline cache file")
-            }
-
-            try result.createPipelineCache(pipelineData.bytes.toSlice())
-            endStage("Create Vulkan pipeline cache")
             #static if #os == Swag.TargetOs.Windows
             {
                 if presentation
@@ -1805,31 +1777,61 @@ internal impl VulkanDevice
         return host and device ? HostDomain : .VK_TIME_DOMAIN_DEVICE_KHR
     }
 
-    mtd createPipelineCache(data: [..] const u8) fail
+    // Opens the driver cache of pipeline `pipeline` alone, filled with what an earlier run stored for it.
+    //
+    // A cache keeps in memory all that it was given and all that was built through it. One that every pipeline shared
+    // would hold the code of each a second time, for as long as the device lives, and that of pipelines no longer used.
+    mtd openPipelineCache(pipeline: u64)->VulkanPipelineCache fail
     {
-        let info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
-        try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
+        var result: #returntype
+        let store = .pipelineStore
+        if not store
+        {
+            return result
+        }
+
+        result.key          = .pipelineCacheKey
+        result.key.pipeline = pipeline
+        let stored = catch store.load(result.key) orelse Array!{u8}{}
+        let info   = VkPipelineCacheCreateInfo{initialDataSize: stored.count, pInitialData: stored.buffer}
+        try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref result.cache), "vkCreatePipelineCache")
+        result.stored = Hash.xxHash64(stored.toSlice())
+        return result
     }
 
-    // Saves the pipeline cache, ignoring failures: the cache only saves time.
-    mtd savePipelineCache()
+    // Closes the cache of a pipeline that the driver built, and stores it unless it is what the store gave.
+    //
+    // It ignores a failure: the cache only saves time.
+    mtd closePipelineCache(opened: *VulkanPipelineCache)
     {
-        if let store = .pipelineStore
+        if opened.cache == cast(VkPipelineCache, 0)
         {
-            var size: u64
-            if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, null) != .VK_SUCCESS or not size
-            {
-                return
-            }
+            return
+        }
 
-            let fill = func|device = me|(bytes: [..] u8)->u64 fail
-            {
-                var written = bytes.count
-                try check(device.vkd.vkGetPipelineCacheData(device.device, device.pipelineCache, ref written, bytes.buffer), "vkGetPipelineCacheData")
-                return written
-            }
+        defer
+        {
+            .vkd.vkDestroyPipelineCache(.device, opened.cache, null)
+            opened.cache = cast(VkPipelineCache, 0)
+        }
 
-            catch store.save(.pipelineCacheKey, size, fill)
+        var size: u64
+        if not opened.built or .vkd.vkGetPipelineCacheData(.device, opened.cache, ref size, null) != .VK_SUCCESS or not size
+        {
+            return
+        }
+
+        var bytes: Array!{u8}
+        bytes.resizeUninitialized(size)
+        if .vkd.vkGetPipelineCacheData(.device, opened.cache, ref size, bytes.buffer) != .VK_SUCCESS
+        {
+            return
+        }
+
+        let content = bytes.toSlice()[until size]
+        if Hash.xxHash64(content) != opened.stored
+        {
+            catch .pipelineStore?.save(opened.key, content)
         }
     }
 
@@ -1968,12 +1970,6 @@ internal impl VulkanDevice
         .vkd.vkDestroySampler(.device, .repeatSampler, null)
         .vkd.vkDestroyDescriptorPool(.device, .bindlessPool, null)
         .bindless.destroy(.vkd, .device)
-        if .pipelineCache != cast(VkPipelineCache, 0)
-        {
-            .savePipelineCache()
-            .vkd.vkDestroyPipelineCache(.device, .pipelineCache, null)
-        }
-
         for queue in .queues
         {
             .vkd.vkDestroyCommandPool(.device, queue.pool, null)

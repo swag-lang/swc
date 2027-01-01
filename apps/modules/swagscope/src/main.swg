@@ -84,7 +84,7 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     {
         Gpu.DriverShaderCache.removeScheduled(driverCacheRequestPath())
         let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
-        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices(pipelineOwner: ApplicationId))
+        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
     }
 
     discard Swag.setCurrentThreadName("Scope UI")

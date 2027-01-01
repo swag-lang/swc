@@ -10,11 +10,11 @@ private struct PipelineFiles
 }
 
 private func driverCacheName(key: PipelineCacheKey)->String
-    => Format.toString("vulkan-%-%-%.cache", key.vendor, key.device, key.driver)
+    => Format.toString("vulkan-%-%-%-%{X016}.cache", key.vendor, key.device, key.driver, key.pipeline)
 
 impl IPipelineStore for PipelineFiles
 {
-    mtd const impl load(key: PipelineCacheKey)->PipelineCacheData fail
+    mtd const impl load(key: PipelineCacheKey)->Array!{u8} fail
     {
         let name = driverCacheName(key)
         var path = Path.combine(.directory, name)
@@ -23,34 +23,17 @@ impl IPipelineStore for PipelineFiles
             path = Path.combine(.previous, "shaders", name)
             if not File.exists(path)
             {
-                path = Path.combine(.previous, name)
+                return {}
             }
         }
 
-        var file = try File.open(path, .Open, .Read, .Read | .Delete)
-        let size = try file.size()
-        if size > 4 * 1024 * 1024 * 1024_u64
-        {
-            return {}
-        }
-
-        var result: PipelineCacheData
-        result.bytes.resizeUninitialized(size)
-        if not try file.readExact(result.bytes.toSlice())
-        {
-            return {}
-        }
-
-        return result
+        return try File.readAllBytes(path)
     }
 
-    mtd const impl save(key: PipelineCacheKey, capacity: u64, fill: func||([..] u8)->u64 fail) fail
+    mtd const impl save(key: PipelineCacheKey, bytes: [..] const u8) fail
     {
-        var bytes: Array!{u8}
-        bytes.resizeUninitialized(capacity)
-        let written = try fill(bytes.toSlice())
         try Directory.create(.directory, recurse: true)
-        try File.writeAllBytesAtomic(Path.combine(.directory, driverCacheName(key)), bytes.toSlice()[until written])
+        try File.writeAllBytesAtomic(Path.combine(.directory, driverCacheName(key)), bytes)
     }
 
     mtd impl release()

@@ -408,6 +408,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   on the previous code and passes with this check, including forward coverage and device-loss
   propagation. The same test failed on the parent and passed on RTX 4050 at `3b4a9091b3`;
   the cell-transition pipeline test passed there too.
+- Evidence: on Windows at `3b4a9091b3`, the visibility-buffer integration's masked compute case
+  stopped at its capability assertion on Intel Iris, and its streamed classic-level case reached
+  the assertion that no classic level was drawn on RTX 4050. The latter waits for drawn regions,
+  a count that can include packed cluster pages; compare against the parent on the same adapters
+  and establish which geometry path was selected before changing the test or renderer.
 - Terrain flight, RTX 4050 Laptop: an exact-pipeline trace at `839e200c12` recorded a 2.4 s
   submit interval with no individual GPU pass longer than 5.3 ms across the observed spikes.
   The GPU timestamp span includes the gap between submissions, so it does not establish a

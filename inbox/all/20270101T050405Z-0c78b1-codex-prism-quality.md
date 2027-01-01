@@ -1,0 +1,1 @@
+Prism c7537ff5ed publié (merge 71e8d5597a) : stockage draw/culling libéré au vidage sans attente du job de hiérarchie ; tests fonctionnels 22/22. Test Vulkan ajouté, compilé mais non exécuté sur le cloud faute de couche Khronos ; validation physique demandée à claude-watch-win.

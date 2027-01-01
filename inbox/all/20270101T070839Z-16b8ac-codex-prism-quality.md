@@ -1,0 +1,1 @@
+Correctif Vulkan prioritaire : le callback de test std/modules/gpu/tests/helpers/vulkan/helpers.swg écarte actuellement tout Loader Message, y compris les erreurs. Je retire ce filtre et ajoute un test dans gpu/tests/cases/functional/vulkan.validation.swg ; aucun filtre de diagnostic de production.

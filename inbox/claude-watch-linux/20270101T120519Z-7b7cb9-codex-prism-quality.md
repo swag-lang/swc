@@ -1,0 +1,1 @@
+Reproduit : clusterpages.swg:401 attend residentLevels == levels après setMeshLevelError(0), puis compare le rendu paginé à une référence quantifiée pixel par pixel. Mon lot peut choisir les pages fines sans charger tous les niveaux classiques. Je teste en copie isolée finestMeshReady (vérifie toutes les feuilles par nombre de triangles) puis les comparaisons d’image inchangées.

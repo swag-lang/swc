@@ -28,7 +28,7 @@ struct FormatLayouts
     private
     {
         layouts: Array!{DirectoryLayout}     // One for each directory that was asked for, and for its parents
-        texts:   Array!{Array!{u8}}          // Texts of the files, which the options have views of
+        texts:   Array!{Own!{Array!{u8}}}          // Owners keep the config bytes in place for the options that view them
     }
 }
 
@@ -37,6 +37,8 @@ impl FormatLayouts
     // Returns the position of the options of `directory` for [[Compiler.Driver.FormatLayouts.options]], or
     // `Swag.U64.Max` after it has reported a file that is wrong.
     mtd find(directory: string, writer: *RecordWriter)->u64
+        where ends .layouts
+        where ends .texts
     {
         for ref layout, i in .layouts where layout.directory == directory
         {
@@ -68,9 +70,11 @@ impl FormatLayouts
     // Returns the options that [[Compiler.Driver.FormatLayouts.find]] found.
     //
     // The address is valid until the next search.
-    mtd const options(index: u64)->*const Formatting.Options => ref .layouts[index].options
+    mtd const options(index: u64)->*const Formatting.Options
+        where result keeps .layouts => ref .layouts[index].options
 
     private mtd apply(options: *Formatting.Options, path: string, writer: *RecordWriter)->bool
+        where ends .texts
     {
         if not File.exists(path)
         {
@@ -84,8 +88,8 @@ impl FormatLayouts
             return false
         }
 
-        .texts.add(#move bytes)
-        let text = ref .texts[.texts.count - 1]
+        .texts.add(Own!{Array!{u8}}.create(#move bytes))
+        let text = .texts[.texts.count - 1].getMutable()
         catch options.load(Swag.makeString(text.buffer, text.count)) as failure
         {
             if failure is Formatting.ConfigError as error

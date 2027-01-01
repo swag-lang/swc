@@ -66,7 +66,6 @@ public impl GpuTextureEncoder
 private struct BlockBuffers
 {
     input, output: ImageComputeBuffer
-    readback:      Gpu.BufferHandle
     inputBytes:    u64
     outputBytes:   u64
 }
@@ -75,9 +74,8 @@ private impl BlockBuffers
 {
     mtd release(device: Gpu.IDevice)
     {
-        if .readback.id
+        if .input.handle.id
         {
-            device.destroyBuffer(.readback)
             releaseImageComputeBuffer(device, .output)
             releaseImageComputeBuffer(device, .input)
             deref me = {}
@@ -89,14 +87,11 @@ private impl BlockBuffers
         if .inputBytes != pixels.count or .outputBytes != size
         {
             .release(device)
-            let handle = try device.createBuffer({size: pixels.count, usage: .Storage, memory: .Upload}, [])
-            defer #fail device.destroyBuffer(handle)
-            let descriptor = try device.createBufferDescriptor(handle, 0, pixels.count)
-            defer #fail device.destroyDescriptor(descriptor)
-            let output = try createImageComputeBuffer(device, size)
-            defer #fail releaseImageComputeBuffer(device, output)
-            let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
-            deref me = {{handle, descriptor}, output, readback, pixels.count, size}
+            let input = try createImageComputeBuffer(device, pixels.count, pixels, .Storage, .Upload)
+            defer #fail releaseImageComputeBuffer(device, input)
+            let output = try createImageComputeBuffer(device, size, usage: .Storage, memory: .Readback)
+            deref me = {input, output, pixels.count, size}
+            return
         }
 
         // The previous dispatch completed before encodeBc7 returned.
@@ -129,9 +124,8 @@ impl GpuTextureEncoder
 
         defer #fail .buffers.release(device)
         try .buffers.prepare(device, pixels, outputSize)
-        let input    = .buffers.input
-        let output   = .buffers.output
-        let readback = .buffers.readback
+        let input  = .buffers.input
+        let output = .buffers.output
 
         let width  = cast(u32, image.width)
         let height = cast(u32, image.height)
@@ -140,19 +134,18 @@ impl GpuTextureEncoder
                                width,
                                height}
         var commands: Gpu.CommandList
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
+        // Each dispatch overwrites every block before the host reads the mapped result.
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .Undefined, .ShaderWrite))
         try .compute.dispatch(ref commands, fitBlock, push, (width + 3) / 4, (height + 3) / 4)
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
-        commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .HostRead))
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]
         try device.wait(try device.submit({queue: .Compute, lists: lists}))
-        try device.invalidateBuffer(readback, 0, outputSize)
+        try device.invalidateBuffer(output.handle, 0, outputSize)
 
         var result: #returntype
-        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: try device.mapBuffer(readback))
+        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: try device.mapBuffer(output.handle))
         return result
     }
 }

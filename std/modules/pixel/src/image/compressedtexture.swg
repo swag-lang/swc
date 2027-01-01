@@ -291,6 +291,19 @@ impl CompressedTextureSource
         return result
     }
 
+    // Encoder output is already top first, including complete rows that an import would flip.
+    internal func encodedLevel(image: Image, format: CompressedTextureFormat)->CompressedTextureSource
+    {
+        var result: #returntype
+        result.format        = format
+        result.width         = image.width
+        result.height        = image.height
+        result.hasAlpha      = format == .BC7 and image.pixelFormat.hasAlpha()
+        result.alphaMode     = format == .BC7 ? image.alphaMode : .Straight
+        result.sourceTopDown = true
+        return result
+    }
+
     private func encodeImage(image: Image, format: CompressedTextureFormat, error: maybe *TextureBlocks.Bc1Error = null)->CompressedTextureSource fail
     {
         if format != .BC1 and format != .BC4 and format != .BC5 and format != .BC7
@@ -299,13 +312,7 @@ impl CompressedTextureSource
         }
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
-        var result: #returntype
-        result.format        = format
-        result.width         = image.width
-        result.height        = image.height
-        result.hasAlpha      = format == .BC7 and image.pixelFormat.hasAlpha()
-        result.alphaMode     = format == .BC7 ? image.alphaMode : .Straight
-        result.sourceTopDown = true
+        var result    = encodedLevel(image, format)
         result.blocks.resize(byteCount)
         if image.pixelFormat == .RGBA8
         {

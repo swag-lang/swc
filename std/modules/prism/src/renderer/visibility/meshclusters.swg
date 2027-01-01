@@ -66,6 +66,7 @@ struct MeshClusterBuffer
     capacity:    u64
     pages:       Array!{BufferHandle}     // Buffers of the pages the frame draws.
     descriptors: Array!{Descriptor}       // Their storage entries, in the same order.
+    pageIndices: HashTable!{u64, u32}      // Page identity to position, once the list is large.
 }
 
 impl MeshClusterTable
@@ -78,12 +79,20 @@ impl MeshClusterTable
     const ClusterMeshlets  = Shading.ClusterMeshlets
     const MaxIndices       = MeshletTriangles * ClusterMeshlets * 3
 
+    // Small lists are cheaper to scan than to index.
+    const MinIndexedPages = 32_u64
+
     // Returns `count` writable records of the table of frame slot `slot`, whose work is complete,
     // after releasing the storage entries that slot's last frame made.
     mtd begin(device: IDevice, slot: u32, count: u64)->[..] Shading.MeshCluster fail
         where ends .buffers
     {
         .entry = 0
+        if not count and slot >= .buffers.count
+        {
+            return []
+        }
+
         if .buffers.count <= slot
         {
             .buffers.resize(slot + 1)
@@ -119,6 +128,7 @@ impl MeshClusterTable
     }
 
     // Returns the storage entry of `buffer` for the frame of slot `slot`, made on first use.
+    #[Swag.Inline]
     mtd pageEntry(device: IDevice, slot: u32, buffer: BufferHandle)->u32 fail
     {
         if not buffer.isValid()
@@ -127,14 +137,45 @@ impl MeshClusterTable
         }
 
         let table = ref .buffers[slot]
-        for page, index in table.pages where page.id == buffer.id
+        if table.pages.count >= MinIndexedPages
         {
-            return table.descriptors[index].index
+            if let found = table.pageIndices.tryFind(buffer.id)
+            {
+                return table.descriptors[found.value].index
+            }
+        }
+        else
+        {
+            for page, index in table.pages where page.id == buffer.id
+            {
+                return table.descriptors[index].index
+            }
         }
 
+        return try addPageEntry(device, table, buffer)
+    }
+
+    // Creates the descriptor once, and indexes the pages when their list grows.
+    #[Swag.NoInline]
+    private func addPageEntry(device: IDevice, table: *MeshClusterBuffer, buffer: BufferHandle)->u32 fail
+    {
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
+        let position = cast(u32, table.pages.count)
         table.pages.add(buffer)
         table.descriptors.add(descriptor)
+        if table.pages.count == MinIndexedPages
+        {
+            table.pageIndices.reserve(table.pages.count * 2)
+            for page, index in table.pages
+            {
+                table.pageIndices[page.id] = cast(u32, index)
+            }
+        }
+        else if table.pages.count > MinIndexedPages
+        {
+            table.pageIndices[buffer.id] = position
+        }
+
         return descriptor.index
     }
 
@@ -147,7 +188,8 @@ impl MeshClusterTable
         }
     }
 
-    mtd release(device: IDevice)
+    // Retires the per-frame uploads without losing the cumulative GPU counters.
+    mtd releaseRecords(device: IDevice)
         where ends .buffers
     {
         for ref table in .buffers
@@ -156,8 +198,14 @@ impl MeshClusterTable
             table.release(device)
         }
 
-        .buffers.clear()
+        .buffers.free()
         .entry = 0
+    }
+
+    mtd release(device: IDevice)
+        where ends .buffers
+    {
+        .releaseRecords(device)
         if .counters.isValid()
         {
             device.destroyDescriptor(.counted)
@@ -195,6 +243,7 @@ impl MeshClusterBuffer
 
         .pages.clear()
         .descriptors.clear()
+        .pageIndices.clear()
     }
 }
 

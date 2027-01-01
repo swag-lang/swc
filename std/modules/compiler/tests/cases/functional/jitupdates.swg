@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -178,7 +179,11 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
         let bytes   = cast([*] u8, ref memory[0])
         let value   = 0x55AA_1122_3344_0F0F_u64
         let last    = shape == .Written ? cast(u64, bytes + 8 + bytesOf(type)) : 9
-        let start   = readAt(bytes + 8 + bytesOf(type), type)
+        var start: u64
+        #[Swag.Trusted("The slot starts between bytes 8 and 24 in a 64-byte buffer, and its type spans at most 8 bytes")]
+        {
+            start = readAt(bytes + 8 + bytesOf(type), type)
+        }
         let result  = variant.call(0, cast(u64, bytes), 1, value, last)
         let added   = shape == .Constant ? 99_u64 : value
         let left    = shape == .Turned ? added : start
@@ -186,7 +191,12 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
         let raw     = op == .Add ? left + term : op == .Sub ? left - term : op == .And ? left & term : op == .Or ? left | term : left ^ term
         let mask    = type == .I64 ? Swag.U64.Max : (1_u64 << (bytesOf(type) * 8)) - 1
         let wanted  = raw & mask
-        Swag.require(readAt(bytes + 8 + bytesOf(type) * (shape == .Moved ? 2 : 1), type) == wanted, Format.toString("% % %", shape, op, type).toString())
+        var actual: u64
+        #[Swag.Trusted("The slot starts between bytes 8 and 24 in a 64-byte buffer, and its type spans at most 8 bytes")]
+        {
+            actual = readAt(bytes + 8 + bytesOf(type) * (shape == .Moved ? 2 : 1), type)
+        }
+        Swag.require(actual == wanted, Format.toString("% % %", shape, op, type).toString())
         switch shape
         {
         case .Shown:  Swag.require(result == wanted)
@@ -210,7 +220,10 @@ func updatesIn(shape: UpdateShape, op: IrOp, type: IrType)->u32
 func readAt(at: *const u8, type: IrType)->u64
 {
     var value: u64
-    Memory.copy(cast(*u8, ref value), at, bytesOf(type))
+    #[Swag.Trusted("Callers give an in-bounds JIT slot of a type whose width is at most 8 bytes")]
+    {
+        Memory.copy(cast(*u8, ref value), at, bytesOf(type))
+    }
     return value
 }
 

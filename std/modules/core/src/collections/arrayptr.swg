@@ -37,19 +37,52 @@ impl ArrayPtr
                 return
             }
 
-            let buffer = .storage()
-            for i in .count
+            var buffer      = .storage()
+            let allocator   = .allocator
+            let count       = .count
+            var failedIndex = U64.Max
+            var copy: maybe *T
+            let failed      = Swag.catchPanic(func|ref failedIndex, ref copy, allocator, ref buffer, count|()
             {
-                let oldPtr = buffer[i]
-                if not oldPtr
+                for i in count
                 {
-                    buffer[i] = null
-                    continue
+                    failedIndex = i
+                    let oldPtr = buffer[i]
+                    if not oldPtr
+                    {
+                        buffer[i] = null
+                        continue
+                    }
+
+                    copy              = Memory.new!{T}(allocator)
+                    deref unwrap copy = deref unwrap oldPtr
+                    buffer[i]         = copy
+                    copy              = null
+                }
+            })
+            if failed.raised
+            {
+                if copy
+                {
+                    if buffer[failedIndex] == copy
+                    {
+                        buffer[failedIndex] = null
+                    }
+
+                    Memory.delete(copy, allocator)
                 }
 
-                let newPtr = Memory.new!{T}(.allocator)
-                deref newPtr = deref oldPtr
-                buffer[i]    = newPtr
+                // The remaining slots still name the source objects, so remove those aliases
+                // before clear deletes the copies made for the earlier slots.
+                for remaining in failedIndex until .count
+                {
+                    buffer[remaining] = null
+                }
+
+                .clear()
+                Swag.drop(ref .base)
+                Swag.init(ref .base, 1)
+                Swag.panic(failed.message(), #curlocation)
             }
         }
     }

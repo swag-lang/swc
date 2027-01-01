@@ -105,6 +105,48 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// An empty world releases old slot storage only after the reader retires the packets using it.
+#test
+{
+    let scene = rowScene(1)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let instance = source.instanceOf(0)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+
+    for ref packet in handoff.packets
+    {
+        packet.records.reserve(256)
+        packet.deformation.reserve(256)
+    }
+    discard handoff.captured.add(0)
+    handoff.captureMasks.resize(256)
+    handoff.captureOrder.resize(256)
+    source.setTransform(instance, Matrix4x4.createTranslation({0, 7, 0}))
+    let pending = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.packets[pending].records.count == 1)
+
+    source.clear()
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.emptyTrimmed and handoff.packets[pending].records.count == 1 and
+                 handoff.packets[pending].records.capacity >= 256 and handoff.packets[pending].deformation.capacity >= 256)
+    Swag.require(handoff.captured.capacity == 0 and handoff.captureMasks.capacity == 0 and handoff.captureOrder.capacity == 0)
+    Swag.require(handoff.receive(ref mirror) == 2 and mirror.slotCount() == 0)
+
+    // Even an unchanged-world publication retries the packets that were still in flight.
+    Swag.require(handoff.publish(ref source) and handoff.emptyTrimmed)
+    for ref packet in handoff.packets
+    {
+        Swag.require(packet.records.capacity == 0 and packet.deformation.capacity == 0)
+    }
+
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+}
+
 // Catalog-only packets leave the placement journal valid. A placement may use the new
 // catalog in the same packet, including when a third mount waits for a free packet.
 #test

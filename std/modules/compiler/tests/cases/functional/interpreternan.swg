@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .NaN, false)]
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -116,7 +117,10 @@ func hasNaN(indices: [..] const u64)->bool
                     for place in 3_u64
                     {
                         let bits = sampleOf(type, indexAt(start, lane, place))
-                        Memory.copy(ref memory[place * 32 + lane * size], cast(*const u8, ref bits), size)
+                        #[Swag.Trusted("place selects one of three 32-byte regions, and lane and size keep this copy inside the 96-byte buffer")]
+                        {
+                            Memory.copy(ref memory[place * 32 + lane * size], cast(*const u8, ref bits), size)
+                        }
                     }
                 }
 
@@ -130,7 +134,10 @@ func hasNaN(indices: [..] const u64)->bool
                     if hasNaN(read)
                     {
                         var bits = 0_u64
-                        Memory.copy(cast(*u8, ref bits), ref memory[lane * size], size)
+                        #[Swag.Trusted("lane and size keep the read inside the 96-byte buffer, and the destination is one u64")]
+                        {
+                            Memory.copy(cast(*u8, ref bits), ref memory[lane * size], size)
+                        }
                         Swag.require(bits == firstOf(type, read))
                     }
                 }

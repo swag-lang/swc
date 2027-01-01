@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 #[Swag.CallingConvention(.C)]
 alias Comparer = func(*const void, u64)->u64
@@ -105,7 +106,12 @@ func buildComparison(size: u64, isInside: bool)->IrModule
                     interpreter.allowMemory(ref place, #sizeof(#type [64] u8))
                     Swag.require(interpreter.call(0, [cast(u64, ref place), count]).value == wanted)
                     place = bytes
-                    Swag.require(cast(Comparer, program.address(0))(ref place, count) == wanted)
+                    var found: u64
+                    #[Swag.Trusted("IrWriter emits f with the Comparer signature and C calling convention, and count is at most 34 in a 64-byte buffer")]
+                    {
+                        found = cast(Comparer, program.address(0))(ref place, count)
+                    }
+                    Swag.require(found == wanted)
                 }
             }
         }

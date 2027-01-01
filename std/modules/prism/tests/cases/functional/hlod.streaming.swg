@@ -112,8 +112,9 @@ using Core, Core.Math
 
     expect cells.prefetch(0, placements)
     Swag.require(not cells.advanceDetail(0, children, false, 0.125))
+    Swag.require(cells.cells.capacity and cells.fades.capacity)
     cells.clear()
-    Swag.require(world.instanceCount() == 0)
+    Swag.require(world.instanceCount() == 0 and not cells.cells.capacity and not cells.fades.capacity)
     expect cells.prefetch(0, placements)
     Swag.require(cells.trySetDetail(0, children, false))
 }

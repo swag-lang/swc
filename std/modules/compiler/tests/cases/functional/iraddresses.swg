@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -122,25 +123,19 @@ private func addSearch(module: *IrModule, shape: AddressShape)
         optimizeModule(ref optimized)
         for limit in 0_u64 until 9
         {
-            var expected = 0_u64
-            let variants: [3] *const IrModule = [ref original, ref module, ref optimized]
-            for variant, i in variants
+            var originalCells, sunkCells, optimizedCells: [10] u64
+            for k in 10
             {
-                var cells: [10] u64
-                for k in 10
-                {
-                    cells[k] = k
-                }
-
-                let result = runOver(variant, 0, cells, [cast(u64, ref cells), limit])
-                if i == 0
-                {
-                    expected = result
-                }
-
-                Swag.require(result == expected)
-                Swag.require(cells[limit] == limit)
+                originalCells[k] = k
+                sunkCells[k] = k
+                optimizedCells[k] = k
             }
+
+            let expected = runOver(ref original, 0, originalCells, [cast(u64, ref originalCells), limit])
+            let sunk     = runOver(ref module, 0, sunkCells, [cast(u64, ref sunkCells), limit])
+            let found    = runOver(ref optimized, 0, optimizedCells, [cast(u64, ref optimizedCells), limit])
+            Swag.require(sunk == expected and found == expected)
+            Swag.require(originalCells[limit] == limit and sunkCells[limit] == limit and optimizedCells[limit] == limit)
         }
     }
 }

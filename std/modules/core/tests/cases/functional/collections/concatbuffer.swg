@@ -13,6 +13,47 @@ struct RejectConcatBucketDataAllocator
     freedHeaders: u32
 }
 
+struct ConcatBufferHeaderFailureAllocator
+{
+    backing:         Swag.IAllocator
+    allocationCount: u32
+    successfulCount: u32
+    failAt:          u32
+    freeCount:       u32
+}
+
+impl Swag.IAllocator for ConcatBufferHeaderFailureAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        .allocationCount += 1
+        if .allocationCount == .failAt
+        {
+            request.address = null
+            return
+        }
+
+        .successfulCount += 1
+        .backing.alloc(request)
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest)
+    {
+        let isNew = not request.address
+        .backing.realloc(request)
+        if isNew and request.address
+        {
+            .successfulCount += 1
+        }
+    }
+
+    mtd impl free(request: *Swag.AllocatorRequest)
+    {
+        .freeCount += 1
+        .backing.free(request)
+    }
+}
+
 impl Swag.IAllocator for RejectConcatBucketDataAllocator
 {
     mtd impl alloc(request: *Swag.AllocatorRequest)
@@ -111,6 +152,29 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     Swag.require(buffer.toSlice() == null)
     buffer.release()
     Swag.require(Memory.compare(bytes.storage(), "abcdefgh".buffer, 8) == 0)
+}
+
+// Failing the bucket header allocation frees the data allocated immediately before it.
+#test
+{
+    let context   = Swag.getContext()
+    var allocator = ConcatBufferHeaderFailureAllocator{backing: unwrap context.allocator, failAt: 2}
+    scope
+    {
+        var buffer: ConcatBuffer
+        buffer.setAllocator(ref allocator)
+        buffer.setBucketSize(4)
+
+        let failed = Swag.catchPanic(func|ref buffer|() { buffer.addBytes("a") })
+        Swag.require(failed.raised and buffer.count() == 0 and buffer.position().bucket == null)
+        Swag.require(allocator.allocationCount == 2 and allocator.freeCount == 1)
+
+        allocator.failAt = 0
+        buffer.addBytes("retry")
+        Swag.require(buffer.toString() == "retry")
+    }
+
+    Swag.require(allocator.successfulCount == allocator.freeCount)
 }
 
 #test
@@ -547,7 +611,11 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.addBytes("efgh")
     buffer.setPosition({})
     buffer.advance(2)
-    buffer.addBytes(bytes)
+    #[Swag.Trusted("addBytes detects its own borrowed storage and copies it before overwriting or merging buckets")]
+    {
+        buffer.addBytes(bytes)
+    }
+
     Swag.require(buffer.toString() == "ababcdgh")
 }
 
@@ -590,8 +658,11 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
         let moved = source.moveToArray(backing)
         Swag.require(moved.storage() == original.buffer and moved.count == 3 and moved[2] == 3)
         Swag.require(source.count() == 0 and allocator.stats().countAlloc == 1)
-        source.addNative(9_u8)
-        Swag.require(moved[0] == 1 and source.count() == 1)
+        #[Swag.Trusted("moveToArray transferred the old allocation; the empty source allocates independent storage")]
+        {
+            source.addNative(9_u8)
+            Swag.require(moved[0] == 1 and source.count() == 1)
+        }
     }
 
     Swag.require(allocator.stats().countAlloc == 0)

@@ -285,6 +285,32 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     }
 }
 
+// Cached means reproduce the per-frame Halton sum for every supported phase count, and
+// counts beyond the reconstruction limit keep the general path.
+#test
+{
+    let width = 640_u32
+    let height = 360_u32
+    for phases in 1_u32 until TemporalState.MaxJitterPhases + 4
+    {
+        var mean: Vector2
+        for index in phases
+        {
+            mean += {TemporalState.halton(index + 1, 2), TemporalState.halton(index + 1, 3)}
+        }
+
+        mean /= cast(f32, phases)
+        for frame in phases
+        {
+            let index = frame + 1
+            let pixel = Vector2{TemporalState.halton(index, 2) - mean.x, TemporalState.halton(index, 3) - mean.y}
+            let expected = Vector2{pixel.x * 2 / width, pixel.y * 2 / height}
+            let actual = TemporalState.jitterOf(frame, width, height, phases)
+            Swag.require(Memory.bytesEqual(ref expected, ref actual))
+        }
+    }
+}
+
 // A jittered projection moves the image by the same clip offset at every depth, and a frame
 // without jitter draws with the transform it was given.
 #test

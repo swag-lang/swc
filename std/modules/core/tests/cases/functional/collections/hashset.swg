@@ -168,6 +168,13 @@ func assertReverseIntSetIteration(values: HashSet!{s32})->bool
 
 #test
 {
+    var values: HashSet!{HashSetCollisionKey}
+    values.add({value: 7})
+    Swag.require(Format.toString("%", values) == "[{value = 7}]")
+}
+
+#test
+{
     var values: HashSet!{s32}
     values.add(1)
     values.add(2)

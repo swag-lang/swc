@@ -2313,12 +2313,12 @@ private impl Emitter
     mtd emitAlu(inst: *const Inst, what: Alu)
     {
         // A word's zero flag does not describe the whole 32-bit register.
-        let word = inst.type == .I16 and inst.form == .Checked and what == .Add
+        let word = inst.type == .I16 and inst.form == .Checked and (what == .Add or what == .Sub)
         if word and inst.flags & .ImmB
         {
             let target = .intTarget(inst.dst)
             .load(target, inst.a)
-            .asm.addWordImm(target, cast #wrap(s32, inst.imm))
+            .asm.aluWordImm(what, target, cast #wrap(s32, inst.imm))
             .storePlace(inst.dst, target)
             return
         }
@@ -2375,7 +2375,7 @@ private impl Emitter
         {
             if word
             {
-                .asm.update(.Add, 1, .homeOf(place), right.reg)
+                .asm.update(what, 1, .homeOf(place), right.reg)
             }
             else
             {
@@ -2422,9 +2422,13 @@ private impl Emitter
            not .isCopying and
            .allocator.endsAtRead(inst.a, .current)
         {
-            .asm.alu(.Sub, wide, left, right)
+            .emitAluValue(what, wide, word, left, right)
             .asm.mov(wide, dst, left)
-            .noteZeroFlag(dst, wide)
+            if not word
+            {
+                .noteZeroFlag(dst, wide)
+            }
+
             return
         }
 
@@ -2459,7 +2463,7 @@ private impl Emitter
     {
         if word
         {
-            .asm.addWord(dst, src)
+            .asm.aluWord(what, dst, src)
         }
         else
         {

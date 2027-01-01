@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -256,7 +257,11 @@ private func checkShape!{T}(shape: Shape, loop: Loop)
         Swag.require((masked > 0) == isMasked, Format.toString("shape %", shape).toString())
 
         let program = expect JitProgram.compile(ref module)
-        let loop    = cast(Loop, program.address(0))
+        var loop: Loop
+        #[Swag.Trusted("IrWriter emits loop with the Loop signature and C calling convention")]
+        {
+            loop = cast(Loop, program.address(0))
+        }
         switch elementType(shape)
         {
         case .I64: checkShape!{s64}(shape, loop)
@@ -322,7 +327,11 @@ private alias CheckedChain = func(s64, s64)->s64
     }
 
     Swag.require(found)
-    let run = cast(CheckedChain, program.address(0))
+    var run: CheckedChain
+    #[Swag.Trusted("IrWriter emits checked with the CheckedChain signature and C calling convention")]
+    {
+        run = cast(CheckedChain, program.address(0))
+    }
     for i in Steps
     {
         Swag.require(run(Swag.S64.Max - cast(s64, i), 1) == 0)

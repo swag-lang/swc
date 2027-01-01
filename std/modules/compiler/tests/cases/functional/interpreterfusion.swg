@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -83,7 +84,12 @@ func addSums(module: *IrModule, type: IrType, keepsOld: bool)->u32
             for count in 1_u64 until 60
             {
                 discard forms.call(sums, [count])
-                Swag.require(Swag.memcmp(forms.fused.dataAddress(), forms.plain.dataAddress(), module.data.count) == 0)
+                var sameData: bool
+                #[Swag.Trusted("Each interpreter holds module.data.count bytes from the same verified module")]
+                {
+                    sameData = Swag.memcmp(forms.fused.dataAddress(), forms.plain.dataAddress(), module.data.count) == 0
+                }
+                Swag.require(sameData)
             }
 
             // The table ends, and what follows it is not all for the program.
@@ -112,8 +118,8 @@ func addSums(module: *IrModule, type: IrType, keepsOld: bool)->u32
             forms.load(module)
             for i in FuzzInputs.count
             {
-                forms.fused.budget = 1_000_000
-                forms.plain.budget = 1_000_000
+                forms.fused.setBudget(1_000_000)
+                forms.plain.setBudget(1_000_000)
                 discard forms.call(main, inputsOf(i))
             }
         }
@@ -138,7 +144,7 @@ func addSums(module: *IrModule, type: IrType, keepsOld: bool)->u32
     var forms: TwoForms
     forms.load(ref module)
     Swag.require(forms.call(0, [9]) == 10)
-    forms.fused.budget = 1000
+    forms.fused.setBudget(1000)
     Swag.require(forms.fused.call(0, [Swag.U64.Max]).status == .OutOfBudget)
 }
 
@@ -163,7 +169,12 @@ func addSums(module: *IrModule, type: IrType, keepsOld: bool)->u32
             let low    = Swag.mulWide(a, 0xFFFF_FFFF_0000_0003, c, a, ref high)
             let result = interpreter.call(1, [a, 0xFFFF_FFFF_0000_0003, c, a, cast(u64, place)])
             Swag.require(result.isFinished() and result.value == low)
-            Swag.require(deref cast(*const u64, place) == high)
+            var actualHigh: u64
+            #[Swag.Trusted("The module reserves 8 bytes at data offset 0 for the high word")]
+            {
+                actualHigh = deref cast(*const u64, place)
+            }
+            Swag.require(actualHigh == high)
         }
     }
 

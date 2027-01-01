@@ -653,7 +653,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     defer memory.release()
     bindHosts(program, ref image, ref interpreter, ref memory)
     var limit = Math.min(StepLimit, program.steps)
-    interpreter.budget = Math.min(limit, ShortSteps)
+    interpreter.setBudget(Math.min(limit, ShortSteps))
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
     var options: InterpreterOptions
@@ -663,7 +663,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         options.stackSize = LongStack
         discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false}, list, known)
         startAgain(program, ref image, ref interpreter, ref memory)
-        interpreter.budget = Math.min(limit, ShortSteps)
+        interpreter.setBudget(Math.min(limit, ShortSteps))
         result = interpreter.call(0, [])
         used   += Math.min(limit, ShortSteps) - interpreter.budget
     }
@@ -685,7 +685,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         optimizeImage(program, ref image, isWanted.toSlice(), ref options)
         discard interpreter.loadWith(ref image.module, image.size, fill, options)
         startAgain(program, ref image, ref interpreter, ref memory)
-        interpreter.budget = limit
+        interpreter.setBudget(limit)
         let start = result.position
         result = interpreter.call(0, [])
         if result.status == .StackOverflow and options.stackSize != LongStack
@@ -694,7 +694,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
             options.stackSize = LongStack
             discard interpreter.loadWith(ref image.module, image.size, fill, options)
             startAgain(program, ref image, ref interpreter, ref memory)
-            interpreter.budget = limit
+            interpreter.setBudget(limit)
             result = interpreter.call(0, [])
         }
 
@@ -821,7 +821,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         second.standApart(ref interpreter)
         discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: used > ShortSteps}, list, known)
         bindHosts(program, ref image, ref second, ref other)
-        second.budget = Math.max(used, ShortSteps)
+        second.setBudget(Math.max(used, ShortSteps))
         let again = second.call(0, [])
         second.touch(moved, record.size)
         var comparer = ResultComparer{program: program, first: ref interpreter, second: ref second, memory: ref memory, other: ref other}

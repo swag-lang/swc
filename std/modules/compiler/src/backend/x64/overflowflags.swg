@@ -13,7 +13,7 @@ using Core
 // ```
 //
 // The tests of the sums, the differences and the products of 32 and 64 bits are written without the flags, with
-// operations that every target has. An unsigned 16-bit sum can use its word carry too. This finds the tests
+// operations that every target has. An unsigned 16-bit sum or difference can use its word carry too. This finds the tests
 // again in front of a jump, once nothing else changes the instructions.
 // The operation gets the form `Checked`, which keeps it from being written as an address. The comparison gets the
 // form `Carry` or `Overflow`, and only reads the result so that the operation stays.
@@ -247,7 +247,7 @@ private impl OverflowFlags
             }
         }
 
-        return compare.type != .I16 and not isSigned and .testDifference(compare, less, more, at, jump)
+        return not isSigned and .testDifference(compare, less, more, at, jump)
     }
 
     mtd testDifference(compare: *Inst, less, more, at, jump: u32)->bool

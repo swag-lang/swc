@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -28,7 +29,11 @@ func buildFib(b: *IrBuilder)->u32
     var b: IrBuilder
     let fib     = buildFib(ref b)
     let program = expect JitProgram.compile(ref b.module)
-    let run     = cast(Unary64, program.address(fib))
+    var run: Unary64
+    #[Swag.Trusted("IrBuilder emits fib with the Unary64 signature and C calling convention")]
+    {
+        run = cast(Unary64, program.address(fib))
+    }
     Swag.require(run(1) == 1)
     Swag.require(run(20) == 6765)
     Swag.require(program.trap().reason == .None)

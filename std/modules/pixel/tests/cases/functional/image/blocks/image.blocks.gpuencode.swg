@@ -27,7 +27,7 @@ using Core
                     }
                 }
 
-                Swag.require(nearestParityValue(value, bit, maximum, shift) == expected)
+                Swag.require(nearestParityValue(value, bit, shift) == expected)
             }
         }
     }
@@ -207,7 +207,8 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     expect encoder.open(device)
     defer encoder.close()
 
-    for size in [[1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
+    // Reuse both buffers, then change only one byte count at a time.
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
     {
         let image  = lineBlocksImage(size[0], size[1])
         let blocks = expect encoder.encodeBc7(image)
@@ -299,6 +300,66 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
         if index % 4 == 3 and (sample == 0 or sample == 255)
         {
             Swag.require(delta == 0)
+        }
+    }
+}
+
+// Reusing mapped storage must refresh the pixels and leave earlier results owned by the caller.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    let opaque = partitionBlocksImage(false)
+    let cutout = partitionBlocksImage(true)
+    let first  = expect encoder.encodeBc7(opaque)
+    let second = expect encoder.encodeBc7(cutout)
+    let third  = expect encoder.encodeBc7(opaque)
+    Swag.require(not Slice.equals(first.data(), second.data()))
+    Swag.require(Slice.equals(first.data(), third.data()))
+
+    encoder.close()
+    expect encoder.open(device)
+    let fresh = expect encoder.encodeBc7(cutout)
+    Swag.require(Slice.equals(second.data(), fresh.data()))
+}
+
+// Exercise every combination of channel low bits. A tie must favor even,
+// and rounding a zero component to odd must produce one.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    var image = Image.create(64, 1, .RGBA8)
+    for pattern in 16_u32
+    {
+        for pixel in 4_u32
+        {
+            for channel in 4_u32
+            {
+                let base = channel == 3 ? 128_u32 : channel == 2 ? 254_u32 : 0_u32
+                image.pixels[pattern * 16 + pixel * 4 + channel] = cast(u8, base + ((pattern >> channel) & 1))
+            }
+        }
+    }
+
+    let encoded = expect encoder.encodeBc7(image)
+    let decoded = expect encoded.decode()
+    for pattern in 16_u32
+    {
+        let bit = Swag.countOnes(pattern) > 2 ? 1_s32 : 0_s32
+        for channel in 4_u32
+        {
+            let at    = pattern * 16 + channel
+            let value = cast(s32, image.pixels[at])
+            Swag.require(decoded.pixels[at] == cast(u8, nearestParityValue(value, bit, 0)))
         }
     }
 }

@@ -1368,6 +1368,26 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     Swag.require(planner.drop == 1 and planner.order.toSlice() == [1, 2])
 }
 
+// Page payloads can fit the budget while their aligned pool runs do not. In that case the
+// plan must retire an old page to admit the current view instead of leaving its read pending.
+#test
+{
+    var wanted = MeshCluster{bytes: 65, uploadReady: true}
+    var old = MeshCluster{resident: true, place: {words: {0, 16}, bytes: 1}}
+    Swag.require(clusterRunBytes(ref wanted) == 128)
+    Swag.require(clusterRunBytes(ref old) == 64)
+
+    var source: Streaming.Pack.Source
+    var mesh = StreamedMesh{pack: ref source}
+    var planner: ClusterPlanner
+    planner.entries.add(captureCluster({priority: 1}, ref mesh, ref wanted))
+    planner.entries.add(captureCluster({}, ref mesh, ref old))
+    planner.select(128)
+    Swag.require(planner.kept == 1 and (planner.order[0] & 0xFFFF_FFFF) == 0)
+    Swag.require(planner.drop == 1 and planner.order.count == 2 and (planner.order[1] & 0xFFFF_FFFF) == 1,
+                 "an old page must leave for the aligned run")
+}
+
 // The resident root of a mesh out of view stays when the detail in view could fill the pool: the mesh
 // would draw its classic levels when it comes back. A root that takes more than it leaves the view goes.
 #test

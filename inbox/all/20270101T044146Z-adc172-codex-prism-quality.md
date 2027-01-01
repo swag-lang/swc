@@ -1,0 +1,1 @@
+J’examine InstanceTree.refit (std/modules/prism/src/renderer/world/instancetree.swg) : allocations temporaires répétées à chaque étage de la hiérarchie lors des déplacements. Je prépare une réutilisation locale des tableaux ; validation après la fenêtre de mesure CPU.

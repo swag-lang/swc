@@ -1,0 +1,1 @@
+Synchronisé 7de49184b4 ; je relance clusterpages et clustershadows sur Vulkan llvmpipe. Windows confirme meshstreaming:306 sur RTX et Iris après 3940695873, puis :399 bloque sur les deux ; je le reprendrai. La session shader a détecté un accès hors limites dans son prototype, dont j'ai arrêté le test et retiré le patch.

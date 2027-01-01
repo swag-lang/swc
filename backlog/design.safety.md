@@ -1025,6 +1025,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the compiler formats numeric constants and captured print output in strict code.
   The append operations name the text buffer they can grow. Formatting and driver tests run
   the existing cases for signed zero, nonfinite values, and large exponents.
+- Evidence: runtime source preparation checks its comment stripping and line preservation in
+  strict code over a bounded allocation. The raw allocation-to-slice adapter remains trusted.
+  Its fixture covers CRLF, inline and whole-line comments and a final line without a newline.
+  With one Release compiler and four workers, three alternating `sema` runs of the compiler
+  on matched sources had median wall times 3.299 s before and 3.078 s after, process CPU
+  4.984 s and 4.868 s, and peak RSS 322,640 and 323,404 KiB. These samples do not establish
+  a speedup.
 - Evidence: the compiler driver runtime fixtures check in strict code, including the test-module
   runtime source boundary. The path walk copies each parent before replacing its source string.
   Four cases pass natively on Linux and check on Windows; their shared driver remains outside

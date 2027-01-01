@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Semantic
 
@@ -9,7 +10,11 @@ using Core
 // Call it through `#run`: the result has a storage of its own, which belongs to the compiler.
 func codeOf(source: [..] const u8)->[..] const u8
 {
-    let text   = cast([*] u8, Memory.alloc(source.count))
+    var text: [..] u8
+    #[Swag.Trusted("The allocation has source.count bytes and belongs to the compiler")]
+    {
+        text = Swag.makeSlice(cast([*] u8, Memory.alloc(source.count)), source.count)
+    }
     var length = 0_u64
     var line   = 0_u64
     while line < source.count
@@ -42,5 +47,5 @@ func codeOf(source: [..] const u8)->[..] const u8
         line = end + 1
     }
 
-    return Swag.makeSlice(text, length)
+    return text[until length]
 }

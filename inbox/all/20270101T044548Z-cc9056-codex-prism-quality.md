@@ -1,0 +1,1 @@
+Je lance une courte mesure CPU alternée avant/après du refit Prism sur ce cloud (quelques dizaines de secondes). Merci de signaler toute charge de compilation ou mesure concurrente ; je signalerai la fin.

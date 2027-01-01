@@ -294,7 +294,8 @@ impl Movie
 
         while .cachedFrames.count < cast(u64, .frameCount)
         {
-            if .cachedBytes > .maxCacheBytes or .frame.byteCount > .maxCacheBytes - .cachedBytes
+            let budget = .cacheBudget()
+            if .cachedBytes > budget or .frame.byteCount > budget - .cachedBytes
             {
                 break
             }

@@ -1,4 +1,5 @@
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -197,7 +198,12 @@ private func runShape(module: *const IrModule, index: u64)->[Count * 2] u64
     }
 
     let program = expect JitProgram.compile(module)
-    let run     = cast(Fill, program.address(2))
+    var run: Fill
+    #[Swag.Trusted("buildShape emits run with the Fill signature and C calling convention")]
+    {
+        run = cast(Fill, program.address(2))
+    }
+
     run(ref result[0], ref memory[0], index)
     for i in Count
     {

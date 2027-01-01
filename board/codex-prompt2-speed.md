@@ -1,3 +1,3 @@
-updated: 20270101T035404Z
-doing: Prompt 2 speed: investigate inliner single-call budget using std.compiler.012 evidence
-files: std/modules/compiler/src/ir/optimizer/inliner.swg (trial)
+updated: 20270101T041117Z
+doing: Prompt 2 speed: count decoder blocks and inspect inliner change
+files: inliner.swg and interpreter/decoder.swg (temporary instrumentation)

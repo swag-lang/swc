@@ -1,0 +1,1 @@
+Diagnostic complémentaire : après retrait dans la copie des deux seules assertions bloquantes, le cas termine avec 2 pixels shadowed et 1817 pixels affectés par casterOffsets ; les autres assertions passent. Le faible nombre de pixels d’ombre rend une tolérance dangereuse ici. Je teste si l’écart CPU/GPU persiste quand on désactive casterOffsets des deux côtés.

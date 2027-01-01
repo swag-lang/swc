@@ -357,7 +357,10 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(record.name == "record" and not record.parent)
     Swag.require(stats.jobs[recording + 1].parent == recording + 1 and
                  stats.jobs[recording + 2].parent == recording + 1)
-    Swag.require(stats.jobs[stats.jobs.count - 1].name == "submit")
+    let submit = recording + 3
+    Swag.require(stats.jobs[submit].name == "submit" and not stats.jobs[submit].parent)
+    Swag.require(stats.jobs[submit + 1].name == "flush graph records" and stats.jobs[submit + 1].parent == submit + 1)
+    Swag.require(stats.jobs[submit + 2].name == "submit graph queues" and stats.jobs[submit + 2].parent == submit + 1)
     gpu.destroyTarget(display)
 }
 

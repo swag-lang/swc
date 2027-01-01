@@ -200,7 +200,7 @@ internal impl ViewActivityLog
     {
         if .logs and .hud
         {
-            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline)
+            logViewCooks(.hud, ref .group, .cooks, failedPipeline)
         }
     }
 }
@@ -366,19 +366,19 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     }
 }
 
-// Counts shader compilations since `base` for cook diagnostics.
-internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
+// Shows the shaders that the device compiled for the scene, and those it compiles now.
+internal func reportViewShaders(log: *ViewActivityLog, compiled, compiling: u32)
     where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
-    let count  = ref log.cooks[cast(u32, ViewCook.Shaders)]
-    let cooked = cast(u32, compiled - base)
-    if cooked == count.cooked
+    let count = ref log.cooks[cast(u32, ViewCook.Shaders)]
+    if count.cooked == compiled and count.cooking == compiling
     {
         return
     }
 
-    count.cooked = cooked
+    count.cooked  = compiled
+    count.cooking = compiling
     log.showCooks()
 }
 

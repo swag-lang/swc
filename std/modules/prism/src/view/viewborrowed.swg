@@ -63,6 +63,7 @@ public impl View
                                               renderer: try Renderer.create(gpu, {deferMaterialPipelines: result.fallbacks}),
                                               hudOverlay: ref result.hudOverlay}
         result.borrowed = borrowed
+        borrowed.output.shaderBase = shaderCompiles(gpu).compiled
         borrowed.renderer.activity          = ref result.activity
         borrowed.renderer.profileCapture    = ref result.snapshot
         result.snapshot.observeFrames(borrowed.renderer.profiler())
@@ -194,7 +195,10 @@ internal impl BorrowedView
         discard try view.pollFrameStats(gpu, profiler)
 
         .startPick(view)
-        if not view.hasRequest()
+        // The materials whose shaders are in the cache are never shown with their fallback: the last
+        // picture stays until the driver has built them.
+        let awaits = view.fallbacks and .backend.awaitsCachedPipelines()
+        if awaits or not view.hasRequest()
         {
             if .renderer.streamingNeedsService()
             {
@@ -372,6 +376,13 @@ internal impl BorrowedView
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
             .lastWrite      = ready.value
+            if view.fallbacks and .backend.awaitsCachedPipelines()
+            {
+                Sync.scopedLock(ref view.mutex)
+                view.requested = true
+                return false
+            }
+
             var offeredAt: u64
             published = .exchange.publishOffer(lease, slot.target, ready, request.serial,
                                                frame.request.originRevision, frame.request.simulationTick,

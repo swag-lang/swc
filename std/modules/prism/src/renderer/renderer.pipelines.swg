@@ -269,9 +269,9 @@ internal impl Renderer
         return index
     }
 
-    // Build the shared drawable variant before adding exact material permutations
-    // to the worker queue. Otherwise a cold scene can show only its sky while
-    // resident geometry waits behind many expensive cooks.
+    // Returns the variant to draw for `key`, and requests the exact one. The shared fallback goes first
+    // in the queue: otherwise a cold scene can show only its sky while resident geometry waits behind
+    // many expensive cooks.
     mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
     {
         let missing = PipelineCache.Missing
@@ -321,9 +321,8 @@ internal impl Renderer
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
 
-        if not baseOnly and
-           exact == missing and
-           try .materialPipelineReady(fallback, cache, optional: true)
+        // The lanes build the fallbacks first, whatever the order of the requests.
+        if not baseOnly and exact == missing
         {
             discard cache.add(key, try .compile(key))
         }

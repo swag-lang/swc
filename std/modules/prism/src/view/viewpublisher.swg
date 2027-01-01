@@ -562,11 +562,9 @@ internal impl ViewOutput
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
-        if not view.borrowed
-        {
-            reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
-        }
-        else if let device = renderer.deferredPipelines
+        let shaders = shaderCompiles(renderer.device)
+        reportViewShaders(ref view.activity, cast(u32, shaders.compiled - .shaderBase), shaders.compiling)
+        if let device = renderer.deferredPipelines where view.borrowed
         {
             let counts  = renderer.countPipelines()
             let cooking = Math.min(counts.pending, device.pipelineConcurrency())

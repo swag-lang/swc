@@ -114,6 +114,10 @@ impl VulkanDevice
                 if not lane.prepared
                 {
                     lane.cook = .nextCook(essential: false)
+                    if not lane.cook
+                    {
+                        lane.prepared = .nextPrepared(before: Swag.U64.Max)
+                    }
                 }
             }
 
@@ -226,8 +230,8 @@ impl VulkanDevice
     // Returns a lane that may start a pipeline now, called under the lock.
     //
     // A driver compilation can take hundreds of megabytes, so the lanes past the first ones
-    // start only while memory is left for them.
-    private mtd idleLane()->maybe *VulkanPipelineLane
+    // start only while memory is left for them. The answer leaves room for `spare` more pipelines.
+    private mtd idleLane(spare = 0_u32)->maybe *VulkanPipelineLane
     {
         if not .pipelineLaneLimit
         {
@@ -235,7 +239,7 @@ impl VulkanDevice
         }
 
         var idle: maybe *VulkanPipelineLane
-        var busy = 0_u32
+        var busy = spare
         for lane, index in .pipelineLanes
         {
             if lane.isBusy()
@@ -276,17 +280,55 @@ impl VulkanDevice
         return idle
     }
 
-    // Takes the oldest waiting material cook of one kind, called under the lock.
-    private mtd nextCook(essential: bool)->maybe *VulkanCookJob
+    // Takes the oldest waiting material cook of one kind, those found in the cache first, called under the lock.
+    mtd nextCook(essential: bool)->maybe *VulkanCookJob
     {
-        for index in .waitingCooks.count where .waitingCooks[index].essential == essential
+        let compiles = .mayCompile()
+        var chosen   = Swag.U64.Max
+        for job, index in .waitingCooks where job.essential == essential
         {
-            let job = .waitingCooks[index]
-            .waitingCooks.removeAtOrdered(index)
-            return job
+            let origin = job.stageOrigin()
+            if origin == .Cached
+            {
+                chosen = index
+                break
+            }
+
+            // The end of a lookup calls the lanes again.
+            if compiles and (origin == .Missing or not job.searched)
+            {
+                chosen = Math.min(chosen, index)
+            }
         }
 
-        return null
+        if chosen == Swag.U64.Max
+        {
+            return null
+        }
+
+        let job = .waitingCooks[chosen]
+        .waitingCooks.removeAtOrdered(chosen)
+        return job
+    }
+
+    // Returns whether a lane may compile shaders now, called under the lock.
+    //
+    // A compilation leaves a lane free, when there are several: a pipeline found in the cache must
+    // not wait for it, as a renderer holds its picture until that pipeline is there.
+    private mtd mayCompile()->bool
+    {
+        for lane in .pipelineLanes
+        {
+            if let job = lane.cook
+            {
+                if job.stageOrigin() != .Cached
+                {
+                    return .idleLane(spare: 1) != null
+                }
+            }
+        }
+
+        return true
     }
 
     // Takes the oldest pending preparation before the given queue position, under the lock.

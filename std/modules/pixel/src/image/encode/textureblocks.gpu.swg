@@ -293,20 +293,21 @@ impl GpuTextureEncoder
                 let rgb    = source.pixelFormat == .RGB8
                 if slot.pending != 0
                 {
-                    // Prepare the next upload while the caller waits for this
-                    // slot and copies its previous result. Join before upload.
-                    var jobs: Swag.TaskGroup
-                    jobs.spawn(func|data, staged, width, rgb, channels|()
-                    {
-                        packColorBand(data, staged, width, rgb, channels)
-                    })
-                    let start = (index - 2) * band * (outputSize / rows)
+                    let start    = (index - 2) * band * (outputSize / rows)
                     let previous = try slot.finished(device)
-                    copyBand(previous, result.toSlice()[start until start + previous.count])
+                    let output   = result.toSlice()[start until start + previous.count]
+                    if channels == 1
+                    {
+                        packBand!{1}(data, staged, width, rgb, previous, output)
+                    }
+                    else
+                    {
+                        packBand!{2}(data, staged, width, rgb, previous, output)
+                    }
                 }
                 else
                 {
-                    packColorBand(data, staged, width, rgb, channels)
+                    packBand!{1}(data, staged, width, rgb, [], [])
                 }
 
                 try slot.prepare(device, staged, uploadSize, size, width, channels, source.pixelFormat, true)
@@ -1655,33 +1656,34 @@ private func copyBand(source: [..] const u8, target: [..] u8)
     }
 }
 
-private func packColorBand(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, channels: u64)
+// A slot's previous result has at least as many complete block rows
+// as its next upload. Split both ranges at the same block boundaries.
+private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool, previous: [..] const u8, output: [..] u8)
     where lends target
+    where lends output
     where waits
 {
-    if channels == 1
-    {
-        packBand!{1}(pixels, target, width, rgb)
-    }
-    else
-    {
-        packBand!{2}(pixels, target, width, rgb)
-    }
-}
-
-private func packBand!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64, rgb: bool)
-    where lends target
-    where waits
-{
-    // Keep consecutive full block rows together. The final part may
-    // contain fewer rows, including a partial block at the image edge.
     let stride = ((width + 3) & ~3_u64) * CHANNELS
-    let blocks = (target.count / stride + 3) / 4
+    let blocks = Math.max((target.count / stride + 3) / 4, output.count / (stride * 2))
     let workers = Math.max(cast(u64, Swag.workerCount()), 1)
     let lines = ((blocks + workers - 1) / workers) * 4
     let parts = Swag.partsOf(target, stride * lines)
-    parallel for |pixels, const parts, width, rgb, lines| part in parts.count()
+    let chunk = stride * lines / 2
+    let copies = Swag.partsOf(output, chunk)
+    parallel for |const pixels, const parts, width, rgb, lines, const copies, const previous, chunk| part in Math.max(parts.count(), copies.count())
     {
+        if part < copies.count()
+        {
+            let at = part * chunk
+            let bytes = copies[part]
+            Slice.copy(bytes, previous[at until at + bytes.count])
+        }
+
+        if part >= parts.count()
+        {
+            continue
+        }
+
         let start = part * lines * width
         let dest  = parts[part]
         // Single-plane or paired rows without padding form one continuous run.
@@ -1920,17 +1922,19 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
     for trial in 2_u32
     {
         let inner = trial == 1
-        var low   = 255_u32
-        var high  = 0_u32
-        for x in 4_u32
+        // Keep the four row reductions independent until the last column.
+        let column = rows & 255
+        var minima = inner ? Swag.vecSelect(column == 0, column + 255, column) : column
+        var maxima = inner ? Swag.vecSelect(column == 255, column & 0, column) : column
+        for x in 1_u32 until 4
         {
             let v = (rows >> (8 * x)) & 255
-            let a = inner ? Swag.vecSelect(v == 0, v + 255, v) : v
-            let b = inner ? Swag.vecSelect(v == 255, v & 0, v) : v
-            low  = Swag.min(low, Swag.min(Swag.min(a.x, a.y), Swag.min(a.z, a.w)))
-            high = Swag.max(high, Swag.max(Swag.max(b.x, b.y), Swag.max(b.z, b.w)))
+            minima = Swag.min(minima, inner ? Swag.vecSelect(v == 0, v + 255, v) : v)
+            maxima = Swag.max(maxima, inner ? Swag.vecSelect(v == 255, v & 0, v) : v)
         }
 
+        let low  = Swag.min(Swag.min(minima.x, minima.y), Swag.min(minima.z, minima.w))
+        let high = Swag.max(Swag.max(maxima.x, maxima.y), Swag.max(maxima.z, maxima.w))
         if not inner and low == high
         {
             first  = low * 257
@@ -1963,7 +1967,7 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
 
         let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
         var codes: U32x4 = [0, 0, 0, 0]
-        var error        = 0_u32
+        var errors: U32x4 = [0, 0, 0, 0]
         for x in 4_u32
         {
             let v             = (offsets >> (8 * x)) & 255
@@ -1977,11 +1981,11 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
                 score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
             }
 
-            let e = score >> 3
-            error += e.x + e.y + e.z + e.w
+            errors += score >> 3
             codes |= (score & 7) << (3 * x)
         }
 
+        let error = (errors.x + errors.y) + (errors.z + errors.w)
         if error < best
         {
             best = error

@@ -31,6 +31,7 @@ struct ShaderCacheStats
     public
     {
         compiled: u64     // Shaders compiled.
+        compiling: u32     // Shaders compiling now.
         found:    u64     // Lookups a tier answered.
         missing:  u64     // Lookups that found nothing and cooked nothing.
         cook:     Cook.CacheStats     // Counters of the tiers.
@@ -554,6 +555,12 @@ internal impl ShaderCache
     }
 
     // Adds one to a counter.
+    mtd noteCompiling(started: bool)
+    {
+        Sync.scopedLock(ref .countersLock)
+        .counters.compiling = started ? .counters.compiling + 1 : .counters.compiling - 1
+    }
+
     mtd count(counter: *u64)
     {
         .countersLock.lock()
@@ -652,6 +659,8 @@ impl Cook.ICooker for ShaderAssetCooker
     {
         let cache = unwrap .cache
         let asset = try cache.assetOf(context.asset)
+        cache.noteCompiling(true)
+        defer cache.noteCompiling(false)
         let words = try cache.compile({asset.text, asset.stage, asset.fileName})
         let bytes = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
         let parts: [1] [..] const u8 = [bytes]
@@ -679,11 +688,11 @@ impl Gpu.IShaderStore for ShaderCache
 
     mtd const impl canCookStage()->bool => .canCompile()
 
-    mtd impl counts()->struct {compiled: u64, found: u64}
+    mtd impl counts()->struct {compiled: u64, found: u64, compiling: u32}
     {
         .countersLock.lock()
         defer .countersLock.unlock()
-        return {.counters.compiled, .counters.found}
+        return {.counters.compiled, .counters.found, .counters.compiling}
     }
 
     mtd impl release()

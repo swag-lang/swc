@@ -15,7 +15,7 @@ struct MovedFunc!{F}
 {
     internal
     {
-        body:    maybe F     // The closure, called where it is, or null once it moved
+        body:    maybe F     // The closure; moveInto transfers ownership without clearing this field
         release: maybe func(*void)     // Releases what it captured, or null when nothing needs it
         settle:  maybe func(*void)     // Runs on what it captured once it moved, or null when nothing needs it
     }

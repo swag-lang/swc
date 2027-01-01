@@ -68,6 +68,55 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
 }
 
+// CPU culling alone does not keep a GPU culling mirror. A cluster cut can request the
+// CPU copy independently, and changing either requirement rebuilds the correct records.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, 128)
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and table.meshCounts.capacity == 0)
+    let moved = Matrix4x4.createTranslation({0, 5, 0})
+    world.setTransform(grid[0], moved)
+    expect table.upload(gpu, ref world)
+    requireMatrix(matrixOf(table.records[grid[0].slot].model), moved, 0)
+    Swag.require(table.cullRecords.capacity == 0)
+
+    expect table.upload(gpu, ref world, clusters: true)
+    Swag.require(table.cullMirror and not table.cullCurrent and not table.cullBuffer.buffer.isValid())
+    for slot in world.slotCount()
+    {
+        let expected = CullRecord.of(ref world, slot)
+        Swag.require(Memory.bytesEqual(ref table.cullRecords[slot], ref expected))
+    }
+
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 6, 0}))
+    expect table.upload(gpu, ref world, clusters: true)
+    let changed = CullRecord.of(ref world, grid[0].slot)
+    Swag.require(Memory.bytesEqual(ref table.cullRecords[grid[0].slot], ref changed))
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and table.meshCounts.capacity == 0)
+
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
+    expect table.upload(gpu, ref world)
+    Swag.require(not table.cullMirror and table.cullRecords.capacity == 0 and not table.cullBuffer.buffer.isValid())
+
+    world.extractStill(ref scene)
+    expect table.upload(gpu, ref world)
+    Swag.require(table.records.capacity == 0 and table.cullRecords.capacity == 0)
+    expect table.upload(gpu, ref world, clusters: true)
+    Swag.require(table.cullMirror and table.cullRecords.count == world.slotCount())
+    expect table.upload(gpu, ref world, true)
+    requireCullMirror(ref device, ref table, ref world)
+}
+
 // Unloading the last instance retires both tables and their staging storage, including
 // paged descriptors. A later world must upload fresh draws and culling records.
 #test

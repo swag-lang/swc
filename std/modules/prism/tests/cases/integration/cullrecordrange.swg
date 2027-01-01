@@ -93,5 +93,6 @@ using Core, Core.Math
     expect fresh.upload(ref scene)
     expect fresh.render(ref world, camera, target, clear)
     Swag.require(countDifferent(restored, expect readTarget(gpu, target)) == 0)
-    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(device.stats().validationMessages == 0)
 }

@@ -67,7 +67,7 @@ const LentContextText = """
     __lender = loan.find
     __hook   = ref __callHook
     let context = __findContext()
-    __contextOffset = __hostTlsThreadOffset(context.runtimeTlsIdPlusOne - 1)
+    Swag.atomicStore(ref __contextOffset, __hostTlsThreadOffset(context.runtimeTlsIdPlusOne - 1))
     Swag.atomicStore(ref __contextSlot, context.runtimeTlsIdPlusOne)
     __checkCpuBaseline(context.runtimeFlags)
     discard __hostSetupProcessArguments()
@@ -132,7 +132,7 @@ const LinkText = """
     #[Swag.NoInline]
     func __contextOf()->*Context
     {
-    let offset = __contextOffset
+    let offset = Swag.atomicLoad(ref __contextOffset)
     if offset > 1
     {
     let known = __threadWord(offset)
@@ -268,7 +268,7 @@ const LinkText = """
     {
     let known = Swag.atomicExchange(ref __contextSlot, 0)
     if known != 0 { __hostTlsFree(known - 1) }
-    __contextOffset = 0
+    Swag.atomicStore(ref __contextOffset, 0)
     }
 
     func __useContext(context: *const Context)

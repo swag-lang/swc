@@ -107,10 +107,19 @@ func refuse(value: s32) fail
 {
     var drops: Swag.AtomicValue!{s32}
     var work:  Swag.Work
-    var item = Item{ref drops, 1}
-    work.submit(func|#move item|() { item.value += 1 })
-    work.wait()
-    Swag.require(drops.load() == 1)
+    var runs:  Swag.AtomicValue!{s32}
+    for i in 1_s32 to 3
+    {
+        var item = Item{ref drops, i}
+        work.submit(func|#move item|() { item.value += 1 })
+        work.wait()
+        Swag.require(drops.load() == i)
+
+        // Reusing the same unit for a borrowed closure must not release the previous capture again.
+        work.submit(func|ref runs|() { discard runs.add(1) })
+        work.wait()
+        Swag.require(drops.load() == i and runs.load() == i)
+    }
 }
 
 // The body moves what the work owns: this is released with its new owner, and not again with the work.

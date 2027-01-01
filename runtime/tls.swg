@@ -37,7 +37,8 @@ func __tlsSetValue(id: u64, value: maybe *void)->bool => __hostTlsSet(id, value)
 //
 // `threadOffset` is the calling module's record of where the slot sits from the thread pointer:
 // zero until learned, 1 when the platform has no such place. Once it holds a distance, generated
-// code reads the slot itself and lands here only for a thread without a context.
+// code reads the slot itself and lands here only for a thread without a context. Multiple threads
+// may learn the same offset, so all accesses to this shared record are atomic.
 func __tlsGetPtr(id: u64, threadOffset: maybe *u64 = null)->maybe *void
 {
     var ptr = __tlsGetValue(id)
@@ -46,9 +47,9 @@ func __tlsGetPtr(id: u64, threadOffset: maybe *u64 = null)->maybe *void
         ptr = __tlsCreatePtr(id)
     }
 
-    if threadOffset and deref threadOffset == 0
+    if threadOffset and Swag.atomicLoad(threadOffset) == 0
     {
-        deref threadOffset = __hostTlsThreadOffset(id)
+        Swag.atomicStore(threadOffset, __hostTlsThreadOffset(id))
     }
 
     return ptr

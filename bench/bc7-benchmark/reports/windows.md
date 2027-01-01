@@ -41,3 +41,62 @@ loader warnings about layer manifests and missing Steam and Epic overlay manifes
 failure is distinct from the block comparison and remains to be resolved with validation
 enabled. The same test passed on both adapters with `--tag Pixel.DisableVulkanValidation`,
 on revision `3d707ca1e9`.
+
+## Multi-mode search
+
+Revision `88ba6b3943`, including encoder commit `7b1a8564c4`, used the same machine and
+five warm samples. The shader hash was `5766493530632106659`. Both adapters produced the
+same GPU blocks and passed the physical parity test with validation disabled.
+
+| Input and adapter | CPU p50 / p95 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.26 / 0.52 | 1618 / 6.96 / 7.28 | 44.25 / 44.69 |
+| 64 × 64 fixture, Iris Xe | 0.25 / 0.76 | 2757 / 13.76 / 19.16 | 44.25 / 44.69 |
+| 256 × 256 opaque, RTX 4050 | 0.95 / 1.07 | 20.6 / 9.51 / 10.05 | 41.23 / 41.67 |
+| 256 × 256 opaque, Iris Xe | 1.18 / 2.69 | 37.8 / 16.81 / 17.07 | 41.23 / 41.67 |
+| 256 × 256 cutout, RTX 4050 | 0.98 / 1.04 | 20.0 / 10.14 / 10.24 | 39.97 / 40.11 |
+| 256 × 256 cutout, Iris Xe | 1.43 / 1.61 | 36.6 / 17.15 / 20.86 | 39.97 / 40.11 |
+| 512 × 512 opaque, RTX 4050 | 3.44 / 3.98 | 35.2 / 24.79 / 25.04 | 40.73 / 41.23 |
+| 512 × 512 opaque, Iris Xe | 6.51 / 7.31 | 81.0 / 49.11 / 58.94 | 40.73 / 41.23 |
+| 512 × 512 cutout, RTX 4050 | 3.78 / 4.73 | 36.4 / 25.41 / 25.68 | 39.44 / 39.62 |
+| 512 × 512 cutout, Iris Xe | 3.23 / 5.14 | 111.4 / 44.80 / 54.59 | 39.44 / 39.62 |
+
+The 64 × 64 input was the same FlightHelmet fixture as above. The other inputs were generated
+with `generate.py` and `--size`, adding `--alpha` for cutout. In table order their converted
+input hashes were `586095807853079669`, `12394308815201087916`, `2053000104018891438`,
+`1396740930751475468`, and `15203461509640918325`; GPU block hashes were
+`7444184955446568184`, `8911146148299284819`, `2127870914940102030`,
+`3029239360075433612`, and `6752003862326673280`. The 2048 × 2048 test was not run: the
+512 × 512 Iris p95 was close to the agreed 60 ms cutoff for attempting a larger dispatch.
+Quality improved, but the warm GPU encoding remained slower than the CPU in these cases.
+
+## Adaptive partition search
+
+Revision `c5bfc8875f`, including `3dfd7b4318`, on the same adapters and five warm samples.
+The shader hash was `3723099297300502249`; parity passed on both adapters with Vulkan
+validation disabled. The 2048 × 2048 runs completed without an observed stability issue.
+The 64 × 64 input was the FlightHelmet fixture; the others were generated as above.
+
+| Input and adapter | CPU p50 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.27 | 1653 / 4.76 / 5.71 | 44.25 / 44.35 |
+| 64 × 64 fixture, Iris Xe | 0.61 | 2818 / 12.04 / 28.41 | 44.25 / 44.35 |
+| 256 × 256 opaque, RTX 4050 | 0.97 | 16.7 / 7.30 / 8.00 | 41.23 / 41.22 |
+| 256 × 256 opaque, Iris Xe | 1.09 | 22.9 / 9.13 / 14.85 | 41.23 / 41.22 |
+| 256 × 256 cutout, RTX 4050 | 0.99 | 16.8 / 6.67 / 7.27 | 39.97 / 39.91 |
+| 256 × 256 cutout, Iris Xe | 1.38 | 19.0 / 9.52 / 12.22 | 39.97 / 39.91 |
+| 512 × 512 opaque, RTX 4050 | 3.19 | 25.7 / 15.68 / 15.98 | 40.73 / 40.76 |
+| 512 × 512 opaque, Iris Xe | 3.51 | 38.0 / 30.38 / 34.98 | 40.73 / 40.76 |
+| 512 × 512 cutout, RTX 4050 | 2.84 | 24.6 / 14.97 / 15.07 | 39.44 / 39.40 |
+| 512 × 512 cutout, Iris Xe | 3.09 | 46.7 / 24.83 / 28.14 | 39.44 / 39.40 |
+| 2048 × 2048 opaque, RTX 4050 | 55.2 | 194 / 152.2 / 152.9 | 37.84 / 37.86 |
+| 2048 × 2048 opaque, Iris Xe | 57.8 | 429 / 405.4 / 420.1 | 37.84 / 37.86 |
+| 2048 × 2048 cutout, RTX 4050 | 51.6 | 199 / 149.7 / 150.9 | 36.44 / 36.34 |
+| 2048 × 2048 cutout, Iris Xe | 51.1 | 390 / 365.3 / 383.3 | 36.44 / 36.34 |
+
+Input hashes are the same as the corresponding rows above. GPU block hashes were
+`15669284014088930744`, `10331861905435242187`, `5764899315761630354`,
+`14897954921643863552`, `15120591752998158014`, `455805566150892331`, and
+`12104915802922798526`, in input order. The adaptive search improved GPU time over the
+previous multi-mode search at 256 and 512 pixels, but on these images it remained slower
+than the CPU even at 2048 pixels.

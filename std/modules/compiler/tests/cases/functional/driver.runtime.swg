@@ -16,6 +16,15 @@ private func runtimeDirectory()->String
     return Path.combine(result, "runtime")
 }
 
+// Whole-line comments disappear without shifting lines; code and inline comments stay intact.
+#test
+{
+    const Source = "one\r\n  // comment\r\n  two // inline\n/\n\t// last"
+    const Expected = "one\n\n  two // inline\n/\n"
+    let result = #run Semantic.codeOf(cast([..] const u8, Source))
+    Swag.require(cast(string, result) == Expected)
+}
+
 // The runtime that programs share has no error, for the configuration of a program and for the one of its
 // mistakes.
 #test

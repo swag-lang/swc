@@ -2,6 +2,44 @@
 
 using Core, Core.Math
 
+// A batch retains the culling mirror if any view needs GPU culling, independent of
+// view order. A later CPU-only batch can discard it and a GPU view can build it again.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let first = expect gpu.createTarget({width: 32, height: 24})
+    let second = expect gpu.createTarget({width: 32, height: 24})
+    defer
+    {
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    let cpu = RenderSettings{neutralLighting: true, samples: 1}
+    var accelerated = cpu
+    accelerated.gpuCulling = true
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first, settings: cpu},
+        {view: renderer.createView(), camera: camera, target: second, settings: accelerated}]
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.count == world.slotCount())
+
+    views[1].settings = cpu
+    expect renderer.renderViews(ref world, views)
+    Swag.require(not renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.capacity == 0)
+    views[0].settings = accelerated
+    expect renderer.renderViews(ref world, views)
+    Swag.require(renderer.drawTable().cullMirror and renderer.drawTable().cullRecords.count == world.slotCount())
+}
+
 // Each logical view keeps its learned recording costs and tuning samples.
 #test
 {

@@ -1,0 +1,1 @@
+Sur llvmpipe : gpustreaming:155 passe avec correction CullSampleCenters ; ensuite :226 échoue comme sur RTX à l'assertion instanceSecond. Hypothèse précise : la demande arrive alors que les pipelines de dessin n'ont pas encore créé de bucket, donc le 2 phases n'a pas commencé ; je teste une attente d'un cycle complet en 2 phases avant de lire, sans supprimer l'exigence du test.

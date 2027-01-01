@@ -930,21 +930,22 @@ private func fitBlock(push: BlockPush)
             var error1 = 0_s32
             for subset in 2_u32
             {
-                // Visit only member texels, in ascending order to preserve endpoint ties.
+                // Carry the texel index with each channel extremum. Reversing the low
+                // four bits for maxima makes both ties favor the first texel.
                 let members = subset == 0 ? mask ^ 0xFFFF : mask
-                var subsetMin: S32x4 = [255, 255, 255, 255]
-                var subsetMax: S32x4 = [0, 0, 0, 0]
+                var minima: S32x4 = [4095, 4095, 4095, 4095]
+                var maxima: S32x4 = [0, 0, 0, 0]
                 var remaining = members
                 while remaining != 0
                 {
                     let i     = cast(u32, Swag.trailingZeros(remaining))
-                    let texel = readBlockTexel(i * FitGroupLanes + lane)
+                    let value = readBlockTexel(i * FitGroupLanes + lane) << 4
                     remaining &= remaining - 1
-                    subsetMin = Swag.min(subsetMin, texel)
-                    subsetMax = Swag.max(subsetMax, texel)
+                    minima = Swag.min(minima, value + cast(s32, i))
+                    maxima = Swag.max(maxima, value + cast(s32, 15 - i))
                 }
 
-                let subsetSpread = subsetMax - subsetMin
+                let subsetSpread = (maxima >> 4) - (minima >> 4)
                 var subsetAxis   = 0_u32
                 for channel in 1_u32 until (opaque ? 3_u32 : 4_u32)
                 {
@@ -954,28 +955,10 @@ private func fitBlock(push: BlockPush)
                     }
                 }
 
-                var first     = subsetMin
-                var last      = subsetMax
-                var firstAxis = 256_s32
-                var lastAxis  = -1_s32
-                remaining = members
-                while remaining != 0
-                {
-                    let i     = cast(u32, Swag.trailingZeros(remaining))
-                    let texel = readBlockTexel(i * FitGroupLanes + lane)
-                    remaining &= remaining - 1
-                    if texel[subsetAxis] < firstAxis
-                    {
-                        first     = texel
-                        firstAxis = first[subsetAxis]
-                    }
-
-                    if texel[subsetAxis] > lastAxis
-                    {
-                        last     = texel
-                        lastAxis = last[subsetAxis]
-                    }
-                }
+                let firstIndex = cast(u32, minima[subsetAxis] & 15)
+                let lastIndex  = cast(u32, 15 - (maxima[subsetAxis] & 15))
+                let first      = readBlockTexel(firstIndex * FitGroupLanes + lane)
+                let last       = readBlockTexel(lastIndex * FitGroupLanes + lane)
 
                 if error < partitionError
                 {

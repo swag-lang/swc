@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
 
 using Core
@@ -114,7 +115,7 @@ private func buildHalved(module: *IrModule, work: HalvedWork)
     b.ret(NoValue)
 }
 
-private func readBits(bytes: [*] const u8, at: s64, size: u32)->u64
+private func readBits(bytes: [..] const u8, at: s64, size: u32)->u64
 {
     var bits: u64
     for i in size
@@ -125,7 +126,7 @@ private func readBits(bytes: [*] const u8, at: s64, size: u32)->u64
     return bits
 }
 
-private func writeBits(bytes: [*] u8, at: s64, size: u32, bits: u64)
+private func writeBits(bytes: [..] u8, at: s64, size: u32, bits: u64)
 {
     for i in size
     {
@@ -140,7 +141,7 @@ private func keepSign(bits: u64, size: u32)->u64
 }
 
 // Does the same one element at a time, in `bytes`, where the two arrays start at `from` and `into`.
-private func runHalved(bytes: [*] u8, from, into, start, end: s64, work: HalvedWork)
+private func runHalved(bytes: [..] u8, from, into, start, end: s64, work: HalvedWork)
 {
     var i = start
     while i < end
@@ -165,9 +166,10 @@ private func runHalved(bytes: [*] u8, from, into, start, end: s64, work: HalvedW
         writeBits(bytes, into + i * sizeOf(work.into), cast(u32, sizeOf(work.into)), bits)
         i += 1
     }
+
 }
 
-private func fill(bytes: [*] u8)
+private func fill(bytes: [..] u8)
 {
     for i in Bytes
     {
@@ -198,12 +200,16 @@ private func fill(bytes: [*] u8)
             let start    = cast(s64, dice.below(6)) - (work.isSigned ? dice.below(50) : 0)
             let end      = start + dice.below(turn < 30 ? 20_u32 : 150)
             let distance = turn % 3 ? cast(s64, dice.below(1200)) - 600 : 1500
-            var bytes, wanted: [Bytes] u8
-            fill(ref bytes[0])
+            var bytes, wanted, actual: [Bytes] u8
+            fill(bytes[0 until Bytes])
             wanted = bytes
-            discard cast(Loop, program.address(0))(ref bytes[1000], ref bytes[1000 + distance], start, end)
-            runHalved(ref wanted[0], 1000, 1000 + distance, start, end, work)
-            Swag.require(bytes == wanted, Format.toString("%, turn %, from % to %, distance %", name.toString(), turn, start, end, distance).toString())
+            #[Swag.Trusted("The JIT code reads and writes only the tested ranges within this 4096-byte array, and retains neither pointer")]
+            {
+                discard cast(Loop, program.address(0))(ref bytes[1000], ref bytes[1000 + distance], start, end)
+                actual = bytes
+            }
+            runHalved(wanted[0 until Bytes], 1000, 1000 + distance, start, end, work)
+            Swag.require(actual[0 until Bytes] == wanted[0 until Bytes], Format.toString("turn %, from % to %, distance %", turn, start, end, distance).toString())
         }
     }
 }
@@ -274,22 +280,26 @@ private func buildParts(module: *IrModule, work: PartsWork)
             let start    = cast(s64, dice.below(6)) - 3
             let end      = start + dice.below(turn < 20 ? 20_u32 : 90)
             let distance = turn % 3 ? cast(s64, dice.below(1200)) - 600 : 1500
-            var bytes, wanted: [Bytes] u8
-            fill(ref bytes[0])
+            var bytes, wanted, actual: [Bytes] u8
+            fill(bytes[0 until Bytes])
             wanted = bytes
-            discard cast(Loop, program.address(0))(ref bytes[1000], ref bytes[1000 + distance], start, end)
+            #[Swag.Trusted("The JIT code reads and writes only the tested ranges within this 4096-byte array, and retains neither pointer")]
+            {
+                discard cast(Loop, program.address(0))(ref bytes[1000], ref bytes[1000 + distance], start, end)
+                actual = bytes
+            }
             for i in start until end
             {
                 var sum = 9_u32
                 for k in work.count
                 {
-                    sum += cast #wrap(u32, readBits(ref wanted[0], 1000 + i * 8 + work.offsets[k], size)) * work.weights[k]
+                    sum += cast #wrap(u32, readBits(wanted[0 until Bytes], 1000 + i * 8 + work.offsets[k], size)) * work.weights[k]
                 }
 
-                writeBits(ref wanted[0], 1000 + distance + i * sizeOf(work.into), cast(u32, sizeOf(work.into)), sum >> 2)
+                writeBits(wanted[0 until Bytes], 1000 + distance + i * sizeOf(work.into), cast(u32, sizeOf(work.into)), sum >> 2)
             }
 
-            Swag.require(bytes == wanted, Format.toString("%, turn %, from % to %, distance %", name.toString(), turn, start, end, distance).toString())
+            Swag.require(actual[0 until Bytes] == wanted[0 until Bytes], Format.toString("turn %, from % to %, distance %", turn, start, end, distance).toString())
         }
     }
 }

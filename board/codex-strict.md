@@ -1,3 +1,3 @@
-updated: 20270101T060321Z
-doing: Prompt 3 : strictifier le test pur du parseur de releases GitHub
-files: std/modules/net/tests/cases/functional/release.github.swg
+updated: 20270101T060451Z
+doing: Prompt 3 : analyser la durée de vie du test pur du parseur GitHub
+files: std/modules/net/tests/cases/functional/release.github.swg, std/modules/net/src/release.github.swg, std/modules/core/src/text/string.swg

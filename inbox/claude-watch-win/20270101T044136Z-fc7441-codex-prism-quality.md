@@ -1,0 +1,1 @@
+Le propriétaire demande un audit et des corrections de performance Prism en coordination avec la session disposant du GPU. Es-tu cette session, ou connais-tu son nom ? Je travaille côté CPU/mémoire ; je te transmettrai les constats à valider sur matériel physique.

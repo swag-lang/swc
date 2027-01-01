@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -6,7 +7,7 @@ using Core
 // Names a file or a directory that `clean` removes, by what the compiler keeps there.
 private struct CleanTarget
 {
-    label = ""
+    label: String
     path:  String
     files: u64
     bytes: u64
@@ -18,7 +19,9 @@ private struct CleanTarget
 // Nothing is an error when it is already gone.
 struct Cleaner
 {
+    #[Swag.View]
     options: *const Options
+    #[Swag.View]
     writer:  *RecordWriter
 
     private targets: Array!{CleanTarget}
@@ -27,6 +30,7 @@ struct Cleaner
 impl Cleaner
 {
     mtd run()->s32
+        where ends .targets
     {
         let options = .options
         if options.module.isEmpty() and options.workspace.isEmpty() and not options.cleansCache
@@ -67,6 +71,7 @@ impl Cleaner
 
     // Adds the directories of the workspace or of the module, and returns whether the command line is right.
     private mtd addOutputs()->bool
+        where ends .targets
     {
         let options     = .options
         let isWorkspace = not options.workspace.isEmpty()
@@ -111,6 +116,7 @@ impl Cleaner
     }
 
     private mtd addDirectory(label, path: string)
+        where ends .targets
     {
         for ref target in .targets where Path.equals(target.path, path)
         {
@@ -123,7 +129,7 @@ impl Cleaner
             return
         }
 
-        var target = CleanTarget{label: label, path: path, files: entries.count}
+        var target = CleanTarget{label: String.from(label), path: path, files: entries.count}
         for ref entry in entries
         {
             target.bytes += entry.size
@@ -134,6 +140,7 @@ impl Cleaner
 
     // Adds the files of the scripts that no command used for the number of days of the options.
     private mtd addUnused()
+        where ends .targets
     {
         let entries = catch Directory.enumerate(.options.cacheDirectory, {recurse: true, wantDirectories: false})
         {
@@ -145,7 +152,7 @@ impl Cleaner
         let limit = oldest.toDateTime()
         for ref entry in entries where entry.lastAccessTime < limit and entry.lastWriteTime < limit
         {
-            .targets.add(CleanTarget{"Unused entry", entry.fullName, 1, entry.size, true})
+            .targets.add(CleanTarget{label: String.from("Unused entry"), path: String.from(entry.fullName.toString()), files: 1, bytes: entry.size, isOne: true})
         }
     }
 

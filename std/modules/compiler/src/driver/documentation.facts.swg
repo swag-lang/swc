@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Driver
 
@@ -20,6 +21,7 @@ impl DocumentedFacts
 impl Doc.ISemantics for DocumentedFacts
 {
     mtd const impl appendType(result: *String, source: u32, node: NodeId, name: string)->Doc.Answer
+        where ends result.buffer
     {
         let tree  = ref .sources[source].syntax.tree
         let isOne = tree.kindOf(node) == .SingleVarDecl
@@ -44,6 +46,7 @@ impl Doc.ISemantics for DocumentedFacts
     }
 
     mtd const impl findName(source: u32, node: NodeId, name: *string)->Doc.Answer
+        where name keeps .facts.names
     {
         let known = .facts.names.tryFind(.keyOf(source, node))
         if known == null or known.value.isEmpty()

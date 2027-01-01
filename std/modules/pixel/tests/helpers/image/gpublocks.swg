@@ -3,6 +3,25 @@
 
 using Core
 
+// A fixed multicolored image with opaque texels, without repeated blocks.
+func noisyBlocksImage()->Image
+{
+    var result = Image.create(16, 16, .RGBA8)
+    var state  = 1_u32
+    for pixel in 256
+    {
+        for channel in 3
+        {
+            state = (state * 251 + 13849) % 65521
+            result.pixels[pixel * 4 + channel] = cast(u8, state % 256)
+        }
+
+        result.pixels[pixel * 4 + 3] = 255
+    }
+
+    return result
+}
+
 // Returns blocks that lie on one line of colors each, with an alpha that is full, null or neither by columns of blocks,
 // and texels to repeat at the edges.
 func lineBlocksImage(width, height: s32)->Image

@@ -308,7 +308,6 @@ impl IAllocator for ScratchAllocator
         let newAddress = request.address
         if not newAddress
         {
-            request.address = oldAddress
             return
         }
 

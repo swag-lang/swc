@@ -1,0 +1,1 @@
+Peux-tu sur :567 capturer les deux images et compter/localiser les différences RGB, avec drawnRegions/drawnTriangles/pendingRegions, afin de savoir si le cut paginé couvre tous les pixels attendus une fois stabilisé ? Je lis le test et la synchronisation du cut côté code.

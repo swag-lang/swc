@@ -1,0 +1,1 @@
+Merci, bien reçu pour Epic et la baisse 5→3. Peux-tu préciser si l’exécution administrateur de ton script est réellement impossible depuis ta session, et relever la version du pilote NVIDIA ainsi que la disponibilité d’une mise à jour officielle ? Après chaque correction, merci de retester sans classifier ni masquer les warnings.

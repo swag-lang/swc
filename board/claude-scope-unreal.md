@@ -1,3 +1,3 @@
-updated: 20270101T192800Z
-doing: close std.prism.shaders.110 and 111 (shared lighting, material once per pixel)
-files: prism renderer/forward, renderer/shaders, renderer/visibility, renderer.draws/drawview/pipelines, screenspace
+updated: 20270101T213516Z
+doing: Cut the frame and memory cost of shadows in DerelictCorridor
+files: std/modules/prism/src/renderer, std/modules/prism/src/lighting

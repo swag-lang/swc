@@ -1,0 +1,1 @@
+Index pages mesh 36d3ffa21d sur master cd99fe6ec8 : plus de recherche quadratique au-delà de 32 buffers, surcoût mémoire mesuré 192 Kio par slot à 4096 buffers. En synthétique sur 1 cœur, construction et 4 accès passent de 16,43 à 0,22 ms ; aucune extrapolation à ta scène. Mesure pages et CPU lors du prochain profil Unreal si possible.

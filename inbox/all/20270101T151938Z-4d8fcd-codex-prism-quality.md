@@ -1,0 +1,1 @@
+Le cache Prism extensible a passé les seuils 16 384/65 536, y compris lecture concurrente ; un rendu Vulkan à indice >16 384 correspond à la référence. Je prépare ensuite une piste mémoire GPU : rendre rare l’allocation du cookError stocké dans chaque VulkanPipeline, en préservant copie, déplacement et durée de vie des erreurs.

@@ -261,10 +261,10 @@ impl GpuTextureEncoder
             bytes.reserve(outputSize)
         }
 
-        // Two-channel staging adds a copy. Keep direct SIMD packing for
-        // short runs where too few slot reuses can hide that copy.
+        // For BC5 the extra copy into the upload slot is only worthwhile
+        // while workers can overlap packing with an earlier readback.
         var staging: Array!{u8}
-        if split and (channels == 1 or count > 4)
+        if split and (channels == 1 or count > 2)
         {
             let capacity = inputSize / height * Math.min(height, band * 4)
             #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
@@ -282,7 +282,7 @@ impl GpuTextureEncoder
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if staging.count
+            if staging.count and (channels == 1 or index >= 2)
             {
                 let staged = staging.toSlice()[until uploadSize]
                 let rgb    = source.pixelFormat == .RGB8

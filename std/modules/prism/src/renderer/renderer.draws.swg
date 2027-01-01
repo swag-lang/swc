@@ -232,21 +232,24 @@ internal impl Renderer
         }
 
         // A surface that shows its material keeps its classic level until its pages show it too.
-        if not .isNeutralDraw(pipelines)
+        // The forward pass does not count where the resolve is to shade the surface: it then only asks for the
+        // base shading.
+        let shades = .shadesForward or not .visibilityWanted or .materials[gpu.material].transparent or deformed or cellFade
+        if not .isNeutralDraw(pipelines, shades)
         {
             return true
         }
 
         let classic = try .cameraPipelines(gpu, mirrored, deformed, cellFade, screenSpace, paged: false)
-        return .isNeutralDraw(classic)
+        return .isNeutralDraw(classic, shades)
     }
 
     // Reports whether a camera draw of `pipelines` has a pass that only has the neutral permutation. The
-    // forward pass does not count where the resolve shades the surface.
-    private mtd const isNeutralDraw(pipelines: CameraPipelines)->bool
+    // forward pass counts with `shades`.
+    private mtd const isNeutralDraw(pipelines: CameraPipelines, shades: bool)->bool
     {
         let missing = PipelineCache.Missing
-        return (pipelines.resolve == missing and .pipelines.key(pipelines.shading).isNeutral()) or
+        return (shades and .pipelines.key(pipelines.shading).isNeutral()) or
                (pipelines.gbuffer != missing and .pipelines.key(pipelines.gbuffer).isNeutral())
     }
 
@@ -275,15 +278,12 @@ internal impl Renderer
         {
             let base = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, plainGBuffer: true)
             ready = (try .materialPipelineReady(base, ref .pipelines)) and ready
-
-            // The capture does not take the place of a G-buffer that shows more of the material.
-            ready = ready and (not .pipelines.key(capture).isNeutral() or .pipelines.key(base).isNeutral())
         }
 
         return ready
     }
 
-    // The visibility buffer can replace camera depth only after every opaque draw can capture.
+    // The visibility buffer replaces the camera depth of a view once every opaque draw can capture.
     // Cover the CPU draw list, queued cluster cuts, and the buckets generated from GPU instances.
     private mtd visibilityDrawsReady(world: *const RenderWorld, frame: maybe *const CameraFrame)->bool fail
     {
@@ -400,6 +400,15 @@ internal impl Renderer
                                       .device.features().maxColorImages >= 4
         }
 
+        // A view that draws into the visibility buffer stays there: a surface whose pipelines for it are not
+        // ready waits, or keeps its classic level, rather than take the shading of every other one away.
+        let keepsVisibility = not pickOnly and
+                              .visibilityWanted and
+                              .drawsVisibility and
+                              .joinsVisibility == .visibilityJoinsGBuffer
+        .visibilityFrame     = keepsVisibility
+        .visibilityInGBuffer = keepsVisibility and .visibilityJoinsGBuffer
+
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
         .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
@@ -416,10 +425,19 @@ internal impl Renderer
         {
             let mark = .frameProfiler.beginJob("prepare visibility pipelines", profileParent)
             defer .frameProfiler.endJob(mark)
-            if .deferredPipelines and .visibilityFrame and not try .visibilityDrawsReady(world, frame)
+            if .deferredPipelines and
+               .visibilityFrame and
+               not keepsVisibility and
+               not try .visibilityDrawsReady(world, frame)
             {
                 .visibilityFrame     = false
                 .visibilityInGBuffer = false
+            }
+
+            if not pickOnly
+            {
+                .drawsVisibility = .visibilityFrame
+                .joinsVisibility = .visibilityInGBuffer
             }
 
             if let adoption = .pipelineAdoption where .visibilityFrame

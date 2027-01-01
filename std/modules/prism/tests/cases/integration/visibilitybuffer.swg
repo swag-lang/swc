@@ -264,6 +264,15 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
             Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)
             Swag.require(captured.pixelColor(48, 32).argb != captured.pixelColor(0, 0).argb)
 
+            // A capture that is missing later no longer takes the whole view back to the forward shading.
+            scope
+            {
+                let layout = expect Gpu.Diagnostics.withholdPipelineLayout(device, handle)
+                defer expect Gpu.Diagnostics.restorePipelineLayout(device, handle, layout)
+                expect renderer.render(ref world, camera, target, clear)
+                Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)
+            }
+
             var resolve = PipelineCache.Missing
             for _ in 6
             {

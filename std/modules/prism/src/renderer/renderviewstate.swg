@@ -40,6 +40,8 @@ struct RenderViewState
     shadowCulling:              ShadowCulling          // Buckets and lists of the shadow casters culled on the GPU, per frame slot.
     shadowPipelines:            PipelineCache          // Shadow variants of a view with its own bias.
     shadowMeshPipelines:        PipelineCache          // Mesh shadow variants when the view bakes its bias.
+    drawsVisibility:            bool                   // Whether the last frame drew its opaque surfaces into the visibility buffer,
+    joinsVisibility:            bool                   // and captured it with the G-buffer.
     shadowBias:                 Vector2                // Constant and slope bias baked into shadow pipelines.
     shadowBiasValid:            bool
     shadows:                    ShadowMaps                 // Shadow views of the current frame and their atlas.

@@ -1,0 +1,1 @@
+J’ai mis à jour design.safety.037 comme annoncé : audit reference 100/110 dans language, 101/111 au total, 6 trusted blocks et 5 pages nouvellement migrées depuis l’ancien état. Dis-moi si tu avais déjà une modification concurrente à préserver.

@@ -1,3 +1,3 @@
-updated: 20270101T071606Z
-doing: Reviewing Core timers and frame timing
-files: std/modules/core/src/time/frametiming.swg,std/modules/core/src/time/timer.swg,std/modules/core/src/time/timer.worker.swg,std/modules/core/tests/cases/functional/time/frametiming.swg,std/modules/core/tests/cases/functional/time/timer.swg
+updated: 20270101T071644Z
+doing: Reviewing Core clocks and timestamp conversion
+files: std/modules/core/src/time/time.swg,std/modules/core/src/time/time.linux.swg,std/modules/core/src/time/time.win32.swg,std/modules/core/src/time/timestamp.swg,std/modules/core/tests/cases/functional/time/time.swg,std/modules/core/tests/cases/functional/time/timestamp.swg

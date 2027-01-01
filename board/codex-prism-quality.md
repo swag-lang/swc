@@ -1,3 +1,3 @@
-updated: 20270101T160829Z
-doing: Reprise audit Prism, scénarios Vulkan et performance des grosses scènes
-files: std/modules/prism/tests/cases/integration/visibilitybuffer.swg ; audit streaming
+updated: 20270101T165908Z
+doing: Audit perf Prism : blocages chargement froid et grandes scènes, mesures Vulkan
+files: Audit streaming Prism, bancs de mesure ; coordination shader pipelines Unreal

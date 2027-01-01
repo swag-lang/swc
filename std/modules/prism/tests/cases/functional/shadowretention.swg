@@ -276,11 +276,29 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     Swag.require(mesh.resident == resident and stats.released == released and stats.evicted == 0)
     Swag.require(redrawn > 0 and redrawn <= 2 * (Frames / ShadowView.RetainedPlans + 1))
 
-    // One caster changes: the view of the other light stays.
+    // A caster gains detail: its shadow still serves, and takes it at its next renewal, however often the
+    // detail of the scene changes until then.
     Swag.require(retainShadows(ref renderer, ref world, camera, target))
-    mesh.clusters.residency += 1
+    redrawn = 0
+    for _ in ShadowView.RetainedPlans + 1
+    {
+        mesh.clusters.residency += 1
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        redrawn += drawnShadowViews(ref renderer)
+    }
+
+    Swag.require(redrawn == 2, "a shadow misses the detail of its caster, or draws again for each change")
+
+    // A view whose casters lacked room draws again, unlike those of earlier plans.
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+    renderer.shadows.castersShort = true
+    renderer.shadows.shortPlan    = renderer.shadows.frame + 1
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(drawnShadowViews(ref renderer) == 1)
+    Swag.require(drawnShadowViews(ref renderer) == 0)
+    renderer.shadows.castersShort = true
+    renderer.shadows.shortPlan    = 0
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(drawnShadowViews(ref renderer) == 2)
 
     // A material whose mask changed does the same, for every view that sees it.
     Swag.require(retainShadows(ref renderer, ref world, camera, target))

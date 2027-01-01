@@ -378,9 +378,10 @@ internal impl Renderer
     //
     // A caster asks for its geometry where it is drawn. The views of a streamed scene thus draw
     // [[ShadowView.SettledDraws]] times before they are retained, then again every
-    // [[ShadowView.RetainedPlans]] plans, sooner while a cluster waits for its read, which keeps that
-    // demand alive. Those of the local lights take turns, a few each frame: their tiles hold a
-    // complete shadow meanwhile. Nothing renews that demand while the mesh memory is tight.
+    // [[ShadowView.RetainedPlans]] plans, which keeps that demand alive and takes the detail that
+    // arrived for a lamp. Those of the local lights take turns, a few each frame: their tiles hold a
+    // complete shadow meanwhile. While the mesh memory is tight, nothing renews that demand, and only a
+    // lamp whose casters gained detail draws again.
     mtd retainSettledShadows(world: *const RenderWorld)
         where ends .shadows
     {
@@ -397,8 +398,7 @@ internal impl Renderer
         shadows.castersShort = false
         if streams
         {
-            let stale = short or
-                        shadows.cutsOnGpu != .gpuCulling.cutsOnGpu or
+            let stale = shadows.cutsOnGpu != .gpuCulling.cutsOnGpu or
                         shadows.levelError != .meshShadowError
             shadows.cutsOnGpu  = .gpuCulling.cutsOnGpu
             shadows.levelError = .meshShadowError
@@ -408,6 +408,11 @@ internal impl Renderer
                 if stale or view.texels != texels
                 {
                     view.draws = 0
+                }
+                else if short and view.drawnFrame >= shadows.shortPlan
+                {
+                    // The room has already grown to what this view asked for: one more draw completes it.
+                    view.draws = Math.min(view.draws, ShadowView.SettledDraws - 1)
                 }
 
                 view.texels = texels
@@ -421,11 +426,10 @@ internal impl Renderer
         let settled = streams ? ShadowView.SettledDraws : 1
         let plan    = streams ? streaming!.plans : 0
         let renews  = streams and not .isMeshMemoryTight()
-        let renewal = renews and streaming!.awaitsClusterReads() ? ShadowView.RetainedPlans / 4 : ShadowView.RetainedPlans
         shadows.redraws.clear()
         for ref view, index in views where view.retained and not view.paged
         {
-            if view.draws < settled or (renews and plan - view.drawnPlan >= renewal)
+            if view.draws < settled or ((renews or view.gained) and plan - view.drawnPlan >= ShadowView.RetainedPlans)
             {
                 // What the tile of a lamp holds serves until its turn comes. A cascade moves with the
                 // camera: it has no such turn.
@@ -448,6 +452,7 @@ internal impl Renderer
         {
             view.draws      += 1
             view.drawnPlan  = plan
+            view.gained     = false
             view.drawnFrame = shadows.frame
         }
     }
@@ -519,11 +524,13 @@ internal impl Renderer
             let bent  = windChanged and world.windReach(slot) > 0
             var casts = false
             var moved = bent
+            var recut = false
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
             {
                 let material = .primitives[primitive].material
                 let displaced = materialChanged and .materials[material].displaced
                 moved = moved or displaced
+                recut = recut or (not .materials[material].castsNoShadow and retextured.contains(material))
                 casts = casts or
                         (not .materials[material].castsNoShadow and
                          (bent or displaced or changed.contains(primitive) or retextured.contains(material)))
@@ -534,10 +541,18 @@ internal impl Renderer
                 continue
             }
 
+            // The shadow of a lamp takes the detail that arrived at its next renewal. While the camera moves, some
+            // caster gains detail at every frame: to draw again for each would leave every lamp unsettled.
             for ref view in views where (view.draws or moved) and not view.paged
             {
                 if view.planes.classify(world.boxes[slot]) != .Outside
                 {
+                    if view.light and not moved and not recut
+                    {
+                        view.gained = true
+                        continue
+                    }
+
                     // The shadow of a caster that moved is wrong at once. That of one which gained
                     // detail serves until the view draws again.
                     view.retained = view.retained and not moved

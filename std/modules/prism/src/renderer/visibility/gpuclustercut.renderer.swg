@@ -1333,6 +1333,7 @@ impl Renderer
         swap(ref cut.frames[slot].casters, ref feedback)
         cut.frames[slot].demandActivity = streaming.clusterActivity
         cut.frames[slot].demandView     = culling.demandView
+        cut.frames[slot].shadowPlan     = .shadows.frame
         cut.frames[slot].retainsShadows = .shadows.retainsViews() or .shadows.virtual.stats.waiting != 0
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
@@ -1721,9 +1722,11 @@ impl Renderer
             culling.overflows += 1
         }
 
-        // A caster short of room drew its classic level, which its view must not retain.
+        // A caster short of room drew its classic level, which its view must not retain. The views of earlier
+        // plans had their room and keep what they drew.
         if culling.overflowCasters or shortShadow or shadowUnseeded
         {
+            .shadows.shortPlan    = .shadows.castersShort ? Math.min(.shadows.shortPlan, last.shadowPlan) : last.shadowPlan
             .shadows.castersShort = true
         }
 

@@ -315,6 +315,7 @@ internal struct ShadowView
     drawnFrame:     u64             // Shadow plan that last drew it.
     draws:          u32             // Frames in a row that drew what the view shows now, zero once something it shows changed ([[Renderer.retainSettledShadows]]).
     drawnPlan:      u32             // Plan of the mesh streaming at the last of them.
+    gained:         bool            // Whether a caster it sees gained detail since.
     texels:         f32             // Texels a world unit covered then, which choose the levels of its casters.
 }
 
@@ -525,7 +526,8 @@ internal struct ShadowMaps
     cascadeEyePlaced: bool
     geometry:         Array!{CasterGeometry}     // What each streamed mesh drew with at the last plan.
     changedCasters:   HashSet!{u32}              // Primitives whose streamed geometry improved since.
-    castersShort:     bool                       // Whether a cut read back a caster that lacked room for its clusters.
+    castersShort:     bool                       // Whether a cut read back a caster that lacked room for its clusters,
+    shortPlan:        u64                        // in the views drawn since this plan.
     cutsOnGpu:        bool                       // How the last plan's casters were cut,
     levelError:       f32                        // and the level error they had.
     virtual:          VirtualShadowMaps          // The virtual shadow maps of the directional lights.

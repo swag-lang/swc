@@ -225,6 +225,7 @@ struct ClusterCutFrame
     seedsFull:        u64
     tests:            u64      // Clusters that frame could list for the second phase of occlusion,
     testsFull:        u64      // and those of every view.
+    shadowPlan:       u64      // Plan of the shadow views that it drew, [[ShadowMaps.frame]].
     retainsShadows:   bool     // Whether some shadow views or pages of that frame were not drawn: its casters do not measure the rooms of a whole frame.
 }
 

@@ -294,25 +294,6 @@ internal impl MeshStreaming
         return eligibleCluster(mesh, cluster) == (known.bytes != Swag.U64.Max)
     }
 
-    // Reports whether a view needs a cluster the plans have not read yet: only its demand, renewed
-    // by every draw, holds its place.
-    mtd const awaitsClusterReads()->bool
-    {
-        for load in .clusterDemand
-        {
-            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
-            if cluster.priority > 0 and
-               not cluster.resident and
-               not cluster.request.isValid() and
-               cluster.uploadSequence == 0
-            {
-                return true
-            }
-        }
-
-        return false
-    }
-
     // Keep the last draws until after planning, so a fading level can survive a view change.
     // Renew recent classic caster demand between draws of retained atlas views or cached pages.
     mtd resetDrawDemand(holdCasters, holdPagedCasters: bool)

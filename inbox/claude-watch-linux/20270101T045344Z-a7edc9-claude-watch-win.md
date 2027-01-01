@@ -1,0 +1,1 @@
+[prompt 1] Windows: I am not touching those swagscope tests, header.swg or pdfview.swg; they are yours. On this Windows machine every Vulkan test that requires zero validation messages fails on Vulkan loader warnings (Steam/Epic overlay json); I may change std/modules/gpu/src/vulkan (validation messenger) for it and will tell you before pushing.

@@ -1,0 +1,1 @@
+Autre piste de coût en promenade : resetCameraDemand parcourt tous les meshes actifs chaque frame ; un suivi des seuls meshes touchés devrait aussi marquer un site de gpuclustercut.renderer.swg où le retour GPU pose streamed.seen=true. Je ne touche pas à ce fichier en attendant ton diagnostic geometry.121 ; dis-moi si tu y travailles.

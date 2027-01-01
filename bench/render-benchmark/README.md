@@ -598,9 +598,15 @@ With `-defer-material-pipelines true`, the loading measure also prepares camera 
 pipelines in the background, as `View` does. The device permits shader fallbacks in both modes.
 The measure still uses synchronous `Renderer.render`, not `View`'s request and publication path.
 `full_detail_us` describes image and mesh residency; it does not prove that every surface has its
-final material. At that frame, `full_frame_pending_fallback_shaders` counts fallback pipelines
-whose shaders are cooking; `full_frame_prepared_pipelines` and `full_frame_adopted_pipelines` are
-cumulative counts. A zero pending-fallback count does not include every deferred native pipeline.
+final material. At that frame, `full_frame_pending_material_pipelines` counts material pipeline
+jobs not yet published; `full_frame_prepared_pipelines` and `full_frame_adopted_pipelines` are
+cumulative counts. The pending count excludes separately prepared native pipelines. After that
+point the capture waits for prepared pipelines and redraws until two consecutive frames end with
+no material jobs and add no prepared pipelines, so the second consumes the first frame's
+publication. This extra work is part of `shaders_cooked_us`,
+not `full_detail_us`. `capture_readback_us` measures from import until the saved image has been
+read back, including any requested settle frames; missing or failed resources and visual coverage
+still need to be checked separately.
 
 Set `SWAG_PRISM_LOADING_TRACE=1` to print the mesh, region, loader, image and pipeline counters
 for each loading frame. Printing changes the workload; use this trace to diagnose convergence,

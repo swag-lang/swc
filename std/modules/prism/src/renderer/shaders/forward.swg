@@ -199,15 +199,91 @@ struct SurfaceRecord!{Key: u64, Options: u64}
     }
 }
 
-// Fills the G-buffer: the shading normal, the roughness and the metallic of the surface, and how far it moved on the screen since the
-// previous frame.
-#[Swag.Shader.Fragment]
-func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->SurfaceRecord!{Key, Options}
+// What the G-buffer keeps of a material.
+struct SurfaceGuides
+{
+    surface: F32x4     // Octahedral normal, perceptual roughness, metallic.
+
+    #[Swag.Shader.Smooth(2)]
+    reflectance: F32x4     // Diffuse albedo, then what the diffuse light can expect of the surface.
+}
+
+// Returns what the screen-space passes read of an evaluated material.
+func surfaceGuides(reader: *const MaterialReader, core: *const SurfaceCore)->SurfaceGuides
+{
+    let isUnlit = reader.key.has(SurfaceKey.Unlit)
+    let packed  = encodeOctahedral(core.normal)
+    var result: #returntype
+    result.surface = [packed.x, packed.y, isUnlit ? 1 : core.roughness, isUnlit ? 0 : core.metallic]
+    if not isUnlit
+    {
+        let through = reader.transmission()
+        let spread  = (reader.material.surfaceFlags & 4) != 0 ? 0.0_f32 : reader.diffuseTransmission()
+        let albedo  = core.baseColor * (1 - core.metallic) * (1 - core.f0 * core.specular) * ((1 - through) * (1 - spread))
+
+        // Hits on an emitter need the light of the previous frame, which includes its own emission. The full alpha tells the compact
+        // receiver of ReSTIR a standard dielectric: another Fresnel term needs the record of the material, but still accepts probes.
+        // 255 and 254 are for an opaque reflection, 253 and 252 for a diffuse lobe behind.
+        let isStandard = core.specular == 1 and Swag.vecAll(Swag.abs(core.f0 - 0.04) <= 1e-6)
+        let eligible   = ((isStandard ? 255.0_f32 : 254.0) - (spread > 0 ? 2.0_f32 : 0.0)) / 255
+        result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission(core) > 0) ? 0 : eligible)
+    }
+
+    return result
+}
+
+// Returns how far a point moved on the screen since the previous frame, from its clip position `now` and the one `before`, both
+// without jitter.
+private func surfaceMotion(now, before: F32x4, material: *const MaterialConstants, frame: *const FrameConstants)->F32x4
 {
     // Share of the history that the temporal resolves drop where a surface shows a view: most of it, so that the content of the view
     // leaves no trail, but not all, so that the jitter of its edges still resolves a little.
     const ViewReactive = 0.9_f32
 
+    // W is the view depth of the place where the skinned or morphed point was, or Z gives it in an orthographic view. The current point
+    // cannot give it, so it is kept with the motion.
+    let depth      = frame.lens.w == 0 ? before.w : frame.lens.z + (before.z * 0.5 + 0.5) * frame.lens.w
+    let wasVisible = depth > 0
+    let velocity   = wasVisible ? (now.xy / now.w - before.xy / before.w) * 0.5 : splat2(0)
+
+    // The lit copy keeps this mark with the new color for screen rays in the next frame.
+    let publication  = material.imagePublication
+    let previous     = frame.imagePublications.xy
+    let hasImageEdit = publication.y > previous.y or (publication.y == previous.y and publication.x > previous.x)
+    let reactive     = hasImageEdit ? 1.0_f32 : (cast #bit (u32, material.emissive.w) != 0 ? ViewReactive : 0)
+    return [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, reactive]
+}
+
+// What the G-buffer pass writes of a surface whose material the resolve of the visibility buffer evaluates.
+struct MotionRecord
+{
+    #[Swag.Shader.Smooth(1)]
+    motion: F32x4
+
+    #[Swag.Shader.Flat(3)]
+    visibility: U32x2
+}
+
+// Stores which triangle of which draw covers each pixel, and how far it moved.
+#[Swag.Shader.Fragment]
+func recordMotion!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->MotionRecord
+{
+    let push   = ref given
+    let frame  = frameAt(push.frame)
+    let reader = materialReader!{Key, Options}(ref input, push, frame)
+    if (SurfaceKey{Key}).alphaMode() == .Mask and reader.baseColor().w < reader.alphaCutoff()
+    {
+        Swag.Shader.discardFragment()
+    }
+
+    return {surfaceMotion(input.currentClip, input.previousClip, reader.material, frame), identity(input.visibilityDraw)}
+}
+
+// Fills the G-buffer: the shading normal, the roughness and the metallic of the surface, and how far it moved on the screen since the
+// previous frame.
+#[Swag.Shader.Fragment]
+func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->SurfaceRecord!{Key, Options}
+{
     let push    = ref given
     let key     = SurfaceKey{Key}
     let options = SurfaceOptions{Options}
@@ -222,7 +298,6 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     var reader  = materialReader!{Key, Options}(ref input, push, frame)
     reader.isFront = isFront
     reader.applyParallax(normal, input.tangent, frame.towardCamera(input.place))
-    let material  = reader.material
     let baseColor = reader.baseColor()
     if key.alphaMode() == .Mask and baseColor.w < reader.alphaCutoff()
     {
@@ -230,30 +305,14 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
         Swag.Shader.demoteFragment()
     }
 
-    let shape = surfaceFrame(normal, input.tangent, isFront)
-    var core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
-    if key.has(SurfaceKey.Unlit)
-    {
-        core.roughness = 1
-        core.metallic  = 0
-    }
-
+    let shape  = surfaceFrame(normal, input.tangent, isFront)
+    let core   = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
+    let guides = surfaceGuides(ref reader, ref core)
     var result: #returntype
+    result.surface = guides.surface
     #static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
     {
-        if not key.has(SurfaceKey.Unlit)
-        {
-            let through = reader.transmission()
-            let spread  = (reader.material.surfaceFlags & 4) != 0 ? 0.0_f32 : reader.diffuseTransmission()
-            let albedo  = core.baseColor * (1 - core.metallic) * (1 - core.f0 * core.specular) * ((1 - through) * (1 - spread))
-
-            // Hits on an emitter need the light of the previous frame, which includes its own emission. The full alpha tells the compact
-            // receiver of ReSTIR a standard dielectric: another Fresnel term needs the record of the material, but still accepts probes.
-            // 255 and 254 are for an opaque reflection, 253 and 252 for a diffuse lobe behind.
-            let isStandard = core.specular == 1 and Swag.vecAll(Swag.abs(core.f0 - 0.04) <= 1e-6)
-            let eligible   = ((isStandard ? 255.0_f32 : 254.0) - (spread > 0 ? 2.0_f32 : 0.0)) / 255
-            result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission(ref core) > 0) ? 0 : eligible)
-        }
+        result.reflectance = guides.reflectance
     }
 
     #static if SurfaceOptions{Options}.hasIdentity({Key})
@@ -261,26 +320,12 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
         result.visibility = identity(input.visibilityDraw)
     }
 
-    let packed = encodeOctahedral(core.normal)
-    result.surface = [packed.x, packed.y, core.roughness, core.metallic]
     if frame.exposure.w > 0
     {
         let code = input.clusterTag == 0 ? 0_u32 : 1_u32 + ((input.clusterTag >> 1) % 1023_u32)
-        result.surface = [packed.x, packed.y, cast(f32, code) / 1023, 1]
+        result.surface = [guides.surface.x, guides.surface.y, cast(f32, code) / 1023, 1]
     }
 
-    // W is the view depth of the place where the skinned or morphed point was, or Z gives it in an orthographic view. The current point
-    // cannot give it, so it is kept with the motion.
-    let now        = input.currentClip
-    let before     = input.previousClip
-    let depth      = frame.lens.w == 0 ? before.w : frame.lens.z + (before.z * 0.5 + 0.5) * frame.lens.w
-    let wasVisible = depth > 0
-    let velocity   = wasVisible ? (now.xy / now.w - before.xy / before.w) * 0.5 : splat2(0)
-    // The lit copy keeps this mark with the new color for screen rays in the next frame.
-    let publication  = material.imagePublication
-    let previous     = frame.imagePublications.xy
-    let hasImageEdit = publication.y > previous.y or (publication.y == previous.y and publication.x > previous.x)
-    let reactive     = hasImageEdit ? 1.0_f32 : (cast #bit (u32, material.emissive.w) != 0 ? ViewReactive : 0)
-    result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, reactive]
+    result.motion = surfaceMotion(input.currentClip, input.previousClip, reader.material, frame)
     return result
 }

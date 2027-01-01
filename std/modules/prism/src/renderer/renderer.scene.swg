@@ -431,6 +431,10 @@ impl Renderer
                 if visibility
                 {
                     discard try .pipelineFor(ref base, .Visibility, false, deformed, baseOnly: true)
+                    if .visibilityInGBuffer and not deformed and .materialOnce and .device.features().independentColorWrites
+                    {
+                        discard try .pipelineFor(ref base, .Visibility, false, false, motionOnly: true)
+                    }
                 }
             }
         }

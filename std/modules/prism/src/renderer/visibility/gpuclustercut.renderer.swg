@@ -851,7 +851,6 @@ impl Renderer
 
             let shading    = pipelines.shading
             let depth      = pipelines.depth
-            let gbuffer    = pipelines.gbuffer
             let visibility = pipelines.visibility
 
             // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
@@ -861,6 +860,8 @@ impl Renderer
             {
                 resolve = PipelineCache.Missing
             }
+
+            let gbuffer = resolve != PipelineCache.Missing ? pipelines.gbuffer : try .unrecordedGBuffer(gpu, pipelines, false, head.mirrored, false, false, true)
 
             // With mesh shaders, every pass of the camera draws the bucket through the task and
             // mesh stages, which read the cut's draws.
@@ -891,10 +892,12 @@ impl Renderer
                     let resolved = resolve != PipelineCache.Missing and storage.isValid() ? resolve : PipelineCache.Missing
                     .shadesForward = .shadesForward or not storage.isValid()
                     let meshBuffers: [3] u32 = [storage.index, 0, 0]
+                    let whole     = storage.isValid() ? gbuffer : try .unrecordedGBuffer(gpu, pipelines, true, head.mirrored, false, false, true)
+                    let meshWhole = whole == gbuffer or meshGBuffer == PipelineCache.Missing ? meshGBuffer : try .meshPipelineFor(whole)
 
-                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: gbuffer, chunk: chunk,
+                    culling.buckets.add(CullBucket{primitive: head.item.primitive, depth: depth, shading: shading, gbuffer: whole, chunk: chunk,
                                                    visibility: visibility, resolve: resolved,
-                                                   meshDepth: meshDepth, meshShading: meshShading, meshGBuffer: meshGBuffer,
+                                                   meshDepth: meshDepth, meshShading: meshShading, meshGBuffer: meshWhole,
                                                    meshVisibility: meshVisibility, meshBuffers: meshBuffers})
                 }
             }
@@ -928,7 +931,8 @@ impl Renderer
                         let isStored = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) != null
                         let resolve  = isStored ? pipelines.resolve : PipelineCache.Missing
                         .shadesForward = .shadesForward or (pipelines.resolve != resolve)
-                        culling.buckets.add(CullBucket{primitive: gate.primitive, seededClassic: true, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
+                        let gbuffer = isStored ? pipelines.gbuffer : try .unrecordedGBuffer(gpu, pipelines, pipelines.resolve != resolve, mirrored == 1, false, false, false)
+                        culling.buckets.add(CullBucket{primitive: gate.primitive, seededClassic: true, depth: pipelines.depth, shading: pipelines.shading, gbuffer: gbuffer,
                                                        visibility: pipelines.visibility, resolve: resolve, level: entry})
                     }
                 }
@@ -1080,7 +1084,7 @@ impl Renderer
                 if let found = leaders.tryFind(caster.pipeline)
                 {
                     let head = ref shadowCasters[found.value]
-                    if cast(u64, head.drawRoom) + caster.room <= 8192
+                    if cast(u64, head.drawRoom) + caster.room <= drawLimit
                     {
                         head.drawRoom   += caster.room
                         caster.run      = head.run
@@ -1494,7 +1498,7 @@ impl Renderer
         // leaves it ([[VisibilityPass.MaxIds]]).
         if .visibilityFrame and .drawKeys.count + entries > VisibilityPass.MaxIds
         {
-            .leaveVisibilityBuffer()
+            try .leaveVisibilityBuffer()
         }
 
         // The clusters the views that draw need stream from what the GPU reads back; the CPU no

@@ -1599,7 +1599,7 @@ impl Renderer
                                            level: level,
                                            depth: pipelines.depth,
                                            shading: pipelines.shading,
-                                           gbuffer: pipelines.gbuffer,
+                                           gbuffer: isResolved ? pipelines.gbuffer : try .unrecordedGBuffer(gpu, pipelines, not isStored, mirrored == 1, false, false, false),
                                            visibility: pipelines.visibility,
                                            resolve: isResolved ? pipelines.resolve : PipelineCache.Missing,
                                            position: cast(u32, entries),
@@ -1630,7 +1630,7 @@ impl Renderer
         let total = clusterEntries + entries
         if .visibilityFrame and .drawKeys.count + total + entries > VisibilityPass.MaxIds
         {
-            .leaveVisibilityBuffer()
+            try .leaveVisibilityBuffer()
             for ref bucket in buckets
             {
                 bucket.visibility = PipelineCache.Missing

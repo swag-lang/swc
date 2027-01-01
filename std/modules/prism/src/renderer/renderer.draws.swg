@@ -140,7 +140,9 @@ internal impl Renderer
         if .visibilityWanted and not transparent and not deformed and not cellFade
         {
             resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false, profileParent: profileParent)
-            if .deferredPipelines and try .deferredPipelines.hasPipelineStageFailure(.pipelines.handle(resolve))
+            if .deferredPipelines and
+               (try .deferredPipelines.hasPipelineStageFailure(.pipelines.handle(resolve)) or
+                try .deferredPipelines.hasPipelineStageFailure(.pipelines.handle(try .surfaceCaptureOf(resolve))))
             {
                 resolve = PipelineCache.Missing
             }
@@ -148,12 +150,20 @@ internal impl Renderer
 
         let isResolved = resolve != PipelineCache.Missing and not forward and not .shadesForward
         let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged, baseOnly: isResolved, profileParent: profileParent)
+
+        // The resolve also evaluates the material for the screen-space passes. Until the view draws into the visibility
+        // buffer, and for the colors of the clusters, the G-buffer does with the base permutation.
+        let records  = resolve != PipelineCache.Missing and not forward and .materialOnceActive
+        let clusters = .settings.screenSpace.debugView == .Clusters
+        let gbuffer  = not transparent and screenSpace ?
+                       try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, baseOnly: records or clusters, motionOnly: records and .visibilityInGBuffer, profileParent: profileParent) :
+                       PipelineCache.Missing
         return {shading: shading,
                 resolve: .visibilityFrame ? resolve : PipelineCache.Missing,
                 awaited: isResolved ? resolve : PipelineCache.Missing,
                 depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged, profileParent: profileParent),
-                gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing,
-                visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing}
+                gbuffer: gbuffer,
+                visibility: .visibilityInGBuffer ? gbuffer : not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing}
     }
 
     // Reports whether the camera can draw `gpu` with `pipelines`, and requests what is missing.
@@ -188,7 +198,8 @@ internal impl Renderer
                not .deferredPipelines or
                (.pipelineAdoption and not .visibilityTiles.ready()) or
                try .materialPipelineReady(resolve, ref .pipelines, optional: true) or
-               .deferredPipelines.isCompiling(.pipelines.handle(resolve))
+               .deferredPipelines.isCompiling(.pipelines.handle(resolve)) or
+               .deferredPipelines.isCompiling(.pipelines.handle(try .surfaceCaptureOf(resolve)))
     }
 
     // Reports whether the forward pipeline `shading` has the look of the material that `resolve` shades.
@@ -257,7 +268,7 @@ internal impl Renderer
     {
         let missing = PipelineCache.Missing
         return (shades and .pipelines.key(pipelines.shading).isNeutral()) or
-               (pipelines.gbuffer != missing and .pipelines.key(pipelines.gbuffer).isNeutral())
+               (pipelines.gbuffer != missing and .pipelines.key(pipelines.gbuffer).isNeutral() and not .pipelines.key(pipelines.gbuffer).isMotionOnly())
     }
 
     // Request each active capture variant once. An integrated capture also keeps the ordinary
@@ -279,11 +290,12 @@ internal impl Renderer
         }
 
         .visibilityChecks[primitive] |= bit
-        let capture = try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged)
+        let records = .visibilityInGBuffer and .materialOnceActive and not deformed and not cellFade
+        let capture = try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, baseOnly: records, motionOnly: records)
         var ready   = try .materialPipelineReady(capture, ref .pipelines, optional: true)
         if .visibilityInGBuffer
         {
-            let base = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, plainGBuffer: true)
+            let base = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, baseOnly: records, plainGBuffer: true)
             ready = (try .materialPipelineReady(base, ref .pipelines)) and ready
         }
 
@@ -427,6 +439,9 @@ internal impl Renderer
                                       .device.features().maxColorImages >= 4
         }
 
+        .materialOnceActive = .materialOnce and not pickOnly and .splitVisibilityActive and .visibilityWanted and .visibilityJoinsGBuffer and
+                              features.independentColorWrites and .settings.screenSpace.debugView != .Clusters
+
         if .splitVisibilityActive and .visibilityWanted
         {
             .prepareVisibilityLight()
@@ -568,7 +583,7 @@ internal impl Renderer
 
             var shading    = pipelines.shading
             let depth      = pipelines.depth
-            let gbuffer    = pipelines.gbuffer
+            var gbuffer    = pipelines.gbuffer
             let visibility = pipelines.visibility
 
             // The resolve shades the draws whose triangles it can fetch: those of an undeformed
@@ -592,15 +607,27 @@ internal impl Renderer
             let isStored = resolve != PipelineCache.Missing and .visibilityStorage(gpu, level) != null
             if resolve != PipelineCache.Missing and (fading or not isStored)
             {
-                let own = try .pipelineFor(gpu, .Opaque, mirrored, false, false, paged, profileParent: drawsMark)
-                if isStored and not .isOwnShading(own, resolve)
+                let own    = try .pipelineFor(gpu, .Opaque, mirrored, false, false, paged, profileParent: drawsMark)
+                let guides = try .unrecordedGBuffer(gpu, pipelines, true, mirrored, false, false, paged)
+                let isOwn  = .isOwnShading(own, resolve) and
+                             (not .materialOnceActive or
+                              guides == PipelineCache.Missing or
+                              (.isOwnShading(guides, resolve) and .pipelines.key(guides).textureMask() == .pipelines.key(resolve).textureMask()))
+                if isStored and not isOwn
                 {
                     fading = false
                 }
                 else
                 {
                     shading = own
+                    gbuffer = guides
                 }
+            }
+
+            let isRecorded = isStored and not fading and try .materialPipelineReady(resolve, ref .pipelines, optional: true)
+            if isStored and not fading and not isRecorded
+            {
+                gbuffer = try .unrecordedGBuffer(gpu, pipelines, false, mirrored, false, false, paged)
             }
 
             .drawnTriangles  += (level == NoLevel ? gpu.indexCount : .meshLevels[level].indexCount) / 3
@@ -647,18 +674,15 @@ internal impl Renderer
             // undeformed primitive or of one of its classic levels of detail, out of a crossfade.
             // The others, the packed cluster pages of the CPU's cut among them, keep their forward
             // shading.
-            if isStored and not fading
+            if isRecorded
             {
-                if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
-                {
-                    // A masked draw whose alpha the software rasterization cannot read stays on the
-                    // hardware, as does a level the mesh stages draw with the clusters around it.
-                    let state = .drawPipelines.backPtr()
-                    state.resolve  = resolve
-                    state.software = softwareRaster and
-                                     VisibilityRaster.rasterizes(.pipelines.key(resolve)) and
-                                     state.meshVisibility == PipelineCache.Missing
-                }
+                // A masked draw whose alpha the software rasterization cannot read stays on the
+                // hardware, as does a level the mesh stages draw with the clusters around it.
+                let state = .drawPipelines.backPtr()
+                state.resolve  = resolve
+                state.software = softwareRaster and
+                                 VisibilityRaster.rasterizes(.pipelines.key(resolve)) and
+                                 state.meshVisibility == PipelineCache.Missing
             }
 
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.

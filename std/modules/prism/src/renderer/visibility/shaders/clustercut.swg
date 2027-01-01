@@ -1185,22 +1185,31 @@ private impl ClusterCutPush
         return .isSecond() ? .work().phaseBegin : 0
     }
 
-    // Returns the group of an entry of the queue with its marks, and loads its view, or returns `CutNone` past the end.
-    mtd const loadEntry(at, end: u32, view: *ClusterView)->u32
+    // Returns the view and the group with its marks of an entry of the queue, or `CutNone` as the group past the end.
+    //
+    // A view is long to load: a step that leaves most entries alone reads the entry first.
+    mtd const entryAt(at, end: u32)->U32x2
     {
         if at >= end
         {
-            return CutNone
+            return [0, CutNone]
         }
 
         let outputs = .outputs.items()
         let queue   = .frame().queue
-        .loadView(outputs[queue + at * 2], view)
-        return outputs[queue + at * 2 + 1]
+        return [outputs[queue + at * 2], outputs[queue + at * 2 + 1]]
     }
 
-    // Returns the entry of the invocation in the part of the queue of the step.
-    mtd const loadOwnEntry(view: *ClusterView)->u32 => .loadEntry(.queueBegin() + invocationIndex(), .queueLength(), view)
+    // Returns the same of the invocation in the part of the queue of the step.
+    mtd const ownEntry()->U32x2 => .entryAt(.queueBegin() + invocationIndex(), .queueLength())
+
+    // Returns the value of the group of an entry, as [[valueOf]] does once the view is loaded.
+    mtd const listedValue(listed: U32x2)->u32
+    {
+        let drawn = .resolvedOf(listed.x)
+        let group = listed.y & GroupMask
+        return group >= drawn.firstGroup ? .outputs[drawn.values + group - drawn.firstGroup] : 0
+    }
 
     // Resolves a view, and queues its root, which every cut refines. A view that draws its classic level for lack of room queues nothing.
     mtd const setupView()
@@ -1249,9 +1258,16 @@ private impl ClusterCutPush
     //
     mtd const testGroup()
     {
+        let listed = .entryAt(invocationIndex(), .work().phaseBegin)
+        let entry  = listed.y
+        if entry == CutNone or entry & IsTested == 0
+        {
+            return
+        }
+
         var view: ClusterView
-        let entry = .loadEntry(invocationIndex(), .work().phaseBegin, ref view)
-        if entry == CutNone or not view.hides or entry & IsTested == 0
+        .loadView(listed.x, ref view)
+        if not view.hides
         {
             return
         }
@@ -1276,14 +1292,16 @@ private impl ClusterCutPush
     // Visits the groups that produced the children of an entry of the wave.
     mtd const expandWave()
     {
-        var view: ClusterView
-        let work  = .work()
-        let entry = .loadEntry(work.waveBegin + invocationIndex(), work.waveEnd, ref view)
+        let work   = .work()
+        let listed = .entryAt(work.waveBegin + invocationIndex(), work.waveEnd)
+        let entry  = listed.y
         if entry == CutNone or entry & Expands == 0
         {
             return
         }
 
+        var view: ClusterView
+        .loadView(listed.x, ref view)
         let record = .groupOf(ref view, entry & GroupMask)
         for child in record.firstChild until record.firstChild + record.childCount
         {
@@ -1299,25 +1317,34 @@ private impl ClusterCutPush
     // visit, since it is above.
     mtd const raiseLevel(level: u32)
     {
-        var view: ClusterView
-        let entry = .loadOwnEntry(ref view)
-        if entry == CutNone
+        let listed = .ownEntry()
+        if listed.y == CutNone
         {
             return
         }
 
-        let record = .groupOf(ref view, entry & GroupMask)
-        let value  = .valueOf(ref view, entry & GroupMask)
-        if record.level != level or value == 0
+        // Every level passes over the whole queue: it reads no more of a view than what tells the groups apart.
+        let value = .listedValue(listed)
+        if value == 0
         {
             return
         }
 
-        let parents = view.tables.parents + record.firstParent
+        let drawn  = .resolvedOf(listed.x)
+        let mesh   = recordAt!{ClusterMesh}(.tables.items(), drawn.mesh * ClusterMeshWords)
+        let record = recordAt!{ClusterGroup}(.tables.items(), mesh.groups + (listed.y & GroupMask) * ClusterGroupWords)
+        if record.level != level
+        {
+            return
+        }
+
+        let outputs = .outputs.items()
+        let values  = drawn.values - drawn.firstGroup
+        let parents = mesh.parents + record.firstParent
         for i in record.parentCount
         {
             let above = .tables[parents + i]
-            discard Swag.Shader.atomicMax(ref .outputs[view.wordOf(above)], value)
+            discard Swag.Shader.atomicMax(ref outputs[values + above], value)
         }
     }
 
@@ -1325,22 +1352,24 @@ private impl ClusterCutPush
     // phase decided, which it drew with.
     mtd const startResident()
     {
-        var view: ClusterView
-        let entry = .loadOwnEntry(ref view)
-        if entry == CutNone or entry & IsRevived != 0
+        let listed = .ownEntry()
+        if listed.y == CutNone or listed.y & IsRevived != 0
         {
             return
         }
 
         let outputs = .outputs.items()
-        let group   = entry & GroupMask
-        let isRoot  = group == view.tables.groupCount - 1
+        let drawn   = .resolvedOf(listed.x)
+        let count   = recordAt!{ClusterMesh}(.tables.items(), drawn.mesh * ClusterMeshWords).groupCount
+        let group   = listed.y & GroupMask
+        let isRoot  = group == count - 1
+        let word    = drawn.values + group - drawn.firstGroup
         if isRoot
         {
-            outputs[view.wordOf(group)] = cast #bit (u32, RootPriority)
+            outputs[word] = cast #bit (u32, RootPriority)
         }
 
-        outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.wordOf(group)] != 0) ? 1 : 0
+        outputs[word + count - drawn.firstGroup] = drawn.flags & CutView.Resident != 0 and (isRoot or outputs[word] != 0) ? 1 : 0
     }
 
     // A group that fails can only cause more failures. Seeing a neighbor before
@@ -1358,13 +1387,19 @@ private impl ClusterCutPush
 
     mtd const removeFailing()
     {
-        var view: ClusterView
-        let entry = .loadOwnEntry(ref view)
-        if entry == CutNone or not view.has(CutView.Resident) or entry & IsRevived != 0
+        // A group that the cut does not refine has nothing to lose.
+        let listed = .ownEntry()
+        let entry  = listed.y
+        if entry == CutNone or
+           entry & IsRevived != 0 or
+           .resolvedOf(listed.x).flags & CutView.Resident == 0 or
+           .listedValue(listed) == 0
         {
             return
         }
 
+        var view: ClusterView
+        .loadView(listed.x, ref view)
         if .pruneGroup(ref view, entry & GroupMask)
         {
             discard Swag.Shader.atomicOr(ref .work().removed, 1)
@@ -1482,12 +1517,15 @@ private impl ClusterCutPush
     // keep it refined once its reach shows.
     mtd const emitClusters(isGated: bool)
     {
-        var view: ClusterView
-        let entry = .loadOwnEntry(ref view)
-        if entry == CutNone
+        let listed = .ownEntry()
+        let entry  = listed.y
+        if entry == CutNone or .listedValue(listed) == 0 or (isGated and .resolvedOf(listed.x).gate == CutNone)
         {
             return
         }
+
+        var view: ClusterView
+        .loadView(listed.x, ref view)
 
         let outputs  = .outputs.items()
         let group    = entry & GroupMask
@@ -1679,17 +1717,22 @@ private impl ClusterCutPush
             .work().lateTests = [(groups + rows - 1) / rows, rows, 1]
         }
 
-        var view: ClusterView
-        let entry = .loadOwnEntry(ref view)
-        if entry == CutNone or
-           .occlusion == 0 or view.visibility == CutNone or
-           view.flags & (CutView.Draw | CutView.Shadow) != CutView.Draw
+        let listed = .ownEntry()
+        if listed.y == CutNone or .occlusion == 0
         {
             return
         }
 
+        let drawn = .resolvedOf(listed.x)
+        if drawn.visibility == CutNone or drawn.flags & (CutView.Draw | CutView.Shadow) != CutView.Draw
+        {
+            return
+        }
+
+        var view: ClusterView
+        .loadView(listed.x, ref view)
         let visibility = .visibility.items()
-        let group      = entry & GroupMask
+        let group      = listed.y & GroupMask
         if .valueOf(ref view, group) != 0
         {
             let record = .groupOf(ref view, group)
@@ -1890,48 +1933,75 @@ private func clipPlanes(view: *ClusterView, toClip: Columns4x4, bounds: CornerBo
     view.planes[5] = unitPlane(w - z + dz)
 }
 
-// Runs a step of the cut.
+// The steps of the cut ([[ClusterCutStep]]), each in a stage of its own: a stage that held them all would keep, for the smallest, the
+// registers of the largest.
+
 #[Swag.Shader.Compute(64)]
-func cutClusters(push: ClusterCutPush)
+func resolveViews(push: ClusterCutPush)
 {
-    let step     = push.step & 0x3F
-    let argument = push.step >> 8
-    switch step
+    push.setupView()
+}
+
+#[Swag.Shader.Compute(64)]
+func expandGroups(push: ClusterCutPush)
+{
+    push.expandWave()
+}
+
+#[Swag.Shader.Compute(64)]
+func raiseGroups(push: ClusterCutPush)
+{
+    push.raiseLevel(push.step >> 8)
+}
+
+#[Swag.Shader.Compute(64)]
+func startResidents(push: ClusterCutPush)
+{
+    push.startResident()
+}
+
+#[Swag.Shader.Compute(64)]
+func removeGroups(push: ClusterCutPush)
+{
+    push.removeFailing()
+}
+
+#[Swag.Shader.Compute(64)]
+func convergeViews(push: ClusterCutPush)
+{
+    push.convergeView()
+}
+
+#[Swag.Shader.Compute(64)]
+func emitGroups(push: ClusterCutPush)
+{
+    push.emitClusters((push.step & 0x3F) == cast(u32, ClusterCutStep.GatedEmit))
+}
+
+#[Swag.Shader.Compute(64)]
+func clearGroups(push: ClusterCutPush)
+{
+    push.clearVisibility()
+}
+
+#[Swag.Shader.Compute(64)]
+func gateViews(push: ClusterCutPush)
+{
+    push.gateView()
+}
+
+#[Swag.Shader.Compute(64)]
+func testGroups(push: ClusterCutPush)
+{
+    push.testGroup()
+}
+
+// Every step of one invocation.
+#[Swag.Shader.Compute(64)]
+func dispatchSteps(push: ClusterCutPush)
+{
+    if invocationIndex() == 0
     {
-    case cast(u32, ClusterCutStep.Setup):
-        push.setupView()
-
-    case cast(u32, ClusterCutStep.Expand):
-        push.expandWave()
-
-    case cast(u32, ClusterCutStep.Raise):
-        push.raiseLevel(argument)
-
-    case cast(u32, ClusterCutStep.Resident):
-        push.startResident()
-
-    case cast(u32, ClusterCutStep.Remove):
-        push.removeFailing()
-
-    case cast(u32, ClusterCutStep.Converge):
-        push.convergeView()
-
-    case cast(u32, ClusterCutStep.Emit), cast(u32, ClusterCutStep.GatedEmit):
-        push.emitClusters(step == cast(u32, ClusterCutStep.GatedEmit))
-
-    case cast(u32, ClusterCutStep.Clear):
-        push.clearVisibility()
-
-    case cast(u32, ClusterCutStep.Gate):
-        push.gateView()
-
-    case cast(u32, ClusterCutStep.Test):
-        push.testGroup()
-
-    default:
-        if invocationIndex() == 0
-        {
-            push.setDispatches(step, argument)
-        }
+        push.setDispatches(push.step & 0x3F, push.step >> 8)
     }
 }

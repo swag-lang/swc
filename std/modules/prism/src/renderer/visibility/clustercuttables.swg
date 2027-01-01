@@ -54,7 +54,7 @@ struct ClusterCutTables
     dirty:            Array!{u32}        // Meshes whose updated residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
     levels:         u32                    // The most levels of a hierarchy, which bound the waves of the cut's traversal.
-    pipelines:      [3] PipelineHandle     // The reset, the cut, then the occlusion test of the second phase.
+    pipelines:      [ClusterCutTables.ModeCount] PipelineHandle     // The reset, the occlusion test, then the steps of the cut.
 }
 
 impl ClusterCutTables
@@ -411,9 +411,33 @@ impl ClusterCutTables
         .dirty.clear()
     }
 
-    // The reset, the cut, then the occlusion test.
-    const ModeCount = 3
-    private const SwagStages: [ModeCount] StageSource = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
+    // The reset, the occlusion test, then the steps of the cut ([[modeOf]]).
+    const ModeCount = 13
+    const ResetMode = 0
+    const TestMode  = 1
+    private const SwagStages: [ModeCount] StageSource = #run [swagStageOf("resetCut"), swagStageOf("testClusters"), swagStageOf("dispatchSteps"),
+                                                              swagStageOf("resolveViews"), swagStageOf("expandGroups"), swagStageOf("raiseGroups"),
+                                                              swagStageOf("startResidents"), swagStageOf("removeGroups"), swagStageOf("convergeViews"),
+                                                              swagStageOf("emitGroups"), swagStageOf("clearGroups"), swagStageOf("gateViews"), swagStageOf("testGroups")]
+
+    // Returns the pass that runs a step of the cut.
+    func modeOf(step: Shading.ClusterCutStep)->u64
+    {
+        switch step
+        {
+        case .Setup:            return 3
+        case .Expand:           return 4
+        case .Raise:            return 5
+        case .Resident:         return 6
+        case .Remove:           return 7
+        case .Converge:         return 8
+        case .Emit, .GatedEmit: return 9
+        case .Clear:            return 10
+        case .Gate:             return 11
+        case .Test:             return 12
+        default:                return 2
+        }
+    }
 
     // Returns the text of a stage of the cut.
     private func swagStageOf(entry: string)->StageSource
@@ -427,7 +451,7 @@ impl ClusterCutTables
         return {compute: SwagStages[mode], name: "clustercut.comp"}
     }
 
-    // The first resident page can arrive mid-frame. Start its three compute
+    // The first resident page can arrive mid-frame. Start its compute
     // stages with instance culling to avoid compiling on that draw.
     func queuePipelines(device: Gpu.IPipelinePreparation)
         where ends any DebugDraw.Hud.groups
@@ -452,9 +476,9 @@ impl ClusterCutTables
         }
     }
 
-    mtd const ready()->bool => .pipelines[2].isValid()
+    mtd const ready()->bool => .pipelines[ModeCount - 1].isValid()
 
-    // Creates the pipelines of the pass, once: the reset, the cut, then the occlusion test.
+    // Creates the pipelines of the pass, once: the reset, the occlusion test, then the steps of the cut.
     mtd preparePipelines(device: IDevice) fail
     {
         if .ready()

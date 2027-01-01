@@ -263,6 +263,7 @@ func requireSurfaceTones(image: *const Pixel.Image)
     scene.materials[0] = material
     scene.materials[1] = material
 
+    renderer.materialOnce = false
     renderer.splitVisibility = false
     let original = trial.render(ref scene, settings)
     requireSurfaceTones(ref original)
@@ -281,4 +282,83 @@ func requireSurfaceTones(image: *const Pixel.Image)
         }
     }
     Swag.require(largest <= 1, "the split preserves lighting with the G-buffer")
+}
+
+// The screen-space passes read the materials that the resolve evaluates as they read those of the rasterization: a standard
+// one, a cutout, and a layered one that lights itself.
+#[Swag.TestTag("visibility.split.guides")]
+#test
+{
+    let device = openStageDevice()
+    defer CpuDevice.close(device)
+    var renderer = expect createLightingRenderer(device)
+    var trial = LightTrial{device, ref renderer}
+    var settings = openSettings()
+    settings.visibilityBuffer = true
+    settings.screenSpace.enabled = true
+    settings.screenSpace.diffuse.enabled = false
+    settings.environmentIntensity = 1
+    var scene = layeredScene()
+    var material = bodyOf()
+    material.normalScale = 0.5
+    material.roughness = 0.2
+    readMaps(ref material, [.BaseColor, .Normal, .MetallicRoughness])
+    scene.materials[0] = material
+    var masked = material
+    masked.alphaMode = .Mask
+    masked.alphaCutoff = 0.6
+    scene.materials[1] = masked
+
+    var previous = 0_u64
+    for layered in [false, true]
+    {
+        if layered
+        {
+            material.clearcoat = {factor: 0.8, roughness: 0.2}
+            scene.materials[0] = material
+        }
+
+        for reflections in [false, true]
+        {
+            settings.screenSpace.occlusion.enabled   = not reflections
+            settings.screenSpace.reflections.enabled = reflections
+            renderer.materialOnce = false
+            discard trial.render(ref scene, settings)
+            let original = trial.render(ref scene, settings)
+            requireSurfaceTones(ref original)
+            Swag.require(renderer.visibilityInGBuffer and not renderer.materialOnceActive)
+            renderer.materialOnce = true
+            discard trial.render(ref scene, settings)
+            let once = trial.render(ref scene, settings)
+            Swag.require(renderer.materialOnceActive, "the resolve fills the G-buffer")
+            Swag.require(livePasses(ref renderer, "visibility surface") == 1)
+            var recorded = 0_u32
+            for state in renderer.recordedDraws.pipelines where state.resolve != PipelineCache.Missing
+            {
+                Swag.require(renderer.pipelines.key(state.gbuffer).isMotionOnly(), "the rasterization leaves the material to the resolve")
+                recorded += 1
+            }
+            Swag.require(recorded != 0)
+
+            // The two evaluations differ in the derivatives of the maps at the edges of the triangles.
+            var largest, total: s32
+            var tones = 0_u64
+            for y in original.height
+            {
+                for x in original.width
+                {
+                    let a = original.pixelColor(x, y)
+                    let b = once.pixelColor(x, y)
+                    let delta = Math.max(Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+                    largest = Math.max(largest, delta)
+                    total += delta
+                    tones = tones * 31 + a.r + a.g + a.b
+                }
+            }
+            let pixels = cast(s32, original.width * original.height)
+            Swag.require(tones != previous, "the view reads what the case changes")
+            previous = tones
+            Swag.require(total <= pixels / 4, "the image keeps its surfaces")
+        }
+    }
 }

@@ -175,7 +175,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         entry = isWhole ? "keepDepth" : key.has(ShaderKey.MultisampleBit) and key.alphaMode() == .Mask ? "coverDepth" : "cutDepth"
 
     case .GBuffer:
-        entry = "recordSurface"
+        entry = key.isMotionOnly() ? "recordMotion" : "recordSurface"
 
     case .ShadowFilter:
         entry = "filterLamp"
@@ -211,7 +211,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         options |= Shading.SurfaceOptions.Fallback
     }
 
-    if pass == .GBuffer and hasReflectance
+    if pass == .GBuffer and hasReflectance and not key.isMotionOnly()
     {
         options |= Shading.SurfaceOptions.Reflectance
     }
@@ -259,7 +259,11 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
     {
         if capture
         {
-            entry = "captureVisibilitySurface"
+            entry = key.has(ShaderKey.GuidesBit) ? "recordVisibilitySurface" : "captureVisibilitySurface"
+            if key.storesStandardSurface()
+            {
+                options |= Shading.SurfaceOptions.StoresLight
+            }
         }
         else if storedLighting
         {

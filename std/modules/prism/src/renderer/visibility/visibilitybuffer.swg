@@ -235,9 +235,9 @@ struct VisibilitySurfacePass
 {
     renderer:       *const Renderer
     frame:          Shading.FrameConstants
-    color:          GraphResource
+    target:         GraphResource     // The scene color, left as it is, or the G-buffer whose material images the pass fills.
     materialBuffer: GraphResource
-    surface:        GraphResource
+    surface:        GraphResource     // None when every material of the view lights itself.
     tiles:          VisibilityTileFrame
     pipelines:      [..] const PipelineHandle = []
 }
@@ -252,15 +252,20 @@ impl IRenderPass for VisibilitySurfacePass
         constants.forward.frame = graph.writeRecord(commands, frame)
         constants.visibility = [graph.bufferDescriptor(.tiles.decoded).index, draws.visibilityDraws, 0, 0]
         constants.tiles = [graph.bufferDescriptor(.tiles.lists).index, .tiles.tiles, .tiles.tilesPerRow, .tiles.packedBits]
-        constants.size = [.tiles.width, .tiles.height, 0, graph.bufferDescriptor(.surface).index]
-        Swag.require(constants.size.w != 0, "the visibility surface buffer has a descriptor")
+        constants.size = [.tiles.width, .tiles.height, 0, 0]
+        if .surface.isValid()
+        {
+            constants.size[3] = graph.bufferDescriptor(.surface).index
+            Swag.require(constants.size.w != 0, "the visibility surface buffer has a descriptor")
+        }
+
         if .materialBuffer.isValid()
         {
             constants.visibility[3] = graph.colorDescriptor(.materialBuffer, 0).index
             constants.size[2] = .renderer.screenSpace.nearest.index
         }
 
-        commands.resumePass(graph.target(.color))
+        commands.resumePass(graph.target(.target))
         for pipeline, group in .pipelines where pipeline.isValid()
         {
             constants.visibility[2] = cast(u32, group + 1)
@@ -521,7 +526,7 @@ impl Renderer
            .visibilityRecords.count > range / #sizeof(VisibilityDraw) or
            blocks.count > range / #sizeof(u32)
         {
-            .leaveVisibilityBuffer()
+            try .leaveVisibilityBuffer()
             return
         }
 
@@ -549,10 +554,38 @@ impl Renderer
         return 0
     }
 
+    // Returns the G-buffer pipeline that writes the material of a draw of `primitive` by `gbuffer`.
+    private mtd wholeGBuffer(primitive, gbuffer: u32)->u32 fail
+    {
+        let key = .pipelines.key(gbuffer)
+        return try .unrecordedGBuffer(ref .primitives[primitive], {gbuffer: gbuffer}, true, key.has(ShaderKey.MirroredBit), false, false, key.has(ShaderKey.PagedBit))
+    }
+
     // Turns the current frame back to the depth prepass and the forward shading of every opaque
     // draw, once its draws are prepared ([[VisibilityPass.MaxIds]]).
-    mtd leaveVisibilityBuffer()
+    mtd leaveVisibilityBuffer() fail
     {
+        // No resolve fills the G-buffer any more.
+        for ref bucket in .gpuCulling.buckets where bucket.gbuffer != PipelineCache.Missing
+        {
+            let whole = try .wholeGBuffer(bucket.primitive, bucket.gbuffer)
+            if whole != bucket.gbuffer
+            {
+                bucket.gbuffer     = whole
+                bucket.meshGBuffer = bucket.meshGBuffer != PipelineCache.Missing ? try .meshPipelineFor(whole) : PipelineCache.Missing
+            }
+        }
+
+        for ref state, index in .drawPipelines where state.gbuffer != PipelineCache.Missing
+        {
+            let whole = try .wholeGBuffer(.drawItems[index].primitive, state.gbuffer)
+            if whole != state.gbuffer
+            {
+                state.gbuffer     = whole
+                state.meshGBuffer = state.meshGBuffer != PipelineCache.Missing ? try .meshPipelineFor(whole) : PipelineCache.Missing
+            }
+        }
+
         .visibilityFrame         = false
         .drawsVisibility         = false
         .shadesForward           = true

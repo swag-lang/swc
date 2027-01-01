@@ -48,6 +48,7 @@ impl SurfaceOptions
     const Paged       = 0x8000_u64     // The clusters are packed pages.
     const SunOnly     = 0x10000_u64    // A single directional light with classic shadow maps.
     const VirtualTextureFeedback = 0x20000_u64 // The shading pass can record missing virtual pages.
+    const StoresLight = 0x40000_u64    // The captured surface is kept for the shared lighting too.
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0

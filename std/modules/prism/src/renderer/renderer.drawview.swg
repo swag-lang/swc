@@ -1644,7 +1644,8 @@ internal impl Renderer
             // Select the standard permutations whose complete surface can be recorded.
             let features = me.device.features()
             let pixelCount = cast(u64, d.width) * d.height
-            if d.tiles.lightingGroup != 0
+            let fillsGuides = me.materialOnceActive and me.visibilityInGBuffer and d.tiles.isValid() and not me.visibilityGroups.isEmpty()
+            if d.tiles.lightingGroup != 0 or fillsGuides
             {
                 Swag.require(d.sceneColorDesc.format == .Rgba16Float and features.fragmentStores and
                              pixelCount <= features.maxStorageBufferBytes / #sizeof(Shading.StoredVisibilitySurface),
@@ -1659,6 +1660,11 @@ internal impl Renderer
                     let key = me.pipelines.key(pipeline)
                     if not key.storedSurface
                     {
+                        if fillsGuides
+                        {
+                            captures[group] = me.pipelines.handle(try me.surfaceCaptureOf(pipeline))
+                        }
+
                         continue
                     }
 
@@ -1671,26 +1677,36 @@ internal impl Renderer
                 {
                     forwardPass.splitLights = lights.toSlice()
                     forwardPass.splitSurface = .createBuffer("visibility surface", {size: pixelCount * #sizeof(Shading.StoredVisibilitySurface), usage: .Storage})
+                }
+
+                if selected or fillsGuides
+                {
+                    let target = fillsGuides ? d.gbuffer : d.sceneColor
                     let surfacePass = ref passes.visibilitySurface
-                    deref surfacePass = {renderer: me, frame: forwardPass.frame, color: d.sceneColor, materialBuffer: me.visibilityInGBuffer ? d.gbuffer : {},
+                    deref surfacePass = {renderer: me, frame: forwardPass.frame, target: target, materialBuffer: me.visibilityInGBuffer and not fillsGuides ? d.gbuffer : {},
                                          surface: forwardPass.splitSurface, tiles: d.tiles, pipelines: captures.toSlice()}
                     let surface = .addPass("visibility surface", recordSlots: 1)
                     me.useVirtualTextureFeedback(d, surface)
                     readViewTextures(graph, surface, d.inputs.toSlice())
                     readViewTextures(graph, surface, d.wetnessInputs.toSlice())
                     readCulledDraws(graph, surface, d.culled)
-                    .read(surface, d.sceneColor)
+                    .read(surface, target)
                     .read(surface, d.visibility)
                     .read(surface, d.tiles.decoded)
                     .read(surface, d.tiles.lists)
                     .use(surface, d.tiles.arguments, .IndirectArgument)
                     .read(surface, d.tiles.arguments)
-                    if me.visibilityInGBuffer
+                    if surfacePass.materialBuffer.isValid()
                     {
-                        .read(surface, d.gbuffer)
+                        .read(surface, surfacePass.materialBuffer)
                     }
-                    .write(surface, forwardPass.splitSurface)
-                    .write(surface, d.sceneColor)
+
+                    if selected
+                    {
+                        .write(surface, forwardPass.splitSurface)
+                    }
+
+                    .write(surface, target)
                     recorders.add(surfacePass)
                 }
             }
@@ -2625,6 +2641,7 @@ internal impl Renderer
         {
             // Keep visibility and streaming feedback, but skip the lit image that
             // the inspection pass would replace in its entirety.
+            try .declareViewSurfaces(ref d)
             try .declareViewScreenSpace(ref d)
             .screenSpace.gbuffer     = d.gbuffer
             .screenSpace.diagnostics = {}

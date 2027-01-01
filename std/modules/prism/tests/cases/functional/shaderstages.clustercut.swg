@@ -91,7 +91,7 @@ using Core, Core.Math
                                       levels: 6,
                                       viewSize: [ScreenScene.Width, ScreenScene.Height],
                                       pyramidSize: [ScreenScene.PyramidWidth, ScreenScene.PyramidHeight]}
-    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(2), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
+    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(ClusterCutTables.TestMode), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
     {
         push.tables     = tables[0]
         push.residency  = tables[1]
@@ -179,7 +179,7 @@ using Core, Core.Math
     trial.add(output.toSlice())
     trial.add(draws.toSlice())
     let push = Shading.ClusterCutPush{seedBase: seedBase, seedTable: primitiveAt, seedCapacity: Seeds, cutStamp: 1, step: cast(u32, Shading.ClusterCutStep.Setup)}
-    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(1), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
+    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(ClusterCutTables.modeOf(.Setup)), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
     {
         push.tables    = tables[0]
         push.views     = tables[1]
@@ -250,7 +250,7 @@ using Core, Core.Math
     trial.add(output.toSlice())
     trial.add(draws.toSlice())
     let push = Shading.ClusterCutPush{seedBase: seedBase, seedTable: primitiveAt, seedCapacity: Seeds, cutStamp: 1, step: cast(u32, Shading.ClusterCutStep.Setup)}
-    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(1), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
+    trial.run!{Shading.ClusterCutPush}(ClusterCutTables.shaders(ClusterCutTables.modeOf(.Setup)), push, func(push: *Shading.ClusterCutPush, tables: [..] const u32)
     {
         push.tables    = tables[0]
         push.views     = tables[1]

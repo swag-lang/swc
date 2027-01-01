@@ -70,6 +70,8 @@ impl ShaderKey
     // This bit is interpreted by the pass that uses it.
     const GBufferNormalBit   = 1_u64 << 58     // The visibility resolve reads the normal and roughness captured with its IDs.
     const OpaqueSunOnlyBit   = 1_u64 << 58     // Opaque raster shading reads a single sun and its classic shadow maps.
+    const MotionOnlyBit      = 1_u64 << 58     // The G-buffer draw leaves its surface to the visibility resolve ([[motionOf]]).
+    const GuidesBit          = FilteredLightBit     // A stored surface, which has no light, also fills the material images of the G-buffer.
     const SurfaceLayersBit   = Shading.SurfaceKey.SurfaceLayers     // Project local surface layers into this material.
     const FiberBit           = 1_u64 << 60     // Light scatters around the axis of a dielectric fiber.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
@@ -273,9 +275,26 @@ impl ShaderKey
                            FlatNormalBit |
                            MultisampleBit |
                            PrimitiveMask |
-                           LevelFadeBit
+                           LevelFadeBit |
+                           (pass == .GBuffer ? MotionOnlyBit : 0)
         return {.bits & kept, .drawPages, .virtualBaseColor, 0, .storedSurface}
     }
+
+    // Returns the G-buffer variant that writes the depth, the identity and the motion alone. `coverage` is the key of the same
+    // draw in the visibility pass, which keeps no more of the material than its cutout.
+    func motionOf(coverage: ShaderKey)->ShaderKey
+    {
+        var result = coverage
+        result.bits = (coverage.bits & ~(7_u64 << PassShift)) | VisibilityBit | MotionOnlyBit | (cast(u64, ShadingPass.GBuffer) << PassShift)
+        if result.alphaMode() != .Mask
+        {
+            result.virtualBaseColor = false
+        }
+
+        return result
+    }
+
+    mtd const isMotionOnly()->bool => .pass() == .GBuffer and .has(MotionOnlyBit)
 
     mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
 

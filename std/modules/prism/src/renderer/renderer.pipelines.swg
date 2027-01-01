@@ -135,7 +135,7 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false, plainGBuffer = false, profileParent: ProfileJob = {})->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false, plainGBuffer = false, motionOnly = false, profileParent: ProfileJob = {})->u32 fail
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
@@ -163,12 +163,17 @@ internal impl Renderer
         }
 
         let samples = .deferredPipelines?.supportedSamples(.drawSamples) orelse .drawSamples
-        var key = ShaderKey.forPass(bits, pass, mirrored, samples > 1)
+        Swag.assert(not motionOnly or integratedCapture, "the motion alone is captured with the identity")
+        var key = ShaderKey.forPass(bits, motionOnly ? .Visibility : pass, mirrored, samples > 1)
         key.drawPages = .viewPreparation.drawPages
         key.virtualBaseColor = not .virtualTextureMounts.isEmpty() and
                                .materialTable[gpu.material].virtualBaseColor != 0 and
                                not (textures & (1_u64 << cast(u32, TextureSlot.BaseColor)))
-        if integratedCapture
+        if motionOnly
+        {
+            key = ShaderKey.motionOf(key)
+        }
+        else if integratedCapture
         {
             key.bits |= ShaderKey.VisibilityBit
         }
@@ -194,7 +199,7 @@ internal impl Renderer
                      pass == .Transparent or
                      pass == .AlphaCapture or
                      pass == .VisibilityResolve
-        if shades or pass == .GBuffer or .materials[gpu.material].displaced
+        if shades or (pass == .GBuffer and not motionOnly) or .materials[gpu.material].displaced
         {
             key.materialShader = .materials[gpu.material].materialShader
         }
@@ -219,6 +224,13 @@ internal impl Renderer
         {
             key.storedSurface = false
         }
+
+        // The resolve then fills the G-buffer, which holds no normal for it to read.
+        if key.storedSurface and .materialOnceActive
+        {
+            key.bits = (key.bits & ~ShaderKey.GBufferNormalBit) | ShaderKey.GuidesBit
+        }
+
         if .globalIllumination.active and shades and not key.storedSurface
         {
             key.bits |= ShaderKey.ProbesBit
@@ -503,6 +515,13 @@ internal impl Renderer
                 desc.attachments = {color: .Rgba16Float, samples: 1}
                 desc.colorWrite = false
                 desc.shaders.name = "visibility.surface"
+                if key.has(ShaderKey.GuidesBit)
+                {
+                    let target = ScreenSpaceLighting.gbufferDesc(0, 0, true, true)
+                    desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
+                    desc.colorWrite  = true
+                    desc.attachmentWriteMasks = [.All, .None, .All, .None]
+                }
             }
         }
 
@@ -516,6 +535,10 @@ internal impl Renderer
         {
             let target = ScreenSpaceLighting.gbufferDesc(0, 0, features.maxColorImages >= 3, key.has(ShaderKey.VisibilityBit))
             desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
+            if key.isMotionOnly()
+            {
+                desc.attachmentWriteMasks = [.None, .All, .None, .All]
+            }
         }
 
         if deferredSamples and not desc.attachments.samples
@@ -614,6 +637,15 @@ internal impl Renderer
             return false
         }
 
+        // A layered material lights itself, after another pipeline that gives its surface to the screen-space passes.
+        if .deferredPipelines and index != PipelineCache.Missing and cache == ref .pipelines and .recordsApart(cache.key(index))
+        {
+            if not try .deferredPipelines.materialPipelineReady(cache.handle(try .surfaceCaptureOf(index)), optional)
+            {
+                return false
+            }
+        }
+
         return not .deferredPipelines or
                index == PipelineCache.Missing or
                try .deferredPipelines.materialPipelineReady(cache.handle(index), optional)
@@ -699,6 +731,40 @@ private impl Renderer
 
 internal impl Renderer
 {
+    // Reports whether the resolve of `key` needs another pipeline to fill the material images of the G-buffer.
+    private mtd const recordsApart(key: ShaderKey)->bool => .materialOnceActive and key.pass() == .VisibilityResolve and not key.storedSurface
+
+    // Returns the pipeline that evaluates the materials of the resolve `resolve` for the screen-space passes: itself when it
+    // stores its surface.
+    mtd surfaceCaptureOf(resolve: u32)->u32 fail
+    {
+        var key = .pipelines.key(resolve)
+        if not .recordsApart(key)
+        {
+            return resolve
+        }
+
+        let light = ShaderKey.ProbesBit | ShaderKey.FilteredLightBit | ShaderKey.PunctualOnlyBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
+        key.bits          = (key.bits & ~(light | ShaderKey.GBufferNormalBit | ShaderKey.MirroredBit | ShaderKey.DoubleSidedBit)) | ShaderKey.GuidesBit
+        key.storedSurface = true
+        let found = .pipelines.find(key)
+        return found != PipelineCache.Missing ? found : .pipelines.add(key, try .compile(key))
+    }
+
+    // Returns the G-buffer pipeline of a camera draw of `pipelines` that no resolve records in this frame. With `own`, none
+    // will: it takes the one of its material.
+    mtd unrecordedGBuffer(gpu: *GpuPrimitive, pipelines: CameraPipelines, own, mirrored, deformed, cellFade, paged: bool)->u32 fail
+    {
+        if pipelines.gbuffer == PipelineCache.Missing or not .pipelines.key(pipelines.gbuffer).isMotionOnly()
+        {
+            return pipelines.gbuffer
+        }
+
+        // Its depth and motion stay right until that one is there.
+        let whole = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, baseOnly: not own)
+        return try .materialPipelineReady(whole, ref .pipelines, optional: true) ? whole : pipelines.gbuffer
+    }
+
     // The light variant is a property of the view and draw-table layout, not of a material.
     mtd const visibilityLightKey(source: ShaderKey)->ShaderKey
     {

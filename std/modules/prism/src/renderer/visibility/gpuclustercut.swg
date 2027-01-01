@@ -78,7 +78,7 @@ struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
     current:   u32
-    pipelines: [3] PipelineHandle         // Those of the tables.
+    pipelines: [ClusterCutTables.ModeCount] PipelineHandle         // Those of the tables.
     constants: Shading.ClusterCutPush     // Of the current frame.
 
     demand:         Array!{MeshClusterDemand}     // Read back for the next streaming batch.
@@ -1050,7 +1050,7 @@ impl GpuClusterCut
         }
 
         .barrierSteps(commands)
-        commands.setPipeline(.pipelines[2])
+        commands.setPipeline(.pipelines[ClusterCutTables.TestMode])
         .dispatchStep(commands, constants, LateTestArgs)
     }
 
@@ -1062,7 +1062,6 @@ impl GpuClusterCut
         where ends commands.commands
     {
         let frame = ref .frames[.current]
-        commands.setPipeline(.pipelines[1])
         .recordLateStep(commands, constants, .Phase, 0, OneGroup)
         .recordLateStep(commands, constants, .Test, 0, QueueArgs)
         for _ in .levels
@@ -1106,6 +1105,7 @@ impl GpuClusterCut
     {
         .barrierSteps(commands)
         var stepped = constants
+        commands.setPipeline(.pipelines[ClusterCutTables.modeOf(step)])
         stepped.step = cast(u32, step) | Shading.ClusterCutPush.SecondPhase | (argument << 8)
         .dispatchStep(commands, stepped, arguments)
     }
@@ -1151,7 +1151,7 @@ impl GpuClusterCut
         }
 
         let words = Math.max(.constants.resetWords, .constants.seedBase + cast(u32, SeedHeader))
-        commands.setPipeline(.pipelines[0])
+        commands.setPipeline(.pipelines[ClusterCutTables.ResetMode])
         commands.setPushConstants(.constants)
         dispatchEntries(commands, words)
     }
@@ -1171,7 +1171,6 @@ impl GpuClusterCut
         }
 
         let frame = ref .frames[.current]
-        commands.setPipeline(.pipelines[1])
         .recordStep(commands, .Setup, 0, SetupArgs)
         for _ in .levels
         {
@@ -1231,6 +1230,7 @@ impl GpuClusterCut
         commands.barrier(barrier)
 
         var constants = .constants
+        commands.setPipeline(.pipelines[ClusterCutTables.modeOf(step)])
         constants.step = cast(u32, step) | (argument << 8)
         .dispatchStep(commands, constants, arguments)
     }
@@ -1277,10 +1277,13 @@ impl GpuClusterCut
 
         .frames.clear()
         .demand.clear()
-        .pipelines[0] = {}
-        .pipelines[1] = {}
-        .pipelines[2] = {}
-        .constants    = {}
+
+        for ref pipeline in .pipelines
+        {
+            deref pipeline = {}
+        }
+
+        .constants = {}
         .releaseVisibility(device)
         .releaseClassicHistory(device)
     }

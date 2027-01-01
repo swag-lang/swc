@@ -244,9 +244,9 @@ struct StoredVisibilitySurface
 
 #assert(#sizeof(StoredVisibilitySurface) == 64)
 
-// Evaluates the material without compiling its lighting into the permutation.
-#[Swag.Shader.Fragment]
-func captureVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+// Evaluates the material of a visibility pixel, and stores what the shared lighting reads of it. Returns what the screen-space passes
+// read.
+private func capturedSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->SurfaceGuides
 {
     var fragment = resolvedFragment!{Key, Options}(given)
     let input    = ref fragment.input
@@ -258,18 +258,36 @@ func captureVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolveP
     let color = reader.baseColor!{SurfaceOptions{Options}.has(SurfaceOptions.VirtualTextureFeedback)}(frame.virtualTextureFeedback)
     let shape = surfaceFrame(input.normal, input.tangent, reader.isFront)
     let core  = reader.core(ref shape, color.xyz, input.place, frame, forward.drawTable, input.instance)
-    let light = reader.emission(ref core)
-    let pixel = cast(U32x2, Swag.Shader.fragmentPosition().xy)
-    let index = pixel.y * given.size.x + pixel.x
-    writableAt!{StoredVisibilitySurface}(given.size.w)[index] = {
-        withAlpha(light, input.place.z),
-        [Swag.Shader.packHalf2x16(core.baseColor.xy), Swag.Shader.packHalf2x16([core.baseColor.z, core.occlusion]),
-         Swag.Shader.packUnorm2x16(encodeOctahedral(core.normal)), cast #bit (u32, input.place.x)],
-        [Swag.Shader.packHalf2x16([core.roughness, core.metallic]), Swag.Shader.packHalf2x16([core.f0.x, core.specular]),
-         Swag.Shader.packUnorm2x16(encodeOctahedral(fragment.triangle)), Swag.Shader.packHalf2x16(core.f0.yz)],
-        withAlpha(shape.normal, input.place.y)}
+
+    // No buffer exists in a view where every material lights itself.
+    if (SurfaceOptions{Options}).has(SurfaceOptions.StoresLight) and given.size.w != 0
+    {
+        let light = reader.emission(ref core)
+        let pixel = cast(U32x2, Swag.Shader.fragmentPosition().xy)
+        let index = pixel.y * given.size.x + pixel.x
+        writableAt!{StoredVisibilitySurface}(given.size.w)[index] = {
+            withAlpha(light, input.place.z),
+            [Swag.Shader.packHalf2x16(core.baseColor.xy), Swag.Shader.packHalf2x16([core.baseColor.z, core.occlusion]),
+             Swag.Shader.packUnorm2x16(encodeOctahedral(core.normal)), cast #bit (u32, input.place.x)],
+            [Swag.Shader.packHalf2x16([core.roughness, core.metallic]), Swag.Shader.packHalf2x16([core.f0.x, core.specular]),
+             Swag.Shader.packUnorm2x16(encodeOctahedral(fragment.triangle)), Swag.Shader.packHalf2x16(core.f0.yz)],
+            withAlpha(shape.normal, input.place.y)}
+    }
+
+    return surfaceGuides(reader, ref core)
+}
+
+// Evaluates the material without compiling its lighting into the permutation.
+#[Swag.Shader.Fragment]
+func captureVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x4
+{
+    discard capturedSurface!{Key, Options}(given)
     return splat4(0)
 }
+
+// Evaluates the material for the lighting and for the screen-space passes, whose images the rasterization left without it.
+#[Swag.Shader.Fragment]
+func recordVisibilitySurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->SurfaceGuides => capturedSurface!{Key, Options}(given)
 
 // Reconstructs a point on the triangle plane for one pixel center. Its neighbor remains on the
 // same triangle even when the visibility buffer at that neighbor names a different surface.

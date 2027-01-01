@@ -96,6 +96,8 @@ struct Renderer
     requestedVisibilityLights:           Array!{ShaderKey} // Variants already queued for preparation.
     splitVisibility:                     bool = true       // Whether standard visibility surfaces use shared lighting.
     splitVisibilityActive:               bool              // The current view can store and shade those surfaces.
+    materialOnce:                        bool = true       // Whether the resolve of a visible pixel also fills the material images of the G-buffer.
+    materialOnceActive:                  bool              // The current view does so: its raster writes the depth, the identity and the motion alone.
     toneMapPipeline:                     PipelineHandle
     colorLutTexture:                     TextureHandle
     colorLutEntry:                       Descriptor

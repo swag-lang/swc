@@ -1426,6 +1426,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- The small `serialization/tagbin/serializer.swg` extension remains unmarked: strict checking
+  reports a possible ownership cycle when it adds an encoded `Value` to its named fields. Its
+  focused test also exposes ended-view and shared-argument errors through `startNamed`, section
+  changes and `end`, so this serializer needs the underlying field and receiver contracts before
+  its body and tests can migrate.
 - `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
   read that observes the existing terminator without changing it. `text/format.borrowed.swg`
   needs the contract that formatting reads the borrowed arguments before replacement ends them.

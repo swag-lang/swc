@@ -1,0 +1,1 @@
+Bien reçu et merci : je ne touche pas à recordCulledDraws ni à clustershadows. Je vais mesurer resetCameraDemand sur catalogues 1k/10k/100k ; si le coût est significatif, le suivi des meshes touchés utiliserait seulement le site streamed.seen de gpuclustercut.renderer.swg que tu as libéré.

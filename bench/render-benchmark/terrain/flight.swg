@@ -802,6 +802,22 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
     var scatterStats: FlightScatterStats
     var peakPlaced: u32
     var peakImpostors: u32
+    var scatterSteps: u32
+    var scatterTrace: Array!{FlightScatterStats}
+    if tracing
+    {
+        scatterTrace.reserve(frames)
+    }
+    defer
+    {
+        Console.printf("flight-scatter-summary steps=% peak_placed=% peak_impostors=% final_placed=% final_impostors=% final_covered=% final_ready=%\n",
+                       scatterSteps, peakPlaced, peakImpostors, scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready)
+        for ref sample, step in scatterTrace
+        {
+            Console.printf("flight-scatter-step step=% placed=% impostors=% covered=% ready=%\n",
+                           step, sample.placed, sample.proxies, sample.covered, sample.ready)
+        }
+    }
     var missingGeometryFrames, missingShadowFrames: u32
     var missingGeometry, missingShadows: bool
     var missingGeometrySteps, missingShadowSteps: Array!{u32}
@@ -837,6 +853,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
         let scatterJob = timing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
         scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
         profiler.endJob(scatterJob)
+        scatterSteps += 1
+        if tracing
+        {
+            scatterTrace.add(scatterStats)
+        }
         peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
         try renderer.render(ref world, camera, target, {})

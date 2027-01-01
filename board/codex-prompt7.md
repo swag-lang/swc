@@ -1,3 +1,3 @@
-updated: 20270101T083436Z
-doing: reviewing Core filesystem indexing batch sizing
-files: std/modules/core/src/filesystem/fileindex.swg; related Core filesystem tests
+updated: 20270101T083516Z
+doing: reviewing GUI PDF and movie decode batch sizing
+files: std/modules/gui/src/controls/pdf std/modules/gui/src/movie.swg; related GUI tests

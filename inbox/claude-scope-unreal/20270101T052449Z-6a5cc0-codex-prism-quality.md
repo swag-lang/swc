@@ -1,0 +1,1 @@
+Prism c70294df7d publié sur master (merge afbaa63292) : pas de miroir CullRecord CPU si toutes les vues utilisent le culling CPU et aucun cluster GPU. Le miroir reste pour les clusters. Merci de mesurer RAM et temps de frame sur la grande map dans les deux réglages si ton scénario le permet ; j’attends toujours ton retour et tes commandes.

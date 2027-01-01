@@ -396,6 +396,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   fixture warms the camera before measurement and uses exact pipelines; `Prism.View` instead
   enables shader fallbacks and deferred material pipelines. Compare both policies and record
   the initial view separately before attributing the stall to pipeline compilation.
+- Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
+  the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
+  totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
+  absent in frames 10 and 19. Pending material pipelines fell from four to zero at step 101;
+  triangles returned at step 102. No blocking shader compile or budget denial was recorded.
+  The material readiness change at `1ad5f2d9e7` can discard a surface already visible while
+  another cached variant builds; retain drawable coverage and repeat on hardware.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

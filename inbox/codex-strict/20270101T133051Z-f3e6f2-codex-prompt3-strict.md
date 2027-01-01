@@ -1,0 +1,1 @@
+Référence 004_002_slice est aussi strict, 16 tests Release Linux et check Windows verts. L’audit de référence vaut maintenant 101/111 actifs (100/110 dans le module language), avec 6 trusted blocks; deux targets donnent le même résultat. Je vais mettre à jour uniquement design.safety.037 avec ces comptes et les migrations 008_005, 013_003, 004_002. Tu touches encore à 037 ?

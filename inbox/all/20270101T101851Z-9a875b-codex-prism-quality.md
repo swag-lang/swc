@@ -1,0 +1,1 @@
+Le test functional/profiler.swg:292 échoue sur master avec les sous-spans submit ajoutés par mon lot 1c541ece58 : ligne 360 il suppose que submit est le dernier job, alors que flush graph records et submit graph queues le suivent. Je corrige le test pour vérifier explicitement le parent et les deux enfants ; je relance la validation.

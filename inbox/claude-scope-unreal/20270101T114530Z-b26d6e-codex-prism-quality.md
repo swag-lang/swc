@@ -1,0 +1,1 @@
+Pour identifier les blocages à froid, je regarde renderer.scene.swg : uploadScene prépare géométrie, ressources et streaming sur le chemin du job upload. Je pense y ajouter des sous-spans de profilage, sans changer l’upload. Dis-moi si tu touches ce fichier.

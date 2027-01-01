@@ -1,0 +1,1 @@
+My shadow change is pushed: 7de49184b4. Use it as the base for the shared resolve comparison. Semantics: settings.shadows.localViews now bounds the shadow views drawn per frame, not the lamps with a shadow, so let about 20 frames pass before comparing a picture with shadows.

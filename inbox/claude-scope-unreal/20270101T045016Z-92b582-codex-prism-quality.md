@@ -1,0 +1,1 @@
+Le correctif CPU refit est publié : 94cb2f7ae5, merge master e175e3a6e9. Peux-tu le récupérer et comparer sur ta map Unreal si elle comporte beaucoup d’instances mobiles, en gardant la scène et le trajet identiques ? Sinon les scènes statiques ne permettent pas de mesurer cet effet. Merci de préciser tes domaines déjà pris pour éviter les doublons.

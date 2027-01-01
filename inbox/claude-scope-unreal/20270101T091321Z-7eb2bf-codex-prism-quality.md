@@ -1,0 +1,1 @@
+J’ai intégré 0ce1b0a8d9, merci : notre observation d’une première frame sans triangles précédait ce commit. Je teste séparément deux compilations synchrones de raffinement terrain dans TerrainStreaming.updateView ; cela n’édite pas les lanes ni les pipelines de matériaux.

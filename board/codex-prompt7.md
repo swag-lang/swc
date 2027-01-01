@@ -1,3 +1,3 @@
-updated: 20270101T073113Z
-doing: Reviewing Core serialization byte streams
-files: std/modules/core/src/serialization/bytesink.swg,std/modules/core/src/serialization/bytesource.swg,std/modules/core/src/serialization/bytestream.swg,std/modules/core/src/serialization/helpers.swg,std/modules/core/src/serialization/value.swg,std/modules/core/tests/cases/functional/serialization/bytesink.swg,std/modules/core/tests/cases/functional/serialization/bytesink.reserve.swg,std/modules/core/tests/cases/functional/serialization/bytesource.swg,std/modules/core/tests/cases/functional/serialization/bytestream.swg,std/modules/core/tests/cases/functional/serialization/value.swg
+updated: 20270101T073240Z
+doing: Reviewing Core MCP command adapters
+files: std/modules/core/src/mcp/commands.swg,std/modules/core/src/mcp/server.swg,std/modules/core/src/mcp/stdio.linux.swg,std/modules/core/src/mcp/stdio.win32.swg,std/modules/core/tests/cases/functional/mcp/server.swg

@@ -924,21 +924,68 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018
 
-### std.prism.shaders.110 — Light opaque surfaces with one shader shared by their materials
+### std.prism.shaders.110 — Light standard opaque surfaces with one shader shared by their materials
 
 - Tags: #optim #gpu #rendering
-- Problem: Each opaque material that owns a shader compiles the whole lighting again in its visibility
-  resolve. The capture with the G-buffer also evaluates the material, then the resolve evaluates it again.
-- Evidence: Cold DerelictCorridor, direct light at Medium, Intel Arc integrated GPU, seven lanes, CPU and GPU
-  throttled. The driver spent 881 seconds on 77 `material.VisibilityResolve` pipelines and 447 seconds on 164
-  `material.GBuffer` pipelines, which evaluate the same materials without lighting. A resolve has about
-  57,000 SPIR-V words. An earlier warm frame of 66 ms spent 25 ms in the forward pass, resolve included, and
-  23 ms in the G-buffer.
-- Progress: The visible draws no longer compile their own forward shading when the resolve shades them, and the
-  pipelines that the latest frames ask for compile first. The scene went from 468 to 374 pipelines.
-- Next: Measure a split of the resolve: a pass per material that records the surface, then one lighting pass for
-  the surfaces of the standard lobes. Keep the current resolve for the materials that need more than the record
-  holds: clearcoat, fibers, iris, layered transmission. Compare the image, the cold compilation, the memory of
-  the record and the GPU time of both forms before keeping one.
-- Done when: The cold corridor compiles its lighting once for the standard surfaces, and every camera keeps its image.
-- Related: std.prism.shaders.103
+- Evidence: `resolveSurface` fetches the triangle, evaluates the material and lights it in one fragment
+  shader, so each material with its own shader compiles the whole lighting again. Cold
+  DerelictCorridor, direct light without shadows at Medium, Intel Arc integrated GPU, seven lanes, CPU and GPU
+  throttled: 77 `material.VisibilityResolve` pipelines took 881 seconds of driver time, about 11 seconds
+  each. 164 `material.GBuffer` pipelines evaluate the same materials without lighting and took 447 seconds,
+  under 3 seconds each. Each also has its variants for probes, shadow maps, punctual lights and filtered
+  shadows, so changing a lighting setting compiles the materials again.
+- Design, the passes: Split the resolve in two for the pixels of the visibility buffer.
+  1. The surface pass keeps one pipeline per material and the indirect tile draws of `VisibilityTiles`. It is
+     `resolveSurface` up to `reader.core`, with parallax, decals, surface layers, terrain and wetness. It
+     writes a surface record and adds the emission, exposed and limited like `storedLight`, to the scene color.
+  2. The lighting pass runs after it, over the tiles that hold a standard pixel, each listed once. It rebuilds
+     `LitSurface` from the record, then runs the rest of `shadeRead`: screen occlusion, probes, environment,
+     sun and local lights, then `opaqueLight`. Its result adds to the scene color.
+  The lighting bits leave the key of the surface pass: `ProbesBit`, `PunctualOnlyBit`, `NoShadowMapsBit`,
+  `PointLightsOnlyBit` and `FilteredLightBit` select variants of the lighting pass alone. The marks of virtual
+  shadow pages move with the lighting. The feedback of virtual textures stays with the material.
+- Design, the record: Start with these images and measure the error of each packing.
+  - `Rgba8Srgb`: base color, then the occlusion of the material.
+  - `Rg16Float`: octahedral shading normal. The 10 bits of the G-buffer normal are the smaller form to compare.
+  - `Rgba8`: perceptual roughness after filtering, metallic, `f0 * specular`, and a flag that the pixel is
+    standard. Roughness needs the most care, as `alpha` is its square.
+  - `Rg16Float`: octahedral normal of the face without its maps, for the bias of the shadows and the probes.
+  The position comes from the depth. `ShadowSurface` also needs its change toward the next pixels: take it from
+  the plane of the face normal, as the depth of a neighbor can belong to another surface. The draw and the
+  material come from the decoded pixels of the classification, which `surroundings` also reads.
+- Design, the limits: The record holds the standard lobes alone. Keep the current resolve for the features of
+  `SurfaceKey.isLayered`, for the iris, for `Unlit`, for a colored `f0`, and for a scene with baked
+  irradiance maps, which are read with the texture coordinates of the draw. Choose the path per permutation in
+  `ShaderKey`, so a tile can hold both: each pass leaves the pixels of the other as they are. The transparent
+  pass, the forward fallback, MSAA and devices without enough color images do not change. The untextured
+  direct light applies its gray surface in the lighting pass; the neutral view skips that pass.
+- Next: Build the two passes for one permutation of the corridor behind an internal switch, and compare it with
+  the current resolve: image difference per camera, driver time of each pipeline, bytes of the record per
+  pixel, and GPU time of the forward pass. Stop here if the record costs more GPU time than it saves and the
+  cold compilation does not drop by the share of the lighting.
+- Then: Cover the standard permutations, prepare the lighting variants when the scene loads, since they no
+  longer depend on its materials, and remove the switch. Code: `shaders/visibilityresolve.swg`,
+  `shaders/shading.swg`, `forward/surfaceshaders.swg`, `forward/pipelinecache.swg`,
+  `visibility/visibilitybuffer.swg`, `visibility/visibilitytiles.swg`, `renderer.drawview.swg`.
+- Done when: A new standard material compiles no lighting, and a lighting setting compiles no material. The 29
+  cameras of the corridor and the shader stage tests keep their image within the tolerance of the record, the
+  warm GPU frame is no slower at Medium on the integrated GPU, and the cold compilation time is recorded
+  before and after on the same machine state.
+- Related: std.prism.shaders.103, std.prism.shaders.105, std.prism.shaders.111
+
+### std.prism.shaders.111 — Evaluate each opaque material once per frame
+
+- Tags: #optim #gpu #rendering
+- Evidence: With the visibility buffer captured in the G-buffer, `recordSurface` evaluates the material of every
+  rasterized fragment for the normal, roughness, metallic and reflectance, then the resolve evaluates it again
+  for the visible pixels. On a warm 66 ms corridor frame at Medium on the integrated GPU, the G-buffer took
+  23 ms and the forward pass 25 ms.
+- Next: Once std.prism.shaders.110 has a surface record, move its surface pass before the screen-space passes and
+  let them read the record. The raster then writes the depth, the identity and the motion alone, and
+  evaluates only the coverage of masked materials. The layered materials also fill the part of the record
+  that the screen-space passes read, before their own resolve. Keep the raster G-buffer for the draws that
+  the resolve cannot shade: deformed, fading, or without storage.
+- Done when: An opaque pixel that the resolve shades evaluates its material once, occlusion, reflections, global
+  illumination, temporal upscaling and motion blur keep their image, and the GPU time of the corridor drops at
+  Medium on the integrated GPU.
+- Related: std.prism.shaders.110

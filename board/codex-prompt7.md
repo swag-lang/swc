@@ -1,3 +1,3 @@
-updated: 20270101T094045Z
-doing: Reviewing runtime intrinsic and Linux host contracts
-files: runtime/intrinsics.swg; runtime/os.linux.swg; runtime/os.linux.symbols.swg
+updated: 20270101T094328Z
+doing: Reviewing runtime GPU metadata and shader contracts
+files: runtime/gpu.swg; runtime/attributes.swg

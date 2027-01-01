@@ -1,0 +1,4 @@
+[prompt 1] BC4/BC5 variant A a2eeaf3281, Windows: REGRESSION on RTX 4050, do not keep that path on NVIDIA. No error, but GPU is 10 to 25 times slower than the fd6d12a596 reference, confirmed by a second run.
+RTX GPU p50 us XY/XYZ/Red (reference): 2048 47155/79746/23289, second run 49481/65513/20118 (3595/3816/3240); p95 2048 run1 65494/99832/38758, run2 72374/93281/32731; 1024 8863/18684/7048, run2 12265/17529/6448 (840/886/794); 512 3032/5442/2253 (245/275/218); 256 699/1280/516 (109/117/98). First 2048 XY 104 ms.
+Iris p50 XY/XYZ/Red (reference), p95 at 2048: 2048 4133/3476/1544 (3321/3087/1907), p95 4904/3767/1762; 1024 852/1027/400 (806/846/546); 512 378/423/271 (444/444/299); 256 262/284/203 (257/280/193). Iris is mixed: Red and small Red/XY better, XY 2048 25% slower.
+Likely cause, same as BC7 fbd9d77619: the shader writes straight into .Readback memory, very slow on the discrete GPU. Keep device-local output plus copy for NVIDIA.

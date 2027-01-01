@@ -1168,6 +1168,18 @@ impl IRenderPass for InstanceCullPass
     }
 }
 
+// Returns the pipeline that draws a bucket in `pass`.
+private func bucketPipeline(bucket: *const CullBucket, pass: ShadingPass)->u32
+{
+    switch pass
+    {
+    case .Depth:      return bucket.depth
+    case .GBuffer:    return bucket.gbuffer
+    case .Visibility: return bucket.visibility
+    default:          return bucket.shading
+    }
+}
+
 // Records the indirect draws of the buckets `buckets` of `draws` with the pipeline each bucket has
 // for `pass`: the depth prepass, the G-buffer pass, the visibility pass or the opaque forward
 // pass, which leaves the buckets the visibility buffer resolves. With `second`, the draws read the
@@ -1190,116 +1202,119 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
     // command: a draw whose count comes from the GPU can leave that count to the indexed indirect
     // draws after it on some drivers (lavapipe), which would draw none of their instances after a
     // bucket of clusters that drew nothing.
-    for round in 2
+    //
+    // The GPU decides what each bucket draws, and most of them draw nothing in a frame: a change of
+    // pipeline then costs more than the draws. Each round draws the buckets of a pipeline together.
+    var order: Array!{u64}
+    order.reserve(buckets.count)
+    for bucket, index in buckets
     {
-        for bucket in buckets where (round == 0) == (bucket.chunk == ClusterPagePool.NoChunk)
+        if pass == .Opaque and bucket.resolve != PipelineCache.Missing
         {
-            if pass == .Opaque and bucket.resolve != PipelineCache.Missing
+            continue
+        }
+
+        // The software rasterization draws the lists of a software bucket ([[VisibilityRaster]]).
+        if pass == .Visibility and (second ? bucket.secondSoftware : bucket.software)
+        {
+            continue
+        }
+
+        if second and bucket.seededClassic and (pass != .GBuffer or not bucket.secondArguments)
+        {
+            continue
+        }
+
+        let round = bucket.chunk == ClusterPagePool.NoChunk ? 0_u64 : 1_u64
+        order.add((round << 63) | (cast(u64, bucketPipeline(bucket, pass)) << 32) | index)
+    }
+
+    order.sort()
+    for key in order
+    {
+        let bucket = ref buckets[key & Swag.U32.Max]
+        let drawn  = bucketPipeline(bucket, pass)
+
+        // Clusters the mesh stages draw read the cut's draws themselves.
+        var meshed = PipelineCache.Missing
+        switch pass
+        {
+        case .Depth:      meshed = bucket.meshDepth
+        case .Opaque:     meshed = bucket.meshShading
+        case .GBuffer:    meshed = bucket.meshGBuffer
+        case .Visibility: meshed = bucket.meshVisibility
+        default:          break
+        }
+
+        if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
+        {
+            renderer.meshPipelines.bind(commands, meshed)
+            pipeline = Swag.U32.Max
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+            recordCutClusters(renderer, bucket, constants, commands, second)
+            continue
+        }
+
+        if drawn != pipeline
+        {
+            renderer.pipelines.bind(commands, drawn)
+            pipeline = drawn
+        }
+
+        // The classic level of the camera's seeded instances that draw it: one instanced draw of
+        // its indices, whose instances are places in the slots of the bucket. They draw in the
+        // first phase and, in the G-buffer, again for newly exposed instances.
+        let gpu = ref renderer.primitives[bucket.primitive]
+        if bucket.seededClassic
+        {
+            let level = ref renderer.meshLevels[bucket.level]
+            commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
+            if level.extras.isValid()
             {
-                continue
+                commands.setVertexBuffer(1, level.extras, gpu.extraStride)
             }
 
-            // The software rasterization draws the lists of a software bucket ([[VisibilityRaster]]).
-            if pass == .Visibility and (second ? bucket.secondSoftware : bucket.software)
-            {
-                continue
-            }
-
-            if second and bucket.seededClassic and (pass != .GBuffer or not bucket.secondArguments)
-            {
-                continue
-            }
-
-            var drawn = bucket.shading
-            switch pass
-            {
-            case .Depth:      drawn = bucket.depth
-            case .GBuffer:    drawn = bucket.gbuffer
-            case .Visibility: drawn = bucket.visibility
-            default:          break
-            }
-
-            // Clusters the mesh stages draw read the cut's draws themselves.
-            var meshed = PipelineCache.Missing
-            switch pass
-            {
-            case .Depth:      meshed = bucket.meshDepth
-            case .Opaque:     meshed = bucket.meshShading
-            case .GBuffer:    meshed = bucket.meshGBuffer
-            case .Visibility: meshed = bucket.meshVisibility
-            default:          break
-            }
-
-            if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
-            {
-                renderer.meshPipelines.bind(commands, meshed)
-                pipeline = Swag.U32.Max
-                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-                recordCutClusters(renderer, bucket, constants, commands, second)
-                continue
-            }
-
-            if drawn != pipeline
-            {
-                renderer.pipelines.bind(commands, drawn)
-                pipeline = drawn
-            }
-
-            // The classic level of the camera's seeded instances that draw it: one instanced draw of
-            // its indices, whose instances are places in the slots of the bucket. They draw in the
-            // first phase and, in the G-buffer, again for newly exposed instances.
-            let gpu = ref renderer.primitives[bucket.primitive]
-            if bucket.seededClassic
-            {
-                let level = ref renderer.meshLevels[bucket.level]
-                commands.setVertexBuffer(0, level.vertices, cast(u32, #sizeof(Vertex)))
-                if level.extras.isValid()
-                {
-                    commands.setVertexBuffer(1, level.extras, gpu.extraStride)
-                }
-
-                commands.setIndexBuffer(level.indices, .U32)
-                constants.draw           = second ? bucket.secondPosition : bucket.position
-                constants.material       = gpu.material
-                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-                commands.setPushConstants(constants)
-                commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
-                continue
-            }
-
-            if bucket.chunk != ClusterPagePool.NoChunk
-            {
-                // Each cluster is one draw of the indices of its page, from the corner address of the
-                // page, whose first instance is its place in the slots of the bucket.
-                commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
-
-                // A draw of a second list names the place of the cluster in the first list as its
-                // first instance, whose slot and identifier it takes.
-                constants.draw           = bucket.position
-                constants.material       = gpu.material
-                constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
-                commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
-                let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
-                let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
-                commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
-                continue
-            }
-
-            let level  = bucket.level == NoLevel ? null : ref renderer.meshLevels[bucket.level]
-            let extras = level ? level.extras : gpu.extras
-            commands.setVertexBuffer(0, level ? level.vertices : gpu.vertices, cast(u32, #sizeof(Vertex)))
-            if extras.isValid()
-            {
-                commands.setVertexBuffer(1, extras, gpu.extraStride)
-            }
-
-            commands.setIndexBuffer(level ? level.indices : gpu.indices, .U32)
+            commands.setIndexBuffer(level.indices, .U32)
             constants.draw           = second ? bucket.secondPosition : bucket.position
             constants.material       = gpu.material
-            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
             commands.setPushConstants(constants)
             commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
+            continue
         }
+
+        if bucket.chunk != ClusterPagePool.NoChunk
+        {
+            // Each cluster is one draw of the indices of its page, from the corner address of the
+            // page, whose first instance is its place in the slots of the bucket.
+            commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
+
+            // A draw of a second list names the place of the cluster in the first list as its
+            // first instance, whose slot and identifier it takes.
+            constants.draw           = bucket.position
+            constants.material       = gpu.material
+            constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+            commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
+            let arguments = cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32)
+            let count     = cast(u64, second ? bucket.secondCount : bucket.count) * #sizeof(u32)
+            commands.drawIndexedIndirectCount(draws.culled.buffer, arguments, draws.culled.buffer, count, bucket.capacity)
+            continue
+        }
+
+        let level  = bucket.level == NoLevel ? null : ref renderer.meshLevels[bucket.level]
+        let extras = level ? level.extras : gpu.extras
+        commands.setVertexBuffer(0, level ? level.vertices : gpu.vertices, cast(u32, #sizeof(Vertex)))
+        if extras.isValid()
+        {
+            commands.setVertexBuffer(1, extras, gpu.extraStride)
+        }
+
+        commands.setIndexBuffer(level ? level.indices : gpu.indices, .U32)
+        constants.draw           = second ? bucket.secondPosition : bucket.position
+        constants.material       = gpu.material
+        constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry + (second ? draws.culled.entries : 0)
+        commands.setPushConstants(constants)
+        commands.drawIndexedIndirect(draws.culled.buffer, cast(u64, second ? bucket.secondArguments : bucket.arguments) * #sizeof(u32), 1)
     }
 }
 

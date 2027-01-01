@@ -1398,6 +1398,7 @@ impl ModelView
         .showInspection()
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
+        .view.setQualityName(.prism.quality.displayName())
         if .approximateUnrealMaterials
         {
             // The HUD of the renderer speaks English only: its font has no accents.

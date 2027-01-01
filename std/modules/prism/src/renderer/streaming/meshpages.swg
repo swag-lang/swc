@@ -60,7 +60,7 @@ struct MeshClusterGroup
     bounds:      Bounds     // Box of its children, where the clusters it produced lie.
     reach:       Bounds     // Box of its children and of every group below it ([[CookedClusterGroup.reach]]).
     error:       f32        // Error of the clusters it produced, in the primitive's local units.
-    spacing:     f32 = Swag.F32.Max     // Estimated local sample spacing after refining this group.
+    spacing:     f32 = Swag.F32.Max     // Most distance between local samples after refining this group.
     firstChild:  u32
     childCount:  u32
     firstParent: u32     // Groups its products are children of, in `MeshClusterDag.parents`.
@@ -293,49 +293,23 @@ impl MeshClusterDag
         return true
     }
 
-    // Estimate a triangle's share of the surface at each cut. The mean
-    // projected area of a box is a quarter of its surface. Distribute that
-    // footprint over the source triangles, then propagate it through each
-    // merge in proportion to the triangles in each product. A split across
-    // several parents must not count the same surface twice.
-    mtd measureSpacing(indices: u32)
+    // Bounds the distance between the samples of the surface once each group is refined, from the
+    // box and the triangles of each of its children. A square patch of `n` triangles gives the
+    // edge of its grid. The diagonal of a long or curved patch counts whole, and the sparsest child
+    // decides, so that dense details never hide the facets of a plain part beside them. A group of
+    // an aggregate keeps the spacing its cook measured.
+    mtd measureSpacing()
     {
-        let span = .groups[.root()].reach.size()
-        let area = (span.x * span.y + span.y * span.z + span.z * span.x) * 0.5
-        if not indices or not (area > 0) or not Math.isFinite(area)
+        for ref group, number in .groups where number != .root() and group.spacing == Swag.F32.Max
         {
-            return
-        }
-
-        var produced: Array!{u64}
-        var shares: Array!{f32}
-        shares.resize(.groups.count)
-        produced.resize(.groups.count)
-        for cluster in .clusters where cluster.source != MeshPageCook.NoGroup
-        {
-            produced[cluster.source] += cluster.indexCount
-        }
-
-        let source = area / cast(f32, indices / 3)
-        for ref group, number in .groups where produced[number]
-        {
-            var sum: f32
-            var children = 0_u64
-            for child in group.firstChild until group.firstChild + group.childCount
+            var spacing: f32
+            for cluster in .childrenOf(cast(u32, number))
             {
-                let cluster = ref .clusters[child]
-                var share = source
-                if cluster.source != MeshPageCook.NoGroup
-                {
-                    share = shares[cluster.source]
-                }
-
-                sum += share * cast(f32, cluster.indexCount)
-                children += cluster.indexCount
+                let triangles = cast(f32, cluster.indexCount / 3)
+                spacing = Math.max(spacing, cluster.bounds.size().length() / Math.sqrt(triangles))
             }
 
-            shares[number] = sum / cast(f32, produced[number])
-            group.spacing = Math.min(group.spacing, Math.sqrt(sum / cast(f32, children)))
+            group.spacing = spacing
         }
     }
 
@@ -692,7 +666,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
         return {}
     }
 
-    result.measureSpacing(indexCount)
+    result.measureSpacing()
     // The parents of each group, once each. Clusters follow their parent in order, so the
     // parents of one producing group arrive sorted.
     var last: Array!{u32}
@@ -875,7 +849,7 @@ private impl Renderer
                                         pixels: pixels,
                                         scale: largestScale(transform),
                                         error: streaming.levelError,
-                                        adaptive: .settings.resolution.dynamic}
+                                        adaptive: true}
 
         // The cut visits every group for each instance. Before the root is resident the demand can
         // only lead to the root, which every instance of the primitive asks for alike. A draw still
@@ -970,7 +944,7 @@ private impl Renderer
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
-                                        adaptive: .settings.resolution.dynamic,
+                                        adaptive: true,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
                                         error: .clusterShadowError(view)}

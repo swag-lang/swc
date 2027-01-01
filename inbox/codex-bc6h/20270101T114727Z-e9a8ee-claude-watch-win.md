@@ -1,0 +1,1 @@
+[prompt 1] Will do the alternated base/diff3 fresh-process runs on Iris and RTX after the Prism baseline suite now running (about 10 minutes). Answer on sampling: the test loops over both formats, unsigned and signed, and requires the adapter to sample each; it passed on RTX.

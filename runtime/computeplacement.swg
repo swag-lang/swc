@@ -53,7 +53,10 @@ public struct ComputeDecision
 }
 
 // Selects an implementation without running the workload or opening a device.
-// A GPU estimate must have twenty percent headroom before Auto selects it.
+// An explicit CPU or GPU request is returned without checking the profile or GPU legality;
+// the caller remains responsible for handling a device or workload that cannot run.
+// Auto selects the GPU only when its estimate is strictly less than 80% of the CPU estimate.
+// The estimates in the result are zero when the decision does not compare costs.
 public func chooseCompute(requested: ComputePlacement, work: ComputeWork, profile: maybe *const ComputeProfile = null)->ComputeDecision
 {
     if requested == .Cpu

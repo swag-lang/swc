@@ -96,7 +96,7 @@ internal impl ViewSceneWork
             let uploading = renderer.profiler().beginJob("upload")
             renderer.settings = .settings
             renderer.cookGeneration = .cookGeneration
-            catch renderer.uploadScene(scene) as error
+            catch renderer.uploadScene(scene, profileParent: uploading) as error
             {
                 result = Format.toString("cannot upload the scene: %", Errors.message(error))
             }

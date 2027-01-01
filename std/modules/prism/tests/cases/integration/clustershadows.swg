@@ -46,7 +46,7 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
 
 // Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
 // clusters, then the casters drawn at their classic level.
-func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters, classic, offsets, unstepped: u64}
+func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters, classic, offsets, unstepped, classicAfterEmpty: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -66,16 +66,25 @@ func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters, classi
     let words = cast([*] const u32, bytes.buffer)
 
     var result: #returntype
+    var view = Swag.U32.Max
+    var emptyCluster = false
     for bucket in culling.shadowBuckets
     {
         let drawn = Math.min(words[bucket.count], bucket.capacity)
+        if view != bucket.view
+        {
+            view = bucket.view
+            emptyCluster = false
+        }
         if bucket.level == NoLevel
         {
             result.clusters += drawn
+            emptyCluster = emptyCluster or drawn == 0
         }
         else
         {
             result.classic += drawn
+            result.classicAfterEmpty += emptyCluster ? drawn : 0
         }
 
         for index in drawn
@@ -438,6 +447,39 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
                          Format.toString("shadow cascade % differs from the CPU cut during %", index, phase))
         }
     }
+}
+
+// A seeded shadow view may draw no clusters and many classic casters. Its classic indirect draw
+// must still cover the same atlas depth as the CPU cut after an empty counted cluster draw.
+#[Swag.TestTag("integration.renderer.vulkan.shadowclassic")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.06)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = shadowGrid(ref scene)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+
+    var cpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
+    discard drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    var onGpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
+    let draws = shadowCutDraws(gpu, ref onGpu)
+    Swag.require(draws.classicAfterEmpty > 0 and draws.clusters > 0, "the cut draws no classic casters after an empty cluster bucket")
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
 }
 
 // Neither seeded nor CPU-queued casters allocate commands for page chunks

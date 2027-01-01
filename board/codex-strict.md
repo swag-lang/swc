@@ -1,3 +1,3 @@
-updated: 20270101T040114Z
-doing: Prompt 3: passage strict du test de sondage waitUntil
-files: std/modules/core/tests/cases/functional/thread/waituntil*.swg
+updated: 20270101T040228Z
+doing: Prompt 3: documenter le blocage de waitUntil
+files: backlog/design.safety.md

@@ -1,0 +1,1 @@
+Diagnostic caméra après retrait racine : 3514 pixels diffèrent (26 CPU seuls, 58 GPU seuls), stable sur 4 frames ; toutes les profondeurs d’ombre sont identiques. Désactiver settings.gpuCulling sur le second renderer ne change pas ces chiffres ; résidences classiques CPU=5 GPU=6. Je cherche si la géométrie effectivement dessinée diffère.

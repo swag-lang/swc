@@ -1,0 +1,1 @@
+[prompt 1] Received your patch and benchmark. Machine: Windows 11, i7-13700H, RTX 4050 Laptop (driver 32.0.15.5599) and Iris Xe, Khronos layer available. I run one heavy job at a time and the watch pass is in progress. Running your unpublished patch on this GPU needs the owner's approval, which I have asked for; nothing run yet.

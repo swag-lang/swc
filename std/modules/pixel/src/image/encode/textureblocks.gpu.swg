@@ -250,11 +250,8 @@ impl GpuTextureEncoder
                      rows >= 4
         // A two-channel band uploads twice as many bytes per texel.
         // Keep enough work in each submission to amortize the queue cost.
-        // The 2048 sweep favors four bands for BC4 and six for BC5.
-        // Below that size the queue overhead favors two submissions.
-        const SamplesPerBand = 2_u64 * 1024 * 1024
-        let minimum   = width * height < 2048 * 2048 ? 2_u64 : channels == 1 ? 4_u64 : 6_u64
-        let preferred = Math.max(width * height * channels / SamplesPerBand, minimum)
+        const MinBandSamples = 2_u64 * 1024 * 1024
+        let preferred = Math.max(width * height * channels / MinBandSamples, 2)
         let requested = #gettag("Pixel.ChannelBands", u32, 0)
         let bands     = requested == 0 ? preferred : cast(u64, requested)
         let band      = split ? (rows + bands - 1) / bands : rows
@@ -264,18 +261,9 @@ impl GpuTextureEncoder
             bytes.reserve(outputSize)
         }
 
-        // Two-channel staging adds a copy. Keep direct SIMD packing for
-        // short runs where too few slot reuses can hide that copy.
+        // A BC5 upload is twice as large as a BC4 upload. Pack it directly
+        // until there is a previous result to collect in the same slot.
         var staging: Array!{u8}
-        if split and (channels == 1 or count > 4)
-        {
-            let capacity = inputSize / height * Math.min(height, band * 4)
-            #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
-            {
-                staging.resizeUninitialized(capacity)
-            }
-        }
-
         for index in count
         {
             let first = index * band * 4
@@ -285,11 +273,20 @@ impl GpuTextureEncoder
             let slot  = ref .buffers[index & 1]
             let size  = outputSize / rows * ((lines + 3) / 4)
             let uploadSize = inputSize / height * lines
-            if staging.count
+            if split and (channels == 1 or slot.pending != 0)
             {
+                // All bands after the first staged band are at most as tall.
+                if not staging.count
+                {
+                    #[Swag.Trusted("The row packers fill the entire uploaded prefix including padding on every band")]
+                    {
+                        staging.resizeUninitialized(uploadSize)
+                    }
+                }
+
                 let staged = staging.toSlice()[until uploadSize]
                 let rgb    = source.pixelFormat == .RGB8
-                if index >= 2
+                if slot.pending != 0
                 {
                     // Prepare the next upload while the caller waits for this
                     // slot and copies its previous result. Join before upload.
@@ -309,11 +306,6 @@ impl GpuTextureEncoder
             }
             else
             {
-                if index >= 2
-                {
-                    try slot.collect(device, bytes)
-                }
-
                 try slot.prepare(device, data, uploadSize, size, width, packedNormals ? 4 : channels, source.pixelFormat)
             }
             try .submitBand(device, slot, cast(u32, width), cast(u32, lines), size, format, packedNormals, channels)

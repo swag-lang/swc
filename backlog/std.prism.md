@@ -435,12 +435,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   not the asynchronous `Prism.View` path; compare a loaded view separately.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
-  one process per state. The image was not verified complete. On the separate-cache run, scene
-  extraction took 7 ms, scene upload 1.85 ms, environment preparation 1.59 s and graph binding
-  0.49 s. A second separate-cache run placed 1.56 s of environment work in its command submission
+  one process per state. The test harness disables Prism's local cook cache, so this is not a
+  cold-versus-warm asset-cook comparison. The image was not verified complete. On the
+  separate-cache run, scene extraction took 7 ms, scene upload 1.85 ms, environment preparation
+  1.59 s and graph binding 0.49 s. A second separate-cache run placed 1.56 s of environment work in its command submission
   and saw three first-draw Vulkan variants. Preparing the default filter formats removed those
   three misses in another run, but its submission still took 1.39 s: no latency improvement is
-  established. GPU spans on this software device include CPU execution and submission gaps.
+  established. GPU spans on this software device include CPU execution and submission gaps. The
+  environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in

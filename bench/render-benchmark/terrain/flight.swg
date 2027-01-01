@@ -251,6 +251,23 @@ private struct FlightScatterStats
     eligible: u32     // Cells both covered by terrain and ready to show detail.
     waiting: u32      // Eligible cells whose detailed placements are still hidden.
     selectTicks, alignTicks, coverageTicks, handoffTicks: u64
+    handoffMaxTicks: u64
+    handoffMaxCell: WorldCell
+    handoffMaxPlacements, handoffMaxKind: u32
+}
+
+// Kinds: 1 direct visibility, 2 hide both, 3 detail transition and retirement.
+private func recordFlightHandoff(stats: *FlightScatterStats, cell: *const FlightScatterCell, start: u64, kind: u32)
+{
+    let elapsed = Time.monotonicTicks() - start
+    stats.handoffTicks += elapsed
+    if elapsed > stats.handoffMaxTicks
+    {
+        stats.handoffMaxTicks = elapsed
+        stats.handoffMaxCell = cell.coordinate
+        stats.handoffMaxPlacements = cast(u32, cell.placements.count)
+        stats.handoffMaxKind = kind
+    }
 }
 
 private func flightProxyId(cell: WorldCell, slot: u32)->u64 => cell.id() ^ (1_u64 << 63) ^ (cast(u64, slot) << 62)
@@ -391,7 +408,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             }
             if trace
             {
-                result.handoffTicks += Time.monotonicTicks() - stage
+                recordFlightHandoff(ref result, cell, stage, 1)
             }
             continue
         }
@@ -402,7 +419,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             stream.setVisible(proxyId, false)
             if trace
             {
-                result.handoffTicks += Time.monotonicTicks() - stage
+                recordFlightHandoff(ref result, cell, stage, 2)
             }
             continue
         }
@@ -428,7 +445,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
         }
         if trace
         {
-            result.handoffTicks += Time.monotonicTicks() - stage
+            recordFlightHandoff(ref result, cell, stage, 3)
         }
     }
 
@@ -865,10 +882,12 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
                        peakEligible, peakWaiting, elapsed)
         for ref sample, step in scatterTrace
         {
-            Console.printf("flight-scatter-step step=% placed=% impostors=% covered=% ready=% eligible=% waiting=% select_us=% align_us=% coverage_us=% handoff_us=%\n",
+            Console.printf("flight-scatter-step step=% placed=% impostors=% covered=% ready=% eligible=% waiting=% select_us=% align_us=% coverage_us=% handoff_us=% handoff_max_us=% handoff_kind=% handoff_cell_x=% handoff_cell_z=% handoff_placements=%\n",
                            step, sample.placed, sample.proxies, sample.covered, sample.ready, sample.eligible, sample.waiting,
                            Gpu.monotonicTicksToNanoseconds(sample.selectTicks) / 1000, Gpu.monotonicTicksToNanoseconds(sample.alignTicks) / 1000,
-                           Gpu.monotonicTicksToNanoseconds(sample.coverageTicks) / 1000, Gpu.monotonicTicksToNanoseconds(sample.handoffTicks) / 1000)
+                           Gpu.monotonicTicksToNanoseconds(sample.coverageTicks) / 1000, Gpu.monotonicTicksToNanoseconds(sample.handoffTicks) / 1000,
+                           Gpu.monotonicTicksToNanoseconds(sample.handoffMaxTicks) / 1000, sample.handoffMaxKind,
+                           sample.handoffMaxCell.x, sample.handoffMaxCell.z, sample.handoffMaxPlacements)
         }
     }
     var missingGeometryFrames, missingShadowFrames: u32

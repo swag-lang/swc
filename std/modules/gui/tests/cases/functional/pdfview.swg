@@ -144,16 +144,28 @@ func countPageEvidence(image: *const Image)->struct { paper: u64, ink: u64 }
     Swag.require(view.cache.memoryUsage() <= PdfView.ResidentPageBudget)
     Swag.require(firstPass.sizeAlloc < baseline.sizeAlloc + 128 * 1024 * 1024)
 
-    for pageIndex in view.pageCount()
+    // What the decoding tasks hold when a walk ends moves by more than a megabyte from one walk to
+    // the next, so one sample is not a growth. A document kept twice never comes back down.
+    var settled = false
+    for _ in 3
     {
-        view.showPage(pageIndex)
-        settlePdfView(ref host, view)
+        for pageIndex in view.pageCount()
+        {
+            view.showPage(pageIndex)
+            settlePdfView(ref host, view)
+        }
+
+        let nextPass = allocator.stats()
+        Swag.require(view.cache.pages.count <= PdfView.ResidentPageLimit)
+        Swag.require(nextPass.sizeAlloc < baseline.sizeAlloc + 128 * 1024 * 1024)
+        settled = nextPass.sizeAlloc <= firstPass.sizeAlloc + 2 * 1024 * 1024
+        if settled
+        {
+            break
+        }
     }
 
-    let secondPass = allocator.stats()
-    Swag.require(view.cache.pages.count <= PdfView.ResidentPageLimit)
-    Swag.require(secondPass.sizeAlloc < baseline.sizeAlloc + 128 * 1024 * 1024)
-    Swag.require(secondPass.sizeAlloc <= firstPass.sizeAlloc + 2 * 1024 * 1024)
+    Swag.require(settled)
 }
 
 // The view paints decoded pages straight through the widget's painter: one rendered frame shows

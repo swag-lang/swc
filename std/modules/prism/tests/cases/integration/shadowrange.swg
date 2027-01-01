@@ -71,5 +71,29 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, clear)
     let reference = expect Prism.readTarget(gpu, target)
     Swag.require(Slice.equals(fallback.pixels.toSlice(), reference.pixels.toSlice()))
+
+    // Empty and repopulate the world while frames may still be in flight.
+    Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    renderer.settings.gpuShadowCulling = true
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(shadow.active and not shadow.buffers.isEmpty())
+    world.clear()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(shadow.buffers.isEmpty() and shadow.buffers.capacity == 0)
+    world.extract(ref scene)
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+    discard world.addLight(Light{kind: .Spot, intensity: 50, range: 40}, Matrix4x4.createLookAt({8, 12, -8}, {8, 0, -8}, {0, 0, 1}).inverted())
+    for z in 16
+    {
+        for x in 16
+        {
+            discard world.add(0, Matrix4x4.createTranslation({cast(f32, x) * 2, 0, cast(f32, z) * -2}))
+        }
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(shadow.active and not shadow.buffers.isEmpty())
+    let reloaded = expect Prism.readTarget(gpu, target)
+    Swag.require(Slice.equals(reference.pixels.toSlice(), reloaded.pixels.toSlice()))
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

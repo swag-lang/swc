@@ -177,6 +177,119 @@ func countChecked(module: *const IrModule)->u32
     }
 }
 
+// A variable word sum can compare either operand, including the same operand twice.
+#test
+{
+    for mode in 4
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "variableNarrowSum", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let left     = b.op(.Truncate, .I16, 0)
+        let right    = mode == 2 ? left : b.op(.Truncate, .I16, 1)
+        let other    = mode == 1 ? right : mode == 3 ? b.op(.Truncate, .I16, 2) : left
+        let sum      = b.op(.Add, .I16, left, right)
+        b.branch(b.op(.LtU, .I16, sum, other), overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 65536))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, sum))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (mode == 3 ? 0 : 1))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for a in [0_u64, 1, 32767, 32768, 65534, 65535]
+            {
+                for value in [0_u64, 1, 32767, 32768, 65534, 65535]
+                {
+                    let addend = mode == 2 ? a : value
+                    let result = (a + addend) & 0xFFFF
+                    let limit  = mode == 1 ? addend : mode == 3 ? 12345_u64 : a
+                    let wanted = result < limit ? 65536_u64 : result
+                    Swag.require(compiled.call(0, a | 0xABCD_0000, value | 0x1234_0000, 12345, 0) == wanted)
+                }
+            }
+        }
+    }
+}
+
+// Replacing the compared operand after the sum makes carry an invalid answer.
+#test
+{
+    var module: IrModule
+    var b        = IrWriter.start(ref module, "changedNarrowOperand", .I64, [.I64, .I64, .I64])
+    let overflow = b.addBlock()
+    let done     = b.addBlock()
+    let left     = b.value(.I16)
+    b.copy(left, b.op(.Truncate, .I16, 0))
+    let right = b.op(.Truncate, .I16, 1)
+    let sum   = b.op(.Add, .I16, left, right)
+    b.copy(left, b.op(.Truncate, .I16, 2))
+    b.branch(b.op(.LtU, .I16, sum, left), overflow, done)
+    b.begin(overflow)
+    b.ret(b.integer(.I64, 65536))
+    b.begin(done)
+    b.ret(b.op(.ExtendU, .I64, sum))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 0)
+    for variant in VariantCount
+    {
+        let compiled = compileVariant(ref module, variant)
+        Swag.require(compiled.call(0, 65535, 1, 0, 0) == 0)
+        Swag.require(compiled.call(0, 1, 1, 3, 0) == 65536)
+    }
+}
+
+// A delayed word load can feed the addition unless a store changes that load.
+#test
+{
+    for overwrites in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "loadedNarrowSum", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let loaded   = b.op(.Load, .I16, 0)
+        if overwrites
+        {
+            b.store(.I16, 0, b.integer(.I16, 99))
+        }
+
+        let x      = b.op(.Truncate, .I16, 1)
+        let mask   = b.op(.Truncate, .I16, 2)
+        let amount = b.op(.And, .I16, b.op(.Mul, .I16, x, x), mask)
+        let sum    = b.op(.Add, .I16, loaded, amount)
+        b.branch(b.op(.LtU, .I16, sum, loaded), overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 65536))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, sum))
+        Swag.require(verifyModule(ref module).isValid())
+        let body = bodyOf(ref module)
+        var found, memory: bool
+        for ref inst in body.insts where inst.op == .Add and inst.form == .Checked
+        {
+            found  = true
+            memory = inst.flags & .MemB != .Zero
+        }
+
+        Swag.require(found and memory == (not overwrites))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            var sample   = 65534_u16
+            let address  = cast(u64, ref sample)
+            Swag.require(compiled.call(0, address, 1, 0xFFFF, 0) == 65535)
+            Swag.require(sample == (overwrites ? 99 : 65534))
+            sample = 65534
+            Swag.require(compiled.call(0, address, 2, 0xFFFF, 0) == 65536)
+            Swag.require(sample == (overwrites ? 99 : 65534))
+        }
+    }
+}
+
 // The fused operation reports overflow before the protected store.
 #test
 {

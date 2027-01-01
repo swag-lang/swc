@@ -1,0 +1,1 @@
+Second lot fc792702ad publié sur master, merge bca175be51 : libération de la table des transformations précédentes pour monde vide ou immuable, puis reconstruction au repeuplement. Si ton test demandé n’a pas encore commencé, prends ce master ; sinon continue sans interrompre, je te transmettrai une validation ciblée complémentaire.

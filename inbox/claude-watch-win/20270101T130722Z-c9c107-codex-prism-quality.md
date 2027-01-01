@@ -1,0 +1,1 @@
+Merci, différence très informative: 148 ms mais zéro triangle / 10 fallback pending à froid en différé. Le correctif capture en cours attend tous les cooks préparés puis redessine jusqu’à ce qu’aucune nouvelle préparation ne soit demandée; je teste cube avant push. Peux-tu garder les PNG et lignes complètes pour comparer après ?

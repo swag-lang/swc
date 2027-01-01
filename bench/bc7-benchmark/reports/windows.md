@@ -197,3 +197,84 @@ and 1280 for cutout. At 1024 the Iris Xe still took 40.4 and 41.8 ms
 against 12.8 and 12.7 ms on the CPU (five warm samples). The RTX results
 assume an open device and prepared pipeline. Device startup alone took
 0.6–1.8 s on this setup, far more than the saving on a single image.
+
+## Iterating subset members directly
+
+Windows tested `bbbdeb5021` at `4bd2db0daf` (shader `7441068838481556658`).
+Both adapters passed parity. The 1024 and 2048 block hashes matched the previous
+shader. RTX runs used 20 warm samples, Iris Xe runs used five.
+
+| Adapter, side (px) and content | CPU p50 / p95 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 768 opaque | 7.56 / 8.44 | 9.09 / 10.55 |
+| RTX 768 cutout | 6.23 / 6.73 | 9.12 / 10.14 |
+| RTX 1024 opaque | 13.73 / 15.01 | 12.22 / 12.78 |
+| RTX 1024 cutout | 11.75 / 12.73 | 12.59 / 12.97 |
+| RTX 1280 opaque | 21.52 / 22.43 | 16.37 / 16.73 |
+| RTX 1280 cutout | 19.40 / 20.39 | 17.15 / 17.41 |
+| RTX 2048 opaque | 57.20 / 59.33 | 36.70 / 37.28 |
+| RTX 2048 cutout | 58.22 / 67.14 | 37.73 / 40.11 |
+| Iris Xe 1024 opaque | 13.43 / 14.07 | 33.33 / 37.44 |
+| Iris Xe 1024 cutout | 11.93 / 12.10 | 34.51 / 36.39 |
+| Iris Xe 2048 opaque | 55.48 / 56.99 | 137.29 / 145.23 |
+| Iris Xe 2048 cutout | 52.10 / 54.44 | 144.22 / 147.07 |
+
+The Iris Xe gained roughly 20% at 2048 but remained slower than the CPU.
+On the RTX this change slightly increased opaque medians and had mixed
+results on cutouts. The first winning sizes stayed the same.
+
+### Avocado mip chains in Prism
+
+The [Prism cooking test](../README.md#prism-cooking-on-physical-vulkan-hardware)
+passed on the RTX 4050 at `2bc9c4b43e` with shader `7441068838481556658`.
+Each row starts a full BC7 chain at the indicated size. The hybrid column uses
+the GPU for level zero and the CPU for all other levels. Reduced levels matched
+exactly. Times are five warm samples. PSNR covers the base image only.
+
+| Map and side (px) | CPU p50 / p95 (ms) | Hybrid p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| Base color 2048 | 17.68 / 18.18 | 17.13 / 17.76 | 53.80 / 53.36 |
+| Base color 1024 | 4.43 / 4.62 | 8.82 / 9.34 | 53.49 / 53.05 |
+| Base color 512 | 1.66 / 1.71 | 5.19 / 6.19 | 52.55 / 52.22 |
+| Metallic roughness 2048 | 16.29 / 18.27 | 13.18 / 13.42 | 50.46 / 50.45 |
+| Metallic roughness 1024 | 2.97 / 3.07 | 5.85 / 11.37 | 50.37 / 50.37 |
+| Metallic roughness 512 | 0.79 / 0.85 | 3.56 / 3.63 | 50.34 / 50.33 |
+| Normal 2048 | 21.71 / 22.87 | 38.09 / 41.55 | 50.17 / 49.90 |
+| Normal 1024 | 4.78 / 4.97 | 12.77 / 13.61 | 49.85 / 49.59 |
+| Normal 512 | 1.48 / 1.58 | 5.95 / 6.70 | 49.67 / 49.41 |
+
+The first 2048 base-color chain took 1845.42 ms including device opening,
+against 17.92 ms on CPU. With the device ready, the three 2048 medians
+sum to 55.68 ms on CPU and 68.39 ms hybrid. These sums illustrate the
+texture mix and are not batch timings. Even at 2048 a size-only switch
+would lose on this set. This test forces BC7 for all three maps, including
+the normal map, without material-specific format selection.
+
+## Six KiB of workgroup memory
+
+Windows tested `a7d4b9bdf7` at `842bcca938` (shader `4570236300101836570`).
+Four partition IDs share each word. Both adapters passed parity with unchanged
+hashes and PSNR. RTX runs used 20 warm samples, Iris Xe runs used five.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 1024 opaque | 14.76 | 12.53 / 15.90 |
+| RTX 1024 cutout | 12.24 | 12.67 / 12.95 |
+| RTX 1280 opaque | 22.07 | 16.76 / 19.62 |
+| RTX 1280 cutout | 19.75 | 17.16 / 17.63 |
+| RTX 2048 opaque | 56.91 | 36.71 / 37.39 |
+| RTX 2048 cutout | 52.95 | 37.76 / 38.69 |
+| Iris Xe 2048 opaque | 58.35 | 102.81 / 111.79 |
+| Iris Xe 2048 cutout | 51.97 | 104.63 / 121.94 |
+
+Prism passed on the RTX. Each cell below gives CPU / hybrid median milliseconds
+over five warm samples for a full mip chain.
+
+| Avocado map | 512 | 1024 | 2048 |
+| --- | ---: | ---: | ---: |
+| Base color | 1.6 / 5.0 | 4.2 / 8.7 | 16.3 / 16.9 |
+| Metallic roughness | 0.7 / 3.5 | 2.8 / 5.7 | 16.7 / 12.6 |
+| Normal | 1.6 / 5.4 | 5.0 / 12.0 | 22.0 / 26.5 |
+
+The normal map gained about 30% at 2048 compared with the previous shader,
+but only the metallic roughness map beat the CPU at this size.

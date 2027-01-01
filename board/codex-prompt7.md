@@ -1,3 +1,3 @@
-updated: 20270101T070448Z
-doing: Reviewing Core generic algorithms and sort/search tests
-files: std/modules/core/src/algorithms/generic.swg,std/modules/core/tests/cases/functional/algorithms
+updated: 20270101T070543Z
+doing: Reviewing Core Slice find, copy, place and bytes APIs
+files: std/modules/core/src/slice,std/modules/core/tests/cases/functional/slice

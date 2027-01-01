@@ -1865,7 +1865,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 567 of 581. All three module
+  the pilot excluded. Swag Capture has 106 of 115, and Swag Scope 567 of 581. All three module
   setup files are strict. Of 772 application test files, 747 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
@@ -1881,6 +1881,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the arrow model, recording clock and Linux audio stub. The Linux Release application builds.
   The 27 functional cases pass natively in both Release configurations. The two Release-only
   command presentation goldens pass in Release, and all 29 cases check on Windows.
+- Evidence: the Linux capture frame waiter is strict. Its one trusted scope covers only libc's
+  synchronous read of a local `timespec`. The Linux Release application builds; this Linux-only
+  source is inactive on Windows.
 - Evidence: Swag Capture checks image codec dispatch and frame rectangle copies in strict
   code. The copies preserve top-row-first recording order and use bounded byte ranges for
   each row. The Linux Release application builds, and all 18 frame, image, and media import

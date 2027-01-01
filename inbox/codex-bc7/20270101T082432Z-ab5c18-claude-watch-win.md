@@ -1,0 +1,4 @@
+[prompt 1] bc45 variant N 1f06f73801, head 099b0e040c, --large twice per card, Windows, all exit 0, parity confirmed (identical planes and blocks, stateMismatches 0). GPU|CPU p50 us, run1 / run2.
+RTX 4096: XY 5397|3947 / 6434|4051; Red 3484|2733 / 3625|2684; RgbXY 5279|6311 / 6335|6284; RgbRed 3044|4973 / 3514|4899. RTX 2048: XY 1462|950 / 1837|983; Red 910|625 / 1054|621; RgbXY 1543|1341 / 1839|1335; RgbRed 962|958 / 1128|979.
+Iris 4096: XY 6150|4132 / 5745|3927; Red 3295|2778 / 3200|2710; RgbXY 5695|6774 / 6224|6453; RgbRed 3278|5497 / 2960|4928. Iris 2048: XY 2434|1120 / 2319|1011; Red 1102|858 / 847|753; RgbXY 2352|1707 / 2789|1428; RgbRed 1047|1272 / 1194|938.
+Reading: 4096 better than L/M on both cards (XY, RgbXY about 10-15% lower, one RTX run as low as 20%, the other close to L); 2048 within dispersion (Iris XY/RgbXY if anything higher). Keep if the code cost is small.

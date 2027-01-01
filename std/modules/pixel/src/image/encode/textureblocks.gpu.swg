@@ -104,54 +104,61 @@ private impl BlockBuffers
 {
     mtd release(device: Gpu.IDevice)
     {
-        if .input.handle.id
+        if .readback.id
         {
-            if .readback.id
-            {
-                device.destroyBuffer(.readback)
-            }
-
+            device.destroyBuffer(.readback)
             releaseImageComputeBuffer(device, .output)
             releaseImageComputeBuffer(device, .input)
             deref me = {}
         }
     }
 
-    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64) fail
+    mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, inputSize, size, width, channels: u64, sourceFormat: PixelFormat) fail
     {
-        if .inputBytes < inputSize or .outputBytes < size or (.readback.id != 0) != (channels == 4)
+        if .inputBytes < inputSize or .outputBytes < size
         {
             .release(device)
             let handle = try device.createBuffer({size: inputSize, usage: .Storage, memory: .Upload}, [])
             defer #fail device.destroyBuffer(handle)
             let descriptor = try device.createBufferDescriptor(handle, 0, inputSize)
             defer #fail device.destroyDescriptor(descriptor)
-            if channels == 4
-            {
-                let output = try createImageComputeBuffer(device, size)
-                defer #fail releaseImageComputeBuffer(device, output)
-                let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
-                deref me = {{handle, descriptor}, output, readback, inputSize, size}
-            }
-            else
-            {
-                // Channel blocks are written once and consumed only by the host.
-                let mapped = try device.createBuffer({size: size, usage: .Storage | .CopyDest, memory: .Readback}, [])
-                defer #fail device.destroyBuffer(mapped)
-                let target = try device.createBufferDescriptor(mapped, 0, size)
-                deref me = {{handle, descriptor}, {mapped, target}, {}, inputSize, size}
-            }
+            let output = try createImageComputeBuffer(device, size)
+            defer #fail releaseImageComputeBuffer(device, output)
+            let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+            deref me = {{handle, descriptor}, output, readback, inputSize, size}
         }
 
         // The previous dispatch completed before the encoder returned.
         let mapped = try device.mapBuffer(.input.handle)
-        if channels == 4
+        let target = mapped[until inputSize]
+        if channels == 4 or (sourceFormat == .Gray8 and width % 4 == 0)
         {
-            Slice.copy(mapped[until inputSize], pixels)
+            Slice.copy(target, pixels)
+        }
+        else if sourceFormat == .Gray8
+        {
+            let pitch = (width + 3) & ~3_u64
+            for y in inputSize / pitch
+            {
+                let row = pixels[y * width until (y + 1) * width]
+                Slice.copy(target[y * pitch until y * pitch + width], row)
+                for x in width until pitch
+                {
+                    target[y * pitch + x] = row[width - 1]
+                }
+            }
+        }
+        else if sourceFormat == .RGB8
+        {
+            switch channels
+            {
+            case 1:  packChannelRows!{1, 3}(pixels, target, width)
+            case 2:  packChannelRows!{2, 3}(pixels, target, width)
+            default: packChannelRows!{3, 3}(pixels, target, width)
+            }
         }
         else
         {
-            let target = mapped[until inputSize]
             switch channels
             {
             case 1:  packChannelRows!{1}(pixels, target, width)
@@ -187,7 +194,8 @@ impl GpuTextureEncoder
         let outputSize = blue ? size + size / 2 : size
         var converted: Image
         var source     = ref image
-        if image.pixelFormat != .RGBA8
+        let direct = (image.pixelFormat == .RGB8 and format != .BC7) or (image.pixelFormat == .Gray8 and format == .BC4)
+        if image.pixelFormat != .RGBA8 and not direct
         {
             converted = image.convertedSamplesTo(.RGBA8)
             source    = ref converted
@@ -203,10 +211,10 @@ impl GpuTextureEncoder
         }
 
         defer #fail .buffers.release(device)
-        try .buffers.prepare(device, pixels, inputSize, outputSize, cast(u64, image.width), channels)
+        try .buffers.prepare(device, pixels, inputSize, outputSize, cast(u64, image.width), channels, source.pixelFormat)
         let input    = .buffers.input
         let output   = .buffers.output
-        let readback = format == .BC7 ? .buffers.readback : output.handle
+        let readback = .buffers.readback
 
         let width  = cast(u32, image.width)
         let height = cast(u32, image.height)
@@ -215,15 +223,12 @@ impl GpuTextureEncoder
                                width,
                                height}
         var commands: Gpu.CommandList
-        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, format == .BC7 ? .AnyRead : .CopyDest, .ShaderWrite))
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4
         let rows    = (height + 3) / 4
         if format == .BC7
         {
             try .compute.dispatch(ref commands, fitBlock, push, columns, rows)
-            commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
-            commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
-            commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
         }
         else
         {
@@ -239,8 +244,11 @@ impl GpuTextureEncoder
                                      try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(.fits.descriptor),
                                      cast(u32, tables.whole.count), cast(u32, channels)}
             try .compute.dispatch(ref commands, fitChannels, params, columns, rows, params.channels)
-            commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopyDest))
         }
+
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .ShaderWrite, .CopySource))
+        commands.copyBuffer(output.handle, 0, readback, 0, outputSize)
+        commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .CopySource, .AnyRead))
 
         // The compute queue lets a device that also draws go on with its frame.
         let lists: [1] *const Gpu.CommandList = [ref commands]
@@ -1437,32 +1445,73 @@ private func packSamples!{SHIFT: u32}(a, b, c, d: U32x4)->U8x16
     return packUnsigned(ab, cd)
 }
 
+// RGB8 occupies three vectors per sixteen pixels. A selector with the high bit
+// set contributes zero, so the three shuffles can be combined without blending.
+private func channelSelector(channel, vector: u32)->U8x16
+{
+    var indices: [16] u8
+    for i in 16_u32
+    {
+        let at = i * 3 + channel
+        indices[i] = at / 16 == vector ? cast(u8, at % 16) : 128
+    }
+
+    return cast #bit(U8x16, indices)
+}
+
+private func packRgbSamples!{CHANNEL: u32}(a, b, c: U8x16)->U8x16
+{
+    const First  = #run channelSelector(CHANNEL, 0)
+    const Middle = #run channelSelector(CHANNEL, 1)
+    const Last   = #run channelSelector(CHANNEL, 2)
+    return shuffle(a, First) | shuffle(b, Middle) | shuffle(c, Last)
+}
+
 // A word holds four horizontal samples of one channel. Write directly to the
 // upload mapping, repeating the right edge to keep the shader loads aligned.
-private func packChannelRows!{CHANNELS: u64}(pixels: [..] const u8, target: [..] u8, width: u64)
+private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u8, target: [..] u8, width: u64)
 {
     let pitch = (width + 3) & ~3_u64
     let stride = pitch * CHANNELS
     for y in target.count / stride
     {
         let row = target[y * stride to]
-        let source = pixels[y * width * 4 to]
+        let source = pixels[y * width * STEP to]
         var x = 0_u64
         while x + 16 <= width
         {
-            let a = Slice.loadAt!{U32x4}(source, x * 4)
-            let b = Slice.loadAt!{U32x4}(source, x * 4 + 16)
-            let c = Slice.loadAt!{U32x4}(source, x * 4 + 32)
-            let d = Slice.loadAt!{U32x4}(source, x * 4 + 48)
-            Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
-            #static if CHANNELS >= 2
+            #static if STEP == 3
             {
-                Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
-            }
+                let a = Slice.loadAt!{U8x16}(source, x * 3)
+                let b = Slice.loadAt!{U8x16}(source, x * 3 + 16)
+                let c = Slice.loadAt!{U8x16}(source, x * 3 + 32)
+                Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
+                #static if CHANNELS >= 2
+                {
+                    Slice.storeAt(row, pitch + x, packRgbSamples!{1}(a, b, c))
+                }
 
-            #static if CHANNELS == 3
+                #static if CHANNELS == 3
+                {
+                    Slice.storeAt(row, pitch * 2 + x, packRgbSamples!{2}(a, b, c))
+                }
+            }
+            else
             {
-                Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                let a = Slice.loadAt!{U32x4}(source, x * 4)
+                let b = Slice.loadAt!{U32x4}(source, x * 4 + 16)
+                let c = Slice.loadAt!{U32x4}(source, x * 4 + 32)
+                let d = Slice.loadAt!{U32x4}(source, x * 4 + 48)
+                Slice.storeAt(row, x, packSamples!{0}(a, b, c, d))
+                #static if CHANNELS >= 2
+                {
+                    Slice.storeAt(row, pitch + x, packSamples!{8}(a, b, c, d))
+                }
+
+                #static if CHANNELS == 3
+                {
+                    Slice.storeAt(row, pitch * 2 + x, packSamples!{16}(a, b, c, d))
+                }
             }
 
             x += 16
@@ -1472,7 +1521,7 @@ private func packChannelRows!{CHANNELS: u64}(pixels: [..] const u8, target: [..]
         {
             for channel in CHANNELS
             {
-                row[channel * pitch + x] = source[Math.min(x, width - 1) * 4 + channel]
+                row[channel * pitch + x] = source[Math.min(x, width - 1) * STEP + channel]
             }
 
             x += 1

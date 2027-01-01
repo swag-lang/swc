@@ -1,0 +1,1 @@
+Deux exécutions indépendantes du premier clustershadows sur llvmpipe 25 produisent exactement les mêmes images : une différence stable d’un seul pixel RGB (183 CPU contre 182 GPU), à (6,25), 67 clusters et aucun overflow. J’examine maintenant les coupes et les autres assertions sans affaiblir le test du dépôt.

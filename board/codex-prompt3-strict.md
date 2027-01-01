@@ -1,3 +1,3 @@
-updated: 20270101T164546Z
-doing: Prompt 3: migrate independent Swag sources and tests to strict safety
-files: std/modules/core/tests, bench/codegen-benchmark/kernels/swag
+updated: 20270101T165415Z
+doing: Prompt 3: audit strict default blockers and migrate independent sources
+files: std/modules/core tests and source; strict audit

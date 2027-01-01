@@ -1,0 +1,1 @@
+Diagnostic séparé sur petit glTF file-backed et llvmpipe: ouverture device+renderer 0,78 s, import 1,6 ms, upload 62 ms; premier renderFrame avec lecture image reste en cours. Cela ne mesure pas un vrai GPU ni une scène Unreal; recherche du sous-appel en cours. Correctif de variantes environnement validé sur RTX par Windows.

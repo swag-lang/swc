@@ -317,3 +317,51 @@ size with a clear advantage for both input types. For Prism, retain the CPU
 default. Consider the GPU for repeated 2048 opaque data maps only after
 checking representative inputs on the target device. Neither an integrated
 GPU crossover nor a universal texture-size cutoff follows from these runs.
+
+## Reused buffers and mapped input
+
+Windows tested `bcb4f6bdfc` with the same shader (`17463175572277246335`).
+The encoder keeps its last set of input, output and readback buffers when
+both byte counts match. The shader reads mapped upload storage directly.
+Parity passed on both GPUs. All benchmark and nine Avocado hashes matched.
+The first GPU call includes allocation and pipeline preparation after device
+opening. Warm calls reuse the buffers. RTX runs used 20 warm samples, Iris
+Xe runs used five.
+
+| Adapter, side (px) and content | CPU p50 (ms) | GPU first / p50 / p95 (ms) |
+| --- | ---: | ---: |
+| RTX 512 opaque | 3.03 | 14.6 / 2.34 / 2.47 |
+| RTX 512 cutout | 2.81 | 14.2 / 2.50 / 2.57 |
+| RTX 768 opaque | 7.33 | 16.9 / 4.86 / 4.95 |
+| RTX 768 cutout | 6.55 | 16.3 / 5.03 / 5.18 |
+| RTX 1024 opaque | 13.41 | 25.4 / 8.15 / 8.43 |
+| RTX 1024 cutout | 12.37 | 22.6 / 8.56 / 8.69 |
+| RTX 1280 opaque | 22.01 | 24.4 / 12.37 / 12.66 |
+| RTX 1280 cutout | 20.08 | 26.5 / 13.07 / 13.26 |
+| RTX 2048 opaque | 57.43 | 46.6 / 31.29 / 32.03 |
+| RTX 2048 cutout | 52.95 | 48.2 / 30.81 / 32.84 |
+| Iris Xe 2048 opaque | 58.59 | 136 / 97.6 / 100.1 |
+| Iris Xe 2048 cutout | 53.18 | 121 / 98.6 / 113.6 |
+
+Two Prism runs on the RTX gave the following CPU / hybrid warm medians in
+milliseconds per full chain. The first 2048 cook including device opening
+took 1.81 s. Each warm median covers five samples of the same size.
+
+| Avocado map | 1024 run 1 | 1024 run 2 | 2048 run 1 | 2048 run 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Base color | 4.4 / 4.3 | 4.3 / 4.1 | 17.7 / 11.7 | 17.3 / 11.3 |
+| Metallic roughness | 3.1 / 2.2 | 3.0 / 2.3 | 16.3 / 8.0 | 15.8 / 7.9 |
+| Normal | 5.1 / 6.0 | 5.2 / 5.9 | 21.5 / 19.5 | 20.2 / 19.4 |
+
+All three 2048 chains now favored the hybrid path with the buffers ready.
+At 512 only metallic roughness showed a small advantage (0.8 / 0.7 ms).
+Size changes trigger allocation again, so a sequence of different sizes
+can behave differently from these repeated calls.
+
+### Rejected direct output
+
+On Windows `5a3d7e209f` at `fbd9d77619` wrote directly into readback
+storage. Block hashes matched, but state tracking failed in Pixel on both
+adapters and in two Prism runs on RTX. The 2048 opaque RTX median also
+rose from 31.29 to 61.97 ms and cutout from 30.81 to 61.31 ms.
+`fe11001b64` restored device-local output with a separate readback copy.

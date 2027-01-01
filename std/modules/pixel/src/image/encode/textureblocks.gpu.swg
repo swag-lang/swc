@@ -4,8 +4,8 @@ using Core, Core.Math.Simd
 
 // Fits texture blocks with compute shaders on a borrowed device.
 //
-// Open it once for a series of images. It keeps its pipelines and reuses the last image's buffers
-// when the input and output byte counts match. Use the encoder and its device from one thread
+// Open it once for a series of images. It keeps its pipelines and reuses buffers for images that
+// fit while memory permits. Use the encoder and its device from one thread
 // at a time. Close the encoder before the device.
 // [[Pixel.CompressedTextureSource.encode]] is the encoder of the CPU, which searches more modes.
 #[Swag.Opaque, Swag.NoCopy]
@@ -86,7 +86,7 @@ private impl BlockBuffers
 
     mtd prepare(device: Gpu.IDevice, pixels: [..] const u8, size: u64) fail
     {
-        if .inputBytes != pixels.count or .outputBytes != size
+        if .inputBytes < pixels.count or .outputBytes < size
         {
             .release(device)
             let handle = try device.createBuffer({size: pixels.count, usage: .Storage, memory: .Upload}, [])
@@ -101,7 +101,7 @@ private impl BlockBuffers
 
         // The previous dispatch completed before encodeBc7 returned.
         let mapped = try device.mapBuffer(.input.handle)
-        Slice.copy(mapped, pixels)
+        Slice.copy(mapped[until pixels.count], pixels)
         try device.flushBuffer(.input.handle, 0, pixels.count)
     }
 }
@@ -151,8 +151,16 @@ impl GpuTextureEncoder
         try device.wait(try device.submit({queue: .Compute, lists: lists}))
         try device.invalidateBuffer(readback, 0, outputSize)
 
+        let mapped = try device.mapBuffer(readback)
         var result: #returntype
-        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: try device.mapBuffer(readback))
+        try result.initialize(.BC7, {width: image.width, height: image.height}, isSrgb: false, hasAlpha: image.pixelFormat.hasAlpha(), alphaMode: image.alphaMode, sourceTopDown: true, data: mapped[until outputSize])
+
+        // Limit retained upload and readback memory without limiting the image size.
+        if .buffers.inputBytes + .buffers.outputBytes > Hardware.freeMemoryShare(0, 64)
+        {
+            .buffers.release(device)
+        }
+
         return result
     }
 }

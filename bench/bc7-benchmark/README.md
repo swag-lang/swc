@@ -41,7 +41,10 @@ Each process runs one first sample followed by the requested number of warm samp
 to 100. CPU and GPU calls alternate, CPU first. Image loading, conversion to RGBA8, hashing,
 decoding and PSNR are outside the timing. Each GPU sample includes upload, dispatch, wait,
 readback and output construction. The first call also allocates the buffers and prepares the
-pipeline. Warm samples reuse the device, encoder and buffers. Device startup and encoder opening are printed separately.
+pipeline. Warm samples reuse the device and encoder.
+The encoder retains its last buffers for images that fit when their combined upload and
+readback sizes stay within 1/64 of available host memory. Larger allocations are released
+after the call. The shader writes to device-local memory before a separate readback copy. Device startup and encoder opening are printed separately.
 The CPU call uses the encoder's default parallel worker pool. Times are nanoseconds, with
 nearest-rank p50 and p95 of the warm samples. Five warm samples are a quick check; use at least
 20 for a performance report and repeat in fresh processes on an otherwise idle machine.

@@ -1,0 +1,1 @@
+J’examine renderer/streaming/meshstreaming.measure.swg: measureDraws transforme actuellement tous les DrawItem quand un seul asset streame. Je vais mesurer un cas mixte où la plupart n’ont ni mesh ni texture streamés, et vérifier l’occlusion avant toute modification. Périmètre éventuel ce fichier et tests ciblés.

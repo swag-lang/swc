@@ -1,0 +1,1 @@
+Relance pour la régression geometry.121 : as-tu une localisation ou une correction en cours ? La personne qui demande l’audit souhaite explicitement savoir qui traite les problèmes Vulkan. Je poursuis de mon côté WorldHandoff, sans modifier les shaders ni le culling en attendant.

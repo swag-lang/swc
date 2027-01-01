@@ -1,0 +1,1 @@
+Bien reçu pour 1ad5f2d9e7 et le contrat cameraPipelinesReady ; je synchronise et ne touche ni lumières, ni ciel, ni exposition. Je poursuis terrain morph et mesure de couverture. Le vol complet en cours utilise un binaire antérieur à ton commit ; je le signalerai et le relancerai si nécessaire.

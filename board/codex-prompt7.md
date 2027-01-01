@@ -1,3 +1,3 @@
-updated: 20270101T071731Z
-doing: Reviewing Core DateTime conversion and local clocks
-files: std/modules/core/src/time/datetime.swg,std/modules/core/src/time/datetime.linux.swg,std/modules/core/src/time/datetime.win32.swg,std/modules/core/tests/cases/functional/time/datetime.swg
+updated: 20270101T071845Z
+doing: Reviewing Core Matrix4x4 operations
+files: std/modules/core/src/math/matrix4x4.swg,std/modules/core/tests/cases/functional/math/matrix.swg

@@ -37,3 +37,41 @@ whole image to RGBA8. The 14.3x Gray8 speedup includes this saving.
 
 These results cover one CPU and two source maps. They measure encoding
 only. They do not measure texture loading, mip generation or disk writes.
+
+## Direct RGBA8 loads and SIMD palette search
+
+This second Windows session uses the previous SIMD encoder as its
+reference (bf529008d8). The same i7-13700H ran the same --large command
+twice per revision. Compare within this series because the host and
+CPU clocks can vary between sessions.
+
+A (59ea0f4a32) loads four rows directly into SIMD registers for runs of
+complete RGBA8 blocks. Red, green and optional blue share the loads.
+Runs crossing row boundaries or partial edges keep the general loader.
+Both paths use the same packed channel bytes for the reserved palette.
+
+B (11d73b4771) adds a three-step binary search across the seven ordered
+thresholds for wide spans. It also skips clearing the output before
+writing every block. These two changes were measured together.
+
+The cells show two p50 times in microseconds. The final column compares
+the mean of B's two medians with the mean of the reference medians.
+
+| Side | Source | Output | Reference | A | B | Time reduction |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 4096 | RGBA8 | BC4 | 1917 / 1971 | 1703 / 1762 | 1360 / 1375 | 29.7% |
+| 4096 | RGBA8 | BC5 | 3005 / 3073 | 2594 / 2678 | 1693 / 1703 | 44.1% |
+| 4096 | RGB8 | BC4 | 1729 / 1868 | 1667 / 1801 | 1316 / 1318 | 26.8% |
+| 4096 | RGB8 | BC5 | 2999 / 3255 | 2842 / 3072 | 2065 / 1994 | 35.1% |
+| 2048 | RGBA8 | BC4 | 507 / 570 | 315 / 343 | 232 / 218 | 58.2% |
+| 2048 | RGBA8 | BC5 | 774 / 759 | 587 / 576 | 427 / 336 | 50.2% |
+| 2048 | RGB8 | BC4 | 442 / 462 | 450 / 441 | 345 / 341 | 24.1% |
+| 2048 | RGB8 | BC5 | 732 / 773 | 721 / 722 | 568 / 515 | 28.0% |
+| 2048 | Gray8 | BC4 | 451 / 461 | 433 / 436 | 326 / 314 | 29.8% |
+| 2048 | RGBA8 | XYZ | 902 / 912 | 730 / 734 | 564 / 532 | 39.6% |
+
+Both A and B matched all 28 reference hashes. B was faster than A in
+both runs of every case listed. The 2048 RGBA8 BC5 samples varied
+from 336 to 427 microseconds, so the percentage is an estimate.
+The separate Linux sweep also matched RGB8 and RGBA8 outputs for
+both formats at all nine sizes from 2048 through 4096.

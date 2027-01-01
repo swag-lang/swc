@@ -35,10 +35,12 @@ impl Information
     }
 
     private mtd const addCompiler(text: *String)
+        where ends text.buffer
     {
         let options = .options
         text.append("Compiler:\n")
-        appendField(text, "Executable", options.compiler.length ? options.compiler : "(unknown)")
+        let executable = options.compiler.length ? String.from(options.compiler.toString()) : String.from("(unknown)")
+        appendField(text, "Executable", executable.toString())
         appendField(text, "Compiler build", #cfg)
         appendField(text, "Host OS", systemName(#os))
         appendField(text, "Host CPU", "x64")

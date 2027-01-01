@@ -4929,7 +4929,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_Doc_Import" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Import</span> <a class="api-item-permalink" href="#Compiler_Doc_Import" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L124">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_Doc_Import" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Import</span> <a class="api-item-permalink" href="#Compiler_Doc_Import" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L127">src</a></div>
 <p>Holds the sources of an imported module, or of the public API that a compilation wrote for it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Import</span></span></div>
 </section>
@@ -4946,7 +4946,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_Doc_Input" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Input</span> <a class="api-item-permalink" href="#Compiler_Doc_Input" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L132">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_Doc_Input" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Input</span> <a class="api-item-permalink" href="#Compiler_Doc_Input" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L135">src</a></div>
 <p>Holds what a model is made from.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Input</span></span></div>
 </section>
@@ -5111,7 +5111,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_Doc_Source" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Source</span> <a class="api-item-permalink" href="#Compiler_Doc_Source" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L117">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_Doc_Source" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Doc.Source</span> <a class="api-item-permalink" href="#Compiler_Doc_Source" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L120">src</a></div>
 <p>Holds a source and what the front end read from it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Source</span></span></div>
 </section>
@@ -12050,7 +12050,7 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">makeExamplesPage</span>(sources: [..] <span class="SKwd">const</span> (*<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>), options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Doc_Options">Options</a></span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Page">Page</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Doc_makeModel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Doc.makeModel</span> <a class="api-item-permalink" href="#Compiler_Doc_makeModel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L155">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Doc_makeModel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Doc.makeModel</span> <a class="api-item-permalink" href="#Compiler_Doc_makeModel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L158">src</a></div>
 <p>Reads the public API of a module.</p>
 <p>The declarations of each source are read on their own, so the order of the sources only decides between two declarations that nothing else orders.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">makeModel</span>(input: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Doc_Input">Input</a></span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Model">Model</a></span></span></div>
@@ -12425,17 +12425,19 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_appendType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.appendType</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_appendType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L104">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_appendType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.appendType</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_appendType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L106">src</a></div>
 <p>Appends the type of the variable <span class="code-inline">name</span> that <span class="code-inline">node</span> declares, with the complete name of each declaration.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">appendType</span>(result: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, source: <span class="STpe">u32</span>, node: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, name: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Answer">Answer</a></span></span></div>
+<p>Appending may reallocate <span class="code-inline">result</span>'s buffer and invalidates views into it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">appendType</span>(result: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, source: <span class="STpe">u32</span>, node: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, name: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Answer">Answer</a></span>
+    <span class="SLgc">where</span> ends result.buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_evaluate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.evaluate</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_evaluate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L113">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_evaluate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.evaluate</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_evaluate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L116">src</a></div>
 <p>Returns whether the condition at <span class="code-inline">node</span> holds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">evaluate</span>(source: <span class="STpe">u32</span>, node: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Answer">Answer</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_findName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.findName</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_findName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Doc_ISemantics_findName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISemantics.findName</span> <a class="api-item-permalink" href="#Compiler_Doc_ISemantics_findName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/doc/model.swg#L112">src</a></div>
 <p>Finds the complete name of the declaration that <span class="code-inline">node</span> stands for, and keeps it as long as the model lives.</p>
 <p><a href="#Compiler_Doc_Answer_No">Answer.No</a> leaves the name without link.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">findName</span>(source: <span class="STpe">u32</span>, node: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, name: *<span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Answer">Answer</a></span>

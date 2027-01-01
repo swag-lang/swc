@@ -269,6 +269,19 @@ private struct BlockWriter
 
 private impl BlockWriter
 {
+    mtd mode6Endpoints(low, high: S32x4)
+    {
+        .put(64, 7)
+        for channel in 4_u32
+        {
+            .put(cast(u32, low[channel] >> 1), 7)
+            .put(cast(u32, high[channel] >> 1), 7)
+        }
+
+        .put(cast(u32, low.x & 1), 1)
+        .put(cast(u32, high.x & 1), 1)
+    }
+
     mtd put(value, count: u32)
     {
         let word  = .position / 32
@@ -310,6 +323,24 @@ private func fitBlock(push: BlockPush)
         maximum   = Swag.max(maximum, readBlockTexel(i * FitGroupLanes + lane))
     }
 
+    let parity = minimum.w == 255 ? 1_s32 : maximum.w == 0 ? 0_s32 : -1_s32
+    // A constant block has one quantized endpoint, zero indices and no alpha variation.
+    // Its error is at most 16 * 4, below the partition search threshold.
+    if not Swag.vecAny(maximum != minimum)
+    {
+        let endpoint = quantizeEnd(minimum, parity)
+        var solid: BlockWriter
+        solid.mode6Endpoints(endpoint, endpoint)
+        let output = push.destination.items()
+        let offset = (at.y * grid.x + at.x) * 4
+        for word in 4_u32
+        {
+            output[offset + word] = solid.words[word]
+        }
+
+        return
+    }
+
     // Fit to the extreme texels along the channel that varies the most.
     let spread = maximum - minimum
     var axis   = 0_u32
@@ -336,7 +367,6 @@ private func fitBlock(push: BlockPush)
         }
     }
 
-    let parity = minimum.w == 255 ? 1_s32 : maximum.w == 0 ? 0_s32 : -1_s32
     low  = quantizeEnd(low, parity)
     high = quantizeEnd(high, parity)
 
@@ -1255,15 +1285,7 @@ private func fitBlock(push: BlockPush)
             }
         }
 
-        block.put(64, 7)
-        for channel in 4_u32
-        {
-            block.put(cast(u32, low[channel] >> 1), 7)
-            block.put(cast(u32, high[channel] >> 1), 7)
-        }
-
-        block.put(cast(u32, low.x & 1), 1)
-        block.put(cast(u32, high.x & 1), 1)
+        block.mode6Endpoints(low, high)
         block.put(indices[0], 3)
         for i in 1_u32 until 16
         {

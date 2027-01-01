@@ -258,3 +258,47 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     let blocks = expect encoder.encodeBc7(image)
     requireLineBlocks(ref image, ref blocks)
 }
+
+// Constant blocks use identical endpoints and zero indices even at the clipped edges.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    var image = Image.create(1023, 3, .RGBA8)
+    for pixel in image.pixels.count / 4
+    {
+        let value = cast(u8, (pixel % 1023) / 4)
+        image.pixels[pixel * 4]     = value
+        image.pixels[pixel * 4 + 1] = 255 - value
+        image.pixels[pixel * 4 + 2] = 128
+        image.pixels[pixel * 4 + 3] = value
+    }
+
+    let encoded = expect encoder.encodeBc7(image)
+    let blocks  = encoded.data()
+    for block in 256_u64
+    {
+        let offset = block * 16
+        Swag.require(blocks[offset] & 127 == 64)
+        Swag.require(blocks[offset + 8] & 254 == 0)
+        for byte in 9_u64 until 16
+        {
+            Swag.require(blocks[offset + byte] == 0)
+        }
+    }
+
+    let decoded = expect encoded.decode()
+    for sample, index in image.pixels
+    {
+        let delta = cast(s32, sample) - cast(s32, decoded.pixels[index])
+        Swag.require(delta >= -1 and delta <= 1)
+        if index % 4 == 3 and (sample == 0 or sample == 255)
+        {
+            Swag.require(delta == 0)
+        }
+    }
+}

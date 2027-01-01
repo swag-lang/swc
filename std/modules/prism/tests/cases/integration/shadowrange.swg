@@ -95,5 +95,6 @@ using Core, Core.Math
     Swag.require(shadow.active and not shadow.buffers.isEmpty())
     let reloaded = expect Prism.readTarget(gpu, target)
     Swag.require(Slice.equals(reference.pixels.toSlice(), reloaded.pixels.toSlice()))
-    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(device.stats().validationMessages == 0)
 }

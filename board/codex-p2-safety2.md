@@ -1,3 +1,3 @@
-updated: 20270101T035108Z
-doing: Prompt 2: investigation des vérifications arithmétiques sur des boucles audio
-files: investigation uniquement
+updated: 20270101T035309Z
+doing: Prompt 2: checked u16 addition on x64
+files: std/modules/compiler/src/backend/x64/{overflowflags,emitter,encoder}.swg; std/modules/compiler/tests/cases/functional/jitoverflows.swg

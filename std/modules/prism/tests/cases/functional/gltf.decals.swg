@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// Only two-sided casters can share a GPU bucket across opposite windings.
+// A caster of one face that the world places with both windings cannot share a GPU bucket.
 #test
 {
     var device: RecordingDevice
@@ -17,8 +17,9 @@ using Core, Core.Math
     }
 
     renderer.materials[0].castsNoShadow = true
-    renderer.materials[1].frontFaceShadow = true
     var culling: ShadowCulling
+    culling.mixed.resize(3)
+    culling.mixed[1] = true
     culling.refreshEligibility(ref renderer)
     Swag.require(not culling.primitives[0] and not culling.primitives[1] and culling.primitives[2])
     Swag.require(not culling.meshes[0])

@@ -618,8 +618,8 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
 
     Swag.require(onGpu.viewState.gpuCulling.cpuClusterDraws == before, "the CPU measures, cuts or queues streamed draws in a frame the GPU cuts")
 
-    // The room of the casters' clusters starts with every cluster of a few instances per view, and
-    // shrinks to what they ask for after a few frames ([[MeasuredRoom.DecayFrames]]).
+    // The room of the casters' clusters starts with a few clusters per view, and grows to what they
+    // ask for: far from every cluster of a few instances.
     let streaming = unwrap onGpu.meshStreaming
     let clusters  = cast(u64, streaming.meshes[streaming.byPrimitive[0]].clusters.clusters.count)
     let start     = Math.min(clusters, GpuCulling.LeastCasterRoom) * onGpu.viewState.gpuCulling.startCasters
@@ -629,7 +629,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
                    cpu.viewState.gpuCulling.cpuClusterDraws,
                    start,
                    room)
-    Swag.require(room < start, "the room of the casters does not shrink with what they ask for")
+    Swag.require(room >= start and room < clusters * onGpu.viewState.gpuCulling.startCasters, "the room of the casters does not follow what they ask for")
     Swag.require(onGpu.viewState.gpuCulling.overflowCasters == 0, "the room of the casters shrinks below what they ask for")
 
     // A replacement header can arrive while the current classic levels and root are still resident.

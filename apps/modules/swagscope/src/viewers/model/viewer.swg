@@ -1592,16 +1592,11 @@ impl ModelView
         defer #fail discard view.releaseBorrowedFrame(frame.lease)
         let renderer = try cast(*Pixel.RenderGpu, .app().renderer)
         let texture  = try renderer.borrowTargetColor(frame.target, bottomUp: true)
-        if .captureActive()
+        // The frame that was in flight when the capture began still has the size of the window.
+        if .captureActive() and cast(u32, texture.width) == .captureWidth and cast(u32, texture.height) == .captureHeight
         {
-            let pixelRenderer = assume cast(Pixel.IRenderer, renderer)
-            let pixels = pixelRenderer.readTexturePixels(texture, .RGBA8)
-            if pixels.isEmpty()
-            {
-                fail Errors.BadParameterError{"the Prism frame readback was empty"}
-            }
-
-            var image = Pixel.Image.create(texture.width, texture.height, .RGBA8, pixels.toSlice())
+            let device: Gpu.IDevice = unwrap .app().vulkanDevice()
+            let image = try Prism.readTarget(device, frame.target)
             discard catch .saveCapturedFrame(ref image) as error
             {
                 .captureRemaining = 0

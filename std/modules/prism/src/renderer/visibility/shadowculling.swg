@@ -77,6 +77,7 @@ struct ShadowCulling
     meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
     whole:      Array!{bool}     // Whether each primitive casts its whole geometry while its first level streams ([[Renderer.castsWhole]]).
     empty:      Array!{bool}     // Whether each primitive has nothing to cast until its first level arrives ([[Renderer.castsNothing]]).
+    mixed:      Array!{bool}     // Whether the world places each primitive, which casts one face, with both windings.
     seeds:      Array!{ShadowSeedPipelines}
     source:     u64              // Revision of the camera's culling lists, zero for none.
     revision:   u64              // Changes when the lists do.
@@ -153,10 +154,11 @@ impl ShadowCulling
         {
             let material = renderer.primitives[primitive].material
 
-            // GPU buckets merge mirrored and ordinary draws. A single-sided
-            // caster needs its own winding in the CPU draw list.
+            // GPU buckets merge mirrored and ordinary draws. A single-sided caster that the world
+            // places with both windings needs its own in the CPU draw list.
             let surface = ref renderer.materials[material]
-            let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
+            let mixed   = primitive < .mixed.count and .mixed[primitive]
+            let lit     = not surface.filtersLight and not surface.castsNoShadow and not mixed
             let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             // Fixed streamed prototypes still contribute classic caster demand on the CPU.
             let whole = primitive < .whole.count and .whole[primitive]
@@ -191,6 +193,7 @@ impl ShadowCulling
         .ordinals.free()
         .whole.free()
         .empty.free()
+        .mixed.free()
         .seeds.free()
         .source   = 0
         .cpuSlots = {}
@@ -274,7 +277,21 @@ impl Renderer
             candidates = source.seeds.toSlice()
         }
 
-        var changed = candidates.count != culling.seeds.count
+        // A mesh that the world mirrors, and whose single-sided material casts one face, has two windings.
+        var changed = culling.mixed.count != .primitives.count
+        culling.mixed.resize(.primitives.count)
+        for mesh in .meshFirst.count - 1
+        {
+            let isMirrored = mesh * 2 + 1 < table.meshCounts.count and table.meshCounts[mesh * 2 + 1] != 0
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1]
+            {
+                let mixed = isMirrored and .materials[.primitives[primitive].material].frontFaceShadow
+                changed = changed or mixed != culling.mixed[primitive]
+                culling.mixed[primitive] = mixed
+            }
+        }
+
+        changed = changed or candidates.count != culling.seeds.count
         culling.seeds.resize(candidates.count)
         for candidate, primitive in candidates
         {
@@ -421,7 +438,7 @@ impl Renderer
         let gpu = ref .primitives[primitive]
         if .materials[gpu.material].filtersLight or
            .materials[gpu.material].castsNoShadow or
-           .materials[gpu.material].frontFaceShadow or
+           (primitive < .viewState.shadowCulling.mixed.count and .viewState.shadowCulling.mixed[primitive]) or
            (not .seedsClusterCut(primitive) and not .waitingShadowRoot(primitive)) or
            not gpu.indexCount or
            gpu.levelResident >= gpu.levelCount

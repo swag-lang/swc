@@ -837,6 +837,58 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(after.count == 2 and after[1] == mixed.slot)
 }
 
+// A material that casts only its front faces stays on the GPU while the world places its mesh with
+// one winding. An instance that mirrors it brings a second one, which a shared bucket cannot hold:
+// the CPU draws both until that instance leaves. A double-sided material has no winding to keep.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    var both = screenCube()
+    scene.meshes.add(#move both.meshes[0])
+    scene.meshes[0].primitives[0].material = 1
+    scene.meshes[1].primitives[0].material = 2
+    scene.materials.add(Material{frontFaceShadow: true})
+    scene.materials.add(Material{frontFaceShadow: true, doubleSided: true})
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var world: RenderWorld
+    prepareShadowCulling(ref renderer, ref world, ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+
+    discard addGrid(ref world, 0, 0, 4)
+    discard addGrid(ref world, 1, 4, 4)
+    discard world.add(1, Matrix4x4.createScale({-1, 1, 1}))
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    expect renderer.render(ref world, camera, target, {})
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(culling.active and culling.primitives[0] and culling.primitives[1])
+    Swag.require(culling.ordered.isEmpty())
+
+    let mirror = world.add(0, Matrix4x4.createScale({-1, 1, 1}))
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not culling.primitives[0] and culling.primitives[1])
+    var windings: [2] bool
+    for index in renderer.shadows.viewCount
+    {
+        for item in renderer.shadows.views[index].items where item.primitive == 0
+        {
+            windings[item.instance == mirror.slot ? 1 : 0] = true
+        }
+    }
+
+    Swag.require(windings[0] and windings[1], "the CPU does not draw both windings")
+
+    world.remove(mirror)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.primitives[0] and culling.ordered.isEmpty())
+}
+
 // A visible classic draw still uses the cluster root for the GPU decision.
 // Refresh neither its finer children nor roots evicted since the report.
 #test

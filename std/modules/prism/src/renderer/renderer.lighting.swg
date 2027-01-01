@@ -868,7 +868,7 @@ private impl Renderer
             let mirrored = material.frontFaceShadow and world.mirrored[item.instance]
             let paged    = not moving and
                            not filters and
-                           not material.frontFaceShadow and
+                           not mirrored and
                            not deformed and
                            .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
             if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache, optional: true)

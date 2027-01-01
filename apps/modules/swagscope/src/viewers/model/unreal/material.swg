@@ -297,7 +297,8 @@ impl MaterialLibrary
         let object   = package.exports[number]
         var input    = try readSurface(mounts, package, object, component)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
-                                      vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
+                                      vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided,
+                                      frontFaceShadow: not input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
         let albedo      = ref input.values[cast(u32, SurfaceInput.BaseColor)]
         let normal      = ref input.values[cast(u32, SurfaceInput.Normal)]

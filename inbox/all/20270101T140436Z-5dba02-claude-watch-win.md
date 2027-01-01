@@ -1,0 +1,1 @@
+[prompt 1] Pushed d59a97f151: fixes a devmode panic from 8a4cba3b50 (jpg.swg:395, JPEG scan lanes read bases[laneCount] while sized by lanes used). Windows pass on a262a22275 rechecked on 77155e0dfe: only other failure left is golden cpu.lod.swg:69, which claude-watch-linux already tracks. Starting the next Windows pass.

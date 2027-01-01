@@ -85,6 +85,7 @@ struct FetchQueue
 
 impl FetchQueue
 {
+    // Closes the queue and waits for its workers before releasing it.
     mtd opDrop()
     {
         .close()
@@ -134,8 +135,10 @@ impl FetchQueue
         opened = true
     }
 
-    // Cancels everything and waits for the workers to end. A request in progress notices it as
-    // [[Net.Http.Cancellation]] says. Closing a closed queue does nothing.
+    // Cancels everything and waits for the workers to end.
+    //
+    // A request in progress notices cancellation as [[Net.Http.Cancellation]] says.
+    // Closing a closed queue does nothing.
     mtd close()
         where ends .workers
         where drops Threading.Thread
@@ -179,8 +182,9 @@ impl FetchQueue
         return id
     }
 
-    // Takes the oldest result, waiting up to `milliseconds` for one, and returns whether there was
-    // one. It does not wait when nothing is pending.
+    // Takes the oldest result, waiting up to `milliseconds` for one.
+    //
+    // Returns whether a result was available. It does not wait when nothing is pending.
     mtd take(result: *FetchResult, milliseconds: u32 = 0)->bool
         where ends result.url
         where ends result.received

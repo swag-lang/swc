@@ -122,7 +122,7 @@ using Core, Net
 the announced size and SHA-256 digest.
 
 [[Net.selfUpdate]] chains all of it and replaces the running installation. A program using `gui`
-only has to hand its steps to [[Gui.AppearanceButton.enableUpdates]]:
+can hand its steps to its appearance button:
 
 ```swag
 appearance.enableUpdates(Net.selfUpdate({source: source, application: "tool", installed: "1.4.2"}))

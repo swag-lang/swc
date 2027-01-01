@@ -1,3 +1,3 @@
-updated: 20270101T130500Z
-doing: Diagnostiquer chargement froid Prism, convergence des pages et pics du scatter en déplacement
-files: bench/render-benchmark/src/prismbench.swg, bench/render-benchmark/terrain/flight.swg, bench/render-benchmark/README.md, std/modules/prism/src/renderer/streaming/worldstreaming.swg, backlog/std.prism.md, backlog/std.prism.geometry.md
+updated: 20270101T153753Z
+doing: Audit des blocages à froid et en déplacement Prism ; réduction mémoire des pipelines Vulkan et validation
+files: std/modules/gpu/src/vulkan/resources.swg, std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg, backlog/std.prism.md ; lecture renderer.streaming.swg

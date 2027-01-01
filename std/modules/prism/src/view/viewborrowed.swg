@@ -24,7 +24,8 @@ internal struct BorrowedView
     targets:           [ViewTargetExchange.Slots] BorrowedViewTarget
     exchange:          ViewTargetExchange
     graphicsCompleted: Swag.AtomicValue!{u64}
-    lastWrite:         u64
+    lastWrite:         u64     // Graphics value that ends the last frame,
+    previousWrite:     u64     // and the one before.
     overlays:          Array!{IRenderOverlay}
     drawn:             Array!{IRenderOverlay}     // `overlays`, then the text of the view when it shows.
     hudOverlay:        IRenderOverlay
@@ -90,8 +91,8 @@ public impl View
     // Polls retirement and executes at most one requested frame on the device owner thread.
     //
     // Returns whether this step submitted a frame for presentation. [[Prism.View.status]] reports
-    // the most recent request completed or failed. The next frame waits for the previous write
-    // by polling on a later owner step. This step may also submit a pick from a retained frame, then
+    // the most recent request completed or failed. The next frame can start while the GPU draws
+    // this one, and the one after waits for it by polling on a later owner step. This step may also submit a pick from a retained frame, then
     // a later step publishes the result once its copy completes. The presenter can continue using
     // its previous target while the graphics queue renders the new one.
     // Fails on the wrong thread, on a graphics-queue polling error or if rendering discovers
@@ -186,7 +187,10 @@ internal impl BorrowedView
         let completed = .backend.graphicsCompleted()
         .graphicsCompleted.store(completed)
         .finishPick(view, gpu, completed)
-        if .lastWrite > completed
+
+        // The CPU prepares a frame while the GPU draws the one before, as many as the slots of the renderer.
+        // A third one would wait for its slot on the thread of the host.
+        if .previousWrite > completed
         {
             return false
         }
@@ -197,7 +201,7 @@ internal impl BorrowedView
         .startPick(view)
         if not view.hasRequest()
         {
-            if .renderer.streamingNeedsService()
+            if .lastWrite <= completed and .renderer.streamingNeedsService()
             {
                 discard try .renderer.serviceStreaming(viewDemandOnly: true)
             }
@@ -217,7 +221,7 @@ internal impl BorrowedView
             if not published
             {
                 let last = .backend.graphicsTicket()
-                .lastWrite = last.value
+                .endWrite(last)
                 discard .exchange.cancel(lease, last)
             }
         }
@@ -372,7 +376,7 @@ internal impl BorrowedView
             frame.worldHandoffs = .worlds.received
             let ready = try transition(gpu, slot.target, .ColorTarget, .ShaderRead, request.serial)
             slot.shaderRead = true
-            .lastWrite      = ready.value
+            .endWrite(ready)
             var offeredAt: u64
             published = .exchange.publishOffer(lease, slot.target, ready, request.serial,
                                                frame.request.originRevision, frame.request.simulationTick,
@@ -392,6 +396,13 @@ internal impl BorrowedView
         }
 
         return published
+    }
+
+    // Keeps the graphics values that end the last two frames.
+    private mtd endWrite(ticket: Gpu.SubmitTicket)
+    {
+        .previousWrite = .lastWrite
+        .lastWrite     = ticket.value
     }
 
     private func transition(gpu: Gpu.IDevice, target: Gpu.TargetHandle, before, after: Gpu.ResourceState, requestSerial: u64)->Gpu.SubmitTicket fail

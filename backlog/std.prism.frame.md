@@ -1293,5 +1293,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Evidence: With Electric Dreams' BeechFern in Swag Scope, 252 of 700 host visits
   found the previous write still pending. The median first check was 12.7 ms after
   submission. A 15 ms GPU frame could take two host intervals to replace.
+  Since then a borrowed view prepares a frame while the GPU draws the one before. With a
+  moving camera in DerelictCorridor the interval went from 66 to 50 ms for a 44 ms GPU frame.
 - Done when: Measure displayed intervals and input latency across the refresh
   boundary. Verify no busy waiting, blocked UI, stale frames or premature reuse.

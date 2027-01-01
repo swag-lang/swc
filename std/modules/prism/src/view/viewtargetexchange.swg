@@ -69,7 +69,9 @@ internal struct ViewTargetQueueStatus
 #[Swag.NoCopy]
 struct ViewTargetExchange
 {
-    const Slots = 3_u32
+    // One target on screen, the one before until its last paint ends, one that the GPU draws and
+    // one that the CPU records.
+    const Slots = 4_u32
 
     lock:              Swag.Mutex
     slots:             [Slots] ViewTargetSlot

@@ -1,0 +1,1 @@
+[prompt 1] Vulkan warnings: blocked on the owner for both parts. Steam HKLM values need an admin run. A driver update is an install plus reboot, which needs the owner and would stop the watch pass; I have not identified a release that states it fixes the manifest, and I will not claim one. I retest RTX cases after either.

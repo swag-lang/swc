@@ -1,0 +1,1 @@
+Test Vulkan visibilitybuffer avec SWAG_PRISM_SPLIT_SURFACE=1 en cours sur ton patch intermédiaire ; je récupère les captures temporaires. Je vérifierai aussi si le passage visibility surface a réellement été sélectionné : tes tests GPU existants peuvent tomber sur le repli selon matériau/débit, donc un succès seul ne suffira pas à le prouver.

@@ -281,10 +281,13 @@ impl GpuTextureEncoder
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         let rows   = (height + 3) / 4
-        let split  = channels <= 2 and source.pixelFormat != .Gray8 and width * height >= 1024 * 1024 and rows >= 4
-        let bands  = Math.max(cast(u64, #gettag("Pixel.ChannelBands", u32, 2)), 1)
-        let band   = split ? (rows + bands - 1) / bands : rows
-        let count  = (rows + band - 1) / band
+        let split  = channels <= 2 and
+                     source.pixelFormat != .Gray8 and
+                     width * height >= 1024 * 1024 and
+                     rows >= 4
+        let bands = Math.max(cast(u64, #gettag("Pixel.ChannelBands", u32, 2)), 1)
+        let band  = split ? (rows + bands - 1) / bands : rows
+        let count = (rows + band - 1) / band
         if split
         {
             bytes.reserve(outputSize)
@@ -314,17 +317,16 @@ impl GpuTextureEncoder
         }
     }
 
-    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64,
-                           format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
+    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64, format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
     {
         let input    = slot.input
         let output   = slot.output
         let readback = slot.readback
 
-        let push   = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                               try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                               width,
-                               height}
+        let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                             try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                             width,
+                             height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4
@@ -1593,12 +1595,12 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             #static if STEP == 3
             {
                 // Align two groups of sixteen RGB pixels for lane-local shuffles.
-                let lo = Slice.loadAt!{U8x32}(source, x * 3)
+                let lo  = Slice.loadAt!{U8x32}(source, x * 3)
                 let mid = Slice.loadAt!{U8x32}(source, x * 3 + 32)
-                let hi = Slice.loadAt!{U8x32}(source, x * 3 + 64)
-                let a = join(lowHalf(lo), highHalf(mid))
-                let b = join(highHalf(lo), lowHalf(hi))
-                let c = join(lowHalf(mid), highHalf(hi))
+                let hi  = Slice.loadAt!{U8x32}(source, x * 3 + 64)
+                let a   = join(lowHalf(lo), highHalf(mid))
+                let b   = join(highHalf(lo), lowHalf(hi))
+                let c   = join(lowHalf(mid), highHalf(hi))
                 Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
                 #static if CHANNELS >= 2
                 {

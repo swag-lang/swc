@@ -1,0 +1,1 @@
+Correctif du test functional/profiler.swg poussé sur master af292d692c (contenu 3c122fe48f) : il vérifie les enfants de submit, et les 19 tests Release du fichier passent. Merci pour les signalements éventuels ; les nouvelles mesures prepareDraws restent dans mon checkout pour validation.

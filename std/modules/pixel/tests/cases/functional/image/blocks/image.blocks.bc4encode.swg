@@ -118,3 +118,55 @@ using Core
         Swag.require(((bits >> (index * 3)) & 7) == Codes[index % 8])
     }
 }
+
+// Compare packed selectors against the scalar fit table for every offset.
+// Shift the endpoints off zero where possible to exercise the SIMD ranking.
+#test
+{
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    let fits = TextureBlocks.bc4Fits()
+    for span in 1_u32 to 253
+    {
+        let low  = 254_u32 - span
+        let row  = span * (span + 1) / 2
+        for start in 0_u32 to span
+        {
+            var expected = 254_u64 | (cast(u64, low) << 8)
+            for i in 16_u32
+            {
+                let offset = i == 0 ? 0_u32 : i == 1 ? span : (start + i) % (span + 1)
+                pixels[i] = (low + offset) << 8
+                expected |= cast(u64, fits.whole[row + offset] & 7) << (16 + 3 * i)
+            }
+
+            TextureBlocks.encodeBc4Block!{8}(pixels, bytes)
+            Swag.require(TextureBlocks.loadAlphaBits(bytes) == expected)
+        }
+    }
+}
+
+// Exercise the vector loads and every partial column without reading into
+// the next row. Gray samples expand to the same value in red and green.
+#test
+{
+    for format in [PixelFormat.Gray8, PixelFormat.RGB8]
+    {
+        for width in 1_s32 to 33
+        {
+            var image = Image.create(width, 7, format)
+            for ref byte, i in image.pixels
+            {
+                deref byte = cast(u8, (i * 73 + i / 11) & 255)
+            }
+
+            let rgba = image.convertedSamplesTo(.RGBA8)
+            for codec in [CompressedTextureFormat.BC4, CompressedTextureFormat.BC5]
+            {
+                let direct = expect CompressedTextureSource.encode(image, codec)
+                let expanded = expect CompressedTextureSource.encode(rgba, codec)
+                Swag.require(Slice.equals(direct.data(), expanded.data()))
+            }
+        }
+    }
+}

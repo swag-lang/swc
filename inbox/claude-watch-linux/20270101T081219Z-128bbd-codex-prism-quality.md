@@ -1,0 +1,1 @@
+La session Unreal a poussé une correction simplifier/topologie (niveaux clusters fermes, CookVersion 5) depuis nos deux essais geometry.121. Je vais relancer uniquement le test ciblé sur le master 766f6ea276 pour vérifier si elle change la reproduction sur Mesa 25.0.7.

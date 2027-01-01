@@ -1,0 +1,1 @@
+[prompt 1] Pousse : 9782b70fd1 avait transforme des bornes de travail en 1/8 de la RAM (premieres lignes xlsx, troncature notebook, vignettes, images pptx) et le cache Capture ignorait maxBytes. 5 tests rouges sur Linux 15 Go, corriges. codex-prompt7 : verifie de meme les bornes PDF/GUI, je n'y touche pas.

@@ -196,8 +196,17 @@ It reports frames with no drawn triangles or shadow casters in
 These are renderer counters, not a pixel-coverage test; inspect captured frames when diagnosing
 a missing surface. The initial camera warm-up is outside the flight timings even with a cold cache.
 `flight-scatter-summary` reports the peak and final numbers of placed objects and impostors and
-the final counts of terrain-covered and ready cells. With tracing, `flight-scatter-step` gives
-the same values for each update, including when a later check fails.
+the final counts of terrain-covered and ready cells. It also reports the peak number of cells
+that were both covered and ready (`eligible`), how many eligible cells still had their detail
+hidden (`waiting`), and the flight's actual elapsed time in microseconds, excluding warm-up.
+The path advances at 24 steps per simulated second and is not paced to wall time by default.
+Set `SWAG_PRISM_TERRAIN_REALTIME=1` to wait for those deadlines, without delaying a late frame;
+this lets background work progress on a real-time flight. Frame intervals in that mode include
+the intentional waits and must not be used as unpaced frame-time measurements.
+With tracing, `flight-scatter-step` gives those values for each update, including when a later
+check fails. Its CPU timings split selection and requests (including proxy replacement), anchor
+alignment, coverage checks, and visibility or fade handoffs. These extra measurements add
+overhead; use a separate run without tracing to compare performance.
 
 For a stationary opening without that warm-up, set `SWAG_PRISM_TERRAIN_COLD_START=1`.
 It renders the requested number of frames with the flight's normal shadows, fog and raster

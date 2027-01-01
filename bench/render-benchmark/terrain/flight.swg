@@ -248,6 +248,9 @@ private struct FlightScatterStats
     proxies: u32
     covered: u32
     ready: u32
+    eligible: u32     // Cells both covered by terrain and ready to show detail.
+    waiting: u32      // Eligible cells whose detailed placements are still hidden.
+    selectTicks, alignTicks, coverageTicks, handoffTicks: u64
 }
 
 private func flightProxyId(cell: WorldCell, slot: u32)->u64 => cell.id() ^ (1_u64 << 63) ^ (cast(u64, slot) << 62)
@@ -268,11 +271,12 @@ private func prefetchFlightProxy(stream: *WorldStreaming, cell: *const FlightSca
 }
 
 private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *WorldStreaming, cells: [..] FlightScatterCell,
-                                    impostors: [..] const FlightImpostor, focus: WorldCell, eye: Vector3)->FlightScatterStats fail
+                                    impostors: [..] const FlightImpostor, focus: WorldCell, eye: Vector3, trace = false)->FlightScatterStats fail
 {
     var result: FlightScatterStats
     for ref cell in cells
     {
+        var stage = trace ? Time.monotonicTicks() : 0_u64
         let distance = Math.max(Math.abs(cell.coordinate.x - focus.x), Math.abs(cell.coordinate.z - focus.z))
         let id = cell.coordinate.id()
         var proxyId = flightProxyId(cell.coordinate, cell.proxySlot)
@@ -296,6 +300,10 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             cell.requested = false
             cell.proxy     = false
             cell.pendingView = Swag.U32.Max
+            if trace
+            {
+                result.selectTicks += Time.monotonicTicks() - stage
+            }
             continue
         }
 
@@ -339,6 +347,12 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             }
         }
 
+        if trace
+        {
+            let now = Time.monotonicTicks()
+            result.selectTicks += now - stage
+            stage = now
+        }
         try terrain.alignScatterCell(stream, id)
         if hasImpostors
         {
@@ -349,11 +363,25 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             }
         }
 
+        if trace
+        {
+            let now = Time.monotonicTicks()
+            result.alignTicks += now - stage
+            stage = now
+        }
         let covered = distance <= 3 and terrain.hasCoverage(cell.coordinate, 2, 0.65)
         let ready   = cell.requested and stream.isReady(id, .SecondaryTextureFallbacks)
         let detailed = covered and ready
         result.covered += cast(u32, covered)
         result.ready   += cast(u32, ready)
+        result.eligible += cast(u32, detailed)
+        let coarse = hasImpostors and terrain.hasCoverage(cell.coordinate, 4, distance > 3 ? 5 : 1)
+        if trace
+        {
+            let now = Time.monotonicTicks()
+            result.coverageTicks += now - stage
+            stage = now
+        }
         if not hasImpostors
         {
             stream.setVisible(id, detailed)
@@ -361,14 +389,21 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
             {
                 result.placed += cast(u32, cell.placements.count)
             }
+            if trace
+            {
+                result.handoffTicks += Time.monotonicTicks() - stage
+            }
             continue
         }
 
-        let coarse = terrain.hasCoverage(cell.coordinate, 4, distance > 3 ? 5 : 1)
         if not coarse and not detailed
         {
             stream.setVisible(id, false)
             stream.setVisible(proxyId, false)
+            if trace
+            {
+                result.handoffTicks += Time.monotonicTicks() - stage
+            }
             continue
         }
 
@@ -378,6 +413,10 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
         {
             result.placed += cast(u32, cell.placements.count)
         }
+        else if detailed
+        {
+            result.waiting += 1
+        }
         if stream.isVisible(proxyId)
         {
             result.proxies += cast(u32, cell.placements.count)
@@ -386,6 +425,10 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
         {
             stream.remove(id)
             cell.requested = false
+        }
+        if trace
+        {
+            result.handoffTicks += Time.monotonicTicks() - stage
         }
     }
 
@@ -659,6 +702,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
     let rasterMode = Env.variable("SWAG_PRISM_TERRAIN_RASTER")
     let tracing = Env.variable("SWAG_PRISM_TERRAIN_TRACE") == "1"
     let timing = tracing or Env.variable("SWAG_PRISM_TERRAIN_TIMING") == "1"
+    let realtime = Env.variable("SWAG_PRISM_TERRAIN_REALTIME") == "1"
     let roundTrip = Env.variable("SWAG_PRISM_TERRAIN_ROUNDTRIP") == "1"
     if rasterMode != "" and rasterMode != "forward" and rasterMode != "hardware" and rasterMode != "compute"
     {
@@ -709,6 +753,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
     renderer.settings.shadows.enabled = shadows
     Console.printf("flight raster=%\n", compute ? "compute" : visibility ? "hardware" : "forward")
     Console.printf("flight async_material_pipelines=%\n", asyncPipelines)
+    Console.printf("flight realtime=%\n", realtime)
     renderer.settings.solarSky.hour                   = 11.35
     renderer.settings.shadows.atlasSize               = 1024
     renderer.settings.shadows.cascadeSize             = 256
@@ -802,7 +847,11 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
     var scatterStats: FlightScatterStats
     var peakPlaced: u32
     var peakImpostors: u32
+    var peakEligible, peakWaiting: u32
     var scatterSteps: u32
+    var flightClock: Time.Stopwatch
+    flightClock.start()
+    var flightMicros: u64
     var scatterTrace: Array!{FlightScatterStats}
     if tracing
     {
@@ -810,12 +859,16 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
     }
     defer
     {
-        Console.printf("flight-scatter-summary steps=% peak_placed=% peak_impostors=% final_placed=% final_impostors=% final_covered=% final_ready=%\n",
-                       scatterSteps, peakPlaced, peakImpostors, scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready)
+        let elapsed = flightMicros ? flightMicros : flightClock.elapsedMicroseconds()
+        Console.printf("flight-scatter-summary steps=% peak_placed=% peak_impostors=% final_placed=% final_impostors=% final_covered=% final_ready=% peak_eligible=% peak_waiting=% flight_us=%\n",
+                       scatterSteps, peakPlaced, peakImpostors, scatterStats.placed, scatterStats.proxies, scatterStats.covered, scatterStats.ready,
+                       peakEligible, peakWaiting, elapsed)
         for ref sample, step in scatterTrace
         {
-            Console.printf("flight-scatter-step step=% placed=% impostors=% covered=% ready=%\n",
-                           step, sample.placed, sample.proxies, sample.covered, sample.ready)
+            Console.printf("flight-scatter-step step=% placed=% impostors=% covered=% ready=% eligible=% waiting=% select_us=% align_us=% coverage_us=% handoff_us=%\n",
+                           step, sample.placed, sample.proxies, sample.covered, sample.ready, sample.eligible, sample.waiting,
+                           Gpu.monotonicTicksToNanoseconds(sample.selectTicks) / 1000, Gpu.monotonicTicksToNanoseconds(sample.alignTicks) / 1000,
+                           Gpu.monotonicTicksToNanoseconds(sample.coverageTicks) / 1000, Gpu.monotonicTicksToNanoseconds(sample.handoffTicks) / 1000)
         }
     }
     var missingGeometryFrames, missingShadowFrames: u32
@@ -851,7 +904,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
         profiler.endJob(terrainJob)
         peakMorphs = Math.max(peakMorphs, cut.morphingGroups)
         let scatterJob = timing ? profiler.beginJob(FlightScatterJob) : ProfileJob{}
-        scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye)
+        scatterStats = try updateFlightGroundCover(ref terrain, ref scatter, scatterCells.toSlice(), impostors.toSlice(), focus, eye, tracing)
         profiler.endJob(scatterJob)
         scatterSteps += 1
         if tracing
@@ -860,6 +913,8 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
         }
         peakPlaced = Math.max(scatterStats.placed, peakPlaced)
         peakImpostors = Math.max(scatterStats.proxies, peakImpostors)
+        peakEligible = Math.max(scatterStats.eligible, peakEligible)
+        peakWaiting = Math.max(scatterStats.waiting, peakWaiting)
         try renderer.render(ref world, camera, target, {})
         if let native = vulkan where tracing
         {
@@ -912,8 +967,20 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32, startup: *c
                                terrainRaster.computeTriangles, terrainRaster.computeSamples, terrainRaster.hardwareTail)
             }
         }
+        if realtime
+        {
+            // The path advances at 24 simulated steps per second. Let background work have the
+            // corresponding wall time; do not make a late frame wait for a new deadline.
+            let due = (cast(u64, i) + 1) * 1_000_000 / 24
+            let elapsed = flightClock.elapsedMicroseconds()
+            if due > elapsed
+            {
+                Threading.Thread.sleep(Time.Duration.fromSeconds(cast(f64, due - elapsed) / 1_000_000))
+            }
+        }
     }
 
+    flightMicros = flightClock.elapsedMicroseconds()
     if asyncPipelines
     {
         Console.printf("flight-coverage-summary frames=% missing_geometry=% missing_shadows=%\n", frames, missingGeometryFrames, missingShadowFrames)

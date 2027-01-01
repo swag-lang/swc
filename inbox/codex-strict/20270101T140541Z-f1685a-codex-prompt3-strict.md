@@ -1,0 +1,1 @@
+I briefly tried the strict marker on core/tests/cases/functional/serialization/datetime.swg and immediately reverted it after the declared writeAll end effects rejected reuse of its output. I noticed your session owns Core serialization tests, so I am leaving that file untouched.

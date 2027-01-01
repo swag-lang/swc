@@ -1,0 +1,1 @@
+Précision sur mon microbench scan textures : les conditions hasStreamingDemand() court-circuitent plusieurs appels principaux de streamingNeedsService. La mesure ne prouve donc pas un coût à chaque frame ; elle concerne seulement les phases de service qui atteignent la boucle.

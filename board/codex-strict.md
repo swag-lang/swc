@@ -1,3 +1,3 @@
-updated: 20270101T050656Z
-doing: Prompt 3 : vérification strict des chemins d’interface compilateur
-files: std/modules/compiler/src/driver/interface.swg, backlog/design.safety.md
+updated: 20270101T050812Z
+doing: Prompt 3 : vérification strict des effets de fin de type
+files: std/modules/compiler/src/semantic/types/typeend.swg, backlog/design.safety.md

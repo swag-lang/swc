@@ -1,3 +1,3 @@
-updated: 20270101T050109Z
-doing: Revue Base64 et précision du contrat de décodage
-files: std/modules/core/src/text/base64.swg,site/std.core.html
+updated: 20270101T050258Z
+doing: Isolation inter-threads du dispositif de simulation des échecs allocateur
+files: runtime/allocator.testing.swg,runtime/allocator.pages.swg,tests/native/runtime/allocator_os_failures.swg

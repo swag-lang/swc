@@ -844,15 +844,18 @@ private func fitBlock(push: BlockPush)
             var error1 = 0_s32
             for subset in 2_u32
             {
+                // Visit only member texels, in ascending order to preserve endpoint ties.
+                let members = subset == 0 ? mask ^ 0xFFFF : mask
                 var subsetMin: S32x4 = [255, 255, 255, 255]
                 var subsetMax: S32x4 = [0, 0, 0, 0]
-                for i in 16_u32
+                var remaining = members
+                while remaining != 0
                 {
-                    if ((mask >> i) & 1) == subset
-                    {
-                        subsetMin = Swag.min(subsetMin, readBlockTexel(i * FitGroupLanes + lane))
-                        subsetMax = Swag.max(subsetMax, readBlockTexel(i * FitGroupLanes + lane))
-                    }
+                    let i     = cast(u32, Swag.trailingZeros(remaining))
+                    let texel = readBlockTexel(i * FitGroupLanes + lane)
+                    remaining &= remaining - 1
+                    subsetMin = Swag.min(subsetMin, texel)
+                    subsetMax = Swag.max(subsetMax, texel)
                 }
 
                 let subsetSpread = subsetMax - subsetMin
@@ -869,21 +872,22 @@ private func fitBlock(push: BlockPush)
                 var last      = subsetMax
                 var firstAxis = 256_s32
                 var lastAxis  = -1_s32
-                for i in 16_u32
+                remaining = members
+                while remaining != 0
                 {
-                    if ((mask >> i) & 1) == subset
+                    let i     = cast(u32, Swag.trailingZeros(remaining))
+                    let texel = readBlockTexel(i * FitGroupLanes + lane)
+                    remaining &= remaining - 1
+                    if texel[subsetAxis] < firstAxis
                     {
-                        if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] < firstAxis
-                        {
-                            first     = readBlockTexel(i * FitGroupLanes + lane)
-                            firstAxis = first[subsetAxis]
-                        }
+                        first     = texel
+                        firstAxis = first[subsetAxis]
+                    }
 
-                        if readBlockTexel(i * FitGroupLanes + lane)[subsetAxis] > lastAxis
-                        {
-                            last     = readBlockTexel(i * FitGroupLanes + lane)
-                            lastAxis = last[subsetAxis]
-                        }
+                    if texel[subsetAxis] > lastAxis
+                    {
+                        last     = texel
+                        lastAxis = last[subsetAxis]
                     }
                 }
 
@@ -898,26 +902,27 @@ private func fitBlock(push: BlockPush)
                         palette[entry] = (endsLow[subset].value * (64 - weight) + endsHigh[subset].value * weight + 32) >> 6
                     }
 
-                    for i in 16_u32
+                    remaining = members
+                    while remaining != 0
                     {
-                        if ((mask >> i) & 1) == subset
+                        let i     = cast(u32, Swag.trailingZeros(remaining))
+                        let texel = readBlockTexel(i * FitGroupLanes + lane)
+                        remaining &= remaining - 1
+                        var best = 0x7FFFFFFF_s32
+                        for entry in 4_u32
                         {
-                            var best = 0x7FFFFFFF_s32
-                            for entry in 4_u32
+                            let distance = squaredError(texel - palette[entry])
+                            if distance < best
                             {
-                                let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette[entry])
-                                if distance < best
-                                {
-                                    best = distance
-                                    candidateIndices[i] = entry
-                                }
+                                best = distance
+                                candidateIndices[i] = entry
                             }
+                        }
 
-                            error += best
-                            if error >= partitionError
-                            {
-                                break
-                            }
+                        error += best
+                        if error >= partitionError
+                        {
+                            break
                         }
                     }
                 }
@@ -951,26 +956,27 @@ private func fitBlock(push: BlockPush)
                         palette1[entry] = (endsLow1[subset].value * (64 - weight) + endsHigh1[subset].value * weight + 32) >> 6
                     }
 
-                    for i in 16_u32
+                    remaining = members
+                    while remaining != 0
                     {
-                        if ((mask >> i) & 1) == subset
+                        let i     = cast(u32, Swag.trailingZeros(remaining))
+                        let texel = readBlockTexel(i * FitGroupLanes + lane)
+                        remaining &= remaining - 1
+                        var best = 0x7FFFFFFF_s32
+                        for entry in 8_u32
                         {
-                            var best = 0x7FFFFFFF_s32
-                            for entry in 8_u32
+                            let distance = squaredError(texel - palette1[entry])
+                            if distance < best
                             {
-                                let distance = squaredError(readBlockTexel(i * FitGroupLanes + lane) - palette1[entry])
-                                if distance < best
-                                {
-                                    best = distance
-                                    candidateIndices1[i] = entry
-                                }
+                                best = distance
+                                candidateIndices1[i] = entry
                             }
+                        }
 
-                            error1 += best
-                            if error1 >= partitionError
-                            {
-                                break
-                            }
+                        error1 += best
+                        if error1 >= partitionError
+                        {
+                            break
                         }
                     }
                 }

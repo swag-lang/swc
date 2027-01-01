@@ -961,6 +961,7 @@ impl VulkanDevice
         }
 
         .cookJobs.add(job)
+        .cookIndex.add(job)
         .submitMaterialCook(job)
     }
 
@@ -1062,7 +1063,7 @@ impl VulkanDevice
         {
             reload.ended[1] += 1
         }
-        else if job.error.isEmpty()
+        else if job.result.cookError.isEmpty()
         {
             reload.status.reloaded += 1
             reload.ended[0]        += 1
@@ -1071,7 +1072,7 @@ impl VulkanDevice
         {
             reload.status.failed += 1
             reload.ended[1]      += 1
-            let error = unwrap job.error.value()
+            let error = unwrap job.result.cookError.value()
             let text  = Errors.message(error)
             if error is Vulkan.Shader.CompileError
             {

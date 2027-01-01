@@ -498,6 +498,41 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(stats.passesMs == sum and sum <= stats.gpuMs)
 }
 
+// Scene upload reports its expensive preparation phases under the caller's upload job.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene = triangleScene()
+    let profiler = renderer.profiler()
+    let uploading = profiler.beginJob("upload")
+    expect renderer.uploadScene(ref scene, profileParent: uploading)
+    profiler.endJob(uploading)
+    profiler.beginFrame(gpu, 0)
+    profiler.endFrame(gpu, [])
+
+    let stats = profiler.frameStats()
+    var parent = 0_u32
+    for job, index in stats.jobs where job.name == "upload"
+    {
+        parent = cast(u32, index + 1)
+    }
+
+    Swag.require(parent != 0)
+    var phases = 0_u32
+    for job in stats.jobs where job.name == "prepare scene geometry" or
+                                job.name == "prepare scene bindings" or
+                                job.name == "start scene streaming"
+    {
+        Swag.require(job.parent == parent)
+        phases += 1
+    }
+
+    Swag.require(phases == 3 and stats.droppedJobs == 0)
+}
+
 // A device without timestamps renders untimed frames and records no query.
 #test
 {

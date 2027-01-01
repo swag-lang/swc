@@ -1059,6 +1059,33 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   terrain publication. The 40-frame CPU descent with coarse anchors measured a
   median of 0.763 ms and p95 of 3.022 ms for the full scatter update.
   [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
+  On an RTX 4050 120-step flight at `74e4cf978d`, the slowest scatter handoff took 15.47 ms,
+  of which one transition and retirement for a cell of 240 placements took 14.61 ms. The frame
+  recorded no shader compiles, blocking compiles, pipeline waits or variant misses, but swapped
+  20 cooked pipelines. A later trace at `bc268dcaf8` on the same RTX attributed 8.11 ms of an
+  8.12 ms pipeline check to resolving or requesting variants for 31 primitives, 2 µs to their
+  final readiness checks and zero measured time to publication. Tracing adds overhead; these
+  are separate unpaced samples. Identify cache hits and creations, and spread new requests while
+  preserving the outgoing proxy until its replacement is ready.
+- Progress: cell detail transitions accept an optional shared activation-time budget for
+  requesting camera variants over successive calls. The outgoing coverage stays in place until
+  the complete readiness check passes; one request or a changed setting can exceed the soft
+  budget. The terrain flight can opt in with `SWAG_PRISM_TERRAIN_BUDGET_PIPELINES=1`, and the
+  `prism.world.cell.detail.advance` command reports completion, visibility and remaining time.
+  The cursor adds two u32 fields, a u8 and a bool per registered cell, before alignment. Functional
+  tests cover command validation and target isolation; a Vulkan validation test checks a zero
+  budget, progress with a positive budget, held pipelines and a completed fade without losing the
+  proxy. On RTX 4050 at `a84e407926`, 192x120, one warm-up and five alternating runs per
+  configuration gave handoff maxima of 10.33/12.78/10.65/8.61/9.74 ms without the budget
+  (median 10.33 ms), and 4.16/4.56/5.56/4.25/4.39 ms with it (median 4.39 ms). Total handoff
+  time remained similar. Eligible-cell waiting summed over the steps went from two to six, with
+  a maximum of two in either mode; the last step had no eligible or covered cells, so it does not
+  establish final coverage. This is not a full-frame or FPS measurement. In separate traced
+  runs, one cell's 20 new renderer cache entries were requested in one 9.51 ms check without
+  the budget and across three checks of 4.08, 1.90 and 1.86 ms with it; tracing adds overhead.
+  A separate repeat of five flights per mode exited successfully with zero frames reported
+  without any geometry or shadow casters. These global counters do not prove per-cell pixel
+  coverage, and the original timing logs had been overwritten before their coverage was recorded.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021

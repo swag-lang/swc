@@ -402,6 +402,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   and visibility-pipeline preparation took 0.0001 ms. The frame recorded three attachment-variant
   misses and no blocking shader compilation. The misses do not establish where the CPU time went;
   distinguish material pipeline creation from other work inside the draw loop.
+- A second exact-pipeline RTX trace at `27e46af408`, also after warming the driver cache, had a
+  19.7 ms maximum. In its slowest frame, `build camera draws` took 14.4 ms; twelve material
+  pipeline preparations totalled 14.3 ms, including 13.6 ms in device pipeline creation. This
+  identifies native pipeline creation as the main cost on that frame even though no shader
+  compilation blocked. Measure the interactive deferred policy separately before applying
+  the result to `Prism.View`.
 - Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
   the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
@@ -422,6 +428,65 @@ window samples the scene texture directly. Headless callers can request CPU read
   the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
   images resident while reporting zero drawn triangles. Initial cached pipelines are allowed to
   delay their first surface; the flight's warm-up must also wait for coverage before timing motion.
+- After that warm-up was corrected, one interactive-policy flight on RTX 4050 at `ca918f1d16`
+  reported no frames without drawn geometry or shadow casters over 120 steps, median 2.43 ms,
+  p95 3.87 ms and maximum 5.89 ms. It failed the final scatter coverage check, so these numbers
+  do not validate the complete scene. The fixture submits through synchronous `Renderer.render`,
+  not the asynchronous `Prism.View` path; compare a loaded view separately.
+- Progress: `VulkanDevice.isCompiling` indexes pending material cooks by their full pipeline
+  handle instead of scanning all jobs on every query. Duplicate jobs for one handle still use the
+  first match in the current array, including cancelled jobs, and a reused slot's generation stays
+  distinct. In five native synthetic processes, each querying all 10,000 fake pending jobs five
+  times, the median fell from 2.255 s for the original scan to 1.562 ms for indexed lookups;
+  these are isolated CPU measurements, not frame timings. At 10,000 simultaneous distinct handles
+  the table held 32,768 slots of 32 bytes (1 MiB); its capacity remains available after jobs
+  finish. On RTX 4050 at 192x120, a terrain flight with the same pose, one warm-up and three
+  alternating samples per version gave maximum handoff times of 10.46/9.58/8.43 ms before and
+  14.71/11.04/9.04 ms after. This shows no gain above noise; the flight created only about 31
+  pipelines at its peak and pending jobs were not counted. Measure a cold, large-queue scene and
+  its frame percentiles before attributing a visible gain.
+- Progress: checking whether a material cook waits for a lane no longer searches the waiting
+  array for each job during publication. A flag under the same pipeline lock follows each
+  enqueue, lane admission and queue clearing at shutdown; a lane still takes the job and submits
+  its work under that lock. In five native synthetic processes with 10,000 waiting jobs and
+  50,000 uncontended-lock queries, the median fell from 81.4 ms for the scans to 2.49 ms for the
+  flag, with flag samples from 1.23 to 77.6 ms under host contention. These are isolated wall
+  times, not frame timings. The flag occupies existing padding in the measured 4,240-byte job.
+- Progress: a material cook now retains its error in the result pipeline's existing error owner
+  instead of reserving a second owner in every job. On the native Release build used for this
+  audit, `VulkanCookJob` shrank from 4,240 to 2,944 bytes, saving 12.36 MiB for 10,000 live jobs
+  before allocator overhead. This is object storage, not a process RSS measurement. Vulkan tests
+  retain and report a failed deferred cook after its job is freed and exercise failed and recovered
+  shader reloads.
+- Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
+  returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
+  one process per state. The test harness disables Prism's local cook cache, so this is not a
+  cold-versus-warm asset-cook comparison. The image was not verified complete. On the
+  separate-cache run, scene extraction took 7 ms, scene upload 1.85 ms, environment preparation
+  1.59 s and graph binding 0.49 s. A second separate-cache run placed 1.56 s of environment work in its command submission
+  and saw three first-draw Vulkan variants. Preparing the default filter formats removed those
+  three misses in another run, but its submission still took 1.39 s: no latency improvement is
+  established. GPU spans on this software device include CPU execution and submission gaps. The
+  environment-variant Vulkan regression also passed on RTX 4050 at `557c5bde13`.
+- Evidence: a bounded worker look-ahead for per-primitive UV-density calculation was tested
+  during `prepareSceneGeometry` on 128 distinct meshes totaling 640,000 mapped triangles, using
+  the recording device. The isolated calculation fell from about 5.9–6.7 ms serial to 2.8–3.0 ms
+  in one three-sample sweep, but five alternating process pairs showed no clear full-upload gain:
+  the median of each process's third upload was 64.5 ms before and 62.8 ms with the prototype,
+  with much larger outliers in both. The prototype was discarded; these synthetic numbers do
+  not measure GPU upload or first visible frame. Profile larger file-backed scenes before
+  introducing parallel work or delaying the first primitive to calculate every density in advance.
+- Evidence: RTX 4050 `prismbench` on a file-backed tern inlet at 960x540, with fresh local
+  asset-cook and shader caches then reused, returned its first readback at 3.30 s cold and
+  45/44 ms warm, measured from import. Device and renderer opening took another 1.92 s cold
+  and 246/253 ms warm. The driver cache was not cleared. The cold first frame counted 99
+  shader compilations, including six on a pipeline-creating thread; this does not attribute
+  the entire delay to compilation. The benchmark uses synchronous `Renderer.render`, shader
+  fallbacks enabled and no deferred material pipeline preparation, unlike `View`. Its resource
+  `full_detail_us` was 9.53 s cold and 68/73 ms warm, but the reported cold frame drew 12,000
+  triangles versus 56,814 warm; neither result establishes a first complete image. The benchmark
+  now rechecks mesh readiness when it finishes and can enable deferred material preparation;
+  repeat with the same caches and measure final visual coverage separately.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
@@ -1512,6 +1577,27 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.210 — Keep Electric Dreams navigable from the first preview through streaming
 
 - Tags: #optim #investigate #gpu #rendering #streaming #3d #test
+- Progress: without a usable occlusion snapshot, camera demand skips the screen-space box
+  measure of a draw with neither a streamed mesh nor a streamed material image. The depth
+  feedback path still measures every candidate. A native synthetic replay with 200,000
+  distinct instances at the same transform and two primitives, one percent streamed, measured
+  three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
+  the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
+  frames; measure mixed and all-streamed Unreal views separately.
+- Evidence: `Renderer.streamingAllowsOverlap` rejects early preparation whenever any image or
+  mesh streaming entry is active, including fully resident entries. The functional renderer test
+  confirms that an active cell disables overlap and that it resumes after the last cell retires.
+  This is a conservative ownership boundary: publication at handover can change the resources
+  and lists that early preparation reads. Separate or snapshot those reads and mutations before
+  allowing a loaded streamed world to overlap frames; measure the effect on a moving `View`
+  with identical poses and residency. The test proves the scheduling choice, not its cost.
+- Evidence: a native Linux probe of `RaySelection.update` with one million slots compared the
+  existing temporary bitmap with an in-place bitmap and atomic change flag. Across five
+  alternating process pairs, each reporting three 20-update averages, the median stable-selection
+  cost was 1.46 ms before and 1.49 ms after; when half the slots changed each update it was
+  2.82 ms before and 3.12 ms after. The in-place variant was discarded. Avoiding only the
+  125,000-byte temporary bitmap did not improve this scan; investigate spatial selection or
+  reuse across small camera moves, preserving boundary changes and ray identity.
 - Evidence: on Windows at `34350ef9c6`, Release Swag Scope, i7-13700H, 13.7 GiB usable RAM,
   RTX 4050 Laptop 6 GiB, open `filesamples/samples/scene3d/ElectricDreamsEnv/Content/Levels/ElectricDreams_Env.umap`
   with `--mcp`, `open_files` at 1280 by 720. Scope reported a 1320 by 720 window, 1263 by 491
@@ -1838,6 +1924,18 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.212 — Release host data that loading and streaming no longer read
 
 - Tags: #optim #memory #3d #streaming
+- Progress: frame-only world mirrors in `View` release the producer's node parents, world
+  transforms, reachability, visibility and refresh revisions after a full handoff. The producer
+  keeps them; placement maps and deformation palettes stay in the mirrors for rays and drawing.
+  Public `WorldHandoff.receive` and `receiveFrame` keep their previous full snapshot. The first
+  handoff still copies those arrays before releasing them; later relays from the reduced mirror
+  do not copy them.
+- Evidence: a native Linux synthetic run with 200,000 nodes, one producer, one mirror and two
+  frame relays retained 46.8 MB of these arrays before and none in the render-only mirrors.
+  Across three alternating process pairs, resident and peak RSS at the final snapshot fell by
+  31–44 MiB. The individual node transforms were simple translations. This is not a measurement
+  of an Unreal level, and the first copy's transient peak remains. A single-mirror sample
+  returned the arrays to the allocator but did not reduce RSS.
 - Evidence: a reading audit of 2026-12-31, not measured. The first upload of a still world now writes its draw
   records in chunks and keeps no mirror; its upload staging, about 280 MB for two million slots, still lives until
   the submission. `RenderWorld` keeps per-slot columns that stay zero in a still world, about 25 bytes a slot, and
@@ -1871,6 +1969,44 @@ window samples the scene texture directly. Headless callers can request CPU read
   at line 147: a caster takes a classic level only when it is already resident, so the test's ground draws none.
   Both show with `python3 tools/tool.py std test prism -bc release --test-file clustershadows.swg --test-tag
   integration.renderer.vulkan`.
+- Outcome: the GPU cut now rounds caster offsets to the same upward steps as the CPU cut. The first
+  case checks the actual GPU offsets and again compares the frame exactly; it no longer assumes a
+  classic level is resident. A separate seeded-caster case exercises that classic choice. On llvmpipe
+  25 with validation, the first case passes and its offset check fails with the previous shader.
+  The separate seeded-caster case reached its classic-level assertion but still failed its
+  fourth-cascade depth comparison after the offset fix; investigate that difference and the
+  remaining cases independently.
+- Outcome: the CPU shadow cut also keeps clusters when the classic fallback it would select is
+  not resident, as the GPU gate already did. The first case now compares the depths of all four
+  cascades exactly, as well as the final frame; it passes on llvmpipe 25 with validation. A hard
+  virtual-shadow cut can still select its coarser resident classic level at the normal shadow
+  error. The seeded-caster depth discrepancy remains open.
+- Outcome: `clusterpages.swg` now waits for the finest drawn representation instead of every
+  classic level. Its zero-error paged frame still matches the quantized reference pixel for pixel,
+  and the test asserts that pages were drawn. On llvmpipe 25 with validation, all five tagged
+  cases pass; the former wait timed out after the shadow cut stopped loading unnecessary levels.
+- Outcome: the seeded-caster retirement test compares the coarsest classic geometry on both
+  renderers. Only the GPU-cut renderer had prepared an optional, much smaller distant tail, so
+  selecting it on one side made the two frames differ despite matching shadow depths. The test
+  temporarily excludes those tails for the fallback comparison and restores them before root
+  re-admission; its exact image and depth checks pass on llvmpipe 25 with validation.
+- Outcome: the retained-shadow test compares a retained frame and atlas with a fresh draw by the
+  same renderer, so its residency cannot differ between the two sides. It also checks the retained
+  image over 360 frames per error and compares a moved instance with a fresh draw. On llvmpipe 25
+  with validation the selected case passes; two independent renderers had different resident levels
+  and produced different depths, while forcing a redraw of the retained cut changed none at either error.
+  The seven `integration.renderer.vulkan` cases of `clustershadows.swg` pass together, including
+  mesh stages and virtual pages; `shadowclassic` and `shadowchunks` pass separately.
+- Outcome: an instanced classic shadow bucket now records before the cluster buckets whose draw
+  counts the GPU writes. On llvmpipe 25 with validation, the seeded case previously left its fourth
+  cascade empty despite an indirect command for 145 casters; after reordering, all four depths match
+  the CPU cut exactly. The focused `integration.renderer.vulkan.shadowclassic` case exercises an
+  empty cluster bucket followed by classic casters. The existing seeded case's later retirement
+  comparison is covered separately above.
+- Tradeoff to measure: in the first software Vulkan case this rule changed the CPU shadow list
+  from 39 to 67 casters as the fourth cascade kept clusters instead of one classic draw. It
+  avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw
+  work; compare loaded scenes with many casters before attributing a performance gain to it.
 
 ## Previous entry identifiers
 

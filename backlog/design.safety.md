@@ -542,6 +542,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
+- Evidence: the memory-model reference page is refused on a capacity-two channel with two sends
+  followed by two receives: the checker treats each send as able to wait, without using the known
+  channel capacity to prove the queue cannot fill. Its release/acquire example also reads ordinary
+  data after observing the flag but before joining the task; the checker still sees the task as
+  able to use that storage and reports a lent-storage error.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. An object that only starts with a `T`, and whose end takes a
   lock or waits when the one of `T` does not, is refused where the owner takes it (`threads.drops_hidden.swg`).
 - Evidence: `never locks` beside `drops T` leaves out the end of `T` (`threads.drops_lock.swg`). A container
@@ -575,6 +580,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   a clause. The cases are in `threads.callback.swg`.
 - Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
   put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
+- Next: add focused checker cases for the channel and task-lifetime examples. Use them to decide
+  whether the thread checker should model known channel capacity and release/acquire edges before
+  migrating the reference page.
 - Evidence: `Swag.promise!{T}()` is in the runtime, and `threads.promise.swg` has the cases. The checker follows each end that gives, from
   where it is made or received to where it is given, dropped or handed over. A wait while one is left is refused, whatever the wait is.
 - Limit: a promise has no level. So who owes one cannot wait for another one, even when both are in a fixed order. Proposal: keep it until
@@ -943,8 +951,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   of their trusted code. The app and Prism totals are under design.safety.035 and design.safety.036.
 
   All 13 standard module setup files have the file-level annotation. The target-aware
-  inventory with tests counts 1,792 of 3,196 production files and 1,117 of 2,741 test files
-  strict for Linux. It counts 1,706 of 3,098 production files and 1,080 of 2,653 test files
+  inventory with tests counts 1,793 of 3,196 production files and 1,117 of 2,741 test files
+  strict for Linux. It counts 1,707 of 3,098 production files and 1,080 of 2,653 test files
   strict for Windows.
 
   | Area | Unmarked source files | Unmarked test files |
@@ -952,7 +960,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `runtime` | 26 of 58 | |
   | `linux` | 0 of 57 | 0 of 3 |
   | `win32` | 0 of 26 | 0 of 9 |
-  | `core` | 58 of 407 | 78 of 351 |
+  | `core` | 57 of 407 | 78 of 351 |
   | `net` | 3 of 30 | 4 of 20 |
   | `truetype` | 0 of 40 | 1 of 31 |
   | `audio` | 7 of 141 | 22 of 111 |
@@ -1206,6 +1214,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict code. The typed f32 conversion validates the same plain spellings as the reflected
   conversion. Native Release and Release Safe preserve the command fixtures and the sampled
   numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
+  `Commands.argumentsFromJson` remains unmarked: strict checking reports invalidated JSON reader
+  views around `beginStruct`, `visitArray` and `skipValue`, a missing callback effect for the
+  result buffer, and stored captures in the shared command tests.
 - Evidence: seven name matching and sorting cases are strict, including owned regular expressions.
   The borrowed regular expression case still runs. It needs a contract that ends the working
   state of the borrowed expression while preserving the address the matcher retains. Returning
@@ -1355,6 +1366,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `HANDLE` of `win32` is `maybe *const void`, so that safe code can give any address as a handle. The searches, the views and the timers of the
   system keep their state at it, and their functions say `Swag.NeedsTrust`. A type of its own for each sort of handle would let most of these go.
   The wrappers of `kernel32` that wait (`WaitForSingleObject`, `WaitForMultipleObjects`, `GetOverlappedResult`) do not say `waits`.
+- Evidence: `serialization/tagbin/serializer.swg` now checks strictly. Its named-value insertion
+  states the ownership fact that encoded keys and values cannot retain the receiving serializer.
+  Core's 1,991 Release tests pass on Linux and 2,014 check for Windows.
 - Next: complete strict coverage of the allocation and destruction helpers in `core/src/memory`.
   `free` and `delete` already declare the ended storage and `never writes`. Close the lifetime contract
   of allocations through the context under design.safety.032 and validate the calls from container drops.
@@ -1401,11 +1415,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   local atomic capture is rejected as `strict_err_stored_capture`; the variadic `Threading.wait`
   also reports ended-view, missing `ends any Thread.handle`, and shared-argument errors. A
   separate noncapturing callback gets the same errors through `Threading.wait(ref thread)`,
-  while `thread.wait()` passes, isolating the variadic-call effect check. The driver also verifies
-  that the capturing case stays refused. `waituntil.strict.swg` now checks a no-capture named
-  callback through `waitUntil`, a module atomic flag and `thread.wait()`: one native Release test
-  passes and the test checks on Windows. The original captured-local case still needs a tracked
-  native-thread loan and join effect.
+  while `thread.wait()` passes, isolating the variadic-call effect check. Replacing the variadic
+  join with `thread.wait()` in the capturing case leaves `strict_err_stored_capture`: the checker
+  refuses the callback capture before it can judge whether the direct join ends the loan. The
+  driver also verifies that the capturing case stays refused. `waituntil.strict.swg` now checks a
+  no-capture named callback through `waitUntil`, a module atomic flag and `thread.wait()`: one
+  native Release test passes and the test checks on Windows. The original captured-local case still
+  needs a tracked native-thread loan and join effect.
 - Evidence: `memory.variadic_owned.swg` reduces the variadic refusal to a local owner whose
   state views another object it owns. The checker still reports `strict_err_shared_argument` for
   this self-contained case. Views of a different owner, passed alongside or left outside the
@@ -1421,6 +1437,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the value is the receiver itself. Prove the copy before the end and keep both self-copy cases.
 - `serialization/json.pending.swg` still reuses a decoder after `Decoder.readAll` ends `me`.
   Prove the next borrow of the same decoder so the pending-property reset stays covered.
+- The small `serialization/tagbin/serializer.swg` extension remains unmarked: strict checking
+  reports a possible ownership cycle when it adds an encoded `Value` to its named fields. Its
+  focused test also exposes ended-view and shared-argument errors through `startNamed`, section
+  changes and `end`, so this serializer needs the underlying field and receiver contracts before
+  its body and tests can migrate.
 - `text/format.storage.swg` checks the actual terminator and storage reuse. Use a bounded
   read that observes the existing terminator without changing it. `text/format.borrowed.swg`
   needs the contract that formatting reads the borrowed arguments before replacement ends them.
@@ -1828,6 +1849,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict and active file counts for setup, production and tests. The call count for `NeedsTrust`
   matches names within the audited source set. Resolved calls across module boundaries and the
   application's full import graph are still outside the inventory.
+- Evidence: on Release, `std` plus `apps` audit to 2,139/3,974 strict active files on Linux and
+  2,046/3,869 on Windows in Build mode. With `--include-tests`, they audit to 4,076/7,467 on Linux
+  and 3,915/7,278 on Windows. Auditing `runtime/` directly is not a valid boundary: without the
+  compiler's runtime setup it rejects reserved internal identifiers, so runtime sources need their
+  actual build and test paths checked separately.
 - Next: follow each application's actual imports, include legacy allocator implementations and other trust boundaries, and
   use resolved calls when reporting crossings. Record independent review of the trusted reasons and the
   obligations they place on callers.
@@ -1839,13 +1865,26 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #refactor #test #safety
 - Evidence: Swag Vault has 32 of 65 production files still unmarked, including 11 of the 17 files that
-  the pilot excluded. Swag Capture has 107 of 115, and Swag Scope 567 of 581. All three module
-  setup files are strict. Of 772 application test files, 747 remain unmarked. Scope's strict
+  the pilot excluded. Swag Capture has 105 of 115, and Swag Scope 567 of 581. All three module
+  setup files are strict. Of 782 application test files, 492 remain unmarked. Scope's strict
   sources include the INI, Properties, JSON and TOML document models and the RTF scanner,
   code-page decoder and catalog readers. The RTF fixtures are strict alongside DOCX, ODT and
   PPTX fixtures. The remaining chart fixtures need the result contract of
   `Pptx.Presentation.load` to preserve views of slides after the call. Vault still has application-level
   trust around platform calls. Window creation and stored callbacks depend on the rules used by `gui`.
+- Evidence: a strict probe of SwagCapture's `ActionFlatten` reports a missing keep clause for
+  `evt.icon.imageList` in `updateFromTable`, and missing `waits` clauses for icon construction and
+  `timeline.stop`. The marker was removed and the Release application build passes; the action
+  needs its GUI contracts before it can join the strict sources.
+- Evidence: the `Package.DocumentProperties.read` case is strict in `docproperties.read.swg` and
+  passes in Release on Linux. The `ViewerFileFacts.clipboardText` model test is strict in
+  `viewerfilefacts.model.swg`, and the Properties document parser test is strict in `properties.parse.swg`;
+  both also pass in Release on Linux. The remaining five `docproperties.swg` tests, two
+  `viewerfilefacts.swg` tests and the `properties.swg` UI test pass natively on Linux. Syntax audits
+  count Scope tests at 237/593 strict on Linux and 238/589 on Windows. The Windows semantic checks
+  for these three strict files are blocked before their test bodies by 74 Prism compile-time errors
+  in `#run` shader generation that calls `GetCurrentProcessId`, plus an unused parameter in
+  `visibilityraster.swg`; this does not establish a Windows test pass.
 - Evidence: Scope formats large numeric values and media times in strict code. Eight viewer
   reading API tests pass natively in both Release configurations and check for Windows. The
   Linux Release application also builds. The encoding probes, reading-column layout, and
@@ -1855,10 +1894,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the arrow model, recording clock and Linux audio stub. The Linux Release application builds.
   The 27 functional cases pass natively in both Release configurations. The two Release-only
   command presentation goldens pass in Release, and all 29 cases check on Windows.
+- Evidence: the Linux and Windows capture frame waiters are strict. Linux has one trusted scope for
+  libc's synchronous read of a local `timespec`; Windows has four narrow scopes for waitable-timer
+  creation, the synchronous read of its due time, and handle release. The Linux Release application
+  builds; 486 Swag Capture test bodies check on Windows. The audits count 9/110 production files
+  strict on Linux and 8/111 on Windows.
 - Evidence: Swag Capture checks image codec dispatch and frame rectangle copies in strict
   code. The copies preserve top-row-first recording order and use bounded byte ranges for
   each row. The Linux Release application builds, and all 18 frame, image, and media import
   cases pass natively in both Release configurations and check for Windows.
+- Evidence: Swag Vault's `volume.rename.swg` test is strict after reopening into a second local
+  handle instead of overwriting the closed `Volume`. Its Release test passes on Linux and checks
+  on Windows; the Vault audits report 15/30 strict test files on Linux and 12/27 on Windows.
+- Evidence: the pure `vaultLaunchFile` selection test is strict in `launchrequest.selection.swg`;
+  its Release test passes on Linux and checks on Windows. The first-launch empty-access test is
+  strict in `launchrequest.access.swg`; its Release test also passes on Linux and checks on Windows.
+  The remaining three `launchrequest.swg` tests pass natively on Linux and check on Windows. The
+  all four `access.swg` credential and key-slot tests are strict and pass in Release on Linux;
+  they check on Windows. The Vault audits report 17/32 strict test files on Linux and 14/29 on Windows.
 - Waiting in Scope: INI, JSON, TOML and XML locale registration reports a remaining view in
   the application's modal-exit callback after adding an embedded resource. Their outline
   fixtures also need the contracts that say how the tree keeps its rows.
@@ -1883,10 +1936,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #test #doc #safety #language
 - Evidence: 96 of the 347 tracked example sources or scripts still lack the file attribute (251 carry it).
-  All 31 example module setup files and both reference module setup files are strict. The language
-  reference has 15 unmarked sources, including pages that demonstrate raw pointers, foreign calls,
-  memory intrinsics and safety boundaries. The predefined-attributes page now checks the callback
-  it stores as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
+  All 31 example module setup files and both reference module setup files are strict. Linux and
+  Windows Release audits count 109 of 110 active language files as strict; the memory-ordering
+  `.swg` source is the one remaining source without the file attribute. The erased-parameter, borrowing,
+  raw-memory-intrinsics, sanity, slice, value and type intrinsics, method reflection, cast, pointer,
+  SIMD, clauses and foreign-function pages check strictly on both targets. The language reference
+  audit reports 109/110 files strict and 22 trusted blocks on both Linux
+  and Windows, with or without tests included.
+  The full Release language reference passes 604 tests on Linux and checks 605 on Windows.
+  The cast, method-reflection and SIMD pages demonstrate pointer constructions or unbounded memory
+  operations that strict safety refuses. `makeSlice`, `makeString`, SIMD gather and vector memory
+  intrinsics take raw addresses without bounds the checker can prove. Keep these deliberate
+  examples separately accounted until the compatibility policy decides how they should be
+  expressed. The trusted scopes in the raw-memory, sanity, cast, pointer, SIMD, C ABI, foreign
+  function, type-intrinsic, method reflection and slice examples state local bounds, allocation
+  facts or representation invariants for operations those pages explicitly teach. The
+  predefined-attributes page
+  now checks the callback stored as a view. The [Strict Safety reference](../site/language.html#_013_006_strict_safety_swg)
   links selected current checks to fixtures and gives the runtime guard defaults. The per-class
   guarantee remains in std.compiler.047.
 - Evidence: four Advent of Code 2015 examples now hold parsed input and sequence storage
@@ -1896,6 +1962,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Waiting: the typed compute script still refuses the deferred `ComputeContext.close` after
   dispatch. The standalone host fill and resident batch scripts are strict and their CPU paths run
   natively. Hardware-only script validation remains part of the GPU gate.
+- Evidence: a strict trial of the `gui1` example is blocked by unguarded application and button
+  globals and missing safety clauses on GUI lifecycle operations. Migrate it after the GUI contracts
+  state the effects strict callers rely on.
 - Evidence: the Pixel4 joins and polygon pages are strict. Their drawing helpers declare the
   painter state they can grow and the waits inherited from drawing. The showcase builds on Linux
   in both Release configurations and checks for Windows. The two pages produced 5,738,880 exact
@@ -1904,7 +1973,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and precise effects for painter operations such as `fillCircle` and `setColorMaskFull`.
   In `web1`, the resource and link callbacks keep a pointer to the loader. Its lifetime
   needs to be tied to the view before the callbacks can be checked in strict code.
-- Next: migrate representative standalone and workspace examples after their libraries. Update the
+- Evidence: `005_007_parallel_for.swg` now checks strictly after its cancellation example lets the parent
+  cancel the task, which waits for that request before starting the loop. Its 23 Release tests pass on
+  Linux and all 23 bodies check on Windows.
+- Waiting: the memory-ordering reference still needs the thread checker work in design.safety.005.
+  The checker reports lock-order errors for the sequential sends and receives on the buffered channel,
+  and rejects reading published ordinary data after an acquire load while its task is still running.
+- Next: migrate representative standalone and workspace examples after their libraries. Give the
+  slice, string and SIMD memory operations bounded forms, then resolve the deliberate pointer and
+  unbounded-memory
+  examples under design.safety.002 without weakening the checker or adding trust solely to pass
+  them. Update the
   reference to state the guarantee for each build configuration and mark examples that teach an
   explicit trust boundary.
 - Done when: the examples that demonstrate safe code use strict safety, their checks pass, and the

@@ -85,6 +85,56 @@ func drawNextWorld(renderer: *Renderer, worlds: *ViewWorlds, view: *View, scene:
     }
 }
 
+// The view reuses its distance-block decision in the world job, and still updates on a crossing.
+#test
+{
+    var device: RecordingDevice
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    let node = ref scene.nodes[0]
+    node.instanceEndDistance = 5
+    for _ in InstanceTree.Fanout
+    {
+        node.instances.add(Transform3.Identity)
+        node.instances.add(Transform3{{50, 0, 0}, Quaternion.Identity, Vector3.One})
+    }
+
+    var worlds: ViewWorlds
+    worlds.extracted.extractCameraScene(ref scene, {2, 0, 0}, false)
+    worlds.still = true
+    expect renderer.upload(ref scene)
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    renderer.deviceThread = ref executor
+    defer
+    {
+        renderer.finishFrames()
+        renderer.deviceThread = null
+        gpu.destroyTarget(target)
+    }
+    let complete = func||(failure: maybe any) { Swag.require(not failure) }
+    expect renderer.renderPrepared(ref worlds.extracted, func||(_: Threading.TaskJob) fail {},
+                                   {camera: OrbitCamera{distance: 4, sceneRadius: 2}, target: target, settings: renderer.settings}, complete)
+    Swag.require(renderer.hasFrameInFlight())
+    var work = ViewSceneWork{cameraScene: ref scene, eye: {3, 0, 0}}
+    discard worlds.nextWorld(ref renderer, false, ref work)
+    Swag.require(work.distanceChecked and not work.distanceNeeded and renderer.hasFrameInFlight())
+    work.extract(ref worlds, renderer.profiler())
+    Swag.require(not work.distanceChecked and worlds.extracted.still)
+
+    work.eye = {50, 0, 0}
+    discard worlds.nextWorld(ref renderer, false, ref work)
+    Swag.require(work.distanceChecked and work.distanceNeeded and not renderer.hasFrameInFlight())
+    work.extract(ref worlds, renderer.profiler())
+    for handle, index in worlds.extracted.instancesOf(0)
+    {
+        Swag.require(worlds.extracted.contains(handle) == (index % 2 == 1))
+    }
+}
+
 // A scene with clips is relayed, and replacing it with a still one releases the relays.
 #test
 {

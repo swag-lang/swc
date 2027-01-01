@@ -428,9 +428,11 @@ func referenceFrame(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.Orbit
     renderer.setMeshLevelError(0)
     renderer.setMeshShadowLevelError(0)
     expect renderer.upload(ref deferred)
-    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+    // The finest cut can draw its pages without first loading every classic level.
+    drawMeshesUntil(ref renderer, ref world, camera, target, ref finestMeshReady)
     let stats = renderer.meshStreamingStats()
     Swag.require(stats.cooked == 1 and stats.regions > 0 and stats.failed == 0)
+    Swag.require(stats.drawnRegions > 0, "the finest frame draws no pages")
     let paged = drawWorld(gpu, ref renderer, ref world, camera, target, 4)
 
     let expected = referenceFrame(gpu, ref exact, camera, target)

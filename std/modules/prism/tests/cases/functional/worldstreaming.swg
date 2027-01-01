@@ -104,6 +104,49 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(not cells.prepareActivation(grid, ref budget))
 }
 
+// Tools can advance a budgeted transition and receive whether it completed. Invalid groups
+// are rejected before either side changes visibility.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let placement = [StreamCellPlacement{0, Matrix4x4.createIdentity()}]
+    expect cells.prefetch(1, placement)
+    expect cells.prefetch(2, placement)
+    Swag.require(cells.setVisible(1, true))
+    var commands: Commands.Catalog
+    expect cells.registerCommands(ref commands, "world", "Test World")
+    var otherWorld: RenderWorld
+    otherWorld.extract(ref scene)
+    var otherRenderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect otherRenderer.upload(ref scene)
+    var otherCells = expect WorldStreaming.create(ref otherRenderer, ref otherWorld)
+    expect otherCells.prefetch(1, placement)
+    expect otherCells.prefetch(2, placement)
+    Swag.require(otherCells.setVisible(1, true))
+    expect otherCells.registerCommands(ref commands, "other", "Other World")
+    requireError(try commands.run("world", "prism.world.cell.detail.advance", ["proxy: 1", "children: 2", "children: 2", "detailed: true", "elapsedSeconds: 0"]))
+    requireError(try commands.run("world", "prism.world.cell.detail.advance", ["proxy: 1", "children: 9", "detailed: true", "elapsedSeconds: 0"]))
+    requireError(try commands.run("world", "prism.world.cell.detail.advance", ["proxy: 1", "children: 2", "detailed: true", "elapsedSeconds: -1"]))
+    Swag.require(cells.isVisible(1) and not cells.isVisible(2))
+    var progress: WorldCellDetailProgress
+    expect commands.run("world", "prism.world.cell.detail.advance", ["proxy: 1", "children: 2", "detailed: true", "elapsedSeconds: 0", "durationSeconds: 0", "microseconds: 0"], func|ref progress|(value) fail
+    {
+        if value is WorldCellDetailProgress as result { progress = deref result }
+    })
+    Swag.require(progress.complete and not progress.proxyVisible and progress.visibleChildren == 1 and progress.totalChildren == 1 and progress.remainingMicroseconds == 0)
+    Swag.require(not cells.isVisible(1) and cells.isVisible(2))
+    Swag.require(otherCells.isVisible(1) and not otherCells.isVisible(2))
+}
+
 // Catalog metadata can fit in one pack chunk or cross a boundary. Each stored chunk
 // is fetched once, and bulk JSON reads stay grouped without fetching the image.
 #test
@@ -174,7 +217,7 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.prefetch(19, firstCell)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 9)
+    Swag.require(commands.entries("world").count == 10)
 
     let meshIndex  = renderer.streamedPrimitivesOf(firstMount.firstMesh)[0]
     let imageIndex = (unwrap cells.cells.tryFind(1)).value.images[0].index

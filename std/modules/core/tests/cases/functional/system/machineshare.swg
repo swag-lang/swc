@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // A share is a part of the machine, and the least that the caller asks for when the part is smaller.
 #test
 {

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Slices in Swag
@@ -68,8 +69,11 @@ the number of elements.
     let addr  = a.buffer
 
     Swag.require(count == 5)
-    Swag.require(addr[0] == 10)
-    Swag.require(addr[4] == 50)
+    #[Swag.Trusted("The five-element slice makes pointer indexes zero and four valid")]
+    {
+        Swag.require(addr[0] == 10)
+        Swag.require(addr[4] == 50)
+    }
 
     a = [1, 2]
     Swag.require(a.count == 2)
@@ -84,12 +88,15 @@ The 'Swag.makeSlice' intrinsic creates a slice from a pointer and an element cou
 {
     var array: [4] u32 = [10, 20, 30, 40]
 
-    let slice: [..] u32 = Swag.makeSlice(cast([*] u32, ref array[0]) + 2, 2)
-    Swag.require(slice.count == 2)
-    Swag.require(slice[0] == 30)
-    Swag.require(slice[1] == 40)
+    #[Swag.Trusted("The pointer starts at array element two, and two elements remain")]
+    {
+        let slice: [..] u32 = Swag.makeSlice(cast([*] u32, ref array[0]) + 2, 2)
+        Swag.require(slice.count == 2)
+        Swag.require(slice[0] == 30)
+        Swag.require(slice[1] == 40)
 
-    slice[0] = 314
+        slice[0] = 314
+    }
     Swag.require(array[2] == 314)
 }
 
@@ -104,9 +111,12 @@ a string view.
 #test
 {
     let str = "string"
-    let strSlice: [..] const u8 = Swag.makeSlice(str.buffer, 2)
-    Swag.require(strSlice[0] == 's')
-    Swag.require(strSlice[1] == 't')
+    #[Swag.Trusted("The string literal has six bytes, and the slice takes its first two")]
+    {
+        let strSlice: [..] const u8 = Swag.makeSlice(str.buffer, 2)
+        Swag.require(strSlice[0] == 's')
+        Swag.require(strSlice[1] == 't')
+    }
 }
 
 /**
@@ -232,11 +242,14 @@ A pointer can be transformed into a slice by specifying a range.
 #test
 {
     var arr   = [10, 20, 30, 40]
-    let ptr   = ref arr[2]
-    let slice = ptr[0 to 1]
-    Swag.require(slice[0] == 30)
-    Swag.require(slice[1] == 40)
-    Swag.require(slice.count == 2)
+    #[Swag.Trusted("The pointer names element two, and the fixed array has two more elements")]
+    {
+        let ptr   = cast([*] s32, ref arr[2])
+        let slice = ptr[0 to 1]
+        Swag.require(slice[0] == 30)
+        Swag.require(slice[1] == 40)
+        Swag.require(slice.count == 2)
+    }
 }
 
 /**

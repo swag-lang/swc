@@ -151,6 +151,7 @@ impl VulkanDevice
         for index in .waitingCooks.count where .waitingCooks[index] == job
         {
             .waitingCooks.removeAtOrdered(index)
+            job.waiting = false
             return true
         }
 
@@ -161,7 +162,7 @@ impl VulkanDevice
     mtd isCookWaiting(job: *VulkanCookJob)->bool
     {
         Sync.scopedLock(ref .pipelineLock)
-        return .waitingCooks.contains(job)
+        return job.waiting
     }
 
     // Frees `lane`, which spent `elapsed` nanoseconds on its job, and gives the lanes the next ones.
@@ -294,8 +295,9 @@ impl VulkanDevice
                 break
             }
 
-            // The end of a lookup calls the lanes again.
-            if compiles and (origin == .Missing or not job.searched)
+            // The end of a lookup calls the lanes again. An essential job does not wait for it,
+            // as no other work may take its lane meanwhile: the lane waits for the lookup.
+            if essential or (compiles and (origin == .Missing or not job.searched))
             {
                 chosen = Math.min(chosen, index)
             }
@@ -308,6 +310,7 @@ impl VulkanDevice
 
         let job = .waitingCooks[chosen]
         .waitingCooks.removeAtOrdered(chosen)
+        job.waiting = false
         return job
     }
 

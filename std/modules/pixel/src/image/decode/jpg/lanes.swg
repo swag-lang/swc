@@ -490,7 +490,7 @@ impl Decoder
         }
 
         try checkDecodeCancellation()
-        return joined.join(mcus) and joined.bases[laneCount] >= mcus
+        return joined.join(mcus) and joined.bases[used] >= mcus
     }
 
     // Reconstructs one MCU row from the words that the lanes stored.

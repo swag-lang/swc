@@ -20,7 +20,7 @@ using Core, Gpu.Vulkan
         watch.start()
         let cooked = expect cook.cook(image)
         watch.stop()
-        Swag.require(cooked.format == .Bc7 and not cooked.vulkanBc7)
+        Swag.require(cooked.format == .Bc7 and not cooked.gpuBc7)
         Swag.require(cooked.levels.count == TextureCook.levelCountOf(cooked.width, cooked.height))
         for level, index in cooked.levels
         {
@@ -92,7 +92,7 @@ using Core, Gpu.Vulkan
         hash = Hash.xxHash64(level.toSlice(), hash)
     }
 
-    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 10 and not cooked.vulkanBc7)
+    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 10 and not cooked.gpuBc7)
     Swag.require(hash == 6860012585361413954_u64)
     Console.printf("BC7 noise in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }
@@ -125,7 +125,7 @@ using Core, Gpu.Vulkan
         hash = Hash.xxHash64(level.toSlice(), hash)
     }
 
-    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 11 and not cooked.vulkanBc7)
+    Swag.require(cooked.format == .Bc7 and cooked.levels.count == 11 and not cooked.gpuBc7)
     Swag.require(hash == 9023408317051338840_u64)
     Console.printf("BC7 smooth in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }

@@ -294,10 +294,11 @@ impl MeshClusterDag
     }
 
     // Bounds the distance between the samples of the surface once each group is refined, from the
-    // box and the triangles of each of its children. A square patch of `n` triangles gives the
-    // edge of its grid. The diagonal of a long or curved patch counts whole, and the sparsest child
-    // decides, so that dense details never hide the facets of a plain part beside them. A group of
-    // an aggregate keeps the spacing its cook measured.
+    // box and the triangles of each of its children. A surface that closes around its box, as a
+    // cube of `n` triangles does, has a grid whose edge is twice the diagonal over the root of `n`.
+    // The diagonal of a long or curved patch counts whole, and the sparsest child decides, so that
+    // dense details never hide the facets of a plain part beside them. A group of an aggregate
+    // keeps the spacing its cook measured.
     mtd measureSpacing()
     {
         for ref group, number in .groups where number != .root() and group.spacing == Swag.F32.Max
@@ -306,7 +307,9 @@ impl MeshClusterDag
             for cluster in .childrenOf(cast(u32, number))
             {
                 let triangles = cast(f32, cluster.indexCount / 3)
-                spacing = Math.max(spacing, cluster.bounds.size().length() / Math.sqrt(triangles))
+                let size  = cluster.bounds.size()
+                let faces = size.x * size.y + size.y * size.z + size.z * size.x
+                spacing = Math.max(spacing, Math.max(size.length(), Math.sqrt(2 * faces)) / Math.sqrt(triangles))
             }
 
             group.spacing = spacing
@@ -784,6 +787,24 @@ private impl Renderer
         while classic and (view.error == 0 or streamed.levels[classic].error * scale > view.error)
         {
             classic -= 1
+        }
+
+        // A hard virtual-shadow cut can use a finer error for its clusters than for its
+        // classic fallback. Match the GPU gate: compare only when the classic level it
+        // would actually draw is resident, without streaming it solely for this choice.
+        let resident = .primitives[item.primitive].levelResident
+        if classic < resident
+        {
+            var drawable = classic
+            while .meshShadowError > view.error and drawable < resident and drawable + 1 < streamed.levels.count and
+                  streamed.levels[drawable + 1].error * scale <= .meshShadowError
+            {
+                drawable += 1
+            }
+            if drawable < resident
+            {
+                return true
+            }
         }
 
         let indexLimit = cast(u64, streamed.levels[classic].indexCount) * 2 / 3

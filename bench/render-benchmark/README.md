@@ -594,6 +594,24 @@ With `-gi` as well, each streamed primitive is traced by the probes through its 
 error `-gi-proxy-error` sets as a fraction of the finest probe spacing; the line reports `proxies`,
 `proxy_bytes`, `traced_triangles`, `traced_bytes`, the batched `traced_updates` with their CPU time
 `traced_update_us`, and `proxies_traced_us`, when the probes traced every primitive.
+With `-defer-material-pipelines true`, the loading measure also prepares camera material
+pipelines in the background, as `View` does. The device permits shader fallbacks in both modes.
+The measure still uses synchronous `Renderer.render`, not `View`'s request and publication path.
+`full_detail_us` describes image and mesh residency; it does not prove that every surface has its
+final material. At that frame, `full_frame_pending_material_pipelines` counts material pipeline
+jobs not yet published; `full_frame_prepared_pipelines` and `full_frame_adopted_pipelines` are
+cumulative counts. The pending count excludes separately prepared native pipelines. After that
+point the capture waits for prepared pipelines and redraws until two consecutive frames end with
+no material jobs and add no prepared pipelines, so the second consumes the first frame's
+publication. This extra work is part of `shaders_cooked_us`,
+not `full_detail_us`. `capture_readback_us` measures from import until the saved image has been
+read back, including any requested settle frames; missing or failed resources and visual coverage
+still need to be checked separately.
+
+Set `SWAG_PRISM_LOADING_TRACE=1` to print the mesh, region, loader, image and pipeline counters
+for each loading frame. Printing changes the workload; use this trace to diagnose convergence,
+not to compare timings.
+
 For a cold texture comparison, use `-load Streamed` and a fresh `-cache-directory` for every
 run. Reuse a warmed `-shader-cache` to separate texture cooking from shader compilation.
 Prism selects the cooked format from material use. Opaque color-only textures can use BC1
@@ -603,10 +621,9 @@ time and resident texture payload bytes, including both normal planes. The loadi
 reports `resident_bc1`, `resident_bc5` and `resident_bc7` as counts of streamed images.
 Check that the run had no cook hits or shader compiles before using its timing.
 
-To measure the Vulkan BC7 prototype, use a fresh `-cache-directory` with `-load Streamed` and
-`-vulkan-bc7 true`. The prototype encodes BC7 base levels in mode 6 on a separate Vulkan
-cooking device. The CPU encodes the remaining levels and handles any Vulkan fallback.
-An existing CPU pack is reused first, and successful Vulkan results have a separate cache key.
+A run on a machine with a GPU encodes the BC7 base level of an opaque texture on it when the measured
+durations show it to be faster than the CPU. An existing CPU pack is reused first, and GPU results have a
+separate cache key.
 `-mesh-memory-budget` sets the MiB the streamed geometry may hold and the line reports
 `mesh_peak_resident` over the orbit with `mesh_evicted` and `mesh_released`; `-mesh-fade`
 (seconds, or frames with `-mesh-fade-frames true`) sets the crossfade between levels;

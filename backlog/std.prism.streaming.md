@@ -1629,16 +1629,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.180 — Cook textures on the GPU when the waiting batch pays for it
 
 - Tags: #optim #gpu #image #streaming
-- Next: replace the choice per image of `TextureCookDevice` by a choice on the whole queue. Open the
-  device in the background once the pixels waiting to cook pass a threshold, keep the CPU cooking until
-  it is ready, and send small, urgent, BC1, BC4 and BC5 work to the CPU. PNG and JPEG decoding, hashing,
-  pack writes and mesh simplification stay there too. First measure how a cold cook of Intel Sponza
-  splits between decoding, mips, encoding and disk, since that split bounds the gain.
+- Next: measure a cold cook of a large scene, Intel Sponza, with CPU BC7 alone, the device alone and
+  the measured choice, and how it splits between decoding, mips, encoding and disk. `EncodeChooser`
+  compares one encode with another: it does not count the processor time that the device frees for
+  decoding, which can make the device worth taking at equal durations.
 - Done when: with separate cold caches, a large scene reaches full detail sooner than with CPU BC7 on
   an integrated and a discrete GPU, a single texture is never slower, frame times during the cook stay
-  within their budget, and `CookOptions.vulkanBc7` is on by default or removed.
-- Evidence: the cook opens a second device and holds a lock from upload to readback, for level zero of
-  opaque images only.
+  within their budget.
+- Evidence: on a machine with a GPU, the side is chosen per texture from measured durations, for level zero of opaque
+  images only, on a second device opened after 100 ms of CPU encoding. Encoding 2048 texels takes
+  10 ms on an i7-13700H, 4.9 ms on an RTX 4050 Laptop and 10.8 ms on an Iris Xe.
 - Related: std.pixel.image.105, std.pixel.image.106, std.pixel.image.107, std.prism.streaming.164
 
 ### std.prism.streaming.181 — Show GPU cooked blocks before they are read back

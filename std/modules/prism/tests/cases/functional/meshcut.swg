@@ -117,6 +117,28 @@ private impl Renderer
             Swag.require(renderer.meshPageDrawLevels.toSlice() == [NoLevel])
         }
     }
+
+    // A shadow's cheap classic level cannot displace resident clusters until that level is
+    // resident. A hard virtual-shadow cut may compare a finer cluster error than the classic.
+    mesh.levels.clear()
+    mesh.levels.add(StreamedMeshLevel{indexCount: 3, bytes: 32})
+    mesh.levels.add(StreamedMeshLevel{indexCount: 15, bytes: 32, error: 0.75})
+    var shadow = view
+    shadow.shadow = true
+    shadow.error  = 0.5
+    shadow.depth.w = 1
+    renderer.primitives[0].indexCount = 15
+    renderer.primitives[0].levelResident = 1
+    renderer.setMeshShadowLevelError(0.5)
+    let item = DrawItem{instance: 0, primitive: 0}
+    Swag.require(renderer.wantedMeshClusters(item, 0, shadow, 1))
+
+    renderer.primitives[0].levelResident = 0
+    Swag.require(not renderer.wantedMeshClusters(item, 0, shadow, 1))
+
+    renderer.primitives[0].levelResident = 1
+    renderer.setMeshShadowLevelError(1)
+    Swag.require(not renderer.wantedMeshClusters(item, 0, shadow, 1))
 }
 
 // A root can retire after the camera's instance filter has been built.

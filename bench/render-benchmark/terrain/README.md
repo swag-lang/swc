@@ -170,6 +170,13 @@ and timestamp interval. The trace is printed when the flight exits, including af
 failure. Capturing it adds allocation and copying work, so use a separate timing run without
 the trace for performance comparisons.
 
+To diagnose a slow cell transition, set `SWAG_PRISM_WORLD_TRACE_US` to a positive threshold in
+microseconds. `world-streaming-slow` reports slow cell show/hide operations and pipeline checks,
+including the time spent publishing completed pipelines. `world-streaming-pipelines` separates
+variant resolution from the final readiness checks and counts newly added renderer cache entries;
+that count is not the number of native pipeline creations. Zero or an unset threshold disables the
+trace. The output adds overhead and is intended for diagnosis, not timing comparisons.
+
 The trace also prints `flight-warmup-step` for each initial camera update: wall-clock time in
 terrain update and render, elapsed time since warm-up began, and streaming and triangle counters.
 These are CPU-side call durations, not GPU completion times. Warm-up renders to 80x45 and begins
@@ -195,6 +202,22 @@ It reports frames with no drawn triangles or shadow casters in
 `flight-coverage-summary`, and fails if those counts have not recovered by the last frame.
 These are renderer counters, not a pixel-coverage test; inspect captured frames when diagnosing
 a missing surface. The initial camera warm-up is outside the flight timings even with a cold cache.
+`flight-scatter-summary` reports the peak and final numbers of placed objects and impostors and
+the final counts of terrain-covered and ready cells. It also reports the peak number of cells
+that were both covered and ready (`eligible`), how many eligible cells still had their detail
+hidden (`waiting`), and the flight's actual elapsed time in microseconds, excluding warm-up.
+With interactive pipelines, `SWAG_PRISM_TERRAIN_BUDGET_PIPELINES=1` also shares one activation
+budget across cell transition pipeline requests in each update. It can delay the replacement while
+keeping its proxy visible. A single request can exceed the soft budget; compare the same route,
+caches, coverage and waiting counts with and without this option.
+The path advances at 24 steps per simulated second and is not paced to wall time by default.
+Set `SWAG_PRISM_TERRAIN_REALTIME=1` to wait for those deadlines, without delaying a late frame;
+this lets background work progress on a real-time flight. Frame intervals in that mode include
+the intentional waits and must not be used as unpaced frame-time measurements.
+With tracing, `flight-scatter-step` gives those values for each update, including when a later
+check fails. Its CPU timings split selection and requests (including proxy replacement), anchor
+alignment, coverage checks, and visibility or fade handoffs. These extra measurements add
+overhead; use a separate run without tracing to compare performance.
 
 For a stationary opening without that warm-up, set `SWAG_PRISM_TERRAIN_COLD_START=1`.
 It renders the requested number of frames with the flight's normal shadows, fog and raster

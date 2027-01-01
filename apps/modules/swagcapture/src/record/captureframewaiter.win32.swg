@@ -1,4 +1,5 @@
 #global if #os == Swag.TargetOs.Windows
+#global #[Swag.StrictSafety]
 
 using Core, Win32
 
@@ -6,6 +7,7 @@ using Core, Win32
 #[Swag.NoCopy]
 struct CaptureFrameWaiter
 {
+    #[Swag.Owns]
     timer: HANDLE
 }
 
@@ -13,10 +15,17 @@ impl CaptureFrameWaiter
 {
     mtd open()
     {
-        .timer = CreateWaitableTimerExW(null, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE)
+        #[Swag.Trusted("Win32 creates a timer handle for this owner; both pointer inputs are null")]
+        {
+            .timer = CreateWaitableTimerExW(null, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE)
+        }
+
         if not .timer
         {
-            .timer = CreateWaitableTimerW(null, FALSE, null)
+            #[Swag.Trusted("Win32 creates a timer handle for this owner; both pointer inputs are null")]
+            {
+                .timer = CreateWaitableTimerW(null, FALSE, null)
+            }
         }
     }
 
@@ -31,12 +40,19 @@ impl CaptureFrameWaiter
         if .timer
         {
             let dueTime: LARGE_INTEGER = -cast(s64, (tick - now) * 10)
-            if SetWaitableTimer(.timer, ref dueTime, 0, null, null, FALSE)
+            var armed:   bool
+            #[Swag.Trusted("Win32 reads the due time during the call and receives no callback address")]
+            {
+                armed = SetWaitableTimer(.timer, ref dueTime, 0, null, null, FALSE)
+            }
+
+            if armed
             {
                 let result = catch WaitForSingleObject(.timer, 100)
                 {
                     return
                 }
+
                 if result == WAIT_OBJECT_0
                 {
                     return
@@ -59,7 +75,10 @@ impl CaptureFrameWaiter
     {
         if .timer
         {
-            CloseHandle(.timer)
+            #[Swag.Trusted("The handle belongs to this owner, and CloseHandle releases it")]
+            {
+                CloseHandle(.timer)
+            }
         }
     }
 }

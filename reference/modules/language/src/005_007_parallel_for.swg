@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 /**
@@ -550,16 +551,16 @@ OR in the count or write '_ in' before the count to mark where it begins.
 */
 #test
 {
-    var total = 0_u64
+    var total: Swag.AtomicValue!{u64}
     let low   = 1_u64
     let high  = 2_u64
 
     parallel for |ref total, step = (low | high)| 8
     {
-        discard Swag.atomicAdd(ref total, step)
+        total.add(step)
     }
 
-    Swag.require(total == 24)
+    Swag.require(total.load() == 24)
 }
 
 /**
@@ -685,10 +686,11 @@ loop still runs every index and joins every partition.
 #test
 {
     var task: Swag.Task!{u64}
-    let self = ref task
-    task.submit(func|self|()->u64
+    task.submit(func||()->u64
     {
-        self.cancel()
+        // The loop starts after the parent requests cancellation, regardless of scheduling order.
+        while not Swag.isCancelled() {}
+
         var skipped: Swag.AtomicValue!{u64}
         parallel for |ref skipped| 8
         {
@@ -701,6 +703,7 @@ loop still runs every index and joins every partition.
         return skipped.load()
     })
 
+    task.cancel()
     let skipped = expect task.take()
     Swag.require(skipped == 8)
 }

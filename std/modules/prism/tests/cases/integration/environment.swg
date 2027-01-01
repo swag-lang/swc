@@ -741,3 +741,33 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         Swag.require(Math.abs(actual.y - expected) < 0.0001 and Math.abs(actual.z - expected) < 0.0001)
     }
 }
+
+// The common environment targets are known when the baker prepares its pipelines. Baking the
+// default half-float cubes must not specialize them on the first submit; full-float cubes remain
+// available as another attachment variant.
+#[Swag.TestTag("integration.renderer.vulkan.environmentvariants")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let color = Vector3{0.25, 0.5, 1}
+    let image = equirectImage(32, 16, func|color|(_, _: f32)->Vector3 => color)
+    var baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    var options = EnvironmentOptions{cubeSize: 8, specularSize: 8, specularLowestSize: 4, specularSamples: 4,
+                                     irradianceSize: 4, sheenSize: 8, sheenSamples: 4}
+    let before = device.stats().variantMisses
+    let half = expect baker.bake(image, options)
+    Swag.require(device.stats().variantMisses == before, "the first half-float environment specializes its filters")
+    let halfFace = expect Prism.readTexture(gpu, {half.radiance.texture, 0, 0})
+    requireTexel(halfFace, 2, 2, {color.x, color.y, color.z, 1}, 0.002)
+
+    options.format = .Rgba32Float
+    let full = expect baker.bake(image, options)
+    let fullFace = expect Prism.readTexture(gpu, {full.radiance.texture, 0, 0})
+    requireTexel(fullFace, 2, 2, {color.x, color.y, color.z, 1}, 0.002)
+    let warmed = device.stats().variantMisses
+    discard expect baker.bake(image, options)
+    Swag.require(device.stats().variantMisses == warmed, "the full-float environment creates the same variants again")
+    Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+}

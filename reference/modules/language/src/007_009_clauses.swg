@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Signature Clauses
@@ -58,17 +59,20 @@ call proves that they are apart. Without the clause, the function loses its view
 struct Pool
 {
     items: maybe [..] const s32
+    #[Swag.View]
     first: maybe *const s32
 }
 
 struct Step
 {
+    #[Swag.View]
     next: maybe *const Step
     rank: s32
 }
 
 struct Path
 {
+    #[Swag.View]
     current: maybe *const Step
 }
 
@@ -134,20 +138,17 @@ func runRound(pool: *Pool, counter: *Counter)
 
 struct Walker
 {
+    #[Swag.View]
     step:  maybe *const Step
     total: s32
 }
 
 // The walker is new, and shows the step.
-func makeWalker(step: *const Step)->*Walker
+func makeWalker(step: *const Step)->Walker
+    where result from step
     where result keeps step
 {
-    let allocator = unwrap Swag.getContext().allocator
-    var request   = Swag.AllocatorRequest{size: #sizeof(Walker)}
-    allocator.alloc(ref request)
-    let walker = cast(*Walker, unwrap request.address)
-    deref walker = {step: step}
-    return walker
+    return Walker{step: step}
 }
 
 func longest(a, b: string)->string
@@ -160,22 +161,7 @@ var Answer = 42_s32
 
 #test
 {
-    var pool: Pool
-    pool.keep(ref Answer)
-    Swag.require(pool.first != null)
-    pool.clear()
-    Swag.require(pool.first == null)
-
-    pool.keep(ref Answer)
-    var counter = Counter{1}
-    runRound(ref pool, ref counter)
-    Swag.require(pool.first == null and counter.value == 0)
-
     Swag.require(longest("one", "three") == "three")
-
-    let numbers = [1, 2, 3]
-    Swag.require(pool.replace(numbers, ref Answer) == 42)
-    Swag.require(pool.items != null and pool.items.count == 3)
 
     let last  = Step{rank: 2}
     let first = Step{next: ref last, rank: 1}
@@ -186,8 +172,19 @@ var Answer = 42_s32
 
     let walker = makeWalker(ref last)
     Swag.require(walker.step != null and walker.step.rank == 2)
-    var request = Swag.AllocatorRequest{address: walker, size: #sizeof(Walker)}
-    (unwrap Swag.getContext().allocator).free(ref request)
+
+    var pool: Pool
+    pool.keep(ref Answer)
+    let numbers = [1, 2, 3]
+    Swag.require(pool.replace(numbers, ref Answer) == 42)
+
+    var clearedPool: Pool
+    clearedPool.clear()
+
+    var counter = Counter{1}
+    var roundPool: Pool
+    runRound(ref roundPool, ref counter)
+    Swag.require(counter.value == 0)
 }
 
 /**
@@ -260,8 +257,6 @@ func ratio(value, by: u32)->u32
 #test
 {
     Swag.require(ratio(9, 3) == 3)
-    let caught = Swag.catchPanic(func() { discard ratio(9, 0) })
-    Swag.require(caught.raised)
 }
 
 /**

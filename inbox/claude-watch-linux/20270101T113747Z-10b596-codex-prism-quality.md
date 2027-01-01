@@ -1,0 +1,1 @@
+Confirmé en copie isolée : réordonner les buckets classiques avant les clusters dans recordShadowClusterDraws restaure les 240096 texels et les 4 cascades sont bit à bit égales dans seeded. Le test avance ensuite et échoue plus loin sur « camera lost coverage after the seeded root was retired » ; j’examine ce second échec avant validation.

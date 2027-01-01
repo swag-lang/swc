@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
@@ -439,17 +440,33 @@ private func roundedProduct(b: *IrBuilder)->u32
         let contract = expect JitProgram.compile(ref joined)
         for i in 9_u32
         {
-            Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
+            var exactValue, contractedValue: f64
+            #[Swag.Trusted("These JIT programs each hold nine functions emitted with the Ternary signature")]
+            {
+                exactValue = cast(Ternary, exact.address(i))(x, x, y)
+                contractedValue = cast(Ternary, contract.address(i))(x, x, y)
+            }
+            Swag.require(exactValue == (i == 4 ? rest : 0.0))
+            Swag.require(contractedValue == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
-        Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
+        var noProduct: f64
+        #[Swag.Trusted("The JIT program holds function 5, emitted with the Ternary signature")]
+        {
+            noProduct = cast(Ternary, contract.address(5))(x, x, y)
+        }
+        Swag.require(noProduct == 0.0)
 
         // The function that asks for one rounding is the only one with something left.
         let program = expect JitProgram.compile(ref strict)
         for i in 9_u32
         {
-            Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
+            var value: f64
+            #[Swag.Trusted("This JIT program holds nine functions emitted with the Ternary signature")]
+            {
+                value = cast(Ternary, program.address(i))(x, x, y)
+            }
+            Swag.require(value == (i == 4 ? rest : 0.0))
         }
     }
 }

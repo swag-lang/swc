@@ -1667,7 +1667,7 @@ func changeWorld(thread: *const Threading.Thread)
         instances.add(world.add(0, identity))
     }
 
-    expect table.upload(gpu, ref world)
+    expect table.upload(gpu, ref world, clusters: true)
     let before = world.changeCursor()
     for index in Edits
     {
@@ -1677,7 +1677,7 @@ func changeWorld(thread: *const Threading.Thread)
 
     let added = world.add(0, Matrix4x4.createTranslation({0, 2, 0}))
     Swag.require(added.slot == Slots)
-    expect table.upload(gpu, ref world)
+    expect table.upload(gpu, ref world, clusters: true)
     Swag.require(table.cursor == world.changeCursor() and table.changes.count == Edits)
     Swag.require(Slice.isSorted(table.changes.toSlice()))
     Swag.require(table.records.count == Slots + 1 and table.cullRecords.count == Slots + 1)

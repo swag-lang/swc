@@ -90,6 +90,10 @@ impl StreamingFrameBudget
         return Math.isFinite(lastMs) ? Math.clamp(lastMs / target, 1, MaxPace) : 1
     }
 
+    // Returns the microseconds of a share `part` of the last frame, never less than `least`, so that work advances on any
+    // machine.
+    mtd const share(part: f64, least: u64)->u64 => Math.max(least, cast(u64, .frameNs * .pace * part / 1000))
+
     // Reserve a share of the requested frame time for asynchronous GPU streaming work.
     func start(limited: bool, targetMs: f32, pace: f64 = 1)->StreamingFrameBudget
     {

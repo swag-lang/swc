@@ -165,6 +165,7 @@ struct ClusterPlanner
     drop:     u64
     urgent:   u64     // End in `order` of the drops that precede every load of the plan.
     raise:    u64
+    reads:    Deque!{MeshClusterLoad}     // Pages asked of the loader and not uploaded yet, in the order of the plan.
     uploads:  Deque!{ClusterUpload}     // Pages whose copy was recorded, oldest first.
 
     // Capture belongs to the device thread. Rollover gives an unfinished capture
@@ -180,14 +181,14 @@ struct ClusterPlanner
 
 impl ClusterPlanner
 {
+    // Entries a capture reserves on a worker above this count, and takes per call when nothing measures its time.
     const CapturePages      = 8192_u64
     const SmallCapturePages = 1024_u64
 
-    // Time a frame gives to the loads of a plan, in microseconds of a target frame. Above `BacklogPages` pages the view still
-    // shows shapes far from the asset, so the frame gives more to complete it.
-    const LoadMicros    = 750_u64
-    const BacklogMicros = 3000_u64
-    const BacklogPages  = 1024_u64
+    // Share of the measured frame that each step of a plan can take, and the time it always gets, in microseconds. No step
+    // counts pages: how many fit in that time depends on the machine.
+    const StepShare     = 0.2
+    const MinStepMicros = 750_u64
 
     mtd pending(activity: u64)->bool
     {
@@ -218,6 +219,15 @@ impl ClusterPlanner
         .capturedBytes = 0
     }
 
+    // Charges to the capture in progress a page that took its room in the pool after its entry was captured.
+    mtd chargeCaptured(cluster: *const MeshCluster)
+    {
+        if .captureCount and cluster.captureSerial == .captureSerial and (cluster.resident or cluster.uploadSequence)
+        {
+            .capturedBytes += cluster.place.bytes
+        }
+    }
+
     mtd retireCaptured(cluster: *MeshCluster)
     {
         if not .captureCount or cluster.captureSerial != .captureSerial
@@ -244,7 +254,8 @@ impl ClusterPlanner
     mtd capture(streaming: *MeshStreaming, frame: StreamingFrameBudget)
     {
         let demands = .frozenDemand.isEmpty() ? streaming.clusterDemand.toSlice() : .frozenDemand.toSlice()
-        let stop = Math.min(.captureCount, .entries.count + CapturePages)
+        let stop = streaming.untimed ? Math.min(.captureCount, .entries.count + CapturePages) : .captureCount
+        let slice = frame.share(StepShare, MinStepMicros)
         let small = .captureCount <= SmallCapturePages
         var clock: Time.Stopwatch
         if not streaming.untimed
@@ -252,7 +263,7 @@ impl ClusterPlanner
             clock.start()
         }
 
-        while .entries.count < stop and (small or (frame.hasRoom() and clock.elapsedMicroseconds() < streaming.slice(600)))
+        while .entries.count < stop and (small or clock.elapsedMicroseconds() < slice)
         {
             // Check the deadline between short ranges to keep clock reads out of the hot loop.
             let first = .entries.count
@@ -478,9 +489,78 @@ impl ClusterPlanner
 
 impl Renderer
 {
+    // Uploads the pages that the loader has read since the last frame, the most needed first. A plan can hold tens of
+    // thousands of pages: one that waited for the next pass over it would leave the coarsest shapes on screen until the last
+    // request had left.
+    mtd uploadReadClusters(streaming: *MeshStreaming, planner: *ClusterPlanner, spent: *u64, frame: StreamingFrameBudget, poolBudget: u64) fail
+    {
+        var clock: Time.Stopwatch
+        if not streaming.untimed
+        {
+            clock.start()
+        }
+
+        let slice = frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
+        let count = planner.reads.count
+        var kept  = 0_u64
+        var seen  = 0_u64
+        while seen < count and (streaming.untimed or clock.elapsedMicroseconds() < slice)
+        {
+            let load = planner.reads[seen]
+            seen += 1
+            let mesh = ref streaming.meshes[load.mesh]
+            if load.cluster >= mesh.clusters.clusters.count
+            {
+                continue
+            }
+
+            let cluster = ref mesh.clusters.clusters[load.cluster]
+            if not cluster.request.isValid() or cluster.uploadSequence
+            {
+                continue
+            }
+
+            if eligibleCluster(mesh, cluster) and
+               cluster.isWanted(streaming.plans) and
+               .meshUploadFits(cluster.poolBytes())
+            {
+                .meshClusterUploads.clear()
+                .pumpMeshCluster(streaming, mesh, load, spent)
+                if not .meshClusterUploads.isEmpty()
+                {
+                    try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
+                    planner.chargeCaptured(cluster)
+                }
+            }
+
+            if cluster.request.isValid() and not cluster.uploadSequence
+            {
+                planner.reads[kept] = load
+                kept += 1
+            }
+        }
+
+        // Close the gap that the uploaded pages leave before the ones not looked at.
+        for index in reversed(kept)
+        {
+            planner.reads[seen - kept + index] = planner.reads[index]
+        }
+
+        for _ in seen - kept
+        {
+            discard planner.reads.popFront()
+        }
+    }
+
     mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
                         frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
+        // A trim publishes nothing: its plan retires the transfers.
+        if not room
+        {
+            planner.uploads.clear()
+        }
+
         // Publish what arrived without waiting for a pass over the plan to reach it again.
         var published: Time.Stopwatch
         if not streaming.untimed
@@ -494,7 +574,7 @@ impl Renderer
             let dag   = ref streaming.meshes[entry.load.mesh].clusters
             if entry.load.cluster < dag.clusters.count and dag.clusters[entry.load.cluster].uploadSequence == entry.sequence
             {
-                if published.elapsedMicroseconds() >= streaming.slice(ClusterPlanner.LoadMicros) or
+                if published.elapsedMicroseconds() >= frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros) or
                    not (expect cast(*VulkanDevice, .device)).streamDone(entry.sequence)
                 {
                     break
@@ -504,6 +584,11 @@ impl Renderer
             }
 
             discard planner.uploads.popFront()
+        }
+
+        if room
+        {
+            try .uploadReadClusters(streaming, planner, spent, frame, poolBudget)
         }
 
         if planner.work.isPending()
@@ -554,7 +639,7 @@ impl Renderer
             let eager = planner.kept == 0 or limit == 0 ? planner.order.count : planner.urgent
             while planner.drop != planner.order.count
             {
-                if not streaming.untimed and clock.elapsedMicroseconds() >= streaming.slice(750)
+                if not streaming.untimed and clock.elapsedMicroseconds() >= frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
                 {
                     break
                 }
@@ -565,8 +650,16 @@ impl Renderer
                     break
                 }
 
-                let load = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
+                let load   = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
+                let spared = planner.drop >= planner.urgent and load.priority > 0 and .clusterPages.payloadBytes <= Math.min(room, poolLimit)
                 planner.drop += 1
+
+                // The room that the plan lacked can have come back since: a page that a view asks for then stays.
+                if spared
+                {
+                    continue
+                }
+
                 .dropMeshCluster(streaming, load.mesh, load.cluster)
             }
 
@@ -575,8 +668,13 @@ impl Renderer
                 return
             }
 
-            let backlog = planner.kept > ClusterPlanner.BacklogPages
-            let slice   = streaming.slice(backlog ? ClusterPlanner.BacklogMicros : ClusterPlanner.LoadMicros)
+            let slice = frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
+            if planner.raise == 0
+            {
+                // The new plan orders the reads that the last one left.
+                planner.reads.clear()
+            }
+
             while planner.raise < planner.kept
             {
                 if clock.elapsedMicroseconds() >= slice
@@ -599,6 +697,13 @@ impl Renderer
                     continue
                 }
 
+                // Its upload follows its read ([[uploadReadClusters]]).
+                if cluster.request.isValid()
+                {
+                    planner.reads.pushBack(load)
+                    continue
+                }
+
                 if room and
                    .meshUploadFits(cluster.poolBytes()) and
                    mesh.pack and
@@ -612,10 +717,17 @@ impl Renderer
                     {
                         try .writeMeshCluster(streaming, load.mesh, load.cluster, poolBudget)
                     }
+
+                    if cluster.request.isValid() and not cluster.uploadSequence
+                    {
+                        planner.reads.pushBack(load)
+                    }
                 }
             }
 
-            if planner.raise != planner.kept
+            // A view that asks for something else since the capture does not wait for the rest of the plan: its most needed pages
+            // are asked for, and the next plan ranks the others with the new ones.
+            if planner.raise != planner.kept and not streaming.clusterFeedbackPending
             {
                 return
             }
@@ -631,11 +743,6 @@ impl Renderer
         {
             if planner.frozenDemand.isEmpty()
             {
-                if streaming.clusterDemand.count > ClusterPlanner.SmallCapturePages and not frame.hasRoom()
-                {
-                    return
-                }
-
                 streaming.clusterFeedbackPending = false
                 planner.captureBatch = streaming.plans
                 planner.captureCount = streaming.clusterDemand.count

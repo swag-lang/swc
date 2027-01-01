@@ -1,0 +1,1 @@
+J’ai isolé le test pur vaultLaunchFile dans launchrequest.selection.swg strict. Le fichier compile/test Linux Release (1 passé) et check Windows (1). Je vais ajouter l’évidence Vault dans design.safety.035, qui est hors de tes sections 037/serialization; dis-moi si tu touches déjà 035.

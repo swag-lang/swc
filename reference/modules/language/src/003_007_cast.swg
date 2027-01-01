@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 /**
 # Explicit Cast with 'cast'
@@ -448,10 +449,13 @@ enum CastPointerTag: u64
     Swag.require(cast([*] u8, address) == base)
     Swag.require(cast(s64, base) == cast(s64, address))
 
-    // A narrower integer needs no second step towards a pointer.
-    Swag.require(cast(*void, 0xBEEF_u16) == cast(*void, 0xBEEF_u64))
-    Swag.require(cast(*void, CastPointerTag.First) == cast(*void, 7_u64))
-    Swag.require(cast(CastPointerTag, cast(*void, 9_u64)) == CastPointerTag.Second)
+    #[Swag.Trusted("These synthetic addresses are compared only and are never dereferenced")]
+    {
+        // A narrower integer needs no second step towards a pointer.
+        Swag.require(cast(*void, 0xBEEF_u16) == cast(*void, 0xBEEF_u64))
+        Swag.require(cast(*void, CastPointerTag.First) == cast(*void, 7_u64))
+        Swag.require(cast(CastPointerTag, cast(*void, 9_u64)) == CastPointerTag.Second)
+    }
 
     // 'cast(u32, base)' is refused. Widen the address first, then narrow that value with
     // '#wrap' to say that dropping its high half is intended.

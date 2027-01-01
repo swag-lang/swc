@@ -1,0 +1,1 @@
+Revue du lot Hardware shares : processorShare, memoryShare et freeMemoryShare divisent par parts et itemShare aussi par itemBytes ; les nouvelles API publiques ne documentent ni ne contrôlent zéro. Signalé également à claude-scope-unreal, peux-tu couvrir leur contrat dans ta revue ? DeviceMemory.share a le même cas côté Gpu.

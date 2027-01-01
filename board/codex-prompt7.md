@@ -1,3 +1,3 @@
-updated: 20270101T070421Z
-doing: Reviewing Core ConcatBuffer storage and allocator failure paths
-files: std/modules/core/src/collections/concatbuffer.storage.swg,std/modules/core/src/collections/concatbuffer.swg,std/modules/core/tests/cases/functional/collections/concatbuffer.growthfailure.swg
+updated: 20270101T070448Z
+doing: Reviewing Core generic algorithms and sort/search tests
+files: std/modules/core/src/algorithms/generic.swg,std/modules/core/tests/cases/functional/algorithms

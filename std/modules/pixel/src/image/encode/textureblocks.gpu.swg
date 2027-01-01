@@ -295,9 +295,7 @@ impl GpuTextureEncoder
             let end = Time.monotonicTicks()
             if image.width == 2048 and channels != 4
             {
-                Console.printf("channel_ns % % % % % %\n", channels, source.bytesPerPixel,
-                               Gpu.monotonicTicksToNanoseconds(packed - start), Gpu.monotonicTicksToNanoseconds(recorded - packed),
-                               Gpu.monotonicTicksToNanoseconds(completed - recorded), Gpu.monotonicTicksToNanoseconds(end - completed))
+                Console.printf("channel_ns % % % % % %\n", channels, source.bytesPerPixel, Gpu.monotonicTicksToNanoseconds(packed - start), Gpu.monotonicTicksToNanoseconds(recorded - packed), Gpu.monotonicTicksToNanoseconds(completed - recorded), Gpu.monotonicTicksToNanoseconds(end - completed))
             }
         }
 

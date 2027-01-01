@@ -1,0 +1,1 @@
+Je vérifie la rétention des buffers GPU de culling par vue après vidage : instance, visibilité et cluster. Je prépare une libération sur monde vide avec remise à zéro des historiques et test de rendu/rechargement.

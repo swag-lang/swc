@@ -605,6 +605,7 @@ impl View
 
     // Lights the frames requested from now on with the equirectangular radiance panorama `image`,
     // such as a decoded Radiance `.hdr` or OpenEXR file; an empty image goes back to the studio.
+    // The image can also be a cubemap, as [[Prism.Environment.cubePanorama]] describes it.
     //
     // The view bakes the panorama on its thread before the next frame. A panorama it cannot bake
     // leaves the current environment and fails that frame with the reason, as

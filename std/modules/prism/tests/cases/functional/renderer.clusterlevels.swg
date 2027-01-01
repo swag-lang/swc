@@ -94,6 +94,68 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{#type [3] u32
     }
 }
 
+func addQuad(shape: *Primitive, a, b, c, d: u32, flip: bool)
+{
+    let forward:  [6] u32 = [a, b, c, a, c, d]
+    let backward: [6] u32 = [a, c, b, a, d, c]
+    shape.indices.add(flip ? forward : backward)
+}
+
+// A closed tube of two walls. A group of its clusters holds many pieces cut out of both walls, which
+// go on in the groups around: none is a leaf, and every level stays closed.
+#test
+{
+    const Around = 256_u32
+    const Along  = 128_u32
+    var shape: Primitive
+    for wall in 2_u32
+    {
+        for row in Along + 1
+        {
+            for column in Around
+            {
+                let angle  = cast(f32, column) * Math.ConstF32.Pi * 2 / cast(f32, Around)
+                let radius = wall ? 0.09_f32 : 0.1
+                shape.positions.add({Math.cos(angle) * radius, cast(f32, row) / cast(f32, Along) * 0.6, Math.sin(angle) * radius})
+            }
+        }
+    }
+
+    const Inner = Around * (Along + 1)
+    const Top   = Along * Around
+    for column in Around
+    {
+        let next = (column + 1) % Around
+        for wall in 2_u32
+        {
+            for row in Along
+            {
+                let first = wall * Inner + row * Around
+                addQuad(ref shape, first + column, first + next, first + Around + next, first + Around + column, wall == 0)
+            }
+        }
+
+        addQuad(ref shape, column, next, Inner + next, Inner + column, false)
+        addQuad(ref shape, Top + column, Top + next, Inner + Top + next, Inner + Top + column, true)
+    }
+
+    let streams = GeometryStreams.build(ref shape)
+    let dag     = MeshPageCook.build(ref shape, geometryHead(ref shape, streams), streams.view(shape.indices.toSlice()))
+    let cooked  = expect ClusterLevel.cook(dag)
+    Swag.require(cooked.levels.count >= 3)
+    for level in cooked.levels
+    {
+        let merged = expect geometryOf(level.toSlice())
+        var vertices: HashTable!{#type [3] u32, u32}
+        var edges:    HashTable!{u64, u32}
+        countLevelEdges(merged.view, ref vertices, ref edges)
+        for _, count in edges
+        {
+            Swag.require(count == 2, "a level opens a closed surface")
+        }
+    }
+}
+
 // The levels of detail of a hierarchy are fixed cuts of it: the original surface, then cuts of
 // fewer triangles and no smaller error down to the children of the root, each watertight with
 // the border of the surface. Cooked in memory, each level is the merge of the clusters its cut

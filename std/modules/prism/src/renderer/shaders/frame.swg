@@ -76,6 +76,9 @@ impl FrameConstants
     // Reports whether the rays of the view are parallel.
     mtd const isOrthographic()->bool => .lens.y != 0
 
+    // Whether the surfaces are plain and show the direct light of the scene alone.
+    mtd const showsDirectLight()->bool => .lightDirection.w > 0
+
     // Returns the depth in front of the camera of a fragment at the position `at` on the screen, and its inverse, which is linear there.
     mtd const viewDepth(at: F32x4)->f32 => .isOrthographic() ? .lens.x + at.z * .lens.y : 1 / at.w
     mtd const nearness(at: F32x4)->f32  => .isOrthographic() ? 1 / (.lens.x + at.z * .lens.y) : at.w

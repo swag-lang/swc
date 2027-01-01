@@ -605,3 +605,51 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     let bake = graph.bake({alphaMode: .Blend, tangentNormal: true})
     Swag.require(bake.problems.isEmpty() and pinValue(ref bake, .Opacity).texture == "/Game/Mask")
 }
+
+// A parameter bound to the custom primitive data reads the numbers of the placed component, and
+// keeps its default on a component that stores none. A missing number is zero.
+#test
+{
+    var graph = GraphWriter.create()
+    graph.begin()
+    graph.named("ParameterName", "Stretch")
+    graph.scalar("DefaultValue", 0.25)
+    graph.property("bUseCustomPrimitiveData", "BoolProperty", [], 0x10)
+    graph.property("PrimitiveDataIndex", "ByteProperty", [1])
+    let number = graph.end("MaterialExpressionScalarParameter")
+    graph.begin()
+    graph.link("Roughness", number)
+    let material = graph.end("Material")
+
+    var mounts: ProjectMounts
+    let object  = graph.package.exports[material - 1]
+    let bare    = expect readSurface(ref mounts, ref graph.package, object)
+    let placed  = expect readSurface(ref mounts, ref graph.package, object, [0.75, 0.5])
+    let shorter = expect readSurface(ref mounts, ref graph.package, object, [0.75])
+    let slot    = cast(u32, SurfaceInput.Roughness)
+    Swag.require(bare.readsPrimitive and bare.values[slot].factor.x == 0.25)
+    Swag.require(placed.values[slot].factor.x == 0.5 and shorter.values[slot].factor.x == 0)
+}
+
+// An unlit surface shows its emission alone, which Prism reads from the base color.
+#test
+{
+    var graph = GraphWriter.create()
+    let light = graph.binary("MaterialExpressionMultiply", graph.color(0.25, 0.5, 1), graph.constant(500))
+    let paint = graph.color(0.1, 0.2, 0.3)
+    graph.begin()
+    graph.named("ShadingModel", "MSM_Unlit")
+    graph.link("BaseColor", paint)
+    graph.link("EmissiveColor", light)
+    let reference = graph.end("Material")
+
+    var scene:   Prism.Scene
+    var mounts:  ProjectMounts
+    var library: MaterialLibrary
+    let index = library.material(ref scene, ref mounts, ref graph.package, cast(s32, reference))
+    Swag.require(index < scene.materials.count)
+    let surface = ref scene.materials[index]
+    Swag.require(surface.unlit and surface.materialShader == Prism.NoMaterialShader)
+    Swag.require(surface.baseColor.x == 125 and surface.baseColor.y == 250 and surface.baseColor.z == 500)
+    Swag.require(surface.emissive == Vector3{})
+}

@@ -156,3 +156,28 @@ func cameraPackage(orthographic: bool)->Package
     Swag.require(camera.depthRange().nearPlane == 0.1 and camera.depthRange().farPlane == 3005)
     Swag.require(previewNearClip(0.04) == 0.02)
 }
+
+// A level opens on the camera that its actor activates for the first player, not on another player's.
+#test
+{
+    for value in ["EAutoReceiveInput::Player0", "EAutoReceiveInput::Player1"]
+    {
+        var package: Package
+        for name in ["None", "CameraComponent", "AutoActivateForPlayer", "ByteProperty", "EAutoReceiveInput", value]
+        {
+            package.names.add(String.from(name))
+        }
+
+        for word in [2_u32, 0, 3, 0, 8, 0, 4, 0]
+        {
+            package.data.addLittleEndian(word)
+        }
+
+        package.data.add(0)
+        package.data.addLittleEndian(5_u64)
+        package.data.addLittleEndian(0_u64)
+        package.exports.add({nameIndex: 1, size: package.data.count})
+        Swag.require((expect activatesForFirstPlayer(ref package, {outer: 1, nameIndex: 1})) == (value == "EAutoReceiveInput::Player0"))
+        Swag.require(not expect activatesForFirstPlayer(ref package, {nameIndex: 1}))
+    }
+}

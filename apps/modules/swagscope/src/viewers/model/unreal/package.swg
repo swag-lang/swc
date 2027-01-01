@@ -621,10 +621,12 @@ impl Package
     mtd const readSceneComponentHeader(reader: *Archive, savesBounds = false) fail
     {
         try skipObjectGuid(reader)
-        // Fortnite release object version 4 moves construction-script edits into the native body.
-        if .fortniteRelease >= 4 and (try reader.number!{u32}()) != 0
+        // Fortnite release object version 4 lists here the properties that the construction script changed,
+        // each by its owner, its name and its GUID. Their values are among the tagged properties.
+        if .fortniteRelease >= 4
         {
-            fail UnsupportedFormatError{"Unreal component carries native construction-script property overrides."}
+            const ReferenceBytes = 28_u64
+            try reader.skip(ReferenceBytes * try reader.elements(ReferenceBytes))
         }
 
         // The editor writes an empty static-bounds flag only for components requesting cached bounds.

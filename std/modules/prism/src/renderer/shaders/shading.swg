@@ -152,6 +152,11 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         }
     }
 
+    if frame.showsDirectLight() and (isBlended or key.alphaMode() == .Blend)
+    {
+        return withAlpha(splat3(0), 0)
+    }
+
     #static if not HasMaterialShader
     {
         if key.has(SurfaceKey.Unlit)
@@ -165,7 +170,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
     }
 
     let shape = surfaceFrame(normal, input.tangent, reader.isFront)
-    let core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
+    var core  = reader.core(ref shape, baseColor.xyz, input.place, frame, push.drawTable, input.instance)
     #static if HasMaterialShader
     {
         if key.alphaMode() == .Blend and core.shaderOpacity >= 0
@@ -182,6 +187,15 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         }
     }
 
+    let plain = frame.showsDirectLight()
+    if plain
+    {
+        core.baseColor = splat3(0.5)
+        core.normal    = shape.normal
+        core.metallic  = 0
+        core.specular  = 0
+    }
+
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
     let draw    = drawRecordAt(push.drawTable, input.instance)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
@@ -190,7 +204,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         surface.setIris(reader.material.iris, reader.material.dielectric.x, draw)
     }
 
-    if key.isLayered()
+    if key.isLayered() and not plain
     {
         surface.layers = reader.layers(ref shape, ref core, input.tangent.xyz, surface.view)
         let layers = ref surface.layers
@@ -234,7 +248,12 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         irradiance = bakedVolumeIrradiance(frame.previousTransforms.w, input.place, core.normal)
     }
 
-    var color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended, irradiance, reader.material, frame.previousTransforms.z)
+    var color = splat3(0)
+    if not plain
+    {
+        color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended, irradiance, reader.material, frame.previousTransforms.z)
+    }
+
     if surface.iris.x > 0
     {
         color *= surface.irisAmbient()

@@ -82,6 +82,7 @@ struct Texts
     cmd_RenderMode:                string = "Render Mode"     // Tooltip of the button that opens the menu of the render modes.
     ui_NaturalLighting:            string = "Normal Lighting"
     ui_NeutralLighting:            string = "Neutral Lighting"
+    ui_DirectLight:                string = "Direct Light"
     ui_AmbientOcclusion:           string = "Ambient Occlusion (AO)"
     ui_IndirectDiffuse:            string = "Indirect Diffuse Lighting"
     ui_Reflections:                string = "Screen-Space Reflections"

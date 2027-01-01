@@ -18,8 +18,8 @@
 // - A thin feature, a texel brighter or darker than its neighborhood that no quadrant of it matches, locks the texels of the output that
 //   it is the nearest sample of, as in FSR 2. While the lock lasts, about one jitter sequence after the feature was last seen there,
 //   they keep their history unclipped: a detail that the samples of most frames miss stays whole, and a line over two texels keeps
-//   both instead of stepping from one to the other. In motion, a lock only keeps a history within the luminance of its feature and of
-//   the neighborhood.
+//   both instead of stepping from one to the other. A lock only keeps a history within the luminance of its feature and of the
+//   neighborhood.
 // - A reactive mask lowers the history where it cannot follow the scene: where the transparent draws change the neighborhood, and where
 //   the G-buffer marks the surface, as a material that shows a view.
 // - The current color enters with the confidence of the nearest sample, which falls with its distance from the center of the texel,
@@ -562,17 +562,16 @@ func upscaleTemporal(push: UpscalePush)
         let exposed = history.xyz * view.exposure.z
         history = [exposed.x, exposed.y, exposed.z, Swag.min(history.w, 1)]
 
-        // In motion, a lock only keeps a history as bright or as dark as its feature and the neighborhood, not one that shows what the
-        // feature passed by.
+        // A lock only keeps a history as bright or as dark as its feature and the neighborhood. In motion, another history shows what the
+        // feature passed by. At rest, it shows a light that has settled since, which a texel far from every sample would keep for ever.
         let shown = compressLuma(Swag.vecDot(history.xyz, Luminance))
         if lock.y <= 0
         {
             compressed = compressLuma(middle.y)
         }
 
-        if m.isMoving and
-           (shown > Swag.max(highLuma, compressed) * SimilarRatio + 1e-3 or
-            shown * SimilarRatio + 1e-3 < Swag.min(lowLuma, compressed))
+        if shown > Swag.max(highLuma, compressed) * SimilarRatio + 1e-3 or
+           shown * SimilarRatio + 1e-3 < Swag.min(lowLuma, compressed)
         {
             held = 0
         }

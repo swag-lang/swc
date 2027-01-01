@@ -34,7 +34,11 @@ func instanceRandomValues(seed: u32, count: u64)->Array!{f32}
     return #move values
 }
 
-func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32, endDistance: maybe *f32 = null, seed: maybe *u32 = null)->Array!{Transform3} fail
+// Returns the placements of the instanced mesh component `object`.
+//
+// `inherited` becomes true when the component leaves them to the template of its Blueprint.
+func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u32, endDistance: maybe *f32 = null, seed: maybe *u32 = null,
+                       inherited: maybe *bool = null)->Array!{Transform3} fail
 {
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
@@ -118,6 +122,11 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
         let saved = try reader.number!{u32}()
         if not saved
         {
+            if inherited
+            {
+                deref inherited = true
+            }
+
             return {}
         }
 

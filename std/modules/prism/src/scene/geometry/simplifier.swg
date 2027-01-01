@@ -208,7 +208,7 @@ impl MeshSimplifier
 internal impl MeshSimplifier
 {
     // Part of the cache key for cooks that use this simplifier.
-    const CookVersion = 4_u32
+    const CookVersion = 5_u32
 
     // Weight of the plane that holds a border in place against that of a face, per squared length.
     const BorderWeight = 10.0_f64
@@ -247,6 +247,8 @@ internal impl MeshSimplifier
 
     // Reports whether the current triangles are many small separate pieces, as leaves and grass are.
     // A surface of few pieces, as a tile of terrain, has to keep its border: a neighbour may meet it.
+    // A piece that touches locked positions and has no border of its own goes on in what the caller
+    // locked it for: it is cut out of a larger surface, and is not a leaf.
     mtd const isAggregate()->bool
     {
         var parents: Array!{u32}
@@ -265,19 +267,14 @@ internal impl MeshSimplifier
             var root = MeshSimplifier.NoWedge
             for corner in 3_u64
             {
-                var at = .canonical.isEmpty() ? .indices[triangle * 3 + corner] : .canonical[.indices[triangle * 3 + corner]]
+                var at = .positionAt(.indices[triangle * 3 + corner])
                 if not used[at]
                 {
                     used[at] = true
                     pieces   += 1
                 }
 
-                while parents[at] != at
-                {
-                    parents[at] = parents[parents[at]]
-                    at = parents[at]
-                }
-
+                at = pieceOf(parents.toSlice(), at)
                 if root == MeshSimplifier.NoWedge
                 {
                     root = at
@@ -290,12 +287,57 @@ internal impl MeshSimplifier
             }
         }
 
+        if pieces < MinPieces or .indices.count / 3 > pieces * PieceTriangles
+        {
+            return false
+        }
+
+        if .pinned.isEmpty()
+        {
+            return true
+        }
+
+        var fragments: Array!{bool}
+        fragments.resize(.positions.count)
+        for held, vertex in .pinned where held and used[vertex]
+        {
+            fragments[pieceOf(parents.toSlice(), cast(u32, vertex))] = true
+        }
+
+        for edge in .ownBorder()
+        {
+            fragments[pieceOf(parents.toSlice(), cast(u32, edge >> 32))] = false
+        }
+
+        for fragment in fragments where fragment
+        {
+            pieces -= 1
+        }
+
         return pieces >= MinPieces and .indices.count / 3 <= pieces * PieceTriangles
     }
 
     // Reports whether half the triangles or more have an open edge, as a frond of many leaflets on
     // one stem does. A tile of a surface only opens along its outline.
-    mtd const isMostlyBorder()->bool
+    mtd const isMostlyBorder()->bool => .ownBorder().count * 6 >= .indices.count
+
+    private mtd const positionAt(vertex: u32)->u32 => .canonical.isEmpty() ? vertex : .canonical[vertex]
+
+    private func pieceOf(parents: [..] u32, vertex: u32)->u32
+    {
+        var at = vertex
+        while parents[at] != at
+        {
+            parents[at] = parents[parents[at]]
+            at = parents[at]
+        }
+
+        return at
+    }
+
+    // Lists the edges of one triangle, as `low << 32 | high`, apart from those between two positions
+    // the caller locked: a triangle the simplifier does not hold may be on their other side.
+    private mtd const ownBorder()->Array!{u64}
     {
         var edges: Array!{u64}
         edges.reserve(.indices.count)
@@ -303,10 +345,8 @@ internal impl MeshSimplifier
         {
             for corner in 3_u64
             {
-                let a = .indices[triangle * 3 + corner]
-                let b = .indices[triangle * 3 + (corner + 1) % 3]
-                let p = .canonical.isEmpty() ? a : .canonical[a]
-                let q = .canonical.isEmpty() ? b : .canonical[b]
+                let p = .positionAt(.indices[triangle * 3 + corner])
+                let q = .positionAt(.indices[triangle * 3 + (corner + 1) % 3])
                 edges.add((cast(u64, Math.min(p, q)) << 32) | Math.max(p, q))
             }
         }
@@ -317,13 +357,17 @@ internal impl MeshSimplifier
         {
             let before = at > 0 and edges[at - 1] == edge
             let after  = at + 1 < edges.count and edges[at + 1] == edge
-            if not before and not after
+            if before or after or (not .pinned.isEmpty() and .pinned[edge >> 32] and .pinned[edge & 0xFFFF_FFFF])
             {
-                open += 1
+                continue
             }
+
+            edges[open] = edge
+            open        += 1
         }
 
-        return open * 6 >= .indices.count
+        edges.resize(open)
+        return edges
     }
 
     // Lets the next reductions move borders and seams and join or drop pieces of the surface, for

@@ -178,6 +178,13 @@ func assertReverseIntTableIteration(table: HashTable!{s32, s32})->bool
 
 #test
 {
+    var table: HashTable!{HashTableCollisionKey, s32}
+    table.add({value: 7}, 42)
+    Swag.require(Format.toString("%", table) == "[key = {value = 7} value = 42]")
+}
+
+#test
+{
     var table: HashTable!{s32, s32}
 
     var movedValue: s32 = 20

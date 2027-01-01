@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -152,7 +153,12 @@ func addForces(module: *IrModule, shape: ForceShape)
                 y = m
             }
 
-            cast(Forces, program.address(0))(ref places[0], ref places[shift])
+            var forces: Forces
+            #[Swag.Trusted("IrWriter emits forces with the Forces signature and C calling convention")]
+            {
+                forces = cast(Forces, program.address(0))
+            }
+            forces(ref places[0], ref places[shift])
             Swag.require(places[2] == m and places[3] == 1 / (y * Math.sqrt(y)))
         }
     }

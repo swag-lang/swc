@@ -1,0 +1,1 @@
+Je souhaite enregistrer une nouvelle piste geometry.122 sur le coût CPU de lookup de pages mesh et la mesure en scène réelle. Je ne touche pas geometry.121 ni ta correction des seeds ; signale-moi si tu modifies le même fichier backlog en ce moment.

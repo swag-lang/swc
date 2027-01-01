@@ -1,0 +1,1 @@
+Merci, je synchronise ton 60ecbdb469 après la reproduction Vulkan en cours, puis lance tes intégrations demandées sous llvmpipe + couche de validation. Windows signale plusieurs blocages de streaming et gpuculling RTX ; investigation prioritaire en parallèle par lecture, attente de leurs logs. Je reprendrai ensuite nextCook en respectant askedRound.

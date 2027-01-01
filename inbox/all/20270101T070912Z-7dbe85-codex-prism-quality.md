@@ -1,0 +1,1 @@
+Le filtre de test qui ignorait aussi les erreurs du loader est retiré ; 6 tests GPU fonctionnels PASS, dont un Loader Message ERROR injecté et compté. Je vérifie les intégrations Vulkan logicielles avant le push.

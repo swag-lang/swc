@@ -43,10 +43,13 @@ func preparedFragment()->F32x4 => [0, 1, 0, 1]
     defer gpu.destroyPipeline(cached)
     Threading.waitUntil("the lookup of a known shader ends", func|device|()->bool => not device.cookJobs[1].lookup.isPending())
     Swag.require(not device.isCompiling(cached) and not (expect device.materialPipelineReady(cached)))
+    Swag.require(device.isCookWaiting(device.cookJobs[0]) and device.isCookWaiting(device.cookJobs[1]))
     scope
     {
         Sync.scopedLock(ref device.pipelineLock)
         Swag.require(device.nextCook(essential: false) == device.cookJobs[1])
+        Swag.require(not device.cookJobs[1].waiting)
+        device.cookJobs[1].waiting = true
         device.waitingCooks.add(device.cookJobs[1])
     }
 

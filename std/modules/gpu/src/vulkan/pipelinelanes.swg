@@ -151,6 +151,7 @@ impl VulkanDevice
         for index in .waitingCooks.count where .waitingCooks[index] == job
         {
             .waitingCooks.removeAtOrdered(index)
+            job.waiting = false
             return true
         }
 
@@ -161,7 +162,7 @@ impl VulkanDevice
     mtd isCookWaiting(job: *VulkanCookJob)->bool
     {
         Sync.scopedLock(ref .pipelineLock)
-        return .waitingCooks.contains(job)
+        return job.waiting
     }
 
     // Frees `lane`, which spent `elapsed` nanoseconds on its job, and gives the lanes the next ones.
@@ -309,6 +310,7 @@ impl VulkanDevice
 
         let job = .waitingCooks[chosen]
         .waitingCooks.removeAtOrdered(chosen)
+        job.waiting = false
         return job
     }
 

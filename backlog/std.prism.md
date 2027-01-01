@@ -440,7 +440,18 @@ window samples the scene texture directly. Headless callers can request CPU read
   times, the median fell from 2.255 s for the original scan to 1.562 ms for indexed lookups;
   these are isolated CPU measurements, not frame timings. At 10,000 simultaneous distinct handles
   the table held 32,768 slots of 32 bytes (1 MiB); its capacity remains available after jobs
-  finish. Measure a real cold scene and its frame percentiles before attributing a visible gain.
+  finish. On RTX 4050 at 192x120, a terrain flight with the same pose, one warm-up and three
+  alternating samples per version gave maximum handoff times of 10.46/9.58/8.43 ms before and
+  14.71/11.04/9.04 ms after. This shows no gain above noise; the flight created only about 31
+  pipelines at its peak and pending jobs were not counted. Measure a cold, large-queue scene and
+  its frame percentiles before attributing a visible gain.
+- Progress: checking whether a material cook waits for a lane no longer searches the waiting
+  array for each job during publication. A flag under the same pipeline lock follows each
+  enqueue, lane admission and queue clearing at shutdown; a lane still takes the job and submits
+  its work under that lock. In five native synthetic processes with 10,000 waiting jobs and
+  50,000 uncontended-lock queries, the median fell from 81.4 ms for the scans to 2.49 ms for the
+  flag, with flag samples from 1.23 to 77.6 ms under host contention. These are isolated wall
+  times, not frame timings. The flag occupies existing padding in the measured 4,240-byte job.
 - Evidence: a profiled `Prism.View.start` with 20,000 repeated triangles at 96x64 on llvmpipe 25
   returned its first image in 11.61 s with a separate XDG cache and 1.03 s with that cache reused,
   one process per state. The test harness disables Prism's local cook cache, so this is not a

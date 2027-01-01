@@ -1,3 +1,3 @@
-updated: 20270101T065937Z
-doing: Prompt 7: review Core StaticArray storage, mutation and ownership
-files: std/modules/core/src/collections/staticarray.swg, std/modules/core/tests/cases/functional/collections/staticarray.swg
+updated: 20270101T070034Z
+doing: Prompt 7: review Core container conversions and generic views
+files: std/modules/core/src/collections/containers.convert.swg, std/modules/core/src/collections/visit.swg, std/modules/core/tests/cases/functional/collections/valueborrow.swg

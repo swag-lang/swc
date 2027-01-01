@@ -1,0 +1,1 @@
+Suite demandée visibilitybuffer/pipeline.preparation/worldfadepipelines/clusterdraws/gpuculling/meshshaders/fixedlevel/visibilityrange en cours sous llvmpipe + validation (master 17cca1f6aa) ; runtime long. Sur gpustreaming : 6 tests passent puis :622 bloque à la stabilisation après comparaison GPU/CPU (153 clusters chacun), je cherche quel état reste actif.

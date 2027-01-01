@@ -1071,6 +1071,10 @@ func queueClusterRootRead(gpu: IDevice, pages: BufferHandle, place: ClusterPageP
 
     renderer.setMeshLevelError(1e6)
     renderer.setMeshShadowLevelError(1e6)
+    // Compare the same coarsest classic geometry even if one cook has already built
+    // its optional distant tail and the other has not.
+    let gpuCoarsest = renderer.primitives[0].levelFirst + renderer.primitives[0].levelCount - 1
+    renderer.meshLevels[gpuCoarsest].distantCount = 0
     renderer.dropRetainedShadows = true
     expect renderer.renderViews(ref world, views)
     var classic: [2] Pixel.Image
@@ -1092,8 +1096,12 @@ func queueClusterRootRead(gpu: IDevice, pages: BufferHandle, place: ClusterPageP
     cpuStream.meshes[cpuIndex].clustersFailed = true
     for view, index in views
     {
-        let expected = drawSettledShadows(gpu, ref cpu, ref world, cameras[index], view.target,
-                                          func(renderer: *Renderer)->bool => renderer.drawnTriangles > 0)
+        discard drawSettledShadows(gpu, ref cpu, ref world, cameras[index], view.target,
+                                   func(renderer: *Renderer)->bool => renderer.drawnTriangles > 0)
+        let cpuCoarsest = cpu.primitives[0].levelFirst + cpu.primitives[0].levelCount - 1
+        cpu.meshLevels[cpuCoarsest].distantCount = 0
+        expect cpu.render(ref world, cameras[index], view.target, {0, 0, 0, 1})
+        let expected = expect Prism.readTarget(gpu, view.target)
         Swag.require(classic[index].pixels.toSlice() == expected.pixels.toSlice(), "the camera's fallback differs from its CPU classic draw")
         let state = unwrap renderer.stateOf(view.view)
         requireSameShadowDepth(gpu, ref cpu.shadows, ref state.shadows, "root retired with two pending readers")

@@ -1,3 +1,3 @@
-updated: 20270101T044421Z
-doing: Prompt 3: réduire les refus variadiques de Threading.wait
-files: analyse strict/memory et tests/strict/memory, std/modules/core/src/thread/thread.swg si nécessaire
+updated: 20270101T044652Z
+doing: Prompt 3: preuve des objets possédés dans les variadiques
+files: std/modules/compiler/src/semantic/strict/memory/event.swg, tests/strict/memory/memory.variadic_owned.swg

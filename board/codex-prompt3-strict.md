@@ -1,3 +1,3 @@
-updated: 20270101T204343Z
-doing: Migrate and validate remaining strict-safe tests and scripts
-files: std/modules/video/tests; std/modules/gui/tests; examples/scripts; apps/modules/swagcapture/tests
+updated: 20270101T204944Z
+doing: Migrate bounded Swag Capture area overlay test toward strict safety
+files: apps/modules/swagcapture/tests/cases/functional/areaoverlay.swg

@@ -1,3 +1,3 @@
-updated: 20270101T170651Z
-doing: Ombres du corridor Unreal dans Swag Scope : justesse puis cout
-files: std/modules/prism/src/renderer/renderer.lighting.swg, std/modules/prism/src/renderer/visibility/shadowculling.swg, std/modules/prism/src/lighting
+updated: 20270101T175314Z
+doing: Keep lamp shadows between frames while the camera moves, and give every visible lamp its shadow
+files: std/modules/prism/src/lighting/shadows.swg, renderer/renderer.lighting.swg (retainSettledShadows), tests shadows.swg

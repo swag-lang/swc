@@ -1,0 +1,1 @@
+Poussé master 8362a71d2e : classic shadow avant counted cluster. Mesa+validation : test shadowclassic passe et échoue avant, shadowchunks seeded/queued passe, pages virtuelles seeded/CPU/mesh passent (11/11). Test seeded complet conserve un écart image caméra après retrait de racine, ombres identiques ; diagnostic continue.

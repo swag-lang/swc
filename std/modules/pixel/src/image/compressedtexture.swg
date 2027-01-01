@@ -313,8 +313,20 @@ impl CompressedTextureSource
 
         let byteCount = try compressedBlockByteCount(format, image.width, image.height)
         var result    = encodedLevel(image, format)
-        result.blocks.resize(byteCount)
-        let direct = (format == .BC4 or format == .BC5) and (image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8)
+        let channels  = format == .BC4 or format == .BC5
+        if channels
+        {
+            #[Swag.Trusted("The channel encoder stores eight bytes per plane for every block, including partial edges")]
+            {
+                result.blocks.resizeUninitialized(byteCount)
+            }
+        }
+        else
+        {
+            result.blocks.resize(byteCount)
+        }
+
+        let direct = channels and (image.pixelFormat == .RGB8 or image.pixelFormat == .Gray8)
         if image.pixelFormat == .RGBA8 or direct
         {
             encodeBlocks(ref image, format, result.blocks.toSlice(), error)
@@ -337,7 +349,11 @@ impl CompressedTextureSource
     {
         let blueBytes = try compressedBlockByteCount(.BC4, image.width, image.height)
         var result: #returntype
-        result.resize(blueBytes * 3)
+        #[Swag.Trusted("Each block writes sixteen bytes of BC5 and eight bytes of BC4 before either plane is read")]
+        {
+            result.resizeUninitialized(blueBytes * 3)
+        }
+
         let planes = Swag.splitAt(result.toSlice(), blueBytes * 2)
         if image.pixelFormat == .RGBA8
         {

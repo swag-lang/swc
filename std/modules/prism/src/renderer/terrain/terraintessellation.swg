@@ -341,19 +341,90 @@ internal struct TerrainRefinement
 
 internal impl TerrainRefinement
 {
-    private mtd prepare(device: IDevice) fail
+    // Both stages use the same push layout. The same descriptions name the prepared jobs.
+    func pipelineDesc(shaders: ShaderSources)->ComputePipelineDesc
+        => {shaders: shaders, pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)}
+
+    // Start the optional refinement while the terrain still draws its coarse coverage.
+    func queuePipelines(device: Gpu.IPipelinePreparation)
     {
-        if .pipeline.isValid()
+        device.prepareCompute(pipelineDesc(TerrainTessellationShaders))
+        device.prepareCompute(pipelineDesc(TerrainDetailShaders))
+    }
+
+    // Checks the two descriptions at a frame boundary without adopting either result.
+    mtd const pipelinePreparationPending(renderer: *Renderer)->bool
+    {
+        if renderer.pipelineAdoption
         {
-            return
+            if renderer.device is Gpu.IPipelineReadiness as readiness
+            {
+                let stages = [pipelineDesc(TerrainTessellationShaders), pipelineDesc(TerrainDetailShaders)]
+                let handles = [.pipeline, .detailPipeline]
+                var pending = false
+                for desc, index in stages where not handles[index].isValid()
+                {
+                    pending = readiness.computePipelineStatus(desc) == .Pending or pending
+                }
+                return pending
+            }
         }
 
-        let pipeline = try device.createComputePipeline({shaders: TerrainTessellationShaders,
-                                                         pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
-        defer #fail device.destroyPipeline(pipeline)
-        .detailPipeline = try device.createComputePipeline({shaders: TerrainDetailShaders,
-                                                           pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
-        .pipeline = pipeline
+        return false
+    }
+
+    // A view that adopts background work keeps drawing the coarse terrain until both
+    // stages are ready. Devices without readiness reporting retain synchronous creation.
+    mtd prepare(renderer: *Renderer)->bool fail
+    {
+        if .pipeline.isValid() and .detailPipeline.isValid()
+        {
+            return true
+        }
+
+        let device = renderer.device
+        defer #fail
+        {
+            if .pipeline.isValid()
+            {
+                device.destroyPipeline(.pipeline)
+            }
+            if .detailPipeline.isValid()
+            {
+                device.destroyPipeline(.detailPipeline)
+            }
+            .pipeline = {}
+            .detailPipeline = {}
+        }
+
+        let stages = [pipelineDesc(TerrainTessellationShaders), pipelineDesc(TerrainDetailShaders)]
+        let handles = [ref .pipeline, ref .detailPipeline]
+        if let adoption = renderer.pipelineAdoption
+        {
+            if device is Gpu.IPipelineReadiness as readiness
+            {
+                for desc, index in stages where not handles[index].isValid()
+                {
+                    let status = readiness.computePipelineStatus(desc)
+                    if status == .Failed or status == .Unavailable
+                    {
+                        deref handles[index] = try device.createComputePipeline(desc)
+                    }
+                    else if status == .Ready
+                    {
+                        deref handles[index] = adoption.adoptComputePipeline(desc)
+                    }
+                }
+
+                return .pipeline.isValid() and .detailPipeline.isValid()
+            }
+        }
+
+        for desc, index in stages where not handles[index].isValid()
+        {
+            deref handles[index] = try device.createComputePipeline(desc)
+        }
+        return true
     }
 
     private mtd const patchAt(tile: u64)->maybe *const TerrainPatch
@@ -722,6 +793,10 @@ internal impl TerrainRefinement
         }
 
         renderer.finishFrames()
+        if .pipelinePreparationPending(renderer)
+        {
+            return
+        }
         let heightChanges = renderer.terrainHeightChanges.load()
         let materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
         let budget = renderer.meshMemoryBudget
@@ -766,7 +841,10 @@ internal impl TerrainRefinement
             request.factor = factor
             let layout = TerrainPatchLayout.of(request.quads, factor)
             let topology = .topologyAt(request.quads, factor)
-            try .prepare(device)
+            if not (try .prepare(renderer))
+            {
+                return
+            }
             let index = try .acquireTopology(renderer, topology, request.quads, factor, layout.indices)
             defer #fail .releaseTopology(renderer, index)
             var patch = try TerrainPatch.create(device, primitive, deref request, layout, index, materialHeight)
@@ -905,13 +983,19 @@ internal impl TerrainRefinement
     mtd release(cells: *WorldStreaming)
     {
         .clear(cells)
-        if .pipeline.isValid()
+        if .pipeline.isValid() or .detailPipeline.isValid()
         {
             let device = (unwrap cells.renderer).device
-            device.destroyPipeline(.pipeline)
-            device.destroyPipeline(.detailPipeline)
-            .pipeline = {}
-            .detailPipeline = {}
+            if .pipeline.isValid()
+            {
+                device.destroyPipeline(.pipeline)
+                .pipeline = {}
+            }
+            if .detailPipeline.isValid()
+            {
+                device.destroyPipeline(.detailPipeline)
+                .detailPipeline = {}
+            }
         }
     }
 

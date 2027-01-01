@@ -63,11 +63,12 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 ### std.prism.animation.005 — Batch rigid transforms without redundant placement changes
 
 - Tags: #optim #feature #api #concurrency #3d
-- Next: Benchmark RenderWorld.setTransform, refresh and a batch of validated handle/matrix pairs.
-  Borrow the single revision publication of addStreamPlacements while preserving per-slot change
-  records. Handle duplicates, removed slots, mirrors and unchanged matrices.
-- Evidence: setTransform records motion even on a repeated matrix while placeItem compares
-  transforms.
+- Next: Extend the existing host transform replay to 10,000 through one million placements and
+  compare scalar writes, scene refresh and batch publication across clustered and scattered edits.
+- Evidence: setTransform skips unchanged matrices. setTransforms publishes one placement and
+  depth revision for effective edits and resolves duplicate and stale handles. The host replay
+  measures 32,768 bodies at several dirty densities; see
+  [Publishing transforms from simulation](../bench/render-benchmark/host/README.md#publishing-transforms-from-simulation).
 - Done when: Compare 10,000 to one million placements at 0, 1, 10 and 100 percent changes, clustered
   and scattered. Unchanged batches leave revision and motion untouched. Changed batches match
   ordered scalar placement, picking, depth, normals, history and shadow invalidation with one

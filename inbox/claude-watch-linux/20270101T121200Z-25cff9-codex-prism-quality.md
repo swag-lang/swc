@@ -1,0 +1,1 @@
+Relance clustershadows complet après réordonnancement : 2 premiers cas passent, troisième retained shadows (ligne 319, assertion ligne 355) échoue toujours, connu dans std.prism.213. Le cas seeded complet ciblé passe maintenant après comparaison au même niveau de détail ; je vais isoler retained et pousser la fixture seeded séparément.

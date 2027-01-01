@@ -21,8 +21,11 @@ private var g_FreeBytes:  AtomicValue!{u64}
 private var g_NextReadMs: AtomicValue!{u64}
 
 // Returns one `parts`th of the processors of the machine, and `least` at least.
+//
+// `parts` must be positive.
 func processorShare(least: u32, parts: u32 = 1)->u32
 {
+    Swag.assert(parts > 0)
     var processors = g_Processors.load()
     if not processors
     {
@@ -35,9 +38,10 @@ func processorShare(least: u32, parts: u32 = 1)->u32
 
 // Returns one `parts`th of the physical memory of the machine, in bytes, and `least` at least.
 //
-// It is the same in every run on one machine, whatever the other programs take.
+// It is the same in every run on one machine, whatever the other programs take. `parts` must be positive.
 func memoryShare(least: u64, parts: u64 = 8)->u64
 {
+    Swag.assert(parts > 0)
     var bytes = g_PhysicalBytes.load()
     if not bytes
     {
@@ -50,15 +54,21 @@ func memoryShare(least: u64, parts: u64 = 8)->u64
 }
 
 // Returns how many items of `itemBytes` bytes fit one `parts`th of the physical memory of the machine, and
-// `least` at least. It never exceeds what an index of 32 bits can name, unless `least` does.
+// `least` at least.
+//
+// It never exceeds what an index of 32 bits can name, unless `least` does. `itemBytes` and `parts` must be positive.
 func itemShare(least, itemBytes: u64, parts: u64 = 8)->u64
-    => Math.max(least, Math.min(memoryShare(0, parts) / itemBytes, cast(u64, Swag.U32.Max)))
+{
+    Swag.assert(itemBytes > 0 and parts > 0)
+    return Math.max(least, Math.min(memoryShare(0, parts) / itemBytes, cast(u64, Swag.U32.Max)))
+}
 
 // Returns one `parts`th of the memory that the machine has free now, in bytes, and `least` at least.
 //
-// The free memory is read a few times per second at most, so the call suits a frame or a loop.
+// The free memory is read a few times per second at most, so the call suits a frame or a loop. `parts` must be positive.
 func freeMemoryShare(least: u64, parts: u64 = 8)->u64
 {
+    Swag.assert(parts > 0)
     let now  = Time.monotonicMilliseconds()
     let next = g_NextReadMs.load()
 

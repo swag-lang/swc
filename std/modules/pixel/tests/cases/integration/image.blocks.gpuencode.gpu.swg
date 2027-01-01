@@ -19,7 +19,8 @@ func verifyVulkanBlocks(hardware: bool) fail
     try encoder.open(device)
     defer encoder.close()
 
-    for size in [[1, 1], [9, 7], [37, 30], [256, 130]]
+    // Reuse both buffers, then change only one byte count at a time.
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [9, 7], [37, 30], [256, 130]]
     {
         let image    = lineBlocksImage(size[0], size[1])
         let blocks   = try encoder.encodeBc7(image)

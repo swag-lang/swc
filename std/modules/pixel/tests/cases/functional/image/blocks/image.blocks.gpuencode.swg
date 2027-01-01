@@ -207,7 +207,8 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
     expect encoder.open(device)
     defer encoder.close()
 
-    for size in [[1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
+    // Reuse both buffers, then change only one byte count at a time.
+    for size in [[4, 4], [2, 8], [8, 2], [5, 3], [1, 1], [3, 5], [9, 7], [37, 30], [64, 40]]
     {
         let image  = lineBlocksImage(size[0], size[1])
         let blocks = expect encoder.encodeBc7(image)
@@ -301,4 +302,28 @@ func requireComparableBc7(encoder: *GpuTextureEncoder, image: Image)
             Swag.require(delta == 0)
         }
     }
+}
+
+// Reusing mapped storage must refresh the pixels and leave earlier results owned by the caller.
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    var encoder: GpuTextureEncoder
+    expect encoder.open(device)
+    defer encoder.close()
+
+    let opaque = partitionBlocksImage(false)
+    let cutout = partitionBlocksImage(true)
+    let first  = expect encoder.encodeBc7(opaque)
+    let second = expect encoder.encodeBc7(cutout)
+    let third  = expect encoder.encodeBc7(opaque)
+    Swag.require(not Slice.equals(first.data(), second.data()))
+    Swag.require(Slice.equals(first.data(), third.data()))
+    Swag.require(device.stats().copies == 0)
+
+    encoder.close()
+    expect encoder.open(device)
+    let fresh = expect encoder.encodeBc7(cutout)
+    Swag.require(Slice.equals(second.data(), fresh.data()))
 }

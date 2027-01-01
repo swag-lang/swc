@@ -215,6 +215,92 @@ func countChecked(module: *const IrModule)->u32
     }
 }
 
+// Borrow from a word difference answers the unsigned comparison in the original order only.
+#test
+{
+    for mode in 3
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "narrowDifference", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let left     = b.op(.Truncate, .I16, 0)
+        let right    = b.op(.Truncate, .I16, 1)
+        let other    = mode == 2 ? b.op(.Truncate, .I16, 2) : right
+        let result   = b.op(.Sub, .I16, left, right)
+        let isLess   = mode == 1 ? b.op(.LtU, .I16, right, left) : b.op(.LtU, .I16, left, other)
+        b.branch(isLess, overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 65536))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, result))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (mode == 0 ? 1 : 0))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for leftValue in [0_u64, 1, 32767, 32768, 65534, 65535]
+            {
+                for rightValue in [0_u64, 1, 32767, 32768, 65534, 65535]
+                {
+                    let difference = (leftValue + 65536 - rightValue) & 0xFFFF
+                    let shouldTrap = mode == 1 ? rightValue < leftValue : leftValue < (mode == 2 ? 12345_u64 : rightValue)
+                    let wanted     = shouldTrap ? 65536_u64 : difference
+                    Swag.require(compiled.call(0, leftValue | 0xABCD_0000, rightValue | 0x1234_0000, 12345, 0) == wanted)
+                }
+            }
+        }
+    }
+}
+
+// A difference can read its second word from memory only while that load is unchanged.
+#test
+{
+    for overwrites in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "loadedNarrowDifference", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let loaded   = b.op(.Load, .I16, 0)
+        if overwrites
+        {
+            b.store(.I16, 0, b.integer(.I16, 99))
+        }
+
+        let x      = b.op(.Truncate, .I16, 1)
+        let mask   = b.op(.Truncate, .I16, 2)
+        let left   = b.op(.And, .I16, b.op(.Mul, .I16, x, x), mask)
+        let result = b.op(.Sub, .I16, left, loaded)
+        b.branch(b.op(.LtU, .I16, left, loaded), overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 65536))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, result))
+        Swag.require(verifyModule(ref module).isValid())
+        let body = bodyOf(ref module)
+        var found, memory: bool
+        for ref inst in body.insts where inst.op == .Sub and inst.form == .Checked
+        {
+            found  = true
+            memory = inst.flags & .MemB != .Zero
+        }
+
+        Swag.require(found and memory == (not overwrites))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            var sample   = 2_u16
+            let address  = cast(u64, ref sample)
+            Swag.require(compiled.call(0, address, 2, 0xFFFF, 0) == 2)
+            Swag.require(sample == (overwrites ? 99 : 2))
+            sample = 5
+            Swag.require(compiled.call(0, address, 2, 0xFFFF, 0) == 65536)
+            Swag.require(sample == (overwrites ? 99 : 5))
+        }
+    }
+}
+
 // Replacing the compared operand after the sum makes carry an invalid answer.
 #test
 {

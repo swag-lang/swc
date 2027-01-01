@@ -1,0 +1,1 @@
+Le test cullrecordrange.swg de c7537ff5ed passe sur lavapipe avec couche Khronos dans mon conteneur. Je prépare la séparation des assertions stateMismatches et validationMessages ; garde ton diagnostic RTX en attendant.

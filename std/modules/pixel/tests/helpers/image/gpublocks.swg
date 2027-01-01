@@ -142,6 +142,33 @@ func requireLineBlocks(source: *const Image, blocks: *const CompressedTextureSou
     }
 }
 
+// Row of blocks per span. Four texels fix the endpoints (including 0 and 255
+// for green), leaving twelve positions to sweep all offsets and ties.
+func channelSpanImage()->Image
+{
+    const Columns = (256 + 11) / 12
+    var image = Image.create(Columns * 4, 256 * 4, .RGBA8)
+    for span in 256
+    {
+        for column in Columns
+        {
+            for i in 16
+            {
+                let x      = column * 4 + i % 4
+                let y      = span * 4 + i / 4
+                let offset = (y * Columns * 4 + x) * 4
+                let sample = i < 4 ? 0 : column * 12 + i - 4
+                let value  = sample > span or i == 3 ? span : sample
+                image.pixels[offset]     = cast(u8, value)
+                image.pixels[offset + 1] = i == 0 ? 0 : i == 1 ? 255 : cast(u8, Math.min(value, 253) + 1)
+                image.pixels[offset + 2] = cast(u8, 255 - value)
+            }
+        }
+    }
+
+    return image
+}
+
 func requireChannelBlocks(encoder: *GpuTextureEncoder, image: Image)
     where waits
 {

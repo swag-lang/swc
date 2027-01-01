@@ -396,6 +396,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   fixture warms the camera before measurement and uses exact pipelines; `Prism.View` instead
   enables shader fallbacks and deferred material pipelines. Compare both policies and record
   the initial view separately before attributing the stall to pipeline compilation.
+- A later exact-pipeline trace on the same RTX at `8acb1965bc`, with the driver cache warmed by
+  a preceding run, measured a 72.3 ms maximum and a 2.87 ms median over 120 flight frames. In
+  the slow frame, CPU `build camera draws` took 67.0 ms, while GPU timestamps spanned 3.09 ms
+  and visibility-pipeline preparation took 0.0001 ms. The frame recorded three attachment-variant
+  misses and no blocking shader compilation. The misses do not establish where the CPU time went;
+  distinguish material pipeline creation from other work inside the draw loop.
 - Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
   the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain

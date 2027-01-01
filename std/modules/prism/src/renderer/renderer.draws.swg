@@ -129,14 +129,14 @@ internal impl Renderer
     }
 
     // Resolves the coverage and color passes shared by classic and paged camera draws.
-    mtd cameraPipelines(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace, paged: bool)->CameraPipelines fail
+    mtd cameraPipelines(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace, paged: bool, profileParent: ProfileJob = {})->CameraPipelines fail
     {
         let transparent = .materials[gpu.material].transparent
-        let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged)
+        let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged, profileParent: profileParent)
         return {shading: shading,
-                depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged),
-                gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged) : PipelineCache.Missing,
-                visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged) : PipelineCache.Missing}
+                depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged, profileParent: profileParent),
+                gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing,
+                visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged, profileParent: profileParent) : PipelineCache.Missing}
     }
 
     // Reports whether the camera can draw `gpu` with `pipelines`, and requests what is missing.
@@ -425,7 +425,7 @@ internal impl Renderer
                 let bucket       = (cast(u64, item.primitive) ^ variant) & (readyPipelines.count - 1)
                 let cached       = ref readyPipelines[bucket]
                 let alreadyReady = cached.key == pipelineKey
-                pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+                pipelines = alreadyReady ? cached.value : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged, drawsMark)
                 let ready = alreadyReady or try .cameraPipelinesReady(gpu, pipelines)
                 if not gpu.indexCount
                 {
@@ -454,7 +454,7 @@ internal impl Renderer
             // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
             // with the other passes, so that its permutation cooks with theirs and not only once
             // they are ready.
-            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
+            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false, profileParent: drawsMark) : PipelineCache.Missing
 
             if pageLevel != NoLevel
             {
@@ -483,7 +483,7 @@ internal impl Renderer
                 .drawKeys.add(key | kept)
             }
 
-            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+            let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0, paged, profileParent: drawsMark) : PipelineCache.Missing
 
             // The finer level always gets the low dither ranks, including after a reversal.
             let incomingMask = choice.next < level ? choice.fade : choice.fade - 1

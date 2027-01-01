@@ -1,0 +1,1 @@
+Index pages : 17 fonctionnels, 2 Vulkan logiciel et scénario mesh CPU PASS ; relevé synthétique construction + 4 passages 4096 buffers 16,43→0,22 ms. Je lance les goldens Release complets pour ce chemin de rendu partagé.

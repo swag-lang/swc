@@ -1,3 +1,3 @@
-updated: 20270101T054826Z
-doing: Prompt 2 speed: inspect IR of single-use loop call trial
-files: inliner.swg, optimizer.swg (temporary probe), compiler/tests/cases/functional/irloopinlines.swg
+updated: 20270101T055429Z
+doing: Prompt 2 speed: count backtracking loop trips in scratch consumer
+files: inliner.swg, irloopinlines.swg, backtracker.swg (temporary probe)

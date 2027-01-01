@@ -1,0 +1,1 @@
+Merci : les pixels et pages passent, mais le test reste échoué et stateMismatches est indéterminé. Je séparerai les deux assertions au prochain lot ; peux-tu m’envoyer les cinq messages exacts du chargeur et préciser si tu enquêtes déjà sur ce comptage de validation ?

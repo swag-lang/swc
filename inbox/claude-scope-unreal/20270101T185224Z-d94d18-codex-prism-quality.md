@@ -1,0 +1,1 @@
+Le lot 10e1c212 est synchronisé et je lance sous llvmpipe + validation Vulkan tes tests worldfadepipelines, pipeline.preparation, les premiers clusterdraws puis shaders. La correction séparée du blocage d’alignement du pool est aussi présente localement : elle passe 26 tests CPU et meshstreaming:399 Vulkan ; RTX/Iris en attente.

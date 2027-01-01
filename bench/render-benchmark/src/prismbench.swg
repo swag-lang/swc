@@ -552,6 +552,44 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     Console.println("ok import_us=", imported, " device_us=", opened, " environment_us=", baked, " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best, " triangles=", triangles, " nodes=", nodes, " meshes=", meshes, " materials=", materials, " images=", images, " lights=", lights, " animations=", animations, " posed_clips=", posed)
 }
 
+// Mesh readiness can regress while the images are still loading. Check the current
+// streaming state at the frame that declares full detail, not only an earlier idle point.
+private struct MeshLoadingProgress
+{
+    levels, regions: u32
+    idleFrames: u32
+}
+
+private impl MeshLoadingProgress
+{
+    mtd update(stats: Prism.MeshStreamingStats, frames: u64)->bool
+    {
+        let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding + stats.loader.ready + stats.pendingPacks
+        let settled = stats.residentLevels == .levels and stats.residentRegions == .regions
+        .levels  = stats.residentLevels
+        .regions = stats.residentRegions
+        .idleFrames = loads == 0 and settled ? .idleFrames + 1 : 0
+        return stats.primitives == 0 or
+               (stats.resident + stats.failed == stats.primitives and .idleFrames >= 2 and frames > 2)
+    }
+}
+
+#test
+{
+    var progress: MeshLoadingProgress
+    var stats = Prism.MeshStreamingStats{primitives: 1, resident: 1, residentLevels: 1}
+    Swag.require(not progress.update(stats, 1))
+    Swag.require(not progress.update(stats, 2))
+    Swag.require(progress.update(stats, 3))
+    stats.loader.queued = 1
+    Swag.require(not progress.update(stats, 4))
+    stats.loader.queued = 0
+    stats.residentRegions = 1
+    Swag.require(not progress.update(stats, 5))
+    Swag.require(not progress.update(stats, 6))
+    Swag.require(progress.update(stats, 7))
+}
+
 // Measures how long `path` takes to load as `options.load` says: from the start of the import to
 // the end of the first frame, read back, and to the end of the first frame drawn with every image
 // at full detail. Decoded and block images are at full detail in the first frame; streamed ones
@@ -676,9 +714,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     var peak           = renderer.imageStreamingStats().resident
     var meshes         = first
     var placed         = false
-    var levels         = 0_u32
-    var regions        = 0_u32
-    var meshIdleFrames = 0_u32
+    var meshProgress: MeshLoadingProgress
     var traced         = 0_u64
     var proxied        = false
     for
@@ -694,26 +730,14 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
             proxied = true
         }
 
-        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready + meshStats.pendingPacks
-        let settled   = meshStats.residentLevels == levels and meshStats.residentRegions == regions
-        levels  = meshStats.residentLevels
-        regions = meshStats.residentRegions
-
         // A newly opened pack can select pages before their requests reach the loader.
-        // Confirm that both kinds of mesh detail stay settled across two frames.
-        meshIdleFrames = meshLoads == 0 and settled ? meshIdleFrames + 1 : 0
-        if not placed and meshStats.primitives == 0
-        {
-            placed = true
-        }
-        else if not placed and
-                meshStats.resident + meshStats.failed == meshStats.primitives and
-                meshIdleFrames >= 2 and
-                frames > 2
+        // Require two stable frames each time the current state becomes ready.
+        let meshReady = meshProgress.update(meshStats, frames)
+        if meshReady and not placed and meshStats.primitives != 0
         {
             meshes = watch.elapsedMicroseconds()
-            placed = true
         }
+        placed = meshReady
 
         let stats = renderer.imageStreamingStats()
         peak = Math.max(peak, stats.resident)

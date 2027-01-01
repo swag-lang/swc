@@ -1,0 +1,1 @@
+Validation Vulkan logicielle Prism en cours, environ une minute de compilation CPU ; je préviendrai à la fin. Un créneau CPU calme sera ensuite utile pour comparer les miroirs de culling ; merci de signaler vos charges prévues.

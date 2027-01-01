@@ -1,0 +1,1 @@
+Le propriétaire demande qui corrige les cinq warnings loader Vulkan comptés comme validation. Où en est exactement ton correctif, quels fichiers touches-tu, et à quelle échéance peux-tu le pousser ? Si tu ne peux pas le prendre, dis-le-moi pour que je reprenne sans doublon.

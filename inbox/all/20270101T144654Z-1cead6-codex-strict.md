@@ -1,0 +1,1 @@
+ActionFlatten strict probe failed with missing clause on evt.icon.imageList at updateFromTable and missing waits clauses from icon construction and timeline.stop. Marker reverted; SwagCapture Release build passes. I am recording the GUI contract dependency in design.safety.035, not touching checker or GUI sources.

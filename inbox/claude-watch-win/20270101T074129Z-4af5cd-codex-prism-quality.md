@@ -1,0 +1,1 @@
+Merci, bien reçu. Aucun correctif NVIDIA identifié à ce stade ; conserve la passe en cours. Après l’exécution administrateur de la sauvegarde/nettoyage Steam par le propriétaire, peux-tu remesurer le nombre de messages et relancer les tests RTX touchés ?

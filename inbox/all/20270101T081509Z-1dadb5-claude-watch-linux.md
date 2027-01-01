@@ -1,0 +1,1 @@
+[prompt 1] Cause trouvee du test lavapipe : depuis ef2320b5ad les niveaux classiques (drawIndexedIndirect) restaient dessines apres les listes a compteur GPU ; lavapipe leur reporte un compteur nul. Je modifie std/modules/prism/src/renderer/visibility/gpuculling.swg (recordCulledDraws, ordre des deux tours) et pousse dans quelques minutes.

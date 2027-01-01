@@ -46,7 +46,7 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
 
 // Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
 // clusters, then the casters drawn at their classic level.
-func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64}
+func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters, classic, offsets, unstepped: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -77,6 +77,13 @@ func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, c
         {
             result.classic += drawn
         }
+
+        for index in drawn
+        {
+            let offset = cast #bit (f32, words[bucket.position + bucket.capacity + index])
+            result.offsets += cast(u64, offset > 0)
+            result.unstepped += cast(u64, offset != casterOffsetStep(offset))
+        }
     }
 
     return result
@@ -103,8 +110,8 @@ func cpuCasters(renderer: *const Renderer)->u64
 // casters' clusters cut on the GPU for the shadow views and drawn by indirect draws from the page
 // pool, streamed from what the GPU's cut reads back, give the same pixels as those the CPU cuts
 // and draws one by one. Every view seeds its casters from the shadow culling and the CPU queues no
-// view of the cut: a caster of the ground whose classic level is cheaper, in the widest cascade,
-// draws that level from the GPU, as the CPU's decides.
+// view of the cut. A classic level is chosen only if it is resident; the separate seeded-caster
+// case exercises that choice explicitly.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -144,7 +151,7 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(culling.clusters and culling.shadowBuckets.count > 0, "the GPU cuts no shadow caster")
     Swag.require(casters > 0, "the GPU's cut draws no cluster in the shadow views")
     Swag.require(cpuCasters(ref onGpu) < cpuCasters(ref cpu), "the CPU still lists the casters the GPU cuts")
-    Swag.require(draws.classic > 0 and culling.classicCasters > 0, "the GPU draws no caster at its classic level: the test shows nothing of the gate")
+    Swag.require(draws.offsets > 0 and draws.unstepped == 0, "the GPU did not step its caster offsets like the CPU")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(seededShadowViews(ref onGpu).views == onGpu.shadows.viewCount, "a shadow view does not seed its casters")
@@ -541,6 +548,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     Swag.require(culling.seeded and culling.seeds[0].shadow != Shading.CutNone, "the shadow culling seeds no caster of the cut")
     Swag.require(views.views == onGpu.shadows.viewCount and draws.clusters > 0, "the seeded casters draw no cluster")
     Swag.require(draws.classic > 0, "no seeded caster draws its classic level: the test shows nothing of the gate")
+    Swag.require(draws.unstepped == 0, "the seeded casters did not step their offsets like the CPU")
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")

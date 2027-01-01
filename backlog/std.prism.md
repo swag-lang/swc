@@ -402,6 +402,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   and visibility-pipeline preparation took 0.0001 ms. The frame recorded three attachment-variant
   misses and no blocking shader compilation. The misses do not establish where the CPU time went;
   distinguish material pipeline creation from other work inside the draw loop.
+- A second exact-pipeline RTX trace at `27e46af408`, also after warming the driver cache, had a
+  19.7 ms maximum. In its slowest frame, `build camera draws` took 14.4 ms; twelve material
+  pipeline preparations totalled 14.3 ms, including 13.6 ms in device pipeline creation. This
+  identifies native pipeline creation as the main cost on that frame even though no shader
+  compilation blocked. Measure the interactive deferred policy separately before applying
+  the result to `Prism.View`.
 - Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
   the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
@@ -1871,6 +1877,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   at line 147: a caster takes a classic level only when it is already resident, so the test's ground draws none.
   Both show with `python3 tools/tool.py std test prism -bc release --test-file clustershadows.swg --test-tag
   integration.renderer.vulkan`.
+- Outcome: the GPU cut now rounds caster offsets to the same upward steps as the CPU cut. The first
+  case checks the actual GPU offsets and again compares the frame exactly; it no longer assumes a
+  classic level is resident. A separate seeded-caster case exercises that classic choice. On llvmpipe
+  25 with validation, the first case passes and its offset check fails with the previous shader.
+  The separate seeded-caster case reached its classic-level assertion but still failed its
+  fourth-cascade depth comparison after the offset fix; investigate that difference and the
+  remaining cases independently.
 
 ## Previous entry identifiers
 

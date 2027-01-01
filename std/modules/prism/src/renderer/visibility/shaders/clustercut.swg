@@ -196,6 +196,16 @@ const CutHeaderWords    = cast(u32, #sizeof(CutHeader) / 4)
 const CutWorkWords      = cast(u32, #sizeof(CutWork) / 4)
 const ResolvedWords     = cast(u32, #sizeof(ResolvedView) / 4)
 
+// The low mantissa bits below the four upward caster offset steps per octave.
+const CasterOffsetShift = 21_u32
+
+// CPU and GPU shadow cuts use the same upward steps for a caster's distance from the light.
+func steppedCasterOffset(offset: f32)->f32
+{
+    let below = (1_u32 << CasterOffsetShift) - 1
+    return offset > 0 ? cast #bit (f32, (cast #bit (u32, offset) + below) & ~below) : 0
+}
+
 // Words of the visibility of a view before its bits: instance slot, mesh and stamp. A bit for each cluster and one for each group
 // follow.
 const ClusterVisibilityHeader = 3_u32
@@ -1629,7 +1639,7 @@ private impl ClusterCutPush
             // A caster moves away from the light by the error of the group that produced its cluster, as in [[Prism.Renderer.addShadowDraws]].
             if isEarly
             {
-                let offset = isShadow and source != CutNone ? .groupOf(ref view, source).error * view.scale : 0.0_f32
+                let offset = isShadow and source != CutNone ? steppedCasterOffset(.groupOf(ref view, source).error * view.scale) : 0.0_f32
                 discard .appendDraw(view.bucket + chunk, cluster.indices, pageFirstIndex(place.corner), place.corner, view.slot, offset: offset)
             }
         }
@@ -1743,7 +1753,7 @@ private impl ClusterCutPush
         // A caster moves away from the light by the error of its level, as in [[Prism.Renderer.shadowLevel]].
         record.choice = ChoseClassic
         let classic = .levelOf(record.gate, level)
-        let offset  = isCaster ? classic.error * record.scale : 0.0_f32
+        let offset  = isCaster ? steppedCasterOffset(classic.error * record.scale) : 0.0_f32
         discard .appendDraw(runs.y + level, classic.indices, classic.first, 0, record.slot, offset: offset, writeOffset: isCaster)
 
         // What it drew is streamed as the draws of the CPU ask: the texels of its measure and its level.

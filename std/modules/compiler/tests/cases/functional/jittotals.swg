@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
 using Core
@@ -286,7 +287,11 @@ private func buildShape(module: *IrModule, shape: Shape)
             default:        break
             }
 
-            let result = cast(Loop, program.address(0))(from, ref into, count)
+            var result: u64
+            #[Swag.Trusted("The JIT loop reads at most Count elements from the selected Count-element input array and writes at most Count results to into")]
+            {
+                result = cast(Loop, program.address(0))(from, ref into, count)
+            }
             Swag.require(result == (shape == .FloatSum ? cast(u64, cast #bit(u32, number)) : cast(u64, wanted)), Format.toString("shape % count %", shape, count).toString())
         }
     }
@@ -362,7 +367,11 @@ private enum Dot
             let c = full or shape == .Mixed ? cast(s64, cast #bit(u16, right[i])) : cast(s64, right[i])
             let p = a * (shape == .Square ? a : c)
             wanted += shape == .Unsigned ? cast(s64, cast(u32, p)) : shape == .LowSigned ? cast(s64, cast(s32, p)) : p
-            let result = cast(Loop, program.address(0))(ref left, ref right, i + 1)
+            var result: u64
+            #[Swag.Trusted("The JIT loop reads at most i + 1 elements from both Count-element arrays")]
+            {
+                result = cast(Loop, program.address(0))(ref left, ref right, i + 1)
+            }
             Swag.require(result == cast(u64, wanted), Format.toString("dot % index %", shape, i).toString())
         }
     }
@@ -394,7 +403,12 @@ private enum Dot
     }
 
     let program = expect JitProgram.compile(ref module)
-    Swag.require(cast(Loop, program.address(0))(ref values, ref into, Count) == Count)
+    var result: u64
+    #[Swag.Trusted("The JIT loop reads and writes Count elements in these Count-element arrays")]
+    {
+        result = cast(Loop, program.address(0))(ref values, ref into, Count)
+    }
+    Swag.require(result == Count)
     for i in Count
     {
         Swag.require(into[i] == cast(f32, values[i]))
@@ -445,7 +459,12 @@ private enum Dot
         for count in 1_u64 until Count + 1
         {
             var into: [Count + 1] u8
-            Swag.require(cast(Loop, program.address(0))(ref values, ref into, count) == count)
+            var result: u64
+            #[Swag.Trusted("The JIT loop reads count + 1 bytes from values and writes count bytes to into; each array holds Count + 1")]
+            {
+                result = cast(Loop, program.address(0))(ref values, ref into, count)
+            }
+            Swag.require(result == count)
             for i in count
             {
                 let wanted = (cast(u32, values[i]) * 78 + cast(u32, values[i + 1]) * factor) >> 8
@@ -486,7 +505,12 @@ private enum Dot
         for count in 1_u64 until Count + 1
         {
             var into: [Count + 1] u8
-            Swag.require(cast(Loop, program.address(0))(ref values, ref into, count) == count)
+            var result: u64
+            #[Swag.Trusted("The JIT loop reads at most Count times stride bytes from values and writes at most Count bytes to into")]
+            {
+                result = cast(Loop, program.address(0))(ref values, ref into, count)
+            }
+            Swag.require(result == count)
             for i in count
             {
                 Swag.require(into[i] == cast(u8, ((cast(u32, values[i * stride]) * 77) >> 3) & 255))
@@ -549,7 +573,12 @@ private enum Dot
 
                     bytes[(i + 1) * width - 1] = isHigh ? 128 : 127
                     wanted += isHigh == upper ? 1 : 0
-                    Swag.require(cast(Loop, program.address(0))(ref bytes[0], ref unused, i + 1) == wanted)
+                    var result: u64
+                    #[Swag.Trusted("The JIT loop reads at most Count times width bytes from this Count * 8-byte array and writes no output")]
+                    {
+                        result = cast(Loop, program.address(0))(ref bytes[0], ref unused, i + 1)
+                    }
+                    Swag.require(result == wanted)
                 }
             }
         }

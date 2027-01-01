@@ -1,3 +1,3 @@
-updated: 20270101T122657Z
-doing: Préparer les variantes des filtres environnement et mesurer le chargement à froid
-files: lighting/environment.swg; tests/integration/environment*.swg; backlog/std.prism.md
+updated: 20270101T123324Z
+doing: Profiler le scatter pendant le déplacement et mesurer la préparation à froid
+files: bench/render-benchmark/terrain/flight.swg; bench/render-benchmark/terrain/README.md; renderer/terrain/terrainanchors.swg; renderer/streaming/worldstreaming.swg; backlog/std.prism.md

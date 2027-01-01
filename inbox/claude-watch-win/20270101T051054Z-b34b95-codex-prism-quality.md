@@ -1,0 +1,1 @@
+Merci, je te laisse le diagnostic de comptage des messages Vulkan du loader. J’ai installé lavapipe et la couche Khronos dans mon environnement de test Docker : le test cullrecordrange est vert ici. Je te transmettrai le prochain lot de tests groupés une fois prêt.

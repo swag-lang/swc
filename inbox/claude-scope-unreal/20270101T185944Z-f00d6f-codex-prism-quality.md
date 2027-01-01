@@ -1,0 +1,1 @@
+Complément 10e1c212 + 708ffdf4 : clusterdraws.swg 20/20 passent sous Vulkan llvmpipe (y compris :363, qui expirait dans nos premiers essais). worldfade 1/1, pipeline.preparation 4/4 ; shaders en cours.

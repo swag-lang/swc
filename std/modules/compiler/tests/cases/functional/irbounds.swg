@@ -59,6 +59,10 @@ using Core
             b.begin(addErr)
             b.trap(.Overflow)
 
+            // The wrapped case leaves subErr unreachable; FlowGraph requires
+            // unreachable blocks to be removed before it is built.
+            var cfg: CfgSimplifier
+            discard cfg.run(ref module.functions[0])
             var prover: GuardProver
             proveModule(ref prover, ref module)
             let expected = shape == .Wrapped or type != .I8 and (shape == .Fits or shape == .SignedTest) ? 1 : 2

@@ -947,7 +947,7 @@ impl VulkanDevice
             .depthTest        = live.depthTest
             .depthWrite       = live.depthWrite
             .depthCompare     = live.depthCompare
-            .colorWriteMask   = live.colorWriteMask
+            .colorWriteMasks  = live.colorWriteMasks
             .alphaToCoverage  = live.alphaToCoverage
             .blend            = live.blend
             .depthBias        = live.depthBias

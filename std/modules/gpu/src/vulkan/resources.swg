@@ -419,7 +419,7 @@ struct VulkanPipeline
     depthTest:        bool
     depthWrite:       bool
     depthCompare:     CompareOp
-    colorWriteMask:   ColorWriteMask
+    colorWriteMasks:  [MaxColorImages] ColorWriteMask
     alphaToCoverage:  bool
     blend:            BlendMode
     depthBias:        f32

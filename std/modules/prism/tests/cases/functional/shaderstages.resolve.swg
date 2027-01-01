@@ -3,6 +3,22 @@
 
 using Core, Core.Math
 
+// A comparison must include visible material tones between black and saturation.
+func requireSurfaceTones(image: *const Pixel.Image)
+{
+    var tones = 0_u32
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let pixel = image.pixelColor(x, y)
+            let peak = Math.max(pixel.r, pixel.g, pixel.b)
+            tones += peak > 16 and peak < 240 ? 1_u32 : 0_u32
+        }
+    }
+    Swag.require(tones > image.width * image.height / 100, "the comparison contains unsaturated surface tones")
+}
+
 // The resolve of the visibility buffer, which rebuilds the surface of each pixel from its triangle.
 #test
 {
@@ -72,4 +88,197 @@ using Core, Core.Math
     settings.shadows.enabled = false
     settings.globalIllumination.enabled = true
     discard trial.render(ref scene, settings)
+}
+
+// The split preserves standard materials with different maps and coverage in the same frame.
+#[Swag.TestTag("visibility.split")]
+#test
+{
+    let device = openStageDevice()
+    defer CpuDevice.close(device)
+    var renderer = expect createLightingRenderer(device)
+    var trial = LightTrial{device, ref renderer}
+    var settings = openSettings()
+    settings.visibilityBuffer = true
+    var scene = layeredScene()
+    var material = bodyOf()
+    material.emissive = {0.15, 0.05, 0.1}
+    material.specular.factor = 0.375
+    readMaps(ref material, [.BaseColor, .MetallicRoughness, .Occlusion])
+    scene.materials[0] = material
+    var masked = material
+    masked.alphaMode = .Mask
+    masked.alphaCutoff = 0.6
+    masked.normalScale = 0.5
+    readMaps(ref masked, [.Normal])
+    scene.materials[1] = masked
+
+    for shadowed in [false, true]
+    {
+        settings.shadows.enabled = shadowed
+        renderer.splitVisibility = false
+        let original = trial.render(ref scene, settings)
+        requireSurfaceTones(ref original)
+        let control = trial.render(ref scene, settings)
+        var controlLargest = 0
+        for y in original.height
+        {
+            for x in original.width
+            {
+                let a = original.pixelColor(x, y)
+                let b = control.pixelColor(x, y)
+                controlLargest = Math.max(controlLargest, Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+            }
+        }
+        Swag.require(controlLargest == 0, "the comparison view is stable")
+        renderer.splitVisibility = true
+        let split = trial.render(ref scene, settings)
+        Swag.require(livePasses(ref renderer, "visibility surface") == 1, "the split surface pass ran")
+        var selected = 0_u32
+        for pipeline in renderer.visibilityGroups
+        {
+            let key = renderer.pipelines.key(pipeline)
+            if key.storedSurface
+            {
+                selected += 1
+                let lightingBits = ShaderKey.ProbesBit | ShaderKey.FilteredLightBit | ShaderKey.PunctualOnlyBit |
+                                   ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
+                Swag.require(not key.has(lightingBits), "the material key does not depend on lighting")
+            }
+        }
+        Swag.require(selected >= 2, "both standard material permutations use the surface pass")
+
+        var largest = 0
+        for y in original.height
+        {
+            for x in original.width
+            {
+                let a = original.pixelColor(x, y)
+                let b = split.pixelColor(x, y)
+                let delta = Math.max(Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+                if delta > largest
+                {
+                    largest = delta
+                }
+            }
+        }
+
+        Swag.require(largest <= 1, "the split keeps the standard material's light")
+    }
+
+    // A layered material keeps its original resolve beside standard lighting.
+    masked.clearcoat = {factor: 0.8, roughness: 0.2}
+    scene.materials[1] = masked
+    renderer.splitVisibility = false
+    let original = trial.render(ref scene, settings)
+    requireSurfaceTones(ref original)
+    renderer.splitVisibility = true
+    let mixed = trial.render(ref scene, settings)
+    var standard, fallback: u32
+    for pipeline in renderer.visibilityGroups
+    {
+        if renderer.pipelines.key(pipeline).storedSurface
+        {
+            standard += 1
+        }
+        else
+        {
+            fallback += 1
+        }
+    }
+    Swag.require(standard > 0 and fallback > 0, "both resolve paths draw the same frame")
+    var largest = 0
+    for y in original.height
+    {
+        for x in original.width
+        {
+            let a = original.pixelColor(x, y)
+            let b = mixed.pixelColor(x, y)
+            largest = Math.max(largest, Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+        }
+    }
+    Swag.require(largest <= 1, "the layered fallback and standard lighting keep their pixels")
+
+    // Authored material code and colored dielectric reflectance also feed the shared lighting.
+    const Authored = """
+        func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)
+        {
+            surface.specularTint = [0.4 + input.parameters.x, 0.7, 0.9]
+            surface.emission = [0.03, 0.1, 0.2]
+        }
+        """
+    let shader = scene.addMaterialShader("Colored", Authored)
+    material.materialShader = shader
+    scene.materials[0] = material
+    masked.clearcoat = {}
+    masked.specular.color = {0.7, 0.9, 1}
+    scene.materials[1] = masked
+    renderer.splitVisibility = false
+    let authoredOriginal = trial.render(ref scene, settings)
+    requireSurfaceTones(ref authoredOriginal)
+    renderer.splitVisibility = true
+    let authoredShared = trial.render(ref scene, settings)
+    var authored, colored: u32
+    for pipeline in renderer.visibilityGroups
+    {
+        let key = renderer.pipelines.key(pipeline)
+        if key.storedSurface
+        {
+            authored += key.materialShader ? 1_u32 : 0_u32
+            colored += key.materialShader ? 0_u32 : 1_u32
+        }
+    }
+    Swag.require(authored > 0 and colored > 0, "authored and colored materials use shared lighting")
+    largest = 0
+    for y in authoredOriginal.height
+    {
+        for x in authoredOriginal.width
+        {
+            let a = authoredOriginal.pixelColor(x, y)
+            let b = authoredShared.pixelColor(x, y)
+            largest = Math.max(largest, Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+        }
+    }
+    Swag.require(largest <= 1, "authored and colored materials keep their light")
+}
+
+// The split also preserves the recorded G-buffer normal used with screen-space effects.
+#[Swag.TestTag("visibility.split.gbuffer")]
+#test
+{
+    let device = openStageDevice()
+    defer CpuDevice.close(device)
+    var renderer = expect createLightingRenderer(device)
+    var trial = LightTrial{device, ref renderer}
+    var settings = openSettings()
+    settings.visibilityBuffer = true
+    settings.screenSpace.enabled = true
+    settings.screenSpace.occlusion.enabled = false
+    settings.screenSpace.diffuse.enabled = false
+    settings.screenSpace.reflections.enabled = false
+    var scene = layeredScene()
+    var material = bodyOf()
+    material.normalScale = 0.5
+    readMaps(ref material, [.BaseColor, .Normal, .MetallicRoughness])
+    scene.materials[0] = material
+    scene.materials[1] = material
+
+    renderer.splitVisibility = false
+    let original = trial.render(ref scene, settings)
+    requireSurfaceTones(ref original)
+    renderer.splitVisibility = true
+    let split = trial.render(ref scene, settings)
+    Swag.require(renderer.visibilityInGBuffer, "the visibility identities share the G-buffer")
+    Swag.require(livePasses(ref renderer, "visibility surface") == 1)
+    var largest = 0
+    for y in original.height
+    {
+        for x in original.width
+        {
+            let a = original.pixelColor(x, y)
+            let b = split.pixelColor(x, y)
+            largest = Math.max(largest, Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
+        }
+    }
+    Swag.require(largest <= 1, "the split preserves lighting with the G-buffer")
 }

@@ -20,7 +20,7 @@ struct VulkanPipelineState
     depthTest:        bool
     depthWrite:       bool
     depthCompare:     CompareOp
-    colorWriteMask:   ColorWriteMask
+    colorWriteMasks:  [MaxColorImages] ColorWriteMask
     alphaToCoverage:  bool
     blend:            BlendMode
     depthBias:        f32
@@ -393,7 +393,6 @@ impl VulkanPipelineState
            .depthTest != other.depthTest or
            .depthWrite != other.depthWrite or
            .depthCompare != other.depthCompare or
-           .colorWriteMask != other.colorWriteMask or
            .alphaToCoverage != other.alphaToCoverage or
            .blend != other.blend or
            .depthBias != other.depthBias or
@@ -402,6 +401,14 @@ impl VulkanPipelineState
            .dynamicFrontFace != other.dynamicFrontFace
         {
             return false
+        }
+
+        for index in MaxColorImages
+        {
+            if .colorWriteMasks[index] != other.colorWriteMasks[index]
+            {
+                return false
+            }
         }
 
         for index in .attributes.count
@@ -848,6 +855,11 @@ impl VulkanDevice
     // Returns the owned state of `desc`, with the variant of the formats it states.
     mtd pipelineState(desc: PipelineDesc)->VulkanPipelineState fail
     {
+        if not .caps.independentColorWrites and desc.usesIndependentColorWrites()
+        {
+            fail Errors.BadParameterError{"the device cannot use different color write masks for its attachments"}
+        }
+
         var result: #returntype
         result.name = desc.shaders.name
         result.attributes.add(desc.attributes)
@@ -858,7 +870,10 @@ impl VulkanDevice
             .depthTest        = desc.depthTest
             .depthWrite       = desc.depthWrite
             .depthCompare     = desc.depthCompare
-            .colorWriteMask   = desc.writtenChannels()
+            for index in MaxColorImages
+            {
+                .colorWriteMasks[index] = desc.writtenChannels(index)
+            }
             .alphaToCoverage  = desc.alphaToCoverage
             .blend            = desc.blend
             .depthBias        = desc.depthBias
@@ -968,7 +983,7 @@ impl VulkanDevice
             .depthTest        = state.depthTest
             .depthWrite       = state.depthWrite
             .depthCompare     = state.depthCompare
-            .colorWriteMask   = state.colorWriteMask
+            .colorWriteMasks  = state.colorWriteMasks
             .alphaToCoverage  = state.alphaToCoverage
             .blend            = state.blend
             .depthBias        = state.depthBias

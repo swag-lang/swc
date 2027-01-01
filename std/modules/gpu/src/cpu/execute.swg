@@ -990,9 +990,8 @@ impl CpuEncoder
         case .Always:    result.depthCompare = .Always
         }
 
-        // Every color image blends and writes alike. Only straight alpha weights source RGB.
+        // All color images blend alike; each has its own write mask.
         var blend: SoftGpu.Raster.BlendState
-        blend.writeMask = cast(u32, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
             let destination = pipeline.blend == .Additive or pipeline.blend == .Maximum ? SoftGpu.Raster.BlendFactor.One : SoftGpu.Raster.BlendFactor.OneMinusSrcAlpha
@@ -1019,6 +1018,7 @@ impl CpuEncoder
         for color in MaxColorImages
         {
             result.blend[color] = blend
+            result.blend[color].writeMask = cast(u32, pipeline.colorWriteMasks[color])
         }
 
         return result

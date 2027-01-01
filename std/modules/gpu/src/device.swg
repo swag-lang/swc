@@ -787,7 +787,7 @@ private func pushConstantsOf(stated, read: u32, name: string)->u32 fail
 // is a compilation on the frame path that std.prism.021 forbids, so state them. A pipeline that writes several
 // color images states them as its target or texture pass has them: `colorCount` images, the
 // first of format `color` and the others of `extraColors`. Blending and color writes apply to every
-// color image.
+// color image unless [[Gpu.PipelineDesc.attachmentWriteMasks]] narrows its channels.
 struct AttachmentLayout
 {
     public
@@ -870,11 +870,31 @@ struct PipelineDesc
     public dynamicDepthBias: bool     // Shadow passes supply the bias when recording.
     public dynamicFrontFace: bool     // Material draws select the winding when binding.
     public colorWriteMask:   ColorWriteMask = .All     // Channels written when `colorWrite` is enabled.
+
+    // Per-attachment channels, intersected with `colorWriteMask`. Different masks need
+    // [[Gpu.DeviceFeatures.independentColorWrites]]. Unused masks are ignored when the attachment
+    // layout is known; with an unknown layout every mask must be supported.
+    public attachmentWriteMasks: [MaxColorImages] ColorWriteMask = [.All, .All, .All, .All]
 }
 
 internal impl PipelineDesc
 {
-    mtd const writtenChannels()->ColorWriteMask => .colorWrite ? .colorWriteMask : .None
+    mtd const writtenChannels(index: u32 = 0)->ColorWriteMask => .colorWrite ? .colorWriteMask & .attachmentWriteMasks[index] : .None
+
+    // An unknown layout can select any of the device's color images at draw time.
+    mtd const usesIndependentColorWrites()->bool
+    {
+        let count = .attachments.noColor ? 0 : .attachments.samples == 0 ? MaxColorImages : Math.min(.attachments.colorCount, MaxColorImages)
+        if count < 2
+        {
+            return false
+        }
+        for index in 1 until count where .writtenChannels(index) != .writtenChannels(0)
+        {
+            return true
+        }
+        return false
+    }
 
     // Checks the stages given as code and returns the description with what they tell in the fields left empty.
     public mtd const resolved()->PipelineDesc fail

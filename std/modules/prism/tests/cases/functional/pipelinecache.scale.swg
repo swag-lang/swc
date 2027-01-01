@@ -83,3 +83,17 @@ using Core
     work.wait()
     Swag.require(reads > 0 and cache.handle(NextLeaf).id == NextLeaf + 1)
 }
+
+// A visibility material record and the original resolve never alias in the pipeline cache.
+#test
+{
+    var cache: PipelineCache
+    let resolve = ShaderKey.forPass(1, .VisibilityResolve, false, false)
+    var surface = resolve
+    surface.storedSurface = true
+    let first = cache.add(resolve, {})
+    let second = cache.add(surface, {})
+    Swag.require(first != second and cache.find(resolve) == first and cache.find(surface) == second)
+    Swag.require(not resolve.matches(surface) and surface.fallback().storedSurface)
+    Swag.require(resolve.sharesLook(surface) and not surface.sharesLook(resolve))
+}

@@ -159,7 +159,7 @@ private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_
 //
 // With `mesh`, a mesh stage and its task stage take the place of the vertex stage. `isDoubleSided` keeps the clusters that show their back
 // faces.
-func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, isDoubleSided: bool)->ShaderTexts
+func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, isDoubleSided: bool, capture = false, storedLighting = false)->ShaderTexts
 {
     var result: #returntype
     let pass = key.pass()
@@ -225,7 +225,7 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         }
 
         // The neutral variant can hide any material.
-        if key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits
+        if key.has(ShaderKey.FilteredLightBit) or (not storedLighting and key.bits == key.fallback().bits)
         {
             options |= Shading.SurfaceOptions.FilteredShadows
         }
@@ -257,8 +257,17 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
     let vertexBits = bits & (ShaderKey.PrimitiveMask | (3_u64 << ShaderKey.AlphaShift)) | visibility
     if pass == .VisibilityResolve
     {
+        if capture
+        {
+            entry = "captureVisibilitySurface"
+        }
+        else if storedLighting
+        {
+            entry = "lightVisibilitySurface"
+        }
+
         result.vertex   = VisibilityTiles.PlaceTileSwag.wholeText()
-        result.fragment = swagStage(entry, [surface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [bits, options])
+        result.fragment = swagStage(entry, [surface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [storedLighting ? 0_u64 : bits, options])
         return result
     }
 

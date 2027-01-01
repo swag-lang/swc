@@ -123,7 +123,7 @@ impl TileScene
 
 // Runs a pass of the classification, and returns what it wrote.
 private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets: bool,
-                      masks, arguments: [..] const u32, packedBits = 0_u32)->Array!{Array!{u8}}
+                      masks, arguments: [..] const u32, packedBits = 0_u32, lightingGroup = 0_u32)->Array!{Array!{u8}}
 {
     let drawn  = scene.drawn()
     let texels = scene.texels()
@@ -150,6 +150,7 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
                                           tiles: TileScene.Across * TileScene.Down,
                                           maskWords: TileScene.Words,
                                           groups: TileScene.Groups,
+                                          lightingGroup: lightingGroup,
                                           packedBits: packedBits,
                                           texels: hasTexels ? 1 : 0}
     let groups: [3] u32 = pass == 1 ? [TileScene.Across, TileScene.Down, 1] : [4, 1, 1]
@@ -168,6 +169,61 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
         push.target    = tables[11]
     }, groups)
     return #move trial.results
+}
+
+// The shared list contains a tile once when any recorded material covers a pixel in it.
+#test
+{
+    var scene = TileScene.create()
+    for ref draw, index in scene.draws
+    {
+        if draw.group == TileScene.Groups
+        {
+            draw.group -= 1
+        }
+        if draw.group != 0 and index % 3 == 0
+        {
+            draw.flags |= Shading.VisibilityDraw.StoredSurface
+        }
+    }
+
+    var masks, arguments: Array!{u32}
+    masks.resize(TileScene.Across * TileScene.Down * TileScene.Words)
+    arguments.resize(TileScene.Groups * 4)
+    let marked = runTiles(ref scene, 1, false, true, masks.toSlice(), arguments.toSlice(), lightingGroup: TileScene.Groups)
+    func words(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice(cast([*] const u32, bytes.toSlice().buffer), bytes.count / 4)
+    let decoded = words(ref marked[6])
+    let result = words(ref marked[7])
+    var expected = 0_u32
+    for tile in TileScene.Across * TileScene.Down
+    {
+        var contains = false
+        for y in 8_u32
+        {
+            for x in 8_u32
+            {
+                let px = (tile % TileScene.Across) * 8 + x
+                let py = (tile / TileScene.Across) * 8 + y
+                if px < TileScene.Width and py < TileScene.Height
+                {
+                    let at = (py * TileScene.Width + px) * 4
+                    if decoded[at + 3] != 0 and scene.draws[decoded[at]].flags & Shading.VisibilityDraw.StoredSurface
+                    {
+                        contains = true
+                    }
+                }
+            }
+        }
+
+        let bit = 1_u32 << ((TileScene.Groups - 1) % 32)
+        let markedTile = (result[tile * TileScene.Words + (TileScene.Groups - 1) / 32] & bit) != 0
+        Swag.require(markedTile == contains)
+        expected += contains ? 1_u32 : 0_u32
+    }
+
+    let listed = runTiles(ref scene, 2, false, true, result, arguments.toSlice(), lightingGroup: TileScene.Groups)
+    let counts = words(ref listed[9])
+    Swag.require(expected > 0 and counts[(TileScene.Groups - 1) * 4 + 1] == expected)
 }
 
 // The three passes of the classification, for the frames of the hardware and those of the software rasterization.

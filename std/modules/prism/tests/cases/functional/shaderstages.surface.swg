@@ -258,6 +258,7 @@ impl SurfaceStand
         frame.inverseViewProjection    = columnsOf(view.multiplied(projection).inverted())
         frame.cameraPosition           = [0.3, 0.5, 3, 1]
         frame.viewport                 = [cast(f32, Size), cast(f32, Size), 0, -0.5]
+        frame.exposure                 = [1, 0, 0, 0]
         frame.unjitteredViewProjection = frame.viewProjection
         frame.previousViewProjection   = columnsOf(Matrix4x4.createLookAt({0.35, 0.45, 3.1}, {}, {0, 1, 0}).multiplied(projection))
         frame.previousTransforms[0]    = storageEntry(gpu, previous)
@@ -394,6 +395,25 @@ const TwoSets     = 1_u64 << ShaderKey.TexCoordShift
 const Mask        = 1_u64 << ShaderKey.AlphaShift
 const Blend       = 2_u64 << ShaderKey.AlphaShift
 const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.FeatureShift
+
+// The opaque lighting stage accepts both ordinary and layered material cores.
+#test
+{
+    let maps = 1_u64 | 1_u64 << cast(u64, TextureSlot.Normal)
+    let coat = cast(u64, MaterialFeatures.Clearcoat) << ShaderKey.FeatureShift
+    let images = drawSurfaces([0_u64, maps, maps | coat], [ShadingPass.Opaque])
+    for i in 3
+    {
+        let pixels = cast([*] const f32, images[i * 2].toSlice().buffer)
+        var lit: u32
+        for pixel in SurfaceStand.Size * SurfaceStand.Size where pixels[pixel * 4] > 0
+        {
+            lit += 1
+        }
+
+        Swag.require(lit > 0, "the material emits light")
+    }
+}
 
 // The G-buffer of the materials, map by map and feature by feature.
 #test

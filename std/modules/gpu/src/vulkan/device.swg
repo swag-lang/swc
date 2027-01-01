@@ -1608,6 +1608,8 @@ internal impl VulkanDevice
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
+        features.features.independentBlend                  = supported.independentBlend
+        .caps.independentColorWrites                        = supported.independentBlend != 0
         features.features.geometryShader                    = supported.geometryShader
         .primitiveIds                                       = supported.geometryShader != 0
         features.features.shaderInt64                       = .caps.shaderInt64 ? VK_TRUE : VK_FALSE

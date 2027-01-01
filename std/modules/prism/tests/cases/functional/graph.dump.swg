@@ -158,3 +158,46 @@ func studioSettings()->RenderSettings
     Swag.require(not text.contains("0x"))
     Swag.require(not text.contains("\r"))
 }
+
+// The current frame's recorded surfaces precede the shared lighting that reads them.
+#[Swag.TestTag("visibility.graph")]
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.primitiveIds = true
+    device.featureSet.fragmentStores = true
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.settings = studioSettings()
+    renderer.settings.visibilityBuffer = true
+    var scene = gridScene(3, 3)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    discard camera.fitScene(ref scene)
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(livePasses(ref renderer, "visibility surface") == 1)
+    Swag.require(accessOf(ref renderer, "visibility surface", "visibility surface", .StorageWrite) != null)
+    Swag.require(accessOf(ref renderer, "forward", "visibility surface", .StorageRead) != null)
+
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.occlusion.enabled = true
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    var surface = renderer.graph.passes.count
+    var occlusion = renderer.graph.passes.count
+    for pass, index in renderer.graph.passes where pass.live
+    {
+        if pass.name == "visibility surface"
+        {
+            surface = index
+        }
+        if pass.name == "ambient occlusion"
+        {
+            occlusion = index
+        }
+    }
+    Swag.require(surface < occlusion and occlusion < renderer.graph.passes.count, "the visibility surface is declared before screen-space lighting")
+}

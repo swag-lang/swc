@@ -387,6 +387,26 @@ internal impl Renderer
 
         .visibilityFrame               = false
         .visibilityInGBuffer           = false
+        let features = .device.features()
+        .splitVisibilityActive = .splitVisibility and not pickOnly and not .settings.isNeutral() and
+                                 .drawSamples == 1 and features.fragmentStores and .bakedIrradianceTable.atlas.isEmpty() and
+                                 cast(u64, width) * height <= features.maxStorageBufferBytes / #sizeof(Shading.StoredVisibilitySurface)
+        if .splitVisibilityActive
+        {
+            if .device is Gpu.ITargetSelection as selection
+            {
+                var splitTarget = TargetDesc{width: width, height: height, samples: 1, format: .Rgba16Float, sampled: true}
+                splitTarget = catch selection.selectTarget(splitTarget) orelse TargetDesc{format: .Rgba8}
+                .splitVisibilityActive = splitTarget.format == .Rgba16Float
+                if features.sampledDepth
+                {
+                    var depthTarget = splitTarget
+                    depthTarget.sampledDepth = true
+                    depthTarget = catch selection.selectTarget(depthTarget) orelse TargetDesc{format: .Rgba8}
+                    .splitVisibilityActive = .splitVisibilityActive and depthTarget.format == .Rgba16Float
+                }
+            }
+        }
         if not pickOnly
         {
             .visibilityWanted = .supportsVisibilityBuffer() and
@@ -398,6 +418,11 @@ internal impl Renderer
                                       .settings.screenSpace.enabled and
                                       .visibilityWanted and
                                       .device.features().maxColorImages >= 4
+        }
+
+        if .splitVisibilityActive and .visibilityWanted
+        {
+            .prepareVisibilityLight()
         }
 
         // A view that draws into the visibility buffer stays there: a surface whose pipelines for it are not

@@ -163,6 +163,8 @@ internal struct ViewPassStorage
     filterTargets: Array!{GraphResource}
     markDraws:     Array!{MarkDraw}
     waterPasses:   Array!{WaterPass}
+    visibilityCaptures: Array!{PipelineHandle}
+    visibilityLights:   Array!{PipelineHandle}
 }
 
 internal impl ViewPassStorage
@@ -179,6 +181,8 @@ internal impl ViewPassStorage
         .filterTargets.clear()
         .markDraws.clear()
         .waterPasses.clear()
+        .visibilityCaptures.clear()
+        .visibilityLights.clear()
     }
 }
 
@@ -199,6 +203,7 @@ internal struct ViewPassState
     secondVisibilityPass: VisibilityPass     // The second phase of occlusion culling, with `visibilityPass`.
     visibilityRaster:     VisibilityRasterPasses
     visibilityClassify:   VisibilityClassifyPass
+    visibilitySurface:    VisibilitySurfacePass
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     waterCapture:         WaterCapturePass

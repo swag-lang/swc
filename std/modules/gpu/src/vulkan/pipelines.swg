@@ -327,7 +327,6 @@ impl VulkanDevice
         }
 
         var blendAttachment: VkPipelineColorBlendAttachmentState
-        blendAttachment.colorWriteMask = cast(VkColorComponentFlags, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
             for index in colors.count
@@ -359,12 +358,12 @@ impl VulkanDevice
             }
         }
 
-        // A depth pass has no color image: its variant has no color format and draws none. Every
-        // color image blends and writes alike.
+        // A depth pass has no color image. Color images share blending but can select their channels.
         var blendAttachments: [MaxColorImages] VkPipelineColorBlendAttachmentState
         for index in colors.count
         {
             blendAttachments[index] = blendAttachment
+            blendAttachments[index].colorWriteMask = cast(VkColorComponentFlags, pipeline.colorWriteMasks[index])
         }
 
         var blend        = VkPipelineColorBlendStateCreateInfo{attachmentCount: colors.count, pAttachments: blendAttachments.buffer}

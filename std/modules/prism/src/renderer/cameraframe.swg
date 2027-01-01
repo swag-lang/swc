@@ -321,7 +321,17 @@ impl ViewCulling
         .filter = filter
         if filter.hidden
         {
-            let body = func|items|(_: TaskJob) fail { items.clear() }
+            let body = func|cull, world, items|(_: TaskJob) fail
+            {
+                if not world.slotCount()
+                {
+                    cull.releaseEmpty(world, items)
+                }
+                else
+                {
+                    items.clear()
+                }
+            }
             return viewCount > 1 ? jobs.pool(body) : jobs.caller(body)
         }
 
@@ -330,8 +340,15 @@ impl ViewCulling
             let body = func|cull, world, planes, items, profiler|(_: TaskJob) fail
             {
                 let mark = profiler.beginJob("cull")
-                items.clear()
-                cull.cpuSlots.cull(world, cull.filter, deref planes, items)
+                if not world.slotCount()
+                {
+                    cull.releaseEmpty(world, items)
+                }
+                else
+                {
+                    items.clear()
+                    cull.cpuSlots.cull(world, cull.filter, deref planes, items)
+                }
                 profiler.endJob(mark)
             }
 
@@ -340,11 +357,18 @@ impl ViewCulling
 
         if world.slotCount() < RenderWorld.CullBatch * 2
         {
-            let body = func|world, planes, items, profiler|(_: TaskJob) fail
+            let body = func|cull, world, planes, items, profiler|(_: TaskJob) fail
             {
                 let mark = profiler.beginJob("cull")
-                items.clear()
-                world.cull(deref planes, 0, world.slotCount(), items)
+                if not world.slotCount()
+                {
+                    cull.releaseEmpty(world, items)
+                }
+                else
+                {
+                    items.clear()
+                    world.cull(deref planes, 0, world.slotCount(), items)
+                }
                 profiler.endJob(mark)
             }
 
@@ -359,6 +383,13 @@ impl ViewCulling
         {
             let mark    = profiler.beginJob("cull")
             let slots   = world.slotCount()
+            if not slots
+            {
+                cull.releaseEmpty(world, items)
+                profiler.endJob(mark)
+                return
+            }
+
             let batches = (slots + RenderWorld.CullBatch - 1) / RenderWorld.CullBatch
             let desired = Math.max(batches, Math.min(share, slots / RenderWorld.MinCullBatch))
             let ranges  = Math.max(limited ? Math.min(desired, share) : desired, 1)
@@ -394,5 +425,19 @@ impl ViewCulling
                 job.graph().precede(batch, join)
             }
         })
+    }
+
+    // Called by the cull job, after its world dependency, so a preceding host job
+    // may still populate or clear the world after the frame was scheduled.
+    private mtd releaseEmpty(world: *const RenderWorld, items: *Array!{DrawItem})
+    {
+        .cpuSlots.refresh(world, .filter)
+        for ref batch in .batches
+        {
+            batch.free()
+        }
+
+        .batches.free()
+        items.free()
     }
 }

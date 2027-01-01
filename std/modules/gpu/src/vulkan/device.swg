@@ -281,6 +281,7 @@ struct VulkanDeviceStats
 
         // What the shader cook cache did, since the device opened.
         shaderCompiles:    u64     // Shaders compiled, on any thread.
+        compilingShaders:  u32     // Shaders compiling now, on any thread.
         shadersFound:      u64     // Shader lookups a cook tier answered.
         blockingCompiles:  u64     // Shaders compiled on the thread that created a pipeline, which waited for them.
         preparedPipelines: u32     // Pipelines queued by [[Gpu.VulkanDevice.preparePipeline]] and [[Gpu.VulkanDevice.prepareComputePipeline]].
@@ -821,9 +822,10 @@ impl VulkanDevice
         result.usedBytes          = .memory.usedBytes
         result.peakAllocatedBytes = .memory.peakAllocatedBytes
         result.budgetDenials      = .memory.budgetDenials
-        let shaders = (.shaderCache?.counts() orelse {0, 0})
+        let shaders = (.shaderCache?.counts() orelse {0, 0, 0})
         result.shaderCompiles   = shaders.compiled
         result.shadersFound     = shaders.found
+        result.compilingShaders = shaders.compiling
         result.pendingPipelines = cast(u32, .cookJobs.count)
         return result
     }

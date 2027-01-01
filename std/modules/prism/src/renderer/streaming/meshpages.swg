@@ -1208,21 +1208,16 @@ private impl Renderer
             }
 
             // Cached shadows can go several plans between cuts. Retained work ranks after
-            // fresh demand. A paused mesh keeps its resident pages while the budget holds them.
-            // Visible meshes can zoom back in after any number of frames.
-            // Retain already uploaded pages at zero priority in unused room.
-            // Never extend a pending read or outrank a new refinement.
-            // Camera feedback can be absent while the view moves. A retention
-            // slice alone may contain detail without its root, which the planner
-            // would reject even though all resident pages still fit.
+            // fresh demand, in unused room. It never extends a pending read.
+            // A resident page stays as long as nothing else needs its bytes, in view or not: a
+            // mesh that comes back in view draws its detail at once. The plan drops these pages
+            // first, and decides which roots out of view stay ([[ClusterPlanner.keepIdleRoots]]).
             if idleCache and cluster.resident
             {
                 continue
             }
 
-            // The plan decides which roots out of view stay ([[ClusterPlanner.keepIdleRoots]]).
-            let isRoot = not dag.isEmpty() and cluster.group == dag.root()
-            let cached = cluster.resident and (mesh.priority <= 0 or (streaming.retention != 0 and (mesh.seen or isRoot)))
+            let cached = cluster.resident and (streaming.retention != 0 or mesh.priority <= 0)
             if cached or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.keepCluster(load, cluster)

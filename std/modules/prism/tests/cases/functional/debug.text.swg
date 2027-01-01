@@ -227,22 +227,22 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
-// A view that borrows its device samples its own pipelines, and the log shows the wait for their shaders.
+// The log shows the shaders that compile. The pipelines whose shaders come from the cache have no line.
 #test
 {
-    var hud: DebugDraw.Hud
-    var activity = ViewActivityLog{hud: ref hud}
-    reportViewPipelines(ref activity, {cooked: 4})
-    Swag.require(not hud.hasGroup(PrepareGroup))
+    var hud:  DebugDraw.Hud
+    var view: View
+    view.activity.hud = ref hud
+    let log = ref view.activity
+    reportViewPipelines(log, {queued: 3, cooking: 2, cooked: 4})
+    Swag.require(view.cookStats().pipelines.queued == 3 and not hud.hasGroup(PrepareGroup))
 
-    reportViewPipelines(ref activity, {queued: 3, cooking: 2, cooked: 4})
+    reportViewShaders(log, 1, 2)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
-    let waiting = hud.groups[0].rows[0].progress
-    Swag.require(waiting.active == 2 and waiting.done == 0 and waiting.total == 5)
+    Swag.require(hud.groups[0].rows[0].label == "Compiling shaders" and hud.groups[0].rows[0].progress.active == 2)
 
-    reportViewPipelines(ref activity, {cooked: 8, failed: 1})
-    let finished = hud.groups[0].rows[0]
-    Swag.require(finished.finishedAt != 0 and finished.progress.done == 4 and finished.progress.failed == 1 and finished.progress.total == 5)
+    reportViewShaders(log, 3, 0)
+    Swag.require(not hud.hasGroup(PrepareGroup) and view.cookStats().shaders.cooked == 3)
 }
 
 // Completed categories keep their final counts while other kinds continue cooking.
@@ -250,7 +250,7 @@ using Core, Core.Math
 {
     var hud: DebugDraw.Hud
     var activity = ViewActivityLog{hud: ref hud}
-    reportViewShaders(ref activity, 3, 3)
+    reportViewShaders(ref activity, 0, 0)
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     reportViewCook(ref activity, .Textures, .Queued)
@@ -261,7 +261,7 @@ using Core, Core.Math
     Swag.require(started.active == 1 and started.done == 0 and started.total == 2)
 
     reportViewCook(ref activity, .Textures, .Finished)
-    reportViewShaders(ref activity, 4, 3)
+    reportViewShaders(ref activity, 1, 0)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
     reportViewCook(ref activity, .Environment, .Started)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
@@ -351,7 +351,7 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
 
-// An empty streaming queue does not mean the driver has finished preparing materials.
+// An empty streaming queue does not mean that the shaders have finished compiling.
 #test
 {
     var hud:  DebugDraw.Hud
@@ -368,13 +368,12 @@ using Core, Core.Math
     let ticket = observer.begin("material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
     reportViewCook(log, .Shaders, .Finished)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    Swag.require(not hud.hasGroup(PrepareGroup))
     observer.finish(ticket, true)
     Swag.require(not hud.hasGroup(PrepareGroup))
 
     // A queued pipeline given up before it began leaves the total.
     observer.queue(.Queued)
-    Swag.require(hud.hasGroup(PrepareGroup))
     observer.queue(.Dropped)
     Swag.require(view.cookStats().pipelines.queued == 0 and not hud.hasGroup(PrepareGroup))
 }
@@ -391,7 +390,6 @@ using Core, Core.Math
                  active.pipelines.cooking == 1 and
                  active.pipelineName == "Probe trace")
     Swag.require(view.takeActivity() == .Shaders)
-    Swag.require(hud.groups[0].rows[0].label == "Probe trace")
 
     reportViewCook(ref view.activity, .Environment, .Finished)
     endViewPipeline(ref view.activity, started, true)
@@ -402,7 +400,7 @@ using Core, Core.Math
     let failed  = beginViewPipeline(ref view.activity, "Reflection trace")
     let pending = beginViewPipeline(ref view.activity, "Reflection resolve")
     endViewPipeline(ref view.activity, failed, false)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
+    Swag.require(hud.warningCount() == 1)
     Swag.require(hud.warnings[0].text == "Reflection trace: 1 failed")
     endViewPipeline(ref view.activity, pending, true)
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
@@ -420,7 +418,6 @@ using Core, Core.Math
     let bvh   = beginViewPipeline(ref view.activity, "Ray tracing acceleration structures")
     let trace = beginViewPipeline(ref view.activity, "Probe trace")
     Swag.require(bvh != trace and view.cookStats().pipelineName == "Probe trace")
-    Swag.require(hud.groups[0].rows[0].label == "Compiling shaders", "one name cannot stand for several pipelines")
 
     let reflection = beginViewPipeline(ref view.activity, "Reflection trace")
     let resolve    = beginViewPipeline(ref view.activity, "Reflection resolve")
@@ -432,7 +429,6 @@ using Core, Core.Math
     let active = view.cookStats()
     Swag.require(active.pipelines.cooking == 1 and active.pipelines.cooked == 3)
     Swag.require(active.pipelineName == "Ray tracing acceleration structures")
-    Swag.require(hud.groups[0].rows[0].label == active.pipelineName)
 
     discard resetViewCooks(ref view.activity)
     let reset = view.cookStats()

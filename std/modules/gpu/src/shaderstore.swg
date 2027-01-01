@@ -31,7 +31,7 @@ public interface IShaderStore
     mtd compileStage(source: ShaderTextSource)->Array!{u32} fail
     mtd const specializeCompute(text: string, storageBytes: u64, reloaded: bool)->String
     mtd const canCookStage()->bool
-    mtd counts()->struct {compiled: u64, found: u64}
+    mtd counts()->struct {compiled: u64, found: u64, compiling: u32}
     mtd release()
 }
 

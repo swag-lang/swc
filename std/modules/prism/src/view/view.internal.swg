@@ -196,10 +196,10 @@ internal impl View
 
         if view.fallbacks
         {
-            let startupShaders = shaderCompileCount(device)
+            let startupShaders = shaderCompiles(device).compiled
             if startupShaders
             {
-                reportViewShaders(activity, startupShaders, 0)
+                reportViewShaders(activity, cast(u32, startupShaders), 0)
             }
         }
 
@@ -598,7 +598,7 @@ internal impl View
                     cookGeneration = resetViewCooks(activity)
                     output.imageLoads = {}
                     output.meshLoads  = {}
-                    output.shaderBase = shaderCompileCount(device)
+                    output.shaderBase = shaderCompiles(device).compiled
                 }
 
                 scene = #move deref newScene

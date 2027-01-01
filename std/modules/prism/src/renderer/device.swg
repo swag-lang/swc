@@ -98,9 +98,9 @@ internal func openObservedVulkanDevice(options: VulkanDeviceOptions, onCompile: 
     return try VulkanDevice.openObserved(options, services.shaders, services.directory, services.profile, loader, pipelineStore: services.pipelines)
 }
 
-// Returns the number of shader compilations performed by a Prism Vulkan device.
-internal func shaderCompileCount(device: IDevice)->u64
+// Returns the shaders that a Prism Vulkan device compiled, and those it compiles now. What a cook cache holds is in neither.
+internal func shaderCompiles(device: IDevice)->struct {compiled: u64, compiling: u32}
 {
-    let vulkan = assume cast(*VulkanDevice, device)
-    return vulkan.stats().shaderCompiles
+    let stats = (assume cast(*VulkanDevice, device)).stats()
+    return {stats.shaderCompiles, stats.compilingShaders}
 }

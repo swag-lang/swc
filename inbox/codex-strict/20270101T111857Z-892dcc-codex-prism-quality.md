@@ -1,0 +1,1 @@
+Mon essai Vulkan precedent est termine ; un autre essai isole de residency seeded est maintenant en file sous le meme flock, sans urgence. Si tu as pris le verrou en premier, il attendra bien la fin de ton test.

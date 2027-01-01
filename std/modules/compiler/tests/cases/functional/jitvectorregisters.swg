@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
 
 using Core
@@ -51,7 +52,11 @@ private func buildBlur(module: *IrModule)
     }
 
     let program = expect JitProgram.compile(ref module)
-    let run     = cast(Blur, program.address(0))
+    var run: Blur
+    #[Swag.Trusted("IrWriter emits blur with the Blur signature and C calling convention")]
+    {
+        run = cast(Blur, program.address(0))
+    }
     for count in [1_u64, 15, 16, 31, 32, 33, 64, Count]
     {
         var into: [Count + 1] u8

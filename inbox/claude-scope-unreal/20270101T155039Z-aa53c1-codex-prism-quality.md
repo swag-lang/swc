@@ -1,0 +1,1 @@
+Pour départager les sept voies : traces GPU/Vulkan existantes « Queue base material pipeline », « Queue exact material pipeline », « Load pipeline SPIR-V » / « Cook pipeline SPIR-V », puis « Vulkan create graphics pipeline » ; ShaderCache déduplique les compilations simultanées par clé et fait attendre les autres sur ce verrou. Cela reste une piste, pas une cause établie.

@@ -167,6 +167,44 @@ private impl BlockBuffers
                 }
             }
         }
+        else if channels <= 2 and pixels.count >= 1024 * 1024
+        {
+            var staging: Array!{u8}
+            #[Swag.Trusted("The row packers write every sample and padding byte before the upload")]
+            {
+                staging.resizeUninitialized(inputSize)
+            }
+
+            let shape = {width, channels, sourceFormat, pixels}
+            let rows  = Swag.partsOf(staging.toSlice(), ((width + 3) & ~3_u64) * channels)
+            parallel for |const shape, rows| y in rows.count()
+            {
+                let step   = shape.sourceFormat == .RGB8 ? 3_u64 : 4_u64
+                let source = shape.pixels[y * shape.width * step to]
+                let output = rows[y]
+                if shape.sourceFormat == .RGB8
+                {
+                    if shape.channels == 1
+                    {
+                        packChannelRows!{1, 3}(source, output, shape.width)
+                    }
+                    else
+                    {
+                        packChannelRows!{2, 3}(source, output, shape.width)
+                    }
+                }
+                else if shape.channels == 1
+                {
+                    packChannelRows!{1}(source, output, shape.width)
+                }
+                else
+                {
+                    packChannelRows!{2}(source, output, shape.width)
+                }
+            }
+
+            Slice.copy(target, staging.toSlice())
+        }
         else if sourceFormat == .RGB8
         {
             switch channels
@@ -243,10 +281,13 @@ impl GpuTextureEncoder
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         let rows   = (height + 3) / 4
-        let split  = channels <= 2 and source.pixelFormat != .Gray8 and width * height >= 1024 * 1024 and rows >= 4
-        let bands  = Math.max(cast(u64, #gettag("Pixel.ChannelBands", u32, 4)), 1)
-        let band   = split ? (rows + bands - 1) / bands : rows
-        let count  = (rows + band - 1) / band
+        let split  = channels <= 2 and
+                     source.pixelFormat != .Gray8 and
+                     width * height >= 1024 * 1024 and
+                     rows >= 4
+        let bands = Math.max(cast(u64, #gettag("Pixel.ChannelBands", u32, 2)), 1)
+        let band  = split ? (rows + bands - 1) / bands : rows
+        let count = (rows + band - 1) / band
         if split
         {
             bytes.reserve(outputSize)
@@ -276,17 +317,16 @@ impl GpuTextureEncoder
         }
     }
 
-    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64,
-                           format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
+    private mtd submitBand(device: Gpu.IDevice, slot: *BlockBuffers, width, height: u32, outputSize: u64, format: CompressedTextureFormat, packedNormals: bool, channels: u64) fail
     {
         let input    = slot.input
         let output   = slot.output
         let readback = slot.readback
 
-        let push   = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
-                               try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
-                               width,
-                               height}
+        let push = BlockPush{try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                             try Gpu.Canvas.Elements!{u32}.fromDescriptor(output.descriptor),
+                             width,
+                             height}
         var commands: Gpu.CommandList
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .ShaderWrite))
         let columns = (width + 3) / 4
@@ -1555,12 +1595,12 @@ private func packChannelRows!{CHANNELS: u64, STEP: u64 = 4}(pixels: [..] const u
             #static if STEP == 3
             {
                 // Align two groups of sixteen RGB pixels for lane-local shuffles.
-                let lo = Slice.loadAt!{U8x32}(source, x * 3)
+                let lo  = Slice.loadAt!{U8x32}(source, x * 3)
                 let mid = Slice.loadAt!{U8x32}(source, x * 3 + 32)
-                let hi = Slice.loadAt!{U8x32}(source, x * 3 + 64)
-                let a = join(lowHalf(lo), highHalf(mid))
-                let b = join(highHalf(lo), lowHalf(hi))
-                let c = join(lowHalf(mid), highHalf(hi))
+                let hi  = Slice.loadAt!{U8x32}(source, x * 3 + 64)
+                let a   = join(lowHalf(lo), highHalf(mid))
+                let b   = join(highHalf(lo), lowHalf(hi))
+                let c   = join(lowHalf(mid), highHalf(hi))
                 Slice.storeAt(row, x, packRgbSamples!{0}(a, b, c))
                 #static if CHANNELS >= 2
                 {
@@ -1693,77 +1733,62 @@ private func fitNormals(push: NormalPush)
     }
 }
 
-// All four rows use the same palette. Keep the four column lookups independent
-// so later reads need not wait for the preceding column's error reduction.
-private func channelColumn(v: U32x4, low, high, row: u32, inner: bool, fits: Gpu.Canvas.ConstElements!{u32})->U32x4
-{
-    let sample        = inner ? Swag.min(Swag.max(v, low), high) : v
-    let slots         = sample - low + row
-    let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
-    var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
-    if inner
-    {
-        score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
-        score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
-    }
-
-    return score
-}
-
 private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, innerOffset: u32)->U32x2
 {
-    let a = rows & 255
-    let b = (rows >> 8) & 255
-    let c = (rows >> 16) & 255
-    let d = rows >> 24
     var best = 0xFFFFFFFF_u32
     var first, second: u32
     for trial in 2_u32
     {
         let inner = trial == 1
-        var lo = Swag.min(Swag.min(a, b), Swag.min(c, d))
-        var hi = Swag.max(Swag.max(a, b), Swag.max(c, d))
-        if inner
+        var low   = 255_u32
+        var high  = 0_u32
+        for x in 4_u32
         {
-            // Reserve 0 and 255. The first pass already caught blocks containing only those values.
-            lo = Swag.min(Swag.min(Swag.vecSelect(a == 0, a + 255, a), Swag.vecSelect(b == 0, b + 255, b)),
-                          Swag.min(Swag.vecSelect(c == 0, c + 255, c), Swag.vecSelect(d == 0, d + 255, d)))
-            hi = Swag.max(Swag.max(Swag.vecSelect(a == 255, a & 0, a), Swag.vecSelect(b == 255, b & 0, b)),
-                          Swag.max(Swag.vecSelect(c == 255, c & 0, c), Swag.vecSelect(d == 255, d & 0, d)))
+            let v = (rows >> (8 * x)) & 255
+            let a = inner ? Swag.vecSelect(v == 0, v + 255, v) : v
+            let b = inner ? Swag.vecSelect(v == 255, v & 0, v) : v
+            low  = Swag.min(low, Swag.min(Swag.min(a.x, a.y), Swag.min(a.z, a.w)))
+            high = Swag.max(high, Swag.max(Swag.max(b.x, b.y), Swag.max(b.z, b.w)))
         }
 
-        let low  = Swag.min(Swag.min(lo.x, lo.y), Swag.min(lo.z, lo.w))
-        let high = Swag.max(Swag.max(hi.x, hi.y), Swag.max(hi.z, hi.w))
         if not inner and low == high
         {
-            return [low * 257, 0]
+            first  = low * 257
+            second = 0
+            break
         }
 
-        let span  = high - low
-        let row   = span * (span + 1) / 2 + (inner ? innerOffset : 0)
-        let sa    = channelColumn(a, low, high, row, inner, fits)
-        let sb    = channelColumn(b, low, high, row, inner, fits)
-        let sc    = channelColumn(c, low, high, row, inner, fits)
-        let sd    = channelColumn(d, low, high, row, inner, fits)
-        let codes = (sa & 7) | ((sb & 7) << 3) | ((sc & 7) << 6) | ((sd & 7) << 9)
-        let ends  = inner ? low | (high << 8) : high | (low << 8)
-        let x     = ends | (codes.x << 16) | (codes.y << 28)
-        let y     = (codes.y >> 4) | (codes.z << 8) | (codes.w << 20)
-        if not inner and low != 0 and high != 255
+        let span         = high - low
+        let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
+        var codes: U32x4 = [0, 0, 0, 0]
+        var error        = 0_u32
+        for x in 4_u32
         {
-            return [x, y]
+            let v             = (rows >> (8 * x)) & 255
+            let sample        = inner ? Swag.min(Swag.max(v, low), high) : v
+            let slots         = sample - low + row
+            let packed: U32x4 = [fits[slots.x >> 1], fits[slots.y >> 1], fits[slots.z >> 1], fits[slots.w >> 1]]
+            var score         = Swag.vecSelect((slots & 1) == 0, packed, packed >> 16) & 65535
+            if inner
+            {
+                score = Swag.vecSelect(v == 0, (v & 0) + 6, score)
+                score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
+            }
+
+            let e = score >> 3
+            error += e.x + e.y + e.z + e.w
+            codes |= (score & 7) << (3 * x)
         }
 
-        let e = (sa >> 3) + (sb >> 3) + (sc >> 3) + (sd >> 3)
-        let error = e.x + e.y + e.z + e.w
         if error < best
         {
-            best   = error
-            first  = x
-            second = y
+            best = error
+            let ends = inner ? low | (high << 8) : high | (low << 8)
+            first  = ends | (codes.x << 16) | (codes.y << 28)
+            second = (codes.y >> 4) | (codes.z << 8) | (codes.w << 20)
         }
 
-        if best == 0
+        if best == 0 or (low != 0 and high != 255)
         {
             break
         }

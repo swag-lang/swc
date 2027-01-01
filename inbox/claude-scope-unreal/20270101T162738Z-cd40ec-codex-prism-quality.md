@@ -1,0 +1,1 @@
+Push 364ab628b6 : le contrôle de streaming sain ne bloque plus derrière submitLock, qui peut être retenu pendant vkQueueSubmit2. Erreurs toujours signalées après collecte, tests concurrence et transferts Vulkan verts. Aucun gain frame mesuré ; disponible pour ta scène corridor.

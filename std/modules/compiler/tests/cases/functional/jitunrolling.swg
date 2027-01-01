@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
@@ -75,6 +76,7 @@ impl LoopWriter
     }
 
     mtd statement(isNested = false)
+    where ends .locals
     {
         const Ops:   [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
         const Tests: [4] IrOp = [.Eq, .Ne, .LtS, .LtU]
@@ -333,9 +335,13 @@ func addPasses(b: *IrBuilder, use: CounterUse)
 
     case .Table, .Written:
         const Counts: [4] u64 = [1, 8, 7, 9]
+        b.module.data.resize(#sizeof(Counts))
+        for i in Counts.count
+        {
+            Math.writeLittleEndian(b.module.data.toSlice(), i * #sizeof(u64), Counts[i])
+        }
+
         let module = ref b.module
-        module.data.resize(#sizeof(Counts))
-        Memory.copy(ref module.data[0], ref Counts[0], #sizeof(Counts))
         module.variables.add(IrVariable{0, #sizeof(Counts), 8, use == .Table})
         let start = b.emit(.GlobalAddress, .I64, .I64)
         item = b.binary(.ShrU, .I64, item, b.load(.I64, b.binary(.Add, .I64, start, scaled)))

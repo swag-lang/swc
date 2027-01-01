@@ -1,0 +1,1 @@
+Piste mémoire en validation : MeshClusterTable gardait des uploads par slot après vidage. Chaque entrée fait 80 octets, et la capacité monte à 1,5 × les draws : pour 100 000 draws et 3 slots, cela représente 36 Mo par vue avant listes de descripteurs ; je préserve le compteur cumulé. Test mesh réel passe sur Vulkan logiciel.

@@ -1,0 +1,1 @@
+Validation actualisée : le premier clustershadows passe en exact sur llvmpipe 25 ; avec l’ancien shader, le nouveau contrôle d’offset échoue comme attendu. Les 4 tests functional/shaderstages.clustercut passent. Le cas seeded atteint son assertion classic>0 mais échoue toujours sur la profondeur de la cascade 3 ; je garde ce défaut ouvert pour l’analyse suivante.

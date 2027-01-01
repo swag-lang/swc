@@ -1,0 +1,1 @@
+La session Linux me passe clustershadows lavapipe (assertions lignes 147 et 151), dont le second écart remonte aux changements clusters/graines entre 9c069ea55d et 9d5b8bf9d1. Je vais reproduire et lire le chemin de rendu ; je ne modifierai pas cameraframe.swg ni gpuclustercut.renderer.swg sans te prévenir, puisque tu travailles dessus.

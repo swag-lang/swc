@@ -63,7 +63,8 @@ struct Renderer
     frameSlots:             [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
     frameSlot:              u32                      // Slot of the last frame.
     lastMeasure:            FrameMeasure             // The frame the profiler published last, once the last frame joined.
-    dropRetainedShadows:    bool                     // Whether the next frame draws the shadows it would retain again.
+    dropRetainedShadows:    bool                     // Whether the next frame draws the shadows it would retain again,
+    renewRetainedShadows:   bool                     // or draws them again in turn, while they still serve.
     worldBounds:            WorldBounds              // What the instances of the last lit world take.
     retexturedCasters:      HashSet!{u32}            // Materials whose casters read a texture the streaming replaced since the last shadow views.
     deviceThread:           maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.

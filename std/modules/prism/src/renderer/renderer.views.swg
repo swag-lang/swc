@@ -601,13 +601,24 @@ private impl Renderer
     {
         if .dropRetainedShadows
         {
-            .shadows.retainedViews = 0
+            .shadows.dropsViews = true
             for slot in .views where slot.state
             {
-                slot.state!.shadows.retainedViews = 0
+                slot.state!.shadows.dropsViews = true
             }
 
             .dropRetainedShadows = false
+        }
+
+        if .renewRetainedShadows
+        {
+            .shadows.renewsViews = true
+            for slot in .views where slot.state
+            {
+                slot.state!.shadows.renewsViews = true
+            }
+
+            .renewRetainedShadows = false
         }
 
         if not .imageStreaming and not .meshStreaming and not .rayScene.uploaded

@@ -323,6 +323,9 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
 
     // Level zero, every level resident.
     var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    // Exercise the classic-level fallback: a usable cluster hierarchy draws its pages directly.
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    (unwrap renderer.meshStreaming).meshes[0].clustersFailed = true
     renderer.setMeshLevelFade(4, .Frames)
     renderer.setMeshLevelError(0)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)

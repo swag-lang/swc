@@ -806,3 +806,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   another frame.
 - Done when: a view whose pages still wait shows softer shadows, never a lit rectangle.
 - Related: std.prism.shadows.005, std.prism.shadows.006
+
+### std.prism.shadows.025 — Refresh virtual shadows when HLOD casters change
+
+- Tags: #bug #validate #gpu #rendering #3d #streaming
+- Evidence: On Windows Vulkan, `hlod.shadows.swg:8` passes its non-virtual path but the
+  virtual path shows the previous caster set on the first frame after the HLOD transition.
+  RTX 4050 and Iris Xe both left the opening dark at step 1; RTX also left it lit at
+  step 4, and the next retained frame differed. The failure occurs at `334ba8e0a2`,
+  which introduced the test, and at `7282126b49`. At `e8aeac52f8`, Iris Xe and llvmpipe
+  pass, while RTX 4050 still fails. The cause is not yet known.
+- Next: Trace caster changes, page invalidation, demand and page draws across that frame;
+  compare against the non-virtual path before changing the retained-page policy.
+- Done when: Both adapters show the new caster set on the transition frame and the next
+  retained frame matches it, without refreshing unrelated pages.

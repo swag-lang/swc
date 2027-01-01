@@ -251,16 +251,16 @@ internal impl Renderer
         if pass == .Shadow and .activeView.isValid()
         {
             let cache = ref .viewState.shadowPipelines
-            return try .drawableMaterial(cache, ref .materials[gpu.material], key, cache.find(key), baseOnly, profileParent)
+            return try .drawableMaterial(cache, ref .materials[gpu.material], gpu.shown, key, cache.find(key), baseOnly, profileParent)
         }
 
         let previous = gpu.pipelines[slot]
         if previous != PipelineCache.Missing and .pipelines.key(previous).matches(key)
         {
-            return try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, previous, baseOnly, profileParent)
+            return try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], gpu.shown, key, previous, baseOnly, profileParent)
         }
 
-        let index = try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, .pipelines.find(key), baseOnly, profileParent)
+        let index = try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], gpu.shown, key, .pipelines.find(key), baseOnly, profileParent)
         if .pipelines.key(index).matches(key)
         {
             gpu.pipelines[slot] = index
@@ -272,7 +272,10 @@ internal impl Renderer
     // Returns the variant to draw for `key`, and requests the exact one. The shared fallback goes first
     // in the queue: otherwise a cold scene can show only its sky while resident geometry waits behind
     // many expensive cooks.
-    mtd drawableMaterial(cache: *PipelineCache, material: *GpuMaterial, key: ShaderKey, exact: u32, baseOnly: bool, profileParent: ProfileJob = {})->u32 fail
+    //
+    // A surface that is already in the picture, `shown`, stays there with the fallback. Another one waits for
+    // its own pipeline when its shaders are in the cache.
+    mtd drawableMaterial(cache: *PipelineCache, material: *GpuMaterial, shown: bool, key: ShaderKey, exact: u32, baseOnly: bool, profileParent: ProfileJob = {})->u32 fail
     {
         let missing = PipelineCache.Missing
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
@@ -280,20 +283,21 @@ internal impl Renderer
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
             let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
-            let drawable = try .drawableMaterial(cache, material, normal, original, baseOnly, profileParent)
+            let drawable = try .drawableMaterial(cache, material, shown, normal, original, baseOnly, profileParent)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
         }
 
         if not .deferredPipelines or
            not .deferredPipelines.usesFallbackShaders() or
-           not ShaderKey.samplesOf(key.bits) or
-           key.pass() == .VisibilityResolve
+           not ShaderKey.samplesOf(key.bits)
         {
             return exact != missing ? exact : cache.add(key, try .compile(key, profileParent: profileParent))
         }
 
-        let camera = isCameraPass(key.pass())
-        let last   = ref material.readyPipelines[cast(u32, key.pass()) * 2 + (key.has(ShaderKey.DeformedBit) or key.has(ShaderKey.PagedBit) ? 1 : 0)]
+        // The resolve has no neutral permutation: the forward pass shades the surface until it is there.
+        let resolves = key.pass() == .VisibilityResolve
+        let camera   = resolves or isCameraPass(key.pass())
+        let last     = ref material.readyPipelines[cast(u32, key.pass()) * 2 + (key.has(ShaderKey.DeformedBit) or key.has(ShaderKey.PagedBit) ? 1 : 0)]
         if exact != missing and try .materialPipelineReady(exact, cache, optional: true)
         {
             if camera
@@ -302,6 +306,12 @@ internal impl Renderer
             }
 
             return exact
+        }
+
+        if resolves
+        {
+            let own = exact != missing ? exact : cache.add(key, try .compile(key, profileParent: profileParent))
+            return try .keepsLast(deref last, cache, key) ? deref last - 1 : own
         }
 
         let shader = key.fallback()
@@ -341,10 +351,7 @@ internal impl Renderer
             return fallback
         }
 
-        // A surface keeps its look when only its textures or its dither change, provided its
-        // last pipeline has not failed since it was drawn.
-        if deref last and cache.key(deref last - 1).sharesLook(key) and
-           try .materialPipelineReady(deref last - 1, cache, optional: true)
+        if try .keepsLast(deref last, cache, key)
         {
             return deref last - 1
         }
@@ -352,7 +359,16 @@ internal impl Renderer
         // The fallback stands in for a compilation. A material whose shaders are in the cache only
         // waits for the driver: the camera draws the surface once its own pipeline is there. One
         // that is already in the picture stays there.
-        return material.shown or .deferredPipelines.isCompiling(cache.handle(own)) ? fallback : own
+        return shown or .deferredPipelines.isCompiling(cache.handle(own)) ? fallback : own
+    }
+
+    // Reports whether a surface keeps its look with `last`, one more than the index of its last ready
+    // pipeline, while that of `key` is built, provided it has not failed since it was drawn.
+    private mtd keepsLast(last: u32, cache: *const PipelineCache, key: ShaderKey)->bool fail
+    {
+        return last != 0 and
+               cache.key(last - 1).sharesLook(key) and
+               try .materialPipelineReady(last - 1, cache, optional: true)
     }
 
     // Passes that draw a surface only once all its pipelines are ready ([[cameraPipelinesReady]]).
@@ -728,3 +744,4 @@ internal impl Renderer
         return result
     }
 }
+

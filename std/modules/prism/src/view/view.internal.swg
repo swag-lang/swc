@@ -261,7 +261,7 @@ internal impl View
         // before trusting tiles produced by the previous pipeline.
         if view.fallbacks and fallbacksChanged(vulkan, ref output.swappedPipelines)
         {
-            renderer.dropRetainedShadows = true
+            renderer.renewRetainedShadows = true
         }
 
         let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()

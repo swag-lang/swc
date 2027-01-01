@@ -300,9 +300,15 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     Swag.require(renderer.shadowTriangles == finest)
     Swag.require(retainShadows(ref renderer, ref world, camera, target))
 
-    // Without room to keep what nothing asks for, every frame draws and asks again.
+    // Without room to keep what nothing asks for, the atlas keeps complete shadows, whose casters no
+    // longer ask for levels.
     renderer.setMeshMemoryBudget(1)
-    Swag.require(not retainShadows(ref renderer, ref world, camera, target))
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+    for _ in 2 * ShadowView.RetainedPlans
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(drawnShadowViews(ref renderer) == 0)
+    }
 }
 
 // A caster whose geometry leaves keeps its shadow, and one that gains any detail, or its first

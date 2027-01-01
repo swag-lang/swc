@@ -777,6 +777,7 @@ private impl Renderer
         slot.bounds           = {}
         slot.completed        = completed
         slot.dropShadows      = .dropRetainedShadows
+        slot.renewShadows     = .renewRetainedShadows
         slot.residentMeshSample.store(Swag.U64.Max)
         // While a frame owns the streamer, use only its observation at a safe boundary.
         // A scene job may change the catalog before that frame makes a new observation.
@@ -789,6 +790,7 @@ private impl Renderer
         slot.early            = overlapped and previous.pending and streamingIdle and .preparesEarly(ref slot.request.settings)
         slot.table            = slot.early ? 1 - previous.table : previous.table
         .dropRetainedShadows  = false
+        .renewRetainedShadows = false
         slot.declared.reset()
         if previous.pending
         {
@@ -857,7 +859,12 @@ private impl Renderer
 
             if slot.dropShadows
             {
-                renderer.shadows.retainedViews = 0
+                renderer.shadows.dropsViews = true
+            }
+
+            if slot.renewShadows
+            {
+                renderer.shadows.renewsViews = true
             }
 
             renderer.beginPreparation(world, frame, ref slot.bounds)
@@ -920,7 +927,7 @@ private impl Renderer
         {
             defer #fail
             {
-                renderer.shadows.retainedViews = 0
+                renderer.shadows.dropsViews = true
                 renderer.shadows.virtual.invalidateDrawn()
             }
 
@@ -1101,7 +1108,7 @@ private impl Renderer
         {
             // A job the draw spawned may have failed after the draw itself returned.
             .frameProfiler.abandonFrame()
-            .shadows.retainedViews = 0
+            .shadows.dropsViews = true
             .shadows.virtual.invalidateDrawn()
         }
 

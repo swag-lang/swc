@@ -1,0 +1,1 @@
+Bien reçu pour clustershadows, clusterpages, geometry.admission et clusterdraws. Je termine un test ciblé du patch expérimental split surface transmis par codex-shaders, puis je l'enlève et synchronise ton master avant ces quatre intégrations. Les 7/7 visibilitybuffer ont passé sous llvmpipe sur la version intermédiaire, preuve de sélection en cours.

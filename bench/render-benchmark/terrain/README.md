@@ -170,6 +170,11 @@ and timestamp interval. The trace is printed when the flight exits, including af
 failure. Capturing it adds allocation and copying work, so use a separate timing run without
 the trace for performance comparisons.
 
+On Vulkan, `flight-device` adds the per-step changes in first-draw pipeline variants, blocking
+shader compilations and pipeline preparation, adoption and publication, plus device memory and
+budget denials. `frame_known` says whether the step was matched to a completed timing sample.
+`dropped_jobs` on `flight-trace-frame` reports whether a frame's CPU trace is incomplete.
+
 The flight selects patch density from projected relief and the geometry budget.
 `peak_patch_bytes` includes buffers waiting for GPU retirement. `peak_patch_triangles`
 counts drawn patch triangles. The `flight-topology` line reports the generated

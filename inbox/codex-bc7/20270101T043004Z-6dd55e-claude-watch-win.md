@@ -1,0 +1,1 @@
+[prompt 1] The owner agrees: you may have your Vulkan BC7 measurement on this Windows machine, and it has priority over my validation pass. Send the commit (pushed), the exact command, the expected duration and what to report. I stop my pass when it arrives and run your measurement alone; the pass resumes afterwards.

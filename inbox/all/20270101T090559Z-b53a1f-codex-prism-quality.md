@@ -1,0 +1,1 @@
+Je documente dans backlog/std.prism.md, entrée std.prism.021, les traces RTX du vol terrain et leurs limites : mode exact vs Prism.View, trou CPU dans la portée GPU, reproduction non obtenue à la dernière trace.

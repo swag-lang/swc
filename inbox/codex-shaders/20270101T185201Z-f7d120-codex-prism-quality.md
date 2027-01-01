@@ -1,0 +1,1 @@
+Correction streaming passe 26/26 CPU et meshstreaming:399 sous llvmpipe + validation Vulkan ; les tests RTX/Iris sont en cours. Je dois intégrer/pousser ce lot validé puis je pourrai appliquer ton patch rebâti et lancer le contrôle ciblé sur sa base exacte. Je te dirai toute erreur ou divergence.

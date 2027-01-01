@@ -75,6 +75,7 @@ def measure(exes, runs, cpu):
     The order is reversed every other turn, so that a slow moment of the machine reaches all of them alike.
     """
     best, outputs = {}, {}
+    expected = None
     prefix = ['taskset', '-c', str(cpu)] if cpu is not None and shutil.which('taskset') else []
     order = list(exes)
     for run in range(runs):
@@ -82,6 +83,15 @@ def measure(exes, runs, cpu):
             start = time.perf_counter()
             process = subprocess.run(prefix + [str(exes[tag])], capture_output=True, text=True)
             elapsed = (time.perf_counter() - start) * 1000
+            if process.returncode:
+                raise RuntimeError(f'{tag}: exit {process.returncode}: {process.stderr.strip()}')
+            output = process.stdout.split()
+            if not output:
+                raise RuntimeError(f'{tag}: no output')
+            if expected is None:
+                expected = output
+            elif output != expected:
+                raise RuntimeError(f'{tag}: output {output} differs from {expected}')
             best[tag] = min(best.get(tag, elapsed), elapsed)
             outputs[tag] = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
     return best, outputs
@@ -163,8 +173,14 @@ def run_kernels(args, compiler, env):
         work = Path(temp)
         for kernel in args.kernels.split(','):
             exes = {tag: build(tag, kernel, work, compiler, env) for tag in tags}
-            best, outputs = measure({tag: exe for tag, exe in exes.items() if exe is not None}, args.runs, args.cpu)
-            cells = [f'{best[tag]:.0f}' if tag in best else 'build-failed' for tag in tags]
+            missing = [tag for tag, exe in exes.items() if exe is None]
+            if missing:
+                raise RuntimeError(f'{kernel}: build failed for {", ".join(missing)}')
+            try:
+                best, outputs = measure(exes, args.runs, args.cpu)
+            except RuntimeError as error:
+                raise RuntimeError(f'{kernel}: {error}') from error
+            cells = [f'{best[tag]:.0f}' for tag in tags]
             print(f'{kernel}\t' + '\t'.join(cells), flush=True)
             print(f'  swag output: {outputs.get("swag", "")}   release-safe output: {outputs.get("release-safe", "")}'
                   f'   reference output: {outputs.get("gcc-O2", "")}', file=sys.stderr)

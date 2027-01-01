@@ -88,6 +88,27 @@ func scalarFit(palette: u64, value: u32)->u32
     }
 }
 
+// A mixed binary mask has no interior endpoints. The full palette fits
+// exactly, with selector zero for 255 and selector one for zero.
+#test
+{
+    var pixels: [16] u32
+    var bytes:  [8] u8
+    for mask in 1_u32 until 65535
+    {
+        var expected = 255_u64
+        for i in 16_u32
+        {
+            let code = (mask >> i) & 1
+            pixels[i] = code == 0 ? 255 : 0
+            expected |= cast(u64, code) << (16 + 3 * i)
+        }
+
+        TextureBlocks.encodeBc4Block!{0}(pixels, bytes)
+        Swag.require(TextureBlocks.loadAlphaBits(bytes) == expected)
+    }
+}
+
 // Compare packed selectors against the decoded palette for every offset.
 // Shift the endpoints off zero where possible to exercise the SIMD ranking.
 #test

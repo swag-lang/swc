@@ -75,3 +75,59 @@ both runs of every case listed. The 2048 RGBA8 BC5 samples varied
 from 336 to 427 microseconds, so the percentage is an estimate.
 The separate Linux sweep also matched RGB8 and RGBA8 outputs for
 both formats at all nine sizes from 2048 through 4096.
+
+## SIMD scoring of the reserved palette
+
+The reference in this series is 402648d62a on the same Windows
+i7-13700H. Each timing cell shows two p50 values in microseconds from
+separate runs. Lower is better. Use comparisons within this series.
+
+- C (65ef7aada4) loaded adjacent RGBA8 blocks into the two halves of
+  a 256-bit register. It slowed BC5 at 2048 and was discarded.
+- D (2345c1aefe) restored the single-block loader and replaced the
+  scalar score tables with SIMD selection and squared-error sums.
+- E (eaff65dff8) separates the comparison of the two palettes from
+  the common path and inlines selector lookup and packing.
+
+### Avocado maps
+
+The --large benchmark uses the original maps at 2048 and repeats
+them at 4096. The last column compares E against the reference using
+the mean of each pair of medians. Negative reductions indicate a slowdown.
+
+| Side | Source | Output | Reference | C | D | E | Time reduction |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4096 | RGBA8 | BC4 | 1302 / 1390 | 1364 / 1343 | 1334 / 1376 | 1339 / 1384 | -1.2% |
+| 4096 | RGBA8 | BC5 | 1757 / 1672 | 1721 / 1713 | 1728 / 1729 | 1726 / 1723 | -0.6% |
+| 4096 | RGB8 | BC4 | 1383 / 1355 | 1334 / 1334 | 1338 / 1432 | 1307 / 1330 | 3.7% |
+| 4096 | RGB8 | BC5 | 2025 / 2141 | 2096 / 2034 | 2052 / 2111 | 1972 / 2025 | 4.1% |
+| 2048 | RGBA8 | BC4 | 237 / 222 | 251 / 229 | 245 / 245 | 222 / 254 | -3.7% |
+| 2048 | RGBA8 | BC5 | 383 / 376 | 452 / 441 | 402 / 439 | 315 / 393 | 6.7% |
+| 2048 | RGB8 | BC4 | 368 / 348 | 370 / 362 | 415 / 365 | 348 / 373 | -0.7% |
+| 2048 | RGB8 | BC5 | 586 / 559 | 563 / 583 | 568 / 563 | 552 / 566 | 2.4% |
+| 2048 | Gray8 | BC4 | 333 / 324 | 323 / 342 | 349 / 332 | 339 / 343 | -3.8% |
+| 2048 | RGBA8 | XYZ | 543 / 551 | 664 / 651 | 543 / 585 | 524 / 548 | 2.0% |
+
+### Blocks containing both extremes
+
+The --extremes benchmark from 61813521a1 injects 0 and 255 into two
+texels per channel in every block before encoding. The reserved palette
+can represent these exactly. This synthetic input deliberately exercises
+the second fit more often than the original images. The reference
+uses the same benchmark with the earlier encoder.
+
+| Side | RGBA8 output | Reference | D | E | Time reduction |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 4096 | BC4 | 3840 / 3603 | 2277 / 2223 | 2323 / 2328 | 37.5% |
+| 4096 | BC5 | 6987 / 6842 | 4476 / 4300 | 4436 / 4348 | 36.5% |
+| 2048 | BC4 | 982 / 939 | 612 / 575 | 613 / 585 | 37.6% |
+| 2048 | BC5 | 1807 / 1711 | 1155 / 1132 | 1140 / 1133 | 35.4% |
+
+E reduced encoding time by 35 to 38% on the synthetic inputs. On the
+original maps, the 4096 RGBA8 timings stayed within 1.2% of the
+reference. At 2048 the BC5 medians varied from 315 to 393 microseconds.
+Two runs do not establish a general speedup on those maps.
+
+All 28 original hashes matched the reference for C, D and E. All four
+synthetic hashes matched for D and E. E was retained for its improvement
+on blocks with extremes and its elimination of the runtime score tables.

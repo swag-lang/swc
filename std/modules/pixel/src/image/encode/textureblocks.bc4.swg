@@ -79,6 +79,7 @@ private func paletteRows(weights: [..] const u32, divisor: u32)->[256] Simd.U8x1
 private const Whole = #run paletteRows(WholeWeights, 7)
 private const Inner = #run paletteRows(InnerWeights, 5)
 
+#[Swag.Inline]
 private func bc4Codes!{INNER: bool}(offsets: Simd.U8x16, span: u8)->Simd.U8x16
 {
     if span < 16
@@ -105,6 +106,7 @@ private func squaredError(samples, decoded: Simd.U8x16)->s32
 
 // Each pair fits in six bits and each row in twelve. Both multiply-add
 // stages are exact even with the signed saturation of the byte operation.
+#[Swag.Inline]
 private func packCodes(codes: Simd.U8x16)->u64
 {
     const Pairs: Simd.S8x16 = [1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8]
@@ -137,33 +139,43 @@ func encodeBc4Samples(values: Simd.U8x16, target: [..] u8)
         return
     }
 
-    let span    = high - low
+    let span = high - low
+    if span <= 7 or (low != 0 and high != 255)
+    {
+        let codes = bc4Codes!{false}(values - Simd.splat(low), span)
+        Slice.storeAt(target, 0, ends | packCodes(codes))
+        return
+    }
+
+    Slice.storeAt(target, 0, fitReserved(values, low, span, ends))
+}
+
+// Compare errors only when an endpoint can use a reserved selector.
+// A nonzero error guarantees an interior sample for the second fit.
+private func fitReserved(values: Simd.U8x16, low, span: u8, ends: u64)->u64
+{
     let offsets = values - Simd.splat(low)
     let codes   = bc4Codes!{false}(offsets, span)
-    if span > 7 and (low == 0 or high == 255)
+    let error   = squaredError(offsets, Simd.shuffle(Whole[span], codes + 8))
+    if error
     {
-        let error = squaredError(offsets, Simd.shuffle(Whole[span], codes + 8))
-        if error
+        // Map both extremes to offset zero for scoring. Their reserved
+        // selectors reproduce them exactly, independent of the inner span.
+        let zeros   = values == 0
+        let ones    = values == 255
+        let first   = Simd.minimum(values | zeros)
+        let last    = Simd.maximum(values & (values != 255))
+        let range   = last - first
+        let samples = Simd.subSaturating(values, Simd.splat(first)) & (values != 255)
+        let inner   = bc4Codes!{true}(samples, range)
+        let decoded = Simd.shuffle(Inner[range], inner + 8)
+        if squaredError(samples, decoded) < error
         {
-            // A nonzero error guarantees at least one interior sample.
-            // Reserved texels contribute zero to the alternate error.
-            let zeros = values == 0
-            let ones  = values == 255
-            let first = Simd.minimum(values | zeros)
-            let last  = Simd.maximum(values & (values != 255))
-            let range = last - first
-            let samples = Simd.subSaturating(values, Simd.splat(first)) & (values != 255)
-            let inner = bc4Codes!{true}(samples, range)
-            let decoded = Simd.shuffle(Inner[range], inner + 8)
-            if squaredError(samples, decoded) < error
-            {
-                let selected = Simd.select(zeros, Simd.splat(6_u8), Simd.select(ones, Simd.splat(7_u8), inner))
-                let palette = cast(u64, first) | (cast(u64, last) << 8)
-                Slice.storeAt(target, 0, palette | packCodes(selected))
-                return
-            }
+            let selected = Simd.select(zeros, Simd.splat(6_u8), Simd.select(ones, Simd.splat(7_u8), inner))
+            let palette  = cast(u64, first) | (cast(u64, last) << 8)
+            return palette | packCodes(selected)
         }
     }
 
-    Slice.storeAt(target, 0, ends | packCodes(codes))
+    return ends | packCodes(codes)
 }

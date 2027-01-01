@@ -5126,7 +5126,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Compiler_Driver_displayPath" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Driver.displayPath</span> <a class="api-item-permalink" href="#Compiler_Driver_displayPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L305">src</a></div>
+<div class="api-item api-item-alias"><span id="Compiler_Driver_displayPath" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Driver.displayPath</span> <a class="api-item-permalink" href="#Compiler_Driver_displayPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L321">src</a></div>
 <p>Returns a path as the records show it: relative to a root when it is inside, else unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> displayPath = <span class="SCst"><a href="swag.runtime.html#Swag_Compiler">Compiler</a></span>.displayPath</span></div>
 </section>
@@ -5450,12 +5450,12 @@ changes.<span class="SFct">read</span>(output, <span class="SKwd">try</span> <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Compiler_Driver_Output" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Driver.Output</span> <a class="api-item-permalink" href="#Compiler_Driver_Output" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L7">src</a></div>
+<div class="api-item api-item-alias"><span id="Compiler_Driver_Output" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Driver.Output</span> <a class="api-item-permalink" href="#Compiler_Driver_Output" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L8">src</a></div>
 <p>Receives the text of the driver, one or several whole lines at a time.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">Output</span> = <span class="SKwd">func</span>||(text: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_Driver_RecordWriter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Driver.RecordWriter</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L32">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_Driver_RecordWriter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Driver.RecordWriter</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L33">src</a></div>
 <p>Writes what a command reports, one plain ASCII record per line.</p>
 <p>It writes the records of <span class="code-inline">swc</span>. A record that starts in the first column can be followed by indented lines, which belong to it:</p>
 <div class="code-block"><span class="SCde">&lt;path&gt;:&lt;line&gt;:&lt;column&gt;-&lt;end&gt;: error[&lt;id&gt;]: &lt;message&gt;
@@ -8947,7 +8947,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Compiler_Driver_Outcome" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Driver.Outcome</span> <a class="api-item-permalink" href="#Compiler_Driver_Outcome" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L10">src</a></div>
+<div class="api-item api-item-enum"><span id="Compiler_Driver_Outcome" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Driver.Outcome</span> <a class="api-item-permalink" href="#Compiler_Driver_Outcome" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L11">src</a></div>
 <p>Tells how a stage or a command ended.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Outcome</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -12078,15 +12078,18 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">absolutePath</span>(directory, path: <span class="STpe">string</span>, resolveParentLinks = <span class="SKwd">true</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendAscii" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendAscii</span> <a class="api-item-permalink" href="#Compiler_Driver_appendAscii" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L288">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendAscii" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendAscii</span> <a class="api-item-permalink" href="#Compiler_Driver_appendAscii" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L303">src</a></div>
 <p>Appends text with each byte that is not printable ASCII as <span class="code-inline">\xNN</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendAscii</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, value: <span class="STpe">string</span>)</span></div>
+<p>Appending may reallocate <span class="code-inline">text</span>'s buffer and invalidates views into it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendAscii</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, value: <span class="STpe">string</span>)
+    <span class="SLgc">where</span> ends text.buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L162">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L166">src</a></div>
 <p>Appends one diagnostic, with the notes that follow it, as the records that show it.</p>
-<p>The notes come before the helps, so that what explains an error stays next to it.</p>
+<p>Appending may reallocate <span class="code-inline">text</span>'s buffer and invalidates views into it. The notes come before the helps, so that what explains an error stays next to it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendDiagnostic</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, root: <span class="STpe">string</span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, items: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Diagnostic">Diagnostic</a></span>)
+    <span class="SLgc">where</span> ends text.buffer
     <span class="SLgc">where</span> ends file</span></div>
 </section>
 <section class="api-symbol">
@@ -12097,21 +12100,26 @@ entry = moved[entry]</span></div>
     <span class="SLgc">where</span> ends result</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendError</span> <a class="api-item-permalink" href="#Compiler_Driver_appendError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L261">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendError</span> <a class="api-item-permalink" href="#Compiler_Driver_appendError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L270">src</a></div>
 <p>Appends an error of the driver about a place of a source.</p>
+<p>Appending may reallocate <span class="code-inline">text</span>'s buffer and invalidates views into it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendError</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, root: <span class="STpe">string</span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, start, length: <span class="STpe">u32</span>, id, message: <span class="STpe">string</span>)
+    <span class="SLgc">where</span> ends text.buffer
     <span class="SLgc">where</span> ends file</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendField</span> <a class="api-item-permalink" href="#Compiler_Driver_appendField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L336">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendField</span> <a class="api-item-permalink" href="#Compiler_Driver_appendField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L354">src</a></div>
 <p>Appends one field of a titled group, as <span class="code-inline">  label: value</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendField</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, label, value: <span class="STpe">string</span>)</span></div>
+<p>Appending may reallocate <span class="code-inline">text</span>'s buffer and invalidates views into it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendField</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, label, value: <span class="STpe">string</span>)
+    <span class="SLgc">where</span> ends text.buffer</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendRange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendRange</span> <a class="api-item-permalink" href="#Compiler_Driver_appendRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L275">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendRange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendRange</span> <a class="api-item-permalink" href="#Compiler_Driver_appendRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L287">src</a></div>
 <p>Appends the place of a range of a source, as <span class="code-inline">path:line:column-end</span>.</p>
-<p>A column counts characters from one, and a tab reaches the next multiple of four. <span class="code-inline">end</span> is the column that follows the range, or its first line when it holds several.</p>
+<p>Appending may reallocate <span class="code-inline">text</span>'s buffer and invalidates views into it. A column counts characters from one, and a tab reaches the next multiple of four. <span class="code-inline">end</span> is the column that follows the range, or its first line when it holds several.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendRange</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, start, length: <span class="STpe">u32</span>, path: <span class="STpe">string</span> = <span class="SStr">""</span>)
+    <span class="SLgc">where</span> ends text.buffer
     <span class="SLgc">where</span> ends file</span></div>
 </section>
 <section class="api-symbol">
@@ -12126,12 +12134,12 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">collectPaths</span>(options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_countText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.countText</span> <a class="api-item-permalink" href="#Compiler_Driver_countText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L308">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_countText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.countText</span> <a class="api-item-permalink" href="#Compiler_Driver_countText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L324">src</a></div>
 <p>Returns a number with its unit, as in <span class="code-inline">1 file</span> and <span class="code-inline">3 files</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">countText</span>(value: <span class="STpe">u64</span>, unit: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_durationText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.durationText</span> <a class="api-item-permalink" href="#Compiler_Driver_durationText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L314">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_durationText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.durationText</span> <a class="api-item-permalink" href="#Compiler_Driver_durationText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L330">src</a></div>
 <p>Returns a duration in microseconds as the lines of the stages show it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">durationText</span>(microseconds: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
@@ -12148,7 +12156,7 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">formatSources</span>(options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, paths: [..] <span class="SKwd">const</span> <span class="SCst"><a href="std.core.html#Core_String">String</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_nextDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.nextDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_nextDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L126">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_nextDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.nextDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_nextDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L127">src</a></div>
 <p>Returns the index that follows the diagnostic at <span class="code-inline">first</span>, its notes and its helps.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">nextDiagnostic</span>(list: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_DiagnosticList">DiagnosticList</a></span>, first: <span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -12555,24 +12563,24 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toText</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_diagnostics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.diagnostics</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_diagnostics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_diagnostics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.diagnostics</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_diagnostics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L50">src</a></div>
 <p>Writes every diagnostic of a source.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">diagnostics</span>(file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, list: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_DiagnosticList">DiagnosticList</a></span>)
     <span class="SLgc">where</span> ends file</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.error</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L69">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.error</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L70">src</a></div>
 <p>Writes an error that concerns no source.</p>
 <p><span class="code-inline">note</span> gives more facts and <span class="code-inline">help</span> what the reader can do; both can be left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">error</span>(id, message: <span class="STpe">string</span>, note = <span class="SStr">""</span>, help = <span class="SStr">""</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_stage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.stage</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_stage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_stage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.stage</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_stage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L88">src</a></div>
 <p>Writes the line that ends a stage. An empty part is left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stage</span>(name: <span class="STpe">string</span>, outcome: <span class="SCst"><a href="#Compiler_Driver_Outcome">Outcome</a></span>, parts: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, elapsed: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.write</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L115">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.write</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L116">src</a></div>
 <p>Writes text that is already a sequence of whole lines.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(text: <span class="STpe">string</span>)</span></div>
 </section>

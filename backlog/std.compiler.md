@@ -1260,7 +1260,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   storage that `add` ended). The same sequence in a module that imports core is accepted.
 - Evidence: with the mark, `core/src/text/namefilter.swg` has ten refusals of its own, over borrowed arguments and `keeps`
   of `any RegExp` without an `apart from` clause.
-- Next: reduce the `dynamicstorage` refusal in a module that compiles the source of `Array`.
+- Evidence: strict `core/src/slice/treat.swg` refuses generic `Slice.map`, `reduce` and `fold` instantiations where callbacks
+  return one of their arguments, despite clauses relating results to their input values and callbacks. The existing
+  instantiations are in `core/tests/cases/functional/clauses.swg`.
+- Next: reduce the `dynamicstorage` refusal and the generic callback-return case in the modules that compile these definitions.
 - Done when: each case is accepted, or its message says what to write, and the two core sources are marked.
 
 ### std.compiler.142 — Specialize dispatch through immutable instruction records
@@ -1293,3 +1296,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   region. Both take a `u32`.
 - Next: choose between refusing the second declaration and stating in the reference that the file comes first.
 - Done when: the reference and `declareUnique` say the same thing, with a test of two files.
+
+### std.compiler.144 — Check generic slice copies and effects in their defining module
+
+- Tags: #bug #compiler #safety
+- Evidence: marking `core/src/slice/places.swg` strict refuses generic `copyElements` for `ValueMapEntry` because a nested
+  value view remains after assignment, and for `Option` because `target` needs `keeps source.help`. `initSlots<String>`
+  also refuses `Swag.init` on a raw slice because the checker cannot prove each object's lifetime starts once.
+- Evidence: the same pass reports `Array.add` as taking any lock in functions that never lock across generic core call sites.
+- Next: reduce one generic copy, one `initSlots` call and one `Array.add` effect under `tests/strict`; establish the intended clauses or checker rule before marking the source.
+- Done when: each reduced valid use is accepted and invalid lifetime/effect cases remain refused.

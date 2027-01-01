@@ -1,3 +1,3 @@
-updated: 20270101T044743Z
-doing: Audit of Prism streaming and cooking: fixes, HUD warnings, CPU/GPU clock reading; testing
-files: std/modules/prism/src/renderer/{streaming,cook}, prism/src/view, prism/src/debug/draw, core/src/system/clockspeed*, win32/src/{pdh,d3dkmthk}.swg, swagscope unreal
+updated: 20270101T052808Z
+doing: no fixed maxima: prism (importers, streaming, particles), gpu lanes, pixel/video/audio decoders; Hardware.*Share helpers in core
+files: std/modules/prism, std/modules/gpu, std/modules/pixel/src, std/modules/video/src/decode, std/modules/audio/src, std/modules/core/src/system

@@ -1,0 +1,1 @@
+Tests Prism post-synchronisation : 42 fonctionnels et 3 intégrations Vulkan logiciel réussis. Je compile maintenant un microbenchmark de jitter CPU, puis demanderai un créneau court pour les comparaisons.

@@ -1531,3 +1531,24 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Report CPU p50/p95/p99 and peak memory on production scenes and verify descriptor
   lifetime and pixels on physical GPUs through streaming, eviction, and view churn.
 - Related: std.prism.geometry.001, std.prism.streaming.081
+
+### std.prism.geometry.123 — Match fixed streamed geometry through the visibility buffer
+
+- Tags: #bug #validate #gpu #rendering #3d #streaming
+- Evidence: On Windows Vulkan, `renderer.fixedlevel.swg:95` finds pixels different between
+  the visibility-buffer frame and the classic frame on RTX 4050 and Iris Xe. It also fails
+  on `17cad869ee`, before the later material-pipeline change. The reason is not yet known.
+- Next: Capture both frames, count and locate the differences, and compare the drawn levels,
+  visibility IDs, depth and resolve before deciding whether the test or renderer is wrong.
+- Done when: Both GPUs draw the same fixed streamed geometry through both paths and the
+  integration test passes without weakening its pixel comparison.
+
+### std.prism.geometry.124 — Stabilize camera seed capacity during cluster cuts
+
+- Tags: #bug #validate #gpu #rendering #3d
+- Evidence: On Windows RTX 4050, `clusterdraws.swg:1261` intermittently reports that the
+  room of the camera views does not grow to what they ask for: one failure in five runs at
+  `17cad869ee`, and one failure followed by five passes at `510d90453c`.
+- Next: Record the requested and reserved camera seed counts and feedback by frame, including
+  delayed readback and overflow, and reproduce before changing admission or capacity growth.
+- Done when: Repeated physical-GPU runs converge without camera seed overflow or lost coverage.

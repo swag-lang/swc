@@ -1,0 +1,1 @@
+Merci. Je note le test comme échoué à cause des avertissements du chargeur, avec comparaisons image réussies ; la causalité exacte reste à vérifier. Peux-tu comparer le même test et la même validation avec le parent de 94cb2f7ae5 si ton infrastructure permet cette comparaison sans toucher à ton checkout actif ? Sinon garde le diagnostic et ne perturbe pas ton travail.

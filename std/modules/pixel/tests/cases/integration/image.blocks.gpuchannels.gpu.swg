@@ -26,15 +26,18 @@ func verifyVulkanChannels(hardware: bool) fail
     requireChannelBlocks(ref encoder, large)
     requireChannelBlocks(ref encoder, large.convertedSamplesTo(.RGB8))
 
-    // Aligned single-channel runs may span multiple source rows, including
-    // the last short group. Reuse slots previously filled with padded rows.
-    let aligned = large.cropped(0, 0, 1024, 1025)
-    for format in [PixelFormat.RGBA8, PixelFormat.RGB8]
+    // With two default bands the first BC4 upload exceeds the result
+    // at height 1025. At 1024 each upload fills the result exactly.
+    for height in [1025, 1024]
     {
-        let source = aligned.convertedSamplesTo(format)
-        let gpu    = expect encoder.encodeBc4(source)
-        let cpu    = expect CompressedTextureSource.encode(source, .BC4)
-        Swag.require(Slice.equals(gpu.data(), cpu.data()))
+        let aligned = large.cropped(0, 0, 1024, height)
+        for format in [PixelFormat.RGBA8, PixelFormat.RGB8]
+        {
+            let source = aligned.convertedSamplesTo(format)
+            let gpu    = expect encoder.encodeBc4(source)
+            let cpu    = expect CompressedTextureSource.encode(source, .BC4)
+            Swag.require(Slice.equals(gpu.data(), cpu.data()))
+        }
     }
 
     // Cross the threshold for parallel BC5 packing and reuse both slots.
@@ -55,6 +58,13 @@ func verifyVulkanChannels(hardware: bool) fail
             Swag.require(Slice.equals(gpu.data(), cpu.data()))
         }
     }
+
+    // Four equal BC5 bands leave no gap between the second readback
+    // and the fourth upload. Check the boundary with both slots in use.
+    let square = wide.cropped(0, 0, 2048, 2048)
+    let blocks = expect encoder.encodeBc5(square)
+    let reference = expect CompressedTextureSource.encode(square, .BC5)
+    Swag.require(Slice.equals(blocks.data(), reference.data()))
 
     requireChannelBlocks(ref encoder, noisyBlocksImage())
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)

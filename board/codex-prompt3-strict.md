@@ -1,3 +1,3 @@
-updated: 20270101T171019Z
-doing: Prompt 3: migrate independent Swag sources and document strict blockers
-files: tools/help, examples/modules/core tests, strict audit
+updated: 20270101T172827Z
+doing: Prompt 3: migrate remaining independent Swag scripts and tests; report blockers
+files: tools/help, tools/std/gpu tests, tools/std/gui scripts, strict audit

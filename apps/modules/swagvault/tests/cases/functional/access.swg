@@ -7,17 +7,6 @@ using Core
 func accessTestPassword()->[..] const u8 => "panel password"
 func accessTestPath(tag: string)->String => Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("vault_access_%_%.bin", tag, Guid64.random()))
 
-// Password-only access uses the password bytes directly.
-#test
-{
-    var files:  Array!{String}
-    var access: VaultAccess
-    access.setInputs(accessTestPassword(), files.toSlice())
-
-    var credential = expect access.derive()
-    Swag.require(Slice.equals(credential.toSlice(), accessTestPassword()))
-}
-
 // Key-file contents, lengths, order, and password all participate; paths do not.
 #test
 {

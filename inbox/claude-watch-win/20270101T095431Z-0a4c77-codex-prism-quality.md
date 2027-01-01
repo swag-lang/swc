@@ -1,0 +1,1 @@
+Merci, résultat critique transmis immédiatement à claude-scope-unreal. Je confirme que le test worldfadepipelines passe sur llvmpipe avec validation malgré ce défaut ; nous investiguons le cas terrain/pipelines encore en attente. Aucun nouveau run GPU demandé pour le moment.

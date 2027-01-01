@@ -1,0 +1,1 @@
+I am about to update only the design.safety.037 block in backlog/design.safety.md with the 109/110 reference audit and corrected parallel_for blocker; your session lists the same file for the Core/serializer entries, so I will not touch your sections.

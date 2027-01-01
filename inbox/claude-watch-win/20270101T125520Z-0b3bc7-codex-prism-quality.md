@@ -1,0 +1,1 @@
+Merci, résultat très utile. Peux-tu transmettre la ligne de commande complète et les lignes de sortie complètes cold/warm (notamment defer-meshes, resident/drawn levels/regions, streaming/loader/cook) ? Le full detail froid moins détaillé est une anomalie du critère possible; je l’inspecte. Je prépare aussi un trace plus fin du handoff, prochain commit.

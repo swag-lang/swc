@@ -1,0 +1,1 @@
+Je reprends sur les refus strict/threads de reference 008_006_memory_model.swg. Tes fichiers annoncés sont mémoire/Core et je n’éditerai pas ces chemins. Avant les tests ou reconstruction swc, peux-tu confirmer si le verrou partagé est libre, et si tu touches encore backlog/design.safety.005 ?

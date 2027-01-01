@@ -972,3 +972,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: The viewer shows the totals and the details of every family that a command lists, and both
   read the same operation.
 - Related: app.scope.model.052.
+
+### app.scope.model.054 — Cover the Unreal import rules that have no test
+
+- Tags: #test #3d
+- Evidence: these rules were checked on DerelictCorridor against captures of Unreal 5.9, and no test holds them:
+  translucent materials cast no shadow, barn doors and temperature of a rectangle light, fog and water import,
+  mesh paint and its UV set, and the tangents of a material shader.
+- Related gap: a decal fades near the ends of its box in Prism (beyond 0.75 of its depth), which Unreal does not do
+  for a decal that fades where its surface turns away.
+- Next: add one small package fixture by rule to the `unreal*` tests of the model viewer.
+- Done when: breaking any of these rules fails a functional test.

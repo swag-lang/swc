@@ -1916,3 +1916,17 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   silhouettes, shadows and motion vectors on the kite and an independent fixture,
   including a camera cut and mip transitions. Keep the import diagnostic until
   every required input is represented.
+
+### std.prism.materials.058 — Lower the cost of evaluating imported materials
+
+- Tags: #performance #gpu #rendering #3d
+- Evidence: DerelictCorridor, textured direct light with shadows at Medium, camera moving, Intel Arc iGPU throttled
+  by its laptop. The pass `visibility surface`, which evaluates each opaque material once, is the largest of the
+  frame: 13 ms of 41, before the G-buffer (6.5), the lighting (5.0), the cluster cut (3.9) and the shadows (3.2).
+  The level compiles about 30 `material.Opaque` pipelines.
+- Tried and not kept: an anisotropy of 2 in place of 16. The pass kept the same weight next to the lighting pass
+  (1.57 against 1.58 to 1.67), in runs where the GPU was strongly throttled, so a small gain is not excluded.
+- Next: time each material pipeline apart, compare its texture reads and its instructions with what Unreal emits for
+  the same graph, then find materials that could share a pipeline.
+- Done when: the costly materials are named with their cost, and the pass is measurably cheaper on the moving
+  camera with the same picture.

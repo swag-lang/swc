@@ -6,6 +6,40 @@ using Swag
 // segment, or heap record, masks and lists consistent, and the same request served once the host
 // cooperates again. The seam in allocator.testing.swg refuses the calling thread's calls on demand.
 
+struct FailureIsolationResult
+{
+    arenasFull: bool
+    refused:    bool
+}
+
+#[Swag.CallingConvention(.C)]
+func failureIsolationWorker(param: maybe *void)->u32
+{
+    let result = cast(*FailureIsolationResult, unwrap param)
+    result.arenasFull = allocatorArenasForcedFull()
+    result.refused    = allocatorInjectOsFailure(ref g_AllocatorOsFailures.reserve)
+    return 0
+}
+
+// An armed seam affects only its owner, including the forced-full arena condition.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    defer allocatorClearOsFailures()
+    allocatorFillArenas()
+    allocatorFailOsReserve()
+    var result: FailureIsolationResult
+    Swag.testRunThread(ref failureIsolationWorker, ref result)
+    Swag.require(not result.arenasFull and not result.refused)
+    Swag.require(g_AllocatorOsFailures.reserve.failures == 0)
+    Swag.require(allocatorArenasForcedFull())
+    Swag.require(allocatorInjectOsFailure(ref g_AllocatorOsFailures.reserve))
+}
+
 func failureAllocator(allocator: *Allocator, electric = false)->IAllocator
 {
     allocator.setup()

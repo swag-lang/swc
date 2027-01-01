@@ -1033,6 +1033,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   without a temporary array of borrowed lines. The Linux symlink fixture is strict with a
   scoped trusted system call for its two live, zero-terminated paths. Both cases pass natively
   on Linux; the diagnostic-order case checks on Windows. The shared driver stays unchecked.
+- Evidence: the four fault-reporting driver cases are strict, with a scoped trusted cast from
+  the generated JIT address to its explicitly built 64-bit C signature. They pass natively on
+  Linux and check on Windows; the generated faulty programs remain deliberate diagnostic fixtures.
 - Evidence: response-file expansion and `swc info` are strict. Argument expansion describes
   the output buffer it can grow and the input arguments that remain apart from it. All 17
   driver option and project cases pass in both native Linux configurations and check on Windows.

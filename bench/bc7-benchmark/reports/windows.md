@@ -41,3 +41,31 @@ loader warnings about layer manifests and missing Steam and Epic overlay manifes
 failure is distinct from the block comparison and remains to be resolved with validation
 enabled. The same test passed on both adapters with `--tag Pixel.DisableVulkanValidation`,
 on revision `3d707ca1e9`.
+
+## Multi-mode search
+
+Revision `88ba6b3943`, including encoder commit `7b1a8564c4`, used the same machine and
+five warm samples. The shader hash was `5766493530632106659`. Both adapters produced the
+same GPU blocks and passed the physical parity test with validation disabled.
+
+| Input and adapter | CPU p50 / p95 (ms) | GPU first / p50 / p95 (ms) | CPU / GPU PSNR (dB) |
+| --- | ---: | ---: | ---: |
+| 64 × 64 fixture, RTX 4050 | 0.26 / 0.52 | 1618 / 6.96 / 7.28 | 44.25 / 44.69 |
+| 64 × 64 fixture, Iris Xe | 0.25 / 0.76 | 2757 / 13.76 / 19.16 | 44.25 / 44.69 |
+| 256 × 256 opaque, RTX 4050 | 0.95 / 1.07 | 20.6 / 9.51 / 10.05 | 41.23 / 41.67 |
+| 256 × 256 opaque, Iris Xe | 1.18 / 2.69 | 37.8 / 16.81 / 17.07 | 41.23 / 41.67 |
+| 256 × 256 cutout, RTX 4050 | 0.98 / 1.04 | 20.0 / 10.14 / 10.24 | 39.97 / 40.11 |
+| 256 × 256 cutout, Iris Xe | 1.43 / 1.61 | 36.6 / 17.15 / 20.86 | 39.97 / 40.11 |
+| 512 × 512 opaque, RTX 4050 | 3.44 / 3.98 | 35.2 / 24.79 / 25.04 | 40.73 / 41.23 |
+| 512 × 512 opaque, Iris Xe | 6.51 / 7.31 | 81.0 / 49.11 / 58.94 | 40.73 / 41.23 |
+| 512 × 512 cutout, RTX 4050 | 3.78 / 4.73 | 36.4 / 25.41 / 25.68 | 39.44 / 39.62 |
+| 512 × 512 cutout, Iris Xe | 3.23 / 5.14 | 111.4 / 44.80 / 54.59 | 39.44 / 39.62 |
+
+The 64 × 64 input was the same FlightHelmet fixture as above. The other inputs were generated
+with `generate.py` and `--size`, adding `--alpha` for cutout. In table order their converted
+input hashes were `586095807853079669`, `12394308815201087916`, `2053000104018891438`,
+`1396740930751475468`, and `15203461509640918325`; GPU block hashes were
+`7444184955446568184`, `8911146148299284819`, `2127870914940102030`,
+`3029239360075433612`, and `6752003862326673280`. The 2048 × 2048 test was not run: the
+512 × 512 Iris p95 was close to the agreed 60 ms cutoff for attempting a larger dispatch.
+Quality improved, but the warm GPU encoding remained slower than the CPU in these cases.

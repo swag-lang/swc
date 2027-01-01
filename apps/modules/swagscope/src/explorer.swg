@@ -1243,7 +1243,10 @@ impl Explorer
     {
         let direction = .descending ? HeaderSortDirection.Descending : .Ascending
         .list.header.clearSortIndicator()
-        for column, position in .shownColumns where column == .sortColumn
+
+        // A layout raised while the header is being filled comes here with columns still missing.
+        // Whoever fills it sets the marker again once it is whole.
+        for column, position in .shownColumns where column == .sortColumn and position < .list.header.items.count
         {
             .list.header.setSortIndicator(cast(u32, position), direction)
         }

@@ -85,6 +85,20 @@ func noisyBlocksImage()->Image
     return result
 }
 
+// Non-aligned edges repeat noisy RGBA texels rather than reading another row.
+func noisyAlphaEdgesImage()->Image
+{
+    var result = Image.create(17, 13, .RGBA8)
+    var state  = 173_u32
+    for index in result.pixels.count
+    {
+        state = (state * 251 + 13849) % 65521
+        result.pixels[index] = cast(u8, state % 256)
+    }
+
+    return result
+}
+
 // Returns blocks that lie on one line of colors each, with an alpha that is full, null or neither by columns of blocks,
 // and texels to repeat at the edges.
 func lineBlocksImage(width, height: s32)->Image

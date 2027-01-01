@@ -919,7 +919,7 @@ private func allocatorArenaHasRoom(arena: *AllocatorArena)->bool
 {
     #static if #command == Swag.CompilerCommand.Test
     {
-        if g_AllocatorOsFailures.arenasFull
+        if allocatorArenasForcedFull()
         {
             return false
         }

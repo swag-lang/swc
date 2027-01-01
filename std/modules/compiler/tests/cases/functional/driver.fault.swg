@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -53,7 +54,11 @@ const Message = "error[safety_err_runtime]: value is null"
     b.ret(.I64, b.load(.I64, 0))
     let first  = expect JitProgram.compile(ref b.module)
     let second = expect JitProgram.compile(ref b.module)
-    let run    = cast(ReadNumber, first.address(read))
+    var run: maybe ReadNumber
+    #[Swag.Trusted("The generated function takes and returns one 64-bit number")]
+    {
+        run = cast(ReadNumber, first.address(read))
+    }
     let value  = 42_s64
     Swag.require(run(4096) == 0)
     Swag.require(first.trap().code == .NullAddress and first.trap().function == read)

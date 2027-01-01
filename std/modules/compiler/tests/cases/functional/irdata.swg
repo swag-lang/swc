@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -209,25 +210,22 @@ func isSame(left, right: *const IrModule)->bool => compileVariant(left, 0).call(
                  module.relocations[0].target == code[0].imm)
 }
 
-// Returns the place that each value of 16 bytes has once the data is placed, for values that start with a number,
-// and whose second word can hold an address: a place in the data, or a function from 1000 on.
-func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64, variable: u64)->Array!{u64}
+// Builds values that start with a number, and whose second word can hold an address: a place in the data, or a function from 1000 on.
+func buildPlacedValues(numbers: [..] const u8, targets: [..] const u64, variable: u64)->IrModule
 {
-    module.functions.clear()
+    var module: IrModule
+    module.data.resize(numbers.count * 32)
     for i in 2
     {
-        var leaf = IrWriter.start(module, "leaf", .I64)
+        var leaf = IrWriter.start(ref module, "leaf", .I64)
         leaf.ret(leaf.integer(.I64, i))
     }
 
-    var b = IrWriter.start(module, "main", .I64)
     for number, i in numbers
     {
         let offset = i * 32
-        module.data.resize(offset + 32)
         module.data[offset] = number
         module.variables.add(IrVariable{offset, 17, 8, i != variable})
-        discard b.op(.GlobalAddress, .I64, imm: offset)
         if targets[i] != Swag.U64.Max
         {
             let isFunction = targets[i] >= 1000
@@ -235,26 +233,31 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         }
     }
 
-    b.ret(b.integer(.I64, 0))
-    discard placeData(module)
-    Swag.require(verifyModule(module).isValid())
-    var result: Array!{u64}
-    for ref inst in module.functions[2].code where inst.op == .GlobalAddress
+    var b = IrWriter.start(ref module, "main", .I64)
+    for i in numbers.count
     {
-        result.add(inst.imm)
+        discard b.op(.GlobalAddress, .I64, imm: i * 32)
     }
 
-    return result
+    b.ret(b.integer(.I64, 0))
+    discard placeData(ref module)
+    Swag.require(verifyModule(ref module).isValid())
+    return module
 }
 
 #test
 {
     // Constants that lead to the same places are equal, even when these places only become the same.
     const None = Swag.U64.Max
-    var module: IrModule
     let numbers = [5_u8, 5, 6, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1]
     let targets = [None, None, None, 0, 32, 64, 4, 1000, 1000, 1001, 0, 3 * 32, 4 * 32, None]
-    let places  = placesOf(ref module, numbers, targets, 10)
+    let module   = buildPlacedValues(numbers, targets, 10)
+    var places: Array!{u64}
+    for ref inst in module.functions[2].code where inst.op == .GlobalAddress
+    {
+        places.add(inst.imm)
+    }
+
     Swag.require(places[0] == places[1] and places[0] != places[2])
     Swag.require(places[3] == places[4] and places[7] == places[8] and places[11] == places[12])
     for i in places.count

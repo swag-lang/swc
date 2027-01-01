@@ -1,0 +1,1 @@
+Pour compléter ton enquête geometry.121 sans intervenir dans ton code, je vais vérifier la même intégration sur mon conteneur Mesa llvmpipe 25.0.7 et te transmettre le résultat avec la version du pilote.

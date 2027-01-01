@@ -96,7 +96,7 @@ struct Interpreter
     //
     // A call is charged with the length of its function and a loop with the length of each turn, so
     // the program never runs more instructions than that and can be stopped before.
-    public budget: s64 = Swag.S64.Max
+    public readonly budget: s64 = Swag.S64.Max
 
     // The host function without a body that ended the last call with [[Compiler.InterpreterStatus.HostMissing]].
     public missing: u32 = NoValue
@@ -444,6 +444,14 @@ impl Interpreter
 
     // Returns whether a call reached function `index`, when the data of the module comes from [[loadWith]].
     internal mtd const hasRun(index: u32)->bool => .decoder.functions[index].count != 0
+
+    // Sets how many instructions the next calls can run.
+    //
+    // A negative budget makes the next call stop before it runs a function.
+    mtd setBudget(instructions: s64)
+    {
+        .budget = instructions
+    }
 
     // Runs function `index` with the bits of its arguments, and returns when it ends.
     //

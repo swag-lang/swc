@@ -184,9 +184,10 @@ private const DetailedBlockError  = 10000_s32
 private const FitGroupSide = 8_u32
 private const FitGroupLanes = FitGroupSide * FitGroupSide
 
-// Four partition IDs per word keep the shortlist at 2 KiB. Only the owning lane reads
-// its column, including in partial workgroups.
-private groupshared var PartitionList: [(PartitionCandidates / 4) * FitGroupLanes] u32
+// Two 32-bit words cover all 64 partitions at each of the nine possible distances.
+// Each lane reads and writes only its column, even in a partial workgroup.
+private const BucketWords = 9_u32 * 2
+private groupshared var PartitionBuckets: [BucketWords * FitGroupLanes] u32
 
 // Each lane owns its column; texel-major order keeps lanes contiguous in shared memory.
 private groupshared var BlockTexels: [16 * FitGroupLanes] u32
@@ -882,46 +883,34 @@ private func fitBlock(push: BlockPush)
             cluster = nextCluster
         }
 
-        // Visit distance buckets in order, and partition numbers in order within a bucket.
-        var selected = 0_u32
-        var ids      = 0_u32
-        for distanceClass in 0_u32 to 8
+        // Classify each partition once. A mask and its complement describe the same split.
+        for word in BucketWords
         {
-            for partition in 64_u32
-            {
-                let mask     = GpuPartitions[partition] & 0xFFFF
-                let distance = cast(u32, Swag.countOnes(mask ^ cluster))
-                if Swag.min(distance, 16 - distance) != distanceClass
-                {
-                    continue
-                }
-
-                // Both shortlist lengths are multiples of four.
-                ids |= partition << ((selected & 3) * 8)
-                if (selected & 3) == 3
-                {
-                    PartitionList[(selected >> 2) * FitGroupLanes + lane] = ids
-                    ids = 0
-                }
-
-                selected += 1
-                if selected == candidateLimit
-                {
-                    break
-                }
-            }
-
-            if selected == candidateLimit
-            {
-                break
-            }
+            PartitionBuckets[word * FitGroupLanes + lane] = 0
         }
 
-        // Fit one candidate per active lane even when adjacent blocks selected different masks.
-        for candidate in candidateLimit
+        for partition in 64_u32
         {
-            let word      = PartitionList[(candidate >> 2) * FitGroupLanes + lane]
-            let partition = (word >> ((candidate & 3) * 8)) & 255
+            let mask     = GpuPartitions[partition] & 0xFFFF
+            let distance = cast(u32, Swag.countOnes(mask ^ cluster))
+            let word     = Swag.min(distance, 16 - distance) * 2 + (partition >> 5)
+            PartitionBuckets[word * FitGroupLanes + lane] |= 1_u32 << (partition & 31)
+        }
+
+        // Consume one partition per active lane in distance order, breaking ties by ID.
+        // Each ID occurs once, so the 16 or 32 requested bits always fit in these words.
+        var wordIndex = 0_u32
+        var pending   = PartitionBuckets[lane]
+        for _ in candidateLimit
+        {
+            while pending == 0
+            {
+                wordIndex += 1
+                pending = PartitionBuckets[wordIndex * FitGroupLanes + lane]
+            }
+
+            let partition = (wordIndex & 1) * 32 + cast(u32, Swag.trailingZeros(pending))
+            pending &= pending - 1
             let mask      = GpuPartitions[partition] & 0xFFFF
             var endsLow, endsHigh:   [2] PartitionEnd
             var endsLow1, endsHigh1: [2] PartitionEnd

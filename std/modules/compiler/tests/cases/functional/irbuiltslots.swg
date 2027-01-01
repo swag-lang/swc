@@ -1,5 +1,6 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -10,18 +11,14 @@ const StructBytes = 48_u32
 //
 // The default value goes through another variable first when `isFar` is true, and the data can change when `isFixed` is
 // false.
-func addBuilder(module: *IrModule, dice: *IrDice, copies: u32, isFixed = true, isFar = false)
+func addBuilder(dice: *IrDice, copies: u32, isFixed = true, isFar = false)->IrModule
 {
-    var touch = IrWriter.start(module, "touch", .I64, [.I64])
+    var module: IrModule
+    var touch = IrWriter.start(ref module, "touch", .I64, [.I64])
     touch.ret(touch.op(.Load, .I64, 0))
     touch.function().isKept = true
 
-    var b = IrWriter.start(module, "build", .I64, [.I64, .I64, .I64, .I64])
-    for i in StructBytes
-    {
-        module.data.add(cast(u8, i * 7 + 1))
-    }
-
+    var b = IrWriter.start(ref module, "build", .I64, [.I64, .I64, .I64, .I64])
     let memory = b.op(.SlotAddress, .I64, b.slot(StructBytes * copies))
     let value  = b.op(.SlotAddress, .I64, b.slot(StructBytes))
     let data   = b.op(.GlobalAddress, .I64)
@@ -60,6 +57,11 @@ func addBuilder(module: *IrModule, dice: *IrDice, copies: u32, isFixed = true, i
     }
 
     b.ret(sum)
+    for i in StructBytes
+    {
+        module.data.add(cast(u8, i * 7 + 1))
+    }
+    return module
 }
 
 func copyBytes(b: *IrWriter, target, source: u32)
@@ -83,9 +85,8 @@ func resultOf(module: *const IrModule)->u64
     {
         for copies in [1_u32, 2]
         {
-            var module: IrModule
-            var dice = IrDice{seed}
-            addBuilder(ref module, ref dice, copies)
+            var dice   = IrDice{seed}
+            var module = addBuilder(ref dice, copies)
             let source = module
             var promoter: SlotPromoter
             discard promoter.run(ref module.functions[1])
@@ -106,9 +107,8 @@ func resultOf(module: *const IrModule)->u64
     {
         for isFar in [false, true]
         {
-            var module: IrModule
-            var dice = IrDice{seed}
-            addBuilder(ref module, ref dice, cast(u32, 1 + seed % 3), isFixed: seed % 2 == 0, isFar: isFar)
+            var dice   = IrDice{seed}
+            var module = addBuilder(ref dice, cast(u32, 1 + seed % 3), isFixed: seed % 2 == 0, isFar: isFar)
             let source = module
             var promoter: SlotPromoter
             discard promoter.run(ref module.functions[1])

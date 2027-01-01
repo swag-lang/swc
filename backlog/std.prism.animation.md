@@ -88,11 +88,14 @@ Clip playback, locomotion, bulk movement, pose evaluation, deformation and crowd
 ### std.prism.animation.007 — Reuse paused poses and isolate root motion from local evaluation
 
 - Tags: #optim #test #3d
-- Next: Count pose, poseMesh and write calls for paused clips, held end frames, property-only tracks
-  and a moving root. Move one actor among 99 percent idle copies. Separate local pose, world
-  placement and property invalidation.
-- Evidence: AnimationPlayer.isActive still accepts a paused player with weight. The still-pose write
-  cache depends on world.placementRevision.
+- Next: Measure multi-player poses, property-only tracks and root motion. Move one actor among
+  99 percent idle copies and separate local pose, world placement and property invalidation.
+- Evidence: A single unchanged player now reuses its sampled pose, adding 16 bytes per instance;
+  animated-pose writes still restore external deformation edits. Eight paired single-core runs
+  of 1,000 eight-joint actors on a Xeon 8573C reduced the median paused update from 0.995 to
+  0.536 ms. Six paired
+  runs at 10,000 actors measured 9.52 to 5.05 ms paused and 9.78 to 9.91 ms in active playback;
+  the rest control was noisy. The still-pose write cache depends on world.placementRevision.
 - Done when: Steady copies skip unchanged pose work even when a neighbor moves. Resume, rebinding,
   external edits, changed weights and root-only motion match forced evaluation including previous
   transforms.

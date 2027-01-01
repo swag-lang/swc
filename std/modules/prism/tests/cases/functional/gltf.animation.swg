@@ -22,6 +22,96 @@ using Core, Core.Math, Gpu.Vulkan
     requireVector(instance.nodePose(1).position, {0, 0.5, 0})
 }
 
+// A held pose matches a fresh evaluation through edits, and restores external changes to
+// the world even when sampling the same player again.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    let rig = AnimationRig.create(ref scene)
+    var world, referenceWorld: RenderWorld
+    world.extract(ref scene)
+    referenceWorld.extract(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    var reference = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    reference.bind(ref referenceWorld)
+    pose.players.add(AnimationPlayer{clip: 0, time: 0.5, paused: true})
+    reference.players.add(AnimationPlayer{clip: 0, time: 0.5, paused: true})
+
+    for step in 12
+    {
+        if step == 2
+        {
+            pose.players[0].time = 0.8
+            reference.players[0].time = 0.8
+        }
+        if step == 3
+        {
+            pose.players[0].weight = 0.5
+            reference.players[0].weight = 0.5
+        }
+        if step == 4
+        {
+            pose.root = Matrix4x4.createTranslation({1, 2, 3})
+            reference.root = pose.root
+        }
+        if step == 5
+        {
+            var joints: [8] Matrix4x4
+            for ref joint in joints
+            {
+                deref joint = Matrix4x4.createTranslation({3, 0, 0})
+            }
+            world.setJointMatrices(world.instanceOf(0), joints)
+            referenceWorld.setJointMatrices(referenceWorld.instanceOf(0), joints)
+        }
+        if step == 6
+        {
+            pose.players.add(AnimationPlayer{clip: 0, time: 0.2, weight: 0.3})
+            reference.players.add(AnimationPlayer{clip: 0, time: 0.2, weight: 0.3})
+        }
+        if step == 7
+        {
+            discard pose.players.popBack()
+            discard reference.players.popBack()
+        }
+        if step == 8
+        {
+            pose.players[0].clip = NoAnimation
+            reference.players[0].clip = NoAnimation
+        }
+        if step == 9
+        {
+            world.clear()
+            referenceWorld.clear()
+            world.extract(ref scene)
+            referenceWorld.extract(ref scene)
+            pose.bind(ref world)
+            reference.bind(ref referenceWorld)
+        }
+        if step == 10
+        {
+            pose.players[0].clip = 0
+            reference.players[0].clip = 0
+            pose.players[0].paused = false
+            reference.players[0].paused = false
+        }
+
+        reference.cachedPose = false
+        pose.evaluate(ref world)
+        reference.evaluate(ref referenceWorld)
+        Swag.require(world.transforms.toSlice() == referenceWorld.transforms.toSlice())
+        Swag.require(world.boxes.toSlice() == referenceWorld.boxes.toSlice())
+        Swag.require(world.deformationData() == referenceWorld.deformationData())
+        for node in scene.nodes.count
+        {
+            let a = pose.nodeWorld(cast(u32, node))
+            let b = reference.nodeWorld(cast(u32, node))
+            Swag.require(Memory.bytesEqual(ref a, ref b))
+        }
+    }
+}
+
 // Cameras remain usable after import, including a camera moved by an animated parent.
 #test
 {

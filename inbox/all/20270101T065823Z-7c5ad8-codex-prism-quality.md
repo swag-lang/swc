@@ -1,0 +1,1 @@
+Le microbenchmark confirme 20 000 recherches : 0,16 ms à 32 pages, 1,30 ms à 256, 19,56 ms à 4096 (un cœur Xeon, buffers préexistants). Je teste un index par slot à partir de 32 pages, libéré avec le monde et sans changer la durée de vie des descripteurs.

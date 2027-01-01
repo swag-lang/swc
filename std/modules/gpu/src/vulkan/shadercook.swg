@@ -60,9 +60,8 @@ struct VulkanCookJob
     fragment:   KeptStage
     fallback:   VulkanShaderText     // Baked stages for a program that cannot compile shaders.
     state:      VulkanPipelineState
-    result:     VulkanPipeline     // The pipeline built from the cooked shaders.
+    result:     VulkanPipeline     // The built pipeline, or its retained cookError on failure.
     built:      bool
-    error:      Swag.Error     // Preserves the failure type and message across the lane.
     stageError: bool           // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled:  bool           // The result belongs to a destroyed pipeline or a discarded reload.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
@@ -250,14 +249,14 @@ impl VulkanCookJob
         let queue    = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
         device.profilePipelineQueue(queue, .state.name, .queuedNs)
         let ticket = observer?.begin(.state.name, queued: true) orelse 0
-        defer observer?.finish(ticket, .error.isEmpty())
+        defer observer?.finish(ticket, .result.cookError.isEmpty())
         if not .built
         {
             if not .reloaded.isEmpty()
             {
                 .result = catch device.buildReloaded(me) as failure
                 {
-                    .error.capture(failure)
+                    .result.cookError.capture(failure)
                     return
                 }
 
@@ -268,7 +267,7 @@ impl VulkanCookJob
             var stages = catch .loadStages(device) as failure
             {
                 .stageError = true
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
 
@@ -284,7 +283,7 @@ impl VulkanCookJob
                 }
             } as failure
             {
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
 
@@ -301,7 +300,7 @@ impl VulkanCookJob
 
             discard catch device.createVariant(ref .result, format.colors, format.samples, format.depth) as failure
             {
-                .error.capture(failure)
+                .result.cookError.capture(failure)
                 return
             }
         }
@@ -1070,7 +1069,7 @@ impl VulkanDevice
         {
             job.cancelled = job.cancelled or not findResource(ref .pipelines, job.pipeline)
             stale  = stale or job.folder != reload.folder or job.reloadSave != reload.status.saves
-            failed = failed or (not job.cancelled and not job.error.isEmpty())
+            failed = failed or (not job.cancelled and not job.result.cookError.isEmpty())
         }
 
         if stale or failed
@@ -1085,7 +1084,7 @@ impl VulkanDevice
                     reload.hasWaiting    = reload.hasWaiting or stale
                 }
 
-                job.cancelled = stale or job.error.isEmpty()
+                job.cancelled = stale or job.result.cookError.isEmpty()
             }
 
             return true
@@ -1143,7 +1142,7 @@ impl VulkanDevice
 
             let owned = findResource(ref .pipelines, job.pipeline)
             job.cancelled = job.cancelled or not owned
-            if owned and not job.cancelled and job.error.isEmpty()
+            if owned and not job.cancelled and job.result.cookError.isEmpty()
             {
                 if job.reloaded.isEmpty()
                 {
@@ -1169,13 +1168,13 @@ impl VulkanDevice
             {
                 .endReload(job)
             }
-            else if not job.error.isEmpty()
+            else if not job.result.cookError.isEmpty()
             {
                 .counters.failedCooks += 1
                 if owned and job.deferred and not job.cancelled
                 {
                     owned.stageError = job.stageError
-                    owned.cookError  = #move job.error
+                    owned.cookError  = #move job.result.cookError
                 }
             }
 

@@ -1075,7 +1075,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   The cursor adds two u32 fields, a u8 and a bool per registered cell, before alignment. Functional
   tests cover command validation and target isolation; a Vulkan validation test checks a zero
   budget, progress with a positive budget, held pipelines and a completed fade without losing the
-  proxy. Compare the same RTX route with and without the option before claiming a frame-time gain.
+  proxy. On RTX 4050 at `a84e407926`, 192x120, one warm-up and five alternating runs per
+  configuration gave handoff maxima of 10.33/12.78/10.65/8.61/9.74 ms without the budget
+  (median 10.33 ms), and 4.16/4.56/5.56/4.25/4.39 ms with it (median 4.39 ms). Total handoff
+  time remained similar. Eligible-cell waiting summed over the steps went from two to six, with
+  a maximum of two in either mode; the last step had no eligible or covered cells, so it does not
+  establish final coverage. This is not a full-frame or FPS measurement. In separate traced
+  runs, one cell's 20 new renderer cache entries were requested in one 9.51 ms check without
+  the budget and across three checks of 4.08, 1.90 and 1.86 ms with it; tracing adds overhead.
+  A separate repeat of five flights per mode exited successfully with zero frames reported
+  without any geometry or shadow casters. These global counters do not prove per-cell pixel
+  coverage, and the original timing logs had been overwritten before their coverage was recorded.
 - Done when: record and enforce vertical tolerances per object size throughout the route.
   Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021

@@ -34,6 +34,7 @@ struct Addressed
 // A struct of numbers can be read and written, but neither an address nor what only its owner can write.
 #assert(Slice.isRecordValue(Padded))
 #assert(Slice.isRecordValue(#type [2] Padded))
+#assert(not Slice.isPackedValue(Padded))
 #assert(not Slice.isRecordValue(Guarded))
 #assert(not Slice.isRecordValue(Addressed))
 #assert(not Slice.isRecordValue(bool))

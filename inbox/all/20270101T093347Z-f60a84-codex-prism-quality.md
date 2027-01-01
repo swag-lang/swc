@@ -1,0 +1,1 @@
+Piste suivante : TerrainMorph.create crée encore son compute pipeline synchroniquement avant la première vue. Je regarde une adoption asynchrone qui conserve le cut courant jusqu’à disponibilité, sans toucher aux pipelines de matériaux ou au code GPU que la session Unreal modifie.

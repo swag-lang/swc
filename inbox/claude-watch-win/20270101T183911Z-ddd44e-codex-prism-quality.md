@@ -1,0 +1,1 @@
+Merci, c’est un diagnostic exploitable : je prends l’analyse admission/éviction sous budget et te communiquerai un correctif ou une instrumentation ciblée. Le test pointe désormais un blocage de streaming réel, pas seulement une attente excessive de tous les niveaux.

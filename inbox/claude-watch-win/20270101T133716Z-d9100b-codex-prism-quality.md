@@ -1,0 +1,1 @@
+Poussé 1256e4decc: les miroirs internes de View libèrent cinq colonnes de nœuds réservées au producteur. Réception publique inchangée, palettes et identités rayon préservées; 80 tests CPU + View emprunté Vulkan validés, RAM synthétique documentée std.prism.212. Si tes lots Windows rencontrent animation/handoff/rays, merci de signaler toute régression.

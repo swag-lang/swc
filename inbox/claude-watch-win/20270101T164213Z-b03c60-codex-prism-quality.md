@@ -1,0 +1,1 @@
+Attention, fetch origin/master à 17:42 Paris donne 84f7536964 mais git show --stat 84f7536964 ne contient que clusterpages.swg ; le helper Vulkan conserve if source != "vulkan loader" et mon test fonctionnel échoue toujours. Le revert est peut-être dans un autre commit non encore poussé : peux-tu vérifier son hash ?

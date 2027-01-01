@@ -14,6 +14,9 @@
     Swag.require(not overflow.cpuValid)
     let maximum = Swag.testProcCpuPressure("18446744073709551615 0 0 0 0 0 0 0")
     Swag.require(maximum.cpuValid and maximum.totalTicks == Swag.U64.Max)
+
+    let malformed = Swag.testProcCpuPressure("1 2 3 4 5 6 7 8garbage")
+    Swag.require(not malformed.cpuValid)
 }
 
 #test
@@ -27,4 +30,7 @@
     let invalid = Swag.testProcMemoryPressure("MemTotal: 18446744073709551616 kB\nMemAvailable:\n 256 kB\nCommitLimit: 2048 kB\nCommitted_AS: 4096 kB")
     Swag.require(not invalid.memoryValid and invalid.physicalBytes == 0 and invalid.availableBytes == 0)
     Swag.require(invalid.commitBytes == 2048 * 1024 and invalid.availableCommitBytes == 0)
+
+    let malformed = Swag.testProcMemoryPressure("MemTotal: 1024oops kB\nMemAvailable: 256 kB\nCommitLimit: 2048 kB\nCommitted_AS: 600 kB")
+    Swag.require(not malformed.memoryValid)
 }

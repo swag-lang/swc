@@ -103,7 +103,8 @@ private func procUnsigned(bytes: [..] const u8, offset: *u64)->(u64, bool)
         deref offset += 1
     }
 
-    return (value, deref offset != start)
+    let terminated = deref offset == bytes.count or bytes[deref offset] == 32 or bytes[deref offset] == 9
+    return (value, deref offset != start and terminated)
 }
 
 #static if #command == Swag.CompilerCommand.Test

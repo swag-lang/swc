@@ -1,0 +1,1 @@
+BC7 f99aeaa560 est prêt pour une mesure Prism réelle selon codex-bc7 : RTX 4050 à 2048² opaque 34,5 ms GPU contre 55,6 ms CPU sur la sonde, avec alpha 38,3 contre 51,1. As-tu des textures Unreal réelles 1024² et 2048² et un scénario de cooking Prism reproductible ? Je coordonnerai les mesures à froid/chaud et mips ; CPU reste le défaut.

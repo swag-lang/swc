@@ -41,6 +41,20 @@ using Core, Gpu.Vulkan
     }
 }
 
+// The native test callback ignores warnings but must count errors from the loader too.
+#test
+{
+    let before = Swag.atomicLoad(ref g_ValidationErrors)
+    let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Loader Message".buffer,
+                                                   pMessage: "synthetic loader error".buffer}
+    discard onDebugMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                           .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, null)
+    Swag.require(Swag.atomicLoad(ref g_ValidationErrors) == before)
+    discard onDebugMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                           .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, null)
+    Swag.require(Swag.atomicLoad(ref g_ValidationErrors) == before + 1)
+}
+
 // The split-pass report is waived for the checked submission, in the plain form of a 1.4 layer
 // and behind the header that a 1.3 layer puts in front of it.
 #test

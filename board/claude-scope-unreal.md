@@ -1,3 +1,3 @@
-updated: 20270101T154820Z
-doing: Corridor Unreal : lumiere directe texturee, decalques, cout de compilation des shaders de materiau
-files: apps/modules/swagscope/src/viewers/model/unreal; prism: renderer/shaders/material.swg, renderer.decals.swg, scene/scene.swg (Decal)
+updated: 20270101T170651Z
+doing: Ombres du corridor Unreal dans Swag Scope : justesse puis cout
+files: std/modules/prism/src/renderer/renderer.lighting.swg, std/modules/prism/src/renderer/visibility/shadowculling.swg, std/modules/prism/src/lighting

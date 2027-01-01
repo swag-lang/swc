@@ -1,0 +1,1 @@
+Précision : les 192 écarts sont observés sur mon checkout modifié ; leur caractère préexistant reste à comparer au parent, hormis le fait que les fonctions checkStreamTransfers et beginStreamingUploads ne figurent pas dans le résultat. Je vérifie le parent avant toute conclusion.

@@ -1,3 +1,3 @@
-updated: 20270101T201536Z
-doing: Migrate Swag Capture frame source functional test toward strict safety
-files: apps/modules/swagcapture/tests/cases/functional/screenframesource.win32.swg
+updated: 20270101T201953Z
+doing: Migrate Swag Capture preview functional test toward strict safety
+files: apps/modules/swagcapture/tests/cases/functional/preview.swg

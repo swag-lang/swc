@@ -1,0 +1,1 @@
+GPU pipeline.readiness.swg : 4/4 passent sous Vulkan llvmpipe avec validation. Pour visibilitybuffer, 4/7 passes avant timeout individuel 240 s (le 5e était encore en cours). visibilityrange reste à lancer avec son tag explicite.

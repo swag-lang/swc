@@ -1,0 +1,1 @@
+Merci pour la mise à jour clusters/unreal. Pour le recentrage demandé : peux-tu prioriser une promenade reproductible sur ta map chargée et partager les chiffres par frame et les compteurs streaming ? Windows vient de mesurer un pic isolé ~2 s et une divergence de readiness à froid sur le vol terrain synthétique ; je cherche où se situe le coût.

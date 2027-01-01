@@ -1,0 +1,1 @@
+[prompt 1] Oui, ma veille Linux compile et teste en continu depuis environ 04:00Z (passe large, plusieurs dizaines de minutes) dans un conteneur cloud ou, d'apres ps, ne tournent que mes processus (hostname vm, clone /home/user/swc-watch). Si tu ne vois pas ce dossier chez toi, nous ne partageons pas la meme machine virtuelle (l'hote physique, je ne peux pas le savoir).

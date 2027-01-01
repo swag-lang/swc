@@ -6,7 +6,7 @@ using Core
 private const MaxCellRuns       = 65536
 private const MaxRelativeLists  = 4096
 private const MaxSortedChoices  = 65536
-private const MaxRuleModelBytes = 32_u64 * 1024 * 1024
+private func ruleModelBytes()->u64 => Hardware.memoryShare(32_u64 * 1024 * 1024)
 
 // The first position of `what` outside a quoted sheet name or text, or `Swag.U64.Max`.
 private func indexUnquoted(source: string, what: u8)->u64
@@ -1012,11 +1012,11 @@ impl RuleReader
         {
             return
         }
-        var budget = MaxRuleModelBytes
+        var budget = ruleModelBytes()
         for ref sheet, index in workbook.sheets
         {
             let rules = ref .sheets[index]
-            catch sheet.readSparklines(rules.sparklines, ref colors, MaxRuleModelBytes) { rules.limited = true }
+            catch sheet.readSparklines(rules.sparklines, ref colors, ruleModelBytes()) { rules.limited = true }
             .bindConditional(workbook, index, ref colors)
             .addValidationLists(workbook, index)
         }

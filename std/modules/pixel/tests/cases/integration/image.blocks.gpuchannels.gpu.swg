@@ -17,11 +17,24 @@ func verifyVulkanChannels(hardware: bool) fail
         requireChannelBlocks(ref encoder, lineBlocksImage(size[0], size[1]))
     }
 
+    requireChannelBlocks(ref encoder, channelSpanImage())
+
     // Cross the band threshold with partial rows on both axes. Successive
     // formats reuse the same slots with different packed strides.
     let large = lineBlocksImage(1031, 1025)
     requireChannelBlocks(ref encoder, large)
     requireChannelBlocks(ref encoder, large.convertedSamplesTo(.RGB8))
+    // Cross the threshold for parallel BC5 packing and reuse both slots.
+    // The short final band has partial blocks on both axes.
+    let wide = lineBlocksImage(2563, 2049)
+    for format in [PixelFormat.RGBA8, PixelFormat.RGB8]
+    {
+        let source = wide.convertedSamplesTo(format)
+        let gpu    = expect encoder.encodeBc5(source)
+        let cpu    = expect CompressedTextureSource.encode(source, .BC5)
+        Swag.require(Slice.equals(gpu.data(), cpu.data()))
+    }
+
     requireChannelBlocks(ref encoder, noisyBlocksImage())
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -210,7 +211,12 @@ private func countTables(module: *const IrModule)->u64
                     }
 
                     let program  = expect JitProgram.compile(ref module)
-                    let function = cast(Function, program.address(0))
+                    var function: Function
+                    #[Swag.Trusted("addSwitch emits switch with the Function signature and C calling convention")]
+                    {
+                        function = cast(Function, program.address(0))
+                    }
+
                     for i in numbers.count
                     {
                         Swag.require(function(ref numbers[i], 1) == follow(type, shape, tests, numbers[i until i + 1]))
@@ -266,7 +272,12 @@ private func countTables(module: *const IrModule)->u64
 
         Swag.require(countTables(ref module) == 1)
         let program  = expect JitProgram.compile(ref module)
-        let function = cast(Function, program.address(0))
+        var function: Function
+        #[Swag.Trusted("IrWriter emits skip with the Function signature and C calling convention")]
+        {
+            function = cast(Function, program.address(0))
+        }
+
         for last in 12_u64 where last != Skipped
         {
             for skips in 4_u64
@@ -351,7 +362,12 @@ private func countTables(module: *const IrModule)->u64
                 Swag.require(table.first == (isFull ? 0 : before) and table.entryCount == CaseCount - (isFull ? 0 : before), Format.toString("% % % %", before, isShared, table.first, table.entryCount).toString())
 
                 let program  = expect JitProgram.compile(ref module)
-                let function = cast(Function, program.address(0))
+                var function: Function
+                #[Swag.Trusted("IrWriter emits loop with the Function signature and C calling convention")]
+                {
+                    function = cast(Function, program.address(0))
+                }
+
                 let mask     = X64.zeroExtend(type, Swag.U64.Max)
                 for start in 40_u64
                 {
@@ -431,7 +447,12 @@ private func countTables(module: *const IrModule)->u64
 
     Swag.require(countTables(ref module) == 1)
     let program = expect JitProgram.compile(ref module)
-    let f       = cast(Function, program.address(0))
+    var f: Function
+    #[Swag.Trusted("IrWriter emits defaultFlags with the Function signature and C calling convention")]
+    {
+        f = cast(Function, program.address(0))
+    }
+
     Swag.require(f(0, 122, 0) == 11)
     Swag.require(f(0, 123, 0) == 12)
     for i in TestCount

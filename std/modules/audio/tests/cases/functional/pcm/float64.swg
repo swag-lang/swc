@@ -29,3 +29,17 @@ using Swag, Core
     audioAssertSamples(decoded.destination.toSlice(), [
         -32768_s16, -32768, -16384, -1, -3276, 0, 3276, 16384, 32767])
 }
+
+// Float64 values still inside the finite Float32 range must survive narrowing.
+#test
+{
+    var source: [2] f64 = [3.401e38_f64, -3.401e38]
+    var codec: CodecPcmToFloat32
+    codec.configure(.Float64, .Float32, #typeof(CodecPcmToFloat32), unwrap Swag.getContext().allocator)
+    let itf: ICodec = ref codec
+
+    var output: [2] f32
+    let progress = expect itf.decode(Slice.asMutableBytes(output), Slice.asMutableBytes(source))
+    Swag.require(progress.bytesRead == #sizeof(source) and progress.bytesWritten == #sizeof(output))
+    Swag.require(output[0] == cast(f32, source[0]) and output[1] == cast(f32, source[1]))
+}

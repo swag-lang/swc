@@ -126,3 +126,16 @@ func allocatorPooledSegmentCount(unitShift: u32)->u32
 func testBootstrapRoundedSize(size: u64, alignment: u32)->u64 => __bootstrapRoundedSize(size, alignment)
 func testBootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void => __bootstrapAllocAligned(size, alignment)
 func testBootstrapFree(ptr: maybe [*] void) => __bootstrapFree(ptr)
+
+public func testAllocatorCachedBlockAt(allocator: *Allocator, index: u64)->*AllocatorCachedBlock
+{
+    var scan = allocator.cachedBlocks
+    for _ in index
+    {
+        Swag.assert(scan != null)
+        scan = scan.next
+    }
+
+    Swag.assert(scan != null)
+    return scan
+}

@@ -8,7 +8,7 @@ private const HtmlSvgRasterPixels = 8 * 1024 * 1024_u64
 
 // A photo embedded in one SVG must not hold every lighter gallery image behind its decoder.
 // Bound concurrent parsing because each drawing may own full-resolution decoded photographs.
-private const HtmlImageParseLimit = 4_u64
+private const MinHtmlImageParseLimit = 4_u32
 
 // Resolves a package resource lexically, without allowing it above the extracted package root.
 private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string, allowRoot: bool)->String
@@ -416,7 +416,7 @@ impl HtmlImageCache
             return false
         }
 
-        if .parsing.count < HtmlImageParseLimit
+        if .parsing.count < Hardware.processorShare(MinHtmlImageParseLimit)
         {
             let parsing = Memory.new!{HtmlImageParse}()
             parsing.slot     = slot

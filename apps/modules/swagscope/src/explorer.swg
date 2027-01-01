@@ -2,6 +2,8 @@
 
 using Core, Gui, Pixel, Video
 
+private func thumbnailCacheLimit()->u64 => Hardware.itemShare(128, 512 * 512 * 4)
+
 // Places uses an empty history entry, independent of the page's window visibility.
 func explorerHistoryShowsPlaces(history: *const NavigationHistory)->bool
 {
@@ -4644,7 +4646,7 @@ impl Explorer
             return false
         }
 
-        if not opening and not online and .cached.count >= 128
+        if not opening and not online and .cached.count >= thumbnailCacheLimit()
         {
             let range = .grid.visibleRange()
             var evict = Swag.U64.Max
@@ -5122,7 +5124,7 @@ impl IWnd for Explorer
                         }
 
                         let replacing = .entries[preview.index].texture.isValid()
-                        if not replacing and .cached.count >= 128
+                        if not replacing and .cached.count >= thumbnailCacheLimit()
                         {
                             let old = .cached[0]
                             .app().renderer.removeTexture(ref .entries[old].texture)

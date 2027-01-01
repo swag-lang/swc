@@ -80,7 +80,7 @@ private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ci
 
         // Leave a second tile per worker to absorb scheduling imbalance.
         if workers > 1 and
-           count >= Math.min(workers * 2, Poly1305TilesPerGroup) and
+           count >= Math.min(workers * 2, MinPoly1305TilesPerGroup) and
            Swag.hasCpuFeature(.PackedRotate) and
            Swag.hasCpuFeature(.MultiplyAdd52) and
            not buffersOverlap(associatedData, ciphertext) and

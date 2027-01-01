@@ -105,13 +105,14 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 
 private
 {
-    const InputLimit        = 512 * 1024 * 1024_u64
-    const IndexLimit        = 1024 * 1024 * 1024_u64
-    const ReadSize          = 256 * 1024_u64
-    const ProgressiveSize   = 32 * 1024 * 1024_u64
-    const IndexPublishBytes = 2 * 1024 * 1024_u64
+    func inputLimit()->u64 => Hardware.memoryShare(512 * 1024 * 1024_u64)
+    func indexLimit()->u64 => Hardware.memoryShare(1024 * 1024 * 1024_u64)
     const PageRows          = 2_048_u64
     const ColumnLimit       = 256_u64
+
+    func readSize()->u64 => Hardware.memoryShare(256 * 1024_u64, 1024)
+    func progressiveSize()->u64 => Hardware.memoryShare(32 * 1024 * 1024_u64, 1024)
+    func indexPublishBytes()->u64 => Hardware.memoryShare(2 * 1024 * 1024_u64, 1024)
 }
 
 const ColumnMinWidth = 96.0
@@ -121,7 +122,7 @@ const CellWidth      = 8.0
 // Heading that numbers the rows of the file rather than standing for one of its columns.
 const RowNumberSlot = Swag.U32.Max
 
-const CellPreviewBytes = 1024_u64     // Most bytes of one cell handed to the list renderer.
+func cellPreviewBytes()->u64 => Hardware.memoryShare(1024_u64, 16 * 1024)
 
 // First is a cell index in a decoded table and a source record number in an indexed table.
 struct Row
@@ -613,14 +614,14 @@ private func loadDocument(fileName: string,
 {
     var stream = try File.openRead(fileName)
     let size   = try stream.size()
-    if size > InputLimit
+    if size > inputLimit()
     {
         fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
     }
 
-    let indexed = size > ProgressiveSize
+    let indexed = size > progressiveSize()
     let version = indexed ? try stream.version() : File.Version{}
-    let sample  = try stream.readUtf8Chunk(ReadSize)
+    let sample  = try stream.readUtf8Chunk(readSize())
     let skip    = Text.hasBom(cast([..] const u8, sample.toString()), .Utf8) ? Text.bomLength(.Utf8) : 0
     let prefix  = sample.toString()[skip to]
     var document: Document
@@ -662,7 +663,7 @@ private func loadDocument(fileName: string,
     var publishedAt    = Time.monotonicMilliseconds()
     while not Swag.isCancelled()
     {
-        let chunk = try stream.readUtf8Chunk(ReadSize)
+        let chunk = try stream.readUtf8Chunk(readSize())
         if chunk.isEmpty()
         {
             if not indexed
@@ -692,7 +693,7 @@ private func loadDocument(fileName: string,
         }
 
         inputBytes += chunk.length
-        if inputBytes > InputLimit
+        if inputBytes > inputLimit()
         {
             fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
         }
@@ -707,7 +708,7 @@ private func loadDocument(fileName: string,
 
         let end = document.pages[document.pages.count - 1].end
         let now = Time.monotonicMilliseconds()
-        if publishedPages and end - publishedEnd < IndexPublishBytes and now - publishedAt < 100
+        if publishedPages and end - publishedEnd < indexPublishBytes() and now - publishedAt < 100
         {
             continue
         }
@@ -751,7 +752,7 @@ private func readRecordRange(stream: *File.FileStream, delimiter: u8, page: Reco
     parser.skipLf = page.skipLf
     parser.completedRecords   = page.first
     var buffer: Array!{u8}
-    buffer.resize(Math.min(ReadSize, page.end - page.start))
+    buffer.resize(Math.min(readSize(), page.end - page.start))
     var offset = page.start
     while offset < page.end
     {
@@ -791,14 +792,15 @@ func cellPreviewRange(value: string, focus = Swag.U64.Max)->struct { start, end:
 {
     var result: #returntype
     result.end = value.count
-    if result.end <= CellPreviewBytes
+    let previewBytes = cellPreviewBytes()
+    if result.end <= previewBytes
     {
         return result
     }
 
-    if focus != Swag.U64.Max and focus < result.end and focus > CellPreviewBytes / 3
+    if focus != Swag.U64.Max and focus < result.end and focus > previewBytes / 3
     {
-        result.start = focus - CellPreviewBytes / 3
+        result.start = focus - previewBytes / 3
     }
 
     while result.start and (value[result.start] & 0xC0) == 0x80
@@ -806,7 +808,7 @@ func cellPreviewRange(value: string, focus = Swag.U64.Max)->struct { start, end:
         result.start -= 1
     }
 
-    result.end = Math.min(result.start + CellPreviewBytes, value.count)
+    result.end = Math.min(result.start + previewBytes, value.count)
     while result.end < value.count and (value[result.end] & 0xC0) == 0x80
     {
         result.end -= 1
@@ -859,7 +861,7 @@ private impl Parser
         .document.finishRow(.firstCell)
         .firstCell        = .document.cells.count
         .completedRecords += 1
-        if .publishPage and (end - .pageStart >= ReadSize or .document.rows.count >= PageRows)
+        if .publishPage and (end - .pageStart >= readSize() or .document.rows.count >= PageRows)
         {
             .flushPage(end, .skipLf)
         }
@@ -967,7 +969,7 @@ private impl Parser
 
         .sourceOffset += text.count
         .document.bytes.resize(.written)
-        if .publishPage and .written <= ReadSize and .document.bytes.capacity > 4 * ReadSize
+        if .publishPage and .written <= readSize() and .document.bytes.capacity > 4 * readSize()
         {
             var compact: Array!{u8}
             compact.add(.document.bytes.toSlice())
@@ -975,7 +977,7 @@ private impl Parser
         }
 
         let indexBytes = .document.rows.count * #sizeof(Row) + .document.cells.count * #sizeof(Cell)
-        if indexBytes > IndexLimit
+        if indexBytes > indexLimit()
         {
             fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
         }

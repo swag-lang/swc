@@ -734,25 +734,31 @@ acting on an entry that proposes a boundary change.
 ### std.core.100 — Derive the remaining maxima outside Prism from the machine
 
 - Tags: #optim #parallel #memory
-- Evidence: Prism, the GPU device and the picture, video and audio decoders size their work with
-  `Hardware.processorShare`, `memoryShare`, `itemShare`, `freeMemoryShare` and `DeviceMemory.share`. A search of the
-  other modules found fixed maxima that cap a large machine, or ignore the free memory of a small one.
-- Evidence, processors: `MaxDeflateFragments` 8 (gzip, zlib, PNG, TIFF, PDF); batches of 16 in zstd, LZ4 and raw Snappy,
-  and of 32 in framed Snappy; `MaxTiles` of Adler-32 (32) and AES-GCM (64), `Poly1305TilesPerGroup` 32;
-  `DirectoryLimit` 32 in `fileindex.swg`; 8 slices in the H.264 encoder and in `recorder.swg`; 8 workers in
-  `pdf/page.swg`, 8 streams in `tryDecodePageFlateStreams`; `HtmlImageParseLimit` 4; `MaxParallelFontReads` 4 (Linux).
-- Evidence, memory: 16 MiB buffered by the zstd and LZ4 decoders; `AllocatorMaxArenas` 16 and
-  `AllocatorBlockCacheMaxBytes` 256 MiB in the runtime; `ImageCacheBudget`, `FormContentCacheBudget`, `MaxJpxPreviews` and
-  the resident pages of PDF; `Movie.maxCacheBytes`; in Swag Capture `RecentCaptureCache.MaxBytes`, `TimelineVideoSlots` and
-  the two frames of `VideoCaptureEncoder`; in Swag Scope the picture, markup, table, trace, notebook, EPUB, spreadsheet and
-  archive preview limits, `PrefetchBytes`, `CellQueueBytes`, `KeptTextBytes`, `DecodedSlidesBytes`, `LogEventLimit` and the 128
-  cached thumbnails of the explorer.
-- Evidence, left alone: format and protocol limits, limits against hostile input, compile-time limits, latency and
-  quality settings, `PrefetchMax` 12 (depth of a queue, not a resource), `VulkanBlockSize` (a granularity).
-- Constraint: the number of Deflate fragments must depend on the input alone, so that every machine writes the same
-  bytes. The archive limits must stay the same in every run, and the work of one gzip or zstd TAR must fit `WorkLimit`.
-- Constraint: an array sized at run time that holds a result of a cipher is wiped like the stack array it replaces.
-- Next: convert them with the present values as minimums, and give the limits as parameters to the tests that check
-  exact numbers. Measure the ratio and the time of Deflate, and the allocator, before keeping these two.
-- Done when: no fixed number caps these operations on a larger machine, and their tests pass on any host.
+- Resolution: Zstandard, LZ4, Snappy, Deflate, Adler-32, AES-GCM and Poly1305 now size batches or scratch from
+  `Hardware.processorShare`, `memoryShare` or `itemShare`. Deflate fragment boundaries depend only on input size;
+  gzip and zlib use dynamically sized result parts and produce repeatable bytes for a given input. Dynamic
+  AES-GCM and Poly1305 result buffers are cleared.
+- Resolution: file indexing, PDF/HTML/Movie, H.264, Swag Capture, and Swag Scope use dynamic processor, physical
+  memory, free-memory or item budgets. Archive budgets use `memoryShare`, stay stable across launches on one
+  machine, and reserve enough `WorkLimit` for one gzip or zstd TAR. Capture's timeline slots, video handoff,
+  Scope's preview/read budgets, decoded slides, trace events, log events and Explorer thumbnail cache are dynamic.
+- Resolution: runtime arenas and cached blocks use linked metadata rather than fixed-capacity arrays. The block
+  cache keeps its 16 MiB minimum and grows with live header-path bytes. Per-block metadata is recycled between
+  allocations. The runtime cannot depend on Core's `Hardware` API, so this lower layer follows its own live-byte
+  accounting and has no fixed upper bound.
+- Measurement: an 8 MiB synthetic Deflate input (three compressions per sample) had a median of 48.1 ms before
+  and 36.9 ms after across five samples; each run produced 315,219 compressed bytes. A runtime benchmark of 512
+  allocate/free cycles of 1 MiB had a median of 19.5 ms before and 16.0 ms after across 15 samples.
+- Fixed values: fragment size, cache floors, queue and worker floors remain as minimums or work granularity.
+  Format/protocol rules, hostile-input guards, compile-time limits, latency/quality choices and UI display counts
+  remain fixed where their meaning is part of the format or product contract. Platform-only Windows paths were
+  not run in this Linux session.
+- Tests: focused Core Deflate/zlib/gzip 33 passed; Scope trace 32, document and thumbnail suites 99, archive/table/export/TAR 73,
+  rich/workbook/notebook thumbnails 11, and large table stress 2 passed; Capture timeline/encoder 22 passed and its
+  Release app built; H.264 4 passed; GUI PDF 37 passed and Movie 2 passed; fileindex 5 passed; native allocator
+  coverage, huge, OS failure, arena lookup and cache lookup tests passed.
+- Windows-only unverified: Swag Capture's
+  `apps/modules/swagcapture/tests/cases/functional/screenframesource.win32.swg`,
+  `apps/modules/swagcapture/tests/cases/functional/videoaudio.finalize.win32.swg` and
+  `apps/modules/swagcapture/tests/cases/integration/capture.screen.win32.swg`.
 - Related: std.prism.streaming.184, runtime.allocator.005

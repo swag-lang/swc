@@ -1,4 +1,5 @@
 #global internal
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -435,7 +436,12 @@ private func buildTest(module: *IrModule, operand: Operand)
             let program = expect JitProgram.compile(ref module)
             #[Swag.CallingConvention(.C)]
             alias Visit = func(*u64)->u64
-            let call = cast(Visit, program.address(1))
+            var call: Visit
+            #[Swag.Trusted("IrWriter emits visit with the Visit signature and C calling convention")]
+            {
+                call = cast(Visit, program.address(1))
+            }
+
             Swag.require(call(ref cells[0]) == wanted)
         }
     }

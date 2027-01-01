@@ -114,7 +114,7 @@ impl Panel
         let shown = .gallery.isVisible()
         var first = 0_u64
         var end   = .presentation.slides.count
-        while .decodedBytes > DecodedSlidesBytes and first < end
+        while .decodedBytes > decodedSlidesByteLimit() and first < end
         {
             var index: u64
             if .slide - Math.min(.slide, first) >= end - Math.min(end, .slide + 1)

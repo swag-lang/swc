@@ -140,8 +140,8 @@ func countPageEvidence(image: *const Image)->struct { paper: u64, ink: u64 }
     // The decoded pages are bounded by both of the view's limits, and the document itself — its
     // mapped source, its object index and the faces it resolved — is what the rest holds.
     let firstPass = allocator.stats()
-    Swag.require(view.cache.pages.count <= PdfView.ResidentPageLimit)
-    Swag.require(view.cache.memoryUsage() <= PdfView.ResidentPageBudget)
+    Swag.require(view.cache.pages.count <= view.residentPageLimit())
+    Swag.require(view.cache.memoryUsage() <= view.residentPageBudget())
     Swag.require(firstPass.sizeAlloc < baseline.sizeAlloc + 128 * 1024 * 1024)
 
     // What the decoding tasks hold when a walk ends moves by more than a megabyte from one walk to
@@ -156,7 +156,7 @@ func countPageEvidence(image: *const Image)->struct { paper: u64, ink: u64 }
         }
 
         let nextPass = allocator.stats()
-        Swag.require(view.cache.pages.count <= PdfView.ResidentPageLimit)
+        Swag.require(view.cache.pages.count <= view.residentPageLimit())
         Swag.require(nextPass.sizeAlloc < baseline.sizeAlloc + 128 * 1024 * 1024)
         settled = nextPass.sizeAlloc <= firstPass.sizeAlloc + 2 * 1024 * 1024
         if settled

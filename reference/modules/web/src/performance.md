@@ -1,155 +1,105 @@
 # Measured, not claimed
 
-Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer,
-and how fast the program it produces runs. Every figure below was measured on one machine, with the
-reference compilers installed beside `swc`, and the programs and the method are given so you can
-repeat it. Where Swag is slower, this page says so.
+This page reports one complete comparison of `swc` compilation and the speed of its generated programs. The [full report](https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/results.md) contains every program, both Swag configurations and all reference times.
 
 ## The machine and the method
 
 | Item | Value |
 |---|---|
-| Host | Intel Xeon at 2.10 GHz, 4 virtual cores, 15 GB, Linux x86-64, shared cloud machine |
-| Date | December 31, 2026 |
-| `swc` | 0.1.1203 in development, commit `0bebfd7a4f`, not a published release |
-| Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.100.1, Go 1.27.5 |
-| Runs | Best of 3 for compile times. For programs, best of 9, builds alternated, pinned to one core |
-| Correctness | Each program prints a checksum, which the runner shows beside the one of gcc |
+| `swc` | 0.1.1203 in development, source commit `1fdef8a3f2` (not a published release) |
+| `swc` SHA-256 | `bcb191892146956146f4e15ef440415d5fa7f8d99f44afa7b4301168cbf71315` |
+| Date | January 1, 2027 |
+| Host | Linux x86-64, Intel Xeon Platinum 8573C, shared cloud VM; five visible CPUs, quota of four CPUs, 16 GiB memory limit |
+| Environment | Debian trixie container on that VM |
+| Reference compilers | GCC 14.2.0, Clang 19.1.7, rustc 1.85.1, Go 1.24.4 |
+| Runs | One complete run; best of five per program, alternating build order, CPU 2; compile times best of three |
+| Correctness | All output fields agreed across all eight builds and runs for each program |
 
-Kernels and programs are the same algorithm written once per language, with plain loops and
-fixed-size global data. Swag is built in its `release` configuration. `swc` writes code for
-x86-64-v3, with 32-byte vectors and fused products. gcc and clang appear at `-O2`, for any x86-64
-processor, and at `-O3 -march=x86-64-v3`, with the same instructions as `swc`. rustc is at
-`-C opt-level=3`, and Go has its default build.
+The runner reports the best of five whole-process times, rounded to milliseconds; its individual
+samples are not retained. The smallest displayed time is a numeric observation, not proof of a lead:
+close differences need repeated blocks and sample dispersion. The machine is shared, so even larger
+differences can be affected by load. Do not mix these rows with a later run.
 
-All figures come from one measurement. The compile times were measured right after the programs, on the
-same revision and host. The
-[full report](https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/results.md)
-gives each row against the best of the others.
+Against the fastest displayed reference, release has the smallest time on 43 rows, ties on 1,
+and is slower on 31. These counts do not establish the campaign's repeatable-lead target.
+The geometric mean of `release-safe / release` is 1.185; its median is
+1.035. Ratios use the rounded displayed times.
 
 ## Compile time
 
-The edit-and-rebuild loop is dominated by how long the compiler takes on a project of ordinary size.
-This test builds one file of 4,000 independent functions, each a small loop of integer arithmetic,
-none of them inlined, then links an executable that calls all of them.
+The test builds and links one file of 4,000 independent integer-loop functions. The first row measures an incremental rebuild with one function changed; the other builds start without kept code.
 
-| Compiler | Time |
+| Compiler | Time (s) |
 |---|---:|
-| **`swc` release, one function changed** | **0.09 s** |
-| **`swc` release** | **0.12 s** |
-| **`swc` devmode** | **0.17 s** |
-| Go `go build` | 1.09 s |
-| rustc `-C opt-level=0` | 1.92 s |
-| gcc `-O0` | 2.31 s |
-| rustc `-O` | 3.58 s |
-| clang `-O2` | 5.50 s |
-| gcc `-O2` | 14.38 s |
+| swc release, one function changed | 0.160 |
+| swc release | 0.224 |
+| swc devmode | 0.456 |
+| Go `go build` | 3.591 |
+| rustc `-C opt-level=0` | 8.294 |
+| gcc `-O0` | 3.852 |
+| rustc `-O` | 16.490 |
+| clang `-O2` | 9.214 |
+| gcc `-O2` | 25.489 |
 
-`swc` uses the four cores for this one file. On one thread (`-j 1`) its `release` build takes
-0.17 s. The Go time does not include the build of the standard library, which was done before.
+On one thread (`-j 1`), `swc release` took 0.306 s. The Go standard library was already built.
 
-`swc` keeps the code of the functions that it built, and uses it again for those that did not
-change. The first line measures that. All the other builds start without this code.
 
-Small programs build in 10 to 13 ms: the n-body and Mandelbrot kernels below take that with `swc`, where
-gcc needs 43 to 64 ms, clang 79 to 107 ms and rustc 88 to 145 ms.
+Small programs took 0.025 s (`nbody`) and 0.012 s (`mandel`) with `swc release`. The first run of the `hello` script took 0.160 s and later runs 0.009 s; a script importing `core` took 0.379 s first and 0.007 s on later runs.
 
-Scripts skip the link step: `swc hello.swgs` compiles into memory and runs through the JIT in about
-60 ms the first time, and a script that imports `core` in about 120 ms. `swc` keeps the code of a
-script that ran, so the next run takes 2 to 4 ms.
+## Speed of generated code
 
-## Speed of the generated code
+Each value is the best wall time in milliseconds of five whole-process runs on CPU 2, with build
+order alternating. `release-safe` enables runtime safety. GCC and Clang use `-O2` or
+`-O3 -march=x86-64-v3`; Rust uses `-C opt-level=3`, and Go uses its default build. Swag emits
+x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchmark sources.
 
-Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core.
-The fastest result of each row is in bold. Two results less than 4 percent apart are the same one. The host is
-a shared cloud machine: timings on it move by several percent from one run to the next, and by 15 percent or
-more for some rows.
+| Kernel | Release | Safe | GCC O2 | GCC O3 v3 | Clang O2 | Clang O3 v3 | Rust | Go |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| N-body, 10M steps | 719 | 978 | 947 | 884 | 1040 | 693 | 782 | 1655 |
+| Matrix multiply, 1024x1024 f32 | 380 | 369 | 377 | 316 | 345 | 323 | 477 | 1455 |
+| Matrix multiply, transposed | 1249 | 1308 | 1280 | 1261 | 1243 | 2430 | 1242 | 1732 |
+| Matrix multiply, rows as slices | 369 | 368 | 442 | 313 | 423 | 383 | 443 | 1346 |
+| Sieve of Eratosthenes, 100M | 1839 | 1856 | 1865 | 1794 | 1814 | 1775 | 1811 | 1711 |
+| Collatz, 6M starts | 1676 | 1692 | 2715 | 2533 | 1968 | 1997 | 1956 | 3245 |
+| Mandelbrot, 2400x2400 | 1098 | 966 | 1042 | 960 | 1051 | 946 | 1010 | 1064 |
+| Recursive Fibonacci | 962 | 1556 | 1022 | 1003 | 1363 | 1361 | 1158 | 1965 |
+| Spectral norm | 718 | 712 | 723 | 723 | 711 | 723 | 710 | 731 |
+| saxpy | 998 | 969 | 954 | 1916 | 967 | 977 | 971 | 2110 |
+| Complex rotation, split arrays | 117 | 116 | 147 | 423 | 151 | 130 | 158 | 765 |
+| Integer mix over three arrays | 82 | 522 | 121 | 85 | 108 | 107 | 113 | 511 |
+| Quicksort | 1528 | 1663 | 1559 | 1573 | 1542 | 1555 | 1717 | 1751 |
+| FNV-1a hash | 1526 | 1493 | 1737 | 1741 | 1485 | 1471 | 1496 | 1750 |
+| Vector structs passed by value | 8 | 10 | 15 | 206 | 39 | 37 | 67 | 75 |
+| Trial division | 365 | 370 | 597 | 603 | 354 | 359 | 360 | 604 |
+| Integer reductions | 56 | 57 | 251 | 61 | 239 | 71 | 235 | 482 |
+| Byte arithmetic | 26 | 26 | 41 | 27 | 35 | 31 | 36 | 986 |
 
-Each turn of a repeated loop depends on the turns before it, and each call of `fib` has its own arguments, so
-that no compiler can skip the work or reuse a result.
+## Safety cost
 
-| Kernel | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| N-body, 10M steps | **349** | 469 | 462 | 531 | 460 | 400 | 799 |
-| Matrix multiply, 1024x1024 f32 | 171 | 190 | **161** | 183 | 164 | 237 | 460 |
-| Matrix multiply, transposed | 717 | 696 | **684** | 702 | 1298 | 706 | 889 |
-| Matrix multiply, rows as slices | 173 | 206 | **171** | 201 | 174 | 215 | 461 |
-| Sieve of Eratosthenes, 100M | 1349 | 1357 | 1357 | 1231 | **1117** | 1300 | 1318 |
-| Collatz, 6M starts | **883** | 1409 | 1492 | 1066 | 1061 | 1172 | 1646 |
-| Mandelbrot, 2400x2400 | **531** | 559 | 620 | 555 | 569 | 581 | 592 |
-| Recursive Fibonacci | **582** | 606 | 608 | 839 | 845 | 718 | 1194 |
-| Spectral norm | 449 | 444 | **442** | 450 | 449 | 449 | 447 |
-| saxpy | **609** | 630 | 1183 | 614 | 614 | 611 | 1926 |
-| Complex rotation, split arrays | **77** | 100 | 261 | 92 | 85 | 92 | 475 |
-| Integer mix over three arrays | **51** | 77 | 60 | 71 | 70 | 72 | 323 |
-| Quicksort | **914** | 920 | 951 | 953 | 945 | 1044 | 1051 |
-| FNV-1a hash | **928** | 1062 | 1066 | 1066 | 1063 | 934 | 1078 |
-| Vector structs passed by value | **8** | 12 | 87 | 25 | 25 | 41 | 47 |
-| Trial division | 224 | 374 | 371 | 223 | **222** | 231 | 379 |
-| Integer reductions | **35** | 152 | 38 | 148 | 48 | 148 | 316 |
-| Byte arithmetic | **16** | 24 | 18 | 20 | 21 | 26 | 617 |
+The largest observed `release-safe / release` ratios are listed below. They do not isolate a particular check and are not a claim that the ratio is stable across machines.
 
-On 15 of the 18 kernels, Swag is the fastest or less than 4 percent from the fastest. It
-is 6 percent behind on `matmul`, 5 percent behind on `matmulT` and 21 percent behind on `sieve`.
-
-## Programs
-
-Kernels are small. The benchmark also has 57 programs that each do a job from end to end: codecs,
-hashes, parsers, containers, images, sorts and simulations. As a geometric mean, Swag takes this
-part of the time of the other compilers, 1.00 being the same time:
-
-| Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
-|---|---:|---:|---:|---:|---:|---:|
-| 18 kernels | 0.77 | 0.71 | 0.77 | 0.82 | 0.74 | 0.37 |
-| 57 programs | 0.64 | 0.77 | 0.73 | 0.80 | 0.71 | 0.52 |
-
-Of the 75 rows, Swag is at least 4 percent ahead of the best of the others on 37, less than 4 percent
-from it on 31, and at least 4 percent behind on 7. It has the shortest time alone on 52 rows and shares
-it on none, and another compiler has it on 23.
-
-The 7 rows where it is at least 4 percent behind:
-
-- **`chacha`**, 185 ms against 143 ms for clang `-O3` v3, 29 percent behind.
-- **`sieve`**, 1349 ms against 1117 ms for clang `-O3` v3, 21 percent behind.
-- **`treap`**, 391 ms against 355 ms for gcc `-O2`, 10 percent behind.
-- **`sparse`**, 170 ms against 159 ms for clang `-O2`, 7 percent behind.
-- **`matmul`**, 171 ms against 161 ms for gcc `-O3` v3, 6 percent behind.
-- **`lexer`**, 234 ms against 223 ms for rustc `-O`, 5 percent behind.
-- **`matmulT`**, 717 ms against 684 ms for gcc `-O3` v3, 5 percent behind.
-
-Several of these programs also served to find weaknesses in `swc` and to correct them, which favors it.
-The optimizations that only programs of this benchmark reached were removed from `swc` before this
-measurement.
-
-What remains to do is in the
-[compiler backlog](https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md), entry 012.
+| Program | Release (ms) | Safe (ms) | Safe / release |
+|---|---:|---:|---:|
+| `imix` | 82 | 522 | 6.366 |
+| `knapsack` | 29 | 183 | 6.310 |
+| `floyd` | 158 | 938 | 5.937 |
+| `dct` | 99 | 321 | 3.242 |
+| `edit` | 389 | 974 | 2.504 |
+| `raster` | 180 | 367 | 2.039 |
+| `wrap` | 160 | 301 | 1.881 |
+| `fib` | 962 | 1556 | 1.617 |
+| `poker` | 351 | 567 | 1.615 |
+| `lz` | 529 | 786 | 1.486 |
 
 ## Reproduce it
 
-The kernels and programs, in C, Rust, Go and Swag, the runner that builds and times them all, and
-the generator for the compile-time test are in
-[`bench/codegen-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark):
+From a Linux checkout with the release compiler built and all reference compilers on `PATH`:
 
 ```text
-python3 bench/codegen-benchmark/run.py --cpu 2 --runs 9
+python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
-The build commands are the ordinary ones:
-
-```text
-swc build -w bench -m nbody -bc release
-gcc -O2 -o nbody nbody.c -lm
-clang -O3 -march=x86-64-v3 -o nbody nbody.c -lm
-rustc -C opt-level=3 -o nbody nbody.rs
-go build -o nbody nbody.go
-```
-
-Absolute times depend on the host. Read the ratios, and treat any result as valid only on the hardware,
-compiler versions and inputs recorded above.
-
-Other harnesses compare whole subsystems with established libraries:
-[`bench/pdf-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark) against PDFium,
-[`bench/serialization-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark)
-against Protobuf and FlatBuffers. Each benchmark of
-[`bench/`](https://github.com/swag-lang/swc/tree/master/bench) keeps its last results, with the version of `swc`
-that gave them.
+The [benchmark README](https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark)
+describes its workloads and exact flags. The run stops if a build fails or output fields differ.
+Repeat comparable blocks and retain individual samples before claiming a small lead or regression.
+Absolute times and ratios depend on the machine, toolchains and inputs.

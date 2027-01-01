@@ -258,14 +258,9 @@ impl Recorder
         let options = ref main.captureOptions
         let configs = VideoRecordingAudio.configs(options.recordMicrophone, options.recordSystemSound)
         let rows    = cast(u32, (cast(s32, recorder.area.height) + 15) / 16)
-        let maxSide = Math.max(cast(s32, recorder.area.width), cast(s32, recorder.area.height))
-
-        // Downscaled desktops need CPU time for native readback and reduction as well.
-        let sliceLimit = maxSide > 4096 ? 4_u32 : 8_u32
-
         // Nothing is predicted across a slice, so a slice keeps at least sixteen macroblock rows
         // to limit the extra cost of coding its boundaries independently.
-        let slices = Math.min(Math.max(Swag.workerCount(), 1_u32), sliceLimit, Math.max(rows / 16, 1_u32))
+        let slices = Math.min(Hardware.processorShare(8), Math.max(rows / 16, 1_u32))
         recorder.video = try VideoCaptureSession.create(fileToDiscard, recorder.area, try FrameRate.create(VideoCaptureFramesPerSecond, 1), options.captureCursor, configs.toSlice(), quantizationQp: options.recordVideoQuality.quantizationQp(), sliceCount: slices)
         try recorder.video.startEncoder()
 

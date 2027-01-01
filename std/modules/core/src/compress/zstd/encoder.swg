@@ -718,7 +718,6 @@ public func compress(buffer: [..] const u8, level = CompressionLevel.Fast)->Arra
 public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fast)->Array!{u8}
 {
     const ChunkBytes = 1024_u64 * 1024
-    const BatchSize  = 16_u64
     if buffer.count <= ChunkBytes
     {
         return compress(buffer, level)
@@ -741,20 +740,22 @@ public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fas
 private func compressFrames(result: *Array!{u8}, buffer: [..] const u8, level: CompressionLevel, allocator: Swag.IAllocator)
 {
     const ChunkBytes = 1024_u64 * 1024
-    const BatchSize  = 16_u64
+    let batchSize = cast(u64, Hardware.processorShare(16))
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
     var first      = 0_u64
     while first < chunkCount
     {
-        var frames: [BatchSize] Array!{u8}
-        let count = Math.min(BatchSize, chunkCount - first)
-        parallel for |ref frames, buffer, first, level, allocator| index in count
+        var frames: Array!{Array!{u8}}
+        let count = Math.min(batchSize, chunkCount - first)
+        frames.resize(count)
+        let frameSlots = frames.toSlice()
+        parallel for |frameSlots, buffer, first, level, allocator| index in count
         {
             let start = (first + index) * ChunkBytes
             let size  = Math.min(ChunkBytes, buffer.count - start)
             Memory.withAllocator(allocator)
             {
-                compressChunk(ref frames[index], buffer[start until start + size], level)
+                compressChunk(ref frameSlots[index], buffer[start until start + size], level)
             }
         }
 

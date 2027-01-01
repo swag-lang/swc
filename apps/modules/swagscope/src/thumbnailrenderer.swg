@@ -4,10 +4,10 @@ using Core, Pixel
 
 const ThumbnailSourceSize = 16 * 1024_u64
 
-const RichThumbnailPackageLimit   = 16 * 1024 * 1024_u64
-const RichThumbnailXmlLimit       = 1024 * 1024_u64
-const RichThumbnailHtmlLimit      = 64 * 1024_u64
-const RichThumbnailParagraphLimit = 24_u64
+func richThumbnailPackageLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
+func richThumbnailXmlLimit()->u64 => Hardware.memoryShare(1024 * 1024_u64)
+func richThumbnailHtmlLimit()->u64 => Hardware.memoryShare(64 * 1024_u64)
+func richThumbnailParagraphLimit()->u64 => Hardware.itemShare(24, 256)
 
 // Rasterizes the reader's opening viewport in its own colors and proportions.
 func renderRichDocumentThumbnail(html: string, maxSide: u32, viewport = Math.Point{680, 850}, colors: maybe *const Gui.ThemeColors = null)->Image fail

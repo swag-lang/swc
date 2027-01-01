@@ -773,20 +773,23 @@ private func aesGcmGhashTile(powers: *const ([4] u64), source: [..] const u8)->[
 #[Swag.NoInline]
 private func aesGcmCryptAndHashTiles(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, hashKey: [16] u8, state: *[16] u8)
 {
-    const MaxTiles   = 64
+    const MinTiles   = 64_u64
     const TileBlocks = AesGcmTileBytes / AesBlockSize
     var powers = aesGcmPrepareTilePowers(hashKey)
 
     let tileCount     = source.count / AesGcmTileBytes
     let fullTileBytes = tileCount * AesGcmTileBytes
     var firstTile     = 0_u64
-    var partials: [MaxTiles * 2] u64
+    let maxTiles = Hardware.processorShare(cast(u32, MinTiles), 2)
+    var partials: Array!{u64}
+    partials.resize(cast(u64, maxTiles) * 2)
+    defer Crypto.secureClear(partials.toSlice())
     while firstTile < tileCount
     {
-        let batchTiles = Math.min(tileCount - firstTile, MaxTiles)
+        let batchTiles = Math.min(tileCount - firstTile, cast(u64, maxTiles))
         let begin      = firstTile * AesGcmTileBytes
         let tiles      = Swag.partsOf(destination[begin until begin + batchTiles * AesGcmTileBytes], AesGcmTileBytes)
-        let slots      = Swag.partsOf(partials, 2)
+        let slots      = Swag.partsOf(partials.toSlice(), 2)
         parallel for |aes, ref prefix, ref source, const tiles, firstTile, const slots, ref powers| index in tiles.count()
         {
             let output = tiles[index]
@@ -801,7 +804,7 @@ private func aesGcmCryptAndHashTiles(aes: *const Aes, prefix: U64x2, source: [..
         }
 
         // Merge partials in ciphertext order before handling the final incomplete tile.
-        var merged = aesGcmMergeTiles(state, ref powers, partials, batchTiles)
+        var merged = aesGcmMergeTiles(state, ref powers, partials.toSlice(), batchTiles)
         Slice.storeAt(deref state, 0, merged)
         Swag.atomicStore(ref merged[0], 0)
         Swag.atomicStore(ref merged[1], 0)
@@ -830,15 +833,18 @@ private func aesGcmCryptAndHashTiles(aes: *const Aes, prefix: U64x2, source: [..
 #[Swag.NoInline]
 private func aesGcmGhashTiles(state: *[16] u8, hashKey: [16] u8, data: [..] const u8)
 {
-    const MaxTiles = 64
+    const MinTiles = 64_u64
     var powers = aesGcmPrepareTilePowers(hashKey)
 
     let tileCount = data.count / AesGcmTileBytes
     var firstTile = 0_u64
-    var partials: [MaxTiles * 2] u64
+    let maxTiles = Hardware.processorShare(cast(u32, MinTiles), 2)
+    var partials: Array!{u64}
+    partials.resize(cast(u64, maxTiles) * 2)
+    defer Crypto.secureClear(partials.toSlice())
     while firstTile < tileCount
     {
-        let batchTiles = Math.min(tileCount - firstTile, MaxTiles)
+        let batchTiles = Math.min(tileCount - firstTile, cast(u64, maxTiles))
         let slots      = Swag.partsOf(partials[until batchTiles * 2], 2)
         parallel for |ref data, firstTile, const slots, ref powers| index in slots.count()
         {
@@ -852,7 +858,7 @@ private func aesGcmGhashTiles(state: *[16] u8, hashKey: [16] u8, data: [..] cons
         }
 
         // Merge each tile in message order to extend the existing hash.
-        var merged = aesGcmMergeTiles(state, ref powers, partials, batchTiles)
+        var merged = aesGcmMergeTiles(state, ref powers, partials.toSlice(), batchTiles)
         Slice.storeAt(deref state, 0, merged)
         Swag.atomicStore(ref merged[0], 0)
         Swag.atomicStore(ref merged[1], 0)

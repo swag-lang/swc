@@ -162,6 +162,19 @@ reports the device name, target size and internal render size. Use a width of 38
 Keep the mode, frame count, cache state and the hashes of the `.terrain` packs with the results.
 The moving cut follows streaming readiness, so use these samples to measure free streaming.
 
+Set `SWAG_PRISM_TERRAIN_TRACE=1` to enable timing and retain the individual CPU jobs and GPU
+passes for each measured frame. The `flight-trace-frame`, `flight-job` and `flight-pass` lines
+share the frame index with `flight-timing`; job and pass names end their lines. Jobs include
+thread, parent, wait, critical-path and readiness information. GPU passes include their queue
+and timestamp interval. The trace is printed when the flight exits, including after a reported
+failure. Capturing it adds allocation and copying work, so use a separate timing run without
+the trace for performance comparisons.
+
+On Vulkan, `flight-device` adds the per-step changes in first-draw pipeline variants, blocking
+shader compilations and pipeline preparation, adoption and publication, plus device memory and
+budget denials. `frame_known` says whether the step was matched to a completed timing sample.
+`dropped_jobs` on `flight-trace-frame` reports whether a frame's CPU trace is incomplete.
+
 The flight selects patch density from projected relief and the geometry budget.
 `peak_patch_bytes` includes buffers waiting for GPU retirement. `peak_patch_triangles`
 counts drawn patch triangles. The `flight-topology` line reports the generated

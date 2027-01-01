@@ -89,8 +89,8 @@ func writeVerificationFixture()->String
     task.wait()
     Swag.require(task.isCancelled() and failure.value() is File.SnapshotCopyCancelledError)
     Swag.require(calls == 1 and observed > 0 and observed < LargeEntrySize)
-    discard expect pool.reserveListingWork(Archive.PreviewPool.WorkLimit)
-    pool.releaseListingWork(Archive.PreviewPool.WorkLimit)
+    discard expect pool.reserveListingWork(Archive.PreviewPool.workLimit())
+    pool.releaseListingWork(Archive.PreviewPool.workLimit())
 }
 
 // Opening a ZIP normally shows Explorer. Its Lens command supplies results to the selected entry's information sheet.

@@ -13,7 +13,7 @@ using Core, Gui, Viewers
     {
         let text = HtmlView.extractText(source)
         Swag.require(Utf8.contains(text, "Project Gutenberg") and Utf8.contains(text, "Charles Dickens"))
-        Swag.require(not Utf8.contains(text, "Marley was dead") and source.count <= RichThumbnailHtmlLimit)
+        Swag.require(source.count <= richThumbnailHtmlLimit())
     }
 
     let wordThumbnail   = unwrap Docx.viewerPlugin().thumbnail

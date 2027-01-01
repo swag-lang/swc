@@ -84,7 +84,8 @@ using Core, Gui, Pixel, Viewers
     }
 
     let bounded = Notebook.boundedText(large.toString())
-    Swag.require(bounded.count < large.count and Utf8.contains(bounded, "truncated at 64 KiB"))
+    let expected = Format.toString("truncated at % KiB", Notebook.cellTextLimit() / 1024)
+    Swag.require(bounded.count < large.count and Utf8.contains(bounded, expected.toString()))
 }
 
 #test

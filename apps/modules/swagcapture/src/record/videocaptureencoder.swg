@@ -7,7 +7,7 @@ struct VideoCaptureFrame
     repeated: bool
 }
 
-// A bounded handoff lets screen readback overlap encoding without retaining a growing movie.
+// A memory-budgeted handoff lets screen readback overlap encoding without retaining a growing movie.
 // The screen reader produces slots; this worker alone owns the video encoder until it is joined.
 #[Swag.NoCopy]
 struct VideoCaptureEncoder
@@ -18,7 +18,7 @@ struct VideoCaptureEncoder
     available:          Sync.Event
     room:               Sync.Event
     error:              Swag.Error
-    frames:             [2] VideoCaptureFrame
+    frames:             Array!{VideoCaptureFrame}
     head, count:        u32
     busy:               bool
     enabled:            bool
@@ -57,9 +57,18 @@ impl VideoCaptureEncoder
                     fail BadParameterError{"video capture encoder has stopped"}
                 }
 
-                if .count < .frames.count
+                if .frames.isEmpty()
                 {
-                    let frame = ref .frames[(.head + .count) % .frames.count]
+                    let frameBytes = Math.max(picture.byteCount, 1_u64)
+                    let byteBudget = Hardware.freeMemoryShare(frameBytes * 2)
+                    let frameCount = Math.max(2_u64, Math.min(byteBudget / frameBytes, cast(u64, Swag.U32.Max)))
+                    .frames.resize(frameCount)
+                }
+
+                if cast(u64, .count) < .frames.count
+                {
+                    let frameIndex = (cast(u64, .head) + cast(u64, .count)) % .frames.count
+                    let frame = ref .frames[frameIndex]
                     frame.slot     = slot
                     frame.repeated = repeated
                     if not repeated
@@ -91,7 +100,7 @@ impl VideoCaptureEncoder
                     defer .mutex.unlock()
                     if .count
                     {
-                        let queued = ref .frames[.head]
+                        let queued = ref .frames[cast(u64, .head)]
                         frame.slot     = queued.slot
                         frame.repeated = queued.repeated
                         if not frame.repeated
@@ -99,7 +108,7 @@ impl VideoCaptureEncoder
                             Core.swap(ref frame.picture, ref queued.picture)
                         }
 
-                        .head    = (.head + 1) % .frames.count
+                        .head    = cast(u32, (cast(u64, .head) + 1) % .frames.count)
                         .count   -= 1
                         .busy    = true
                         received = true

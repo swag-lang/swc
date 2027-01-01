@@ -34,21 +34,20 @@ struct ZLibChunks
 {
     private
     {
-        parts:     [MaxDeflateFragments] Array!{u8}
-        partCount: u64
+        parts: Array!{Array!{u8}}
     }
 }
 
 impl ZLibChunks
 {
     // Returns the number of ordered parts. A moved part keeps its position.
-    mtd const count()->u64 => .partCount
+    mtd const count()->u64 => .parts.count
 
     // Returns the total bytes in the parts still owned by this stream.
     mtd const byteCount()->u64
     {
         var result: #returntype
-        for index in .partCount
+        for index in .parts.count
         {
             result += .parts[index].count
         }
@@ -60,7 +59,7 @@ impl ZLibChunks
     mtd movePart(index: u64)->Array!{u8}
         where ends me
     {
-        Swag.assert(index < .partCount)
+        Swag.assert(index < .parts.count)
         var part: #returntype
         swap(ref part, ref .parts[index])
         return part
@@ -70,14 +69,14 @@ impl ZLibChunks
     mtd moveToArray()->Array!{u8}
         where ends me
     {
-        if .partCount == 1
+        if .parts.count == 1
         {
             return #move .parts[0]
         }
 
         var result: #returntype
         result.reserve(.byteCount())
-        for index in .partCount
+        for index in .parts.count
         {
             result.add(.parts[index].toSlice())
             .parts[index].free()
@@ -121,21 +120,26 @@ impl ZLib
 
     // Compresses a buffer into ordered parts of one zlib stream using the runtime worker pool.
     //
-    // Large inputs use up to eight independent Deflate fragments. Small inputs, the stored
-    // level, serial runtimes and custom allocators use one part as in [[Core.Compress.ZLib.compress]].
+    // Large inputs use independent Deflate fragments at fixed input-size boundaries. Small inputs
+    // use one part as in [[Core.Compress.ZLib.compress]].
     // The compressed bytes can differ from the serial form. Both streams decode to `buffer`.
     // All fragments use the same compression `level` and `strategy`.
     mtd compressParallelChunks(buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
     {
+        if buffer.count > Swag.U32.Max
+        {
+            fail Errors.UnsupportedFormatError{}
+        }
+
         var result: #returntype
-        let count = deflateFragmentCount(buffer.count, level)
-        result.partCount = count
+        let count = deflateFragmentCount(buffer.count)
         if count == 1
         {
-            result.parts[0] = #move try .compress(buffer, level, strategy)
+            result.parts.add(#move try .compress(buffer, level, strategy))
             return #move result
         }
 
+        result.parts.resize(count)
         result.parts[0].add(ZLibHeader)
         try encodeDeflateFragments(ref result.parts, buffer, level, strategy, count)
 

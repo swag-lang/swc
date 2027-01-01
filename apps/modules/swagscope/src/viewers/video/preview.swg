@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Video
 const PreviewSide = 256_u32
 
 // Pictures of one film kept in memory, all sizes together.
-const PreviewBytesMax = 6_u64 * 1024 * 1024
+func previewBytesMax()->u64 => Hardware.memoryShare(6_u64 * 1024 * 1024)
 
 // Larger pictures are not previewed: decoding one takes more memory than all the kept ones.
 const PreviewSourcePixelsMax = 4096_u64 * 2304
@@ -65,7 +65,7 @@ impl PreviewTiles
         .tiles.add(tile)
         .tiles[.tiles.count - 1].lastUse = .uses
         .bytes += tile.image.pixels.count
-        while .bytes > PreviewBytesMax and .tiles.count > 1
+        while .bytes > previewBytesMax() and .tiles.count > 1
         {
             var oldest = 0_u64
             for index in 1 until .tiles.count where .tiles[index].lastUse < .tiles[oldest].lastUse
@@ -335,7 +335,7 @@ impl Panel
 
         let count = .video.frameCount()
         Sync.scopedLock(ref .queueLock)
-        return .ready.count >= rebufferPictureCount(.slotCount) or count != 0 and .nextDecode >= count
+        return .ready.count >= rebufferPictureCount(.slotCount, Hardware.processorShare(MinRebufferPictures)) or count != 0 and .nextDecode >= count
     }
 
     // Moves the tip with the pointer. The picture follows on the timer, so a sweep across the

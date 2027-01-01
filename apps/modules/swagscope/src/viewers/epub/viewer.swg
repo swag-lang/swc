@@ -100,7 +100,7 @@ struct ReadingVisit
     paged:    bool
 }
 
-private const SearchChapterLimit = 32 * 1024 * 1024_u64
+private func searchChapterLimit()->u64 => Hardware.memoryShare(32 * 1024 * 1024_u64)
 
 private struct SearchQuery
 {
@@ -974,7 +974,7 @@ private impl Panel
 
     mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
     {
-        let bytes   = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true
+        let bytes   = catch File.readAllBytes(path, searchChapterLimit()) { .searchSkipped = true
             return
         }
         let source  = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true

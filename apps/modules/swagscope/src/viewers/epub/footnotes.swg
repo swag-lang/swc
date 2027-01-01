@@ -19,7 +19,7 @@ struct FootnoteCatalog
 
 private const FootnoteReferenceLimit = 4096_u64
 private const FootnoteDepthLimit     = 64_u64
-private const FootnoteSourceLimit    = 16 * 1024 * 1024_u64
+private func footnoteSourceLimit()->u64 => Hardware.memoryShare(16 * 1024 * 1024_u64)
 
 private struct FootnoteReader
 {
@@ -55,9 +55,9 @@ private impl FootnoteReader
 
     mtd hasFragment(entry: *const Archive.ZipEntry, fragment: string)->bool
     {
-        const FootnoteTargetLimit  = 4 * 1024 * 1024_u64
+        let footnoteTargetLimit = Hardware.memoryShare(4 * 1024 * 1024_u64)
         const FootnoteVerifyBudget = 32 * 1024 * 1024_u64
-        if entry.uncompressedSize > FootnoteTargetLimit or
+        if entry.uncompressedSize > footnoteTargetLimit or
            entry.uncompressedSize > FootnoteVerifyBudget - .verifiedBytes
         {
             return false
@@ -183,7 +183,7 @@ impl FootnoteCatalog
     // Collects only marked noterefs to existing non-spine XHTML resources.
     func parse(fileName, source, basePath: string, sourceChapter: u64, spine: [..] const Chapter, htmlPaths: [..] const String, archive: *const Archive.Zip)->FootnoteCatalog fail
     {
-        if source.count > FootnoteSourceLimit
+        if source.count > footnoteSourceLimit()
         {
             fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
         }

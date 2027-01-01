@@ -180,7 +180,7 @@ impl ChromeTrace
         }
 
         .seen += 1
-        if .seen > EventLimit * 3
+        if .seen > eventLimit() * 3
         {
             fail UnsupportedFormatError{texts().err_TooManyEvents}
         }
@@ -254,7 +254,7 @@ impl ChromeTrace
         let unit          = try readCounterText(reader, "unit")
         let interpolation = try readCounterText(reader, "interpolation")
         var args:        Serialization.Read.Json
-        let nodes         = try args.indexValues(raw, EventLimit + 1)
+        let nodes         = try args.indexValues(raw, eventLimit() + 1)
         var fieldReader: Serialization.Read.Json
         var unitMap:     Serialization.Read.Json
         try args.startRead(raw)
@@ -546,7 +546,7 @@ impl ChromeTrace
             }
 
         case "B":
-            if .openCount >= EventLimit
+            if .openCount >= eventLimit()
             {
                 fail UnsupportedFormatError{texts().err_TooManyEvents}
             }
@@ -582,7 +582,7 @@ impl ChromeTrace
                                             .builder.intern(scoped))
             if phase == "b"
             {
-                if .asyncSpans.count >= EventLimit
+                if .asyncSpans.count >= eventLimit()
                 {
                     fail UnsupportedFormatError{texts().err_TooManyEvents}
                 }

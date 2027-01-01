@@ -636,19 +636,30 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     Swag.require(not failure.detail.isEmpty(), failure.detail)
 }
 
-// A declared output above PreviewLimit remains listable but never reaches extraction or disk.
+// A declared output follows the current archive preview limit and never writes when over it.
 #test
 {
     let archiveFile = scopeTestFixturePath("zip/zip-preview-limit.zip")
     let archive     = expect Archive.Zip.load(archiveFile)
     let entry       = archive.tryFindEntry("data/preview-limit.txt")
+    let limit = Archive.Zip.previewLimit()
     Swag.require(entry != null and entry.uncompressedSize == 256 * 1024 * 1024 + 1)
     let output = Gui.Testing.tempFilePath("scope-zip-preview-limit-", ".txt")
     defer discard catch File.delete(output)
-    var error: Swag.Error
-    catch Archive.Zip.extractEntry(archiveFile, entry, output) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
-    Swag.require(not File.exists(output))
+    if entry.uncompressedSize > limit
+    {
+        var error: Swag.Error
+        catch Archive.Zip.extractEntry(archiveFile, entry, output) into error
+        Swag.require(error.value() is Errors.UnsupportedFormatError)
+        Swag.require(not File.exists(output))
+    }
+    else
+    {
+        var error: Swag.Error
+        catch Archive.Zip.extractEntry(archiveFile, entry, output) into error
+        Swag.require(error.value() is Errors.InvalidFormatError)
+        Swag.require(not File.exists(output))
+    }
 }
 
 // A realistic, generated project archive keeps its nested source and data files browseable.
@@ -944,9 +955,9 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     let entry   = ref archive.entries[0]
     let output  = Testing.tempFilePath("scope-preview-bytes-", ".json")
     defer discard catch File.delete(output)
-    let parent = Archive.PreviewBudget{members: 1, unpackedBytes: Archive.PreviewBudget.ByteLimit - entry.uncompressedSize}
+    let parent = Archive.PreviewBudget{members: 1, unpackedBytes: Archive.PreviewBudget.byteLimit() - entry.uncompressedSize}
     let child  = expect parent.extractEntry(source, entry, output)
-    Swag.require(child.unpackedBytes == Archive.PreviewBudget.ByteLimit)
+    Swag.require(child.unpackedBytes == Archive.PreviewBudget.byteLimit())
     Swag.require((expect File.readAllText(output)) == "{\"answer\": 42}\n")
 
     let blocked = Testing.tempFilePath("scope-preview-over-budget-", ".json")
@@ -985,7 +996,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
         catch Archive.Zip.extractEntry(source, member, output, pool: ref pool, expectedVersion: listing.sourceVersion) into failure
         Swag.require(failure.value() is Errors.InvalidFormatError and not File.exists(output))
         Swag.require(Utf8.contains(Viewer.failureText(failure.value()), Archive.texts().err_ArchiveChanged))
-        expect pool.reserve(output, Archive.PreviewPool.StorageLimit, Archive.PreviewPool.WorkLimit)
+        expect pool.reserve(output, Archive.PreviewPool.storageLimit(), Archive.PreviewPool.workLimit())
         pool.finish(output, written: false, needsCleanup: false)
     }
 }

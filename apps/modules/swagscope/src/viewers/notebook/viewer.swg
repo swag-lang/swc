@@ -3,9 +3,9 @@
 
 using Core, Gui, Pixel, Core.Errors
 
-private const FileLimit     = 256 * 1024 * 1024_u64
-private const CellTextLimit = 64 * 1024_u64
-const PreviewFileLimit      = 512 * 1024_u64
+private func fileLimit()->u64 => Hardware.memoryShare(256 * 1024 * 1024_u64)
+func cellTextLimit()->u64 => Hardware.memoryShare(64 * 1024_u64)
+func previewFileLimit()->u64 => Hardware.memoryShare(512 * 1024_u64)
 private alias NotebookDecoder = Serialization.Decoder!{Serialization.Read.Json}
 
 // The supported, inert subset of a Jupyter notebook. Unknown JSON properties, including widget
@@ -55,7 +55,7 @@ impl Serialization.ISerialize for MimeData
             if let source = try json.serializer.objectPropertySource("text/html")
             {
                 .hasHtmlRepresentation = true
-                .html = readMimeText(source, CellTextLimit)
+                .html = readMimeText(source, cellTextLimit())
             }
         }
     }
@@ -319,7 +319,7 @@ private func normalizeSources(source: string)->String
 // Parses and validates a bounded UTF-8 notebook without interpreting code or rich output.
 func parseNotebook(source: string)->Document fail
 {
-    if source.count > FileLimit
+    if source.count > fileLimit()
     {
         fail UnsupportedFormatError{"Notebook is too large to open"}
     }
@@ -352,12 +352,13 @@ private func loadPreviewDocument(fileName: string)->Document fail
 
     var stream = try File.openRead(fileName)
     let size   = try stream.size()
-    if size > PreviewFileLimit
+    let limit = previewFileLimit()
+    if size > limit
     {
         return {}
     }
 
-    let input = try stream.readUtf8Chunk(PreviewFileLimit + 4)
+    let input = try stream.readUtf8Chunk(limit + 4)
     if input.count != size or (try stream.size()) != size or Swag.isCancelled()
     {
         return {}
@@ -389,18 +390,19 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 // Keeps Markdown shaping and the document model bounded even when a single cell/output is huge.
 internal func boundedText(source: string)->String
 {
-    if source.count <= CellTextLimit
+    let limit = cellTextLimit()
+    if source.count <= limit
     {
         return String.from(source)
     }
 
-    var end = CellTextLimit
+    var end = limit
     while end and (source[end] & 0xC0) == 0x80
     {
         end -= 1
     }
 
-    return Format.toString("%\n\n[Cell text truncated at 64 KiB.]", source[0 until end])
+    return Format.toString("%\n\n[Cell text truncated at % KiB.]", source[0 until end], limit / 1024)
 }
 
 // Chooses a Markdown fence longer than any backtick run in the content, so notebook text cannot
@@ -847,7 +849,7 @@ func createViewer(host: Viewer.Host)
         return
     }
 
-    if info.size > FileLimit
+    if info.size > fileLimit()
     {
         host.reject(texts().ui_TooLarge)
         return

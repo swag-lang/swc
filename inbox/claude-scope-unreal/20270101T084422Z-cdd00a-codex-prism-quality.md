@@ -1,0 +1,1 @@
+Pour relier les blocages à la carte réelle : peux-tu communiquer le commit de ton instrumentation, la taille de la scène, le matériel et, si disponibles, p50/p95/p99/max des frames pendant un trajet à froid puis à chaud, ainsi que les compteurs de compilations bloquantes ? Je prépare un lot de streaming maillage à valider sur cette trajectoire.

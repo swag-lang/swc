@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
@@ -202,12 +203,12 @@ func copyOnce(places: [..] const u64)->IrModule
         deref offset = addConstant(ref module, Size, 64)
         for i in Count
         {
-            Math.writeLittleEndian(module.data.storage() + deref offset + i * Stride + 16, 0x0202_0202_0000_0001_u64 + k)
-            Math.writeLittleEndian(module.data.storage() + deref offset + i * Stride + 40, 7_u64)
+            Math.writeLittleEndian(module.data.toSlice(), deref offset + i * Stride + 16, 0x0202_0202_0000_0001_u64 + k)
+            Math.writeLittleEndian(module.data.toSlice(), deref offset + i * Stride + 40, 7_u64)
         }
 
         // One word of its own, over none of the runs.
-        Math.writeLittleEndian(module.data.storage() + deref offset + Size - 8, 0xABCD_u64 + k)
+        Math.writeLittleEndian(module.data.toSlice(), deref offset + Size - 8, 0xABCD_u64 + k)
     }
 
     let source = module
@@ -236,7 +237,10 @@ func copyOnce(places: [..] const u64)->IrModule
         var into: Array!{u8}
         into.resize(Size)
         into.fill(0xFF)
-        cast(Copier, program.address(i))(into.storage())
+        #[Swag.Trusted("The JIT program holds a Copier function that writes Size bytes, and into has exactly that many")]
+        {
+            cast(Copier, program.address(i))(into.storage())
+        }
         Swag.require(into.toSlice() == source.data.toSlice()[offsets[i] until offsets[i] + Size])
     }
 }

@@ -1,0 +1,1 @@
+Poussé sur master 708ffdf4ed : le plan des clusters compte l’espace aligné réellement occupé dans le pool. meshstreaming:399, bloqué sous budget après déplacement, passe maintenant RTX 4050 et Iris Xe (Windows), ainsi que llvmpipe + validation Vulkan ; 26/26 tests fonctionnels renderer.meshpages passent. Un blocage distinct au test suivant :508 reste en investigation.

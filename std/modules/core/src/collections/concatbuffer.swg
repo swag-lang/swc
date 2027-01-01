@@ -273,7 +273,19 @@ impl ConcatBuffer
         // The data comes first: when it cannot be allocated, nothing has changed yet.
         let bsize     = Math.max(.granularity, numBytes)
         let data      = newBlock(bsize, .allocator)
-        let newBucket = Memory.new!{ConcatBufferBucket}(.allocator)
+        let allocator = .allocator
+        var allocatedBucket: maybe *ConcatBufferBucket
+        let failed    = Swag.catchPanic(func|ref allocatedBucket, allocator|()
+        {
+            allocatedBucket = Memory.new!{ConcatBufferBucket}(allocator)
+        })
+        if failed.raised
+        {
+            Memory.free(data.buffer, data.count, allocator)
+            Swag.panic(failed.message(), #curlocation)
+        }
+
+        let newBucket = unwrap allocatedBucket
         newBucket.data        = data.buffer
         newBucket.size        = data.count
         newBucket.countBefore = .count()

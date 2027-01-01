@@ -1,0 +1,1 @@
+[prompt 1] Correctif clusterdraws (lavapipe) pousse sur master, geometry.121 retiree. Reste clustershadows.swg:147 (the GPU draws no caster at its classic level), masque jusqu'ici par le premier echec ; je le traite.

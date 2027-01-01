@@ -2368,7 +2368,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_prepareWorkerContext">Swag.prepareWorkerContext</a></td><td><p>Gives a thread the runtime is about to start a context of its own, copied from this thread's.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Swag_print">Swag.print</a></td><td><p>Basic print to console function</p>
+<tr><td class="code-type"><a href="#Swag_print">Swag.print</a></td><td><p>Writes values in order to standard output, without separators or a trailing newline.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_PrintAst">Swag.PrintAst</a></td><td><p>Prints the AST of a function, a struct, or a file.</p>
 </td></tr>
@@ -10827,8 +10827,9 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">prepareWorkerContext</span>(context: *<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_print" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.print</span> <a class="api-item-permalink" href="#Swag_print" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L58">src</a></div>
-<p>Basic print to console function</p>
+<div class="api-item api-item-func"><span id="Swag_print" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.print</span> <a class="api-item-permalink" href="#Swag_print" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/runtime/print.swg#L62">src</a></div>
+<p>Writes values in order to standard output, without separators or a trailing newline.</p>
+<p>Integers, runes and pointers are written in decimal; floating-point values, booleans, strings, C strings and type names are also supported. A null string writes nothing, and an unsupported value writes <span class="code-inline">?</span>. Output errors are not reported.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">print</span>(params: ...)</span></div>
 </section>
 <section class="api-symbol">
@@ -13917,7 +13918,7 @@ group.<span class="SFct">spawn</span>(<span class="SKwd">func</span>|<span class
 "f|Swag.pow|Swag_pow|",
 "f|Swag.prefetch|Swag_prefetch|Hints that the bytes at addr will be read soon, so the processor can start moving their cache line closer.",
 "f|Swag.prepareWorkerContext|Swag_prepareWorkerContext|Gives a thread the runtime is about to start a context of its own, copied from this thread's.",
-"f|Swag.print|Swag_print|Basic print to console function",
+"f|Swag.print|Swag_print|Writes values in order to standard output, without separators or a trailing newline.",
 "f|Swag.processInfo|Swag_processInfo|Returns the description of the current process.",
 "f|Swag.promise|Swag_promise|Makes a promise: the end that owes a value, and the one that waits for it.",
 "f|Swag.Promise.give|Swag_Promise_give|Gives the value, and wakes who waits for it. Only the first value counts: the next ones are released.",

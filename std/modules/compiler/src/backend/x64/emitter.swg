@@ -2312,7 +2312,9 @@ private impl Emitter
 
     mtd emitAlu(inst: *const Inst, what: Alu)
     {
-        if inst.type == .I16 and inst.form == .Checked and what == .Add and inst.flags & .ImmB
+        // A word's zero flag does not describe the whole 32-bit register.
+        let word = inst.type == .I16 and inst.form == .Checked and what == .Add
+        if word and inst.flags & .ImmB
         {
             let target = .intTarget(inst.dst)
             .load(target, inst.a)
@@ -2371,14 +2373,26 @@ private impl Emitter
         let right = .second(inst)
         if same and dst == NoReg and right.reg != NoReg
         {
-            .asm.aluStore(what, wide, .homeOf(place), right.reg)
+            if word
+            {
+                .asm.update(.Add, 1, .homeOf(place), right.reg)
+            }
+            else
+            {
+                .asm.aluStore(what, wide, .homeOf(place), right.reg)
+            }
+
             return
         }
 
         if dst != NoReg and right.reg == dst and what != .Sub and not same
         {
-            .asm.alu(what, wide, dst, .kept(.source(inst.a, R11), inst.a))
-            .noteZeroFlag(dst, wide)
+            .emitAluValue(what, wide, word, dst, .kept(.source(inst.a, R11), inst.a))
+            if not word
+            {
+                .noteZeroFlag(dst, wide)
+            }
+
             return
         }
 
@@ -2420,17 +2434,37 @@ private impl Emitter
         if isHeld and target == R10 and left != NoReg and what != .Sub
         {
             // The second operand is already there.
-            .asm.alu(what, wide, R10, regOperand(left))
-            .noteZeroFlag(R10, wide)
+            .emitAluValue(what, wide, word, R10, regOperand(left))
+            if not word
+            {
+                .noteZeroFlag(R10, wide)
+            }
+
             .storePlace(inst.dst, R10)
             return
         }
 
         .load(target, inst.a)
         let isDouble = right.reg == NoReg and inst.a == inst.b and not (inst.flags & .MemB)
-        .asm.alu(what, wide, target, isDouble ? regOperand(target) : isHeld and target != R10 ? held : right)
-        .noteZeroFlag(target, wide)
+        .emitAluValue(what, wide, word, target, isDouble ? regOperand(target) : isHeld and target != R10 ? held : right)
+        if not word
+        {
+            .noteZeroFlag(target, wide)
+        }
+
         .storePlace(inst.dst, target)
+    }
+
+    mtd emitAluValue(what: Alu, wide, word: bool, dst: Reg, src: Operand)
+    {
+        if word
+        {
+            .asm.addWord(dst, src)
+        }
+        else
+        {
+            .asm.alu(what, wide, dst, src)
+        }
     }
 
     // Adds a value with a few zeros after it.

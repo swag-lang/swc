@@ -136,6 +136,7 @@ func findLinear(values: maybe [..] const u8, value: u8)->u64
     return findByte(unwrap values, value)
 }
 
+// Returns the first index whose element equals `value` using its `==` operator.
 func findLinear!{T, V}(values: maybe [..] const T, value: V)->u64
 {
     for ref v, i in values where deref v == value
@@ -208,6 +209,9 @@ func findSubslice(values, subslice: [..] const u8)->u64
     return Swag.U64.Max
 }
 
+// Returns the first index where the element sequence occurs, or [[Swag.U64.Max]] when absent.
+//
+// An empty `subslice` occurs at index 0.
 func findSubslice!{T}(values: [..] const T, subslice: [..] const T)->u64
 {
     if not subslice.count

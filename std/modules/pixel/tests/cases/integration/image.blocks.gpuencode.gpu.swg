@@ -49,6 +49,11 @@ func verifyVulkanBlocks(hardware: bool) fail
         let gpu   = try encoder.encodeBc7(image)
         let cpu   = try reference.encodeBc7(image)
         Swag.require(Slice.equals(gpu.data(), cpu.data()))
+
+        let synthetic = syntheticBlocksImage(alpha)
+        let gpuSynthetic = try encoder.encodeBc7(synthetic)
+        let cpuSynthetic = try reference.encodeBc7(synthetic)
+        Swag.require(Slice.equals(gpuSynthetic.data(), cpuSynthetic.data()))
     }
 
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)

@@ -73,6 +73,19 @@ func measure(image: Image, device: IDevice, backend: string, startup: u64, sampl
         }
     }
 
+    if backend == "softgpu"
+    {
+        Console.printf("backend=softgpu quality_only=true width=% height=% rgba_hash=% shader_hash=% samples=%\n",
+                       image.width,
+                       image.height,
+                       Hash.xxHash64(image.pixels.toSlice()),
+                       GpuTextureEncoder.identity(),
+                       samples)
+        Console.printf("cpu_psnr_db=% cpu_blocks_hash=%\n", cpuPsnr, cpuHash)
+        Console.printf("gpu_psnr_db=% gpu_blocks_hash=%\n", gpuPsnr, gpuHash)
+        return
+    }
+
     Slice.sort(cpuTimes.toSlice())
     Slice.sort(gpuTimes.toSlice())
     let p50  = (cast(u64, samples) + 1) / 2 - 1

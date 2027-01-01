@@ -106,6 +106,21 @@ using Core, Core.Math
         Swag.require((constants.drawSlots != 0) == placed)
         Swag.require(not placed or constants.draw == 0)
     }
+
+    // Clearing the world retires its per-frame slot buffers. A later world can
+    // create them again and draw the same placements.
+    world.clear()
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(device.kinds[buffer - 1] == .Free and renderer.drawSlots.buffers.isEmpty())
+    world.extract(ref scene)
+    expect renderer.render(ref world, camera, target, {})
+    let restored = device.lastPassInto(.Rgba16Float)
+    var restoredInstances = 0_u32
+    for command in restored.commands where command.kind == .DrawIndexed
+    {
+        restoredInstances += command.instances
+    }
+    Swag.require(restoredInstances == Places)
 }
 
 // Deformed placements of one primitive share a draw, with one range per instance. A mirrored

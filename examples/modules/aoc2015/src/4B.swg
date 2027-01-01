@@ -3,9 +3,10 @@
 Now find one that starts with six zeroes.
 */
 
+#global #[Swag.StrictSafety]
 using Core
 
-internal var best: u64 = Swag.U64.Max
+internal var best: Swag.AtomicValue!{u64}
 
 func day4B()
 {
@@ -21,14 +22,9 @@ func day4B()
         // covered exactly once. A lane stops as soon as another one has published a lower hit.
         let lanes = Math.max(1_u64, cast(u64, Swag.workerCount()))
 
-        var results: Array!{u64}
-        results.resize(lanes)
-        for ref r in results
-        {
-            deref r = Swag.U64.Max
-        }
+        best.store(Swag.U64.Max)
 
-        parallel for |ref results, lanes| lane in lanes
+        parallel for |lanes| lane in lanes
         {
             var index = lane
             var buffer: [16] u8
@@ -36,7 +32,7 @@ func day4B()
 
             for
             {
-                if Atomic.get(ref best) < index
+                if best.load() < index
                 {
                     break
                 }
@@ -44,8 +40,17 @@ func day4B()
                 let v = Hash.Md5.compute(day4BuildInput(buffer, index))
                 if v[0] == 0 and v[1] == 0 and v[2] == 0
                 {
-                    discard Atomic.exchange(ref best, index)
-                    results[lane] = index
+                    var seen = best.load()
+                    while index < seen
+                    {
+                        let former = best.compareExchange(seen, index)
+                        if former == seen
+                        {
+                            break
+                        }
+
+                        seen = former
+                    }
                     break
                 }
 
@@ -53,12 +58,6 @@ func day4B()
             }
         }
 
-        var total: u64 = Swag.U64.Max
-        for r in results
-        {
-            total = Math.min(total, r)
-        }
-
-        Swag.assert(total == 9962624)
+        Swag.assert(best.load() == 9962624)
     }
 }

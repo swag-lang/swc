@@ -45,7 +45,9 @@ The portable contract is described in `../../help/01-device-contract.md`.
   copies the layer version, total and waived counts, and the 64 most recent warnings and errors
   from the messenger, including IDs, severity, type, text and associated objects. Text and object
   data have size limits and a truncation flag. Unexpected diagnostics are printed and counted in
-  `stats().validationMessages`, which the integration tests check.
+  `stats().validationMessages`, which the integration tests check. Diagnostics of the Vulkan loader,
+  such as a layer manifest that cannot be opened, describe the installation: they are printed and
+  reported as waived, and not counted.
 
 ### Adapter features
 

@@ -39,7 +39,7 @@ struct VulkanValidationMessage
         observedAt: u64                                     // [[Core.Time.monotonicTicks]] at insertion in the host log.
         thread:    u64                                      // Host thread that received the validation callback.
         objects:   Array!{VulkanValidationObject}           // Objects attached to this diagnostic.
-        waived:    bool                                     // A known false positive with a verified submission context.
+        waived:    bool                                     // A loader diagnostic, or a verified false positive.
         truncated: bool                                     // The diagnostic exceeded a text, object or label limit.
         queueLabels: Array!{VulkanValidationLabel}          // Labels attached to the queue.
         commandBufferLabels: Array!{VulkanValidationLabel}  // Labels attached to the command buffer.
@@ -54,7 +54,7 @@ struct VulkanValidationReport
         layerVersion:        u32    // Packed Vulkan API version declared by the Khronos layer, or zero.
         layerImplementation: u32    // Implementation version declared by the Khronos layer.
         received:            u64    // Warnings and errors received since opening the device.
-        waived:              u64    // Of `received`, reports with a verified waiver.
+        waived:              u64    // Of `received`, reports that are not validation errors.
         messages:            Array!{VulkanValidationMessage}  // Owned copies of the recent diagnostics.
     }
 }
@@ -316,11 +316,17 @@ internal func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsE
                         isSplitValidationFalsePositive(log, types, info, id, message)
     }
 
+    // A loader diagnostic describes the installation, such as the manifest of a layer that another
+    // program left behind, and not a use of the API.
+    let source = validationMessageSource(types, id)
+    let loader = source == "vulkan loader"
+    result.waived = result.waived or loader
+
     let waived = result.waived
     log.record(ref result)
-    if not waived
+    if not waived or loader
     {
-        Console.printf("%: %\n", validationMessageSource(types, id), message)
+        Console.printf("%: %\n", source, message)
     }
 
     return VK_FALSE

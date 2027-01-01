@@ -11,13 +11,14 @@ If your secret key is pqrstuv, the lowest number it combines with to make an MD5
 Your puzzle input is yzbqklnj.
 */
 
+#global #[Swag.StrictSafety]
 using Core
 
 internal const DAY4_SECRET = "yzbqklnj"
 
 internal func day4InitBuffer(buffer: [..] u8)
 {
-    Memory.copy(ref buffer[0], DAY4_SECRET.buffer, DAY4_SECRET.count)
+    Slice.copy(buffer[0 until DAY4_SECRET.count], DAY4_SECRET)
 }
 
 internal func day4BuildInput(buffer: [..] u8, value: u64)->[..] const u8
@@ -44,7 +45,7 @@ internal func day4BuildInput(buffer: [..] u8, value: u64)->[..] const u8
         writeIndex         += 1
     }
 
-    return Swag.makeSlice(ref buffer[0], writeIndex)
+    return buffer[0 until writeIndex]
 }
 
 func day4A()

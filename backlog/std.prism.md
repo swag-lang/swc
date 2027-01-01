@@ -396,21 +396,32 @@ window samples the scene texture directly. Headless callers can request CPU read
   fixture warms the camera before measurement and uses exact pipelines; `Prism.View` instead
   enables shader fallbacks and deferred material pipelines. Compare both policies and record
   the initial view separately before attributing the stall to pipeline compilation.
+- A later exact-pipeline trace on the same RTX at `8acb1965bc`, with the driver cache warmed by
+  a preceding run, measured a 72.3 ms maximum and a 2.87 ms median over 120 flight frames. In
+  the slow frame, CPU `build camera draws` took 67.0 ms, while GPU timestamps spanned 3.09 ms
+  and visibility-pipeline preparation took 0.0001 ms. The frame recorded three attachment-variant
+  misses and no blocking shader compilation. The misses do not establish where the CPU time went;
+  distinguish material pipeline creation from other work inside the draw loop.
 - Interactive terrain flight at `ccdbc6a28c`, Vulkan llvmpipe 25 with reused packs and caches:
   the renderer reported zero drawn triangles for steps 0–101 of 120, whose frame intervals
   totalled 6.55 s on the shared machine. A separate captured 20-step run showed the terrain
   absent in frames 10 and 19. Pending material pipelines fell from four to zero at step 101;
   triangles returned at step 102. No blocking shader compile or budget denial was recorded.
-  The material readiness change at `1ad5f2d9e7` can discard a surface already visible while
-  another cached variant builds; retain drawable coverage and repeat on hardware.
+  The material readiness change at `1ad5f2d9e7` could discard a surface already visible while
+  another cached variant builds. The separate `worldfadepipelines` test exercises that case;
+  this terrain capture alone does not establish that its surfaces were previously visible.
 - After the retained-variant change at `281ae44586`, the focused `worldfadepipelines` test
   passed with Vulkan validation on llvmpipe 25, but the same interactive terrain flight still
   reported zero drawn triangles for 99 of 120 steps. On an RTX 4050 Laptop at 192x108, a
   single 120-step run reported zero drawn triangles on every step and zero shadow triangles
   on the first 16; six pipelines remained pending at the end. No blocking compile or budget
   denial was recorded. The low frame times of that run do not measure a complete scene.
-  The software flight also ended without near-field terrain patches; establish whether that
-  separate check is appropriate at its 160x90 viewport before attributing it to a regression.
+  The software flight also ended without near-field terrain patches. A separate exact-pipeline
+  run at the same viewport and with reused packs and caches passed with five peak patches;
+  the two streaming paths need not progress at the same rate, so this alone does not establish
+  the cause. The async warm-up considered its resources settled with 10/10 meshes and 12/12
+  images resident while reporting zero drawn triangles. Initial cached pipelines are allowed to
+  delay their first surface; the flight's warm-up must also wait for coverage before timing motion.
 - Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
@@ -1854,8 +1865,12 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run each failing file alone, and on a hardware device, to separate the software device from defects.
   Run the files after `profiler.swg`.
 - Done when: the suite passes on lavapipe, or each test that needs a hardware device says so.
-- Regression: `clustershadows.swg` passes its seven cases on lavapipe at `swc-0.1.1202`; its line 147 still fails at
-  `77d2e2924d`, run alone.
+- Regression: `clustershadows.swg` passes its seven cases on lavapipe at `swc-0.1.1202`, with two later causes in its
+  first case. Its line 151 (GPU and CPU cuts shadow other pixels) passes at `9c069ea55d` and fails at `9d5b8bf9d1`,
+  inside the series of 2026-12-30 that bounds the cluster and seed rooms. Since `aa7c82aa37` the case stops earlier,
+  at line 147: a caster takes a classic level only when it is already resident, so the test's ground draws none.
+  Both show with `python3 tools/tool.py std test prism -bc release --test-file clustershadows.swg --test-tag
+  integration.renderer.vulkan`.
 
 ## Previous entry identifiers
 

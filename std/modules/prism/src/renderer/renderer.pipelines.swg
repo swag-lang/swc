@@ -135,7 +135,7 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false, plainGBuffer = false)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false, plainGBuffer = false, profileParent: ProfileJob = {})->u32 fail
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
@@ -251,16 +251,16 @@ internal impl Renderer
         if pass == .Shadow and .activeView.isValid()
         {
             let cache = ref .viewState.shadowPipelines
-            return try .drawableMaterial(cache, ref .materials[gpu.material], key, cache.find(key), baseOnly)
+            return try .drawableMaterial(cache, ref .materials[gpu.material], key, cache.find(key), baseOnly, profileParent)
         }
 
         let previous = gpu.pipelines[slot]
         if previous != PipelineCache.Missing and .pipelines.key(previous).matches(key)
         {
-            return try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, previous, baseOnly)
+            return try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, previous, baseOnly, profileParent)
         }
 
-        let index = try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, .pipelines.find(key), baseOnly)
+        let index = try .drawableMaterial(ref .pipelines, ref .materials[gpu.material], key, .pipelines.find(key), baseOnly, profileParent)
         if .pipelines.key(index).matches(key)
         {
             gpu.pipelines[slot] = index
@@ -272,7 +272,7 @@ internal impl Renderer
     // Returns the variant to draw for `key`, and requests the exact one. The shared fallback goes first
     // in the queue: otherwise a cold scene can show only its sky while resident geometry waits behind
     // many expensive cooks.
-    mtd drawableMaterial(cache: *PipelineCache, material: *GpuMaterial, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
+    mtd drawableMaterial(cache: *PipelineCache, material: *GpuMaterial, key: ShaderKey, exact: u32, baseOnly: bool, profileParent: ProfileJob = {})->u32 fail
     {
         let missing = PipelineCache.Missing
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
@@ -280,7 +280,7 @@ internal impl Renderer
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
             let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
-            let drawable = try .drawableMaterial(cache, material, normal, original, baseOnly)
+            let drawable = try .drawableMaterial(cache, material, normal, original, baseOnly, profileParent)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
         }
 
@@ -289,7 +289,7 @@ internal impl Renderer
            not ShaderKey.samplesOf(key.bits) or
            key.pass() == .VisibilityResolve
         {
-            return exact != missing ? exact : cache.add(key, try .compile(key))
+            return exact != missing ? exact : cache.add(key, try .compile(key, profileParent: profileParent))
         }
 
         let camera = isCameraPass(key.pass())
@@ -315,7 +315,7 @@ internal impl Renderer
         if fallback == missing
         {
             let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit, neutral.drawPages, neutral.virtualBaseColor}
-            fallback = cache.add(neutral, try .compile(pipeline, essential: true))
+            fallback = cache.add(neutral, try .compile(pipeline, essential: true, profileParent: profileParent))
         }
 
         if neutral.matches(key)
@@ -325,7 +325,7 @@ internal impl Renderer
 
         if try .deferredPipelines.hasPipelineStageFailure(cache.handle(fallback))
         {
-            return exact != missing ? exact : cache.add(key, try .compile(key))
+            return exact != missing ? exact : cache.add(key, try .compile(key, profileParent: profileParent))
         }
 
         if baseOnly
@@ -334,7 +334,7 @@ internal impl Renderer
         }
 
         // The lanes build the fallbacks first, whatever the order of the requests.
-        let own = exact != missing ? exact : cache.add(key, try .compile(key))
+        let own = exact != missing ? exact : cache.add(key, try .compile(key, profileParent: profileParent))
 
         if not camera
         {
@@ -367,8 +367,10 @@ internal impl Renderer
     //
     // Interactive Vulkan views queue the variant for its attachments. Devices using fallbacks
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
-    mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false)->PipelineHandle fail
+    mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false, profileParent: ProfileJob = {})->PipelineHandle fail
     {
+        let preparation = profileParent.isValid() ? .frameProfiler.beginJob("prepare material pipeline", profileParent) : ProfileJob{}
+        defer .frameProfiler.endJob(preparation)
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
@@ -481,6 +483,9 @@ internal impl Renderer
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(Shading.PagedPush)
         }
+
+        let creation = preparation.isValid() ? .frameProfiler.beginJob("create material pipeline", preparation) : ProfileJob{}
+        defer .frameProfiler.endJob(creation)
 
         // The mesh permutation fetches its vertices itself, from the cluster records
         // (shaders/meshlets.swg). Indexed draws cover its preparation.

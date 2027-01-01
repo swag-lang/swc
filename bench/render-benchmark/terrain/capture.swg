@@ -139,27 +139,95 @@ func focusFor(shot: Shot)->WorldCell
             Origin.z + cast(s32, Math.floor(shot.eye.y / FinestCellMeters))}
 }
 
-internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0, viewportWidth: u32 = 0) fail
+private struct WarmCameraSample
+{
+    updateMicros, renderMicros, elapsedMicros: u64
+    requested, newRequests, meshResident, meshActive, proxies, imageDrawable, imageActive: u32
+    triangles: u64
+    morphs, pending: u32
+    ready: bool
+}
+
+internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, focus: WorldCell, viewportHeight: u32 = 0, viewportWidth: u32 = 0, trace = false, vulkan: maybe *VulkanDevice = null, waitCoverage = false) fail
 {
     let target = try gpu.createTarget({width: 80, height: 45})
     defer gpu.destroyTarget(target)
     let shadows = renderer.settings.shadows.enabled
     let fog     = renderer.settings.volumetricFog.enabled
-    renderer.settings.shadows.enabled       = false
-    renderer.settings.volumetricFog.enabled = false
+    if not waitCoverage
+    {
+        renderer.settings.shadows.enabled       = false
+        renderer.settings.volumetricFog.enabled = false
+    }
     defer
     {
         renderer.settings.shadows.enabled       = shadows
         renderer.settings.volumetricFog.enabled = fog
     }
 
-    var readyFrames = 0_u32
-    for _ in 240
+    var samples: Array!{WarmCameraSample}
+    var elapsed: Time.Stopwatch
+    let timeoutText = Env.variable("SWAG_PRISM_TERRAIN_WARMUP_SECONDS")
+    let timeoutSeconds = timeoutText.isEmpty() ? 60_u32 : try StrConv.toU32(timeoutText)
+    if not timeoutSeconds
     {
+        fail Errors.BadParameterError{"terrain warm-up timeout must be positive"}
+    }
+    let timeoutMillis = cast(u64, timeoutSeconds) * 1000
+    elapsed.start()
+    defer
+    {
+        if trace
+        {
+            Console.printf("flight-warmup shadows=% fog=% target=80x45 viewport=%x%\n", renderer.settings.shadows.enabled,
+                           renderer.settings.volumetricFog.enabled, viewportWidth, viewportHeight)
+            for ref sample, step in samples
+            {
+                Console.printf("flight-warmup-step step=% elapsed_us=% update_us=% render_us=% requested=% new=% mesh_resident=% mesh_active=% proxies=% image_drawable=% image_active=% triangles=% morphs=% pending_shader_cooks=% ready=%\n",
+                               step, sample.elapsedMicros, sample.updateMicros, sample.renderMicros, sample.requested, sample.newRequests,
+                               sample.meshResident, sample.meshActive, sample.proxies, sample.imageDrawable, sample.imageActive, sample.triangles,
+                               sample.morphs, sample.pending, sample.ready)
+            }
+        }
+    }
+
+    var readyFrames = 0_u32
+    while elapsed.elapsedMilliseconds() < timeoutMillis
+    {
+        var timer: Time.Stopwatch
+        if trace
+        {
+            timer.start()
+        }
         let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125, viewportWidth: viewportWidth) : try terrain.update(focus, 0.125)
+        let updateMicros = trace ? timer.elapsedMicroseconds() : 0
+        if trace
+        {
+            timer.restart()
+        }
         try renderer.render(world, camera, target, {})
+        let renderMicros = trace ? timer.elapsedMicroseconds() : 0
         let mesh   = renderer.meshStreamingStats()
         let images = renderer.imageStreamingStats()
+        var pending: u32
+        if (waitCoverage or trace) and vulkan
+        {
+            pending = vulkan.stats().pendingPipelines
+        }
+        let pipelinesReady = not waitCoverage or (vulkan and pending == 0)
+        let ready = terrainStats.requested > (viewportHeight ? 0_u32 : 4_u32) and
+                    mesh.resident == mesh.active and
+                    mesh.proxies >= mesh.active and
+                    images.active > 0 and
+                    images.drawable == images.active and
+                    (not waitCoverage or mesh.drawnTriangles > 0) and pipelinesReady and
+                    not terrainStats.newRequests and not terrainStats.morphingGroups
+        if trace
+        {
+            samples.add({updateMicros, renderMicros, elapsed.elapsedMicroseconds(), terrainStats.requested, terrainStats.newRequests,
+                         mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active, mesh.drawnTriangles,
+                         terrainStats.morphingGroups, pending, ready})
+        }
         if terrainStats.requested > TileLimit or
            terrainStats.newRequests > RequestLimit or
            mesh.residentBytes > GeometryBytes or
@@ -170,12 +238,6 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
             fail Errors.BadParameterError{"terrain fixture exceeded its streaming budget or failed to load"}
         }
 
-        let ready = terrainStats.requested > (viewportHeight ? 0_u32 : 4_u32) and
-                    mesh.resident == mesh.active and
-                    mesh.proxies >= mesh.active and
-                    images.active > 0 and
-                    images.drawable == images.active and
-                    not terrainStats.newRequests and not terrainStats.morphingGroups
         readyFrames = ready ? readyFrames + 1 : 0
         if readyFrames >= 6
         {
@@ -190,7 +252,8 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
 
     let mesh = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats()
-    Console.printf("terrain warmup: %/% meshes, % proxies, %/% textures\n", mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active)
+    let pending = vulkan ? vulkan.stats().pendingPipelines : 0
+    Console.printf("terrain warmup: %/% meshes, % proxies, %/% textures, % triangles, % pending shader cooks\n", mesh.resident, mesh.active, mesh.proxies, images.drawable, images.active, mesh.drawnTriangles, pending)
     fail Errors.BadParameterError{"terrain fixture did not settle"}
 }
 
@@ -295,6 +358,8 @@ func run(args: [..] const string) fail
     let output = try Path.absolute(args[0])
     try Directory.create(output, recurse: true)
     let cache = Path.combine(output, "cache")
+    var startup: Time.Stopwatch
+    startup.start()
     if mode == "flight" and Env.variable("SWAG_PRISM_TERRAIN_VULKAN") == "1"
     {
         let fallback = Env.variable("SWAG_PRISM_TERRAIN_ASYNC_PIPELINES") == "1"
@@ -302,7 +367,7 @@ func run(args: [..] const string) fail
                                            validation: Env.variable("SWAG_PRISM_VALIDATION") == "1"})
         defer VulkanDevice.close(vulkan)
         let frames = args.count == 4 ? try StrConv.toU32(args[3]) : 96_u32
-        try captureFlight(vulkan, output, width, frames, vulkan)
+        try captureFlight(vulkan, output, width, frames, ref startup, vulkan)
         return
     }
 
@@ -312,7 +377,7 @@ func run(args: [..] const string) fail
     if mode == "flight"
     {
         let frames = args.count == 4 ? try StrConv.toU32(args[3]) : 96_u32
-        try captureFlight(gpu, output, width, frames)
+        try captureFlight(gpu, output, width, frames, ref startup)
         return
     }
 

@@ -31,17 +31,31 @@ using Core, Gpu.Vulkan
 
     let report = log.report()
     Swag.require(report.layerVersion == makeApiVersion(0, 1, 4, 309) and report.layerImplementation == 1)
-    Swag.require(report.received == ids.count and not report.waived and report.messages.count == ids.count)
-    Swag.require(log.unexpected.load() == ids.count)
+    Swag.require(report.received == ids.count and report.waived == 1 and report.messages.count == ids.count)
+    Swag.require(log.unexpected.load() == ids.count - 1)
     for ref message, index in report.messages
     {
-        Swag.require(message.id == ids[index] and message.number == cast(s32, index) and not message.waived and not message.truncated)
+        Swag.require(message.id == ids[index] and message.number == cast(s32, index) and not message.truncated)
+        // Only the loader diagnostic is waived.
+        Swag.require(message.waived == (index == 0))
         Swag.require(message.severity == (index ? Error : Warning) and message.types == (index ? Validation : General))
         let expected = index == 1 or index == 2 ? SplitText : "test validation diagnostic"
         Swag.require(message.text == expected and message.objects.count == 1)
         let object = ref message.objects[0]
         Swag.require(object.type == .VK_OBJECT_TYPE_QUEUE and object.handle == 7 and object.name == "transient queue")
     }
+}
+
+// A loader error is no more a validation error than a loader warning.
+#test
+{
+    var log = VulkanValidationLog{}
+    let data = VkDebugUtilsMessengerCallbackDataEXT{pMessageIdName: "Loader Message".buffer,
+                                                   pMessage: "synthetic loader error".buffer}
+    discard onValidationMessage(.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, ref data, ref log)
+    let report = log.report()
+    Swag.require(report.received == 1 and report.waived == 1 and not log.unexpected.load())
 }
 
 // The native test callback ignores warnings but must count errors from the loader too.

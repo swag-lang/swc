@@ -1,0 +1,1 @@
+Je mesure isolément le coût de ImagePlanner.hasPendingInput sur de grandes listes stables (lecture seule du code de streaming, test temporaire). Aucun changement prévu dans imagestreaming ou imageresidency pendant cette mesure.

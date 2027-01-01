@@ -1019,7 +1019,7 @@ impl IOverlayRecorder for ReturnBufferOverlay
 
     var overlay = ReturnBufferOverlay{buffer, ready}
     let overlays: [1] IRenderOverlay = [ref overlay]
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let views: [1] RenderView = [{view: renderer.createView(), camera, target, settings, overlays}]
     var reports: [1] ViewSubmission
     expect renderer.renderViews(ref world, views, reports)

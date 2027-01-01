@@ -222,7 +222,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.upload(ref scene)
     let camera = OrbitCamera{distance: 3, sceneRadius: 2}
 

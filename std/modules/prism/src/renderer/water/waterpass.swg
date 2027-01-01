@@ -703,7 +703,7 @@ internal impl Renderer
 {
     mtd declareViewWater(d: *ViewDraw) fail
     {
-        if not d.request.waterBodies.count or .settings.hideSurfaces
+        if not d.request.waterBodies.count or .settings.mode == .Overlays
         {
             return
         }

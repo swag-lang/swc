@@ -184,7 +184,7 @@ using Core, Core.Math
     Swag.require(inspected.available and inspected.visible == accepted.visible and inspected.budgetRejected == 1)
     requireError(try catalog.run("camera", "prism.particles.viewStats", ["extra: 1"]), Errors.BadParameterError)
 
-    requests[0].settings.neutralLighting = true
+    requests[0].settings.mode = .Neutral
     let invalidBatch = [requests[1], requests[0]]
     var submissions: [2] Prism.ViewSubmission
     let frameCount   = renderer.frames.frameCount()

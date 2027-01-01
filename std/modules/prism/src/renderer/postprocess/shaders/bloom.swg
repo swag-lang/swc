@@ -8,6 +8,7 @@ struct BloomPush
                       // Zero downsamples, one upsamples into the chain, and a separate output encodes its entry plus one.
     sizes:   S32x4     // Width and height of the level read, then of the level written.
     offsets: U32x4     // First texel of the level read, written and added, then float bits of the added level's weight.
+    local:   U32x2     // Exposure state, zero to leave the source as it is, then the local contrast of its shadows and highlights as two half floats.
 }
 
 // Offset that names the source texture instead of a level of the chain.
@@ -33,7 +34,18 @@ private func fetchLevel(push: *const BloomPush, offset: u32, size, texel: S32x2)
     let at = clamp(texel, cast(S32x2, [0, 0]), size - 1)
     if offset == SourceTexture
     {
-        return fetchTexel(push.tables.y, at).xyz
+        let color = fetchTexel(push.tables.y, at).xyz
+        if push.local.x == 0
+        {
+            return color
+        }
+
+        // The glow spreads the light that the output shows, which the local exposure has already compressed. A blur needs no more
+        // than the exposure of each texel by its own luminance.
+        let exposed = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6)) + bufferAt!{F32x4}(push.local.x)[0].w
+        let base    = exposed - Swag.log2(0.18_f32)
+        let slopes  = Swag.Shader.unpackHalf2x16(push.local.y)
+        return color * Swag.exp2(base * ((base < 0 ? slopes.x : slopes.y) - 1))
     }
 
     return bufferAt!{F32x4}(push.tables.x)[offset + cast(u32, at.y * size.x + at.x)].xyz

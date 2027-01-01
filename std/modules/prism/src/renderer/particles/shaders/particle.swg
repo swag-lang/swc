@@ -87,7 +87,7 @@ private func particleLamp!{Directional: bool}(lights: *const SceneLights, light:
     {
         if lobe.w > 0
         {
-            response *= light.window(distance) * light.falloff(toward)
+            response *= light.window(distance) * light.falloff(toward) * light.opening(toward).share
         }
     }
 

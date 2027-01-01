@@ -96,9 +96,9 @@ func panorama()->Pixel.Image
     let turned = renderer.frameSun()
     Swag.require(turned.live and (turned.radiance - first.radiance * 2).length() < 1e-5)
     Swag.require(Math.abs(first.direction.x + turned.direction.x) < 1e-5 and Math.abs(first.direction.y - turned.direction.y) < 1e-5)
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     Swag.require(not renderer.frameSun().live)
-    renderer.settings.neutralLighting = false
+    renderer.settings.mode = .Lit
     renderer.settings.environmentIntensity = 0
     expect renderer.prepareFrameEnvironment(ref world)
     Swag.require(not renderer.frameSun().live)

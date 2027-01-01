@@ -422,7 +422,7 @@ private func waitForViewPick(thread: *const Threading.Thread)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     var rendered = RenderedViewFrame{request: {serial: 4, width: 16, height: 16, camera: camera,
-                                               settings: {neutralLighting: true, samples: 1}}}
+                                               settings: {mode: .Neutral, samples: 1}}}
     var copy: ViewPickCopy
     defer copy.release(gpu)
     let removed = view.requestPick(2, 2, 4)

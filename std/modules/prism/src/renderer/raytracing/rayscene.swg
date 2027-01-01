@@ -391,7 +391,7 @@ struct EmissiveTriangle
     probability: f32         // Probability of selecting this triangle by power.
 }
 
-// One punctual light as the shaders read it: 64 bytes.
+// One punctual light as the shaders read it: 80 bytes.
 struct TracedLight
 {
     position:     Vector3
@@ -404,6 +404,8 @@ struct TracedLight
     spotOffset:   f32
     indirectBias: f32
     twoSided:     f32
+    axisX:        Vector3     // Of the width of a rectangle.
+    extentX:      f32         // Half this width.
 }
 
 impl TracedLight
@@ -423,8 +425,10 @@ impl TracedLight
         }
 
         let intensity = area > 0 ? light.radiance * area : light.radiance
-        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << Shading.LampKindBits),
-                intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0}
+        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.squaredRange ? Shading.LampSquaredRange : 0) |
+                (light.bakedShadowKey << Shading.LampKindBits),
+                intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0,
+                light.axisX, light.extentX}
     }
 }
 

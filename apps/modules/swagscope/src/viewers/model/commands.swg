@@ -8,8 +8,9 @@ struct ModelCommands {}
 impl ModelCommands
 {
     const Options         = "scope.model.options"
-    const RenderModes     = "scope.model.renderModes"       // Opens the menu of the render modes.
-    const RenderMode      = "scope.model.setRenderMode"     // Shows the quality level or the picture `mode:` names.
+    const RenderModes     = "scope.model.renderModes"       // Opens the menu of the render modes and of the quality levels.
+    const RenderMode      = "scope.model.setRenderMode"     // Shows the picture `mode:` names.
+    const Quality         = "scope.model.setQuality"        // Draws at the quality level `quality:` names.
     const Reset           = "scope.model.resetOptions"
     const Recenter        = "scope.model.resetCamera"
     const ViewLayout      = "scope.model.setViewLayout"       // Splits the frame between cameras as `layout:` names.
@@ -35,7 +36,7 @@ impl ModelCommands
     const TextureSky            = "scope.model.environment.texture"
     const DisableSky            = "scope.model.environment.off"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, Quality, SelectCamera, SelectVariant, ViewLayout]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -158,9 +159,15 @@ impl IActionUI for ModelCommands
 
             case .RenderMode:
                 evt.name         = "Set Render Mode"
-                evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
-                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, direct, or ao."
+                evt.help         = "Show the lit model, or one part of its picture alone, at the same quality level."
+                evt.argumentHelp = "Use mode: with lit, neutral, direct, directUntextured, or ao."
                 evt.argumentType = RenderModeRequest
+
+            case .Quality:
+                evt.name         = "Set Render Quality"
+                evt.help         = "Draw the model at another quality level, in the same render mode."
+                evt.argumentHelp = "Use quality: with low, medium, high, or ultra."
+                evt.argumentType = QualityRequest
 
             case .ViewLayout:
                 evt.name         = "Set View Layout"
@@ -171,7 +178,7 @@ impl IActionUI for ModelCommands
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
-                evt.argumentHelp = "Use view: with normal, shading-normals, roughness, clusters, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
+                evt.argumentHelp = "Use view: with normal, shading-normals, roughness, clusters, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, or bvh."
                 evt.argumentType = DiagnosticRequest
             }
 
@@ -201,7 +208,7 @@ impl IActionUI for ModelCommands
 
             case .RenderModes:
                 evt.name    = strings.cmd_RenderMode
-                evt.toolTip = Format.toString("%: %", evt.name, view.renderModeLabel())
+                evt.toolTip = Format.toString("%: %", evt.name, renderModeLabel(view.showMode()))
                 glyph       = .Eye
 
             case .Reset:
@@ -249,6 +256,7 @@ impl IActionUI for ModelCommands
         case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return true }
         case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
         case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return true }
+        case .Quality:                                                                 catch view.setQualityCommand(cxt.arguments) { return true }
         case .ViewLayout:                                                              catch view.setViewLayoutCommand(cxt.arguments) { return true }
         case .Options:                                                                 view.showOptions()
         case .RenderModes:                                                             view.showRenderModeMenu()

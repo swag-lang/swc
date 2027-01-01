@@ -76,7 +76,7 @@ func colorUnderDecal(gpu: IDevice, opacity: u8, receives: bool)->Pixel.Color
     scene.decals.add({boxToWorld: Matrix4x4.createScale({2, 2, 2}), material: 1})
 
     var settings = cpuRenderSettings()
-    settings.neutralLighting = true
+    settings.mode = .Neutral
     var frames: Array!{Pixel.Image}
     expect renderScene(gpu, ref scene, 32, ref frames, ref settings, 1)
     return frames[0].pixelColor(16, 16)

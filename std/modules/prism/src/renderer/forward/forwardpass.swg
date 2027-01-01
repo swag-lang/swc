@@ -73,7 +73,7 @@ impl Shading.MaterialConstants
 
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance
-            result.volume = [.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0]
+            result.volume = [.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.fillsScene ? 2 : .volume.refractionPlane ? 1 : 0]
 
             // The forward specular permutation also hosts the matte receiver behind a cornea.
             // Its other lobes belong to the separate cornea mesh.

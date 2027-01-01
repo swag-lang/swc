@@ -156,7 +156,7 @@ using Core, Core.Math
     projection.m[1, 1] = 1e-37
     projection.m[2, 0] = 2.8e38
     let camera   = RenderCamera{view: Matrix4x4.createIdentity(), projection}
-    let settings = RenderSettings{neutralLighting: true}
+    let settings = RenderSettings{mode: .Neutral}
     var frame    = CameraFrame{outputWidth: 1, outputHeight: 1}
     expect frame.prepare({}, ref settings, {}, false, explicitCamera: ref camera)
     requireMatrix(frame.outputProjection, projection, 0)

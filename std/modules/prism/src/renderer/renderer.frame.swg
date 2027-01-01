@@ -368,7 +368,7 @@ internal impl Renderer
     mtd const needsLightingBounds(settings: *const RenderSettings, hasLights: bool)->bool
     {
         return .lighting and
-               not settings.neutralLighting and
+               not settings.isNeutral() and
                (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled or settings.environmentIntensity > 0)))
     }
 
@@ -404,7 +404,7 @@ internal impl Renderer
         let preparing = .frameProfiler.beginJob("Prepare camera and lighting")
         defer .frameProfiler.endJob(preparing)
 
-        let neutral = .settings.neutralLighting
+        let neutral = .settings.isNeutral()
         let eye     = cameraFrame.eye
 
         // The headlight comes from above and to the left of the viewer, wherever it stands.
@@ -422,7 +422,7 @@ internal impl Renderer
         frame.cameraPosition        = [eye.x, eye.y, eye.z, 1]
         frame.materialTime          = cameraFrame.materialTime
         frame.lens                  = [cameraFrame.lens.x, cameraFrame.lens.y, 0, 0]
-        frame.lightDirection        = [toLight.x, toLight.y, toLight.z, .settings.directLightOnly ? 1_f32 : 0_f32]
+        frame.lightDirection        = [toLight.x, toLight.y, toLight.z, .settings.mode == .DirectLightUntextured ? 1_f32 : 0_f32]
         frame.lightColor            = [.settings.headlight, .settings.headlight, .settings.headlight, 1]
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
         frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, .settings.screenSpace.debugView == .Clusters ? 1_f32 : 0_f32]
@@ -501,7 +501,7 @@ internal impl Renderer
         prepared.frame.wind         = world.windSample().values
         prepared.frame.previousMaterialTime = .temporal.finished ? .temporal.materialTime : prepared.frame.materialTime
         prepared.frame.previousWind = .temporal.finished ? .temporal.wind : prepared.frame.wind
-        if not .settings.neutralLighting
+        if not .settings.isNeutral()
         {
             let probes = .frameProfiler.beginJob("Prepare light probes")
             defer .frameProfiler.endJob(probes)

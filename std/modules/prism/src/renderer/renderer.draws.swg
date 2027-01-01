@@ -299,7 +299,7 @@ internal impl Renderer
             let hasSun          = .frameSun().live
             var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
             var pointLightsOnly = .lighting and
-                                  not .settings.neutralLighting and
+                                  not .settings.isNeutral() and
                                   not .settings.shadows.enabled and
                                   not hasSun and
                                   world.lightCount() > 0

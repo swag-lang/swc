@@ -345,7 +345,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     host.keyPress(.D0)
     Swag.require(view.showsNeutralLighting())
-    Swag.require(Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView()).neutralLighting)
+    Swag.require(Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView()).mode == .Neutral)
     host.keyPress(.D1)
     Swag.require(not view.showsNeutralLighting())
 

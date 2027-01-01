@@ -105,7 +105,7 @@ func budgetedCube()->Prism.Scene
     camera.fit(scene.bounds())
 
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     expect renderer.upload(ref scene)
     let streaming = unwrap renderer.meshStreaming
     let mesh      = ref streaming.meshes[0]

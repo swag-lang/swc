@@ -445,7 +445,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(vector3Of(admitted.sunDirection.xyz).isEqualEpsilon(-vector3Of(solar.direction), Tolerance),
                  "water does not keep the admitted sun's direction")
 
-    views[0].settings.neutralLighting = true
+    views[0].settings.mode = .Neutral
     expect renderer.renderViews(ref world, views)
     let neutral = renderer.viewPasses.waterPasses[0].constants
     Swag.require(neutral.sunDirection.w == 0)

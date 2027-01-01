@@ -91,7 +91,7 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool, rebase
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16, quality: .Reference})
     renderer.settings = cpuRenderSettings()
-    renderer.settings.neutralLighting  = true
+    renderer.settings.mode             = .Neutral
     renderer.settings.visibilityBuffer = visibility
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 80, height: 64})

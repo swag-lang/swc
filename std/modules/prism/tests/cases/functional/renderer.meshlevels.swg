@@ -442,7 +442,7 @@ func checkPacklessDetail(cacheBudget: u64)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     renderer.setMeshUploadBudget(1)
     expect renderer.upload(ref scene)
 
@@ -494,7 +494,7 @@ func checkPacklessDetail(cacheBudget: u64)
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     const Budget = 128 * 1024_u64
     renderer.setMeshUploadBudget(Budget)
     expect renderer.upload(ref scene)

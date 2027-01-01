@@ -100,7 +100,7 @@ impl ModelWindowProbe
     let memory = g_ModelMemory
     defer g_ModelMemory = memory
     g_ModelMemory = {}
-    g_ModelMemory.settings.neutralLighting       = true
+    g_ModelMemory.settings.mode                  = .Neutral
     g_ModelMemory.settings.environmentBackground = false
 
     let cache = Testing.tempFilePath("scope-borrowed-model-", "")

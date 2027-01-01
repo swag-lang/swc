@@ -20,15 +20,18 @@ const EmitterDeforming = 0x80000000_u32
 struct TraceLamp
 {
     position:  F32x4     // Its range in W, zero for none.
-    direction: F32x4     // Kind in the low byte of W, then its baked shadow key.
+    direction: F32x4     // Kind and range fade in the low byte of W, then its baked shadow key.
     radiance:  F32x4     // Area of its emitter in W, zero for a point.
-    cone:      F32x4     // Scale and offset of a spot, what a bounce adds, and one for an emitter with two sides.
+    cone:      F32x4     // Scale and offset of a spot or barn doors of a rectangle, what a bounce adds, and one for an emitter with two sides.
+    across:    F32x4     // Axis of the width of a rectangle, then half this width.
 }
 
 const LampDirectional = 0_u32
 const LampSpot        = 2_u32
+const LampRect        = 4_u32
 const LampKindBits   = 8_u32
-const LampKindMask   = (1_u32 << LampKindBits) - 1
+const LampSquaredRange = 0x80_u32     // Whether the fade toward the range is squared.
+const LampKindMask   = LampSquaredRange - 1
 const MinUnboundedLampSet = 64_u32
 
 // A query yields the directional prefix, unbounded lights, remaining finite lights outside
@@ -474,13 +477,24 @@ impl TraceScene
         if p2.w > 0
         {
             // Take a disk of the same area for the emitter. Its projected solid angle goes to Pi at the contact, not to infinity.
-            attenuation = (p3.w > 0 ? Swag.abs(facing) : Swag.max(facing, 0)) / (square + p2.w / Pi)
+            let seen = p3.w > 0 ? Swag.abs(facing) : Swag.max(facing, 0)
+            attenuation = seen / (square + p2.w / Pi)
+            if kind == LampRect and p3.y > 0
+            {
+                let p4                = lamp.across
+                let along             = Swag.vecCross(-p1.xyz, p4.xyz)
+                let extent:   F32x2   = [p4.w, p2.w / (4 * p4.w)]
+                let receiver: F32x3   = [-Swag.vecDot(toLight, p4.xyz), -Swag.vecDot(toLight, along), seen * distance]
+                let range             = barnDoorOpening(receiver, extent, p3.xy)
+                attenuation *= (range.z - range.x) * (range.w - range.y) / p2.w
+            }
         }
 
         if p0.w > 0
         {
             let far = square / (p0.w * p0.w)
-            attenuation *= clamp(1 - far * far, 0.0_f32, 1.0_f32)
+            let fade = clamp(1 - far * far, 0.0_f32, 1.0_f32)
+            attenuation *= (flags & LampSquaredRange) != 0 ? fade * fade : fade
         }
 
         if kind == LampSpot

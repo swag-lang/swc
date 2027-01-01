@@ -168,15 +168,15 @@ impl CameraFrame
         // The probe diagnostics show current measurements. The temporal upscaler resolves
         // jitter in place of anti-aliasing and uses the same scene projection as culling.
         let probeLighting = lighting and
-                            not settings.neutralLighting and
+                            not settings.isNeutral() and
                             settings.globalIllumination.enabled and
                             GlobalIllumination.supports(features)
         let upscaling = .width != .outputWidth or .height != .outputHeight
         .probeDebug  = probeLighting ? settings.globalIllumination.debugView : ProbeDebugView.None
-        .screenSpace = not settings.neutralLighting and
+        .screenSpace = not settings.isNeutral() and
                        (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
                        ScreenSpaceLighting.supports(features)
-        .motionBlur  = not settings.neutralLighting and .probeDebug == .None and
+        .motionBlur  = not settings.isNeutral() and .probeDebug == .None and
                        (not .screenSpace or settings.screenSpace.debugView == .None) and
                        MotionBlur.requested(settings.motionBlur, features)
 

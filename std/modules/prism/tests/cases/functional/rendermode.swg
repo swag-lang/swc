@@ -11,33 +11,39 @@ using Core, Core.Math
         var settings: RenderSettings
         settings.setQuality(quality)
         let shown = settings.inMode(.Lit)
-        Swag.require(shown.neutralLighting == settings.neutralLighting)
+        Swag.require(shown.mode == .Lit)
         Swag.require(shown.shadows.enabled == settings.shadows.enabled)
         Swag.require(shown.screenSpace.debugView == settings.screenSpace.debugView)
         Swag.require(shown.resolution.maxPixels == settings.resolution.maxPixels)
     }
 }
 
-// The neutral mode turns on the neutral lighting and nothing else, and leaves the settings it
+// The neutral mode changes nothing else, and leaves the settings it
 // was called on as they were.
 #test
 {
     var settings: RenderSettings
     settings.setQuality(.UltraHigh)
     let shown = settings.inMode(.Neutral)
-    Swag.require(shown.neutralLighting and not settings.neutralLighting)
+    Swag.require(shown.mode == .Neutral and settings.mode == .Lit)
     Swag.require(shown.shadows.enabled == settings.shadows.enabled)
     Swag.require(shown.resolution.maxPixels == settings.resolution.maxPixels)
 }
 
-// The direct light mode keeps the lights, their shadows and the exposure, and turns off every other light.
+// The direct light modes keep the lights, their shadows and the exposure, and turn off every other light.
+// The textured one keeps the fog and the glow of the lights.
 #test
 {
     var settings: RenderSettings
     settings.setQuality(.High)
     settings.bloom.intensity = 1
-    let shown = settings.inMode(.DirectLight)
-    Swag.require(shown.directLightOnly and not shown.neutralLighting and not settings.directLightOnly)
+    let textured = settings.inMode(.DirectLight)
+    Swag.require(textured.mode == .DirectLight and not textured.globalIllumination.enabled and not textured.screenSpace.occlusion.enabled)
+    Swag.require(textured.environmentIntensity == 0 and textured.bloom.intensity == 1 and textured.shadows.enabled == settings.shadows.enabled)
+    Swag.require(textured.volumetricFog.enabled == settings.volumetricFog.enabled)
+
+    let shown = settings.inMode(.DirectLightUntextured)
+    Swag.require(shown.mode == .DirectLightUntextured and settings.mode == .Lit)
     Swag.require(shown.shadows.enabled == settings.shadows.enabled and shown.autoExposure.enabled == settings.autoExposure.enabled)
     Swag.require(not shown.globalIllumination.enabled and not shown.tracedReflections.enabled and not shown.volumetricFog.enabled)
     Swag.require(not shown.screenSpace.diffuse.enabled and not shown.screenSpace.reflections.enabled and not shown.screenSpace.occlusion.enabled)
@@ -55,7 +61,7 @@ using Core, Core.Math
         let shown = settings.inMode(.AmbientOcclusion)
         Swag.require(shown.screenSpace.enabled and shown.screenSpace.occlusion.enabled)
         Swag.require(shown.screenSpace.debugView == .AmbientOcclusion)
-        Swag.require(not shown.neutralLighting)
+        Swag.require(shown.mode == .AmbientOcclusion)
         Swag.require(not shown.shadows.enabled and not shown.globalIllumination.enabled)
         Swag.require(not shown.contactShadows.enabled and not shown.volumetricFog.enabled)
         Swag.require(not shown.tracedReflections.enabled and not shown.solarSky.enabled)
@@ -75,8 +81,8 @@ using Core, Core.Math
     let first  = settings.inMode(.AmbientOcclusion)
     let second = settings.inMode(.Neutral)
     Swag.require(first.screenSpace.debugView == .AmbientOcclusion and second.screenSpace.debugView == .None)
-    Swag.require(second.neutralLighting and not first.neutralLighting)
-    Swag.require(settings.screenSpace.debugView == .None and not settings.neutralLighting)
+    Swag.require(second.mode == .Neutral and first.mode == .AmbientOcclusion)
+    Swag.require(settings.screenSpace.debugView == .None and settings.mode == .Lit)
 }
 
 // The overlays mode hides the surfaces and every effect of their lighting, at the same size.
@@ -85,7 +91,7 @@ using Core, Core.Math
     var settings: RenderSettings
     settings.setQuality(.High)
     let shown = settings.inMode(.Overlays)
-    Swag.require(shown.hideSurfaces and shown.neutralLighting and not settings.hideSurfaces)
+    Swag.require(shown.mode == .Overlays and settings.mode == .Lit)
     Swag.require(shown.resolution.maxPixels == settings.resolution.maxPixels)
 }
 

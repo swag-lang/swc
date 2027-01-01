@@ -154,7 +154,7 @@ func replayFinalTick(renderer: *Renderer, gpu: IDevice, scene: *const Scene, req
     expect renderer.upload(ref scene)
     let request = RenderView{view: renderer.createView(), target,
                              camera: {distance: 5, halfHeight: 3.2, sceneRadius: 5},
-                             settings: {neutralLighting: true, samples: 1}}
+                             settings: {mode: .Neutral, samples: 1}}
 
     let reverse = Env.variable("PRISM_HOST_REPLAY_REVERSE") == "1" ? 1_u32 : 0_u32
     Console.printf("host clock %\n", Time.monotonicFrequency())

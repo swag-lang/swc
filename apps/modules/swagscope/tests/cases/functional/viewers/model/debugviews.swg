@@ -179,8 +179,7 @@ func debugViewScene()->Prism.Scene
     let first = Viewers.Model.Diagnostics[0]
     Swag.require(first.name == "normal" and
                  first.screen == .None and
-                 first.probe == .None and
-                 first.lighting == "")
+                 first.probe == .None)
     for entry, index in Viewers.Model.Diagnostics
     {
         Swag.require(Viewers.Model.diagnosticNamed(entry.name) == ref Viewers.Model.Diagnostics[index])

@@ -15,10 +15,11 @@ private enum TextureStep: u8
 
 enum ImageUsage
 {
-    Color
+    Color           // The sRGB color of a surface, whose coverage is read from another image.
     Data
     Normal
     LinearColor
+    ShaderColor     // An sRGB color with its alpha, which a material shader reads too.
 }
 
 // How a material texture is built from the pixels its packages store.
@@ -328,7 +329,7 @@ private impl ProgramRun
 
     mtd prepare()->SourceTexture fail
     {
-        let usage = try .steps.count(cast(u32, ImageUsage.LinearColor))
+        let usage = try .steps.count(cast(u32, ImageUsage.ShaderColor))
         var value: SurfaceValue
         value.heightNormal  = (try .steps.number!{u8}()) != 0
         value.singleChannel = (try .steps.number!{u8}()) != 0

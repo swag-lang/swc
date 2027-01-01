@@ -53,12 +53,15 @@ struct Light
         color:           Vector3   = {1, 1, 1}     // Linear color.
         intensity:       f32       = 1             // Brightness in lux, candela or nits, by `kind`.
         range:           f32                       // Distance where a point, spot or area light ends, 0 for no end.
+        squaredRange:    bool                      // Whether the fade toward `range` is squared, as Unreal does. It is that of glTF otherwise.
         innerConeAngle:  Angle                     // Angle from the spot axis where the falloff starts.
         outerConeAngle:  Angle     = Angle.fromRadians(Math.ConstF32.Pi / 4)     // Angle from the spot axis where the light ends.
         radius:          f32                       // Radius in meters of a point or spot sphere, of a tube, or of a disk; 0 for a punctual light.
         length:          f32                       // Length in meters of a tube, between the centers of its end caps.
         width:           f32       = 1             // Width in meters of a rectangle, along the node's X axis.
         height:          f32       = 1             // Height in meters of a rectangle, along the node's Y axis.
+        barnDoorAngle:   Angle                     // Angle from the axis of a rectangle to the four flaps around it.
+        barnDoorLength:  f32                       // Length in meters of these flaps, which hide the rectangle from the sides; 0 for none.
         twoSided:        bool                      // Whether a rectangle or disk emits from both faces.
         atmosphereSlot:  u8                        // A directional source of the visible atmosphere, numbered 1 or 2. Zero leaves the sky unchanged.
         angularDiameter: Angle                     // Apparent diameter of a directional light's disk: 0.53 degrees for the sun.

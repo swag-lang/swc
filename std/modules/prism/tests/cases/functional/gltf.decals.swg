@@ -120,11 +120,11 @@ using Core, Core.Math
     Swag.require(not view.wanted.settings.autoExposure.enabled)
     Swag.require(Math.abs(view.wanted.settings.exposure.scale - 1 / 1.2) < 1e-5)
 
-    view.settings.neutralLighting = true
+    view.settings.mode = .Neutral
     Swag.require(view.request(camera, 16, 16, {}) > 0)
     Swag.require(view.wanted.settings.exposure.scale == 0.5)
 
-    view.settings.neutralLighting = false
+    view.settings.mode = .Lit
     camera.metering = {}
     Swag.require(view.request(camera, 16, 16, {}) > 0)
     Swag.require(view.wanted.settings.autoExposure.enabled and view.wanted.settings.exposure.scale == 0.5)

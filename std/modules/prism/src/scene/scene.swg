@@ -29,6 +29,24 @@ struct MeteringVolume
     }
 }
 
+impl MeteringVolume
+{
+    // Returns the share of the settings that applies to an eye at `position`, from 0 to 1.
+    mtd const weightAt(position: Vector3)->f32
+    {
+        let lo       = .bounds.min
+        let hi       = .bounds.max
+        let closest  = Vector3{Math.clamp(position.x, lo.x, hi.x), Math.clamp(position.y, lo.y, hi.y), Math.clamp(position.z, lo.z, hi.z)}
+        let distance = (position - closest).length()
+        if distance > .blend
+        {
+            return 0
+        }
+
+        return .blend > 0 ? 1 - distance / .blend : 1
+    }
+}
+
 // A directional coefficient texture read at the same atlas coordinates as a lightmap.
 //
 // Multiply the linear RGBA texel by `scale`, then add `offset`. RGB then gives the coefficients

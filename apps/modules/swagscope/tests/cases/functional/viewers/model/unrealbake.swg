@@ -717,10 +717,10 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     var mounts: ProjectMounts
     let object  = graph.package.exports[material - 1]
     let bare    = expect readSurface(ref mounts, ref graph.package, object)
-    let placed  = expect readSurface(ref mounts, ref graph.package, object, [0.75, 0.5])
-    let shorter = expect readSurface(ref mounts, ref graph.package, object, [0.75])
+    let placed  = expect readSurface(ref mounts, ref graph.package, object, {[0.75, 0.5]})
+    let shorter = expect readSurface(ref mounts, ref graph.package, object, {[0.75]})
     let slot    = cast(u32, SurfaceInput.Roughness)
-    Swag.require(bare.readsPrimitive and bare.values[slot].factor.x == 0.25)
+    Swag.require(bare.readsComponent and bare.values[slot].factor.x == 0.25)
     Swag.require(placed.values[slot].factor.x == 0.5 and shorter.values[slot].factor.x == 0)
 }
 

@@ -67,13 +67,9 @@ impl ModelView
         where ends .badges
     {
         .badges.clear()
-        if .showsNeutralLighting()
+        if .settings.mode != .Lit and .renderView() == .None
         {
-            .addBadge(RestoreLighting, HudTexts.ui_NeutralLighting)
-        }
-        else if .showMode() == .DirectLight
-        {
-            .addBadge(RestoreLighting, HudTexts.ui_DirectLight)
+            .addBadge(RestoreLighting, .settings.mode.displayName())
         }
 
         let view = .renderView()

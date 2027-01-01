@@ -25,7 +25,7 @@ using Core, Core.Math
     camera.fit(world.bounds())
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let request = RenderView{camera: camera, target: target, settings: settings}
     renderer.settings = settings
     expect renderer.render(ref world, camera, target, {})
@@ -74,7 +74,7 @@ using Core, Core.Math
         gpu.destroyTarget(first)
     }
 
-    let cpu = RenderSettings{neutralLighting: true, samples: 1}
+    let cpu = RenderSettings{mode: .Neutral, samples: 1}
     var accelerated = cpu
     accelerated.gpuCulling = true
     var views: [2] RenderView = [
@@ -105,7 +105,7 @@ using Core, Core.Math
 
     world.clear()
     views[0].settings = cpu
-    views[1].settings.hideSurfaces = true
+    views[1].settings.mode = .Overlays
     expect renderer.renderViews(ref world, views)
     Swag.require(gpuView.culling.cpuSlots.position.capacity == 0 and gpuView.culling.batches.capacity == 0)
     Swag.require(cpuView.culling.cpuSlots.position.capacity == 0 and cpuView.culling.batches.capacity == 0)
@@ -142,7 +142,7 @@ using Core, Core.Math
         gpu.destroyTarget(first)
     }
 
-    let cpu = RenderSettings{neutralLighting: true, samples: 1}
+    let cpu = RenderSettings{mode: .Neutral, samples: 1}
     var accelerated = cpu
     accelerated.gpuCulling = true
     var views: [2] RenderView = [
@@ -184,7 +184,7 @@ using Core, Core.Math
     defer gpu.destroyTarget(mainTarget)
     let mapTarget = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(mapTarget)
-    let settings = RenderSettings{neutralLighting: true, samples: 1, drawsPerList: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1, drawsPerList: 1}
     let views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: mainTarget, settings: settings},
         {view: renderer.createView(), camera: camera, target: mapTarget, settings: settings}]
@@ -245,7 +245,7 @@ using Core, Core.Math
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let firstInputs:  [2] ViewTexture = [{material: 0, target: first}, {material: 0, slot: .Emissive, target: first}]
     let secondInputs: [2] ViewTexture = [{material: 0, target: second}, {material: 0, slot: .Emissive, target: second}]
     var views:        [2] RenderView  = [
@@ -414,7 +414,7 @@ using Core, Core.Math
     var far = near
     far.distance    = 500
     far.sceneRadius = 500
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     var views: [2] RenderView = [
         {view: renderer.createView(), camera: near, target: closeTarget, settings: settings},
         {view: renderer.createView(), camera: far,  target: farTarget,   settings: settings}]
@@ -473,7 +473,7 @@ using Core, Core.Math
 
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     var views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: near, settings: settings},
         {view: renderer.createView(), camera: camera, target: far,  settings: settings}]
@@ -529,7 +529,7 @@ using Core, Core.Math
     {
         view.view                     = renderer.createView()
         view.target                   = expect gpu.createTarget({width: 16, height: 16, sampled: true})
-        view.settings.neutralLighting = true
+        view.settings.mode = .Neutral
         view.settings.samples         = 1
         view.background               = {0, 0, 0, 1}
     }

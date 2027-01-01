@@ -194,7 +194,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    renderer.settings.neutralLighting = true
+    renderer.settings.mode = .Neutral
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     var scene = screenCube()

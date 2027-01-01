@@ -573,7 +573,7 @@ private impl CustomMaterialBody
 
     mtd sample(textureName, sampler: string, uv: MaterialGraphValue)->MaterialGraphValue fail
     {
-        let package = .frame.package
+        let package = .frame.package()
         let expression = landscapeExpression(package, .input(textureName))
         if not expression or sampler != Format.toString("%Sampler", textureName) or uv.components != 2 or uv.format != .Float or uv.variation == .Fragment
         {
@@ -779,7 +779,7 @@ private func customLanes(values: [4] String, count: u32, format = MaterialGraphF
 
 func lowerCustomMaterial(graph: *MaterialColorGraph, frame: *MaterialGraphScope, object: ObjectExport, depth: u32)->MaterialGraphValue fail
 {
-    let package = frame.package
+    let package = frame.package()
     var code = Archive{bytes: try landscapeExpressionProperty(package, object, "Code")}
     let source = try code.text()
     if source.isEmpty() or source.count > 8192

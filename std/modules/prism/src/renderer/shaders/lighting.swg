@@ -193,13 +193,14 @@ impl LitSurface
         let distance = Swag.sqrt(Swag.vecDot(toLight, toLight))
         let isHidden = light.isFlat() and not light.isTwoSided() and Swag.vecDot(light.direction, -toLight) <= 0
         let fade     = light.window(distance) * light.falloff(toLight)
-        if isHidden or fade <= 0
+        let opening  = light.opening(toLight)
+        if isHidden or fade <= 0 or opening.share <= 0
         {
             return false
         }
 
         let toward   = toLight / Swag.max(distance, 1e-6)
-        let centered = light.centerIlluminance(toLight) * fade
+        let centered = light.centerIlluminance(toLight) * (fade * opening.share)
         if .iris.x > 0 or (.key.has(SurfaceKey.Fiber) and .layers.fiberTilt > 0)
         {
             let extent = Swag.max(light.axisX.w, light.axisY.w)
@@ -230,8 +231,8 @@ impl LitSurface
         deref result = {toLight,
                         toward,
                         centered,
-                        radiance * (Pi * CosineFrame.diffuse(.core.normal).formFactor(light, .place)),
-                        radiance * (frame.formFactor(light, .place) * whole),
+                        radiance * (Pi * CosineFrame.diffuse(.core.normal).formFactor(light, ref opening)),
+                        radiance * (frame.formFactor(light, ref opening) * whole),
                         lobe.y / Swag.max(whole, 1e-6),
                         splat3(0), 0}
         if .key.has(SurfaceKey.Clearcoat)
@@ -240,7 +241,7 @@ impl LitSurface
             let nv        = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
             let coatLobe  = .sky.lobe(nv, .layers.coatRoughness)
             let coatFrame = CosineFrame.ggx(lights.cosineEntry(nv, .layers.coatRoughness), normal, .view)
-            result.coat = radiance * (coatFrame.formFactor(light, .place) * (coatLobe.x + coatLobe.y))
+            result.coat = radiance * (coatFrame.formFactor(light, ref opening) * (coatLobe.x + coatLobe.y))
         }
 
         return true

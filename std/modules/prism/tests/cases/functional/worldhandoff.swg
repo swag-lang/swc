@@ -340,7 +340,7 @@ func waitForWorldPacket(handoff: *WorldHandoff, ready: u32, serial: u64)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     var views: [1] RenderView = [{view: view, target: target, camera: camera,
-                                  settings: {neutralLighting: true, samples: 1}}]
+                                  settings: {mode: .Neutral, samples: 1}}]
     Swag.require(handoff.publishFrame(ref source, views, 1, originRevision: 40))
     Swag.require(handoff.publishFrame(ref source, views, 2, originRevision: 40))
 

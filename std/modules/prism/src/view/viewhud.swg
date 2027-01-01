@@ -214,17 +214,9 @@ internal impl ViewHudState
                     badges.items.add({key: String.from("debug-view"), label: String.from(view), dismissible: false})
                 }
 
-                if settings.hideSurfaces
+                if settings.mode != .Lit and settings.mode != .AmbientOcclusion
                 {
-                    badges.items.add({key: String.from("surfaces"), label: String.from("Hidden surfaces"), dismissible: false})
-                }
-                else if settings.directLightOnly
-                {
-                    badges.items.add({key: String.from("lighting"), label: String.from("Direct light only"), dismissible: false})
-                }
-                else if settings.neutralLighting
-                {
-                    badges.items.add({key: String.from("lighting"), label: String.from("Neutral lighting"), dismissible: false})
+                    badges.items.add({key: String.from("mode"), label: String.from(settings.mode.displayName()), dismissible: false})
                 }
             }
         }

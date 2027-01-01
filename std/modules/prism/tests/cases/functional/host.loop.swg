@@ -67,7 +67,7 @@ func replayHostLoop(displayRate: u32) fail
         deref request = {view: renderer.createView(),
                          camera: {distance: 4, halfHeight: index ? 1 : 2, sceneRadius: 2},
                          target: try gpu.createTarget({width: 16, height: 16}),
-                         settings: {neutralLighting: true, samples: 1}}
+                         settings: {mode: .Neutral, samples: 1}}
     }
 
     device.holdQueues = true

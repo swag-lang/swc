@@ -48,6 +48,11 @@ using Core, Core.Math
     // The manual exposure applied before metering is removed.
     Swag.require(Math.abs(meter(bins, settings, 0.5, 0) - (Math.log2(0.5_f32) + 3)) < 0.26)
 
+    // The middle gray is what the metered average becomes once exposed.
+    settings.middleGray = 0.18
+    Swag.require(Math.abs(0.25 * Exposure.fromEv100(meter(bins, settings, 1, 0)).scale - 0.18) < 0.03)
+    settings.middleGray = AutoExposure{}.middleGray
+
     let plain = meter(bins, settings, 1, 0)
     bins[binOf(1000)] = 50
     Swag.require(Math.abs(meter(bins, settings, 1, 0) - plain) < 0.001)
@@ -94,11 +99,23 @@ using Core, Core.Math
     var post: PostProcess
     post.prepare(960, 540, Bloom)
     let texels = post.chainTexels
-    Swag.require(post.bloomSpread == -1 and post.levels.count == Bloom.levels)
+    Swag.require(post.bloomWeights[0] == 2 and post.bloomWeights.back() == 0 and post.bloomWeight == 6 and post.levels.count == Bloom.levels)
     post.prepare(960, 540, Bloom, allowSpread: false)
-    Swag.require(post.bloomSpread == 0 and post.chainTexels == texels)
+    Swag.require(post.bloomWeights.back() == 1 and post.chainTexels == texels)
     post.prepare(1920, 1080, Bloom)
-    Swag.require(post.bloomSpread == 0 and post.levels.count == Bloom.levels)
+    Swag.require(post.bloomWeights.back() == 1 and post.levels.count == Bloom.levels)
+
+    // Lobes weigh the levels by their radius, and ask for as many as the widest one needs.
+    let lobes = [BloomLobe{0.001, 3}, BloomLobe{0.1, 1}]
+    post.prepare(1920, 1080, {intensity: 0.1, lobes: lobes})
+    var total: f32
+    for weight in post.bloomWeights
+    {
+        total += weight
+    }
+
+    Swag.require(post.levels.count == 8 and post.bloomWeight == 1 and Math.abs(total - 1) < 1e-5)
+    Swag.require(post.bloomWeights[0] == 0.75 and post.bloomWeights[6] > post.bloomWeights[7] and post.bloomWeights[3] == 0)
 }
 
 // Odd 8K output keeps the full half-size source. Only its final level needs a separate binding.
@@ -119,7 +136,7 @@ using Core, Core.Math
     post.prepare(7681, 4321, bloom, limits: ref limits)
     Swag.require(post.levels.count == 6 and post.chainTexels > 0 and not post.splitBloom,
                  "the quarter-size chain still fits when the final half-size level cannot be bound")
-    Swag.require(post.bloomOffset == 0 and post.bloomSpread == 0 and post.chainTexels * #sizeof(Vector4) <= limits.maxStorageBufferBytes)
+    Swag.require(post.bloomOffset == 0 and post.chainTexels * #sizeof(Vector4) <= limits.maxStorageBufferBytes)
 
     limits.maxStorageBufferBytes = 128 * 1024 * 1024
     limits.maxDispatchGroups[0] = 240

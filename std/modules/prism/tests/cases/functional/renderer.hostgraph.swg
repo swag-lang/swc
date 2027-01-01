@@ -112,7 +112,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     let caller = Env.Process.currentThreadId()
     var overlay = HostGraphOverlay{graph: ref graph}
     let overlays: [1] IRenderOverlay = [ref overlay]
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     var views: [2] RenderView = [
         {view: renderer.createView(), camera: camera, target: target, settings: settings, overlays: overlays},
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
@@ -141,7 +141,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
 
     graph.reset()
     overlay.cancel = true
-    views[0].settings.neutralLighting = false
+    views[0].settings.mode = .Lit
     views[0].settings.shadows.enabled = true
     views[0].settings.shadows.softShadows = false
     views[0].settings.shadows.virtual.enabled = true
@@ -192,7 +192,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     var world: RenderWorld
     world.extract(ref scene)
     let views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
-                                 settings: {neutralLighting: true, samples: 1}}]
+                                 settings: {mode: .Neutral, samples: 1}}]
     var reports: [1] ViewSubmission
     var graph: TaskGraph
     let first = expect renderer.scheduleViews(ref graph, ref world, views, reports)
@@ -391,7 +391,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     defer gpu.destroyTarget(mainTarget)
     let sideTarget = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(sideTarget)
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let main: [1] RenderView = [{view: renderer.createView(), target: mainTarget, settings: settings,
                                 simulationTick: {value: 23, known: true}}]
     let side: [1] RenderView = [{view: renderer.createView(), target: sideTarget, settings: settings,
@@ -465,7 +465,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     var overlay = HostGraphOverlay{graph: ref graph}
     let overlays: [1] IRenderOverlay = [ref overlay]
     let views: [1] RenderView = [{view: renderer.createView(), target: target, overlays: overlays,
-                                 settings: {neutralLighting: true, samples: 1}}]
+                                 settings: {mode: .Neutral, samples: 1}}]
     var reports: [1] ViewSubmission
 
     device.holdQueues = true
@@ -521,7 +521,7 @@ func runWithOccupiedWorkers(graph: *TaskGraph)
     var first, competing: TaskGraph
     var overlay = HostGraphOverlay{graph: ref first}
     let overlays: [1] IRenderOverlay = [ref overlay]
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let main:  [1] RenderView = [{view: renderer.createView(), target: firstTarget,  settings: settings, overlays: overlays}]
     let extra: [1] RenderView = [{view: renderer.createView(), target: secondTarget, settings: settings}]
     var mainReport, extraReport: [1] ViewSubmission
@@ -617,7 +617,7 @@ impl IDevice for HostAdmissionDevice
     defer gpu.destroyTarget(mainTarget)
     let otherTarget = expect gpu.createTarget({width: 20, height: 16})
     defer gpu.destroyTarget(otherTarget)
-    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let settings = RenderSettings{mode: .Neutral, samples: 1}
     let main:  [1] RenderView = [{view: renderer.createView(), target: mainTarget, settings: settings}]
     let other: [1] RenderView = [{view: renderer.createView(), target: otherTarget, settings: settings}]
     var world: RenderWorld

@@ -154,8 +154,11 @@ func channelSpanImage()->Image
         {
             for i in 16
             {
-                let x      = column * 4 + i % 4
-                let y      = span * 4 + i / 4
+                // Five is coprime to sixteen. Scatter the four fixed texels
+                // across rows and rotate them through every block position.
+                let slot   = (5 * i + column) % 16
+                let x      = column * 4 + slot % 4
+                let y      = span * 4 + slot / 4
                 let offset = (y * Columns * 4 + x) * 4
                 let sample = i < 4 ? 0 : column * 12 + i - 4
                 let value  = sample > span or i == 3 ? span : sample

@@ -1922,17 +1922,19 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
     for trial in 2_u32
     {
         let inner = trial == 1
-        var low   = 255_u32
-        var high  = 0_u32
-        for x in 4_u32
+        // Keep the four row reductions independent until the last column.
+        let column = rows & 255
+        var minima = inner ? Swag.vecSelect(column == 0, column + 255, column) : column
+        var maxima = inner ? Swag.vecSelect(column == 255, column & 0, column) : column
+        for x in 1_u32 until 4
         {
             let v = (rows >> (8 * x)) & 255
-            let a = inner ? Swag.vecSelect(v == 0, v + 255, v) : v
-            let b = inner ? Swag.vecSelect(v == 255, v & 0, v) : v
-            low  = Swag.min(low, Swag.min(Swag.min(a.x, a.y), Swag.min(a.z, a.w)))
-            high = Swag.max(high, Swag.max(Swag.max(b.x, b.y), Swag.max(b.z, b.w)))
+            minima = Swag.min(minima, inner ? Swag.vecSelect(v == 0, v + 255, v) : v)
+            maxima = Swag.max(maxima, inner ? Swag.vecSelect(v == 255, v & 0, v) : v)
         }
 
+        let low  = Swag.min(Swag.min(minima.x, minima.y), Swag.min(minima.z, minima.w))
+        let high = Swag.max(Swag.max(maxima.x, maxima.y), Swag.max(maxima.z, maxima.w))
         if not inner and low == high
         {
             first  = low * 257
@@ -1965,7 +1967,7 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
 
         let row          = span * (span + 1) / 2 + (inner ? innerOffset : 0)
         var codes: U32x4 = [0, 0, 0, 0]
-        var error        = 0_u32
+        var errors: U32x4 = [0, 0, 0, 0]
         for x in 4_u32
         {
             let v             = (offsets >> (8 * x)) & 255
@@ -1979,11 +1981,11 @@ private func fitChannelRows(rows: U32x4, fits: Gpu.Canvas.ConstElements!{u32}, i
                 score = Swag.vecSelect(v == 255, (v & 0) + 7, score)
             }
 
-            let e = score >> 3
-            error += e.x + e.y + e.z + e.w
+            errors += score >> 3
             codes |= (score & 7) << (3 * x)
         }
 
+        let error = (errors.x + errors.y) + (errors.z + errors.w)
         if error < best
         {
             best = error

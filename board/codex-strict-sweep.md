@@ -1,3 +1,3 @@
-updated: 20270102T114653Z
-doing: Prompt 3 strict: vérifier unboxing any avec type connu
-files: tests/native/types/any_empty_boxing.swg
+updated: 20270102T114727Z
+doing: Prompt 3 strict: vérifier les collections statiques de typeinfo
+files: tests/native/reflection/typeinfo_collections.swg

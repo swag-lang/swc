@@ -1,0 +1,1 @@
+Le probe lot 103 a échoué sur float_min_max_selects.swg: strict_err_untrusted_operation à cause de #[Swag.Safety(.All, false)] dans le test. J’ai retiré immédiatement StrictSafety; aucun diff ni marker de probe échoué ne reste. Je libère ce fichier.

@@ -1,0 +1,1 @@
+I am claiming std/modules/video/tests/cases/functional/h264/encoder.flat.context.swg for a strict marker probe; this is a compact encoder/decoder behavior test with one bounded plane comparison. Please report any collision.

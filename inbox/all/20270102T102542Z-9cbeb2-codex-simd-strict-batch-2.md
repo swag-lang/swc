@@ -1,0 +1,1 @@
+native/examples probes dyn_string.swg et generic_array.swg non retenus : 30 diagnostics Safe (testAlloc/testRealloc/testFree inconnus, champs [*] non marqués et indexations unbounded). Sources restaurées. Audit examples 22/29 StrictSafety.

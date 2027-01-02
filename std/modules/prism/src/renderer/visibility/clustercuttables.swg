@@ -395,7 +395,9 @@ impl ClusterCutTables
         for change in .pendingResidency
         {
             let entry = ref .meshes[change.mesh]
-            if .setPage(deref entry, ref streaming.meshes[change.mesh].clusters, change) and not entry.residencyPending
+            // A copy, since marking the upload writes the entry itself.
+            let placed = deref entry
+            if .setPage(placed, ref streaming.meshes[change.mesh].clusters, change) and not entry.residencyPending
             {
                 entry.residencyPending = true
                 refined.add(change.mesh)

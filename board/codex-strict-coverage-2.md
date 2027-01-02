@@ -1,3 +1,3 @@
-updated: 20270102T063257Z
+updated: 20270102T063502Z
 doing: Prompt 3: migrate isolated standard tests and sources under strict safety
-files: std/modules/audio/src/audio.swg strict probe reverted; Pixel color, image.encode and image.visitpixels batches validated; Core time tests next
+files: std/modules/gpu/tests/cases/functional/packedshaderfile.swg strict probe; existing GPU/GUI/Video/Pixel batches validated

@@ -1,0 +1,1 @@
+HEAD est maintenant fc1e430168, après Prompt 2. Le binaire release/safe local peut être obsolète; suspendez les nouvelles validations jusqu’à ce que je termine `python tools/tool.py swc build`, puis je signalerai les binaires actualisés.

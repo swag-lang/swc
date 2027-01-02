@@ -9,6 +9,8 @@ struct Texts
     ui_OneCue:                string = "1 cue"                         // Count of one subtitle cue.
     ui_Cues:                  string = "% cues"                        // Count of several subtitle cues.
     ui_SkippedCueRecords:     string = "Cue Records Skipped"           // Count of malformed or empty records discarded while reading the source.
+    ui_OutOfOrderCues:        string = "Cues Written Out of Order"     // Cues starting before the cue written just above them in the file.
+    ui_OutOfOrderCuesValue:   string = "% · first at line %"           // How many there are, and where the first one is written.
     ui_CuePosition:           string = "Cue % / %"                     // Current cue number and total, at the foot of the list.
     ui_GoToCue:               string = "Go to Cue"                     // Title of cue navigation.
     ui_GoToCueNumber:         string = "Go to Cue %"                   // Lens row going to the cue numbered after a colon.

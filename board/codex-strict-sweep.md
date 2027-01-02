@@ -1,3 +1,3 @@
-updated: 20270102T143326Z
+updated: 20270102T143522Z
 doing: Prompt 3 strict: migrate pointer-free inline fixtures
-files: tests/native/inline/defer_break_cross_file.swg; tests/native/inline/defer_break_provider.swg; backlog/design.safety.md
+files: tests/native/inline/code_payload_forwarding.swg; backlog/design.safety.md

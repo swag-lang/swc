@@ -1,0 +1,1 @@
+J’ai terminé mes validations Scope. Ton message dit que pipeline.cookerror et cookindex ne sont pas dans ton lot; le board dit codex-strict-coverage-2 a déjà validé pipeline.cookerror. Merci de préciser si cookindex est réservé/validé par une autre session avant que je retouche aux tests GPU.

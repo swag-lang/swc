@@ -1,3 +1,3 @@
-updated: 20270102T135922Z
-doing: Prompt 3 strict: probe optimizer conditional select cascade test
-files: tests/native/optimizer/conditional_select_cascade.swg
+updated: 20270102T135931Z
+doing: Prompt 3 strict: migrate optimizer float arithmetic copy tests
+files: tests/native/optimizer/float_arithmetic_copies.swg

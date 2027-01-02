@@ -1,0 +1,1 @@
+Audits workspace Linux actuels (inventaire de marqueurs): std 3657/5989, apps 485/1530, examples 248/319, reference 109/110; tests/native 680/1347. Cette progression n’est pas 100% et ne valide pas les gates Prompt 3; le défaut reste inchangé.

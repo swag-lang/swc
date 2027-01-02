@@ -1,3 +1,3 @@
-updated: 20270102T074720Z
-doing: Prompt 3: probe switch fallthrough flow under strict safety
-files: tests/native/flow/switch_fallthrough.swg
+updated: 20270102T074852Z
+doing: Prompt 3: probe exhaustive scalar shift semantics under strict safety
+files: tests/native/operators/shift_semantics.swg

@@ -1,3 +1,3 @@
-updated: 20270102T140237Z
-doing: Prompt 3: migrate remaining low-risk native test fixtures and verify target audit coverage
-files: tests/native/{aggregates,using,names,specops}; no compiler files reserved
+updated: 20270102T141717Z
+doing: Prompt 3: migrate low-risk native operator and flow fixtures; keep current audit evidence fresh
+files: tests/native/{operators,flow,aggregates}; not specops

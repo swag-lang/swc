@@ -13,7 +13,7 @@ using Core
 // ```
 //
 // The tests of the sums, the differences and the products of 32 and 64 bits are written without the flags, with
-// operations that every target has. An unsigned 16-bit sum or difference can use its word carry too. This finds the tests
+// operations that every target has. An unsigned 8-bit or 16-bit sum or difference can use its carry too. This finds the tests
 // again in front of a jump, once nothing else changes the instructions.
 // The operation gets the form `Checked`, which keeps it from being written as an address. The comparison gets the
 // form `Carry` or `Overflow`, and only reads the result so that the operation stays.
@@ -64,6 +64,7 @@ impl OverflowFlags
             let compare = ref body.insts[last.c]
             if compare.form != .None or
                compare.flags & (.MemA | .MemB) or
+               compare.type != .I8 and
                compare.type != .I16 and
                compare.type != .I32 and
                compare.type != .I64 or
@@ -72,14 +73,14 @@ impl OverflowFlags
                 continue
             }
 
-            if compare.type != .I16 and .testNegation(cast(u32, index), last, compare)
+            if compare.type >= .I32 and .testNegation(cast(u32, index), last, compare)
             {
                 continue
             }
 
             .first = block.first
             .count = 0
-            if compare.type == .I16
+            if compare.type == .I8 or compare.type == .I16
             {
                 discard .testSum(compare, last.c, block.end - 1)
                 continue
@@ -221,7 +222,7 @@ private impl OverflowFlags
             }
 
             // Only an unsigned sum has a narrow checked encoding.
-            if compare.type == .I16 and isSigned
+            if compare.type < .I32 and isSigned
             {
                 continue
             }

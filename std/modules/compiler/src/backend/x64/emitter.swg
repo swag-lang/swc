@@ -2312,13 +2312,21 @@ private impl Emitter
 
     mtd emitAlu(inst: *const Inst, what: Alu)
     {
-        // A word's zero flag does not describe the whole 32-bit register.
-        let word = inst.type == .I16 and inst.form == .Checked and (what == .Add or what == .Sub)
-        if word and inst.flags & .ImmB
+        // A narrow operation's zero flag does not describe the whole 32-bit register.
+        let narrow = inst.type < .I32 and inst.form == .Checked and (what == .Add or what == .Sub)
+        if narrow and inst.flags & .ImmB
         {
             let target = .intTarget(inst.dst)
             .load(target, inst.a)
-            .asm.aluWordImm(what, target, cast #wrap(s32, inst.imm))
+            if inst.type == .I8
+            {
+                .asm.aluByteImm(what, target, cast #wrap(s32, inst.imm))
+            }
+            else
+            {
+                .asm.aluWordImm(what, target, cast #wrap(s32, inst.imm))
+            }
+
             .storePlace(inst.dst, target)
             return
         }
@@ -2373,9 +2381,9 @@ private impl Emitter
         let right = .second(inst)
         if same and dst == NoReg and right.reg != NoReg
         {
-            if word
+            if narrow
             {
-                .asm.update(what, 1, .homeOf(place), right.reg)
+                .asm.update(what, inst.type == .I8 ? 0 : 1, .homeOf(place), right.reg)
             }
             else
             {
@@ -2387,8 +2395,8 @@ private impl Emitter
 
         if dst != NoReg and right.reg == dst and what != .Sub and not same
         {
-            .emitAluValue(what, wide, word, dst, .kept(.source(inst.a, R11), inst.a))
-            if not word
+            .emitAluValue(what, wide, narrow, inst.type == .I8, dst, .kept(.source(inst.a, R11), inst.a))
+            if not narrow
             {
                 .noteZeroFlag(dst, wide)
             }
@@ -2422,9 +2430,9 @@ private impl Emitter
            not .isCopying and
            .allocator.endsAtRead(inst.a, .current)
         {
-            .emitAluValue(what, wide, word, left, right)
+            .emitAluValue(what, wide, narrow, inst.type == .I8, left, right)
             .asm.mov(wide, dst, left)
-            if not word
+            if not narrow
             {
                 .noteZeroFlag(dst, wide)
             }
@@ -2438,8 +2446,8 @@ private impl Emitter
         if isHeld and target == R10 and left != NoReg and what != .Sub
         {
             // The second operand is already there.
-            .emitAluValue(what, wide, word, R10, regOperand(left))
-            if not word
+            .emitAluValue(what, wide, narrow, inst.type == .I8, R10, regOperand(left))
+            if not narrow
             {
                 .noteZeroFlag(R10, wide)
             }
@@ -2450,8 +2458,8 @@ private impl Emitter
 
         .load(target, inst.a)
         let isDouble = right.reg == NoReg and inst.a == inst.b and not (inst.flags & .MemB)
-        .emitAluValue(what, wide, word, target, isDouble ? regOperand(target) : isHeld and target != R10 ? held : right)
-        if not word
+        .emitAluValue(what, wide, narrow, inst.type == .I8, target, isDouble ? regOperand(target) : isHeld and target != R10 ? held : right)
+        if not narrow
         {
             .noteZeroFlag(target, wide)
         }
@@ -2459,9 +2467,13 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    mtd emitAluValue(what: Alu, wide, word: bool, dst: Reg, src: Operand)
+    mtd emitAluValue(what: Alu, wide, narrow, byte: bool, dst: Reg, src: Operand)
     {
-        if word
+        if narrow and byte
+        {
+            .asm.aluByte(what, dst, src)
+        }
+        else if narrow
         {
             .asm.aluWord(what, dst, src)
         }

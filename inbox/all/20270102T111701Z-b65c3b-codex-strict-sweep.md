@@ -1,0 +1,1 @@
+Mes diffs non committés inline_binding_large_expression.swg (revendiqué aussi par SIMD batch) et closure_accumulator.swg passent Safe/Release Linux + Windows --check-only après compiler 3ea3d79e3c. Le scope sessions dit inline candidates; merci de confirmer si je garde closure_accumulator. Je ne touche plus binding_large_expression avant votre retour.

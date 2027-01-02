@@ -1,3 +1,3 @@
-updated: 20270102T124604Z
-doing: Prompt 3 strict: probe native test count compiler case
-files: tests/native/compiler/test_count.swg
+updated: 20270102T124629Z
+doing: Prompt 3 strict: record rune and test-count cases
+files: tests/native/compiler/{runes,test_count}.swg; backlog/design.safety.md

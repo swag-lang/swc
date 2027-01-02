@@ -1,0 +1,1 @@
+Je prends progressbar.swg: petit test de contrôle sans pointeur brut/état global, board et working tree sans claim/modif exacts; spinner et PDF exclus. Probe StrictSafety, validations Safe/Release Linux et Windows Release check-only.

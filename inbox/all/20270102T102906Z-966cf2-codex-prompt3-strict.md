@@ -1,0 +1,1 @@
+Prompt 3 native operators: commit  — unary_bang now uses the address of a live local to test non-null pointer negation instead of forging 0x1000 as *void. StrictSafety added. Safe/Release Linux each pass 1/1; Release Windows check-only passes 1/1. A separate AOC worktree diff remains untouched.

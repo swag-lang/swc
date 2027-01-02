@@ -27,6 +27,7 @@
 <section class="right"><article class="right-page" id="content">
 <h1 id="Measured__not_claimed">Measured, not claimed</h1>
 <p>This page reports one complete comparison of <span class="code-inline">swc</span> compilation and the speed of its generated programs. The <a href="https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/results.md">full report</a> contains every program, both Swag configurations and all reference times.</p>
+<p>That historical run used the configuration names <span class="code-inline">release-safe</span> and <span class="code-inline">devmode</span>. The individual updates below name the configurations used for each later run.</p>
 <h2 id="The_machine_and_the_method">The machine and the method</h2>
 <table class="table-markdown">
 <thead>
@@ -66,7 +67,7 @@
 <p>On one thread (<span class="code-inline">-j 1</span>), <span class="code-inline">swc release</span> took 0.306 s. The Go standard library was already built.</p>
 <p>Small programs took 0.025 s (<span class="code-inline">nbody</span>) and 0.012 s (<span class="code-inline">mandel</span>) with <span class="code-inline">swc release</span>. The first run of the <span class="code-inline">hello</span> script took 0.160 s and later runs 0.009 s; a script importing <span class="code-inline">core</span> took 0.379 s first and 0.007 s on later runs.</p>
 <h2 id="Speed_of_generated_code">Speed of generated code</h2>
-<p>Each value is the best wall time in milliseconds of five whole-process runs on CPU 2, with build order alternating. <span class="code-inline">release-safe</span> enables runtime safety. GCC and Clang use <span class="code-inline">-O2</span> or <span class="code-inline">-O3 -march=x86-64-v3</span>; Rust uses <span class="code-inline">-C opt-level=3</span>, and Go uses its default build. Swag emits x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchmark sources.</p>
+<p>Each value is the best wall time in milliseconds of five whole-process runs on CPU 2, with build order alternating. <span class="code-inline">release-safe</span> enabled runtime safety. GCC and Clang use <span class="code-inline">-O2</span> or <span class="code-inline">-O3 -march=x86-64-v3</span>; Rust uses <span class="code-inline">-C opt-level=3</span>, and Go uses its default build. Swag emits x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchmark sources.</p>
 <table class="table-markdown">
 <thead>
 <tr><th>Kernel</th><th class="align-right">Release</th><th class="align-right">Safe</th><th class="align-right">GCC O2</th><th class="align-right">GCC O3 v3</th><th class="align-right">Clang O2</th><th class="align-right">Clang O3 v3</th><th class="align-right">Rust</th><th class="align-right">Go</th></tr>
@@ -115,6 +116,9 @@
 <p>From a Linux checkout with the release compiler built and all reference compilers on <span class="code-inline">PATH</span>:</p>
 <div class="code-block"><span class="SCde">python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5</span></div>
 <p>The <a href="https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark">benchmark README</a> describes its workloads and exact flags. The run stops if a build fails or output fields differ. Repeat comparable blocks and retain individual samples before claiming a small lead or regression. Absolute times and ratios depend on the machine, toolchains and inputs.</p>
+<h2 id="Individual_program_updates">Individual program updates</h2>
+<p>Each row is a separate, complete comparison for that program, with its own revision, host and tools. It does not replace the historical complete run or its aggregates. Times are the best of the recorded runs after an excluded warmup; close ratios need repeated measurements. Full configuration, hashes, outputs and all warmup and timing samples are kept in the measurement database. Do not compare rows across runs. <a href="https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/updates.json">Measurement database</a>.</p>
+<p>No individual updates have been imported yet.</p>
 </article>
 <footer class="site-footer">
 <div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1203</div>

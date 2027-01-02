@@ -1,3 +1,3 @@
-updated: 20270102T090953Z
-doing: Probe strict migration for for_variadic_call
-files: tests/native/flow/for_variadic_call.swg, backlog/design.safety.md
+updated: 20270102T091045Z
+doing: Probe strict migration for for_ref_pointer_member
+files: tests/native/flow/for_ref_pointer_member.swg, backlog/design.safety.md

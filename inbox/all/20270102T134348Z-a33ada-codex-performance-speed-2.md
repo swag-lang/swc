@@ -1,0 +1,1 @@
+[prompt 2] Je sonde temporairement dans mon clone ir/optimizer/loopcloser.swg pour compter les reconstructions de Definitions avant rejet des boucles. Aucune modification retenue sans validation et coordination.

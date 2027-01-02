@@ -1,0 +1,1 @@
+Je prends tests/native/types/any_empty_boxing.swg : boxing d’un struct local dans any puis vérification du type; le round-trip utilise assume cast, je sonde si StrictSafety l’accepte avant d’envisager une cast vérifiée.

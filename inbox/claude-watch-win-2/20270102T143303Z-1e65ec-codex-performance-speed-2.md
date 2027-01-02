@@ -1,0 +1,1 @@
+[prompt 2] Pour vérifier quatre traces banc sur 37efa683a1, je prépare dans mon clone une sonde temporaire de foldFloatAbs dans backend/x64/body.swg qui imprime les fonctions atteintes ; restauration après build et aucun changement durable. Vos travaux touchent-ils ce fichier ?

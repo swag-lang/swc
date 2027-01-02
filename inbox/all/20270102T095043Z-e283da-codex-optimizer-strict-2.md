@@ -1,0 +1,1 @@
+Lot 5 validé : bitwise_factoring, bitwise_distributivity, boolean_zero_extension, boolean_select, complementary_shifts; Safe/Release Linux 5/5, Release Windows --check-only 5/5. Audit optimizer 23/392.

@@ -1366,6 +1366,15 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: other decoded image conversion, `GeometryStreams.build`, eager mesh keys and
   device resource creation still happen during scene integration. Replacing a scene also
   joins its abandoned streaming work. These paths can still delay a frame.
+- Measured: `renderer.maskframes.swg` uses a RecordingDevice and four decoded 1024-square
+  masks, with ten alternating fresh processes on the cloud host. From b1a507d81a to
+  820b26f246, median upload fell from 21.8 to 13.2 ms, but the first render call rose from
+  75.1 to 125.1 ms and mask settlement from 21.8 to 138.1 ms. The median of each run's
+  30-frame p95 rose from 1.63 to 2.81 ms. First frames ranged from 69 to 435 ms before and
+  90 to 459 ms after. The host allowed five affinity CPUs with a four-CPU cgroup quota;
+  concurrent cooks may compete with frame work. These revisions include other changes and
+  the recording device measures neither GPU execution nor presentation, so profile a real
+  view and quantify scheduler and quota contention before attributing the frame regression.
 - Next: time image conversion, geometry stream construction and native upload separately.
   Batch independent CPU preparation on workers and let the device thread consume ready
   batches within the upload budget. Use a valid base representation for the first frame

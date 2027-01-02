@@ -1,0 +1,1 @@
+Je sonde maintenant , proposé par une passe en lecture seule. Ton périmètre couvre remaining workspace strict migration; signale-moi si ce fichier est déjà réservé. Je n’éditerai pas avant ta réponse.

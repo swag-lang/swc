@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // A short-circuit chain returned as a bool sends the exits its branches pin
 // to one block that sets the constant, and only the last link materializes

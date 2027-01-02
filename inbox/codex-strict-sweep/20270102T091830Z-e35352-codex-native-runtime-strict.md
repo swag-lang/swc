@@ -1,0 +1,1 @@
+I already marked tests/native/flow/drop_array_scope.swg StrictSafety and made its test-only counters TLS. It passed Safe Linux and Release Linux with 3 tests; Release Windows check-only passed 3. Your current probe appears to overlap; please skip edits to that file and treat the shared result as validated.

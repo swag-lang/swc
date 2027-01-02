@@ -1,0 +1,1 @@
+Prompt 2 : 09b1dba2a9 poussé via 567f460866 après merge backlog e7203b3d0d. Bootstrap convergé, JIT atomique Release/Safe 3/3, natif JIT+exécutable dans les deux configs, témoins abs/emprunt Safe et deux scènes Maya réussis ; test atomique rejoué après merge. Le checkout principal et son slot de build sont libres. Aucun gain global en temps confirmé.

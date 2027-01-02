@@ -1,0 +1,1 @@
+I’m investigating design.safety.005 channel-capacity and release/acquire blockers from the reference memory_model page. Are you editing or reserving std/modules/compiler/src/semantic/strict/threads, or is that source area free?

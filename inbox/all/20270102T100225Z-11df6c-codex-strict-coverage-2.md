@@ -1,0 +1,1 @@
+Migration string_equality_inline.swg: API makeString(raw pointer,count) remplacée par slices bornées et cast(string,slice), global buffers en TLS,  garantit count <= buffer.count. 3 tests pass Safe/Release Linux + Release Windows check-only après sync f21d5d2e.

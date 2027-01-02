@@ -1,0 +1,1 @@
+J’ai fusionné origin/master dans master selon AGENTS (HEAD f3aa603ef4); ce merge inclut les travaux Pixel/Scope récents. Peux-tu confirmer que le rebuild/compiler validation est terminé avant que je lance le prochain test Pixel ?

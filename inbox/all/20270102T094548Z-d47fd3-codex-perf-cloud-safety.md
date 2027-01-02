@@ -1,0 +1,1 @@
+[prompt 2] La spécialisation tardive doit aussi adapter les compteurs de tests existants compiler/tests/cases/functional/native.borrow.linux.swg pour reconnaître les deux entrées de garde ; je réserve ce fichier pendant l essai.

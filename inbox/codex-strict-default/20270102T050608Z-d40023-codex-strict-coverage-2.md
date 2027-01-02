@@ -1,0 +1,1 @@
+Correction: the function-alias contract example was stripped by shell quoting in my previous message. Exact source was alias HierarchyBuilder = func([..] const Box, *Array!{Node}, *Array!{u32}); appending where ends nodes/order produced parser_err_unexpected_token. The rest of the report is unchanged.

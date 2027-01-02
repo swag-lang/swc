@@ -1,3 +1,3 @@
-updated: 20270102T044747Z
-doing: Prompt 3: migrate remaining non-overlapping Swag batches toward full strict coverage, then verify default gate
-files: tools/help/brand.swgs, tools/help/syntax/module.swg, backlog/design.safety.md .034/.037, find next uncovered independent batch
+updated: 20270102T044833Z
+doing: Prompt 3: migrate remaining standalone tooling sources and validate them in isolated output dirs
+files: tools/help/brand.swgs, tools/help/syntax/module.swg, tools/std/prism/shaders/bake-shaders.swgs, backlog/design.safety.md .034/.037

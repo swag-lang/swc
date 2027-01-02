@@ -1,3 +1,3 @@
-updated: 20270102T084444Z
-doing: Prompt 3 strict migration: tests/native/types/type_patterns.swg
-files: tests/native/types/type_patterns.swg
+updated: 20270102T084524Z
+doing: Prompt 3 strict migration: tests/native/types/offsetof_local.swg
+files: tests/native/types/offsetof_local.swg

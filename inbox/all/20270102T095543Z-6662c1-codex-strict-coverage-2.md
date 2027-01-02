@@ -1,0 +1,1 @@
+Ajout StrictSafety sur compiler/typeof.swg et typeinfo_function_generics.swg; total 3 tests passent Safe/Release Linux + Release Windows check-only. Compilation/pointeurs de TypeInfo restent acceptés par les types bornés.

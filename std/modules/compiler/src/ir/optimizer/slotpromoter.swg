@@ -107,15 +107,14 @@ private impl SlotPromoter
         for ref inst in function.code
         {
             // A parameter can hold another address before the first instruction writes it.
-            if inst.op == .SlotAddress and (.writes.counts[inst.dst] == 1 or .isForDevice and inst.dst >= function.paramCount)
+            if inst.op == .SlotAddress and (.writes.counts[inst.dst] == 1 or inst.dst >= function.paramCount)
             {
                 .origins[inst.dst] = {inst.a, inst.imm}
             }
         }
 
         // Both ways of a choice can compute the same address, which then follows the choice.
-        for ref inst in function.code where .isForDevice and
-                                            inst.dst >= function.paramCount and
+        for ref inst in function.code where inst.dst >= function.paramCount and
                                             writesValue(inst) and
                                             .writes.counts[inst.dst] != 1
         {

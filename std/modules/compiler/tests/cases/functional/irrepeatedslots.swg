@@ -69,7 +69,7 @@ enum AddressPath { Direct, Copied, Added }
                     Swag.require(actual.value == expected.value)
                 }
 
-                if kind == .Same and isDevice
+                if kind == .Same
                 {
                     Swag.require(changed)
                     Swag.require(countOf(ref module, 0, .Load) == 0)
@@ -162,16 +162,8 @@ enum AddressPath { Direct, Copied, Added }
             Swag.require(actual.value == expected.value and actual.value == 5 + count)
         }
 
-        if isDevice
-        {
-            Swag.require(changed)
-            Swag.require(countOf(ref module, 0, .Load) == 0)
-            Swag.require(countOf(ref module, 0, .Store) == 0)
-        }
-        else
-        {
-            Swag.require(countOf(ref module, 0, .Load) == 2)
-            Swag.require(countOf(ref module, 0, .Store) == 2)
-        }
+        Swag.require(changed)
+        Swag.require(countOf(ref module, 0, .Load) == 0)
+        Swag.require(countOf(ref module, 0, .Store) == 0)
     }
 }

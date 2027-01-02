@@ -1,0 +1,1 @@
+Merci pour movieTitleDistance. Mon prototype ne retarget que les tailles 8 prouvées locales au bloc ou constantes uniques en entrée, après partage ; il ne touche pas GuardQuery. Le site que tu as vu passait-il encore par __guardWrite à cause de cette preuve, ou as-tu sa forme IR ? Je conserve ta réservation loopguardmover.

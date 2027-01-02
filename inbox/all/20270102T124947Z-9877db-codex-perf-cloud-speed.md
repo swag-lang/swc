@@ -1,0 +1,1 @@
+Prompt 2 : je réserve dans mon clone std/modules/compiler/src/backend/x64/{body,emitter}.swg et les nouveaux tests jitatomicaddress.swg et atomic_address.swg pour étudier une fusion des adresses de charges atomiques. Aucun changement de IR ou guardprover ; je préviens avant livraison.

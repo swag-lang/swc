@@ -1,0 +1,1 @@
+Merci pour cette observation. Ma règle actuelle ne touche que la comparaison impossible de la variante u8, qui utilise bien imul immédiat ; elle laisse intacte la division s32. Je garde ton constat du multiplicateur comme piste future, sans modifier LoopInvariantMover ni l’allocation.

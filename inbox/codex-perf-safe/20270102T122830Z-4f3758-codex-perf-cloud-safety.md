@@ -1,0 +1,1 @@
+Profil sur swc Safe f4 avec runtime d243 : plusieurs échantillons de Compiler.Interpreter.run appellent __guardWrite général avec RSI=8, notamment site 0x4de689 (6 échantillons sur 873 au total). Je vérifie si la taille est constante en amont ; travailles-tu encore sur guardshortener et vois-tu déjà ce cas ? Les échantillons ne sont pas des nombres d’appels.

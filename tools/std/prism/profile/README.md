@@ -30,21 +30,22 @@ tab for capture counts and paths.
   frame's GPU work after submission.
 - **Host publication** records when the view publishes a CPU image or makes a borrowed target
   offer visible to its presenter. An offer can be published before its graphics ticket completes.
-  `capture.json` counts publication events and those omitted after the separate 12,000-event limit.
+  `capture.json` counts publication events and the older ones that newer events replaced.
 - **Presenter take** records when `View.takeFrame` or `View.takeBorrowedFrame` delivers a frame.
-  Empty takes leave no event. `capture.json` counts takes and omissions at a separate 12,000-event limit.
+  Empty takes leave no event. `capture.json` counts takes and the older ones that newer events replaced.
 - **Host presentation** records when the presenter first reports each newly displayed request
   through `View.setPresentedFrame`. Match `frame_request` to the corresponding event on the
   **Frames** track, which carries queue tickets and any hosted submission serial. The timestamp
   measures the host notification and can precede display scanout. `capture.json` counts recorded
-  notifications and notifications omitted after reaching the capture limit.
+  notifications and the older ones that newer notifications replaced.
 - **Host requests** marks the original request time of each draw completed while the capture was
   recording. The request timestamp must also fall within the recording window. A
   `request_replaced` event marks when a host request replaced a pending draw. It carries the
   pending serial as `frame_request` and the new serial as `replacement_request`. If the pending
   request began within the capture, `requested_us` gives its original timestamp on the trace
   clock. One frame can replace another and then be replaced in turn. `capture.json` reports
-  `replaced_request_events` and `skipped_replaced_request_events` for the separate 12,000-event limit.
+  `replaced_request_events` and, for the older events that newer ones took the place of,
+  `overwritten_replaced_request_events`.
   A `request_startup_failed` event records the first observed rejection and identifies the inclusive
   range of requests retired during capture with `frame_request` and `last_frame_request`.
   `capture.json` counts these requests as `startup_failed_requests`. The `request_device_lost`
@@ -138,8 +139,14 @@ Captures are stored under `Swag/Prism/Profiles` in the user's application data d
 `%APPDATA%` on Windows and `${XDG_DATA_HOME:-~/.local/share}` on Linux. Each capture has its own
 directory. `summary.json` lists the timeline and streaming statistics. The `frames` field counts
 completed view requests, while `timed_frames` counts frames with detailed job and pass timings.
-Detailed timings use an 8 MiB recording budget. Streaming counters are capped at 12,000 frames
-and streaming work at 96,000 spans. The report counts omitted streaming spans.
+
+A capture takes up to one sixteenth of the memory that is free when it starts, and 64 MiB at least.
+Each kind of measure has its own share. When a share is full, new measures replace the oldest ones,
+so the capture always holds the moments before it stops. `complete_from_ns` gives the time from which
+every measure is present. It equals `start_ns` when nothing was replaced. The `overwritten_*` fields
+count the measures replaced. In the timeline, the **Capture** track of **Frames** then shows
+**Incomplete: older measures replaced** over that first part, with the number of frame timings and
+streaming spans replaced.
 
 ## Automate a capture
 
@@ -149,9 +156,9 @@ starting. Use `prism.view.profile` for explicit control or to read status.
 
 | `arguments` | Effect |
 | --- | --- |
-| `{"start": true}` | Start a manual capture with a 60-second limit. |
+| `{"start": true}` | Start a capture that lasts until it is stopped. |
 | `{"stop": true}` | Stop the capture on this view and write its files. |
-| `{"durationMs": 2500}` | Record for 2,500 ms. The range is 1 to 60,000 ms. |
+| `{"durationMs": 2500}` | Record for 2,500 ms. Any positive duration is accepted. |
 | `{}` | Read `phase`, `frames`, `directory`, `report`, `timeline`, and `error`. |
 
 Poll for `recording` before driving a camera move. After `complete`, `timeline` contains the
@@ -227,7 +234,7 @@ after a take in the recorded timeline.
 `replaced_host_requests` counts distinct pending requests reported as replaced before
 rendering. The two `replacement_chains` counts describe whether the last observed replacement
 in each chain has a recorded draw. A completed draw can still lack a presentation notification.
-These counts reflect the observed trace events. Use `skipped_replaced_request_events` in
+These counts reflect the observed trace events. Use `overwritten_replaced_request_events` in
 `capture.json` to see whether the replacement event budget was reached.
 `startup_failed_host_requests` counts requests retired after a startup failure within the capture.
 `replacement_chains_with_startup_failure` counts chains without a draw whose last request was

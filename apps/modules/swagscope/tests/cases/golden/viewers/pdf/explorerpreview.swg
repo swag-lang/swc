@@ -21,7 +21,8 @@ using Core, Gui, Pixel
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     completeExplorerCapture(ref host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Field reports", hasArrow: false)
@@ -53,7 +54,8 @@ using Core, Gui, Pixel
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     completeExplorerCapture(ref host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Field reports", hasArrow: false)

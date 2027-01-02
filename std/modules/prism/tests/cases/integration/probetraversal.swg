@@ -3,8 +3,9 @@
 
 using Core, Core.Math
 
-// A material can request transparent visibility even when no draw uses it.
-// The probes must still trace exactly the same scene as before the upload.
+// The probes trace with ray queries wherever the device has them, without any other traced
+// lighting. A material can request transparent visibility even when no draw uses it: the
+// probes must still trace exactly the same scene as before the upload.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -46,10 +47,12 @@ using Core, Core.Math
         .tracedReflections.enabled       = false
     }
 
+    let hardware = gpu.features().rayQuery and RayTracingScene.isSupported(gpu)
+    let diffuse  = hardware ? ProbeTraceVariant.DiffuseHardware : .DiffuseSoftware
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(not renderer.globalIllumination.traceRayQuery)
-    Swag.require(renderer.globalIllumination.traceVariant == .DiffuseSoftware)
+    Swag.require(renderer.globalIllumination.traceRayQuery == hardware)
+    Swag.require(renderer.globalIllumination.traceVariant == diffuse)
 
     scene.materials.add(Material{alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
     if TracedReflections.supports(gpu.features())
@@ -68,13 +71,13 @@ using Core, Core.Math
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.isBuilt() == RayTracingScene.isSupported(gpu))
-    Swag.require(not renderer.globalIllumination.traceRayQuery, "a blended material switched the probe traversal")
-    Swag.require(renderer.globalIllumination.traceVariant == .DiffuseSoftware)
+    Swag.require(renderer.globalIllumination.traceRayQuery == hardware, "a blended material switched the probe traversal")
+    Swag.require(renderer.globalIllumination.traceVariant == diffuse)
 
     scene.materials[0].metallic = 1
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.globalIllumination.traceVariant == .MaterialFactors)
+    Swag.require(renderer.globalIllumination.traceVariant == (hardware ? ProbeTraceVariant.HardwareFactors : .MaterialFactors))
 }
 
 // A top level can fit the device even when the next power of two does not.

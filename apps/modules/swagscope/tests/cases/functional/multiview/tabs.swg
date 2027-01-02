@@ -88,7 +88,7 @@ using Core, Gui, Pixel
     let second = unwrap workspace.activeDocument().explorer
     completeExplorer(ref host, second)
     Swag.require(workspace.active == 1 and workspace.scenes.count == 2)
-    second.setMode(.Names)
+    second.setMode(.Details)
     second.filter.setText("another filter")
 
     workspace.selectScene(0)
@@ -99,7 +99,7 @@ using Core, Gui, Pixel
     workspace.selectScene(1)
     let resumed = unwrap workspace.activeDocument().explorer
     completeExplorer(ref host, resumed)
-    Swag.require(resumed.mode == .Names and resumed.filter.text() == "another filter")
+    Swag.require(resumed.mode == .Details and resumed.filter.text() == "another filter")
 }
 
 // A Places view survives a restart both on its own and as the source of a linked pane.

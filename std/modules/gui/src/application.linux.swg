@@ -24,6 +24,10 @@ impl Application
         }
     }
 
+    // An ordinary program cannot raise a thread here: the scheduler already favors the one that sleeps between frames.
+    internal func enterFramePriority()->s32 => 0
+    internal func leaveFramePriority(_: s32) {}
+
     internal mtd nativeFrameWaitMicroseconds(elapsed: u64)->u64
     {
         if .frameTrace.busyLoop
@@ -47,6 +51,11 @@ impl Application
         }
 
         var wait = interval - elapsed
+        if .nextCycleUs
+        {
+            wait = Math.min(wait, .nextCycleUs)
+        }
+
         for timer in .timers where not timer.isPendingRemoval
         {
             let period = timer.periodMilliseconds * 1000

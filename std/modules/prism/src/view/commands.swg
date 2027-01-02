@@ -216,7 +216,7 @@ impl ViewCommands
         name: "prism.view.profile",
         title: "Read Profile Status",
         description: "Read the capture progress and report path, or explicitly control a capture from a tool.",
-        argumentHelp: "Pass start: true, stop: true or durationMs: with 1 to 60000 milliseconds. With no arguments, read the capture status.",
+        argumentHelp: "Pass start: true, stop: true or durationMs: with a number of milliseconds. Without a duration, the capture lasts until it is stopped. With no arguments, read the capture status.",
         argumentType: ProfileArguments}
 
     // Starts or stops one performance capture and returns a [[Prism.SnapshotStatus]].
@@ -554,7 +554,7 @@ struct ProfileArguments
     {
         start:      bool     // Starts a capture.
         stop:       bool     // Stops the active capture.
-        durationMs: u32      // Starts a capture of that length, from 1 to 60000 milliseconds.
+        durationMs: u32      // Starts a capture of that length, in milliseconds.
     }
 }
 

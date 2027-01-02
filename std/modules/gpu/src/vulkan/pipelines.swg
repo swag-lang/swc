@@ -240,6 +240,12 @@ impl VulkanDevice
     // Compiles the variant of `pipeline` for a pass of these formats.
     mtd createVariant(pipeline: *VulkanPipeline, colors: VulkanPassFormats, samples: u32, depth: bool)->VkPipeline fail
     {
+        // A handle that a lane still builds has no stage yet, and a driver does not survive one.
+        if pipeline.fragment == cast(VkShaderModule, 0)
+        {
+            fail PipelinePendingError{"a draw uses a pipeline that is still being built"}
+        }
+
         // A mesh pipeline runs its task stage, when it has one, and its mesh stage in place of the
         // vertex stage, and reads no vertex input.
         let meshed     = pipeline.mesh != cast(VkShaderModule, 0)

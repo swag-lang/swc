@@ -21,7 +21,8 @@ using Core, Gui, Pixel
     window.openExplorer(root)
     let explorer = unwrap window.explorer
     completeExplorerCapture(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Swag Vault")
     explorer.address.breadcrumb.addItem("Private", hasArrow: false)

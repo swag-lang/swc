@@ -3664,7 +3664,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   no halo around leaves and trunks at rest and in motion. Otherwise record the result and close.
 - Related: std.prism.shadows.006
 
-### std.prism.gi.179 — Light the corners of a wall that a single probe sees
+### std.prism.gi.179 â€” Light the corners of a wall that a single probe sees
 
 - Tags: #bug #rendering #3d
 - Evidence: Megascans corridor of `filesamples`, Medium, global illumination on, camera `GreenHallway_Shot_01`.
@@ -3677,7 +3677,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   scenes of the Vulkan integration `globalillumination.swg` to show that no light crosses a wall.
 - Done when: the corners are lit in Medium, and the partition scenes show no new leak.
 
-### std.prism.gi.180 — Explain why the traced visibility of whole walls changes between still frames
+### std.prism.gi.180 â€” Explain why the traced visibility of whole walls changes between still frames
 
 - Tags: #bug #rendering #3d
 - Evidence: same scene and camera, `render.screenSpace.diffuse.finalGather` at `VisibilityError`. Between captures
@@ -3688,3 +3688,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: capture at the size of the window, then compare the level of the drawn clusters with the error of the proxy
   that `Tracer.isGuarded` accepts.
 - Done when: the cause is known, and a still view gives the same visibility at each frame.
+
+### std.prism.gi.181 â€” Bring every session to the same indirect light beside small sunlit patches
+
+- Tags: #bug #rendering #3d
+- Evidence: Megascans corridor of `filesamples`, yellow cameras `YellowHallway_Shot_03` and `Yellow_05`, still view at
+  640 x 360. Soft patches of light and shadow stay on the walls and the floor, and change place from one session of the
+  same program to the next: 5 codes of mean difference in High, 9 to 11 in Medium. The mean luminance of a view also
+  moved from 81 to 89. Score this gap between sessions beside the noise of a still view: a frozen patch scores well there.
+- Evidence: the noise of a still view gathers on the wall around the door, which few rays leave for the sunlit ground.
+  The probes restarted 16 times during the load and never while the view was still, so streaming does not cause it.
+  Dynamic resolution does not either: 0.72 code with it, 0.91 without.
+- Tried and not kept: the limit on the light of one ray, which the gather has for mixed emitters, in every scene. At
+  32 / Pi times the light of the probes it calms the picture but darkens it by 6 to 12 %, and the gap between
+  sessions stays in High. At 128 / Pi the gap does not shrink either.
+- Next: send more rays toward the small bright surfaces that the gather already found, with their density, so that no
+  light is lost.
+- Done when: two sessions of a still view differ by no more than its own noise, at the same mean luminance.

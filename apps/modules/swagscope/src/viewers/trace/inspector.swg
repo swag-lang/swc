@@ -174,7 +174,7 @@ impl Inspector
                 hasDetails = true
             }
 
-            .rows.add({label: safeMediaText(detail.name), value: safeMediaText(detail.value)})
+            .rows.add({label: safeMediaText(argumentLabel(detail.name)), value: safeMediaText(detail.value)})
         }
 
         if event.child != NoIndex
@@ -347,6 +347,8 @@ impl Inspector
         {
         case "asset_type": return copy.ui_AssetType
         case "read_bytes": return copy.ui_BytesRead
+        case "replaced_frame_timings":   return copy.ui_ReplacedFrames
+        case "replaced_streaming_spans": return copy.ui_ReplacedStreaming
         default: return name
         }
     }

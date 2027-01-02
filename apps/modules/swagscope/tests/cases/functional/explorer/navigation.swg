@@ -33,7 +33,7 @@ struct PinFolderCall
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
 
-    for mode in [ExplorerMode.Names, .Medium]
+    for mode in [ExplorerMode.Details, .Medium]
     {
         explorer.setMode(mode)
         Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
@@ -54,7 +54,7 @@ struct PinFolderCall
         Swag.require(explorer.loadingSpinner.isLocallyVisible())
         Swag.require(explorer.loadingSpinner.position.horzCenter() == explorer.clientRect().horzCenter())
 
-        explorer.setMode(mode == .Names ? .Medium : .Names)
+        explorer.setMode(mode == .Details ? .Medium : .Details)
         Swag.require(not explorer.list.isLocallyVisible() and not explorer.scroll.isLocallyVisible())
         Swag.require(explorer.footLabel.text().count == 0)
         Swag.require(explorer.load.result.entries[0].lines == 0)
@@ -110,7 +110,7 @@ struct PinFolderCall
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(missing)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.load.task.wait()
     Swag.require(explorer.load.started and not explorer.load.error.isEmpty())
 
@@ -134,7 +134,7 @@ struct PinFolderCall
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.load.task.wait()
     Swag.require(explorer.load.started and explorer.load.result.entries.count == 1)
 
@@ -173,7 +173,7 @@ struct PinFolderCall
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(first)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     explorer.navigate(second)
     completeExplorer(ref host, explorer)
@@ -204,7 +204,7 @@ struct PinFolderCall
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(archive)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     let revision = explorer.listingRevision
 
@@ -356,7 +356,7 @@ struct PinFolderCall
     Swag.require(explorer.failure.summaryLabel.text() == appStrings().explore_ReadFailed)
     Swag.require(explorer.failure.reasonLabel.text().count != 0 and explorer.status.text().count == 0)
 
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.navigate(testSourceRoot(#curlocation))
     completeExplorer(ref host, explorer)
     Swag.require(not explorer.failure.isLocallyVisible() and explorer.list.isLocallyVisible())
@@ -369,7 +369,7 @@ struct PinFolderCall
     host.setup(960, 640)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     let archive = scopeTestFixturePath("zip/archive.zip")
     explorer.listing = expect ExplorerListing.load(archive)
     explorer.folder  = "docs/"

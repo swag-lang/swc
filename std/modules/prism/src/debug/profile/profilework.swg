@@ -88,28 +88,21 @@ impl ProfileWork
         {
             let end = snapshotNow()
             Sync.scopedLock(ref snapshot.streamMutex)
-            if snapshot.collecting.load() != .session or end > .session + cast(u64, snapshot.durationMs) * 1_000_000
+            if snapshot.collecting.load() != .session or end > snapshot.deadline(.session)
             {
                 return
             }
 
             let spans = .pipeline ? ref snapshot.pipelineSpans : ref snapshot.streaming
-            let limit = .pipeline ? ProfileSnapshot.MaxPipelineSpans : ProfileSnapshot.MaxStreamingSpans
-            if spans.count < limit
+            var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType, transfer, proxyBatch}
+            span.loadId = .loadId
+            for phase in phases where phase.interval.end > phase.interval.start
             {
-                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType, transfer, proxyBatch}
-                span.loadId = .loadId
-                for phase in phases where phase.interval.end > phase.interval.start
-                {
-                    span.phases.add(phase)
-                }
+                span.phases.add(phase)
+            }
 
-                spans.add(#move span)
-            }
-            else
-            {
-                snapshot.skippedStreaming += 1
-            }
+            let held = #sizeof(StreamingSpan) + asset.count + span.phases.count * #sizeof(StreamingPhase)
+            spans.add(#move span, held, end)
         }
     }
 }

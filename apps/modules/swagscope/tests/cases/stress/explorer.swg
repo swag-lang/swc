@@ -9,7 +9,7 @@ using Core, Gui, Pixel
     host.setup(960, 640)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     for index in 20_000
     {
         with var entry: ExplorerEntry
@@ -42,7 +42,7 @@ using Core, Gui, Pixel
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let explorer = Explorer.create(workspace.primary.documentPanel, workspace.primary)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     for index in Files
     {
         explorer.entries.add({name: Format.toString("File %.txt", index), path: Format.toString("/folder/File %.txt", index),

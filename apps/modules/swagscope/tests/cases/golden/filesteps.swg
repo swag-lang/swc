@@ -59,7 +59,8 @@ using Core, Gui, Pixel
     let explorer = unwrap scene.views[0].document!.explorer
     let reader   = unwrap scene.views[1].document
     completeExplorerCapture(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     explorer.listing.path = "/Survey"
     explorer.updateBreadcrumb()
     workspace.setSceneLink(MediaCommands.Explorer, true)

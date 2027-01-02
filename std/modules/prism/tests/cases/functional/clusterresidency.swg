@@ -92,7 +92,7 @@ private impl Renderer
     renderer.publishResidencyPage(ref streaming, Existing)
     renderer.publishResidencyPage(ref streaming, 0)
     streaming.meshes[1].clusters.clusters[0].resident = false
-    tables.markPageResidency(ref streaming, 1)
+    tables.markPageResidency(ref streaming, 1, 0)
     const Unrelated = 2_u32
     streaming.meshes[Unrelated].clusters.clusters[0].resident = true
 

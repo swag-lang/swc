@@ -26,6 +26,9 @@ internal struct BorrowedView
     graphicsCompleted: Swag.AtomicValue!{u64}
     lastWrite:         u64     // Graphics value that ends the last frame,
     previousWrite:     u64     // and the one before.
+    hostWait:          u64     // Wait of the host thread that a recording follows, or zero.
+    waitsForGpu:       bool    // Whether that wait is for the GPU, and not for the rest of the host.
+    profilesPipelines: bool    // Whether the device reports its pipeline work to the capture of this view.
     overlays:          Array!{IRenderOverlay}
     drawn:             Array!{IRenderOverlay}     // `overlays`, then the text of the view when it shows.
     hudOverlay:        IRenderOverlay
@@ -82,6 +85,7 @@ public impl View
         result.activity.hud = ref result.hud
         result.hudOverlay.addEmitter(ref result.hud)
         result.hudOverlay.clear()
+        borrowed.profilesPipelines = device.attachPipelineProfile(deviceProfile(ref result.snapshot))
         result.setShaderDevice(device)
         result.recordDeviceProfile(device)
         result.snapshot.recordStartup(.RendererReady)
@@ -156,6 +160,14 @@ internal impl BorrowedView
     mtd close()
     {
         Swag.require(.owner == Env.Process.currentThreadId(), "close a borrowed Prism view on its device owner thread")
+        .followWait(.renderer.profileCapture, "")
+        if .profilesPipelines
+        {
+            discard .backend.attachPipelineProfile(null)
+            .renderer.profileCapture?.waitDeviceWork()
+            .profilesPipelines = false
+        }
+
         .exchange.discardReady()
         let draining = .exchange.drainTicket()
         Swag.require(draining.ready, "release every borrowed Prism frame before closing its view")
@@ -193,7 +205,19 @@ internal impl BorrowedView
         // A third one would wait for its slot on the thread of the host.
         if .previousWrite > completed
         {
+            if not .waitsForGpu or not .hostWait
+            {
+                .followWait(ref view.snapshot, "Wait for the GPU to end a frame")
+                .waitsForGpu = .hostWait != 0
+            }
+
             return false
+        }
+
+        // Without a frame to draw, the time goes to the host: its interface, its presentation, its own waits.
+        if .waitsForGpu
+        {
+            .followWait(ref view.snapshot, "Host thread between frames")
         }
 
         let profiler = .renderer.profiler()
@@ -215,6 +239,9 @@ internal impl BorrowedView
         {
             return false
         }
+
+        .followWait(ref view.snapshot, "")
+        defer .followWait(ref view.snapshot, "Host thread between frames")
 
         var published = false
         defer
@@ -368,7 +395,14 @@ internal impl BorrowedView
                 slot.shaderRead = false
             }
 
-            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, .scene.get()!.waterSurfaces.toSlice(), .drawn.toSlice(), frame, null, ref work, .backend, ref .output)
+            scope
+            {
+                // The host draws its interface on this thread: no pass may hold it for a pipeline.
+                let later = .backend.leavePipelinesToLanes(view.fallbacks)
+                defer discard .backend.leavePipelinesToLanes(later)
+                try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, .scene.get()!.waterSurfaces.toSlice(), .drawn.toSlice(), frame, null, ref work, .backend, ref .output)
+            }
+
             .sceneNeedsUpload = false
             if work.shown
             {
@@ -389,6 +423,23 @@ internal impl BorrowedView
             }
         } as error
         {
+            if error is Gpu.PipelinePendingError
+            {
+                // The image before stays shown, and the next turn asks for this one again.
+                if work.applied
+                {
+                    .sceneNeedsUpload = false
+                    if work.shown
+                    {
+                        .variant = work.variant
+                    }
+                }
+
+                Sync.scopedLock(ref view.mutex)
+                view.requested = true
+                return false
+            }
+
             failure = Format.toString("cannot render the borrowed view: %", Errors.message(error))
             deviceLost = Gpu.isDeviceLoss(error)
             if deviceLost
@@ -398,6 +449,24 @@ internal impl BorrowedView
         }
 
         return published
+    }
+
+    // Ends the wait of the host thread that a recording follows, and starts the one called `name`, unless it is empty.
+    private mtd followWait(capture: maybe *ProfileSnapshot, name: string)
+    {
+        let snapshot = capture
+        if not snapshot
+        {
+            return
+        }
+
+        if .hostWait
+        {
+            snapshot.endWait(.hostWait)
+        }
+
+        .waitsForGpu = false
+        .hostWait    = name != "" and snapshot.isRecording() ? snapshot.beginWait(name) : 0
     }
 
     // Keeps the graphics values that end the last two frames.

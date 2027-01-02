@@ -63,7 +63,7 @@ using Core, Gui, Pixel, Viewers
     host.setup(880, 560)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     let source = scopeTestFixturePath("txt/comprehensive.txt")
     explorer.navigate(unwrap Path.directoryName(source))
     completeExplorer(ref host, explorer)
@@ -89,7 +89,7 @@ using Core, Gui, Pixel, Viewers
     host.setup(880, 560)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     let source = scopeTestFixturePath("md/comprehensive.md")
     MarkdownText.g_ViewerSettings = {themeIndex: 1, widthIndex: 2, zoomPercent: 125}
     explorer.refreshPreviewSettings()

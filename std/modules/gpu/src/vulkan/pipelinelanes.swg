@@ -61,6 +61,33 @@ impl VulkanDevice
         return .pipelineLaneLimit
     }
 
+    // Chooses whether a creation on the device thread leaves the build to the lanes, and returns the earlier choice.
+    //
+    // While it does, [[Gpu.IDevice.createPipeline]] and [[Gpu.IDevice.createComputePipeline]] take a pipeline that is
+    // ready and otherwise fail with [[Gpu.PipelinePendingError]], once a lane has the request. An interactive view sets
+    // it around each frame: no pass can then stop the frame for a compilation, whatever it asks for.
+    public mtd leavePipelinesToLanes(later: bool)->bool
+    {
+        let previous = .pipelinesLater
+        .pipelinesLater = later
+        return previous
+    }
+
+    // Reports whether a creation on the device thread leaves the build to the lanes ([[leavePipelinesToLanes]]).
+    public mtd const leavesPipelinesToLanes()->bool => .pipelinesLater
+
+    // Fails when the lanes still have to build `job` and the device thread must not wait.
+    mtd requireBuilt(job: maybe *VulkanPreparedPipeline, name: string) fail
+    {
+        if .preparedStatus(job) != .Pending or not .pipelineConcurrency()
+        {
+            return
+        }
+
+        .beginPipelineWork("Leave pipeline to the lanes").finish(asset: name)
+        fail PipelinePendingError{Errors.mkString(Format.toString("the pipeline '%' is still being built", name))}
+    }
+
     // Limits new pipeline builds. Zero pauses admission, while work already running can finish.
     // Raising the limit admits waiting work under the device's memory policy.
     public mtd setPipelineConcurrency(limit: u32)

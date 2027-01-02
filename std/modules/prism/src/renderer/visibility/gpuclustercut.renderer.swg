@@ -50,12 +50,12 @@ impl Renderer
         }
 
         let tables = ref .clusterTables
-        var placements: Array!{ClusterPlacement}
         if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
         {
             if not try tables.appendHeaders(.device, streaming)
             {
-                var dags: Array!{*const MeshClusterDag}
+                var placements: Array!{ClusterPlacement}
+                var dags:       Array!{*const MeshClusterDag}
                 for ref mesh in streaming.meshes
                 {
                     dags.add(ref mesh.clusters)
@@ -71,14 +71,13 @@ impl Renderer
             tables.revision = streaming.clusterRevision
         }
 
-        for number in tables.pendingResidency
+        tables.refreshPages(streaming)
+        try tables.upload(.device)
+        for number in streaming.newClusterHeaders
         {
-            tables.setPageResidency(number, ref streaming.meshes[number].clusters, ref placements)
-            tables.meshes[number].residencyPending = false
+            streaming.meshes[number].topology = {}
         }
 
-        tables.pendingResidency.clear()
-        try tables.upload(.device)
         streaming.newClusterHeaders.clear()
         return true
     }
@@ -584,18 +583,34 @@ impl Renderer
         }
     }
 
-    // Counts in `counts` the instances of each mesh that the GPU can keep in shadow view `view`, and
-    // reports whether it did: a world without blocks would test every instance in every view.
-    mtd countShadowCasters(world: *const RenderWorld, view: *const ShadowView, counts: *Array!{u32})->bool
+    // Counts the instances of each mesh that the GPU can keep in each of `views`: one run of counts per view, in
+    // their order, with one count per mesh. Returns nothing for a world without blocks, which would test every
+    // instance in every view.
+    //
+    // Views are independent, and a page of a virtual shadow map or a lamp is one view: there can be hundreds.
+    mtd countShadowCasters(world: *const RenderWorld, views: [..] const u64)->Array!{u32}
     {
-        let records = ref .drawTable().cullRecords
-        if not world.still or world.stillBlocks.isEmpty() or records.count != world.slotCount()
+        var counts: #returntype
+        if not world.still or world.stillBlocks.isEmpty() or .drawTable().cullRecords.count != world.slotCount()
         {
-            return false
+            return counts
         }
 
-        counts.clear()
-        counts.resize(.meshFirst.count - 1)
+        let meshes   = .meshFirst.count - 1
+        let renderer = me
+        counts.resize(views.count * meshes)
+        let runs = Swag.partsOf(counts.toSlice(), meshes)
+        parallel for |renderer, world, views, runs| index in views.count
+        {
+            renderer.countViewCasters(world, ref renderer.shadows.views[views[index]], runs[index])
+        }
+
+        return counts
+    }
+
+    private mtd countViewCasters(world: *const RenderWorld, view: *const ShadowView, counts: [..] u32)
+    {
+        let records = ref .drawTable().cullRecords
         let planes = CullPlanes.from(view.viewProjection)
         for ref block in world.stillBlocks
         {
@@ -622,8 +637,6 @@ impl Renderer
                 }
             }
         }
-
-        return true
     }
 
     // Decides from the wanted indices the frame slot `slot` read back which instances keep their
@@ -1099,10 +1112,13 @@ impl Renderer
             // Opaque casters can share a run, while each keeps its own gate. A view has room for the
             // instances that reach it alone: a lamp sees few of those of a large scene.
             var shadowRoom:  Array!{u32}
-            var viewCasters: Array!{u32}
-            for view in shadowViews
+            let casterCounts = .countShadowCasters(world, shadowViews.toSlice())
+            let counted      = not casterCounts.isEmpty()
+            let meshes       = .meshFirst.count - 1
+            for index in shadowViews.count
             {
-                let counted = .countShadowCasters(world, ref .shadows.views[view], ref viewCasters)
+                let first       = index * meshes
+                let viewCasters = counted ? casterCounts[first until first + meshes] : []
                 shadowRoom.clear()
                 shadowRoom.resize(shadowCasters.count * chunks)
                 for caster in shadowCasters

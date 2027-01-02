@@ -14,7 +14,7 @@ func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32)->*ViewerWin
 
     // Menu tests do not need thumbnails; names mode keeps media preview workers out of the host.
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     waitMenuExplorer(host, window)
     window.applyLayout()
     return window
@@ -45,7 +45,7 @@ func checkExplorerRootMenu(tree: bool)
         let window = workspace.primary
         window.openExplorer(scopeTestFixtureDirectory())
         let explorer = unwrap window.explorer
-        explorer.setMode(.Names)
+        explorer.setMode(.Details)
         waitMenuExplorer(ref host, window)
         if tree
         {
@@ -89,18 +89,17 @@ func checkExplorerRootMenu(tree: bool)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 7 : 5))
+            Swag.require(menu.items.count == (hidden ? 6 : 4))
             if hidden
             {
                 Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
             }
 
-            let start = menu.items.count - 5
+            let start = menu.items.count - 4
             let chooseFolder = unwrap menu.items[start]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
             Swag.require(chooseFolder.icon.isValid() and chooseFolder.icon.index == cast(s32, ThemeIcons.Folder))
             Swag.require(menu.items[start + 2]!.separator)
-            Swag.require(menu.items[start + 3]!.id == ViewerCommands.TreeMode)
             Swag.require(menu.items.back()!.id == ViewerCommands.CopyLocation)
             let placesItem = unwrap menu.items[start + 1]
             Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
@@ -192,7 +191,7 @@ func checkExplorerRootMenu(tree: bool)
     let window = workspace.primary
     window.openExplorer(scopeTestFixtureDirectory())
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     waitMenuExplorer(ref host, window)
     Swag.require(explorer.moreButton.isLocallyVisible() and explorer.address.breadcrumb.overflowAlways)
 
@@ -212,11 +211,12 @@ func checkExplorerRootMenu(tree: bool)
             }
 
             for id in [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.PinFolder,
-                       ViewerCommands.ChooseFolder, ViewerCommands.FolderTree, ViewerCommands.TreeMode, ViewerCommands.Places]
+                       ViewerCommands.ChooseFolder, ViewerCommands.FolderTree, ViewerCommands.Places]
             {
                 Swag.require(holds(menu, id))
             }
 
+            Swag.require(not holds(menu, ViewerCommands.TreeMode), "the selector of the pane offers the tree")
             Swag.require(not holds(menu, ViewerCommands.TreeFiles), "only a tree lists files")
             checked = true
             Swag.require(host.clickPopupMenuItem(ViewerCommands.Places))
@@ -360,7 +360,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, home: *IconButton, 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(child)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     waitMenuExplorer(ref host, window)
     let breadcrumb = explorer.address.breadcrumb
     breadcrumb.maxVisibleItems = 1
@@ -420,7 +420,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, home: *IconButton, 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     waitMenuExplorer(ref host, window)
     window.applyLayout()
 
@@ -517,9 +517,9 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
             Swag.require(sheet.activateRow(texts.explore_Details))
             host.fireTimers()
             Swag.require(explorer.mode == .Details and sheet.depth() == 1 and not sheet.isClosed())
-            Swag.require(sheet.activateRow(texts.explore_Names))
+            Swag.require(sheet.activateRow(texts.explore_Small))
             host.fireTimers()
-            Swag.require(explorer.mode == .Names and sheet.depth() == 1 and not sheet.isClosed())
+            Swag.require(explorer.mode == .Small and sheet.depth() == 1 and not sheet.isClosed())
 
             var outside = Math.Point{4, explorer.surfaceRect().bottom() - 4}
             host.surface.surfaceToScreen(ref outside)
@@ -603,10 +603,10 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     var host: Testing.HeadlessHost
     let window   = openMenuExplorer(ref host)
     let explorer = unwrap window.explorer
-    window.sendCommandEvent(ViewerCommands.Modes[1])
+    window.sendCommandEvent(ViewerCommands.Modes[0])
     Swag.require(explorer.mode == .Details)
     Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
-    window.sendCommandEvent(ViewerCommands.Modes[3])
+    window.sendCommandEvent(ViewerCommands.Modes[2])
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)

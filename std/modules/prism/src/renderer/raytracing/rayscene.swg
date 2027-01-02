@@ -874,9 +874,21 @@ impl RayScene
 
     // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
     // it, and copies them to the GPU.
-    mtd upload(device: IDevice, scene: *const Scene, renderer: *const Renderer) fail
+    //
+    // With `later`, the hierarchies of the large surfaces at rest are built on the task pool: they trace nothing
+    // until an update takes them, as the proxies of streamed primitives do.
+    mtd upload(device: IDevice, scene: *const Scene, renderer: *const Renderer, later = false) fail
     {
         .release(device)
+        var waiting: Array!{*StagedProxy}
+        defer
+        {
+            for proxy in waiting
+            {
+                Memory.delete(proxy)
+            }
+        }
+
         .materials.reserve(renderer.materials.count)
         .primitives.reserve(renderer.primitives.count)
         .deformation.reserve(renderer.primitives.count)
@@ -921,6 +933,28 @@ impl RayScene
                         .addVariants(cast(u32, .primitives.count - 1), primitive)
                         continue
                     }
+                }
+
+                // An emissive surface lights the scene from its first frame, with the detail of its map.
+                if later and
+                   primitive.triangleCount() > RayTracingScene.FastBuildTriangleLimit and
+                   primitive.influences.isEmpty() and
+                   primitive.targets.isEmpty() and
+                   not .emits[material]
+                {
+                    let proxy = Memory.new!{StagedProxy}()
+                    proxy.primitive = cast(u32, .primitives.count)
+                    proxy.counted   = primitive.triangleCount()
+                    proxy.source    = GeometryStreams.build(primitive)
+                    proxy.indices.add(primitive.indices.toSlice())
+                    waiting.add(proxy)
+                    .addTracedPrimitive({material: material})
+                    .deformation.add(0)
+                    .emission.add({})
+                    .errors.add(0)
+                    .spans.add({})
+                    .addVariants(cast(u32, .primitives.count - 1), primitive)
+                    continue
                 }
 
                 let firstVertex = cast(u32, .vertices.count)
@@ -994,6 +1028,12 @@ impl RayScene
         try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
         try .materialArray.write(device, elementsOf(.materials.toSlice()))
         .uploaded = true
+        for proxy in waiting
+        {
+            .submitStaged(proxy)
+        }
+
+        waiting.clear()
     }
 
     // Prepares the instance hierarchy and lights of `world` and assembles the frame constants.
@@ -1333,6 +1373,13 @@ internal impl RayScene
             proxy.indices.add(geometry.indices)
         }
 
+        .submitStaged(proxy)
+    }
+
+    // Lists `proxy`, which the scene owns from now on, and builds its hierarchy on the task pool.
+    private mtd submitStaged(proxy: *StagedProxy)
+        where ends .staged
+    {
         .stagedTriangles += proxy.counted
         .staged.add(proxy)
         proxy.work.submit(func|proxy|() { proxy.build() }, .Background)

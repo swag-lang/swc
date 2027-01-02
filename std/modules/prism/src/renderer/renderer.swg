@@ -93,7 +93,9 @@ struct Renderer
     pipelines:                           PipelineCache
     meshPipelines:                       PipelineCache     // Mesh-stage permutations of `pipelines`, under the same keys ([[MeshClusterTable]]).
     splitLightPipelines:                 PipelineCache     // Shared visibility lighting variants.
-    requestedVisibilityLights:           Array!{ShaderKey} // Variants already queued for preparation.
+    requestedVisibilityLights:           Array!{VisibilityLightRequest} // Variants in preparation.
+    visibilityLight:                     PipelineHandle    // The variant that shades the view, invalid until there is one.
+    visibilityLightHeld:                 ShaderKey         // Key of `visibilityLight`.
     splitVisibility:                     bool = true       // Whether standard visibility surfaces use shared lighting.
     splitVisibilityActive:               bool              // The current view can store and shade those surfaces.
     materialOnce:                        bool = true       // Whether the resolve of a visible pixel also fills the material images of the G-buffer.
@@ -250,6 +252,7 @@ struct Renderer
     streamCopyBytes:                     u64      // Bytes that the device copies in the time of this frame that streaming may take. Zero until measured.
     instanceDemand:                      InstanceDemandBatch      // The last batch that measured streamed assets through instance culling.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
+    retiredMeshes:                       Array!{*MeshStreaming}      // Those of earlier scenes, until their loads in flight have ended.
     fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
     streamScheduler:                     maybe *StreamingScheduler
     profileCapture:                      maybe *ProfileSnapshot
@@ -646,6 +649,8 @@ impl Renderer
         {
             MeshStreaming.close(streaming)
         }
+
+        .collectRetiredMeshes(wait: true)
 
         if let scheduler = .streamScheduler
         {

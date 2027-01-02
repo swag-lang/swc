@@ -846,6 +846,67 @@ impl ITimestampCalibration for CalibratedDevice
     Swag.require(stats.originRevision == 42)
 }
 
+// A full ring replaces its oldest measures, and says from which time it still has every one.
+#test
+{
+    var ring: CaptureRing!{u64}
+    ring.budget = 4096
+    for index in 100_u64
+    {
+        ring.add(index, 16, index + 1)
+    }
+
+    Swag.require(ring.count == 100 and ring.overwritten == 0 and ring.completeFrom == 0)
+
+    for index in 100_u64 until 10_000
+    {
+        ring.add(index, 16, index + 1)
+    }
+
+    Swag.require(ring.count + ring.overwritten == 10_000)
+    Swag.require(ring.count * 16 == ring.bytes and ring.bytes <= ring.budget + 1024)
+    Swag.require(ring[0] == ring.overwritten and ring[ring.count - 1] == 9_999)
+    Swag.require(ring.completeFrom == ring.overwritten)
+
+    var expected = ring.overwritten
+    for value in ring
+    {
+        Swag.require(deref value == expected)
+        expected += 1
+    }
+
+    Swag.require(expected == 10_000)
+
+    // A measure larger than the whole budget is still kept.
+    ring.budget = 0
+    ring.add(1, 1_000_000, 10_001)
+    Swag.require(ring[ring.count - 1] == 1)
+}
+
+// Frames recorded after the capture filled its memory stay, in place of the first ones.
+#test
+{
+    var snapshot: ProfileSnapshot
+    snapshot.shareMemory(1024 * 1024)
+    snapshot.startNs = snapshotNow()
+    snapshot.collecting.store(snapshot.startNs)
+    for request in 1_u64 to 20_000
+    {
+        snapshot.recordPublication(request, Time.monotonicTicks())
+    }
+
+    let held = ref snapshot.publications
+    Swag.require(held.overwritten != 0 and held.count + held.overwritten == 20_000)
+    Swag.require(held[held.count - 1].request == 20_000 and held[0].request == held.overwritten + 1)
+    Swag.require(held.completeFrom >= snapshot.startNs and held.completeFrom <= held[0].time)
+
+    var trace = FrameTrace{origin: 1_000}
+    trace.addIncompletePart(2_000, 5_000, 7, 9)
+    let json = trace.toJson()
+    Swag.require(json.contains("\"cat\":\"capture\",\"ph\":\"X\",\"pid\":3,\"tid\":5,\"ts\":1.000,\"dur\":3.000"))
+    Swag.require(json.contains("\"replaced_frame_timings\":7,\"replaced_streaming_spans\":9"))
+}
+
 // A view capture keeps both timings when two slots retire in one poll, independent of host rows.
 #test
 {

@@ -12,12 +12,12 @@ using Core, Gui
     window.openExplorer(scopeTestFixtureDirectory())
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    Swag.require(window.runCommand(ViewerCommands.Modes[2]))
+    Swag.require(window.runCommand(ViewerCommands.Modes[1]))
     Swag.require(explorer.mode == .Small and not explorer.viewPicture)
     host.finishAnimations()
     host.setReducedMotion(false)
     let fade = explorer.themeMetrics().motion_PageSeconds
-    for mode, index in [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+    for mode, index in [ExplorerMode.Details, .Small, .Medium, .Large]
     {
         let former = host.render(window)
         Swag.require(window.runCommand(ViewerCommands.Modes[index]))
@@ -60,7 +60,7 @@ using Core, Gui
     Swag.require(explorer.treeMode and picture.isVisible())
     host.advanceAnimations(fade * 0.3)
     host.paint(window)
-    Swag.require(window.runCommand(ViewerCommands.Modes[3]))
+    Swag.require(window.runCommand(ViewerCommands.Modes[2]))
     Swag.require(not explorer.treeMode and explorer.mode == .Medium and picture.opacity == 1)
     host.finishAnimations()
     Swag.require(not picture.isLocallyVisible())

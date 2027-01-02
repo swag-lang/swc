@@ -78,6 +78,10 @@ impl ShaderKey
     const FiberBit           = 1_u64 << 60     // Light scatters around the axis of a dielectric fiber.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
     const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.
+
+    // What the lights of a view select, and not its materials.
+    const LightVariantBits = ProbesBit | FilteredLightBit | PunctualOnlyBit | NoShadowMapsBit | PointLightsOnlyBit
+
     // Extends the pass field: Depth, Opaque and GBuffer use visibility IDs. Transparent captures alpha layers.
     const VisibilityBit = 1_u64 << 63
 

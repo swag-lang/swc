@@ -145,25 +145,28 @@ internal impl ProbeVolume
             .storageCounts[2] *= 2
         }
 
-        .cascadeCount      = wanted.cascades
-        .raysPerProbe      = wanted.raysPerProbe
-        .rayBudget         = wanted.rayBudget
-        .frame             = 0
-        .placed            = false
-        .focus             = {}
-        .automatic         = automatic
-        .baseSpacing       = wanted.probeSpacing
-        .level             = 0
-        .pendingLevel      = 0
-        .outerLevel        = 0
-        .pendingOuter      = 0
-        .outerAnchor       = {}
-        .outerDepth        = 0
-        .outerRescaled     = false
-        .wideGrid          = false
-        .compactCoverage   = false
-        .stableFrames      = 0
-        .stableOuterFrames = 0
+        .cascadeCount       = wanted.cascades
+        .raysPerProbe       = wanted.raysPerProbe
+        .rayBudget          = wanted.rayBudget
+        .frame              = 0
+        .placed             = false
+        .focus              = {}
+        .automatic          = automatic
+        .baseSpacing        = wanted.probeSpacing
+        .level              = 0
+        .pendingLevel       = 0
+        .outerLevel         = 0
+        .pendingOuter       = 0
+        .outerAnchor        = {}
+        .outerDepth         = 0
+        .outerRescaled      = false
+        .wideGrid           = false
+        .farMiddle          = false
+        .pendingMiddle      = 0
+        .stableMiddleFrames = 0
+        .compactCoverage    = false
+        .stableFrames       = 0
+        .stableOuterFrames  = 0
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
@@ -228,11 +231,13 @@ internal impl ProbeVolume
                 if .wideGrid
                 {
                     // A surface just past this grid would take its light from probes four meters apart, most of them inside
-                    // the walls of a corridor. Widen the grid when that is enough to hold the eye and the farthest surface.
+                    // the walls of a corridor. Widen the grid when that is enough to hold the eye and the farthest surface,
+                    // unless the grid around the focus already holds that surface, as when the camera looks at a distant object.
                     let cells = cast(f32, Math.min(.counts[0], .counts[2]) - 4)
-                    let reach = (focus.depth + focus.farOffset.length()) / cells
+                    let past  = focus.farOffset.length()
+                    let reach = (focus.depth + past) / cells
                     let slack = .farMiddle ? 0.15_f32 : 0
-                    let wider = reach > 1.5 - slack and reach <= 2 + slack
+                    let wider = reach > 1.5 - slack and reach <= 2 + slack and past > cells * 0.5 * .spacing[0]
                     if .settled(cast(u32, wider), ref .pendingMiddle, ref .stableMiddleFrames)
                     {
                         .farMiddle = wider

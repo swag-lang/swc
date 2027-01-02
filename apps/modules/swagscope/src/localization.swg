@@ -185,7 +185,6 @@ struct AppStrings
     explore_CacheClearFailed:      string = "Could not clear caches."         // Failure while removing cached previews.
     explore_ReadMode:              string = "Show Listing Mode"               // Title of the listing mode status command.
     explore_Auto:                  string = "Auto"                            // Chooses a view from the folder contents and the width of its cell.
-    explore_Names:                 string = "Names"                           // Exploration control or status.
     explore_Details:               string = "Details"                         // Exploration control or status.
     explore_Small:                 string = "Small thumbnails"                // Exploration control or status.
     explore_Medium:                string = "Medium thumbnails"               // Exploration control or status.
@@ -1150,7 +1149,6 @@ struct AppStrings
     help_ExploreMode1:                 string = "Show the files as small icons."
     help_ExploreMode2:                 string = "Show the files as medium thumbnails."
     help_ExploreMode3:                 string = "Show the files as large thumbnails."
-    help_ExploreMode4:                 string = "Show the files as a gallery."
     help_ExploreModeAuto:              string = "Choose thumbnails for folders with mostly images, videos, or 3D scenes and a list for others, sized to the space they have."
     help_ExploreModeRead:              string = "Report the chosen folder mode and the layout on screen."
     help_JumpToName:                   string = "Choose the first item whose name starts with the given text."

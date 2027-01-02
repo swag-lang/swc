@@ -786,6 +786,10 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
         let isSettled = prior.z >= 0.75 and Swag.abs(state.z) < 0.2 and state.x >= 48 and state.w < 0.05
         shares  = isMoving ? 1.0_f32 : smoothstep(0.05, 0.25, state.w)
         packets = (shares > 0.5 ? state.x >= 12 : isSettled) ? 1_u32 : 2_u32
+
+        // After a cut, or where a surface has just appeared, a still probe has few rays of its own to average: it shares as a moving one
+        // does until the screen history has accumulated.
+        shares = Swag.max(shares, 1 - smoothstep(8, 32, state.x))
         if packet < packets
         {
             // Another stream of random numbers chooses the sector. The eight lanes spread over the sum of the odds, with an offset that

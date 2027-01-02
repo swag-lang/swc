@@ -138,10 +138,10 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ColumnsReset).hidden)
 }
 
-// The list of names fills the page with the name, and gives the columns back as they were.
+// The columns come back from the thumbnails as they were.
 #test
 {
-    let root = Testing.tempFilePath("scope-columns-names-", "")
+    let root = Testing.tempFilePath("scope-columns-tiles-", "")
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
@@ -152,10 +152,8 @@ func shownNames(explorer: *Explorer)->Array!{String}
     let count    = header.items.count
     let name     = header.itemWidthAt(0)
     Swag.require(count > 1)
-    for between in [ExplorerMode.Names, .Small, .Names, .Large]
+    for between in [ExplorerMode.Small, .Large]
     {
-        explorer.setMode(.Names)
-        discard host.render(window)
         explorer.setMode(between)
         discard host.render(window)
         explorer.setMode(.Details)
@@ -285,7 +283,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(explorer.columns.mask == ExplorerColumns.Default)
     loadViewerState(window, cast([..] const u8, saved))
     let state = unwrap window.privacy.folderView(root, "")
-    Swag.require(state.columns.mask == chosen and state.mode == .Details)
+    Swag.require(state.columns.mask == chosen and state.savedMode() == .Details)
 
     // A damaged set still shows the name, and nothing the version does not know.
     var damaged: ExplorerColumns

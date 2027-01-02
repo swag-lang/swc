@@ -670,3 +670,70 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
     scene.consumeProxyBuilds(inRange)
     Swag.require(scene.proxyBuilds.count == Last - 1 and scene.proxyBuilds.back().primitive == Last - 1)
 }
+
+// A scene that streams does not build the hierarchy of a large decoded surface while its first frame
+// waits: the surface enters the traced scene later, with the geometry an immediate upload gives it. A small
+// one, and one that emits light, are traced at once.
+#test
+{
+    const Side = 46_u32
+    var scene = texturedSquare({})
+    scene.materials[0].setTexture(.BaseColor, {})
+    let sheet = ref scene.meshes[0].primitives[0]
+    let small = deref sheet
+    deref sheet = {material: 0}
+    for row in Side + 1
+    {
+        for column in Side + 1
+        {
+            sheet.positions.add({cast(f32, column), 0, cast(f32, row)})
+            sheet.normals.add({0, 1, 0})
+        }
+    }
+
+    for row in Side
+    {
+        for column in Side
+        {
+            let corner = row * (Side + 1) + column
+            sheet.indices.add([corner, corner + Side + 1, corner + 1, corner + 1, corner + Side + 1, corner + Side + 2])
+        }
+    }
+
+    scene.meshes[0].primitives.add(small)
+    for glowing in [false, true]
+    {
+        scene.materials[0].unlit    = false
+        scene.materials[0].emissive = glowing ? {1, 1, 1} : {}
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        renderer.settings.globalIllumination.enabled = true
+        expect renderer.upload(ref scene)
+        let traced = ref renderer.rayScene
+        let whole  = traced.primitives[0].triangleCount
+        let span   = traced.spans[0]
+        var vertices: Array!{TracedVertex}
+        vertices.add(traced.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount])
+        Swag.require(whole == Side * Side * 2)
+
+        expect traced.upload(gpu, ref scene, ref renderer, later: true)
+        Swag.require(traced.primitives[1].triangleCount == cast(u32, small.triangleCount()))
+        if glowing
+        {
+            Swag.require(traced.staged.isEmpty() and traced.primitives[0].triangleCount == whole)
+            continue
+        }
+
+        Swag.require(traced.staged.count == 1 and traced.primitives[0].triangleCount == 0)
+        traced.awaitStaged()
+        Swag.require(expect traced.update(gpu))
+        let entered = traced.spans[0]
+        Swag.require(traced.staged.isEmpty() and traced.primitives[0].triangleCount == whole)
+        Swag.require(entered.streamed and entered.vertexCount == span.vertexCount and entered.nodeCount == span.nodeCount)
+        for index in span.vertexCount
+        {
+            Swag.require(traced.vertices[entered.firstVertex + index].position == vertices[index].position)
+        }
+    }
+}

@@ -832,7 +832,7 @@ internal impl Renderer
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget() or (.imageStreaming?.uploads.exceedsIdle() orelse false)
+        if .retiredMeshes.count or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget() or (.imageStreaming?.uploads.exceedsIdle() orelse false)
         {
             return true
         }
@@ -1028,6 +1028,7 @@ internal impl Renderer
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
+        .collectRetiredMeshes()
         .meshStreaming?.pageUploads.trimIdle()
         .imageStreaming?.uploads.trimIdle()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}

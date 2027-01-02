@@ -73,7 +73,7 @@ internal func completeExplorerPdfPreview(host: *Testing.HeadlessHost, window: *V
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     selectExplorerPreviewPdf(window, "Field notes.pdf")
     window.toggleInformation()
@@ -125,7 +125,7 @@ internal func completeExplorerPdfPreview(host: *Testing.HeadlessHost, window: *V
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     selectExplorerPreviewPdf(window, "Incomplete report.pdf")
     window.toggleInformation()

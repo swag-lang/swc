@@ -364,7 +364,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(left.isExploring() and Path.equals(explorer.listing.path, folder))
     let explorerSetupState = left.sendComputeCommandStateEvent(action)
     Swag.require(not explorerSetupState.hidden and explorerSetupState.disabled)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
     host.surface.surfaceToScreen(ref point)
     host.doubleClick(point)
@@ -423,7 +423,7 @@ func scopedAlignmentWave(path: string, delay: u32)
         let folderView = unwrap scene.views[scene.viewInCell(0)].document
         let explorer   = unwrap folderView.explorer
         completeExplorer(ref host, explorer)
-        explorer.setMode(.Names)
+        explorer.setMode(.Details)
         explorer.grid.select(1)
         explorer.list.scrollWnd.setScrollPos(0, 100)
         scroll = explorer.list.scrollWnd.scrollPosition()
@@ -548,7 +548,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     Swag.require(workspace.primary.runCommand(MediaCommands.Explorer))
     Swag.require(scene.linked and scene.links.explorer)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
     host.surface.surfaceToScreen(ref point)
     host.click(point)
@@ -621,8 +621,8 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let leftExplorer   = left.explorer
     let middleExplorer = middle.explorer
-    leftExplorer.setMode(.Names)
-    middleExplorer.setMode(.Names)
+    leftExplorer.setMode(.Details)
+    middleExplorer.setMode(.Details)
 
     func entryPoint(host: *Testing.HeadlessHost, explorer: *Explorer, path: string)->Math.Point
     {
@@ -834,7 +834,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(content.home.empty!.openButton.isVisible() and content.home.empty.exploreButton.isVisible())
 
     // A file chosen in the Explorer reaches the pane.
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
     host.surface.surfaceToScreen(ref point)
     host.doubleClick(point)
@@ -926,7 +926,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(explorerDocument.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon.index == explorerIcon.index)
     Swag.require(Path.equals(workspace.linkedContentFile(explorerDocument), first))
 
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     let second = Path.combine(folder, "comprehensive.txt")
     var row    = Swag.U64.Max
     for slot, index in explorer.shown where Path.equals(explorer.entries[slot].path, second)

@@ -47,7 +47,7 @@ using Core, Core.Math, Gui, Pixel
     window.onlineMusic  = false
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     const ModelCount = 1
     Swag.require(explorer.entries.count == ModelCount + 1)

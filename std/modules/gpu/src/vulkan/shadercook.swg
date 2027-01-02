@@ -526,7 +526,7 @@ public impl VulkanDevice
         discard .queueGraphicsPipeline(desc, retryFailed)
     }
 
-    private mtd queueGraphicsPipeline(given: PipelineDesc, retryFailed = false)->maybe *VulkanPreparedPipeline
+    mtd queueGraphicsPipeline(given: PipelineDesc, retryFailed = false)->maybe *VulkanPreparedPipeline
     {
         let desc = catch given.resolved()
         {
@@ -650,9 +650,9 @@ impl VulkanDevice
             .removePrepared(job)
         }
 
-        let pipeline = catch .addPipeline(#move job.result) orelse PipelineHandle{}
         job.built = false
-        Memory.delete(job)
+        job.result.prepared = job
+        let pipeline = catch .addPipeline(#move job.result) orelse PipelineHandle{}
         if pipeline.isValid()
         {
             .counters.adoptedPipelines += 1
@@ -793,9 +793,27 @@ impl VulkanDevice
         return null
     }
 
+    // Sends the pipeline work that begins from now on to `profile`, or to nothing. Returns false, and changes nothing,
+    // when the device already has a receiver.
+    //
+    // A receiver must outlive the work it saw begin. Detach it before it goes, then wait for that work.
+    public mtd attachPipelineProfile(profile: maybe IDeviceProfile)->bool
+        where me keeps profile
+    {
+        Sync.scopedLock(ref .profileLock)
+        if profile and .pipelineProfile
+        {
+            return false
+        }
+
+        .pipelineProfile = profile
+        return true
+    }
+
     mtd beginPipelineWork(operation: string)->DeviceProfileWork
         where result from me or operation
     {
+        Sync.scopedLock(ref .profileLock)
         return .pipelineProfile?.begin(operation, true) orelse DeviceProfileWork{}
     }
 
@@ -843,14 +861,42 @@ impl VulkanDevice
 
         if job.built
         {
-            result.found    = true
-            result.pipeline = #move job.result
-            job.built       = false
+            result.found             = true
+            result.pipeline          = #move job.result
+            result.pipeline.prepared = job
+            job.built                = false
             .counters.adoptedPipelines += 1
+            return result
         }
 
         Memory.delete(job)
         return result
+    }
+
+    // Keeps the released `pipeline` for the next creation of the same stages and state, and returns whether it did.
+    //
+    // A scene or a view that leaves releases its passes, and the one that follows asks for the same ones.
+    mtd keepPrepared(pipeline: *VulkanPipeline)->bool
+        where ends .preparedJobs
+    {
+        let request = pipeline.prepared
+        if not request or not .pipelineConcurrency()
+        {
+            return false
+        }
+
+        let job: *VulkanPreparedPipeline = request
+        if .findPrepared(job.compute, job.key, ref job.state)
+        {
+            return false
+        }
+
+        pipeline.prepared = null
+        job.result        = #move deref pipeline
+        job.built         = true
+        Sync.scopedLock(ref .pipelineLock)
+        .preparedJobs.add(job)
+        return true
     }
 
     // Returns the owned state of `desc`, with the variant of the formats it states.
@@ -1365,6 +1411,12 @@ impl VulkanDevice
     // Destroys the objects of `owned` once the GPU no longer uses them.
     mtd discardPipeline(owned: *VulkanPipeline)
     {
+        if let request = owned.prepared
+        {
+            Memory.delete(request)
+            owned.prepared = null
+        }
+
         var garbage: VulkanGarbage
         garbage.modules = [owned.vertex, owned.fragment, owned.task, owned.mesh]
         if owned.pipeline != cast(VkPipeline, 0)

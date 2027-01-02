@@ -17,8 +17,23 @@ struct ClusterCutMesh
     clusters:     u32     // Word of its first cluster record.
     clusterCount: u32
     residency:    u32     // Word of the residency table where its groups' bits start, then its clusters' placements, then their bits.
-    residencyPending: bool    // Page placements changed since this mesh's residency was computed.
+    residencyPending: bool    // A page arrived or left since the residency of this mesh's groups was computed.
     residencyDirty:   bool    // Its updated words are waiting for an upload.
+}
+
+// The groups, parents and clusters of a hierarchy as the tables hold them. They name each other within the
+// hierarchy, so the thread that reads a header packs them, and the tables copy them wherever they lie.
+struct ClusterTopology
+{
+    words:  Array!{u32}
+    levels: u32            // Levels of the groups, which bound the waves of the cut's traversal.
+}
+
+// A page that arrived or left since the tables were refreshed.
+struct ClusterPageChange
+{
+    mesh:    u32
+    cluster: u32
 }
 
 // The cluster hierarchies of a renderer as the cluster cut pass reads them (std.prism.012), and the
@@ -50,7 +65,7 @@ struct ClusterCutTables
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
     chunkPages:     Array!{Array!{u32}}    // Resident pages of each mesh, by chunk, for its draw bucket limits.
-    pendingResidency: Array!{u32}        // Meshes whose page placements have changed.
+    pendingResidency: Array!{ClusterPageChange}        // The pages whose placement has changed.
     dirty:            Array!{u32}        // Meshes whose updated residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
     levels:         u32                    // The most levels of a hierarchy, which bound the waves of the cut's traversal.
@@ -83,11 +98,11 @@ impl ClusterCutTables
         .dirty.clear()
         .levels = 0
         var words: Array!{u32}
-        var levels: Array!{u32}
         words.resize(.headers.count)
         for dag, number in dags
         {
-            .packMesh(dag, cast(u32, number), 0, ref words, ref levels)
+            .packMesh(dag, cast(u32, number), 0, ref words, packTopology(dag))
+            discard .setResidency(cast(u32, number), dag, [], trackChanges: false)
         }
 
         for word, index in .headers
@@ -100,8 +115,8 @@ impl ClusterCutTables
         .topologyWords = words.count
     }
 
-    // Packs a hierarchy following `first` words of existing topology.
-    private mtd packMesh(dag: *const MeshClusterDag, number: u32, first: u64, words: *Array!{u32}, levels: *Array!{u32})
+    // Adds the topology of a hierarchy after `first` words of existing topology, and reserves its residency.
+    private mtd packMesh(dag: *const MeshClusterDag, number: u32, first: u64, words: *Array!{u32}, topology: *const ClusterTopology)
     {
         let groupCount   = cast(u32, dag.groups.count)
         let clusterCount = cast(u32, dag.clusters.count)
@@ -111,10 +126,30 @@ impl ClusterCutTables
         let residency    = cast(u32, .residencyWords.count)
         .meshes[number] = {groups, groupCount, clusters, clusterCount, residency}
         .residencyWords.resize(residency + groupCount + clusterCount * 3)
+        .levels = Math.max(.levels, topology.levels)
+        let header = number * MeshWords
+        .headers[header]     = groups
+        .headers[header + 1] = groupCount
+        .headers[header + 2] = parents
+        .headers[header + 3] = clusters
+        .headers[header + 4] = clusterCount
+        .headers[header + 5] = topology.levels
+        .headers[header + 6] = residency
+        .headers[header + 7] = residency + groupCount
+        words.add(topology.words.toSlice())
+    }
+
+    // Packs the topology of hierarchy `dag`, on any thread.
+    func packTopology(dag: *const MeshClusterDag)->ClusterTopology
+    {
+        var result: #returntype
+        let words      = ref result.words
+        let groupCount = dag.groups.count
+        words.reserve(groupCount * GroupWords + dag.parents.count + dag.clusters.count * ClusterWords)
 
         // Each group is one level above the groups that produced its children; a cluster
         // comes after every cluster of the group that produced it.
-        levels.clear()
+        var levels: Array!{u32}
         levels.resize(groupCount)
         // The adaptive cut measures the smaller of error and sample spacing.
         // Unlike error alone this value need not grow toward the root. Carry
@@ -133,17 +168,7 @@ impl ClusterCutTables
             levelCount = Math.max(levelCount, levels[cluster.group] + 1)
         }
 
-        .levels = Math.max(.levels, levelCount)
-        let header = number * MeshWords
-        .headers[header]     = groups
-        .headers[header + 1] = groupCount
-        .headers[header + 2] = parents
-        .headers[header + 3] = clusters
-        .headers[header + 4] = clusterCount
-        .headers[header + 5] = levelCount
-        .headers[header + 6] = residency
-        .headers[header + 7] = residency + groupCount
-
+        result.levels = levelCount
         var errorTo, reachTo: f32
         for group, index in dag.groups
         {
@@ -172,7 +197,7 @@ impl ClusterCutTables
                        cast #bit (u32, cone.x), cast #bit (u32, cone.y), cast #bit (u32, cone.z), cast #bit (u32, cone.w)])
         }
 
-        discard .setResidency(number, dag, [], trackChanges: false)
+        return result
     }
 
     // Publishes newly read hierarchies into empty catalog entries. Existing ranges
@@ -228,12 +253,12 @@ impl ClusterCutTables
         // next refresh rebuilds the catalog before another cut can use it.
         defer #fail .meshes.clear()
         var words:      Array!{u32}
-        var levels:     Array!{u32}
         var placements: Array!{ClusterPlacement}
         for number in pending
         {
-            let dag = ref streaming.meshes[number].clusters
-            .packMesh(dag, number, .topologyWords, ref words, ref levels)
+            let dag      = ref streaming.meshes[number].clusters
+            let prepared = ref streaming.meshes[number].topology
+            .packMesh(dag, number, .topologyWords, ref words, prepared.words.isEmpty() ? packTopology(dag) : deref prepared)
             .setPageResidency(number, dag, ref placements, trackChanges: false)
         }
 
@@ -296,6 +321,33 @@ impl ClusterCutTables
             .residencyWords[at] = word
         }
 
+        changed = .refreshGroups(mesh, dag) or changed
+        let words = base + entry.groupCount
+        for placement, index in placements
+        {
+            let at = words + cast(u32, index) * 2
+            changed = changed or
+                      .residencyWords[at] != placement.corner or
+                      .residencyWords[at + 1] != placement.chunk
+            .residencyWords[at]     = placement.corner
+            .residencyWords[at + 1] = placement.chunk
+        }
+
+        if changed and trackChanges
+        {
+            .markResidencyUpload(mesh)
+        }
+
+        return changed
+    }
+
+    // Computes the word of each group of a mesh from those of its clusters, and returns whether one changed.
+    private mtd refreshGroups(mesh: u32, dag: *const MeshClusterDag)->bool
+    {
+        let entry   = .meshes[mesh]
+        let base    = entry.residency
+        let bits    = base + entry.groupCount + entry.clusterCount * 2
+        var changed = false
         for index in dag.groups.count
         {
             let number   = cast(u32, dag.groups.count - 1 - index)
@@ -316,40 +368,86 @@ impl ClusterCutTables
             .residencyWords[base + number] = word
         }
 
-        let words = base + entry.groupCount
-        for placement, index in placements
-        {
-            let at = words + cast(u32, index) * 2
-            changed = changed or
-                      .residencyWords[at] != placement.corner or
-                      .residencyWords[at + 1] != placement.chunk
-            .residencyWords[at]     = placement.corner
-            .residencyWords[at + 1] = placement.chunk
-        }
-
-        if changed and trackChanges
-        {
-            .markResidencyUpload(mesh)
-        }
-
         return changed
     }
 
     // An appended header initializes its own residency. Existing meshes still need their
     // changes queued across a revision change, since the append leaves their ranges in place.
-    mtd markPageResidency(streaming: *const MeshStreaming, mesh: u32)
+    mtd markPageResidency(streaming: *const MeshStreaming, mesh, cluster: u32)
     {
         if .meshes.count != streaming.meshes.count or not .meshes[mesh].groupCount
         {
             return
         }
 
-        let entry = ref .meshes[mesh]
-        if not entry.residencyPending
+        .pendingResidency.add({mesh, cluster})
+    }
+
+    // Takes the pages that arrived or left since the last refresh.
+    //
+    // A page costs its own words; the groups of its mesh are computed again once, whatever the pages that changed.
+    mtd refreshPages(streaming: *const MeshStreaming)
+    {
+        var refined: Array!{u32}
+        for change in .pendingResidency
         {
-            entry.residencyPending = true
-            .pendingResidency.add(mesh)
+            let entry = ref .meshes[change.mesh]
+            if .setPage(deref entry, ref streaming.meshes[change.mesh].clusters, change) and not entry.residencyPending
+            {
+                entry.residencyPending = true
+                refined.add(change.mesh)
+            }
         }
+
+        .pendingResidency.clear()
+        for mesh in refined
+        {
+            .meshes[mesh].residencyPending = false
+            discard .refreshGroups(mesh, ref streaming.meshes[mesh].clusters)
+        }
+    }
+
+    // Writes the placement of a page, and returns whether it arrived or left.
+    private mtd setPage(entry: ClusterCutMesh, dag: *const MeshClusterDag, change: ClusterPageChange)->bool
+    {
+        let page  = ref dag.clusters[change.cluster]
+        let at    = entry.residency + entry.groupCount + change.cluster * 2
+        let bit   = entry.residency + entry.groupCount + entry.clusterCount * 2 + change.cluster
+        let held  = page.resident and page.place.chunk != ClusterPagePool.NoChunk
+        let place = held ? ClusterPlacement{page.place.corner(), page.place.chunk} : ClusterPlacement{}
+        let last  = ClusterPlacement{.residencyWords[at], .residencyWords[at + 1]}
+        let word  = held ? 1_u32 : 0
+        let moved = .residencyWords[bit] != word
+        if not moved and last.corner == place.corner and last.chunk == place.chunk
+        {
+            return false
+        }
+
+        let counts = ref .chunkPages[change.mesh]
+        if last.chunk != ClusterPagePool.NoChunk
+        {
+            counts[last.chunk] -= 1
+            while counts.count and counts[counts.count - 1] == 0
+            {
+                counts.resize(counts.count - 1)
+            }
+        }
+
+        if held
+        {
+            if counts.count <= place.chunk
+            {
+                counts.resize(cast(u64, place.chunk) + 1)
+            }
+
+            counts[place.chunk] += 1
+        }
+
+        .residencyWords[at]     = place.corner
+        .residencyWords[at + 1] = place.chunk
+        .residencyWords[bit]    = word
+        .markResidencyUpload(change.mesh)
+        return moved
     }
 
     // Converts the page pool addresses of a mesh into its shader-visible residency.
@@ -469,14 +567,18 @@ impl ClusterCutTables
         for index in ModeCount where not .pipelines[index].isValid()
         {
             .pipelines[index] = device.adoptCompute({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
-            if not .pipelines[index].isValid()
-            {
-                break
-            }
         }
     }
 
-    mtd const ready()->bool => .pipelines[ModeCount - 1].isValid()
+    mtd const ready()->bool
+    {
+        for pipeline in .pipelines where not pipeline.isValid()
+        {
+            return false
+        }
+
+        return true
+    }
 
     // Creates the pipelines of the pass, once: the reset, the occlusion test, then the steps of the cut.
     mtd preparePipelines(device: IDevice) fail
@@ -486,6 +588,13 @@ impl ClusterCutTables
             return
         }
 
+        var wanted: Array!{ComputePipelineDesc}
+        for index in ModeCount where not .pipelines[index].isValid()
+        {
+            wanted.add({shaders: shaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
+        }
+
+        try requirePipelines(device, wanted.toSlice())
         defer #fail
         {
             for ref pipeline in .pipelines

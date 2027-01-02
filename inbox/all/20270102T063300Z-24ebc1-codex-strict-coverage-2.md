@@ -1,0 +1,1 @@
+Le check du module audio sous strict expose le global g_Driver non protégé ainsi que les effets waits/ends any Bus sur les appels create/destroy; je retire le probe source, puis je pivote sur des petits tests Core/time disjoints.

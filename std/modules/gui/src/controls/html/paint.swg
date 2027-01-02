@@ -501,6 +501,11 @@ impl HtmlPainter
             }
         }
 
+        // The thickness a thinner border is drawn at: one device pixel. Under a scaling or turning
+        // transform it is zero, which leaves the authored width alone, because a length here is
+        // then not a length on the device and no position can be snapped.
+        let pixel = .painter.transform().isTranslationOnly() ? .painter.hairline(0) : 0.0
+
         // One stroke can trace a rounded ring only while the four sides agree on what to draw.
         // Where they do not, the box falls back to the mitred sides below: its corners are then
         // square, which is the one approximation this painter makes.
@@ -509,7 +514,7 @@ impl HtmlPainter
             // A border belongs inside the box it frames. Centred on the outline, half of it would
             // hang outside the element and paint over whatever sits beside it, which is also what
             // the mitred sides below never do.
-            let thickness = Math.max(style.borderTop.width, .painter.hairline(0))
+            let thickness = Math.max(style.borderTop.width, pixel)
             var pen       = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), thickness)
             if style.borderTop.style == .Dashed
             {
@@ -564,7 +569,6 @@ impl HtmlPainter
 
         // A side no thicker than a device pixel covers exactly one, snapped inside the box edge:
         // snapping its own two edges apart could give it none. It has no corner to mitre.
-        let pixel = .painter.hairline(0)
         if style.borderTop.width > 0 and style.borderTop.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderTop.color, alpha)

@@ -160,3 +160,29 @@ using Core, Pixel
     Swag.require(across == 8)
     Swag.require(down == 2)
 }
+
+// A scaling transform keeps the authored width of a thin border: the device-pixel minimum does not scale with it.
+#test
+{
+    let source = """
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 10px; top: 10px; width: 20px; height: 15px; box-sizing: border-box; border: 0.5px solid red; transform-origin: 0 0; transform: scale(4) }
+        </style>
+        <div id=box></div>
+
+        """
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let red    = Color.fromArgb(Argb.Red)
+    var down = 0
+    for x in 0 until 120
+    {
+        if image.pixelColor(x, 40) == red
+        {
+            down += 1
+        }
+    }
+
+    Swag.require(down == 4)
+}

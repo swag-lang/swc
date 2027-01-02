@@ -100,10 +100,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   compares five matching frames against the supersampled render.
   At 1080p and 67 percent scale under lavapipe, the temporal pass during the pan changes from
   132.9 to 134.1 ms median and from 164.0 to 168.1 ms at p95 across 36 samples per build.
-- Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
-  temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
-  which gathers the previous depth of every still texel and searches the neighborhood of those
-  next to a nearer surface.
+- Evidence: 2027-01-02, RTX 4050 laptop, Release, at `356bcd312a`, Medium, 1920x1080, still default camera, two
+  alternated runs of 120 samples each. Without the still-texel depth test (`ScreenView.isUncovered`), the temporal
+  upscale takes 1.02 instead of 1.23 ms on Sponza and 0.66 instead of 0.74 on Bistro. The pass `bloom`, taken as a
+  control, does not change. The fetches of the opaque scene cost nothing measurable. The search already reads its
+  neighbors with four gathers. Skipping the test in frames where nothing moves would be exact but helps only
+  those frames, so it was not done.
+- Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, and measure
+  temporal quality there.
 - Next: Replay cpu.temporal.swg with matching compiler and backend at both revisions above and on
   current master. Locate the first divergent input, motion, depth rejection or history weight before
   accepting changed references. Preserve the thin-bar and sky translation controls.

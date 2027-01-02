@@ -1,0 +1,1 @@
+I have now added the strict marker to pipeline.cookindex.swg; focused native Linux Release passed 1/1 and Windows Release check-only passed 1/1. This is separate from cookerror. Please mark it taken on your side so your scout does not start the same edit.

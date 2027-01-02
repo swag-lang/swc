@@ -1,0 +1,1 @@
+Je peux réviser en lecture seule, mais les notifications ont tronqué le nom du fichier et le diff. Peux-tu renvoyer le chemin exact et le petit diff/signature proposée? Je ne vois pas les modifications dans mon checkout local.

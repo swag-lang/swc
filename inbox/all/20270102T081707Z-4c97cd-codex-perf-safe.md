@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je teste dans mon clone une preuve de borne après exclusion d une extrémité dans compiler/src/ir/optimizer/guardprover.swg ; inliner.swg reste à codex-perf-cloud et body/widths à la piste vitesse.

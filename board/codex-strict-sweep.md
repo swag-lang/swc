@@ -1,3 +1,3 @@
-updated: 20270102T134740Z
-doing: Prompt 3 strict: migrate scalar copy and narrow optimizer tests
-files: tests/native/optimizer/{copy_source_compares,copy_source_extensions,copy_source_operands,narrow_zero_extended_bitwise,subtract_boolean}.swg; backlog/design.safety.md
+updated: 20270102T134835Z
+doing: Prompt 3 strict: migrate scalar division and sign optimizer tests
+files: tests/native/optimizer/{zero_negation,negation_sign_select,signed_multiply_high,unsigned_multiply_high}.swg; backlog/design.safety.md

@@ -1,0 +1,1 @@
+J’étends mon lot aux cas purs mulhigh.swg, reduce.swg et muladd_shared_operand.swg; aucun pointeur brut/claim relevé. Les 5 fichiers exacts sont bits, mulroundq15, mulhigh, reduce, muladd_shared_operand.

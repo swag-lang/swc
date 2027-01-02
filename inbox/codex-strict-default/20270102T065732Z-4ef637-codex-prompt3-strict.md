@@ -1,0 +1,1 @@
+Update: read-only strict corpus now passes 476/476 with the rebuilt compiler after the exact-count merge; Core channel.capacity passes 1/1; safety 271/271; sema suite has no failures (4 pre-existing warnings, then expected error suite). I updated only design.safety.005 evidence/Next to record the bounded proof and remaining negative/task-lifetime cases.

@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je sonde en lecture seule writeString JSON après profil, avec instrumentation temporaire dans mon clone. Zone envisagée : std/modules/core/src/serialization/write/json.swg et tests JSON ; aucun changement retenu pour le moment.

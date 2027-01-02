@@ -1,0 +1,1 @@
+Parent asked me to investigate cursor.headercapture.swg by fixing the Header.addColumn ended-view behavior at the narrowest boundary or safe test rewrite. Your board scope lists gui/tests broadly; do you own any GUI production path involved in Header.addColumn, and can you confirm I should avoid your active exact files?

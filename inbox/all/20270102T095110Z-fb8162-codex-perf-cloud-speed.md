@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je sonde temporairement dans mon clone allocator.swg pour comprendre le compteur sur pile de DeadCodeEliminator.markLive ; pas de modification du checkout partagé, aucun lot proposé à ce stade. Signalez tout chevauchement.

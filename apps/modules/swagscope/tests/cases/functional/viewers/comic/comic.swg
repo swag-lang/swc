@@ -417,3 +417,20 @@ struct Gate
     Swag.require(Utf8.contains(text, "Title\nThe Potion of Flight") and Utf8.contains(text, "Author\nDavid Revoy"), text)
     Swag.require(Utf8.contains(text, "Series\nPepper & Carrot") and Utf8.contains(text, "Published\n2014"), text)
 }
+
+// The `__MACOSX` tree and the `._` members of a ZIP made on macOS are neither pages nor the cover.
+#test
+{
+    let page     = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let resource = cast([..] const u8, "Mac OS X resource fork")
+    let bytes    = storedZipBytes([{name: "__MACOSX/._01.png", bytes: resource}, {name: "__MACOSX/01.png", bytes: resource}, {name: "._01.png", bytes: resource},
+                                   {name: "chapter/._02.png", bytes: resource}, {name: "chapter/01.png", bytes: page.toSlice()}, {name: "chapter/02.png", bytes: page.toSlice()}])
+    let fileName = Gui.Testing.tempFilePath("scope-comic-macos-", ".cbz")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    let book = expect Comic.Book.load(fileName)
+    Swag.require(book.pages.count == 2)
+    Swag.require(book.archive.entries[book.pages[0]].path == "chapter/01.png")
+    Swag.require(book.archive.entries[book.pages[1]].path == "chapter/02.png")
+}

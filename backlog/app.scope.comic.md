@@ -56,13 +56,3 @@ Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature
   readable scale, the overview shows the current region, and returning to page view restores the
   previous fit and position.
 - Related: app.scope.comic.001, app.scope.image.005
-
-### app.scope.comic.004 — macOS resource forks in a CBZ are listed as comic pages
-
-- Tags: #bug #robustness #image #archive
-- Evidence: `Comic.Book.loadPages` keeps every non-directory member whose extension names an image,
-  so `__MACOSX/._page.jpg` and other AppleDouble `._` members, which hold file attributes and no
-  picture, count as pages and can be chosen as the cover.
-- Next: leave `__MACOSX/` members and `._` file names out of the page list, with a fixture built in
-  the test.
-- Done when: the page count, the cover and page turns of such a book cover its real pictures only.

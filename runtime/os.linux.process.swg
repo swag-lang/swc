@@ -92,6 +92,9 @@ func __hostThreadCreate(entry: __LinuxRT.ThreadEntry, param: maybe *void)->maybe
     return cast(*void, thread)
 }
 
+// Linux has no call that abandons the file operation of another thread.
+func __hostThreadCancelIo(_: maybe *void)->bool => false
+
 func __hostThreadJoin(handle: maybe *void)
 {
     if handle

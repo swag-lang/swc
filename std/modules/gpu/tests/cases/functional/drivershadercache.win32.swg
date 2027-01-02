@@ -45,6 +45,11 @@ using Core
     // The request names the file once, and removes nothing else.
     let request = Path.combine(root, "note", "request.txt")
     expect found.scheduleRemoval(request)
+
+    // While a program holds the cache, the request waits for a later start.
+    var busy = expect File.open(path, .Open, .Read, .Read)
+    Swag.require(not DriverShaderCache.removeNoted(request, root, 30_ms) and File.exists(path) and File.exists(request))
+    busy.close()
     Swag.require(File.exists(path) and DriverShaderCache.removeNoted(request, root))
     Swag.require(not File.exists(path) and not File.exists(request) and File.exists(foreign) and File.exists(twin))
     Swag.require(not DriverShaderCache.removeNoted(request, root))

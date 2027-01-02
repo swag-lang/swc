@@ -119,6 +119,7 @@ namespace __Win32RT
         func WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD)->DWORD
         func CloseHandle(hObject: HANDLE)->BOOL
         func SwitchToThread()->BOOL
+        func CancelSynchronousIo(hThread: HANDLE)->BOOL
         func GetCurrentThread()->HANDLE
         func GetThreadPriority(hThread: HANDLE)->s32
         func SetThreadPriority(hThread: HANDLE, nPriority: s32)->BOOL
@@ -256,6 +257,9 @@ func __hostSetThreadName(handle: maybe *void, name: string)->bool
     let setName = cast(__Win32RT.SetThreadDescriptionFn, address)
     return setName(handle orelse __Win32RT.GetCurrentThread(), text) >= 0
 }
+
+// Makes the file operation that blocks a host thread fail now. Returns false when the thread is in none.
+func __hostThreadCancelIo(handle: maybe *void)->bool => handle != null and __Win32RT.CancelSynchronousIo(handle) != 0
 
 // Waits for a host thread to finish and releases the handle this runtime owns for it.
 func __hostThreadJoin(handle: maybe *void)

@@ -60,12 +60,13 @@ public impl DriverShaderCache
 
     // Removes the cache noted in `requestPath`, and returns whether it is gone.
     //
-    // Call it before the program opens its first device. The note is consumed even when the
-    // removal fails, as it does while another instance of the program runs.
+    // Call it before the program opens its first device. The cache cannot go while another instance
+    // of the program runs, such as the one that noted the wish and is still ending: this waits for
+    // it up to `patience`, then leaves the note for a later start.
     #[Swag.Discardable]
-    func removeScheduled(requestPath: string)->bool => removeNoted(requestPath, folder())
+    func removeScheduled(requestPath: string, patience: Time.Duration = {})->bool => removeNoted(requestPath, folder(), patience)
 
-    internal func removeNoted(requestPath, folder: string)->bool
+    internal func removeNoted(requestPath, folder: string, patience: Time.Duration = {})->bool
     {
         if folder.count == 0 or not File.exists(requestPath)
         {
@@ -73,17 +74,34 @@ public impl DriverShaderCache
         }
 
         let name = catch File.readAllText(requestPath) { return false }
-        catch File.delete(requestPath)
 
         // The note names a file of the driver, never a path.
         let path = Path.combine(folder, name)
         if not isCacheName(name) or not hasMagic(path)
         {
+            catch File.delete(requestPath)
             return false
         }
 
-        catch File.delete(path) { return false }
-        return true
+        var watch: Time.Stopwatch
+        watch.start()
+        for
+        {
+            var failed = false
+            catch File.delete(path) { failed = true }
+            if not failed
+            {
+                catch File.delete(requestPath)
+                return true
+            }
+
+            if watch.elapsedMilliseconds() >= patience.milliseconds()
+            {
+                return false
+            }
+
+            Threading.Thread.sleep(20_ms)
+        }
     }
 
     // Returns the folder where the driver keeps its caches, or an empty string where it has none.

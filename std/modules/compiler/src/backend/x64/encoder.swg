@@ -531,6 +531,14 @@ impl Assembler
         .op(0, 0x03 | (cast(u32, what) << 3), wide ? 0x48 : 0, dst, src)
     }
 
+    // Computes a byte operation from a register or memory, keeping its carry flag.
+    mtd aluByte(what: Alu, dst: Reg, src: Operand)
+        where ends .fixups
+    {
+        let rex: u8 = dst >= 4 or src.reg != NoReg and src.reg >= 4 ? 0x40 : 0
+        .op(0, 0x02 | (cast(u32, what) << 3), rex, dst, src)
+    }
+
     // Computes a word operation from a register or memory, keeping its carry flag.
     mtd aluWord(what: Alu, dst: Reg, src: Operand)
         where ends .fixups
@@ -671,6 +679,13 @@ impl Assembler
             .op(0, 0x81, rex, cast(u8, what), dst, 4)
             .dword(cast #bit(u32, imm))
         }
+    }
+
+    // Computes a byte operation by a constant, retaining its carry flag.
+    mtd aluByteImm(what: Alu, dst: Reg, imm: s32)
+    {
+        .op(0, 0x80, dst >= 4 ? 0x40 : 0, cast(u8, what), regOperand(dst), 1)
+        .byte(cast #wrap(u8, imm))
     }
 
     // Computes a word operation by a constant, retaining its carry flag.

@@ -851,3 +851,241 @@ alias SampleProduct = func(s64, s64)->s64
 
     Swag.require(hasSign)
 }
+
+// A checked byte sum keeps its carry, including high registers and nonzero upper bits.
+#test
+{
+    for mode in 3
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "byteSum", .I64, [.I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let left     = b.op(.Truncate, .I8, 0)
+        let right    = mode == 0 ? b.integer(.I8, 255) : mode == 1 ? b.op(.Truncate, .I8, 1) : left
+        let sum      = b.op(.Add, .I8, left, right)
+        b.branch(b.op(.LtU, .I8, sum, left), overflow, done)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, sum))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 1)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for leftValue in [0_u64, 1, 127, 128, 254, 255]
+            {
+                for rightValue in [0_u64, 1, 127, 128, 254, 255]
+                {
+                    let addend = mode == 0 ? 255_u64 : mode == 1 ? rightValue : leftValue
+                    let total  = leftValue + addend
+                    let value  = compiled.call(0, leftValue | 0xABCD_0000, rightValue | 0x1234_0000, 0, 0)
+                    if total > 255
+                    {
+                        Swag.require(compiled.program.trap().code == .Overflow)
+                    }
+                    else
+                    {
+                        Swag.require(compiled.program.trap().reason == .None and value == total)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A byte subtraction retains the borrow, and a reversed comparison cannot use it.
+#test
+{
+    for reversed in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "byteDifference", .I64, [.I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let left     = b.op(.Truncate, .I8, 0)
+        let right    = b.op(.Truncate, .I8, 1)
+        let result   = b.op(.Sub, .I8, left, right)
+        let less     = reversed ? b.op(.LtU, .I8, right, left) : b.op(.LtU, .I8, left, right)
+        b.branch(less, overflow, done)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, result))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == (reversed ? 0 : 1))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            for a in [0_u64, 1, 127, 128, 254, 255]
+            {
+                for c in [0_u64, 1, 127, 128, 254, 255]
+                {
+                    let value = compiled.call(0, a | 0xABCD_0000, c | 0x1234_0000, 0, 0)
+                    if reversed ? c < a : a < c
+                    {
+                        Swag.require(compiled.program.trap().code == .Overflow)
+                    }
+                    else
+                    {
+                        Swag.require(compiled.program.trap().reason == .None and value == ((a + 256 - c) & 255))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A byte overflow is reported before the store protected by its check.
+#test
+{
+    const Position = 314_u32
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "byteTrap", .I64, [.I64, .I64])
+    let stop = b.addBlock()
+    let done = b.addBlock()
+    let left = b.op(.Truncate, .I8, 1)
+    let sum  = b.op(.Add, .I8, left, b.integer(.I8, 1))
+    b.branch(b.op(.LtU, .I8, sum, left), stop, done)
+    b.begin(stop)
+    b.emit({op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Overflow), position: Position})
+    b.begin(done)
+    b.store(.I8, 0, sum)
+    b.ret(b.op(.ExtendU, .I64, sum))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 1)
+    for variant in VariantCount
+    {
+        let compiled = compileVariant(ref module, variant)
+        var stored   = 17_u8
+        let address  = cast(u64, ref stored)
+        Swag.require(compiled.call(0, address, 254, 0, 0) == 255)
+        Swag.require(compiled.program.trap().reason == .None and stored == 255)
+        stored = 17
+        discard compiled.call(0, address, 255, 0, 0)
+        let trapped = compiled.program.trap()
+        Swag.require(trapped.reason == .Trap and trapped.code == .Overflow and trapped.position == Position)
+        Swag.require(stored == 17)
+    }
+}
+
+// A signed byte comparison is not the carry of an unsigned sum.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "signedByteSum", .I64, [.I64])
+    let less = b.addBlock()
+    let more = b.addBlock()
+    let left = b.op(.Truncate, .I8, 0)
+    let sum  = b.op(.Add, .I8, left, b.integer(.I8, 1))
+    b.branch(b.op(.LtS, .I8, sum, left), less, more)
+    b.begin(less)
+    b.ret(b.integer(.I64, 1))
+    b.begin(more)
+    b.ret(b.integer(.I64, 0))
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countChecked(ref module) == 0)
+    for variant in VariantCount
+    {
+        let compiled = compileVariant(ref module, variant)
+        Swag.require(compiled.call(0, 127, 0, 0, 0) == 1)
+        Swag.require(compiled.call(0, 255, 0, 0, 0) == 0)
+    }
+}
+
+// A difference can read its second byte from memory only while that load is unchanged.
+#test
+{
+    for overwrites in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "loadedByteDifference", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let loaded   = b.op(.Load, .I8, 0)
+        if overwrites
+        {
+            b.store(.I8, 0, b.integer(.I8, 99))
+        }
+
+        let x      = b.op(.Truncate, .I8, 1)
+        let mask   = b.op(.Truncate, .I8, 2)
+        let left   = b.op(.And, .I8, b.op(.Mul, .I8, x, x), mask)
+        let result = b.op(.Sub, .I8, left, loaded)
+        b.branch(b.op(.LtU, .I8, left, loaded), overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 256))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, result))
+        Swag.require(verifyModule(ref module).isValid())
+        let body = bodyOf(ref module)
+        var found, memory: bool
+        for ref inst in body.insts where inst.op == .Sub and inst.form == .Checked
+        {
+            found  = true
+            memory = inst.flags & .MemB != .Zero
+        }
+
+        Swag.require(found and memory == (not overwrites))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            var sample   = 2_u8
+            let address  = cast(u64, ref sample)
+            Swag.require(compiled.call(0, address, 2, 0xFF, 0) == 2)
+            Swag.require(sample == (overwrites ? 99 : 2))
+            sample = 5
+            Swag.require(compiled.call(0, address, 2, 0xFF, 0) == 256)
+            Swag.require(sample == (overwrites ? 99 : 5))
+        }
+    }
+}
+
+// A delayed byte load can feed the addition unless a store changes that load.
+#test
+{
+    for overwrites in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "loadedByteSum", .I64, [.I64, .I64, .I64])
+        let overflow = b.addBlock()
+        let done     = b.addBlock()
+        let loaded   = b.op(.Load, .I8, 0)
+        if overwrites
+        {
+            b.store(.I8, 0, b.integer(.I8, 99))
+        }
+
+        let x      = b.op(.Truncate, .I8, 1)
+        let mask   = b.op(.Truncate, .I8, 2)
+        let amount = b.op(.And, .I8, b.op(.Mul, .I8, x, x), mask)
+        let sum    = b.op(.Add, .I8, loaded, amount)
+        b.branch(b.op(.LtU, .I8, sum, loaded), overflow, done)
+        b.begin(overflow)
+        b.ret(b.integer(.I64, 256))
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, sum))
+        Swag.require(verifyModule(ref module).isValid())
+        let body = bodyOf(ref module)
+        var found, memory: bool
+        for ref inst in body.insts where inst.op == .Add and inst.form == .Checked
+        {
+            found  = true
+            memory = inst.flags & .MemB != .Zero
+        }
+
+        Swag.require(found and memory == (not overwrites))
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            var sample   = 254_u8
+            let address  = cast(u64, ref sample)
+            Swag.require(compiled.call(0, address, 1, 0xFF, 0) == 255)
+            Swag.require(sample == (overwrites ? 99 : 254))
+            sample = 254
+            Swag.require(compiled.call(0, address, 2, 0xFF, 0) == 256)
+            Swag.require(sample == (overwrites ? 99 : 254))
+        }
+    }
+}

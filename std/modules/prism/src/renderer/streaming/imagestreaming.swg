@@ -200,6 +200,7 @@ internal struct StreamedImage
     offset:       u64     // Offset of the encoded image within the file.
     size:         u64     // Bytes of the file.
     ktx2:         bool
+    decodedMask:  bool     // Temporary cook of an authored image, not a reloadable file stream.
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
     opacityUse:   bool     // A dedicated mask determines which surfaces are visible behind this one.
@@ -1445,7 +1446,7 @@ impl Renderer
     mtd setImageStreamingActive(index: u32, active: bool)
     {
         let streaming = .imageStreaming
-        if not streaming or index >= streaming.images.count
+        if not streaming or index >= streaming.images.count or streaming.images[index].decodedMask
         {
             return
         }
@@ -1526,6 +1527,27 @@ impl Renderer
 
 internal impl Renderer
 {
+    mtd ensureImageStreaming()->*ImageStreaming
+    {
+        if let streaming = .imageStreaming
+        {
+            return streaming
+        }
+
+        var device: maybe *VulkanDevice
+        if .device is VulkanDevice as vulkan
+        {
+            device = vulkan
+        }
+
+        let streaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, device, .streamingScheduler(), .assetDecodeBudget)
+        streaming.activity = .activity
+        streaming.cookGeneration = .cookGeneration
+        streaming.untimed = .fixedFrameSeconds > 0
+        .imageStreaming = streaming
+        return streaming
+    }
+
     // Restores the neutral descriptors without making a new allocation.
     mtd releaseImageLevels(index: u32, image: *StreamedImage)
     {
@@ -1554,31 +1576,90 @@ internal impl Renderer
         streaming.account(image)
     }
 
-    // Starts streaming the images the importer left in their files and gives each a one-texel
-    // neutral texture. The materials can read the placeholder from their first frame without
-    // changing shader key when the image arrives.
+    // Starts file-backed images and pending decoded masks with a one-texel neutral texture.
+    // Materials keep the same shader key when the image arrives.
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0,
-                       backing: maybe Streaming.ISource = null, texelScales: [..] const ([4] f32) = []) fail
+                       backing: maybe Streaming.ISource = null, texelScales: [..] const ([4] f32) = [],
+                       decodedMasks: [..] maybe *DecodedMaskCook = []) fail
     {
         .imageStreaming?.invalidatePlan()
         var stamps: Cook.SourceStampRequests
         for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
-            if not .imageStreaming
-            {
-                var device: maybe *VulkanDevice
-                if .device is VulkanDevice as vulkan
-                {
-                    device = vulkan
-                }
+            .ensureImageStreaming().add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
+        }
 
-                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, device, .streamingScheduler(), .assetDecodeBudget)
-                .imageStreaming.activity = .activity
-                .imageStreaming.cookGeneration = .cookGeneration
-                .imageStreaming.untimed  = .fixedFrameSeconds > 0
+        for ref pending, index in decodedMasks
+        {
+            let source = deref pending
+            if not source
+            {
+                continue
+            }
+            let owned: *DecodedMaskCook = source
+
+            let streaming = .ensureImageStreaming()
+            let imageIndex = imageFirst + cast(u32, index)
+            if streaming.images.count <= imageIndex
+            {
+                streaming.images.resize(imageIndex + 1)
             }
 
-            .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
+            let image = ref streaming.images[imageIndex]
+            image.stage = .Whole
+            image.decodedMask = true
+            image.colorUse = true
+            image.retriedRead = true
+            image.profileName = Format.toString("Texture %", imageIndex)
+            streaming.imageCount += 1
+            if streaming.active.items.isEmpty()
+            {
+                streaming.loader.setStagingReuse(true)
+            }
+            streaming.active.add(imageIndex)
+            let activity = streaming.activity
+            let generation = streaming.cookGeneration
+            image.whole = streaming.loader.request({priority: ImageStreaming.TailPriority, cookMemory: owned.memory,
+                profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded mask texture",
+                queued: func|activity, generation|() { reportViewCook(activity, .Textures, .Queued, generation: generation) },
+                skipped: func|owned, activity, generation|(failure: Streaming.RequestFailureKind)
+                {
+                    Memory.delete(owned)
+                    reportViewCook(activity, .Textures, .Dropped, generation: generation)
+                    if failure != .None
+                    {
+                        reportViewCook(activity, .Textures, .Unavailable, generation: generation)
+                    }
+                },
+                decode: func|owned, activity, generation|(context: *Streaming.DecodeContext) fail
+                {
+                    defer Memory.delete(owned)
+                    reportViewActivity(activity, .Textures, generation: generation)
+                    reportViewCook(activity, .Textures, .Started, generation: generation)
+                    defer #fail reportTextureCookFailure(context, activity, generation)
+                    var cook = TextureCook.create(false, .Rgba8, linearLight: true)
+                    cook.maskCutoffs = owned.cutoffs
+                    let cooked = catch cook.cook(owned.image, context: context) as error
+                    {
+                        reportTextureCookError(context, activity, error, generation)
+                        fail error
+                    }
+                    if context.isCancelled()
+                    {
+                        reportViewCook(activity, .Textures, .Cancelled, generation: generation)
+                        return
+                    }
+
+                    let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
+                    context.output.resize(#sizeof(StreamedLevels))
+                    Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
+                    for ref level in cooked.levels
+                    {
+                        context.output.add(level.toSlice())
+                    }
+                    reportViewCook(activity, .Textures, .Finished, cooked.format, generation: generation)
+                }})
+            deref pending = null
         }
 
         let streaming = .imageStreaming
@@ -1801,6 +1882,23 @@ internal impl Renderer
             image.stage     = image.retryBytes ? .WaitingCook : .Complete
             streaming.account(image)
             streaming.changes += 1
+            if image.decodedMask and image.stage == .Complete
+            {
+                // This was an authored image before the cook: once published it is
+                // fixed scene storage, not a stream that can be paused or reloaded.
+                .uploadedTextureBytes += image.residentBytes
+                image.formatKnown = false
+                streaming.account(image)
+                image.stage = .Idle
+                image.demand = UnseenDemand
+                image.coverage = 0
+                streaming.active.remove(raise.image)
+                streaming.imageCount -= 1
+                if streaming.active.items.isEmpty()
+                {
+                    streaming.loader.setStagingReuse(false)
+                }
+            }
             return
         }
 

@@ -886,12 +886,17 @@ private impl Renderer
                            not mirrored and
                            not deformed and
                            .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
+            // Whether the cut took this caster in, whatever it then chose to draw.
+            var measured = false
             if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache, optional: true)
             {
+                let cutItems = .gpuCulling.clusterItems.count
                 if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)
                 {
                     continue
                 }
+
+                measured = .gpuCulling.clusterItems.count > cutItems
 
                 if not .gpuCulling.cutsOnGpu and .shadowMeshClusters(world, view, deref item)
                 {
@@ -915,8 +920,9 @@ private impl Renderer
             let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, mirrored, deformed)
             if try .materialPipelineReady(pipeline, cache)
             {
-                // A caster that waits for its clusters asks for no finer level.
-                let waits = paged != PipelineCache.Missing and .gpuCulling.cutsOnGpu
+                // A caster that waits for its clusters asks for no finer level. One whose cut chose the
+                // classic level asks for it: nothing else would bring that level.
+                let waits = paged != PipelineCache.Missing and .gpuCulling.cutsOnGpu and not measured
                 let level = .shadowLevel(world, view, item.instance, item.primitive, streams: not waits)
                 .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters, moving: moving)
             }

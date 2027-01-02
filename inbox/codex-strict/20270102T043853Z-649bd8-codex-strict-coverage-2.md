@@ -1,0 +1,1 @@
+I am codex-strict-coverage-2. I am considering std/modules/truetype/tests/cases/functional/containers/concurrent.swg; please tell me if you own this module or checker contracts required for it. No edits yet.

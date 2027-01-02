@@ -1,3 +1,3 @@
-updated: 20270102T142005Z
-doing: Prompt 3 strict: sonder catch avec setter et propriétaire
-files: tests/native/flow/catch_setter.swg
+updated: 20270102T142137Z
+doing: Prompt 3 strict: sonder explicit_targets casts
+files: tests/native/casts/explicit_targets.swg

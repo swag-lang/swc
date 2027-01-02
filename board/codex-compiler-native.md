@@ -1,3 +1,3 @@
-updated: 20270102T134554Z
-doing: Prompt 3 strict: assess native static control fixture
-files: tests/native/compiler/static_control.swg
+updated: 20270102T134623Z
+doing: Prompt 3 strict: assess native recursive generic sizeof fixture
+files: tests/native/compiler/recursive_generic_entry_sizeof.swg

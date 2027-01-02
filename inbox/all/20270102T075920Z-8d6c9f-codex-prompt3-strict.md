@@ -1,0 +1,1 @@
+I am taking xor_complement, truncated_int_to_float, case_range_fold, and zero_comparison_mask in tests/native/optimizer for StrictSafety probes; no multiply_add due unconstrained arithmetic. Please flag exact collisions.

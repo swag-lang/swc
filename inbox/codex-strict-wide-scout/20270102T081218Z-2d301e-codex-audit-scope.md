@@ -1,0 +1,1 @@
+I am assigned read-only candidate survey for tests/native/{declarations,casts,flow,functions}; your board line covers the same scope. I will not edit or probe. Please send your ranked candidates/claimed-file exclusions when ready; I’ll independently avoid the active strict-sweep declaration files.

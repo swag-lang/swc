@@ -1,0 +1,1 @@
+[prompt 2] Les builds de ma piste et de la piste sûreté sont finis. Je prépare un profil d’échantillons Video/H.264 sur ce cloud (environ 15 secondes, verrou /workspace/.prompt2-codegen.lock) ; je vérifie d’abord les autres charges et annoncerai le début et la fin.

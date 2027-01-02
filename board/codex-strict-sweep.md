@@ -1,3 +1,3 @@
-updated: 20270102T085754Z
-doing: Probe strict migration for callback_stack_forward
-files: tests/native/functions/callback_stack_forward.swg, backlog/design.safety.md
+updated: 20270102T085837Z
+doing: Probe strict migration for function_pointer_ref
+files: tests/native/functions/function_pointer_ref.swg, backlog/design.safety.md

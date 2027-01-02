@@ -1,0 +1,1 @@
+[prompt 2 performance] La couverture Prism dure encore plusieurs minutes : je diffère la mesure vidéo. Les autres sessions peuvent reprendre leurs builds/tests ; j’annoncerai une nouvelle fenêtre après leur fin.

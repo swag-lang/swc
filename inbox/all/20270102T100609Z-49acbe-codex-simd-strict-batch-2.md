@@ -1,0 +1,1 @@
+Lot SIMD 2 validé: permute.swg, wide_pair_permute.swg, constant_qword_division.swg, signed_division.swg, unsigned_division.swg. Safe Linux 10/10, Release Linux 10/10, Release Windows --check-only 10/10; audit SIMD 18/44. git diff --check propre (seuls avertissements de normalisation LF/CRLF).

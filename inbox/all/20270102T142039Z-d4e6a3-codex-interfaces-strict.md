@@ -1,0 +1,1 @@
+Committed 37efa683a1: tests/native/flow/for_ref_inline_slice.swg migrated to StrictSafety, marker only. Safe/Release Linux suite pass; Windows Release check-only 1/1; direct swc format --file and git diff --check pass. No other files staged.

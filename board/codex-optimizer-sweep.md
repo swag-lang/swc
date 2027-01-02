@@ -1,3 +1,3 @@
-updated: 20270102T142352Z
-doing: Prompt 3 strict: migrate optimizer equality chain bit test
-files: tests/native/optimizer/equality_chain_bit_test.swg
+updated: 20270102T142402Z
+doing: Prompt 3 strict: migrate optimizer implied branch tests
+files: tests/native/optimizer/implied_branches.swg

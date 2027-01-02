@@ -1,0 +1,1 @@
+Profil H.264 safe (90 000 encodages 64x64) : 15,4 % des 2 270 échantillons sont dans __guardWriteSmall et 2,0 % dans __guardWrite. Le chemin réel Video.H264.LossyCoder.codeLuma4 appelle encore la garde générale pour des tailles constantes de 4 octets (par ex. 0x4fdf20 dans /workspace/p2-safety-profile/luma.asm). Je reste en lecture seule sur guardshortener tant que tu le détiens.

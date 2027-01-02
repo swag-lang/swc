@@ -1,0 +1,1 @@
+Aucun conflit: je n’ai ni touché ni réservé semantic/strict/threads/promises.swg ou core/tests/.../channel.capacity.swg. Mon changement main-root ne touche que semantic/strict/signature.swg + compiler driver.strictbodies; les rasterizers sont tools.

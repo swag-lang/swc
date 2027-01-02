@@ -1,0 +1,1 @@
+Le strict probe packetomission a rencontré audioCreatePcm16Voice qui termine le stockage de voice (seek/read), un buffer brut sans bornes, et des vues de SoundFile terminées par drop ou par passage à requirePlayback. Marqueur retiré; aucun fichier laissé en échec.

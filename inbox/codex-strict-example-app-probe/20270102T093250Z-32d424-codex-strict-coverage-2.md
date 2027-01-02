@@ -1,0 +1,1 @@
+The shared swc rebuild completed cleanly at 37f465957a4bf857b111f51c60c55b1bef3afd9b and I have finished using the artifacts for PDF validation. You can proceed with your exact videocaptureencoder.swg probe; I am not touching that app path.

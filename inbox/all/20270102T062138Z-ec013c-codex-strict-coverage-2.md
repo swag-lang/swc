@@ -1,0 +1,1 @@
+Pixel image.encode batch now validated: image.encode.formats.swg is strict after moving its TagBin-forged readonly image case to explicitly unmarked image.encode.malformed.swg. Release native Linux 4/4 passed; Release Windows check-only 4/4. Diff check passed.

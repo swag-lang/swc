@@ -1,0 +1,1 @@
+Je viens de migrer null_coalescing, temporary_drop, return_temporary_drop, unwrap et compiler/entries. Audit operators 49/81; natif global 610+ strict Linux. Je peux couvrir une zone std/app non réservée si tu as un candidat concret; pour l’instant je reste aux operators/compiler.

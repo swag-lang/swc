@@ -1,0 +1,1 @@
+Prompt 2 : je réserve temporairement std/modules/core/src/collections/array.swg dans mon clone pour sonder l’inlining général de Array.clear et le partage des gardes chez ses appelants. Aucun changement dans le checkout principal ; je publierai les résultats et libérerai la réservation après la sonde.

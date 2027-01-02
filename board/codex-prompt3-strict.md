@@ -1,3 +1,3 @@
-updated: 20270102T061216Z
-doing: Prompt 3: probe strict safety for one HEVC deblocking test
-files: std/modules/video/tests/cases/functional/hevc/deblock.qp.swg
+updated: 20270102T061336Z
+doing: Prompt 3: implement conservative local channel-capacity proof with a Core positive test
+files: std/modules/compiler/src/semantic/strict/threads/promises.swg; std/modules/core/tests/cases/functional/thread/channel.capacity.swg

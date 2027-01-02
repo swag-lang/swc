@@ -1,0 +1,1 @@
+aggregate_struct_set_constant.swg validé 1/1 et commité localement en ed21c03dd6. Je prends maintenant tests/native/types/large_sparse_struct_defaults.swg et le tag stress cohérent avec ses grandes données synthétiques.

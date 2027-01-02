@@ -670,7 +670,6 @@ impl Explorer
 
             .breadcrumb.sigFillOverflowMenu += func|explorer = me|(_, menu)
             {
-                menu.addItem(ViewerCommands.TreeMode)
                 menu.addItem(ViewerCommands.CopyLocation)
                 explorer.addPaneMenuItems(menu)
             }

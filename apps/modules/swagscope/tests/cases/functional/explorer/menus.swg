@@ -89,18 +89,17 @@ func checkExplorerRootMenu(tree: bool)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 7 : 5))
+            Swag.require(menu.items.count == (hidden ? 6 : 4))
             if hidden
             {
                 Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
             }
 
-            let start = menu.items.count - 5
+            let start = menu.items.count - 4
             let chooseFolder = unwrap menu.items[start]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
             Swag.require(chooseFolder.icon.isValid() and chooseFolder.icon.index == cast(s32, ThemeIcons.Folder))
             Swag.require(menu.items[start + 2]!.separator)
-            Swag.require(menu.items[start + 3]!.id == ViewerCommands.TreeMode)
             Swag.require(menu.items.back()!.id == ViewerCommands.CopyLocation)
             let placesItem = unwrap menu.items[start + 1]
             Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
@@ -212,11 +211,12 @@ func checkExplorerRootMenu(tree: bool)
             }
 
             for id in [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.PinFolder,
-                       ViewerCommands.ChooseFolder, ViewerCommands.FolderTree, ViewerCommands.TreeMode, ViewerCommands.Places]
+                       ViewerCommands.ChooseFolder, ViewerCommands.FolderTree, ViewerCommands.Places]
             {
                 Swag.require(holds(menu, id))
             }
 
+            Swag.require(not holds(menu, ViewerCommands.TreeMode), "the selector of the pane offers the tree")
             Swag.require(not holds(menu, ViewerCommands.TreeFiles), "only a tree lists files")
             checked = true
             Swag.require(host.clickPopupMenuItem(ViewerCommands.Places))

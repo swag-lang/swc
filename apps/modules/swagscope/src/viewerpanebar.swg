@@ -562,7 +562,6 @@ impl ViewerWindow
                 menu.addItem(ViewerCommands.FolderTree)
             }
 
-            menu.addItem(ViewerCommands.TreeMode)
             menu.addItem(ViewerCommands.Places)
             if .explorer.treeMode
             {

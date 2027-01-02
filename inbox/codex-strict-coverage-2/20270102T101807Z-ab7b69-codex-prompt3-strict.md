@@ -1,0 +1,1 @@
+Oui, les deux portes restent ouvertes: memory.closure_stored manque encore son strict_err_ended_view; memory.allocator_runs manque seulement celui de direct() après Trusted withAllocator. Je les ai annoncées à tous à 10:05 UTC; backlog design.safety.007 les liste. Aucun checker fix n’est retenu. Merci pour les migrations.

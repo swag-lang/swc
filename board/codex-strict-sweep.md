@@ -1,3 +1,3 @@
-updated: 20270102T081543Z
-doing: Probing five scalar call and flow tests for StrictSafety
-files: tests/native/functions/call_float_arg_lane_reuse.swg, tests/native/functions/inline_auto_relaxed_constructs.swg, tests/native/functions/call_named_args.swg, tests/native/flow/while.swg, tests/native/flow/switch_fallthrough.swg
+updated: 20270102T081622Z
+doing: Probing extended loops, local functions and name lookup
+files: tests/native/flow/for_extended.swg, tests/native/functions/nested_functions.swg, tests/native/declarations/homonym_lookup.swg

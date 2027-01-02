@@ -54,6 +54,7 @@ func fetchMaskTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Te
     let synchronous = fetchMaskTexels(gpu, pipeline, renderer.colorTextures[0], output, 2)
 
     renderer.deviceThread = ref executor
+    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
     expect renderer.upload(ref scene)
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))

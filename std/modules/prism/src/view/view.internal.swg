@@ -189,6 +189,7 @@ internal impl View
         renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true
+        renderer.interactiveTextureCooking = true
         if ScreenSpaceLighting.supports(device.features())
         {
             view.screenSpaceLightingSupported.raise()

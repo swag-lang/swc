@@ -17,6 +17,7 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
+    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
     var scene = texturedSquares(1, {})
     scene.images.add(maskMipChart())
@@ -54,6 +55,29 @@ impl Renderer
     Swag.require(device.writes.count > 1)
 }
 
+// A borrowed view owns no device executor, but still publishes the mask later.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.75
+    var renderer = expect Renderer.create(gpu)
+    renderer.interactiveTextureCooking = true
+    Swag.require(renderer.deviceThread == null)
+    expect renderer.upload(ref scene)
+    Swag.require(renderer.imageStreaming!.images[0].stage == .Whole)
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    Threading.waitUntil("the borrowed view publishes the decoded mask", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.imageStreaming!.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
 // Interactive upload admits a decoded mask through the streaming loader, while a
 // standalone upload retains its synchronous texture contract.
 #test
@@ -75,6 +99,7 @@ impl Renderer
     var renderer = expect Renderer.create(gpu)
     renderer.activity = ref activity
     renderer.deviceThread = ref executor
+    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
 
     expect renderer.upload(ref scene)
@@ -134,6 +159,7 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
+    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
 
     var scene = texturedSquares(1, {})
@@ -211,6 +237,7 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
+    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
     expect renderer.upload(ref scene)
     Threading.waitUntil("the authored masks are published", func|renderer = ref renderer|()->bool

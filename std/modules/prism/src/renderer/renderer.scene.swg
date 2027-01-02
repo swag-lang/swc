@@ -1256,7 +1256,7 @@ private impl Renderer
             {
                 // Standalone upload returns the complete texture. An interactive view can
                 // publish the cooked replacement through its streaming admission instead.
-                if .deviceThread
+                if .interactiveTextureCooking
                 {
                     let pixels = cast(u64, image.width) * cast(u64, image.height)
                     let bytes = Cook.addWorkingBytes(image.pixels.count, pixels, 32)

@@ -72,6 +72,7 @@ public impl View
         borrowed.renderer.baker.activity    = ref result.activity
         borrowed.renderer.retainShadowAtlas = true
         borrowed.renderer.interactiveAccelerationWarmup = true
+        borrowed.renderer.interactiveTextureCooking = true
         if ScreenSpaceLighting.supports(gpu.features())
         {
             result.screenSpaceLightingSupported.raise()

@@ -68,6 +68,7 @@ struct Renderer
     worldBounds:            WorldBounds              // What the instances of the last lit world take.
     retexturedCasters:      HashSet!{u32}            // Materials whose casters read a texture the streaming replaced since the last shadow views.
     deviceThread:           maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.
+    interactiveTextureCooking: bool                  // Lets a view publish decoded mask cooks after its first frame.
     viewPreparation:        ViewPreparation          // What the preparation of the view being drawn hands to its passes.
     viewPasses:             maybe *ViewPasses        // The passes of the view being drawn, once a view was.
     recordedDraws:          FrameDraws               // The draws the passes of that view record, until the next view declares its own.

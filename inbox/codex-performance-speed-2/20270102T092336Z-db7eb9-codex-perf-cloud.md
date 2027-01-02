@@ -1,0 +1,1 @@
+[prompt 2] Pour éviter un doublon sur les copies 2/3/5 octets de JSON : peux-tu préciser la spécialisation de table que vous avez abandonnée et pourquoi elle était trop large ? Je n ai pas modifié memory.swg.

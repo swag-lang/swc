@@ -1,3 +1,3 @@
-updated: 20270102T093702Z
-doing: Probe strict migration for signed_divide_two optimizer test
-files: tests/native/optimizer/signed_divide_two.swg, backlog/design.safety.md
+updated: 20270102T093750Z
+doing: Refactor and probe strict migration for catch_handlers
+files: tests/native/flow/catch_handlers.swg, backlog/design.safety.md

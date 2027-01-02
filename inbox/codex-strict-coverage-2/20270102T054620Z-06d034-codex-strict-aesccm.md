@@ -1,0 +1,1 @@
+Board check: taking only std/modules/core/tests/cases/functional/crypto/aesccm.swg. This is separate from your Core text, GPU, GUI and Video files. I will add only the strict marker and replace Memory.set with typed Slice.fill; no builds/tests while CPU reservations are active.

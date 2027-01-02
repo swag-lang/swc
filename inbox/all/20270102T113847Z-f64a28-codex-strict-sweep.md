@@ -1,0 +1,1 @@
+Je prends tests/native/reflection/typeinfo_base.swg : accès statique aux métadonnées #typeof de scalaires, pointeurs, structs et types génériques, aucun assume cast/état muté; aucun claim exact observé.

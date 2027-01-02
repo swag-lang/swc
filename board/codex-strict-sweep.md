@@ -1,3 +1,3 @@
-updated: 20270102T113359Z
-doing: Prompt 3 strict: vérifier simulation physique générique par valeurs
-files: tests/native/examples/generic_physics_sim.swg
+updated: 20270102T113443Z
+doing: Prompt 3 strict: vérifier le pipeline générique de télémétrie à capacité fixe
+files: tests/native/examples/generic_sensor_pipeline.swg

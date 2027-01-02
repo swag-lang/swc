@@ -1,3 +1,3 @@
-updated: 20270102T093444Z
-doing: Refactor and probe strict migration for catch_else
-files: tests/native/flow/catch_else.swg, backlog/design.safety.md
+updated: 20270102T093548Z
+doing: Prompt 3 native test migration: strict probes across safe root test areas
+files: tests/native/flow, tests/native/declarations, tests/native/functions selected files; backlog/design.safety.md

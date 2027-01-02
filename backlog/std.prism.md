@@ -2106,7 +2106,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw
   work; compare loaded scenes with many casters before attributing a performance gain to it.
 
-### std.prism.214 — Record only the classic levels a seeded primitive can draw
+### std.prism.214 — Lower the CPU cost of the cluster draws on Bistro
 
 - Tags: #3d #optimization
 - Evidence: 2027-01-02, Windows, Release, RTX 4050 laptop, at `f8e792d602`, with `prismbench` on the Bistro
@@ -2115,10 +2115,18 @@ window samples the scene texture directly. Headless callers can request CPU read
   15000 commands. The G-buffer records 2247 indirect draws and its second phase 1627, of which about 1800 and
   1230 are instanced classic draws. `prepareClusterDraws` adds a bucket for each resident level of each gated
   primitive and mirroring, in both phases. The number of draws that stay empty is not measured.
-- Next: count the empty draws. Then bound the levels the GPU can select from the instance bounds and the camera,
-  with the functions of `lod.swg`, and record those alone.
-- Done when: the commands of the frame follow the primitives drawn rather than their levels, the images are
-  unchanged while the camera moves, and `submit` and `draw slots` are measured again on this scene.
+- Outcome: bounding on the CPU the levels that the GPU can choose does not pay. For 360 gated primitives, 1296
+  slots and a still camera, a bound per mesh from its nearest and farthest instance in view kept 250 to 360 of
+  658 resident levels, and no instance drew a classic level. Alternated in one process over 480 frames, the
+  graph submission took 1.18 ms in both variants, and the bound cost 0.09 ms. It was dropped. The levels of a
+  primitive cannot share one indirect draw either: each has its own vertex and index buffers.
+- Outcome: `prepareClusterDraws` took 1.03 ms on that frame: preparing the cut buffers 0.27, shadow buckets and
+  records 0.21, camera gates 0.15, feedback 0.08, cluster buckets 0.07, classic buckets 0.06, the rest 0.19. The
+  relocation of the gate and shadow records read the mapped upload memory back; without these reads, the
+  preparation of the buffers takes about half the time.
+- Next: lower the cost of the shadow buckets and of the camera gates, which are decided again each frame even when
+  neither the residency nor the pipelines changed. Look for other reads of mapped upload memory.
+- Done when: `submit` and `draw slots` are measured again on this scene, and what remains has a known cause.
 
 ## Previous entry identifiers
 

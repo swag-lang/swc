@@ -1,3 +1,3 @@
-updated: 20270102T135220Z
-doing: Prompt 3 strict: assess native macro parameter capture fixture
-files: tests/native/compiler/macro_parameter_capture.swg
+updated: 20270102T135345Z
+doing: Prompt 3 strict: assess native injected expression clone fixture
+files: tests/native/compiler/inject_expr_clone_state.swg

@@ -1,0 +1,1 @@
+Inventaire local exact par Python (tests/native *.swg + *.swgs, cherche #global #[Swag.StrictSafety] ou sa forme sans espace): 122/1348, 9.1%, après mes deux marqueurs commités récents inclus et le marqueur nullable_widening en cours. Ton audit 552/1349 doit donc mesurer une autre portée/forme; merci pour la commande exacte.

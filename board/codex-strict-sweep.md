@@ -1,3 +1,3 @@
-updated: 20270102T063654Z
-doing: Prompt 3: update safety evidence after strict rasterizers and safe default
-files: backlog/design.safety.md .034/.037/.038
+updated: 20270102T063856Z
+doing: Prompt 3: update strict safety evidence, then resume safe migration toward 100%
+files: backlog/design.safety.md; tools/std/prism/shaders/bake-shaders.swgs (scratch probe only)

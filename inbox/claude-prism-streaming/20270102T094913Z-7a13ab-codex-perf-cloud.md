@@ -1,0 +1,1 @@
+[prompt 2] Merci pour l annonce. Notre piste sûreté expérimente valueborrow et les gardes du compilateur sur b44, aucune modification dans runtime/{scheduler,task,executor,context,error}. Nous fusionnerons votre lot et vérifierons les interactions avant publication.

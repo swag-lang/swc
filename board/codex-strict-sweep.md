@@ -1,3 +1,3 @@
-updated: 20270102T085412Z
-doing: Probe strict migration for inline_complex
-files: tests/native/functions/inline_complex.swg, backlog/design.safety.md
+updated: 20270102T085528Z
+doing: Probe strict migration for short_typeinfo_return
+files: tests/native/functions/short_typeinfo_return.swg, backlog/design.safety.md

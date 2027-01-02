@@ -281,6 +281,7 @@ struct Explorer
     loadingWantedSince:    u64
     loadingShownSince:     u64
     watchTimer:            maybe *Timer
+    previewRetryTimer:     maybe *Timer
     folderSizeRevision:    u64                   = Swag.U64.Max
     watchRefreshAt:        u64
     watchDebounce:         u64                   = 400_000     // Microseconds a change waits for its writer to finish.
@@ -2893,6 +2894,7 @@ impl Explorer
             entry.technical      = #move old.technical
             entry.attempted      = old.attempted
             entry.onlinePending  = old.onlinePending
+            entry.awaitingPool = old.awaitingPool
         }
 
         .clearTextures()
@@ -4530,6 +4532,16 @@ impl Explorer
         return Swag.U64.Max
     }
 
+    // Makes the entries that a busy archive pool refused wanted again.
+    private mtd retryAwaitingPreviews()
+    {
+        for ref entry in .entries where entry.awaitingPool
+        {
+            entry.awaitingPool = false
+            entry.attempted      = false
+        }
+    }
+
     private mtd startPreview(preview: *ExplorerPreview)->bool
     {
         if .load.started or (not .isVisible() and .pendingOpen == Swag.U64.Max)
@@ -4694,6 +4706,7 @@ impl Explorer
         if not opening
         {
             entry.previewFailure = .None
+            entry.awaitingPool = false
         }
 
         if online
@@ -4738,6 +4751,14 @@ impl IWnd for Explorer
         if evt.timer == .search.timer
         {
             .pollSearch()
+            return
+        }
+
+        if evt.timer == .previewRetryTimer
+        {
+            .stopTimer(ref .previewRetryTimer)
+            .retryAwaitingPreviews()
+            .requestPreview()
             return
         }
 
@@ -5041,6 +5062,20 @@ impl IWnd for Explorer
                         .entries[preview.index].previewFailure = preview.failure
                     }
 
+                    // A refusal by a busy pool is not a failure of the file. A timer asks again for the
+                    // work that something else than a thumbnail holds.
+                    if not preview.opening and preview.poolBusy and not preview.image.isValid()
+                    {
+                        .entries[preview.index].previewFailure = .None
+                        .entries[preview.index].awaitingPool = true
+                        if not .previewRetryTimer
+                        {
+                            .previewRetryTimer = .addTimer(ViewerInformation.ExtractionRetryDelay)
+                        }
+
+                        .grid.invalidate()
+                    }
+
                     if not preview.opening and preview.durationHint
                     {
                         .entries[preview.index].duration = preview.durationHint
@@ -5177,6 +5212,11 @@ impl IWnd for Explorer
                 }
 
                 .releasePreviews()
+                if not preview.poolBusy
+                {
+                    .retryAwaitingPreviews()
+                }
+
                 .requestPreview()
                 .startCacheClearWhenIdle()
                 return
@@ -5978,7 +6018,7 @@ impl ExplorerGrid
                         not entry.albumTrack.isEmpty() or
                         (.board == .Covers and entry.children == Swag.U64.Max))
         if not entry.texture.isValid() and
-           (slot != Swag.U64.Max or entry.onlinePending or (eligible and not entry.attempted))
+           (slot != Swag.U64.Max or entry.onlinePending or entry.awaitingPool or (eligible and not entry.attempted))
         {
             let metrics = .themeMetrics()
             let size    = metrics.spinner_Size

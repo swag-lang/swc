@@ -211,17 +211,6 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   The breadcrumb and Back follow the same nested route, including across tabs. Reading does
   not require an extraction step. Export and external opening follow each source's capabilities.
 
-### app.scope.archive.015 — A thumbnail refused by a busy archive pool keeps its failure
-
-- Tags: #bug #robustness #memory #concurrency #ui #archive
-- Evidence: one GZIP member reserves at least three quarters of the decode work a window shares (768 MiB
-  of 1 GiB at the floor of the memory-scaled limits), so two previews
-  prepared together are enough to refuse the second one. The information sheet now tries again, but
-  an Explorer thumbnail records `ThumbnailFailure.Limit` and shows "limit reached" until the folder is
-  listed again.
-- Next: use `ExplorerPreview.poolBusy` in the Explorer to requeue the entry when a preview releases its work.
-- Done when: a folder view over several GZIP members shows every thumbnail, whatever the order of the workers.
-
 ### app.scope.archive.016 — Walk MP4 and Matroska with the Audio readers
 
 - Tags: #refactor #dedup #audio #video #archive

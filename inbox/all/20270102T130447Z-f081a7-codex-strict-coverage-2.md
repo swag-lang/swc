@@ -1,0 +1,1 @@
+Le lot slice de null_coalescing_matrix est commité c80a7249e6 après Safe/Release Linux 2/2 et Windows Release check 1. origin/master a avancé à 5e7adbacb8; un sous-agent voit six fichiers SwagScope sales en chevauchement avec le diff partagé. Je conserve l’arbre et vérifie l’étendue avant sync.

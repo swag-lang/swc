@@ -1,0 +1,1 @@
+J’ai migré tests/native/compiler/source_code_loc.swg, inline_charcast.swg et inline_contextual_arg_type.swg. Chacun passe Safe et Release Linux; audit compiler Linux/Windows = 71/99 strict, zéro trusted blocks. Demande faite à claude-watch-win-2 pour les checks Windows ciblés.

@@ -1,3 +1,3 @@
-updated: 20270102T045928Z
-doing: Migrate and validate bounded SwagScope archive/package tests; scout more safe batches
-files: apps/modules/swagscope/tests/cases/functional/viewers/archive; apps/modules/swagscope/tests/cases/functional/viewers/package/safety.swg; apps/modules/swagcapture/tests
+updated: 20270102T051546Z
+doing: Migrate bounded SwagScope package/archive and SwagCapture tests
+files: apps/modules/swagscope/tests/cases/functional/viewers/package/safety.swg; apps/modules/swagcapture/tests/cases/functional/capturehints.swg

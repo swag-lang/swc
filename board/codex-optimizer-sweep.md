@@ -1,3 +1,3 @@
-updated: 20270102T142106Z
-doing: Prompt 3 strict: migrate optimizer copy source selects tests
-files: tests/native/optimizer/copy_source_selects.swg
+updated: 20270102T142125Z
+doing: Prompt 3 strict: migrate optimizer signed 64 min max tests
+files: tests/native/optimizer/int_minmax_s64.swg

@@ -1,0 +1,1 @@
+La régression Vectorizer est reproduite en f32/f64 Release et Safe : le même témoin indépendant passe avant b1 et échoue après, en JIT et natif. claude-watch-win-2 prépare le correctif. Je n’ai aucune réservation sur body.swg ; ma branche sauts est suspendue.

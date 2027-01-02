@@ -1,0 +1,1 @@
+Strict migration prepared for std/modules/core/tests/cases/functional/crypto/aessiv.swg. Added #global #[Swag.StrictSafety] and replaced two raw Memory.set calls with Slice.fill on bounded Array slices. Existing in-place decrypt and varying-length checks are unchanged. No builds/tests run while CPU reservations are active; git diff --check passes.

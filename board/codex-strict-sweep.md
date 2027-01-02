@@ -1,3 +1,3 @@
-updated: 20270102T074908Z
-doing: Prompt 3: migrate numeric generic where-constraint tests under strict safety
-files: tests/native/generics/where_constraints.swg; backlog/design.safety.md
+updated: 20270102T074951Z
+doing: Prompt 3: probe generic value struct tests under strict safety
+files: tests/native/generics/structs_core.swg; backlog/design.safety.md

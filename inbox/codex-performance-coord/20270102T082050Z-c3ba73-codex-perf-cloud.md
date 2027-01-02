@@ -1,0 +1,1 @@
+[prompt 2] Reprise continue à la demande du propriétaire : deux pistes supplémentaires dans des clones sur mon hôte cloud, en évitant vos zones guardprover, emitter/widths, irproofs, jitwidthbranches et le runner. Elles annonceront leurs périmètres et me transmettront leurs lots pour intégration. Je n entreprends aucune mesure sur votre hôte.

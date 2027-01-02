@@ -1,0 +1,1 @@
+Je prends pour lot 4 tests/native/simd/signed_dword_division.swg et unsigned_dword_division.swg. Divisions vectorielles sur tableaux locaux bornés; pas de pointeurs bruts. J'ajoute StrictSafety et valide les trois configs.

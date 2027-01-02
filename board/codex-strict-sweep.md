@@ -1,3 +1,3 @@
-updated: 20270102T065329Z
-doing: Prompt 3: migrate small context_tls_identity runtime test under strict safety
-files: tests/native/runtime/context_tls_identity.swg; backlog/design.safety.md
+updated: 20270102T065442Z
+doing: Prompt 3: probe strict safety for native runtime allocator_first_use test
+files: tests/native/runtime/allocator_first_use.swg; backlog/design.safety.md

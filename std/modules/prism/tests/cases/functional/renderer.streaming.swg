@@ -1002,17 +1002,14 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(renderer.rayScene.materials[0].textures[0] == color)
     Swag.require(renderer.rayScene.materials[0].textures[2] == data)
 
-    // The levels are read once a pass has seen their header. Under the JIT a read ends inside its
-    // request, so the first pass can publish an image.
-    for _ in 2
+    // The levels are read once a pass has seen their header, and a pass that finds the planner still at
+    // work publishes nothing: pass until an image arrives, however long the loader and the planner take.
+    Threading.waitUntil("the first image is published", func|renderer = ref renderer, streaming|()->bool
     {
         waitForStreamLoader(ref streaming.loader)
         expect renderer.pumpImages()
-        if streaming.changes
-        {
-            break
-        }
-    }
+        return streaming.changes != 0
+    })
 
     Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
     Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)
@@ -1021,7 +1018,12 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(renderer.rayScene.materials[0].textures[2] == renderer.dataEntries[0].index)
     Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].x == renderer.dataEntries[0].index)
 
-    expect renderer.pumpImages()
+    Threading.waitUntil("the second image is published", func|renderer = ref renderer, streaming|()->bool
+    {
+        expect renderer.pumpImages()
+        return streaming.changes >= 2
+    })
+
     Swag.require(streaming.changes == 2 and streaming.residentBytes == 4 * TailBytes)
     Swag.require(renderer.colorEntries[1].index != waiting)
 }

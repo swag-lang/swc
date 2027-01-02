@@ -106,14 +106,17 @@ private impl SlotPromoter
         .origins.resize(function.values.count)
         for ref inst in function.code
         {
-            if inst.op == .SlotAddress and (.writes.counts[inst.dst] == 1 or .isForDevice)
+            // A parameter can hold another address before the first instruction writes it.
+            if inst.op == .SlotAddress and (.writes.counts[inst.dst] == 1 or inst.dst >= function.paramCount)
             {
                 .origins[inst.dst] = {inst.a, inst.imm}
             }
         }
 
         // Both ways of a choice can compute the same address, which then follows the choice.
-        for ref inst in function.code where .isForDevice and writesValue(inst) and .writes.counts[inst.dst] != 1
+        for ref inst in function.code where inst.dst >= function.paramCount and
+                                            writesValue(inst) and
+                                            .writes.counts[inst.dst] != 1
         {
             let origin = ref .origins[inst.dst]
             if inst.op != .SlotAddress or inst.a != origin.slot or inst.imm != origin.offset
@@ -209,6 +212,14 @@ private impl SlotPromoter
         {
             switch inst.op
             {
+            case .SlotAddress:
+
+                // An unknown value can still point here on one of its paths.
+                if .origins[inst.dst].slot == NoValue
+                {
+                    .slots[inst.a].isKept = true
+                }
+
             case .Load, .Store:
                 .access(function, inst)
                 if inst.op == .Store

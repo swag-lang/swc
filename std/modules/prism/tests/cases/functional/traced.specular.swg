@@ -70,6 +70,7 @@ const ReadSpecular = """
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
 
     let target = expect gpu.createTarget({width: 32, height: 24})
     defer gpu.destroyTarget(target)

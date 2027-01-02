@@ -1,4 +1,1601 @@
 {
   "format": 1,
-  "measurements": []
+  "measurements": [
+    {
+      "program": "nbody",
+      "revision": "cf1dc2d8a7e7559e1604b1be398fa85537536b5d",
+      "measured_utc": "2027-01-02T08:35:45.607664+00:00",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu_quota": "400000 100000",
+      "memory_limit": "17179869184",
+      "thread_settings": {
+        "SWAG_RUNTIME_THREADS": null,
+        "GOMAXPROCS": null
+      },
+      "compiler_overrides": {
+        "GOFLAGS": false,
+        "GOOS": false,
+        "GOARCH": false,
+        "GOAMD64": false,
+        "CGO_ENABLED": false,
+        "RUSTFLAGS": false,
+        "CARGO_ENCODED_RUSTFLAGS": false,
+        "RUSTC_WRAPPER": false,
+        "CC": false,
+        "CXX": false,
+        "CFLAGS": false,
+        "CXXFLAGS": false,
+        "CPPFLAGS": false,
+        "LDFLAGS": false,
+        "CPATH": false,
+        "LIBRARY_PATH": false,
+        "LD_LIBRARY_PATH": false
+      },
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "cpu": 2,
+      "runs": 5,
+      "tools": {
+        "swc": {
+          "version": "Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02)\nCompiler:\n  Executable: /workspace/performance-bench-run/tools/compiler/swc/.output/release/swc\n  Compiler build: release\n  Host OS: linux\n  Host CPU: x64\n  Native target: linux / x86_64\n  Build configurations: safe|release\n  Source files: .swg (module source), .swgs (runnable script)\n  Linker: integrated; it needs no tool and no library of the system\nInstallation:\n  Resources: /workspace/performance-bench-run [present]\n  Runtime: /workspace/performance-bench-run/runtime [present]\n  Standard library: /workspace/performance-bench-run/std [present]\n  Standard artifacts: /workspace/performance-bench-run/std/.output [absent]\n  Documentation: /workspace/performance-bench-run/site [present]\n  Examples: /workspace/performance-bench-run/examples [present]\n  Applications: /workspace/performance-bench-run/apps [present]\n  Library lookup: from the directory of the compiler and those above, then from the current one, then SWAG_PATH\nStandard modules:\n  Source modules: audio, compiler, core, gpu, gui, linux, net, pixel, prism, screen, truetype, video, win32\n  Availability: a program takes them in from their sources\nCaches:\n  Scripts: /home/agent/.cache/swag/scripts [present]\n  Syntax of the modules: /home/agent/.cache/swag/scripts/modules [absent]\n  Preview cleanup: swc clean --cache --dry-run\nProject:\n  Project folders: use swc info --workspace <path> or swc info --module <path>\nEnvironment:\n  Current directory: /workspace/performance-bench-run [present]\n  Temporary directory: /workspace/performance-bench-data/tmp [present]\n  SWAG_PATH: /workspace/performance-bench-run\n  TEMP: (not set)\n  TMP: (not set)",
+          "sha256": "0145384d9458fe5a2d7a3766b5eab13151f0088e65efc54b54eceff284ed7fe9"
+        },
+        "gcc": {
+          "version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+          "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+        },
+        "clang": {
+          "version": "clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/performance-toolchains/llvm/LLVM-19.1.7-Linux-X64/bin",
+          "sha256": "c57e2928bc629e58da157867bb9af550edfc1195e7b003edfcfecd57faf2b71b"
+        },
+        "rustc": {
+          "version": "rustc 1.85.1 (4eb161250 2025-03-15)",
+          "sha256": "f8d033fd72e878ec60493788c8bffec2e6c154dcab6f0cb4c145af8ada26a7ed"
+        },
+        "go": {
+          "version": "go version go1.24.4 linux/amd64",
+          "sha256": "840bce163ff63654d229423e145e04429244ea2f990b71f67a0426ec380dbc1a"
+        }
+      },
+      "build_options": {
+        "swag": [
+          "-bc",
+          "release"
+        ],
+        "safe": [
+          "-bc",
+          "safe"
+        ],
+        "gcc-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "gcc-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "clang-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "clang-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "rustc-O": [
+          "-C",
+          "opt-level=3"
+        ],
+        "go": [
+          "build"
+        ]
+      },
+      "runner_files": {
+        "run.py": "5d8338016e6a01fe555307a5bdb6409cd628b461b78ec419f78d03ed408dd904",
+        "compile_time.py": "85d4fb843d679610c24b025f52bb123313cb179fa247f42ee88b60ac3c8588ae",
+        "sample_trace.py": "c245490c2edd10c0b21478f9cd9cab88cc91731790bc6034cfcb84bee478f0cc",
+        "gen_compile_test.py": "3bc6022512731a9631c7b8514a0da4f969b9428f795b0301582cafc0ad1a5781"
+      },
+      "builds": {
+        "swag": {
+          "source_sha256": "48b9ef8b3833387562f2492614a46b48739a7121658333ff6247e21910dcc4b1",
+          "executable_sha256": "14b2e414bb04d11655a6c34b4df8b3276f532901fe6e2652ae737962bbdb35c5"
+        },
+        "safe": {
+          "source_sha256": "48b9ef8b3833387562f2492614a46b48739a7121658333ff6247e21910dcc4b1",
+          "executable_sha256": "58509885c41214c929eebca323015df50b5944b9bca50f127b88d0874e654122"
+        },
+        "gcc-O2": {
+          "source_sha256": "3053ab14402f0e176db17d1b13db53858f435207ecc55d934aa2d80f9f671121",
+          "executable_sha256": "0ef1451cad69584638bc3361f9857508de42afd9e2bbfe6973a85b71a58f78ed"
+        },
+        "gcc-O3-v3": {
+          "source_sha256": "3053ab14402f0e176db17d1b13db53858f435207ecc55d934aa2d80f9f671121",
+          "executable_sha256": "2e127d6ddb38d4c5bf5f967e265bdab67d4390ba2533370ebbf33d4757b831be"
+        },
+        "clang-O2": {
+          "source_sha256": "3053ab14402f0e176db17d1b13db53858f435207ecc55d934aa2d80f9f671121",
+          "executable_sha256": "5f74bf56a8e9a750b2ecbb09d1cfb2c092cf06890ee77687480b88f8372be043"
+        },
+        "clang-O3-v3": {
+          "source_sha256": "3053ab14402f0e176db17d1b13db53858f435207ecc55d934aa2d80f9f671121",
+          "executable_sha256": "0ddc8a26a271ab24520206b461e120a4e115e805a0cd2fe07b21b9784a25ac66"
+        },
+        "rustc-O": {
+          "source_sha256": "78814aa31ad8295b3b0dffe0bc36960696ff5f7cb504bcad83ced73a25073d69",
+          "executable_sha256": "04386d6a5f3bbea2eb8d4f3accb12351bb8a03daf80a0e5e500adca52d835e2d"
+        },
+        "go": {
+          "source_sha256": "6d365df70a87f64c55b5e00fbf28624f1a5786ffa1c6165cf5af24735b695e16",
+          "executable_sha256": "5ece67690e70b555a09bf06105be644f150424c3c691b2826acadfebe48110c5"
+        }
+      },
+      "warmups": {
+        "swag": {
+          "seconds": 0.6589993360012159,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "safe": {
+          "seconds": 0.8702245690001291,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "gcc-O2": {
+          "seconds": 0.9259301149995736,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "gcc-O3-v3": {
+          "seconds": 0.796074891999524,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "clang-O2": {
+          "seconds": 1.0266054189996794,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "clang-O3-v3": {
+          "seconds": 0.6490607649993763,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "rustc-O": {
+          "seconds": 0.7196726100009982,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        },
+        "go": {
+          "seconds": 1.6085140250015684,
+          "stdout": "-9690518\n",
+          "stderr": ""
+        }
+      },
+      "samples": {
+        "swag": [
+          {
+            "seconds": 0.6621083800000633,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7910467339988827,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7253289220006991,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6413460639996629,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6492641389995697,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "safe": [
+          {
+            "seconds": 1.0194112150002184,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.1336032430008345,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.8387430369984941,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.2223521289997734,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.122371090001252,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O2": [
+          {
+            "seconds": 0.8551799619999656,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.122907942000893,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.8653099950006435,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.5676559780004027,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.9830019509990962,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O3-v3": [
+          {
+            "seconds": 0.8306695600003877,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.9055610930008697,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.8276559090008959,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.854016324999975,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.8288039449998905,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O2": [
+          {
+            "seconds": 0.9648623690009117,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.971192830000291,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.9030965740003012,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.2917752560006193,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.972704830001021,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O3-v3": [
+          {
+            "seconds": 0.722374906999903,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.69155366799896,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6599546479992568,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7791735969985893,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6349235529996804,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "rustc-O": [
+          {
+            "seconds": 0.7746238439995068,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7634846900000412,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6898561060006614,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7853213599992159,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.7079918999988877,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ],
+        "go": [
+          {
+            "seconds": 1.5442148090005503,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.4677835879992926,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.8080446289986867,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.51449797100031,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 1.44871470399994,
+            "stdout": "-9690518\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "id": "af3398be3f2822b32e333afbf5abb835f49c4d84a69aac1c6d31a12be56bc09f"
+    },
+    {
+      "program": "imix",
+      "revision": "cf1dc2d8a7e7559e1604b1be398fa85537536b5d",
+      "measured_utc": "2027-01-02T08:35:45.607664+00:00",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu_quota": "400000 100000",
+      "memory_limit": "17179869184",
+      "thread_settings": {
+        "SWAG_RUNTIME_THREADS": null,
+        "GOMAXPROCS": null
+      },
+      "compiler_overrides": {
+        "GOFLAGS": false,
+        "GOOS": false,
+        "GOARCH": false,
+        "GOAMD64": false,
+        "CGO_ENABLED": false,
+        "RUSTFLAGS": false,
+        "CARGO_ENCODED_RUSTFLAGS": false,
+        "RUSTC_WRAPPER": false,
+        "CC": false,
+        "CXX": false,
+        "CFLAGS": false,
+        "CXXFLAGS": false,
+        "CPPFLAGS": false,
+        "LDFLAGS": false,
+        "CPATH": false,
+        "LIBRARY_PATH": false,
+        "LD_LIBRARY_PATH": false
+      },
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "cpu": 2,
+      "runs": 5,
+      "tools": {
+        "swc": {
+          "version": "Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02)\nCompiler:\n  Executable: /workspace/performance-bench-run/tools/compiler/swc/.output/release/swc\n  Compiler build: release\n  Host OS: linux\n  Host CPU: x64\n  Native target: linux / x86_64\n  Build configurations: safe|release\n  Source files: .swg (module source), .swgs (runnable script)\n  Linker: integrated; it needs no tool and no library of the system\nInstallation:\n  Resources: /workspace/performance-bench-run [present]\n  Runtime: /workspace/performance-bench-run/runtime [present]\n  Standard library: /workspace/performance-bench-run/std [present]\n  Standard artifacts: /workspace/performance-bench-run/std/.output [absent]\n  Documentation: /workspace/performance-bench-run/site [present]\n  Examples: /workspace/performance-bench-run/examples [present]\n  Applications: /workspace/performance-bench-run/apps [present]\n  Library lookup: from the directory of the compiler and those above, then from the current one, then SWAG_PATH\nStandard modules:\n  Source modules: audio, compiler, core, gpu, gui, linux, net, pixel, prism, screen, truetype, video, win32\n  Availability: a program takes them in from their sources\nCaches:\n  Scripts: /home/agent/.cache/swag/scripts [present]\n  Syntax of the modules: /home/agent/.cache/swag/scripts/modules [absent]\n  Preview cleanup: swc clean --cache --dry-run\nProject:\n  Project folders: use swc info --workspace <path> or swc info --module <path>\nEnvironment:\n  Current directory: /workspace/performance-bench-run [present]\n  Temporary directory: /workspace/performance-bench-data/tmp [present]\n  SWAG_PATH: /workspace/performance-bench-run\n  TEMP: (not set)\n  TMP: (not set)",
+          "sha256": "0145384d9458fe5a2d7a3766b5eab13151f0088e65efc54b54eceff284ed7fe9"
+        },
+        "gcc": {
+          "version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+          "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+        },
+        "clang": {
+          "version": "clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/performance-toolchains/llvm/LLVM-19.1.7-Linux-X64/bin",
+          "sha256": "c57e2928bc629e58da157867bb9af550edfc1195e7b003edfcfecd57faf2b71b"
+        },
+        "rustc": {
+          "version": "rustc 1.85.1 (4eb161250 2025-03-15)",
+          "sha256": "f8d033fd72e878ec60493788c8bffec2e6c154dcab6f0cb4c145af8ada26a7ed"
+        },
+        "go": {
+          "version": "go version go1.24.4 linux/amd64",
+          "sha256": "840bce163ff63654d229423e145e04429244ea2f990b71f67a0426ec380dbc1a"
+        }
+      },
+      "build_options": {
+        "swag": [
+          "-bc",
+          "release"
+        ],
+        "safe": [
+          "-bc",
+          "safe"
+        ],
+        "gcc-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "gcc-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "clang-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "clang-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "rustc-O": [
+          "-C",
+          "opt-level=3"
+        ],
+        "go": [
+          "build"
+        ]
+      },
+      "runner_files": {
+        "run.py": "5d8338016e6a01fe555307a5bdb6409cd628b461b78ec419f78d03ed408dd904",
+        "compile_time.py": "85d4fb843d679610c24b025f52bb123313cb179fa247f42ee88b60ac3c8588ae",
+        "sample_trace.py": "c245490c2edd10c0b21478f9cd9cab88cc91731790bc6034cfcb84bee478f0cc",
+        "gen_compile_test.py": "3bc6022512731a9631c7b8514a0da4f969b9428f795b0301582cafc0ad1a5781"
+      },
+      "builds": {
+        "swag": {
+          "source_sha256": "25dff93317a089f78f49357b687272eb55988a71b9de1516541eb319c2253f0a",
+          "executable_sha256": "a48fe13fa516049aa41a8f1564d45e5485648c5c6880ca0d574c2ec8597117bc"
+        },
+        "safe": {
+          "source_sha256": "25dff93317a089f78f49357b687272eb55988a71b9de1516541eb319c2253f0a",
+          "executable_sha256": "9f816565701e60b3d273d508393c4d49d6c87f44949e5aec02aa4741dcc6b554"
+        },
+        "gcc-O2": {
+          "source_sha256": "9710f7b64056b7f71472a65cc75b55b9ed85393a48ddb2e8cd71dcc41478180e",
+          "executable_sha256": "7652e2188c440c900d1456ef83e9e5d2f42f6485b50492d1966e52e200a840a7"
+        },
+        "gcc-O3-v3": {
+          "source_sha256": "9710f7b64056b7f71472a65cc75b55b9ed85393a48ddb2e8cd71dcc41478180e",
+          "executable_sha256": "b9c4d3838429026abccf77e9817170a813bf23e03afee644cc1e748705edda5c"
+        },
+        "clang-O2": {
+          "source_sha256": "9710f7b64056b7f71472a65cc75b55b9ed85393a48ddb2e8cd71dcc41478180e",
+          "executable_sha256": "b17bff965f5b5b3250951c6b38e5a863a1d5c5c7f0e2f702421cdd46518aa844"
+        },
+        "clang-O3-v3": {
+          "source_sha256": "9710f7b64056b7f71472a65cc75b55b9ed85393a48ddb2e8cd71dcc41478180e",
+          "executable_sha256": "ba237b31e4bb87dff5d781ab376df9ab71b8a80e5a8bce3426852395d44a4e07"
+        },
+        "rustc-O": {
+          "source_sha256": "eb9a80479cd93e6c6a8d2b389195176b1e427cec612206c48a0964fbb4c272f5",
+          "executable_sha256": "97f2bd5d30b3deef5972ba5f33634b6f48d7184088f4ba557b882047254e5716"
+        },
+        "go": {
+          "source_sha256": "ad68315f778d05e1daaf8271d52c2588493e9184343f33b4d29cf60a83c5b44e",
+          "executable_sha256": "bc327f5bd67eec05cf9557cf1d8005102046fd1df0a18a4307f43d3f0d8bde7a"
+        }
+      },
+      "warmups": {
+        "swag": {
+          "seconds": 0.10867278899968369,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "safe": {
+          "seconds": 0.5688689140006318,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "gcc-O2": {
+          "seconds": 0.14853669800140779,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "gcc-O3-v3": {
+          "seconds": 0.10772115600047982,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "clang-O2": {
+          "seconds": 0.12243794000096386,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "clang-O3-v3": {
+          "seconds": 0.12256084500040743,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "rustc-O": {
+          "seconds": 0.12820986900078424,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        },
+        "go": {
+          "seconds": 0.5753717490006238,
+          "stdout": "212299852748\n",
+          "stderr": ""
+        }
+      },
+      "samples": {
+        "swag": [
+          {
+            "seconds": 0.20823922799900174,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.1012236379992828,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.09302677399864479,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.09239946399975452,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.09784349700021266,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "safe": [
+          {
+            "seconds": 0.5619718010002543,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5635758750013338,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6217794229996798,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6097814539989486,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6289286999999604,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O2": [
+          {
+            "seconds": 0.13984687300035148,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.14156620699941413,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.14682400600031542,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.15735227600089274,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.14916645199991763,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O3-v3": [
+          {
+            "seconds": 0.10978076899846201,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.1060656879999442,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.10183727299954626,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.10036155600027996,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.09771901299973251,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O2": [
+          {
+            "seconds": 0.12925793300018995,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12294248699981836,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12054281500059005,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12911900300059642,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.13162493399977393,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O3-v3": [
+          {
+            "seconds": 0.12930392999987816,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12433153999882052,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12882080700001097,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12001976299870876,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12844001399935223,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "rustc-O": [
+          {
+            "seconds": 0.13892085400038923,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.13092523399973288,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.13448416000028374,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.12925978600105736,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.14647669999976642,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ],
+        "go": [
+          {
+            "seconds": 0.5713289129998884,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5904087849994539,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5740014450002491,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5812730159996136,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.641720666000765,
+            "stdout": "212299852748\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "id": "9bf4e73fb20321e439323344cf88642279863a1c9fb6587a336b0564501be21f"
+    },
+    {
+      "program": "queens",
+      "revision": "cf1dc2d8a7e7559e1604b1be398fa85537536b5d",
+      "measured_utc": "2027-01-02T08:35:45.607664+00:00",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu_quota": "400000 100000",
+      "memory_limit": "17179869184",
+      "thread_settings": {
+        "SWAG_RUNTIME_THREADS": null,
+        "GOMAXPROCS": null
+      },
+      "compiler_overrides": {
+        "GOFLAGS": false,
+        "GOOS": false,
+        "GOARCH": false,
+        "GOAMD64": false,
+        "CGO_ENABLED": false,
+        "RUSTFLAGS": false,
+        "CARGO_ENCODED_RUSTFLAGS": false,
+        "RUSTC_WRAPPER": false,
+        "CC": false,
+        "CXX": false,
+        "CFLAGS": false,
+        "CXXFLAGS": false,
+        "CPPFLAGS": false,
+        "LDFLAGS": false,
+        "CPATH": false,
+        "LIBRARY_PATH": false,
+        "LD_LIBRARY_PATH": false
+      },
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "cpu": 2,
+      "runs": 5,
+      "tools": {
+        "swc": {
+          "version": "Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02)\nCompiler:\n  Executable: /workspace/performance-bench-run/tools/compiler/swc/.output/release/swc\n  Compiler build: release\n  Host OS: linux\n  Host CPU: x64\n  Native target: linux / x86_64\n  Build configurations: safe|release\n  Source files: .swg (module source), .swgs (runnable script)\n  Linker: integrated; it needs no tool and no library of the system\nInstallation:\n  Resources: /workspace/performance-bench-run [present]\n  Runtime: /workspace/performance-bench-run/runtime [present]\n  Standard library: /workspace/performance-bench-run/std [present]\n  Standard artifacts: /workspace/performance-bench-run/std/.output [absent]\n  Documentation: /workspace/performance-bench-run/site [present]\n  Examples: /workspace/performance-bench-run/examples [present]\n  Applications: /workspace/performance-bench-run/apps [present]\n  Library lookup: from the directory of the compiler and those above, then from the current one, then SWAG_PATH\nStandard modules:\n  Source modules: audio, compiler, core, gpu, gui, linux, net, pixel, prism, screen, truetype, video, win32\n  Availability: a program takes them in from their sources\nCaches:\n  Scripts: /home/agent/.cache/swag/scripts [present]\n  Syntax of the modules: /home/agent/.cache/swag/scripts/modules [absent]\n  Preview cleanup: swc clean --cache --dry-run\nProject:\n  Project folders: use swc info --workspace <path> or swc info --module <path>\nEnvironment:\n  Current directory: /workspace/performance-bench-run [present]\n  Temporary directory: /workspace/performance-bench-data/tmp [present]\n  SWAG_PATH: /workspace/performance-bench-run\n  TEMP: (not set)\n  TMP: (not set)",
+          "sha256": "0145384d9458fe5a2d7a3766b5eab13151f0088e65efc54b54eceff284ed7fe9"
+        },
+        "gcc": {
+          "version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+          "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+        },
+        "clang": {
+          "version": "clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/performance-toolchains/llvm/LLVM-19.1.7-Linux-X64/bin",
+          "sha256": "c57e2928bc629e58da157867bb9af550edfc1195e7b003edfcfecd57faf2b71b"
+        },
+        "rustc": {
+          "version": "rustc 1.85.1 (4eb161250 2025-03-15)",
+          "sha256": "f8d033fd72e878ec60493788c8bffec2e6c154dcab6f0cb4c145af8ada26a7ed"
+        },
+        "go": {
+          "version": "go version go1.24.4 linux/amd64",
+          "sha256": "840bce163ff63654d229423e145e04429244ea2f990b71f67a0426ec380dbc1a"
+        }
+      },
+      "build_options": {
+        "swag": [
+          "-bc",
+          "release"
+        ],
+        "safe": [
+          "-bc",
+          "safe"
+        ],
+        "gcc-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "gcc-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "clang-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "clang-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "rustc-O": [
+          "-C",
+          "opt-level=3"
+        ],
+        "go": [
+          "build"
+        ]
+      },
+      "runner_files": {
+        "run.py": "5d8338016e6a01fe555307a5bdb6409cd628b461b78ec419f78d03ed408dd904",
+        "compile_time.py": "85d4fb843d679610c24b025f52bb123313cb179fa247f42ee88b60ac3c8588ae",
+        "sample_trace.py": "c245490c2edd10c0b21478f9cd9cab88cc91731790bc6034cfcb84bee478f0cc",
+        "gen_compile_test.py": "3bc6022512731a9631c7b8514a0da4f969b9428f795b0301582cafc0ad1a5781"
+      },
+      "builds": {
+        "swag": {
+          "source_sha256": "97198c5f35576421980d6f6a6cf60f2aefb2be86ae4db8fc41f9c34c356edb31",
+          "executable_sha256": "0810e0204a8712f9fc29e5d5d000e1cc516d77a8572a2698519d950036964186"
+        },
+        "safe": {
+          "source_sha256": "97198c5f35576421980d6f6a6cf60f2aefb2be86ae4db8fc41f9c34c356edb31",
+          "executable_sha256": "d5f71a2153cf533db930e1f7347a41e0c08806429d6a6049685025a612e10d2f"
+        },
+        "gcc-O2": {
+          "source_sha256": "fd82a56ad83c18612904b1e48257efc337138a6efbb34380863bac42b0ed8d39",
+          "executable_sha256": "7051c951fea71051b1fe7324c4d6fef199b1d0c1c67824d18b7dd00bf2f36512"
+        },
+        "gcc-O3-v3": {
+          "source_sha256": "fd82a56ad83c18612904b1e48257efc337138a6efbb34380863bac42b0ed8d39",
+          "executable_sha256": "343fa6fea9d898ca1cda734f1793b66a7deb85456ae1362a0bb0667344f97ca8"
+        },
+        "clang-O2": {
+          "source_sha256": "fd82a56ad83c18612904b1e48257efc337138a6efbb34380863bac42b0ed8d39",
+          "executable_sha256": "96dbcf0f6f718bc89340e225e75c695a101c269866e3ba11010e85d1324c9ee1"
+        },
+        "clang-O3-v3": {
+          "source_sha256": "fd82a56ad83c18612904b1e48257efc337138a6efbb34380863bac42b0ed8d39",
+          "executable_sha256": "790955d37e87db3d4f23d7f3f6b59cbff3b1fc26d80c82055e235ab1635a0585"
+        },
+        "rustc-O": {
+          "source_sha256": "b4a7caf982f6e2cf46f556d30ac11221bd12cfafbc8db03835e34e53bc9bc8c4",
+          "executable_sha256": "1d017bd2013e8aef1e6bb3a693ecd612a7a1df1ba0fa9f47fef5fa02fbe84859"
+        },
+        "go": {
+          "source_sha256": "8066997d836990ad95b35c7c9a9385df81f2365802369429748d26f9ac42ecf1",
+          "executable_sha256": "bf5f0227ad106feec72b74328a36804057315e095ad990954ca5d1ab6b2850e3"
+        }
+      },
+      "warmups": {
+        "swag": {
+          "seconds": 0.37900079599967285,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "safe": {
+          "seconds": 0.3386657250011922,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "gcc-O2": {
+          "seconds": 0.391830619000757,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "gcc-O3-v3": {
+          "seconds": 0.31042683299892815,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "clang-O2": {
+          "seconds": 0.3681378550008958,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "clang-O3-v3": {
+          "seconds": 0.3186180669999885,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "rustc-O": {
+          "seconds": 0.3884442520011362,
+          "stdout": "365596\n",
+          "stderr": ""
+        },
+        "go": {
+          "seconds": 0.3826121519996377,
+          "stdout": "365596\n",
+          "stderr": ""
+        }
+      },
+      "samples": {
+        "swag": [
+          {
+            "seconds": 0.4403445649986679,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3557740180003748,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.38489560000016354,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.37753531399903295,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3761561020000954,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "safe": [
+          {
+            "seconds": 0.34484225699998206,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3414846140003647,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.35618973200143955,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3578903990000981,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.48998979099997086,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O2": [
+          {
+            "seconds": 0.34433662599985837,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.36589597900092485,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.36674476799998956,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.37755882799865503,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.373725101000673,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O3-v3": [
+          {
+            "seconds": 0.3112963839994336,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3161859009996988,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3157057190001069,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.32332041900008335,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3129535490006674,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O2": [
+          {
+            "seconds": 0.3699930340007995,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4482866930011369,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.42216758300128276,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.38157976799993776,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3863464890000614,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O3-v3": [
+          {
+            "seconds": 0.33508554400032153,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3774486689999321,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3224465049988794,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3248962159996154,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.32157120300144015,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "rustc-O": [
+          {
+            "seconds": 0.4002702950001549,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.48145337800087873,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.38225271700139274,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.48736250100046163,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3789356340002996,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ],
+        "go": [
+          {
+            "seconds": 0.382618352999998,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.45714807900003507,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3857316419998824,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.3862102439998125,
+            "stdout": "365596\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4148749460000545,
+            "stdout": "365596\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "id": "1a4e1136172fbaceded5b41ee3125991a0469afcb1752567265dd3827ed12c45"
+    },
+    {
+      "program": "digits",
+      "revision": "cf1dc2d8a7e7559e1604b1be398fa85537536b5d",
+      "measured_utc": "2027-01-02T08:35:45.607664+00:00",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu_quota": "400000 100000",
+      "memory_limit": "17179869184",
+      "thread_settings": {
+        "SWAG_RUNTIME_THREADS": null,
+        "GOMAXPROCS": null
+      },
+      "compiler_overrides": {
+        "GOFLAGS": false,
+        "GOOS": false,
+        "GOARCH": false,
+        "GOAMD64": false,
+        "CGO_ENABLED": false,
+        "RUSTFLAGS": false,
+        "CARGO_ENCODED_RUSTFLAGS": false,
+        "RUSTC_WRAPPER": false,
+        "CC": false,
+        "CXX": false,
+        "CFLAGS": false,
+        "CXXFLAGS": false,
+        "CPPFLAGS": false,
+        "LDFLAGS": false,
+        "CPATH": false,
+        "LIBRARY_PATH": false,
+        "LD_LIBRARY_PATH": false
+      },
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "cpu": 2,
+      "runs": 5,
+      "tools": {
+        "swc": {
+          "version": "Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02)\nCompiler:\n  Executable: /workspace/performance-bench-run/tools/compiler/swc/.output/release/swc\n  Compiler build: release\n  Host OS: linux\n  Host CPU: x64\n  Native target: linux / x86_64\n  Build configurations: safe|release\n  Source files: .swg (module source), .swgs (runnable script)\n  Linker: integrated; it needs no tool and no library of the system\nInstallation:\n  Resources: /workspace/performance-bench-run [present]\n  Runtime: /workspace/performance-bench-run/runtime [present]\n  Standard library: /workspace/performance-bench-run/std [present]\n  Standard artifacts: /workspace/performance-bench-run/std/.output [absent]\n  Documentation: /workspace/performance-bench-run/site [present]\n  Examples: /workspace/performance-bench-run/examples [present]\n  Applications: /workspace/performance-bench-run/apps [present]\n  Library lookup: from the directory of the compiler and those above, then from the current one, then SWAG_PATH\nStandard modules:\n  Source modules: audio, compiler, core, gpu, gui, linux, net, pixel, prism, screen, truetype, video, win32\n  Availability: a program takes them in from their sources\nCaches:\n  Scripts: /home/agent/.cache/swag/scripts [present]\n  Syntax of the modules: /home/agent/.cache/swag/scripts/modules [absent]\n  Preview cleanup: swc clean --cache --dry-run\nProject:\n  Project folders: use swc info --workspace <path> or swc info --module <path>\nEnvironment:\n  Current directory: /workspace/performance-bench-run [present]\n  Temporary directory: /workspace/performance-bench-data/tmp [present]\n  SWAG_PATH: /workspace/performance-bench-run\n  TEMP: (not set)\n  TMP: (not set)",
+          "sha256": "0145384d9458fe5a2d7a3766b5eab13151f0088e65efc54b54eceff284ed7fe9"
+        },
+        "gcc": {
+          "version": "gcc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+          "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+        },
+        "clang": {
+          "version": "clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/performance-toolchains/llvm/LLVM-19.1.7-Linux-X64/bin",
+          "sha256": "c57e2928bc629e58da157867bb9af550edfc1195e7b003edfcfecd57faf2b71b"
+        },
+        "rustc": {
+          "version": "rustc 1.85.1 (4eb161250 2025-03-15)",
+          "sha256": "f8d033fd72e878ec60493788c8bffec2e6c154dcab6f0cb4c145af8ada26a7ed"
+        },
+        "go": {
+          "version": "go version go1.24.4 linux/amd64",
+          "sha256": "840bce163ff63654d229423e145e04429244ea2f990b71f67a0426ec380dbc1a"
+        }
+      },
+      "build_options": {
+        "swag": [
+          "-bc",
+          "release"
+        ],
+        "safe": [
+          "-bc",
+          "safe"
+        ],
+        "gcc-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "gcc-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "clang-O2": [
+          "-O2",
+          "-lm"
+        ],
+        "clang-O3-v3": [
+          "-O3",
+          "-march=x86-64-v3",
+          "-lm"
+        ],
+        "rustc-O": [
+          "-C",
+          "opt-level=3"
+        ],
+        "go": [
+          "build"
+        ]
+      },
+      "runner_files": {
+        "run.py": "5d8338016e6a01fe555307a5bdb6409cd628b461b78ec419f78d03ed408dd904",
+        "compile_time.py": "85d4fb843d679610c24b025f52bb123313cb179fa247f42ee88b60ac3c8588ae",
+        "sample_trace.py": "c245490c2edd10c0b21478f9cd9cab88cc91731790bc6034cfcb84bee478f0cc",
+        "gen_compile_test.py": "3bc6022512731a9631c7b8514a0da4f969b9428f795b0301582cafc0ad1a5781"
+      },
+      "builds": {
+        "swag": {
+          "source_sha256": "01987357e1f4d8a2f6a6a59120a620ca91dc2917fa7a96b39160c8f91500cb1c",
+          "executable_sha256": "1af392f79dda78810c903aa7f6b5314069658b8a742271abd376a8fa4a9dea61"
+        },
+        "safe": {
+          "source_sha256": "01987357e1f4d8a2f6a6a59120a620ca91dc2917fa7a96b39160c8f91500cb1c",
+          "executable_sha256": "25623a7f4727b1324b127d7f567204221b7bb1f40368925b6e1fad514771d1de"
+        },
+        "gcc-O2": {
+          "source_sha256": "b89bc4bc8b33f0aaac075234f4adf37330f5a42f0163739ad2e948178d07e4a3",
+          "executable_sha256": "62a05e917bf9810e31478a3d82351d93843f1acf4590e3557269d4b8ef402359"
+        },
+        "gcc-O3-v3": {
+          "source_sha256": "b89bc4bc8b33f0aaac075234f4adf37330f5a42f0163739ad2e948178d07e4a3",
+          "executable_sha256": "4f467314925f78212b9128f8f7447684eedb1f0cf291735997c854cd93c5724c"
+        },
+        "clang-O2": {
+          "source_sha256": "b89bc4bc8b33f0aaac075234f4adf37330f5a42f0163739ad2e948178d07e4a3",
+          "executable_sha256": "2a495bb84a46edb2bc990513124a91ad8f0b1b9a83f5d1bb1c7261199b18bbbc"
+        },
+        "clang-O3-v3": {
+          "source_sha256": "b89bc4bc8b33f0aaac075234f4adf37330f5a42f0163739ad2e948178d07e4a3",
+          "executable_sha256": "c9c5ffc52ec8199e4afe9c6b932dabb47d7da8f22ecb4e96a6d18de9196cdb79"
+        },
+        "rustc-O": {
+          "source_sha256": "911f35849ee46c8c6b07f59c021ce30c1c259f418cfdeec854c1470622cd1bf3",
+          "executable_sha256": "4f968b1377d55c275d0f3014b80b9955657124a1052945cdf609b3853e4cc3eb"
+        },
+        "go": {
+          "source_sha256": "9a1cb3b6d6bc3dc93d83f5922f536ccc8ed7f87ea1102de2d1d7c15e4f4048e1",
+          "executable_sha256": "6a01fb3f8fa7fcdca8569162c1daeb88791c5a7d9b21d5b9557bb41c40433f49"
+        }
+      },
+      "warmups": {
+        "swag": {
+          "seconds": 0.5188087189999351,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "safe": {
+          "seconds": 0.4929029030008678,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "gcc-O2": {
+          "seconds": 0.5414418979999027,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "gcc-O3-v3": {
+          "seconds": 0.48569560600117256,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "clang-O2": {
+          "seconds": 0.5266354859995772,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "clang-O3-v3": {
+          "seconds": 0.557156312999723,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "rustc-O": {
+          "seconds": 0.45914459800042096,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        },
+        "go": {
+          "seconds": 0.591858557998421,
+          "stdout": "65211852 7951207586202378977\n",
+          "stderr": ""
+        }
+      },
+      "samples": {
+        "swag": [
+          {
+            "seconds": 0.5671201009990909,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5834399960003793,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.49835342400001537,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4582132649993582,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5128361570004927,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "safe": [
+          {
+            "seconds": 0.5007975859989529,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5093371910006681,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.48510602399983327,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4784451199993782,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5154940930005978,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O2": [
+          {
+            "seconds": 0.4453557760007243,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.46406113999910303,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4561576230007631,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.47416229100053897,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4710466729993641,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "gcc-O3-v3": [
+          {
+            "seconds": 0.47299408900107665,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4867342079996888,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4628677450000396,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5014131640000414,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.446795445999669,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O2": [
+          {
+            "seconds": 0.5488378600002761,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5066493049998826,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5030446529999608,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5228984120003588,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4819392039989907,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "clang-O3-v3": [
+          {
+            "seconds": 0.520351875000415,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.482544134998534,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5005314310001268,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.488737329000287,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6061412960007146,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "rustc-O": [
+          {
+            "seconds": 0.4727295419997972,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4726973370015912,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4583092269986082,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.46542326800044975,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.4622263359997305,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ],
+        "go": [
+          {
+            "seconds": 0.6189894149993052,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6378112399997917,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.5987216880002961,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.6221664960012276,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          },
+          {
+            "seconds": 0.615733442000419,
+            "stdout": "65211852 7951207586202378977\n",
+            "stderr": ""
+          }
+        ]
+      },
+      "id": "682badfe71bf6b04b001296923de10d1123fcc673711fd275c71a8e8ad5130dc"
+    }
+  ]
 }

@@ -262,11 +262,3 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
   agree with the reference tool. Invalid descriptors or catalog entries
   yield bounded diagnostics. This entry covers Binary metadata inspection.
 - Related: app.scope.binary.002, app.scope.binary.006
-
-### app.scope.binary.025 — Build the ZIP report from Core records
-
-- Tags: #bug #refactor #dedup #conformance #archive
-- Next: use `Compress.Zip` directory records and add the raw offsets the report needs.
-- Done when: a ZIP64 archive shows its real sizes and counts, and an invalid DOS date is rejected.
-- Evidence: `format.zip.swg` parses the directory again and reads only the ZIP64 offset.
-- Related: std.core.087

@@ -627,6 +627,75 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     Swag.require(ranges == 1 and notes == 1)
 }
 
+// A ZIP64 archive is reported with the sizes and counts of its ZIP64 records, and an impossible
+// DOS date is not shown as a date.
+#test
+{
+    let entryAt  = 64_u64
+    let extraAt  = entryAt + 46 + 5
+    let recordAt = extraAt + 28
+    let locator  = recordAt + 56
+    let endAt    = locator + 20
+
+    var bytes: Array!{u8}
+    bytes.resize(endAt + 22)
+    pokeText(ref bytes, 0, "PK\x03\x04")
+
+    poke(ref bytes, entryAt, 0x02014B50, 4)
+    poke(ref bytes, entryAt + 14, 0xFFFF, 2)     // Month 15.
+    poke(ref bytes, entryAt + 20, 0xFFFF_FFFF, 4)
+    poke(ref bytes, entryAt + 24, 0xFFFF_FFFF, 4)
+    poke(ref bytes, entryAt + 28, 5, 2)
+    poke(ref bytes, entryAt + 30, 28, 2)
+    poke(ref bytes, entryAt + 42, 0xFFFF_FFFF, 4)
+    pokeText(ref bytes, entryAt + 46, "a.bin")
+    poke(ref bytes, extraAt, 1, 2)
+    poke(ref bytes, extraAt + 2, 24, 2)
+    poke(ref bytes, extraAt + 4, 0x2_0000_0000, 8)     // Uncompressed.
+    poke(ref bytes, extraAt + 12, 0x1_0000_0000, 8)    // Compressed.
+    poke(ref bytes, extraAt + 20, 0, 8)                // Local offset.
+
+    poke(ref bytes, recordAt, 0x06064B50, 4)
+    poke(ref bytes, recordAt + 4, 44, 8)
+    poke(ref bytes, recordAt + 24, 1, 8)
+    poke(ref bytes, recordAt + 32, 1, 8)
+    poke(ref bytes, recordAt + 40, recordAt - entryAt, 8)
+    poke(ref bytes, recordAt + 48, entryAt, 8)
+
+    poke(ref bytes, locator, 0x07064B50, 4)
+    poke(ref bytes, locator + 8, recordAt, 8)
+    poke(ref bytes, locator + 16, 1, 4)
+
+    poke(ref bytes, endAt, 0x06054B50, 4)
+    poke(ref bytes, endAt + 8, 0xFFFF, 2)
+    poke(ref bytes, endAt + 10, 0xFFFF, 2)
+    poke(ref bytes, endAt + 12, 0xFFFF_FFFF, 4)
+    poke(ref bytes, endAt + 16, 0xFFFF_FFFF, 4)
+
+    let fileName = writeFixture("zip64", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Zip)
+    Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 entry"))
+    Swag.require(rowValue(ref doc.report, "TotalEntries") == "1")
+    Swag.require(rowValue(ref doc.report, "UncompressedSize") == "0x0000000200000000 (8589934592)")
+    Swag.require(rowValue(ref doc.report, "CompressedSize") == "0x0000000100000000 (4294967296)")
+    let size = unwrap findRow(ref doc.report, "UncompressedSize")
+    Swag.require(size.offset == extraAt + 4 and size.length == 8)
+    let directory = unwrap findRow(ref doc.report, "DirectoryOffset")
+    Swag.require(directory.offset == recordAt + 48)
+    Swag.require(rowValue(ref doc.report, "Modified") == Binary.texts().ui_NotDate)
+
+    // Without its ZIP64 locator, the saturated record is reported as damaged.
+    poke(ref bytes, locator, 0, 4)
+    let damagedName = writeFixture("zip64-damaged", bytes.toSlice())
+    defer discard catch File.delete(damagedName)
+    var damaged: Binary.Document
+    Swag.require(damaged.open(damagedName) and damaged.kind == .Zip)
+    Swag.require(findRow(ref damaged.report, Binary.texts().zip_BadEnd) != null)
+}
+
 // AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
 #test
 {

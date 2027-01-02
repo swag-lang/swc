@@ -350,6 +350,7 @@ zip_Ratio         compressé à %{#0}%% de sa taille
 zip_Encrypted     chiffré
 zip_Folder        dossier
 zip_NoDirectory   aucun répertoire central n'a été trouvé
+zip_BadEnd        les enregistrements de fin ne concordent pas avec le fichier
 
 wasm_Module       Module WebAssembly
 wasm_Custom       Section personnalisée

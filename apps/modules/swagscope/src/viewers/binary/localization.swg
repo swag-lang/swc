@@ -369,6 +369,7 @@ struct Texts
     zip_Encrypted:     string = "encrypted"                          // Entry whose payload is protected.
     zip_Folder:        string = "folder"                             // Entry that holds no payload.
     zip_NoDirectory:   string = "no central directory was found"     // Broken or split archive.
+    zip_BadEnd:        string = "the end records do not agree with the file"     // Damaged or split archive.
 
     wasm_Module:    string = "WebAssembly module"     // Format name of a Wasm module.
     wasm_Custom:    string = "Custom section"         // Group of a non-standard section.

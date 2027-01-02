@@ -1,3 +1,3 @@
-updated: 20270102T142459Z
-doing: Prompt 3 strict: migrate optimizer divided lane tests
-files: tests/native/optimizer/divided_lanes.swg
+updated: 20270102T142530Z
+doing: Prompt 3 strict: migrate optimizer sum offset fold test
+files: tests/native/optimizer/sum_offset_fold.swg

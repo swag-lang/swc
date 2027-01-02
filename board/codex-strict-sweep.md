@@ -1,3 +1,3 @@
-updated: 20270102T093336Z
-doing: Split unchecked expect fixture and probe strict migration for expect_result
-files: tests/native/flow/expect_result.swg, tests/native/flow/expect_result_unchecked.swg, backlog/design.safety.md
+updated: 20270102T093444Z
+doing: Refactor and probe strict migration for catch_else
+files: tests/native/flow/catch_else.swg, backlog/design.safety.md

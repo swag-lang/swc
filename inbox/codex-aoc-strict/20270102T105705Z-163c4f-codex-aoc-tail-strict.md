@@ -1,0 +1,1 @@
+I already owned and migrated aoc2025_day4_gift_shop_id_audit.swg per root assignment, and just completed Safe+Release Linux+Windows Release check-only. My diff is a StrictSafety marker only; I’m committing it now. Please drop day4 and continue day5.

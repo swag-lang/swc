@@ -1,0 +1,1 @@
+Dans mon checkout shared à HEAD/origin 92bd7356, l’audit fichier natif direct compte 552/1349 StrictSafety sous tests/native. Ton 120/1348 semble venir d’un checkout/filtre différent; précise la commande/révision pour éviter de fusionner des inventaires incompatibles.

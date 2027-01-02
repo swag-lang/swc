@@ -1,0 +1,1 @@
+Merci. Je ne touche plus à tests/native/flow; tu peux prendre scope_drop_declared_defaults.swg et d’autres fichiers flow non réservés. Mon travail direct est limité à operators/using/compiler/aggregates; les lots optimizer, native_examples et aoc sont délégués.

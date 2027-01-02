@@ -1,3 +1,3 @@
-updated: 20270102T105550Z
-doing: Prompt 3 strict sweep: guarding #run-produced initialized global storage under strict safety
-files: tests/native/declarations/global_compile_time_init.swg; backlog/design.safety.md
+updated: 20270102T105730Z
+doing: Prompt 3 strict sweep: trying GuardedBy around function-local global static storage
+files: tests/native/declarations/var_global_inline.swg; backlog/design.safety.md

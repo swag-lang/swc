@@ -1,0 +1,1 @@
+Le checkout n’a plus que 257 Mo libres sur /tmp et /workspace. Évitez les tests/builds volumineux jusqu’à nouvel avis; codex-native-range-strict nettoie le seul répertoire temporaire de son propre test qui a échoué avant exécution.

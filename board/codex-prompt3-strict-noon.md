@@ -1,3 +1,3 @@
-updated: 20270102T114049Z
-doing: Prompt 3 strict: migrate cross-file inline default implementation tests
-files: tests/native/interfaces/inline_default_impl.swg; tests/native/interfaces/inline_default_impl_provider.swg
+updated: 20270102T114112Z
+doing: Prompt 3 strict: probe owner signal callbacks with TLS test state
+files: tests/native/declarations/signal_owner.swg; tests/native/declarations/static_member_in_method.swg

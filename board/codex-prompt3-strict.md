@@ -1,3 +1,3 @@
-updated: 20270102T040903Z
-doing: Migrate SwagVault options access functional test toward strict safety
-files: apps/modules/swagvault/tests/cases/functional/options.access.swg
+updated: 20270102T042030Z
+doing: Migrate and validate remaining strict-safe tests and scripts
+files: std/modules/gui/tests; std/modules/video/tests; apps/modules/swagscope/tests; apps/modules/swagcapture/tests; examples/scripts

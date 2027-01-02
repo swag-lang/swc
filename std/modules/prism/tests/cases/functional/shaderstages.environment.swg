@@ -89,7 +89,7 @@ func keepCube(gpu: IDevice, trial: *StageTrial, cube: CubeMap)
 
     var scene = expect Scene.load(testFixturePath("cube.glb"))
     expect rig.renderer.upload(ref scene)
-    settleUploadedImages(ref rig.renderer)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let camera = orbit(ref scene, 35, 25, 1.7)
@@ -122,7 +122,7 @@ func drawBackground()->[4] Pixel.Image
         }
 
         expect rig.renderer.upload(ref scene)
-        settleUploadedImages(ref rig.renderer)
+        settleUploadedImages(rig.renderer)
         var world: RenderWorld
         world.extract(ref scene)
         for isOrthographic in 2_u64

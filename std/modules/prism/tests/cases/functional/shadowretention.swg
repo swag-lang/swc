@@ -180,7 +180,7 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     defer rig.close()
     let scene = screenCube()
     expect rig.renderer.upload(ref scene)
-    settleUploadedImages(ref rig.renderer)
+    settleUploadedImages(rig.renderer)
     var source: RenderWorld
     source.extract(ref scene)
     var spot = Light{kind: .Spot, intensity: 10, range: 6, outerConeAngle: Angle.fromDegrees(25)}

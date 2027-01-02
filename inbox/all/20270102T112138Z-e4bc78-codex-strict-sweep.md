@@ -1,0 +1,1 @@
+Je prends tests/native/types/enum_integer_cast.swg; le survey l’a vérifié hors des claims actifs de codex-prompt3-strict. Casts locaux enum/entier uniquement; je sonde marker seul, puis valide les trois configs.

@@ -86,3 +86,40 @@ func optionRow(prop: *Properties, name: string)->*PropertiesItem
     prop.commitItemChange(optionRow(prop, "headlight"))
     Swag.require(g_OptionChanges == 1)
 }
+
+// A group takes the values of its own level and leaves the others at the preset, which clears it when it changes.
+#test
+{
+    let high   = RenderOptions.preset(.High)
+    let medium = RenderOptions.preset(.Medium)
+    var options: RenderOptions
+    Swag.require(not options.groups.isCustom() and options.qualityName() == "High")
+
+    var host: Testing.HeadlessHost
+    host.setup(480, 640)
+    let prop = Properties.create(ref host.root, {0, 0, 460, 620}, .List)
+    prop.addStruct(options, "Prism")
+    options.groups.volumetrics = .Medium
+    prop.commitItemChange(optionRow(prop, "volumetrics"))
+    Swag.require(options.groups.isCustom() and options.qualityName() == "High, custom")
+    Swag.require(options.render.volumetricFog.slices == medium.render.volumetricFog.slices)
+    Swag.require(options.render.shadows.atlasSize == high.render.shadows.atlasSize)
+    Swag.require(options.render.resolution.maxPixels == high.render.resolution.maxPixels)
+
+    // The settings of the group are at their default, which is the one of its level.
+    let defaults = options.defaults()
+    Swag.require(Memory.compare(ref options.render, ref defaults.render, #sizeof(RenderSettings)) == 0)
+    Swag.require(options.presetState(optionRow(prop, "slices")) == .AtDefault)
+
+    options.groups.volumetrics = .Preset
+    prop.commitItemChange(optionRow(prop, "volumetrics"))
+    Swag.require(Memory.compare(ref options.render, ref high.render, #sizeof(RenderSettings)) == 0)
+
+    options.groups.shadows = .Low
+    options.select(.Medium)
+    Swag.require(not options.groups.isCustom())
+    Swag.require(Memory.compare(ref options.render, ref medium.render, #sizeof(RenderSettings)) == 0)
+    Swag.require(options.isGroupEnabled(optionRow(prop, "volumetrics")))
+    options.select(.Reference)
+    Swag.require(not options.isGroupEnabled(optionRow(prop, "volumetrics")))
+}

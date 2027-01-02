@@ -169,7 +169,7 @@ of OBJ and FBX files are left out and counted in [[Prism.Scene.skippedPrimitives
 ## Show the settings of a view
 
 [[Prism.RenderOptions]] lists every render setting for a [[Gui.Properties]] grid, with a quality
-preset first, and [[Prism.ViewOptions]] edits the settings of one live view. Prism builds the
+preset first, then the level of each [[Prism.QualityGroup]], and [[Prism.ViewOptions]] edits the settings of one live view. Prism builds the
 rows; the application places them in its own options, a panel or a dialog. A setting marked
 [[Prism.AppliesOnLoad]] never reloads the scene: its row says it applies to the next one.
 

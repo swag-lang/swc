@@ -14,7 +14,8 @@ const HighQualitySettings: RenderSettings = #run
 //
 // Add it to a [[Gui.Properties]] with [[Gui.Properties.addStruct]]: its rows are grouped by
 // subject, the quality preset comes first, and a row is at its default when it holds the value
-// of the selected preset. Choosing another preset sets every rendering setting it governs.
+// of the selected preset, or of the level of its group. Choosing another preset sets every rendering
+// setting it governs, and the level of a group sets those of that part of the frame.
 // Settings marked [[Prism.AppliesOnLoad]] say so under their name. An application keeps one as
 // the defaults of its views, serializes it with its own state, and applies it to a view with
 // [[Prism.RenderOptions.applyTo]]. To edit the settings of one view live, use [[Prism.ViewOptions]].
@@ -24,6 +25,9 @@ struct RenderOptions
     {
         #[Properties.Name("Quality Preset"), Properties.Description("Sets every rendering setting to a preset, each of which can then be adjusted.")]
         quality: RenderQuality = .High
+
+        #[Properties.Name("Quality by Group"), Properties.Description("Sets a part of the frame at another level than the preset.")]
+        groups: QualityGroups     // Level of each part of the frame. Choosing a preset gives its level to all of them.
 
         using render: RenderSettings = HighQualitySettings     // Settings of the renderer.
 
@@ -42,11 +46,49 @@ impl RenderOptions
         return result
     }
 
-    // Selects `quality` and sets every rendering setting its preset governs.
+    // Selects `quality`, gives its level to every group, and sets every rendering setting its preset governs.
     mtd select(quality: RenderQuality)
     {
         .quality = quality
+        .groups  = {}
         .render.setQuality(quality)
+    }
+
+    // Sets the rendering settings of `group` from its level in [[Prism.RenderOptions.groups]].
+    mtd applyGroup(group: QualityGroup)
+    {
+        .render.setGroupQuality(group, .groups.level(group).resolved(.quality))
+    }
+
+    // Returns the options as the selected preset and the levels of the groups give them, before any other change.
+    mtd const defaults()->RenderOptions
+    {
+        var result = RenderOptions.preset(.quality)
+        result.groups = .groups
+        for group in QualityGroup where .groups.level(group) != .Preset
+        {
+            result.applyGroup(group)
+        }
+
+        return result
+    }
+
+    // Returns the English name of the preset, marked when a group has another level.
+    mtd const qualityName()->string
+    {
+        if not .groups.isCustom()
+        {
+            return .quality.displayName()
+        }
+
+        switch .quality
+        {
+        case .Low:       return "Low, custom"
+        case .Medium:    return "Medium, custom"
+        case .High:      return "High, custom"
+        case .UltraHigh: return "Ultra High, custom"
+        case .Reference: return "Reference, custom"
+        }
     }
 
     // Sets the render settings and the overlay of `view`.
@@ -56,7 +98,7 @@ impl RenderOptions
         where ends any DebugDraw.Hud.groups
     {
         view.setRenderSettings(.render)
-        view.setQualityName(.quality.displayName())
+        view.setQualityName(.qualityName())
         var hud = .hud
         hud.scale = hudScale
         view.setHud(hud)
@@ -106,7 +148,7 @@ impl RenderOptions
             return .Auto
         }
 
-        let preset = RenderOptions.preset(.quality)
+        let preset = .defaults()
         let mine   = cast([*] const u8, ref .quality) + range.offset
         let theirs = cast([*] const u8, ref preset.quality) + range.offset
         return Memory.compare(mine, theirs, range.size) == 0 ? .AtDefault : .Modified
@@ -121,21 +163,43 @@ impl RenderOptions
             return false
         }
 
-        let preset = RenderOptions.preset(.quality)
+        let preset = .defaults()
         Memory.copy(cast([*] u8, ref .quality) + range.offset, cast([*] const u8, ref preset.quality) + range.offset, range.size)
         return true
     }
 
-    // Applies the preset when `item` is the quality row.
+    // Returns whether `item` can change: `Reference` sets the whole frame, so that it stays repeatable.
+    internal mtd const isGroupEnabled(item: *PropertiesItem)->bool
+    {
+        let range = .offsetOf(item)
+        let start = #offsetof(RenderOptions.groups)
+        return .quality != .Reference or
+               not range.valid or
+               range.offset < start or
+               range.offset >= start + #sizeof(QualityGroups)
+    }
+
+    // Applies the preset when `item` is the quality row, or a group when it is the row of its level.
     internal mtd presetChanged(list: *Properties, item: maybe *PropertiesItem)
     {
-        if item == null or item.data != cast(*u8, ref .quality)
+        if item == null
         {
             return
         }
 
-        .render.setQuality(.quality)
-        list.refresh()
+        if item.data == cast(*u8, ref .quality)
+        {
+            .select(.quality)
+            list.refresh()
+            return
+        }
+
+        for group in QualityGroup where item.data == cast(*const u8, .groups.levelOf(group))
+        {
+            .applyGroup(group)
+            list.refresh()
+            return
+        }
     }
 }
 
@@ -145,6 +209,8 @@ impl IPropertyNotify for RenderOptions
     {
         .presetChanged(list, item)
     }
+
+    mtd impl isItemEnabled(_: *Properties, item: *PropertiesItem)->bool => .isGroupEnabled(item)
 
     mtd impl isItemAtDefault(_: *Properties, item: *PropertiesItem)->PropDefaultState => .presetState(item)
 
@@ -228,7 +294,8 @@ impl ViewOptions
     // struct (`render.volumetricFog.enabled: true`).
     //
     // A new quality preset sets every setting it governs, so it is changed on its own: a command
-    // that gives it with other settings fails and changes nothing. The options are borrowed while the
+    // that gives it with other settings fails and changes nothing. So does the level of a group
+    // (`groups.shadows: Medium`), which several groups may change together. The options are borrowed while the
     // catalog holds them.
     mtd registerCommands(catalog: *Commands.Catalog, target, label: string, prefix: string = "prism.view.render") fail
         where ends catalog
@@ -351,14 +418,33 @@ impl Commands.IAdoptSettings for ViewOptions
             }
 
             var adopted = deref next
+            let sameGroups = Memory.compare(ref adopted.groups, ref .options.groups, #sizeof(QualityGroups)) == 0
+            let sameRender = Memory.compare(ref adopted.render, ref .options.render, #sizeof(RenderSettings)) == 0
             if adopted.quality != .options.quality
             {
-                if Memory.compare(cast([*] const u8, ref adopted.render), cast([*] const u8, ref .options.render), #sizeof(RenderSettings)) != 0
+                if not sameGroups or not sameRender
                 {
                     fail Errors.BadParameterError{"Change the quality preset on its own: it sets every rendering setting"}
                 }
 
                 adopted.select(adopted.quality)
+            }
+            else if not sameGroups
+            {
+                if not sameRender
+                {
+                    fail Errors.BadParameterError{"Change the quality of groups on its own: it sets their rendering settings"}
+                }
+
+                if adopted.quality == .Reference
+                {
+                    fail Errors.BadParameterError{"The reference preset sets the whole frame: choose another preset to change a group"}
+                }
+
+                for group in QualityGroup where adopted.groups.level(group) != .options.groups.level(group)
+                {
+                    adopted.applyGroup(group)
+                }
             }
 
             .options = adopted
@@ -399,6 +485,11 @@ impl IPropertyNotify for ViewOptions
 
     mtd impl isItemEnabled(_: *Properties, item: *PropertiesItem)->bool
     {
+        if not .options.isGroupEnabled(item)
+        {
+            return false
+        }
+
         if .view == null or .view.supportsScreenSpaceLighting()
         {
             return true

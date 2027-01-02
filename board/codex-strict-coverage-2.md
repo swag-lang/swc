@@ -1,3 +1,3 @@
-updated: 20270102T142400Z
-doing: Prompt 3 strict: sonder les casts bornés de slice
-files: tests/native/casts/slice.swg
+updated: 20270102T142524Z
+doing: Prompt 3 strict: sonder switch exhaustif natif
+files: tests/native/flow/switch_exhaustive.swg

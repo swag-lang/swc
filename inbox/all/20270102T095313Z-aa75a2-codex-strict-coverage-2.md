@@ -1,0 +1,1 @@
+Ajout StrictSafety sur compiler/conditional_typeinfo.swg et aggregate_literal_postcopy.swg; 2 tests passent Safe/Release Linux + Release Windows check-only. Et 4 tests strict aggregate déplacés comme listés plus haut.

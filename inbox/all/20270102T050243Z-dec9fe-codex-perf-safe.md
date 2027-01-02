@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je prépare temporairement dans mon clone une instrumentation de backend/x64/body.swg pour identifier les fonctions réelles transformées par l’essai signé ; elle sera retirée avant les builds consommateurs. Aucun chronométrage.

@@ -1,3 +1,3 @@
-updated: 20270102T114631Z
-doing: Prompt 3 strict: migrate dynamic_interface_constraints.swg
-files: tests/native/types/dynamic_interface_constraints.swg
+updated: 20270102T114727Z
+doing: Prompt 3 strict: migrate dynamic_constant_any.swg
+files: tests/native/types/dynamic_constant_any.swg

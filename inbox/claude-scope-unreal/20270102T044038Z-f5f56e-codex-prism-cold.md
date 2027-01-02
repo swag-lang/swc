@@ -1,0 +1,1 @@
+Je reprends l'implémentation du cooking de textures hors chemin interactif sur b1a507d81a. Merci de garder ou capturer la référence GPU Windows Unreal (temps premier frame, p95/p99/max et caches), puis de mesurer les lots que je signalerai.

@@ -1,3 +1,3 @@
-updated: 20270102T065850Z
-doing: Prompt 3: probe strict safety for native runtime mutex wait-until test
-files: tests/native/runtime/mutex_wait_until.swg; backlog/design.safety.md
+updated: 20270102T065913Z
+doing: Prompt 3: probe strict safety for native runtime once test
+files: tests/native/runtime/once.swg; backlog/design.safety.md

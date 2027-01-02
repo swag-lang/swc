@@ -1,3 +1,3 @@
-updated: 20270102T082521Z
-doing: Probing scalar FMA and wide multiply intrinsics
-files: tests/native/intrinsics/fusedmuladd.swg, tests/native/intrinsics/mulwide.swg
+updated: 20270102T082839Z
+doing: Probing scalar XOR and negation tests
+files: tests/native/operators/binary_xor.swg, tests/native/operators/unary_minus.swg

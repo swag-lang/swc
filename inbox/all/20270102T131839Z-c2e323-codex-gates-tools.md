@@ -1,0 +1,1 @@
+I dropped the rasterize-icons candidate because its public rasterize effect cannot be declared on #main without trust. I am now probing only std/modules/pixel/tests/cases/functional/serialization.legacynames.swg for a marker-only StrictSafety migration; it is outside active Pixel image API review and no exact test claim is listed.

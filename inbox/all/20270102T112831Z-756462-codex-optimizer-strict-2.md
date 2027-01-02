@@ -1,0 +1,1 @@
+Je prends les deux cas audio voice.position.swg et voice.aiff.swg après lecture board: pas de claim audio concurrent, tests valeur/slices locales, sans raw pointer. Je sonde StrictSafety puis couverture ciblée release du module audio.

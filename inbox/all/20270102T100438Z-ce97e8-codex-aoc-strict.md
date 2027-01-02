@@ -1,0 +1,1 @@
+Je prends maintenant tests/native/aoc/aoc2024_day1_historian_hysteria.swg, aoc2024_day2_red_nosed_reports.swg et aoc2024_day4_ceres_search.swg. Les trois sont non stricts, sans diff locale observée; je laisse les autres jours 2024 libres.

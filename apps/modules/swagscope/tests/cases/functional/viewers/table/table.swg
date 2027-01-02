@@ -697,3 +697,18 @@ using Core, Pixel, Gui, Viewers
                  list.header.scrollPos.x == 0)
     Swag.require(list.cellTextRect(0, last).right() <= body.position.width and view.columnText(last).startsWith("49.25"))
 }
+
+// A semicolon file full of decimal commas is not split on them, and the delimiter that gives every
+// record the same number of fields wins over a more frequent one.
+#test
+{
+    Swag.require(Table.detectDelimiter("a.csv", "name;price;stock\nBread;1,20;3\nMilk;0,95;12\n") == ';')
+    Swag.require(Table.detectDelimiter("a.csv", "1,5;2,5\n3,5;4,5\n6,5;7,5\n") == ';')
+    Swag.require(Table.detectDelimiter("a.csv", "a;b\n1,5,7,9;2,3,4,5\n8;9\n") == ';')
+    Swag.require(Table.detectDelimiter("a.csv", "id,note,n\n1,x;y;z;t;u,2\n3,plain,4\n") == ',')
+    Swag.require(Table.detectDelimiter("a.csv", "id,note\n1,\"a;b\"\n2,\"c;d\"\n") == ',')
+    Swag.require(Table.detectDelimiter("a.csv", "1,2,3\n4,5,6\n") == ',')
+    Swag.require(Table.detectDelimiter("a.csv", "a|b|c\n\n1|2,5|3\n") == '|')
+    Swag.require(Table.detectDelimiter("a.csv", "single\nvalue\n") == ',')
+    Swag.require(Table.detectDelimiter("a.tsv", "a;b\n1;2\n") == '\t')
+}

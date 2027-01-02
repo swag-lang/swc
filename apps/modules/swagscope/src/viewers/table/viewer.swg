@@ -1015,19 +1015,35 @@ func parseDocument(text: string, delimiter: u8)->Document fail
     return try parser.finish()
 }
 
-// Counts `delimiter` outside quotes in the first records of `text`, a sample bounded in bytes and records.
-private func delimiterCount(text: string, delimiter: u8)->u64
+// What one delimiter candidate makes of the opening records.
+private struct DelimiterScore
 {
-    var result: u64
-    var quoted: bool
+    matching:    u64     // Records that hold the most frequent non-zero count.
+    count:       u64     // That count.
+    betweenOnly: bool    // Every occurrence stands between two digits, as a decimal comma does.
+}
+
+// Counts `delimiter` outside quotes in each of the first records of `text`, a sample bounded in bytes
+// and records, and keeps the count that most records agree on.
+private func delimiterScore(text: string, delimiter: u8)->DelimiterScore
+{
+    const SampleBytes   = 16 * 1024
+    const SampleRecords = 8
+
+    var counts:  [SampleRecords] u64
+    var records: u64
+    var current: u64
+    var quoted, content: bool
+    var result  = DelimiterScore{betweenOnly: true}
     var at      = 0_u64
-    var records = 0_u32
-    while at < text.count and at < 16 * 1024 and records < 8
+    let end     = Math.min(text.count, SampleBytes)
+    while at < end and records < SampleRecords
     {
         let value = text[at]
         if value == '"'
         {
-            if quoted and at + 1 < text.count and text[at + 1] == '"'
+            content = true
+            if quoted and at + 1 < end and text[at + 1] == '"'
             {
                 at += 2
             }
@@ -1040,33 +1056,68 @@ private func delimiterCount(text: string, delimiter: u8)->u64
             continue
         }
 
-        if not quoted and value == delimiter
-        {
-            result += 1
-        }
-
         if not quoted and (value == '\r' or value == '\n')
         {
-            records += 1
-            if value == '\r' and at + 1 < text.count and text[at + 1] == '\n'
+            // A blank line says nothing about the delimiter.
+            if content
             {
-                at += 2
-            }
-            else
-            {
-                at += 1
+                counts[records] = current
+                records         += 1
             }
 
+            current = 0
+            content = false
+            at      += value == '\r' and at + 1 < end and text[at + 1] == '\n' ? 2_u64 : 1_u64
             continue
+        }
+
+        content = true
+        if not quoted and value == delimiter
+        {
+            current += 1
+            if not at or at + 1 >= text.count or not Latin1.isDigit(text[at - 1]) or not Latin1.isDigit(text[at + 1])
+            {
+                result.betweenOnly = false
+            }
         }
 
         at += 1
     }
 
+    // The sample may cut its last record short: it counts only when it is the whole text or the only one.
+    if content and records < SampleRecords and (end == text.count or not records)
+    {
+        counts[records] = current
+        records         += 1
+    }
+
+    for index in records
+    {
+        let count = counts[index]
+        if not count
+        {
+            continue
+        }
+
+        var matching: u64
+        for other in records where counts[other] == count
+        {
+            matching += 1
+        }
+
+        if matching > result.matching or (matching == result.matching and count > result.count)
+        {
+            result.matching = matching
+            result.count    = count
+        }
+    }
+
     return result
 }
 
-// Chooses the strongest delimiter in the first records; a TSV extension remains unambiguous.
+// Chooses the delimiter that splits the most opening records into the same number of fields. At
+// equal agreement, a comma that only ever stands between digits yields to another delimiter, since
+// it reads as a decimal comma; otherwise the larger count wins. A TSV extension remains unambiguous.
 func detectDelimiter(fileName, text: string)->u8
 {
     let extension = Path.lowercaseExtension(fileName)
@@ -1075,15 +1126,21 @@ func detectDelimiter(fileName, text: string)->u8
         return '\t'
     }
 
-    const Candidates: [4] u8 = [','_u8, ';'_u8, '\t'_u8, '|'_u8]
+    const Candidates: [3] u8 = [';'_u8, '\t'_u8, '|'_u8]
     var result = ','_u8
-    var best: u64
+    var best   = delimiterScore(text, ',')
     for candidate in Candidates
     {
-        let count = delimiterCount(text, candidate)
-        if count > best
+        let score = delimiterScore(text, candidate)
+        if not score.matching or score.matching < best.matching
         {
-            best   = count
+            continue
+        }
+
+        let decimalCommas = result == ',' and best.matching and best.betweenOnly
+        if score.matching > best.matching or decimalCommas or score.count > best.count
+        {
+            best   = score
             result = candidate
         }
     }

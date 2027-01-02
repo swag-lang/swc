@@ -29,10 +29,8 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 
 - Tags: #bug #feature #ui
-- Evidence: table detection picks comma, semicolon, tab or pipe. Outside `.tsv` and `.tab`,
-  `detectDelimiter` keeps the candidate with the most unquoted occurrences in the first eight
-  records, without comparing field counts between records: a semicolon file full of decimal
-  commas is split on the commas. A lens action switches the first
+- Evidence: table detection picks comma, semicolon, tab or pipe from the field counts of the first
+  eight records. A lens action switches the first
   record between headings and data in the current view. On the headerless published Abalone data,
   data mode shows all 4,177 records across nine columns, matching VisiData with `--header 0`.
   Custom separators, quote/escape policy, comment rows, locale, encoding and persisted dialect

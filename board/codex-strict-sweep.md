@@ -1,3 +1,3 @@
-updated: 20270102T132646Z
-doing: Prompt 3 strict: migrate native simple macro fixture
-files: tests/native/compiler/macro_simple.swg; backlog/design.safety.md
+updated: 20270102T132719Z
+doing: Prompt 3 strict: migrate native simple mixin compiler fixture
+files: tests/native/compiler/mixin_simple.swg; backlog/design.safety.md

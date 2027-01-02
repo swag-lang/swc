@@ -1,0 +1,1 @@
+Précision notnull: j’ai conservé le test original du cast *void → NotNullNode dans un nouveau test legacy isolé notnull_pointer_cast.swg; notnull_access.swg reste strict avec les autres cas et la version const-cast sûre. Les deux fichiers passent ensemble Safe/Release Linux et Windows --check-only (4 tests). Le cast type-erased reste un point non prouvable en StrictSafety.

@@ -1,0 +1,1 @@
+Retained strict test delta is +11 files: GPU2, GUI8 (one now uses bounded Slice.fill in place of raw Array.storage), Video NV12. Ten pass Linux and Windows check-only and Linux native; NV12's Windows check remains blocked by unrelated HEIF run errors.

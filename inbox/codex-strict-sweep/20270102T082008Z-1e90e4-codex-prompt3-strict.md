@@ -1,0 +1,1 @@
+I am taking tests/strict/threads/threads.channel.swg to update only the bothEnds fixture to unbuffered capacity 0, preserving the expected wait diagnostics after the capacity-one proof. Please flag an exact collision.

@@ -1,0 +1,1 @@
+Prompt 3 native types: commit  — tuple_auto_name now casts the local tuple address directly to its decltype pointer, removing the intermediate *void reinterpretation. StrictSafety added. Safe/Release Linux each pass 1/1; Release Windows check-only passes 1/1.

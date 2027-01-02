@@ -1019,14 +1019,73 @@ func freeAddress(itf: IAllocator, address: u64)
     }
 
     Swag.require(alloc.cachedBlockCount == Count)
-    for i in alloc.cachedBlockCount
-    {
-        Swag.require(Swag.testAllocatorCachedBlockAt(ref alloc, i).stamp > 0)
-    }
-
     alloc.trim()
     Swag.require(alloc.cachedBlockCount == 0)
     Swag.require(alloc.cachedBlockBytes == 0)
+    freeOne(itf, anchor)
+    alloc.releaseAll()
+}
+
+// Requires the cache to hold `sizes`, from the last block freed to the first, and its end to be the oldest.
+func requireCached(alloc: *Allocator, sizes: [..] const u64)
+{
+    Swag.require(alloc.cachedBlockCount == sizes.count)
+    for size, i in sizes
+    {
+        let block = Swag.testAllocatorCachedBlockAt(alloc, i)
+        Swag.require(block.reserved >= size and block.reserved < size + size / 4)
+        Swag.require((alloc.cachedBlocksEnd == block) == (i + 1 == sizes.count))
+    }
+
+    Swag.require(sizes.count != 0 or alloc.cachedBlocksEnd == null)
+}
+
+// ----------------------------------------------------------------------------
+// The cache knows its oldest block whichever block a reuse takes, and evicts
+// from there without searching.
+// ----------------------------------------------------------------------------
+#test
+{
+    const MB = 1024_u64 * 1024
+
+    var alloc: Allocator
+    let itf = makeAllocator(ref alloc, fillMemory: false)
+
+    // The live anchor sets the budget.
+    let anchor = allocOne(itf, 64 * MB)
+    let sizes  = [4 * MB, 6 * MB, 9 * MB, 13 * MB, 19 * MB]
+    var blocks: [5] maybe *void
+    for size, i in sizes
+    {
+        blocks[i] = allocOne(itf, size)
+    }
+
+    for block in blocks
+    {
+        freeOne(itf, block)
+    }
+
+    requireCached(ref alloc, [19 * MB, 13 * MB, 9 * MB, 6 * MB, 4 * MB])
+
+    // Takes the oldest, one in the middle, then the last freed.
+    let oldest = allocOne(itf, 4 * MB)
+    requireCached(ref alloc, [19 * MB, 13 * MB, 9 * MB, 6 * MB])
+    let middle = allocOne(itf, 9 * MB)
+    requireCached(ref alloc, [19 * MB, 13 * MB, 6 * MB])
+    let last = allocOne(itf, 19 * MB)
+    requireCached(ref alloc, [13 * MB, 6 * MB])
+
+    freeOne(itf, last)
+    freeOne(itf, middle)
+    freeOne(itf, oldest)
+    requireCached(ref alloc, [4 * MB, 9 * MB, 19 * MB, 13 * MB, 6 * MB])
+
+    // A block over what is left of the budget evicts the oldest ones, and no other.
+    freeOne(itf, allocOne(itf, 27 * MB))
+    requireCached(ref alloc, [27 * MB, 4 * MB, 9 * MB, 19 * MB])
+
+    alloc.trim()
+    requireCached(ref alloc, [])
     freeOne(itf, anchor)
     alloc.releaseAll()
 }

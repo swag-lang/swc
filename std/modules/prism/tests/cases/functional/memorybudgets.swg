@@ -106,12 +106,11 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 {
     var warnings: ViewWarnings
 
-    // What only loads raises nothing; what waits for memory and what failed say so, each on its own.
+    // What loads or waits for memory raises nothing, for the log shows it; what failed says so.
     warnings.check({meshMissing: 16, imageMissing: 3}, 0)
     Swag.require(warnings.items.isEmpty())
     warnings.check({meshMissing: 16, meshWaitingCook: 1, imageMissing: 84, imageWaitingCook: 84}, 1)
-    Swag.require(warnings.items.count == 1 and warnings.has(ViewWarnings.WaitingCookKey))
-    Swag.require(warnings.items[0].warning.message == "84 textures, 1 mesh waiting for RAM" and warnings.items[0].warning.icon == .Memory)
+    Swag.require(warnings.items.isEmpty())
     warnings.check({meshMissing: 2, meshFailed: 2}, 2)
     Swag.require(warnings.items.count == 1 and warnings.has(ViewWarnings.FailedKey))
     Swag.require(warnings.items[0].warning.message == "2 meshes failed to load")
@@ -186,6 +185,29 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
                  hud.warnings[0].severity == .Warning)
     hud.removeWarning("custom")
     Swag.require(hud.warningCount() == 0)
+}
+
+// Assets in view that failed have one warning: that of their cooks when there is one.
+#test
+{
+    var hud:   DebugDraw.Hud
+    var state: ViewHudState
+    let memory = RendererMemory{meshMissing: 2, meshFailed: 2}
+    state.updateWarnings(ref hud, memory, 1000)
+    Swag.require(hud.warningCount() == 1 and hud.hasWarning(ViewWarnings.FailedKey))
+
+    hud.setWarning(cookWarningKey(.Meshes), "Meshes: 2 failed", .Warning)
+    state.updateWarnings(ref hud, memory, 1100)
+    Swag.require(hud.warningCount() == 1 and hud.hasWarning(cookWarningKey(.Meshes)))
+    Swag.require(state.budgets.has(ViewWarnings.FailedKey))
+
+    // The cooks of the meshes say nothing of the images.
+    state.updateWarnings(ref hud, {meshFailed: 2, imageFailed: 1}, 1200)
+    Swag.require(hud.warningCount() == 2)
+
+    hud.removeWarning(cookWarningKey(.Meshes))
+    state.updateWarnings(ref hud, memory, 1300)
+    Swag.require(hud.warningCount() == 1 and hud.hasWarning(ViewWarnings.FailedKey))
 }
 
 // The memory reading lists the device memory against its budget, then the streaming budgets.

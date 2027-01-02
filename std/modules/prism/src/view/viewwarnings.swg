@@ -50,7 +50,6 @@ internal impl ViewWarnings
     const FailedKey          = "failed-visible-assets"
     const ImageKey           = "image-budget"
     const MeshCookKey        = "mesh-cook-budget"
-    const WaitingCookKey     = "waiting-cook-memory"
     const CookCacheKey       = "cook-cache-space"
     const CookWriteKey       = "cook-cache-write"
     const SharedCookReadKey  = "shared-cook-cache-read"
@@ -172,7 +171,7 @@ internal impl ViewWarnings
         let budget = device.localBudget()
         let usage  = device.localUsage()
 
-        // What only loads needs no warning: the log shows its progress.
+        // What loads or waits for memory needs no warning: the log shows it.
         if memory.meshFailed or memory.imageFailed
         {
             .raise(FailedKey, Format.toString("% failed to load", assetCounts(memory.imageFailed, memory.meshFailed)), .Warning, now, .Error)
@@ -201,18 +200,6 @@ internal impl ViewWarnings
         if evicting(ref .cookLimited, cook.meshCookLimited)
         {
             .raise(MeshCookKey, "Meshes simplified to fit RAM", .Warning, now, .Memory)
-        }
-
-        // An image that shows its small levels waits for its turn rather than for memory.
-        let images = Math.min(memory.imageWaitingCook, memory.imageMissing)
-        if images or memory.meshWaitingCook
-        {
-            let message = Format.toString("% waiting for RAM", assetCounts(images, memory.meshWaitingCook))
-            .raise(WaitingCookKey, message, .Warning, now, .Memory)
-        }
-        else
-        {
-            .clearKey(WaitingCookKey)
         }
 
         if evicting(ref .otherLimited, cook.otherCookLimited)

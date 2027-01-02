@@ -15,6 +15,7 @@ struct RunAllocator
 {
     free: Array!{PoolRun}     // Free runs in increasing order, never adjacent.
     unit: u32 = 1
+    left: u64                 // Elements of the free runs.
 }
 
 impl RunAllocator
@@ -23,7 +24,7 @@ impl RunAllocator
 
     func create(capacity: u32, unit = 1_u32)->RunAllocator
     {
-        var result = RunAllocator{unit: unit}
+        var result = RunAllocator{unit: unit, left: capacity}
         result.free.add({0, capacity})
         return result
     }
@@ -38,6 +39,7 @@ impl RunAllocator
             let result = PoolRun{run.first, over ? Math.min(run.count, count + .unit - over) : count}
             run.first += result.count
             run.count -= result.count
+            .left     -= result.count
             if not run.count
             {
                 .free.removeAtOrdered(index)
@@ -65,6 +67,7 @@ impl RunAllocator
         }
 
         .free.insertAt(at, run)
+        .left += run.count
         if at + 1 < .free.count and .free[at].first + .free[at].count == .free[at + 1].first
         {
             .free[at].count += .free[at + 1].count
@@ -90,6 +93,7 @@ struct ClusterPageChunk
     runs:    RunAllocator
     pages:   u32     // Pages placed in it.
     bytes:   u64     // Buffer allocation, including guard words and backend padding.
+    closed:  bool    // Takes no new page: it leaves the pool with the last one it holds.
 }
 
 // Where the pool placed one page: the run of words it takes in its chunk, up to the next page.
@@ -131,7 +135,7 @@ struct RetiredClusterChunk
 // each vertex of the draw its page.
 //
 // A page goes to the first chunk with room for its words, or to a new chunk; a chunk is released
-// with its last page. A new chunk takes as much as all the live ones: every list of draws is split by
+// with its last page. A pool over its limit closes the chunks that have to go ([[ClusterPagePool.fit]]). A new chunk takes as much as all the live ones: every list of draws is split by
 // chunk, in every view, so their number must not follow the size of the scene. A write reaches the chunk after the work already submitted, which may still
 // read the page that occupied the run before.
 struct ClusterPagePool
@@ -175,7 +179,7 @@ impl ClusterPagePool
 
         let words = cast(u32, bytes / 4)
         var place: ClusterPagePlace
-        for ref chunk, number in .chunks where chunk.words.isValid()
+        for ref chunk, number in .chunks where chunk.words.isValid() and not chunk.closed
         {
             let run = chunk.runs.allocate(words)
             if run.first != RunAllocator.NoRun
@@ -280,6 +284,78 @@ impl ClusterPagePool
         }
     }
 
+    // Closes the chunks that the pool must give back to hold within `limit` bytes, and returns whether any is closed.
+    //
+    // The smallest chunk that is enough alone goes, or the largest when none is. A closed chunk stays so until the
+    // whole pool fits: a page placed in it again, or another choice at each plan, would keep it from ever being empty.
+    #[Swag.Discardable]
+    mtd fit(limit: u64)->bool
+    {
+        if .committedBytes <= limit
+        {
+            for ref chunk in .chunks
+            {
+                chunk.closed = false
+            }
+
+            return false
+        }
+
+        var open = .openBytes()
+        while open > limit
+        {
+            var leaving = NoChunk
+            for chunk, index in .chunks where chunk.words.isValid() and not chunk.closed
+            {
+                if leaving != NoChunk
+                {
+                    let bytes     = .chunks[leaving].bytes
+                    let enough    = open - chunk.bytes <= limit
+                    let wasEnough = open - bytes <= limit
+                    let better    = enough ? not wasEnough or chunk.bytes < bytes : not wasEnough and chunk.bytes > bytes
+                    if not better
+                    {
+                        continue
+                    }
+                }
+
+                leaving = cast(u32, index)
+            }
+
+            let chunk = ref .chunks[leaving]
+            chunk.closed = true
+            open -= chunk.bytes
+        }
+
+        return true
+    }
+
+    // Returns the bytes of the chunks that take new pages.
+    mtd const openBytes()->u64
+    {
+        var result = 0_u64
+        for chunk in .chunks where not chunk.closed
+        {
+            result += chunk.bytes
+        }
+
+        return result
+    }
+
+    // Returns whether `bytes` more fit in `limit`, beside the pages that stay in the pool.
+    mtd const hasRoom(bytes, limit: u64)->bool
+    {
+        var closed = false
+        var free   = 0_u64
+        for ref chunk in .chunks
+        {
+            closed = closed or chunk.closed
+            free   += chunk.closed ? 0 : chunk.runs.left * 4
+        }
+
+        return closed ? bytes <= free : .payloadBytes + bytes <= limit
+    }
+
     mtd const totalCommittedBytes()->u64 => .committedBytes + .retiringBytes
 
     mtd collectRetired(device: *VulkanDevice)
@@ -332,8 +408,9 @@ impl ClusterPagePool
         chunk.storage = {}
         chunk.words   = {}
         chunk.runs.free.clear()
-        chunk.pages = 0
-        chunk.bytes = 0
+        chunk.pages  = 0
+        chunk.bytes  = 0
+        chunk.closed = false
     }
 
     // Returns the bytes of the next chunk: those of all the live chunks, within half of what the

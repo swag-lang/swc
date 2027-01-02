@@ -809,7 +809,7 @@ impl WorldStreaming
             for use in cell.images
             {
                 let image = ref streaming.images[use.index]
-                if not image.residentBytes and (readiness != .SecondaryTextureFallbacks or use.required or image.stage != .Failed)
+                if not image.residentBytes and not image.decodedReady and (readiness != .SecondaryTextureFallbacks or use.required or image.stage != .Failed)
                 {
                     return false
                 }

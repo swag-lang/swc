@@ -50,6 +50,55 @@ func readMapLevel(package: *const Package, object: ObjectExport, softPaths: [..]
     return #move level
 }
 
+// Returns the data layers that the actor `object` belongs to, as the paths of their assets.
+func readDataLayers(package: *const Package, object: ObjectExport, softPaths: [..] const String)->Array!{String} fail
+{
+    var result: #returntype
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        if package.name(property.nameIndex) != "DataLayerAssets" or package.name(property.typeIndex) != "ArrayProperty"
+        {
+            continue
+        }
+
+        var field = Archive{bytes: property.data}
+        let count = try field.number!{u32}()
+        let indexed = package.version >= 1008 and property.data.count == 4 + cast(u64, count) * 4
+        for item in count
+        {
+            let start = 4 + cast(u64, item) * 4
+            var entry = Archive{bytes: indexed ? property.data[start until start + 4] : []}
+            result.add(try readLevelAsset(package, indexed ? ref entry : ref field, softPaths))
+        }
+    }
+
+    return #move result
+}
+
+// Returns the path of the asset of the data layer `object` of a level, and whether it is active when the level starts.
+func readDataLayer(package: *const Package, object: ObjectExport)->struct {asset: String, active: bool} fail
+{
+    var result: #returntype
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        var field = Archive{bytes: property.data}
+        switch package.name(property.nameIndex)
+        {
+        case "DataLayerAsset":      result.asset = package.importPath(try field.number!{s32}())
+        case "InitialRuntimeState": result.active = (try package.readNumberedName(ref field)) == "EDataLayerRuntimeState::Activated"
+        default: break
+        }
+    }
+
+    return #move result
+}
+
 private func readLevelAsset(package: *const Package, field: *Archive, softPaths: [..] const String)->String fail
 {
     if package.version >= 1008 and field.bytes.count == 4

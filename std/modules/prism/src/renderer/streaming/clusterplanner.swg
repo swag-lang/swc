@@ -42,31 +42,6 @@ impl ClusterRootPlan
     }
 }
 
-struct ClusterChunkPlan
-{
-    bytes: u64
-    tried: bool
-    kept:  bool
-}
-
-impl ClusterChunkPlan
-{
-    mtd keepIfFits(room: *u64)->bool
-    {
-        if not .tried
-        {
-            .tried = true
-            .kept  = .bytes <= deref room
-            if .kept
-            {
-                deref room -= .bytes
-            }
-        }
-
-        return .kept
-    }
-}
-
 // How much coarser than their setting the virtual shadow maps cut their casters, so that what they
 // ask for fits the page pool.
 //
@@ -166,7 +141,7 @@ struct ClusterPlanner
     order:    Array!{u64}
     roots:    HashTable!{u32, ClusterRootPlan}
     retired:  Array!{u64}
-    chunks:   Array!{ClusterChunkPlan}
+    closed:   Array!{bool}     // Chunks that the pool gives back, by number; none when it fits.
     poolLimit: u64
     poolCommitted: u64
     room:     u64
@@ -305,26 +280,25 @@ impl ClusterPlanner
         }
     }
 
-    mtd capturePool(pool: *const ClusterPagePool, limit: u64)
+    mtd capturePool(pool: *ClusterPagePool, limit: u64)
     {
         .poolLimit     = limit
         .poolCommitted = pool.committedBytes
-        .chunks.clear()
-        if limit and pool.committedBytes > limit
+        .closed.clear()
+        if limit and pool.fit(limit)
         {
-            .chunks.reserve(pool.chunks.count)
+            .closed.reserve(pool.chunks.count)
             for chunk in pool.chunks
             {
-                .chunks.add({bytes: chunk.bytes})
+                .closed.add(chunk.closed)
             }
         }
     }
 
     // Keeps the resident roots no current view asks for before any detail page, as long as they
     // leave the views at least as many bytes of `remaining` as they take. Without its root, a mesh that comes back in view draws its classic
-    // levels until the root has been read again, at many times the cost of its clusters. The
-    // buffers of these roots stay as well: a root that moves is dropped first.
-    private mtd keepIdleRoots(remaining: *u64, chunkRoom: *u64)
+    // levels until the root has been read again, at many times the cost of its clusters.
+    private mtd keepIdleRoots(remaining: *u64)
     {
         var allowed = deref remaining / 2
         let granted = allowed
@@ -340,11 +314,6 @@ impl ClusterPlanner
             if not root.tried and root.present == root.needed and root.bytes <= allowed
             {
                 discard root.admit(ref allowed)
-            }
-
-            if root.kept and not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk
-            {
-                discard .chunks[entry.chunk].keepIfFits(chunkRoom)
             }
         }
 
@@ -410,8 +379,7 @@ impl ClusterPlanner
             }
         }
 
-        var chunkRoom = .poolLimit
-        .keepIdleRoots(ref remaining, ref chunkRoom)
+        .keepIdleRoots(ref remaining)
 
         var detailFull = false
         .kept = 0
@@ -455,10 +423,8 @@ impl ClusterPlanner
                 }
             }
 
-            // Under physical pressure, charge each retained buffer once. Selected pages
-            // on a buffer that cannot stay are requested again after its old runs retire.
-            let move = chosen and not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk and
-                       not .chunks[entry.chunk].keepIfFits(ref chunkRoom)
+            // Selected pages on a buffer that cannot stay are requested again, for another one.
+            let move = chosen and .isLeaving(entry)
             if chosen and (not entry.resident or move)
             {
                 .order[.kept] = key
@@ -496,8 +462,12 @@ impl ClusterPlanner
 
     private mtd const isUrgentDrop(entry: *const ClusterPlanEntry)->bool
     {
-        return not entry.resident or
-               (not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk and not .chunks[entry.chunk].kept)
+        return not entry.resident or .isLeaving(entry)
+    }
+
+    private mtd const isLeaving(entry: *const ClusterPlanEntry)->bool
+    {
+        return entry.chunk < .closed.count and .closed[entry.chunk]
     }
 }
 
@@ -624,7 +594,7 @@ impl Renderer
 
         if planner.running and planner.captureActivity == streaming.clusterActivity and
            (room != 0 or planner.room == 0) and poolLimit >= planner.poolLimit - planner.poolLimit / 4 and
-           (planner.chunks.isEmpty() or planner.poolCommitted == .clusterPages.committedBytes)
+           (planner.closed.isEmpty() or planner.poolCommitted == .clusterPages.committedBytes)
         {
             // A stable dense cut should not stay busy recapturing the same settled pages.
             if planner.order.isEmpty() and
@@ -659,16 +629,17 @@ impl Renderer
                 }
 
                 // Keep the room that the uploads of one frame can fill.
-                if planner.drop >= eager and .clusterPages.payloadBytes + spare <= limit and .meshUploadFits(spare)
+                if planner.drop >= eager and .clusterPages.hasRoom(spare, limit) and .meshUploadFits(spare)
                 {
                     break
                 }
 
                 let load   = planner.entries[planner.order[planner.drop] & 0xFFFF_FFFF].load
-                let spared = planner.drop >= planner.urgent and load.priority > 0 and .clusterPages.payloadBytes <= Math.min(room, poolLimit)
+                let spared = planner.drop >= planner.urgent and load.priority > 0 and planner.closed.isEmpty() and .clusterPages.payloadBytes <= Math.min(room, poolLimit)
                 planner.drop += 1
 
-                // The room that the plan lacked can have come back since: a page that a view asks for then stays.
+                // The room that the plan lacked can have come back since: a page that a view asks for then stays. Not
+                // while chunks leave the pool: the pages that move out of them need its place.
                 if spared
                 {
                     continue
@@ -803,13 +774,17 @@ impl Renderer
         let capacity = alreadyUsed < planner.budget ? Math.min(Math.min(room, payload), planner.budget - alreadyUsed) : 0
         planner.capturePool(ref .clusterPages, poolLimit)
         planner.clearCapture()
+
+        // The pages that stay all go to the chunks that stay, when one does.
+        let open = planner.closed.isEmpty() ? 0_u64 : .clusterPages.openBytes()
+        let kept = open ? Math.min(capacity, open) : capacity
         planner.running  = true
         planner.measured = false
-        scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()
+        scheduler.submit(ref planner.work, func|planner, scheduler, kept|()
         {
             let span = scheduler.beginWork("Plan mesh cluster residency")
             defer span.finish()
-            planner.select(capacity)
+            planner.select(kept)
         })
     }
 }

@@ -345,11 +345,21 @@ struct CameraLook
     film: FilmCurveOverride
 }
 
+// A sky light that belongs to data layers, kept until the level tells which of them it activates.
+struct LayerSky
+{
+    intensity: f32
+    cube:      Pixel.Image
+    layers:    Array!{String}
+}
+
 struct LightingReader
 {
     templates:        HashTable!{String, LightSource}
     skyIntensity:     f32     = -1
     skyLights:        u32
+    layerSkies:       Array!{LayerSky}
+    idleLayers:       Array!{String}     // Data layers of the level that are not active when it starts.
     exposurePriority: f32     = -Swag.F32.Max
     extendedExposure: bool
     projectLook:      PostProcessLook               // Look of the project, under that of the volumes.
@@ -471,6 +481,14 @@ private func lightColor(value: *Archive)->Vector3 fail
     let red   = try value.number!{u8}()
     let color = Pixel.Color{r: red, g: green, b: blue, a: 255}.toLinear()
     return {color.x, color.y, color.z}
+}
+
+// Returns a panorama that gives no light.
+private func blackSky()->Pixel.Image
+{
+    var result = Pixel.Image.create(16, 8, .RGBF32)
+    Slice.fill(Swag.makeSlice(cast([*] Vector3, result.pixels.storage()), 16 * 8), {})
+    return #move result
 }
 
 // Returns the radiance of a texture cube as a longitude-latitude panorama of Prism.
@@ -619,6 +637,10 @@ impl LightingReader
             return
         }
 
+        // The level counts on this cubemap, never on a sky: when a project lacks it, as it does those of the engine, a
+        // panorama of the outdoors in its place would flood the rooms that it fills. The light then gives nothing.
+        defer #fail .skyCube = blackSky()
+
         var image  = try readTextureCube(mounts, package, source.cubemap)
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
@@ -686,6 +708,52 @@ impl LightingReader
             }
         }
         .hdriBackdrop = true
+    }
+
+    // Sets aside the sky light that was just read, which belongs to the data layers `layers`. `cube`, `intensity`
+    // and `count` are those of the lights read before it.
+    mtd deferSky(layers: Array!{String}, cube: Pixel.Image, intensity: f32, count: u32)
+    {
+        if .skyIntensity >= 0
+        {
+            .layerSkies.add({.skyIntensity, .skyCube, layers})
+        }
+
+        .skyCube      = cube
+        .skyIntensity = intensity
+        .skyLights    = count
+    }
+
+    // Adds the sky lights of the data layers that the level activates.
+    //
+    // A level can keep several places in layers that it shows in turn. The sky light of one lights nothing of the
+    // others, which the import shows too: when none is active, no sky lights the level.
+    mtd settleLayerSkies()
+    {
+        for ref sky in .layerSkies
+        {
+            var idle = true
+            for layer in sky.layers
+            {
+                idle = idle and .idleLayers.contains(layer)
+            }
+
+            if not idle and sky.intensity > .skyIntensity
+            {
+                .skyIntensity = sky.intensity
+                .skyCube      = sky.cube
+            }
+
+            .skyLights += idle ? 0 : 1
+        }
+
+        if not .layerSkies.isEmpty() and .skyIntensity < 0
+        {
+            .skyIntensity = 0
+            .skyCube      = blackSky()
+        }
+
+        .layerSkies.clear()
     }
 
     mtd readSceneLighting(scene: *Prism.Scene, package: *const Package, object: ObjectExport, kind: string) fail

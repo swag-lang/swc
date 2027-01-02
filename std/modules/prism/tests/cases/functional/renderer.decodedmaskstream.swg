@@ -342,7 +342,7 @@ impl Renderer
         discard expect renderer.serviceStreaming()
         return images.images[0].stage == .Idle
     })
-    Swag.require(images.images[0].stage == .Idle)
+    Swag.require(images.images[0].stage == .Idle and not images.images[0].decodedReady)
     Swag.require(images.active.items.isEmpty() and images.imageCount == 0)
 }
 

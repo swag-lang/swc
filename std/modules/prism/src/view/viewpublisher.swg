@@ -581,8 +581,7 @@ internal impl ViewOutput
                          (renderer.meshStreaming.loader.needsService(ref .meshLoads) or
                           renderer.meshStreaming.pendingPacks != 0 or
                           renderer.meshStreaming.pendingCooks != 0)
-        reportViewLoads(ref view.activity, renderer.meshStreaming ? .meshLoads : Streaming.LoaderStats{},
-                        renderer.imageStreaming ? .imageLoads : Streaming.LoaderStats{})
+        reportViewLoads(ref view.activity, memory, renderer.meshStreaming?.pendingCooks orelse 0)
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         scope
         {

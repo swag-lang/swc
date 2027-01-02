@@ -174,6 +174,42 @@ using Core, Swag
     Swag.require(Swag.atomicLoad(ref attempts) == 2)
 }
 
+// A range decoded for a cook leaves it its whole workspace. Once the cook has ended, its delivery
+// keeps its own bytes only, and no longer counts as a cook that will give memory back.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    const Budget = 4096_u64
+    var source: Streaming.MemorySource
+    source.add("range", "range")
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Cook charge", decodeWorkers: 1)
+    var charge = Cook.reserveProcessCookMemory(Budget, Budget)
+    Swag.require(charge.hasValue())
+    let range = loader.request({source: ref source, resource: "range", size: 5, cookMemory: charge, cookInput: true,
+                                decode: func(context: *Streaming.DecodeContext) { context.output.add(context.input) }})
+    defer loader.release(range)
+    loader.waitFor(range)
+    Swag.require(loader.state(range) == .Ready and Cook.holdsProcessCookMemory())
+    Swag.require(Cook.availableCookMemory(Budget) == 0)
+
+    let cook = loader.request({after: [range], cookMemory: charge,
+                               decode: func(context: *Streaming.DecodeContext) { context.output.add(context.dependency(0)) }})
+    defer loader.release(cook)
+    charge = {}
+    loader.waitFor(cook)
+    Swag.require(cast(string, loader.data(cook)) == "range" and not Cook.holdsProcessCookMemory())
+    let room = Cook.availableCookMemory(Budget)
+    Swag.require(room > 0 and room < Budget)
+
+    loader.release(range)
+    loader.release(cook)
+    Swag.require(Cook.availableCookMemory(Budget) == Budget)
+}
+
 // An inactive streamer releases cached blocks immediately and returns a borrowed
 // block only after the cancelled decoder has stopped using it.
 #test

@@ -1601,7 +1601,7 @@ internal impl Cache
         let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
         if let charge = memory.getMutable() where bytes <= charge.bytes
         {
-            charge.shrink(bytes)
+            charge.finish(bytes)
             .putOwned(fileName(cooker, key), #move pack, memory)
             .putOwned(manifestName, #move metadata, memory, legacyName)
         }

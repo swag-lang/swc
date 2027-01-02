@@ -115,7 +115,7 @@ impl MeshPlanScratch
             // Most frames can keep every requested level without ranking primitives.
             if fixed < levels and detail <= levels - fixed
             {
-                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.recentLevels.finest, streamed.resident)))
+                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.recentLevels.finest, streamed.held())))
                 for level in streamed.target until proxy
                 {
                     detail += streamed.levels[level].bytes
@@ -172,7 +172,7 @@ impl MeshPlanScratch
             }
         }
 
-        // Unused room can keep a recent resident level even when a requested one did not fit.
+        // Unused room can keep a recent level, resident or on its way, even when a requested one did not fit.
         for index in active where meshes[index].levels.count
         {
             if not room
@@ -181,7 +181,7 @@ impl MeshPlanScratch
             }
 
             let streamed = ref meshes[index]
-            let retained = Math.max(streamed.recentLevels.finest, streamed.resident)
+            let retained = Math.max(streamed.recentLevels.finest, streamed.held())
             while streamed.target > retained
             {
                 let finer = streamed.target - 1
@@ -336,6 +336,7 @@ struct MeshPlanEntry
     traced:   bool     // Whether the traced scene held its proxy already, which `proxy` then leaves out.
     proxy:    u32
     resident: u32
+    arriving: u32 = NoLevel     // Finer level whose read is asked for, or that fills its buffers.
     drawn:    u32
     recentLevels: MeshLevelRetention
     scale:    f32
@@ -352,6 +353,11 @@ impl MeshPlanEntry
 {
     // Finest level that has to be resident, whatever the views need.
     mtd const base()->u32 => Math.min(.proxy, cast(u32, .levels.count - 1))
+
+    // Finest level a plan keeps when a view that wanted it a moment ago does not ask for it: a level on its
+    // way counts as a resident one. A shadow view is not sampled at each plan, and a level given up at each of
+    // those pauses would be read from the start again, without end for one that takes longer to arrive.
+    mtd const held()->u32 => Math.min(.resident, .arriving)
 }
 
 struct CameraMeshDemand
@@ -658,7 +664,7 @@ impl MeshPlanner
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
                           stage: mesh.stage, seen: mesh.seen, traced: mesh.traced, proxy: mesh.base(),
-                          resident: mesh.resident, drawn: mesh.drawn, recentLevels: mesh.recentLevels,
+                          resident: mesh.resident, arriving: mesh.arriving(), drawn: mesh.drawn, recentLevels: mesh.recentLevels,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority, rootBytes: mesh.rootBytes})
             for level in mesh.levels
             {

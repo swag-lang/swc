@@ -201,6 +201,7 @@ internal struct StreamedImage
     size:         u64     // Bytes of the file.
     ktx2:         bool
     decodedImage: bool     // Temporary cook of an authored image, not a reloadable file stream.
+    decodedReady: bool     // Its authored image was published as fixed scene storage.
     pendingImage: maybe *DecodedImageCook     // Source retained while cook memory is unavailable.
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
@@ -1944,6 +1945,7 @@ internal impl Renderer
                 // This was an authored image before the cook: once published it is
                 // fixed scene storage, not a stream that can be paused or reloaded.
                 .uploadedTextureBytes += image.residentBytes
+                image.decodedReady = true
                 image.formatKnown = false
                 streaming.account(image)
                 image.stage = .Idle

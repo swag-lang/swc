@@ -191,6 +191,7 @@ internal struct ViewHudState
     budgets:       ViewWarnings       // The budgets the frames exceed, shown or not.
     warningsShown: Array!{String}     // Keys of the warnings the HUD shows.
     shownRevision: u64                // Revision of `budgets` the HUD shows.
+    failuresTold:  bool               // Whether the warnings of the cooks told of the failed assets at that time.
 }
 
 internal impl ViewHudState
@@ -331,13 +332,14 @@ internal impl ViewHudState
         .budgets.check(memory, now, cook)
         let show     = .settings.visible and .settings.warnings
         let revision = show ? .budgets.revision : 0
-        if revision == .shownRevision and (show or .warningsShown.isEmpty())
+        let told     = tellsFailures(hud, memory)
+        if revision == .shownRevision and told == .failuresTold and (show or .warningsShown.isEmpty())
         {
             return
         }
 
         // The warnings that stay keep their place, and the scrolling of their text.
-        for key in .warningsShown where not show or not .budgets.has(deref key)
+        for key in .warningsShown where not show or not .budgets.has(deref key) or (told and key == ViewWarnings.FailedKey)
         {
             hud.removeWarning(deref key)
         }
@@ -345,7 +347,7 @@ internal impl ViewHudState
         .warningsShown.clear()
         if show
         {
-            for item in .budgets.items
+            for item in .budgets.items where not told or item.warning.key != ViewWarnings.FailedKey
             {
                 hud.setWarning(item.warning.key, item.warning.message, item.warning.severity, item.warning.icon)
                 .warningsShown.add(item.warning.key)
@@ -353,7 +355,15 @@ internal impl ViewHudState
         }
 
         .shownRevision = revision
+        .failuresTold  = told
     }
+}
+
+// Returns whether the warnings of the cooks already tell of every asset in view that failed.
+private func tellsFailures(hud: *DebugDraw.Hud, memory: RendererMemory)->bool
+{
+    return (not memory.meshFailed or hud.hasWarning(cookWarningKey(.Meshes))) and
+           (not memory.imageFailed or hud.hasWarning(cookWarningKey(.Textures)))
 }
 
 // Key of the line that reads the frame rate.
@@ -402,6 +412,13 @@ internal enum ViewCook
 
 internal const ViewCookKinds = cast(u32, ViewCook.Pipelines) + 1
 
+internal impl ViewCookCount
+{
+    // Work that remains, whether or not something runs now: a row that left while its work waits
+    // would look like a preparation that stopped.
+    mtd const remaining()->u32 => .queued + .cooking + .waiting
+}
+
 // One step of the cooking of an asset.
 internal enum ViewCookEvent
 {
@@ -423,6 +440,7 @@ public struct ViewCookCount
         cooking: u32     // Cooks in progress.
         cooked:  u32     // Cooks completed successfully.
         failed:  u32     // Cooks that ended in an error.
+        waiting: u32     // Cooks that wait for host memory before they can be requested, none of them in `queued`.
     }
 }
 
@@ -433,7 +451,6 @@ internal const PrepareGroup = "prepare"
 internal struct ViewPrepareGroup
 {
     open: bool
-    base: [ViewCookKinds] ViewCookCount     // Counts when each row began.
     last: [ViewCookKinds] ViewCookCount     // Counts when the log last updated.
 }
 
@@ -456,9 +473,8 @@ internal impl ViewPrepareGroup
         }
 
         .open = false
-        for index in .base.count
+        for index in .last.count
         {
-            .base[index] = {}
             .last[index] = {}
         }
     }
@@ -466,13 +482,15 @@ internal impl ViewPrepareGroup
 
 // Keeps each kind's final counts for the log's exit transition. Failures leave a dismissible warning.
 //
-// Pipelines have no row: most of them read their shaders from the cache, and only the ones that
-// miss compile, which the shaders count.
+// The totals count the whole scene. Pipelines have a row only once the scene compiled a shader:
+// those that find theirs in the cache are ready too soon to tell.
 internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, failedPipeline: string)
     where ends hud.groups
 {
-    var busy = false
-    for count, index in cooks where index != cast(u32, ViewCook.Pipelines) and (count.queued or count.cooking)
+    let shaders  = ref cooks[cast(u32, ViewCook.Shaders)]
+    let compiles = shaders.cooked != 0 or shaders.cooking != 0
+    var busy     = false
+    for count, index in cooks where (compiles or index != cast(u32, ViewCook.Pipelines)) and count.remaining() != 0
     {
         busy = true
         break
@@ -480,7 +498,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
 
     if busy and not group.open
     {
-        hud.openGroup(PrepareGroup, "Preparing scene")
+        hud.openGroup(PrepareGroup, "")
     }
 
     for kind in ViewCook
@@ -488,29 +506,18 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         let index   = cast(u32, kind)
         let count   = ref cooks[index]
         let last    = ref group.last[index]
-        let base    = ref group.base[index]
-        let wasBusy = last.queued != 0 or last.cooking != 0
-        let isBusy  = count.queued != 0 or count.cooking != 0
+        let wasBusy = last.remaining() != 0
+        let isBusy  = count.remaining() != 0
         let key     = cookKey(kind)
-        if kind != .Pipelines and (isBusy or wasBusy)
+        if (compiles or kind != .Pipelines) and (isBusy or wasBusy)
         {
-            if not wasBusy
-            {
-                deref base = deref last
-            }
-
-            let done     = count.cooked - Math.min(count.cooked, base.cooked)
-            let failed   = count.failed - Math.min(count.failed, base.failed)
-            let progress = DebugDraw.HudProgress{done: done, active: count.cooking, failed: failed,
-                                                 total: done + failed + count.cooking + count.queued}
+            let progress = DebugDraw.HudProgress{done: count.cooked, active: count.cooking, failed: count.failed,
+                                                 total: count.cooked + count.failed + count.remaining(), waiting: count.waiting}
             if not isBusy
             {
                 hud.finishProgress(PrepareGroup, key, progress)
             }
-            else if count.queued != last.queued or
-                    count.cooking != last.cooking or
-                    count.cooked != last.cooked or
-                    count.failed != last.failed
+            else
             {
                 hud.setProgress(PrepareGroup, key, cookName(kind), progress)
             }
@@ -568,13 +575,13 @@ internal func cookName(kind: ViewCook)->string
 {
     switch kind
     {
-    case .Shaders:     return "Compiling shaders"
-    case .Environment: return "Baking lighting environment"
-    case .Meshes:      return "Cooking meshes"
-    case .Geometry:    return "Streaming meshes"
-    case .Images:      return "Streaming textures"
-    case .Textures:    return "Cooking textures"
-    case .Pipelines:   return "Compiling shaders"
+    case .Shaders:     return "Shaders"
+    case .Environment: return "Lighting"
+    case .Meshes:      return "Mesh cooks"
+    case .Geometry:    return "Visible meshes"
+    case .Images:      return "Visible textures"
+    case .Textures:    return "Texture cooks"
+    case .Pipelines:   return "Pipelines"
     }
 }
 

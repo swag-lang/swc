@@ -485,29 +485,38 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     }
 }
 
-// Count loader requests, independently of camera coverage. A queued read
-// can wait indefinitely for staging or a dependency without doing any work.
-internal func reportViewLoads(log: *ViewActivityLog, meshes, images: Streaming.LoaderStats)
+// Shows the assets in view that have nothing to draw yet, and the cooks that wait for host memory:
+// `waitingMeshes` of any mesh, and the images in view that `memory` counts. Internal loader requests
+// say nothing of what the picture still misses, so they have no row.
+internal func reportViewLoads(log: *ViewActivityLog, memory: RendererMemory, waitingMeshes: u32)
     where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
-    let geometry = updateLoads(ref log.cooks[cast(u32, ViewCook.Geometry)], meshes)
-    let textures = updateLoads(ref log.cooks[cast(u32, ViewCook.Images)], images)
-    if geometry or textures
+    let geometry = updateMissing(ref log.cooks[cast(u32, ViewCook.Geometry)], memory.meshVisible, memory.meshMissing, memory.meshFailed)
+    let images   = updateMissing(ref log.cooks[cast(u32, ViewCook.Images)], memory.imageVisible, memory.imageMissing, memory.imageFailed)
+    let meshes   = updateWaiting(ref log.cooks[cast(u32, ViewCook.Meshes)], waitingMeshes)
+    let textures = updateWaiting(ref log.cooks[cast(u32, ViewCook.Textures)], memory.imageWaitingCook)
+    if geometry or images or meshes or textures
     {
         log.showCooks()
     }
 }
 
-private func updateLoads(count: *ViewCookCount, sample: Streaming.LoaderStats)->bool
+// The failed assets have a warning of their own.
+private func updateMissing(count: *ViewCookCount, visible, missing, failed: u32)->bool
 {
-    let active = sample.reading + sample.decoding
-    let queued = active ? sample.queued + sample.waiting : 0
-    let done   = cast(u32, Math.min(sample.completed, cast(u64, Swag.U32.Max)))
-    let changed = count.cooking != active or (active and (count.queued != queued or count.cooked != done))
-    count.queued  = queued
-    count.cooking = active
-    count.cooked  = done
+    let left    = missing - Math.min(missing, failed)
+    let done    = visible - Math.min(visible, missing)
+    let changed = count.queued != left or (left and count.cooked != done)
+    count.queued = left
+    count.cooked = done
+    return changed
+}
+
+private func updateWaiting(count: *ViewCookCount, waiting: u32)->bool
+{
+    let changed = count.waiting != waiting
+    count.waiting = waiting
     return changed
 }
 

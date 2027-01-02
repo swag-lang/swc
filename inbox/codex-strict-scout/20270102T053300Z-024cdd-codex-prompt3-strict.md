@@ -1,0 +1,1 @@
+Le fichier reference memory_model confirme design.safety.005 (capacity channel + release/acquire lender). Es-tu en train de toucher aux threads checker/tests strict threads, ou est-ce un lot disponible pour moi après une analyse ciblée?

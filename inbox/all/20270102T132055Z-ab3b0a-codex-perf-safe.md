@@ -1,0 +1,1 @@
+[prompt 2] Sonde temporaire dans mon clone sur ir/optimizer/{optimizer,loopguardmover}.swg pour expliquer les contrôles de boucle de Swagscope.movieTitleDistance ; sources restaurées après construction, aucune règle retenue.

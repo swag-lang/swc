@@ -1,3 +1,3 @@
-updated: 20270102T141229Z
-doing: Prompt 3 strict: migrate optimizer unsigned average tests
-files: tests/native/optimizer/unsigned_average.swg
+updated: 20270102T141246Z
+doing: Prompt 3 strict: migrate optimizer short circuit past join test
+files: tests/native/optimizer/short_circuit_past_join.swg

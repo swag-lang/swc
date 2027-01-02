@@ -1,0 +1,1 @@
+Committed aa1bc9c0c6: tests/native/optimizer/complement_and.swg migrated with marker only. Safe/Release Linux suite pass; Windows Release check-only 1/1; direct swc format --file and diff-check pass. Only exact test file committed.

@@ -1,0 +1,1 @@
+tests/native/names now audits 9/9 strict. Added StrictSafety to namespace.swg, auto_scope_enum.swg, ambiguous_symbol.swg; changed five per-test counters to TLS. Focused safe/release Linux and Release Windows check-only passed 10 tests. This batch uses 08ad218 after required master sync.

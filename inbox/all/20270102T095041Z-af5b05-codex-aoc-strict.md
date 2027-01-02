@@ -1,0 +1,1 @@
+Je prends les probes aoc2022_day1_calorie_counting, day2_rock_paper_scissors, day3_rucksack_reorganization, day4_camp_cleanup, puis aoc2023_day1_trebuchet et day2_cube_conundrum si simples; je laisse les autres jours libres.

@@ -73,6 +73,14 @@ struct TimeSignature
     denominator: u32
 }
 
+// A stretch of bars of one length, from `tick` on, which is the start of bar `firstBar`.
+struct BarSegment
+{
+    tick:     u64
+    firstBar: u64     // Zero-based number of the bar that starts at `tick`.
+    barTicks: u64     // Ticks of each bar of the stretch.
+}
+
 // A key change from `tick` on: sharps are positive and flats negative.
 struct KeySignature
 {
@@ -102,6 +110,7 @@ struct Document
     tempos:          Array!{Tempo}
     timeSignatures:  Array!{TimeSignature}
     keySignatures:   Array!{KeySignature}
+    bars:            Array!{BarSegment}           // The bar lengths of the score in order; the first starts at tick 0.
     timeline:        Array!{TimeSegment}          // The speeds of the score in order; the first starts at tick 0.
     performance:     Array!{Audio.Midi.Event}     // Channel messages of a playable score, grouped by track.
     isPlayable:      bool     // Whether `performance` holds the whole score.
@@ -208,6 +217,60 @@ impl Document
         }
 
         return first ? first - 1 : 0
+    }
+
+    // Returns the zero-based number of the bar `tick` falls in.
+    mtd const barAtTick(tick: u64)->u64
+    {
+        var first = 0_u64
+        var last  = .bars.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .bars[middle].tick <= tick
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        if not first
+        {
+            return 0
+        }
+
+        let segment = ref .bars[first - 1]
+        return segment.firstBar + (tick - segment.tick) / segment.barTicks
+    }
+
+    // Returns the tick the zero-based bar `bar` starts at.
+    mtd const barStartTick(bar: u64)->u64
+    {
+        var first = 0_u64
+        var last  = .bars.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .bars[middle].firstBar <= bar
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        if not first
+        {
+            return 0
+        }
+
+        let segment = ref .bars[first - 1]
+        return segment.tick + (bar - segment.firstBar) * segment.barTicks
     }
 
     // Returns the first time signature as numerator/denominator, or 4/4 when the file declares none.
@@ -678,6 +741,30 @@ private func computeDuration(document: *Document)
                                 / (cast(f64, quarter) * 1_000_000)
 }
 
+// Lays the meter changes out as bars. A score reads 4/4 until its first signature, and a change
+// that falls inside a bar cuts it short and starts a new one there.
+private func computeBars(document: *Document)
+{
+    let beat = documentBeatTicks(document)
+    document.bars.add({0, 0, beat * 4})
+    for meter in document.timeSignatures
+    {
+        let numerator   = Math.max(cast(u64, meter.numerator), 1)
+        let denominator = Math.max(cast(u64, meter.denominator), 1)
+        let barTicks    = Math.max(beat * numerator * 4 / denominator, 1)
+        let previous    = ref document.bars[document.bars.count - 1]
+        if meter.tick == previous.tick
+        {
+            previous.barTicks = barTicks
+        }
+        else if barTicks != previous.barTicks or (meter.tick - previous.tick) % previous.barTicks
+        {
+            let elapsed = (meter.tick - previous.tick + previous.barTicks - 1) / previous.barTicks
+            document.bars.add({meter.tick, previous.firstBar + elapsed, barTicks})
+        }
+    }
+}
+
 // Gives the document the messages of `recording`, in playing order and at their time.
 //
 // The tracks of a format 2 file are pieces of their own, which nothing plays together: only a file
@@ -795,6 +882,7 @@ func readDocument(fileName: string, keepsPerformance: bool)->Document fail
     result.timeSignatures.sort(func(a, b) => a.tick <=> b.tick)
     result.keySignatures.sort(func(a, b) => a.tick <=> b.tick)
     computeDuration(ref result)
+    computeBars(ref result)
     publishPerformance(ref result, ref recording)
     return result
 }

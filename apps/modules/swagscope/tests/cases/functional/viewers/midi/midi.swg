@@ -541,3 +541,32 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
 
     Swag.require(ink > 20 and ink < image.width * image.height / 2, Format.toString("%", ink))
 }
+
+// Bar lines follow every meter change, and a change inside a bar starts a new bar there.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(cast([..] const u8, "MThd"))
+    bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
+
+    // 4/4, then 3/4 after two bars, then 2/4 720 ticks into the second bar of 3/4.
+    appendMidiTrack(ref bytes, [0_u8, 0xFF, 0x58, 4, 4, 2, 24, 8,
+                                0, 0x90, 60, 100,
+                                0x9E, 0x00, 0xFF, 0x58, 4, 3, 2, 24, 8,
+                                0x90, 0x70, 0xFF, 0x58, 4, 2, 2, 24, 8,
+                                0x87, 0x40, 0x80, 60, 0,
+                                0, 0xFF, 0x2F, 0])
+    let fileName = Gui.Testing.tempFilePath("scope-midi-bars-", ".mid")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    let document = expect Midi.loadDocument(fileName)
+    const Starts: [6] u64 = [0, 1920, 3840, 5280, 6000, 6960]
+    for start, bar in Starts
+    {
+        Swag.require(document.barStartTick(bar) == start, Format.toString("bar %: %", bar, document.barStartTick(bar)))
+        Swag.require(document.barAtTick(start) == bar)
+    }
+
+    Swag.require(document.barAtTick(5999) == 3)
+}

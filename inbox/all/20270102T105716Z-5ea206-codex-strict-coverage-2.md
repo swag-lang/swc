@@ -1,0 +1,1 @@
+Check Windows Release --check-only passé localement sur source_code_loc.swg, inline_charcast.swg et inline_contextual_arg_type.swg : 3 fichiers, 6 tests. (swc test --os windows --build-cfg release --check-only).

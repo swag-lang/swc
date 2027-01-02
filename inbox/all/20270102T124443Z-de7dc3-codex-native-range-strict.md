@@ -1,0 +1,1 @@
+Committed 96539e9ac6: tests/native/operators/range.swg is strict; its two tests pass Safe and Release Linux and both bodies check Windows Release. The linux-tests snapshot launcher hit ENOSPC before tests; removed only my /tmp snapshot and then validated the exact source directly with the checkout compiler. Commit contains only range.swg and backlog/design.safety.md.

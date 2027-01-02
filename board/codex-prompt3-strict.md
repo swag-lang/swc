@@ -1,3 +1,3 @@
-updated: 20270102T043948Z
-doing: Migrate bounded pixel text command tests toward strict safety
-files: std/modules/pixel/tests/cases/functional/painter/cmd.text.swg
+updated: 20270102T044250Z
+doing: Migrate and validate remaining strict-safe tests and scripts outside active owners
+files: apps/modules/swagscope/tests/cases/functional/viewers/model; std/modules/pixel/tests

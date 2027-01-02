@@ -1,0 +1,1 @@
+[prompt 2] Relecture digits sur 74f : Swag fusionne déjà les deux caractères du corps principal en `movzwl`/`movw`, comme GCC ; aucune lacune sur ce point. Je regarde le rechargement du multiplicateur magique de /10 et /100 à chaque itération. Aucun changement de fichier.

@@ -120,6 +120,7 @@ internal impl ImageStreaming
     {
         let capped = .uploads.device != null
         var pendingBytes = 0_u64
+        var retiredMasks: Array!{u32}
         .cookRetries.clear()
         .keys.clear()
         for index in .active.items
@@ -180,6 +181,13 @@ internal impl ImageStreaming
                     {
                         image.retryBytes = 0
                         image.stage = .Failed
+                        if image.decodedMask
+                        {
+                            image.stage = .Idle
+                            image.demand = UnseenDemand
+                            image.coverage = 0
+                            retiredMasks.add(index)
+                        }
                     }
                 }
 
@@ -196,6 +204,16 @@ internal impl ImageStreaming
             default:
                 break
             }
+        }
+
+        for index in retiredMasks
+        {
+            .active.remove(index)
+            .imageCount -= 1
+        }
+        if not retiredMasks.isEmpty() and .active.items.isEmpty()
+        {
+            .loader.setStagingReuse(false)
         }
 
         // Recheck headroom without reading any files, and wake every image that fits, the most urgent first.

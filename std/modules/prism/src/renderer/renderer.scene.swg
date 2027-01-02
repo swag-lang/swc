@@ -12,6 +12,15 @@ private struct SceneBindings
     dataTextures:   Array!{TextureHandle}
     dataEntries:    Array!{Descriptor}
     textureBytes:   u64
+    decodedMasks:   Array!{maybe *DecodedMaskCook}
+}
+
+// Owns the decoded pixels until the streaming loader finishes or cancels the cook.
+internal struct DecodedMaskCook
+{
+    image: Pixel.Image
+    cutoffs: MaskCutoffs
+    memory: Shared!{Cook.MemoryCharge}
 }
 
 // Authored geometry awaiting publication. The GPU buffers are complete. Only
@@ -114,6 +123,13 @@ impl Renderer
             defer .frameProfiler.endJob(preparing)
             bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
         }
+        defer
+        {
+            for source in bindings.decodedMasks
+            {
+                Memory.delete(source)
+            }
+        }
 
         .releaseScene()
         defer #fail .releaseScene()
@@ -136,7 +152,7 @@ impl Renderer
         {
             let starting = .frameProfiler.beginJob("start scene streaming", profileParent)
             defer .frameProfiler.endJob(starting)
-            try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice())
+            try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice(), decodedMasks: bindings.decodedMasks.toSlice())
         }
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
@@ -1165,6 +1181,10 @@ private impl Renderer
         var result: #returntype
         defer #fail
         {
+            for source in result.decodedMasks
+            {
+                Memory.delete(source)
+            }
             for texture, index in result.colorTextures
             {
                 .releaseImageTexture(texture, result.colorEntries[index])
@@ -1185,8 +1205,15 @@ private impl Renderer
         result.dataTextures.resize(scene.images.count)
         result.colorEntries.resize(scene.images.count)
         result.dataEntries.resize(scene.images.count)
+        result.decodedMasks.resize(scene.images.count)
         for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
         {
+            // A file-backed image is replaced by the streaming placeholder below.
+            if index < scene.imageFiles.count and not scene.imageFiles[index].path.isEmpty()
+            {
+                continue
+            }
+
             // Authored levels go up as they are where the device samples them. A color
             // read needs the sRGB variant the decoded image goes up as, which BC4, BC5 and BC6H
             // lack. BC4 reads as red alone, where its decoded image is gray: only red reads take
@@ -1227,6 +1254,24 @@ private impl Renderer
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
             if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
             {
+                // Standalone upload returns the complete texture. An interactive view can
+                // publish the cooked replacement through its streaming admission instead.
+                if .deviceThread
+                {
+                    let pixels = cast(u64, image.width) * cast(u64, image.height)
+                    let bytes = Cook.addWorkingBytes(image.pixels.count, pixels, 32)
+                    let memory = Cook.reserveProcessCookMemory(bytes, .assetDecodeBudget, .Textures)
+                    if memory.hasValue()
+                    {
+                        let source = Memory.new!{DecodedMaskCook}()
+                        source.image = image
+                        source.cutoffs = cutoffs
+                        source.memory = memory
+                        result.decodedMasks[index] = source
+                        continue
+                    }
+                }
+
                 try .prepareCutoutImage(ref result, index, image, cutoffs)
                 continue
             }

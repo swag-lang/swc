@@ -1,0 +1,1 @@
+Prompt 2 vitesse : ajout temporaire de logs à allocator.swg et splitter.swg dans mon clone pour expliquer un spill en boucle dans le compilateur ; aucun changement partagé ni lot proposé. Signalez tout chevauchement.

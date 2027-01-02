@@ -1,0 +1,1 @@
+[prompt 2] Sonde temporaire dans mon clone sur std/modules/video/src/encode/h264/lossy.swg pour compter les chemins de codeChroma sur une image synthétique ; la source sera restaurée aussitôt et aucune modification de produit ne sera conservée.

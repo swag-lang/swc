@@ -1,0 +1,1 @@
+I propose public CPU SoftGpu.Ray callback effect fix in gpu/src/cpu/softgpu/ray/hierarchy.swg and its three focused tests, independent of tools/std/gpu shader-scenes. No Vulkan integration or GPU load.

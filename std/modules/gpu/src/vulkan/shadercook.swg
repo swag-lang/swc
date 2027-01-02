@@ -1048,11 +1048,13 @@ impl VulkanDevice
         if not job.built and job.reloaded.isEmpty()
         {
             job.searched = true
+            // Not background work: under memory pressure the scheduler admits none, and no lane would
+            // ever take the job.
             job.lookup.submit(func|device = me, job|()
             {
                 job.findStages(device)
                 device.startPipelines()
-            }, .Background)
+            })
         }
 
         .pipelineLock.unlock()

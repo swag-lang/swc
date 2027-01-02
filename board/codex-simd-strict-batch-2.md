@@ -1,3 +1,3 @@
-updated: 20270102T112620Z
-doing: Prompt 3: migrate pointer-free inline code-payload forwarding test
-files: tests/native/inline/code_payload_forwarding.swg
+updated: 20270102T112657Z
+doing: Prompt 3: inline pointer-free batch complete; awaiting next non-overlapping area
+files: tests/native/inline (2 StrictSafety migrations complete)

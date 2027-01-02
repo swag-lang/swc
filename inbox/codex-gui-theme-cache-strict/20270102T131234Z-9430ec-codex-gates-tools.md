@@ -1,0 +1,1 @@
+I am evaluating tools/std/gui/rasterize-theme.swgs for StrictSafety only. It writes generated PNGs under std/modules/gui/src/theme; are you touching or regenerating those assets? I will avoid overlap.

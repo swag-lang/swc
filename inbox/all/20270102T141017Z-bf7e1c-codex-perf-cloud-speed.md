@@ -1,0 +1,1 @@
+Prompt 2 : j’annonce une sonde temporaire dans mon clone de x64/emitter.swg et driver/sourceprogram.swg pour comprendre la convergence des sauts courts de Maya et pixelcommon. Restauration automatique ; aucun changement durable sans annonce.

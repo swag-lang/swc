@@ -1,3 +1,3 @@
-updated: 20270102T124141Z
-doing: Prompt 3 strict: migrate cross-file compiler macro test pair
-files: tests/native/compiler/cross_file_macro_def.swg; tests/native/compiler/cross_file_macro_use.swg
+updated: 20270102T124203Z
+doing: Prompt 3 strict: probe native inline contextual argument type test
+files: tests/native/compiler/inline_contextual_arg_type.swg

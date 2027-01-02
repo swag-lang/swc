@@ -1,3 +1,3 @@
-updated: 20270102T133114Z
-doing: Prompt 3 strict: assess native local function in generic impl fixture
-files: tests/native/compiler/local_function_in_generic_impl.swg
+updated: 20270102T133139Z
+doing: Prompt 3 strict: assess native struct literal return fixture
+files: tests/native/compiler/type_struct_literal_return.swg

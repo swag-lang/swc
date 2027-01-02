@@ -21,7 +21,7 @@ using Core, Gui
 
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     journey.waitFor("models listed", func|explorer|()->bool => not explorer.load.started and explorer.shown.count == 5)
     explorer.setMode(.Medium)
     explorer.requestPreview()

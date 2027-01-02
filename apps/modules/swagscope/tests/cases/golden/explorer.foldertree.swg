@@ -41,7 +41,8 @@ using Core, Gui, Pixel
     window.openExplorer(reports)
     let explorer = unwrap window.explorer
     completeExplorerCapture(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     explorer.address.breadcrumb.maxVisibleItems = 2
     window.togglePinnedFolder(backup)
     window.togglePinnedFolder(library)
@@ -87,7 +88,8 @@ using Core, Gui, Pixel
     window.openExplorer(library)
     let explorer = unwrap window.explorer
     completeExplorerCapture(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     explorer.address.breadcrumb.maxVisibleItems = 1
     window.togglePinnedFolder(library)
     Swag.require(window.runCommand(ViewerCommands.FolderTree))

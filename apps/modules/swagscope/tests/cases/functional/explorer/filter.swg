@@ -212,12 +212,10 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     }
 
     showBoard(ref host, window, "Documents", "Notes")
-    host.keyPress(.D2, .Control)
-    Swag.require(explorer.mode == .Details)
-    host.keyPress(.D4, .Control)
-    Swag.require(explorer.mode == .Medium)
     host.keyPress(.D1, .Control)
-    Swag.require(explorer.mode == .Names)
+    Swag.require(explorer.mode == .Details)
+    host.keyPress(.D3, .Control)
+    Swag.require(explorer.mode == .Medium)
 }
 
 // Taking one criterion out of a query leaves the others as they were written.

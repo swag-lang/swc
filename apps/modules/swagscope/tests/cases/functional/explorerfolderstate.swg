@@ -71,7 +71,7 @@ using Core, Gui
 
     explorer.navigate(second)
     completeExplorer(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.setKindFilter(.All)
     explorer.filter.setText("")
     explorer.sortBy(0, false)
@@ -89,10 +89,48 @@ using Core, Gui
     window.folderViews.clear()
     loadViewerState(window, cast([..] const u8, saved))
     let state = unwrap window.privacy.folderView(first, "")
-    Swag.require(state.mode == .Large and
+    Swag.require(state.savedMode() == .Large and
                  not state.showTileCaption and
                  state.descending and
                  state.query == "item")
+}
+
+// A folder view as Scope saved it while it had a list of names alone.
+private enum FormerExplorerMode { Names, Details, Small, Medium, Large, Auto, Tree }
+private struct FormerFolderView
+{
+    path: String
+    mode: FormerExplorerMode
+}
+
+// The modes of an older profile keep their meaning, and its lists of names become details.
+#test
+{
+    var fields:     Serialization.Value
+    var serializer: Serialization.Serializer
+    var views:      Array!{FormerFolderView}
+    for mode, index in [FormerExplorerMode.Names, .Details, .Small, .Medium, .Large, .Auto]
+    {
+        views.add({path: Format.toString("X:/view%", index), mode: mode})
+    }
+
+    expect serializer.startNamed(ref fields, true)
+    expect serializer.beginSection(.Unordered)
+    expect serializer.serialize("ViewerWindow.folderViews", ref views)
+    expect serializer.endSection()
+    expect serializer.end()
+    let wire = encodeTestState(fields)
+
+    var host: Testing.HeadlessHost
+    host.setup(880, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    loadViewerState(window, wire.toSlice())
+    for mode, index in [ExplorerMode.Details, .Details, .Small, .Medium, .Large, .Auto]
+    {
+        let state = unwrap window.privacy.folderView(Format.toString("X:/view%", index), "")
+        Swag.require(state.savedMode() == mode)
+    }
 }
 
 // A public-to-private switch redacts saved views and clears explicit modes.
@@ -107,16 +145,16 @@ using Core, Gui
     host.setup(880, 560)
     defer host.shutdown()
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.privacy.rememberFolderView({path: root, mode: .Small, query: "private-filter", descending: true})
-    window.privacy.rememberFolderView({path: root, folder: "inside/", mode: .Details})
+    window.privacy.rememberFolderView({path: root, mode: cast(s32, ExplorerMode.Small), query: "private-filter", descending: true})
+    window.privacy.rememberFolderView({path: root, folder: "inside/", mode: cast(s32, ExplorerMode.Details)})
     Swag.require(window.folderViews.count == 2)
     publisher.setPrivateMode(true)
     let saved = saveViewerState(window)
     Swag.require(window.folderViews.isEmpty() and window.privacy.folderViews.count == 2)
     Swag.require(not Utf8.contains(saved.toString(), root.toString()) and
                  not Utf8.contains(saved.toString(), "private-filter"))
-    Swag.require(window.privacy.folderView(root, "")!.mode == .Auto)
-    Swag.require(window.privacy.folderView(root, "inside/")!.mode == .Auto)
+    Swag.require(window.privacy.folderView(root, "")!.savedMode() == .Auto)
+    Swag.require(window.privacy.folderView(root, "inside/")!.savedMode() == .Auto)
     publisher.close()
     Swag.require(window.privacy.folderView(root, "")!.query == "private-filter")
 }
@@ -165,7 +203,7 @@ using Core, Gui
     Swag.require(explorer.mode == .Medium)
 
     // Selecting the already visible layout still creates a manual choice.
-    Swag.require(window.runWindowCommand(ViewerCommands.Modes[3], []))
+    Swag.require(window.runWindowCommand(ViewerCommands.Modes[2], []))
     Swag.require(explorer.modeChoice == .Medium)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ModeAuto).checked)
 
@@ -191,7 +229,7 @@ using Core, Gui
     let saved = saveViewerState(window)
     window.folderViews.clear()
     loadViewerState(window, cast([..] const u8, saved))
-    Swag.require(window.privacy.folderView(media, "")!.mode == .Auto)
+    Swag.require(window.privacy.folderView(media, "")!.savedMode() == .Auto)
 }
 
 // A private folder accepts a manual view for this visit and returns to Auto on reopening.

@@ -34,13 +34,12 @@ impl Explorer
     // Returns the tiles or the list the Auto mode shows in this cell.
     mtd autoLayout(tiles: bool)->ExplorerMode
     {
-        let density = ExplorerDensity.fromWidth(.clientRect().width)
-        if tiles
+        if not tiles
         {
-            return density == .Full ? .Medium : .Small
+            return .Details
         }
 
-        return density == .Narrow ? .Names : .Details
+        return ExplorerDensity.fromWidth(.clientRect().width) == .Full ? .Medium : .Small
     }
 
     // Follows the width of the cell when the reader left the mode to Auto. The files are read again

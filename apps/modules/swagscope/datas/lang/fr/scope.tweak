@@ -127,7 +127,6 @@ explore_CachesCleared Caches effacés.
 explore_CacheClearFailed Impossible d’effacer les caches.
 explore_ReadMode Afficher le mode de présentation
 explore_Auto Auto
-explore_Names Noms
 explore_Details Détails
 explore_Small Petites vignettes
 explore_Medium Vignettes moyennes
@@ -1135,7 +1134,6 @@ help_ExploreMode0  Lister les fichiers avec leurs détails.
 help_ExploreMode1  Afficher les fichiers en petites icônes.
 help_ExploreMode2  Afficher les fichiers en miniatures moyennes.
 help_ExploreMode3  Afficher les fichiers en grandes miniatures.
-help_ExploreMode4  Afficher les fichiers en galerie.
 help_ExploreModeAuto  Afficher des vignettes dans les dossiers contenant surtout des images, des vidéos ou des scènes 3D et une liste dans les autres, selon la place disponible.
 help_ExploreModeRead  Indiquer le mode choisi pour le dossier et la présentation affichée.
 help_JumpToName  Choisir le premier élément dont le nom commence par le texte donné.

@@ -46,7 +46,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = headerWindow(ref host, 960, .Names)
+    let window   = headerWindow(ref host, 960, .Details)
     let explorer = unwrap window.explorer
     defer host.shutdown()
     explorer.setKindFilter(.Documents)
@@ -91,7 +91,7 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
     workspace.openScene([scopeTestFixturePath("cpp/sample.cpp"), picture], .SideBySide)
     openViews(ref host, workspace)
     let window = workspace.activeDocument()
-    headerFolder(window, .Names)
+    headerFolder(window, .Details)
     let explorer = unwrap window.explorer
     explorer.selectedFiles.add(0)
     explorer.selectedFiles.add(2)

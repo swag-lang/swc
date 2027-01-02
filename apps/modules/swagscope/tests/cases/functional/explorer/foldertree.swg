@@ -192,7 +192,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     window.openExplorer(reports)
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     window.togglePinnedFolder(library)
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.folderTree"}""")
     Swag.require(Utf8.contains(commands, ViewerCommands.FolderTreeRead))
@@ -544,7 +544,7 @@ struct TreeModeReading
     window.openExplorer(garden)
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     window.togglePinnedFolder(base)
 
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.mode.toggleTree"}""")
@@ -571,7 +571,7 @@ struct TreeModeReading
 
     Swag.require(window.runCommand(ViewerCommands.TreeMode))
     Swag.require(not explorer.treeMode and not tree.isVisible() and explorer.list.isVisible())
-    Swag.require(explorer.modeChoice == .Names and Path.equals(explorer.requested, garden))
+    Swag.require(explorer.modeChoice == .Details and Path.equals(explorer.requested, garden))
     Swag.require(explorer.shown.count == 1 and explorer.entries[explorer.shown[0]].name == "Plan.txt")
 }
 

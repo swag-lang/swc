@@ -474,7 +474,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     showBoard(ref host, document, "Projects", "Notes")
     explorer.listing.path = "/Projects/Notes"
     explorer.updateBreadcrumb()
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     workspace.scene()!.split = 0.22
     workspace.layoutScene()
     let image = host.renderSettled(ref host.surfaceWnd)
@@ -511,7 +512,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     completeExplorerCapture(ref host, explorer)
     explorer.listing.path = "/Projects/Design"
     explorer.updateBreadcrumb()
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
 
     workspace.selectView(1)
     let view = assume cast(*Viewers.Binary.Panel, workspace.activeDocument().currentView)

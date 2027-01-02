@@ -562,7 +562,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.navigate(fixture("zip/archive.zip"))
     completeExplorer(ref host, explorer)
     Swag.require(explorer.listing.isArchive and explorer.listing.path == (expect Path.absolute(fixture("zip/archive.zip"))))
@@ -711,7 +711,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.navigate(fixture("zip/archive.zip"), "docs/")
     completeExplorer(ref host, explorer)
     explorer.selected = 0
@@ -775,7 +775,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
         let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
         window.openExplorer(fixture("zip/archive.zip"))
         let explorer = unwrap window.explorer
-        explorer.setMode(.Names)
+        explorer.setMode(.Details)
         completeExplorer(ref host, explorer)
         explorer.entries.clear()
         explorer.entries.add({name: "Documents", directory: true, attempted: true})
@@ -863,7 +863,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(fixture("zip/archive.zip"))
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     window.queueFile(fixture("txt/comprehensive.txt"))
     completeQueuedViewerFile(ref host, window)

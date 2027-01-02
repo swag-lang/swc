@@ -53,7 +53,7 @@ using Core, Gui, Pixel
     window.sendCommandEvent(ViewerCommands.FilterAll)
     window.sendCommandEvent(ViewerCommands.SortAscending)
     journey.waitFor("other sort", func|explorer|()->bool => not explorer.load.started and not explorer.descending)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     window.openExplorer(folder)
     journey.waitFor("remembered folder", func|explorer|()->bool => not explorer.load.started and
                                                                    explorer.shown.count == 2 and

@@ -58,9 +58,10 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 - Tags: #feature #ui #office
 - Evidence: the shared shell has full screen. The presentation panel has title/gallery navigation,
-  page jumps and a notes mode, but no dedicated slide-show mode with author-defined slide order
-  and hidden-slide behavior.
-- Next: add a full-screen read-only mode with keyboard navigation, Escape to return, and the current notes/navigation behavior preserved.
+  page jumps and a notes mode, but no slide-show mode: `PdfPresentation` in `viewerwindow.swg` shows
+  pages full screen one at a time for the PDF viewer only. Hidden slides are already left out of
+  the visible slides.
+- Next: extend that presentation mode to slides as a full-screen read-only mode with keyboard navigation, Escape to return, and the current notes/navigation behavior preserved.
 - Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
 
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
@@ -192,9 +193,11 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   box's own `lstStyle` bullets and indents apply. `normAutofit` `fontScale` and `lnSpcReduction` were already
   applied; the "x0.5 scale" wrap of `slide-transforms.pptx` is the wider substitute face (Inter against Carlito),
   not autofit, since that box carries no `normAutofit`.
-- Next: scale `spcBef` and `spcAft`
-  with `fontScale`, apply spacing inside table cells (`paragraph-spacing.pptx` slide 5), and measure
-  `defaultTextStyle` spacing for plain text boxes. Wrapped chap2-data text still differs by face width.
+  The paragraphs of each table cell are now spaced as a body of their own, from their direct
+  `a:spcBef`, `a:spcAft` and `a:lnSpc`; this was not compared with Impress.
+- Next: compare the table cells of `paragraph-spacing.pptx` slide 5 with Impress, check whether
+  `spcBef` and `spcAft` in points follow `fontScale`, and measure `defaultTextStyle` spacing for plain
+  text boxes. Wrapped chap2-data text still differs by face width.
 - Done when: the table cells agree with Impress on `paragraph-spacing.pptx`.
 - Related: app.scope.pptx.002, app.scope.pptx.004
 

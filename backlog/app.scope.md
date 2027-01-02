@@ -158,19 +158,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   choosing a replacement restores that cell, and rejected private paths remain unrecorded.
 - Related: app.scope.viewers.003, app.scope.viewers.005
 
-### app.scope.027 — Report Linux desktop actions that fail after launch
-
-- Tags: #bug #robustness #ui #linux
-- Evidence: `ViewerWindow.runFileAction` shows a localized failure when `Env` refuses Open, Open
-  With or Reveal. On Linux, `Env.openFile` returns success as soon as `xdg-open` starts, so a
-  missing handler reported by its exit code stays silent.
-- Next: let `Env` report an early unsuccessful exit of the launcher without waiting for the opened
-  application, and show it through the existing message. Keep platform calls behind `Env`; do not
-  add shell extensions, native context-menu APIs, file associations or file mutation operations.
-- Done when: opening a file without a handler on Linux tells the user, and successful actions
-  remain quiet.
-- Related: platform.portability.015
-
 ### app.scope.029 — Fill the remaining Explorer specimens from cheap reads
 
 - Tags: #feature #ui #video #3d
@@ -274,17 +261,14 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Next: see what covers or moves that target, and whether a person has the same trouble.
 - Done when: the test passes with the pane design.
 
-### app.scope.045 — Fold letters outside Latin-1 in every name filter
+### app.scope.045 — Fold letters outside Latin-1 in the table filters
 
 - Tags: #bug #dedup #ui #i18n
-- Evidence: the Explorer filter and search below, the document outline, disk usage, table, trace event and XLSX search and
-  the file index use the default `.Latin1NoCase` (or `String.toLower`) folding, so `č` does not find `Č`, nor a Cyrillic
-  or Greek lowercase letter its capital. Recent files, trace tracks, the XLSX filter picker and document search use
-  `.UnicodeNoCase`, and the command list also folds accents. Inferred from the flags, not tested.
-- Next: pass `comparisonType: .UnicodeNoCase` from `createNameFilter` and `createNameMatcher` (`api/search.swg`) and the
-  other `NameFilter` callers, and fold `Core.FileIndex` names and queries, including `fileindexquery.swg` terms, with
-  Unicode case mapping.
-- Done when: a test finds `Č` and a Cyrillic capital from their lowercase forms in each filter and in the file index.
+- Evidence: the other name filters and the file index use Unicode case folding. The table column
+  filter (`viewers/table/columnfilter.swg`) and address search (`viewers/table/address.swg`) still
+  create a `Text.NameMatcher` with the default `.Latin1NoCase`, so `č` does not find `Č` there.
+- Next: pass `comparisonType: .UnicodeNoCase` to both.
+- Done when: a test finds `Č` and a Cyrillic capital from their lowercase forms in both.
 
 ### app.scope.046 — Reuse shared file identity, caches and naming
 

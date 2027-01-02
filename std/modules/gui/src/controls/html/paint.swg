@@ -509,14 +509,15 @@ impl HtmlPainter
             // A border belongs inside the box it frames. Centred on the outline, half of it would
             // hang outside the element and paint over whatever sits beside it, which is also what
             // the mitred sides below never do.
-            var pen = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+            let thickness = Math.max(style.borderTop.width, .painter.hairline(0))
+            var pen       = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), thickness)
             if style.borderTop.style == .Dashed
             {
-                pen = Pen.createDash(.Dash, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+                pen = Pen.createDash(.Dash, HtmlPainter.withAlpha(style.borderTop.color, alpha), thickness)
             }
             else if style.borderTop.style == .Dotted
             {
-                pen = Pen.createDash(.Dot, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+                pen = Pen.createDash(.Dot, HtmlPainter.withAlpha(style.borderTop.color, alpha), thickness)
             }
 
             // A double border is two thin rings, one against each edge of the border area.
@@ -560,10 +561,18 @@ impl HtmlPainter
         // A dashed, dotted or double side repeats marks along its length, which a trapezoid cannot
         // carry: it stays a rectangle and overlaps its neighbours at the corner.
         let mitred = .hasDistinctSides(style)
+
+        // A side no thicker than a device pixel covers exactly one, snapped inside the box edge:
+        // snapping its own two edges apart could give it none. It has no corner to mitre.
+        let pixel = .painter.hairline(0)
         if style.borderTop.width > 0 and style.borderTop.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderTop.color, alpha)
-            if mitred and style.borderTop.style == .Solid
+            if style.borderTop.width <= pixel
+            {
+                .fillSide(left, .painter.snapToDeviceY(top), right - left, pixel, color, style.borderTop.style)
+            }
+            else if mitred and style.borderTop.style == .Solid
             {
                 .fillQuad(left, top, right, top, inRight, inTop, inLeft, inTop, color)
             }
@@ -576,7 +585,11 @@ impl HtmlPainter
         if style.borderBottom.width > 0 and style.borderBottom.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderBottom.color, alpha)
-            if mitred and style.borderBottom.style == .Solid
+            if style.borderBottom.width <= pixel
+            {
+                .fillSide(left, .painter.snapToDeviceY(bottom) - pixel, right - left, pixel, color, style.borderBottom.style)
+            }
+            else if mitred and style.borderBottom.style == .Solid
             {
                 .fillQuad(inLeft, inBottom, inRight, inBottom, right, bottom, left, bottom, color)
             }
@@ -589,7 +602,11 @@ impl HtmlPainter
         if style.borderLeft.width > 0 and style.borderLeft.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderLeft.color, alpha)
-            if mitred and style.borderLeft.style == .Solid
+            if style.borderLeft.width <= pixel
+            {
+                .fillSide(.painter.snapToDeviceX(left), top, pixel, bottom - top, color, style.borderLeft.style)
+            }
+            else if mitred and style.borderLeft.style == .Solid
             {
                 .fillQuad(left, top, inLeft, inTop, inLeft, inBottom, left, bottom, color)
             }
@@ -602,7 +619,11 @@ impl HtmlPainter
         if style.borderRight.width > 0 and style.borderRight.style != .None
         {
             let color = HtmlPainter.withAlpha(style.borderRight.color, alpha)
-            if mitred and style.borderRight.style == .Solid
+            if style.borderRight.width <= pixel
+            {
+                .fillSide(.painter.snapToDeviceX(right) - pixel, top, pixel, bottom - top, color, style.borderRight.style)
+            }
+            else if mitred and style.borderRight.style == .Solid
             {
                 .fillQuad(inRight, inTop, right, top, right, bottom, inRight, inBottom, color)
             }

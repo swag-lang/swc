@@ -38,7 +38,7 @@ impl FileSearchReading
             result.terms.add(FileSearchTerm{folder: folder})
         }
 
-        let filter = assume Text.NameFilter.create(text, wildcards: true)
+        let filter = assume Text.NameFilter.create(text, {comparisonType: .UnicodeNoCase}, wildcards: true)
         for ref parsed in filter.terms
         {
             let written   = parsed.text.toString()
@@ -46,7 +46,7 @@ impl FileSearchReading
             let leafStart = separator == Swag.U64.Max ? 0_u64 : separator + 1
             var term: FileSearchTerm
             term.folder   = written[until leafStart]
-            term.leaf     = assume Text.NameTerm.create(written[leafStart to], wildcards: not parsed.quoted)
+            term.leaf     = assume Text.NameTerm.create(written[leafStart to], {comparisonType: .UnicodeNoCase}, wildcards: not parsed.quoted)
             term.excluded = parsed.excluded
             term.group    = parsed.group + (folder.count ? 1_u32 : 0_u32)
             result.terms.add(#move term)
@@ -442,13 +442,13 @@ impl FileSearchTerm
         let folderPattern = .folder.toString()
         if absoluteScope(folderPattern)
         {
-            return Utf8.startsWith(path, folderPattern, .Latin1NoCase)
+            return Utf8.startsWith(path, folderPattern, .UnicodeNoCase)
         }
 
         var start: u64
         for
         {
-            let at = Utf8.indexOf(path, folderPattern, start, .Latin1NoCase)
+            let at = Utf8.indexOf(path, folderPattern, start, .UnicodeNoCase)
             if at == Swag.U64.Max
             {
                 return false
@@ -470,11 +470,24 @@ impl FileSearchTerm
         let folder        = Utf8.endsWith(path, "/") ? path[until path.count - 1] : path
         if absoluteScope(folderPattern)
         {
-            return Utf8.compare(folder, suffix, .Latin1NoCase) == 0
+            return Utf8.compare(folder, suffix, .UnicodeNoCase) == 0
         }
 
-        return Utf8.endsWith(folder, suffix, .Latin1NoCase) and
-               (folder.count == suffix.count or folder[folder.count - suffix.count - 1] == '/')
+        // Two cases of a letter can differ in byte width: whole components are compared.
+        if Utf8.compare(folder, suffix, .UnicodeNoCase) == 0
+        {
+            return true
+        }
+
+        for byte, index in cast([..] const u8, folder) where byte == '/'
+        {
+            if Utf8.compare(folder[index + 1 to], suffix, .UnicodeNoCase) == 0
+            {
+                return true
+            }
+        }
+
+        return false
     }
 }
 

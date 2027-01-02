@@ -135,7 +135,7 @@ impl Worker
         }
 
         var query  = request.query
-        var filter = assume Text.NameFilter.create(query.text)
+        var filter = assume Text.NameFilter.create(query.text, {comparisonType: .UnicodeNoCase})
         if .replaced or
            query.visibleRoot >= .model.entries.count or
            .model.entries[query.visibleRoot].removed

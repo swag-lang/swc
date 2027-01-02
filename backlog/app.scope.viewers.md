@@ -369,16 +369,15 @@ Record each fixture's exact variant, licence, source or generation method and ch
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
 app.scope.viewers.011 into any reader work.
 
-### app.scope.viewers.023 — Open flat and template OpenDocument files
+### app.scope.viewers.023 — Open flat OpenDocument text, spreadsheets and presentations
 
 - Tags: #feature #conformance #office
-- Evidence: the ODF readers claim `.odt`, `.ods`, `.odp`, `.odg` and `.fodg`. Flat `.fodt`, `.fods` and
-  `.fodp` files and `.ott`, `.ots`, `.otp` and `.otg` templates hold the same content, but no reader
-  claims them. Draw already reads the flat form.
-- Next: accept the template media types and suffixes in each reader, then share Draw's flat XML
-  loading with the text, spreadsheet and presentation readers.
-- Done when: a flat and a template fixture of each family open in the reader of their packaged form,
-  with the same limits and with macros and external resources inert.
+- Evidence: the ODF readers claim the packaged documents and templates, and `.fodg`. Flat `.fodt`,
+  `.fods` and `.fodp` files hold the same content, but no reader claims them. Draw already reads the
+  flat form.
+- Next: share Draw's flat XML loading with the text, spreadsheet and presentation readers.
+- Done when: a flat fixture of each family opens in the reader of its packaged form, with the same
+  limits and with macros and external resources inert.
 
 ### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
 

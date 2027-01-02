@@ -121,3 +121,42 @@ using Core, Pixel
     Swag.require(image.pixelColor(25, 75) == red)
     Swag.require(image.pixelColor(26, 75) == white)
 }
+
+// A border thinner than a device pixel covers one, wherever its box falls.
+#test
+{
+    let source = """
+
+        <style>
+        body { margin: 0; background: white }
+        div { position: absolute; left: 20.4px; width: 60.2px; height: 10.2px; box-sizing: border-box; border: 0.3px solid red }
+        </style>
+        <div style="top:10.1px"></div>
+        <div style="top:30.3px"></div>
+        <div style="top:50.5px"></div>
+        <div style="top:70.7px"></div>
+
+        """
+    let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
+    let red    = Color.fromArgb(Argb.Red)
+    var across = 0
+    for y in 0 until 90
+    {
+        if image.pixelColor(50, y) == red
+        {
+            across += 1
+        }
+    }
+
+    var down = 0
+    for x in 0 until 120
+    {
+        if image.pixelColor(x, 15) == red
+        {
+            down += 1
+        }
+    }
+
+    Swag.require(across == 8)
+    Swag.require(down == 2)
+}

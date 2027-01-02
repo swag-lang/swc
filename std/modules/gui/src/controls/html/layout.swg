@@ -5294,6 +5294,7 @@ private impl HtmlLayout
         return Math.clamp(value, 1_u64, HtmlTableColumnLimit)
     }
 
+    // The rows a cell asks to span. Zero asks for the rest of its row group, which the caller bounds.
     mtd const tableRowSpan(cell: u32)->u64
     {
         let node = .boxes[cell].node
@@ -5303,7 +5304,36 @@ private impl HtmlLayout
         }
 
         let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1 }
-        return Math.clamp(value, 1_u64, HtmlTableRowSpanLimit)
+        return value ? Math.min(value, HtmlTableRowSpanLimit) : HtmlTableRowSpanLimit
+    }
+
+    // For each row of a table, the index following the last row of its group. Flattening keeps the
+    // document parents, so neighbouring rows share a group exactly when they share a parent.
+    mtd const tableRowGroupEnds(rows: [..] const u32)->Array!{u64}
+    {
+        var parents: Array!{u32}
+        for row in rows where .boxes[row].kind == .TableRow
+        {
+            let node = .boxes[row].node
+            parents.add(node == HtmlNoNode ? HtmlNoNode : .document.constNode(node).parent)
+        }
+
+        var result: #returntype
+        result.resize(parents.count)
+        var end   = parents.count
+        var index = parents.count
+        while index
+        {
+            index -= 1
+            if index + 1 < parents.count and parents[index] != parents[index + 1]
+            {
+                end = index + 1
+            }
+
+            result[index] = end
+        }
+
+        return result
     }
 
     mtd appendTableColumn(hints: *Array!{HtmlLength}, node: u32, width: HtmlLength, count: u64)
@@ -5377,12 +5407,8 @@ private impl HtmlLayout
             return 0
         }
 
-        var columns       = 0_u64
-        var tableRowCount = 0_u64
-        for row in rows where .boxes[row].kind == .TableRow
-        {
-            tableRowCount += 1
-        }
+        var columns   = 0_u64
+        let groupEnds = .tableRowGroupEnds(rows.toSlice())
 
         var placements:   Array!{HtmlTableCellPlacement}
         var occupiedRows: Array!{u64}
@@ -5429,7 +5455,7 @@ private impl HtmlLayout
 
                 // Cells without a free slot overlap each other, so only a short span of theirs stays bounded.
                 let span    = Math.min(columnSpan, HtmlTableColumnLimit - column)
-                let rowSpan = Math.min(.tableRowSpan(cell), Math.min(overflowed ? 64 : HtmlTableRowSpanLimit, tableRowCount - rowIndex))
+                let rowSpan = Math.min(.tableRowSpan(cell), Math.min(overflowed ? 64 : HtmlTableRowSpanLimit, groupEnds[rowIndex] - rowIndex))
                 placements.add(HtmlTableCellPlacement{cell, rowIndex, column, span, rowSpan, overflowed, overflowColumnOffset})
                 for offset in 0 until span
                 {

@@ -1009,6 +1009,21 @@ private func matchUnicodeNoCaseAt(src: [..] const u8, start: u64, what: string)-
             return result
         }
 
+        // Names are mostly ASCII, where folding needs neither decoding nor the Unicode tables.
+        let srcByte  = src[srcOffset]
+        let whatByte = what[whatOffset]
+        if srcByte < 0x80 and whatByte < 0x80
+        {
+            if Core.Latin1.toLower(srcByte) != Core.Latin1.toLower(whatByte)
+            {
+                return result
+            }
+
+            srcOffset  += 1
+            whatOffset += 1
+            continue
+        }
+
         let {c: srcRune, eat: srcEat}   = decodeRune(src[srcOffset to])
         let {c: whatRune, eat: whatEat} = decodeRune(what[whatOffset to])
         if Core.Unicode.toLower(srcRune) != Core.Unicode.toLower(whatRune)
@@ -1114,6 +1129,53 @@ internal func indexOfMatch(src: [..] const u8, what: string, startByteIndex = 0_
 
     Debug.safetyBoundCheck(startByteIndex <= src.count, "index out of range")
     var index = startByteIndex
+    if what.count and what[0] < 0x80
+    {
+        // An ASCII query can only start on one of its two cases or on the lead byte of a longer
+        // rune, which may fold to ASCII. Everything else is skipped without being decoded.
+        const VectorSize = #sizeof(Simd.U8x16)
+        let lower        = Latin1.toLower(what[0])
+        let upper        = Latin1.toUpper(what[0])
+        let lowers       = Simd.splat(lower)
+        let uppers       = Simd.splat(upper)
+        let leads        = Simd.splat(0xC0_u8)
+        while src.count - index >= VectorSize
+        {
+            let values = Slice.loadAt!{Simd.U8x16}(src, index)
+            var mask   = Simd.bitmask((values == lowers) | (values == uppers) | (values >= leads))
+            while mask
+            {
+                let candidate = index + Math.trailingZeros(mask)
+                let match     = matchUnicodeNoCaseAt(src, candidate, what)
+                if match.found
+                {
+                    return {true, candidate, match.length}
+                }
+
+                mask &= mask - 1
+            }
+
+            index += VectorSize
+        }
+
+        for var at = index; at < src.count; at += 1
+        {
+            let value = src[at]
+            if value != lower and value != upper and value < 0xC0
+            {
+                continue
+            }
+
+            let match = matchUnicodeNoCaseAt(src, at, what)
+            if match.found
+            {
+                return {true, at, match.length}
+            }
+        }
+
+        return {false, 0, 0}
+    }
+
     while what.count and index < src.count
     {
         let match = matchUnicodeNoCaseAt(src, index, what)

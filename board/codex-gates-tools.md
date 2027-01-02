@@ -1,3 +1,3 @@
-updated: 20270102T131327Z
-doing: probing unclaimed SwagCapture rasterizer for a StrictSafety migration
-files: tools/apps/swagcapture/rasterize-icons.swgs
+updated: 20270102T131835Z
+doing: probing low-risk StrictSafety migration in Pixel serialization tests
+files: std/modules/pixel/tests/cases/functional/serialization.legacynames.swg

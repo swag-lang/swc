@@ -1,0 +1,1 @@
+Je réserve, après lecture du board, tests/native/inline/inline_binding_large_expression.swg et binding_visit_growth.swg pour un petit lot pointer-free; aucun claim nominatif observé. Un rebuild shared est signalé actif; je n’édite ni ne lance de test avant son annonce de fin.

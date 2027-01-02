@@ -544,7 +544,7 @@ internal impl MeshStreaming
         }
 
         result.source   = scheduler ? ref scheduler.files : ref result.localFiles
-        result.loader   = loaderOf(scheduler != null)
+        result.loader   = loaderOf(not Swag.jit())
         result.loader.profileCapture = scheduler?.profileCapture
         result.cache    = cache
         result.onDemand = onDemand
@@ -621,7 +621,7 @@ internal impl MeshStreaming
         .loader.stop()
         .pageUploads.reclaimCharges()
         let capture = .loader.profileCapture
-        .loader = loaderOf(.planner != null)
+        .loader = loaderOf(not Swag.jit())
         .loader.profileCapture = capture
         if let scheduler = .planner?.scheduler
         {

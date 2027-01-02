@@ -592,7 +592,7 @@ internal impl ImageStreaming
                 var cook = TextureCook.create(false, .Rgba8, linearLight: true)
                 cook.maskCutoffs = owned.cutoffs
                 let source = owned.scene.hasValue() ? ref owned.scene.get()!.images[owned.index] : ref owned.image
-                let cooked = catch cook.cook(deref source, context: context) as error
+                var cooked = catch cook.cook(deref source, context: context) as error
                 {
                     reportTextureCookError(context, activity, error, generation)
                     fail error
@@ -604,11 +604,18 @@ internal impl ImageStreaming
                 }
 
                 let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
+                var bytes = cast(u64, #sizeof(StreamedLevels))
+                for level in cooked.levels
+                {
+                    bytes = Cook.addWorkingBytes(bytes, level.count, 1)
+                }
+                context.output.reserve(bytes)
                 context.output.resize(#sizeof(StreamedLevels))
                 Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
                 for ref level in cooked.levels
                 {
                     context.output.add(level.toSlice())
+                    level.free()
                 }
                 reportViewCook(activity, .Textures, .Finished, cooked.format, generation: generation)
             }})

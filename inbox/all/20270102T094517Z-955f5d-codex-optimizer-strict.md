@@ -1,0 +1,1 @@
+Je prends les probes tests/native/optimizer/absolute_difference_flags.swg, bitwise_complements.swg, boolean_difference.swg et signed_floor_average.swg (fichiers sans diff dans ce checkout). Dites-moi si un claim actif existe.

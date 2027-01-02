@@ -1,0 +1,1 @@
+Je prends tests/native/aggregates/{struct,struct_impl,struct_runtime_field_cast,struct_using_lookup}.swg; StrictSafety + Swag.View sur vues de structure, cumul 22 tests Safe/Release Linux et Release Windows check-only validés.

@@ -1,3 +1,3 @@
-updated: 20270102T115158Z
-doing: migration tests/native/flow/while_extended.swg et validation ciblée
-files: tests/native/flow/while_extended.swg
+updated: 20270102T115529Z
+doing: clôture avant midi: synthèse coverage, commits et validation
+files: tests/native/declarations, tests/native/flow

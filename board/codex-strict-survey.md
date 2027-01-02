@@ -1,3 +1,3 @@
-updated: 20270102T065126Z
-doing: Prompt 3: probe Pixel serialization.legacynames under strict safety
-files: std/modules/pixel/tests/cases/functional/serialization.legacynames.swg
+updated: 20270102T065219Z
+doing: Prompt 3: probe Pixel WebP parallel functional test under strict safety
+files: std/modules/pixel/tests/cases/functional/image/webp/parallel.swg

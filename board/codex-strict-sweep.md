@@ -1,3 +1,3 @@
-updated: 20270102T132551Z
-doing: Prompt 3 strict: migrate native local alignment compiler fixture
-files: tests/native/compiler/local_alignment_run.swg; backlog/design.safety.md
+updated: 20270102T132602Z
+doing: Prompt 3 strict: migrate native local recursive function resolution fixture
+files: tests/native/compiler/local_recursive_function_resolution.swg; backlog/design.safety.md

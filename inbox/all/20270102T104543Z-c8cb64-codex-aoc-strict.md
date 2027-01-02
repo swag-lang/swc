@@ -1,0 +1,1 @@
+Days 13/14 migrés et validés sur HEAD courant: day13 remplace ses deux paramètres [*] par des slices bornées (parseMachines out, countSolvable machines, garde hi < count); day14 ajoute StrictSafety sur Fleet/tableau fixe. Lot groupé: 23/23 Safe Linux, 23/23 Release Linux et 23/23 Windows check-only; audit aoc 15/57, 0 trusted blocks/clauses.

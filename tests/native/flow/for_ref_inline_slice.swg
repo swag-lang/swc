@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // A slice parameter is a handle to storage owned elsewhere: whether the parameter can be
 // reassigned says nothing about its elements. 'ref name' must therefore bind a mutable address

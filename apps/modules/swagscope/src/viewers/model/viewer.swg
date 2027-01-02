@@ -287,6 +287,25 @@ func pageWording(option: OptionsPage)->PageWording
     }
 }
 
+// The standard views, in the order the options and the lens list them.
+const StandardViews: [?] Prism.CameraPreset = [.Front, .Back, .Left, .Right, .Top, .Bottom, .Isometric]
+
+// Returns how the options and the lens name the standard view `preset`.
+func standardViewLabel(preset: Prism.CameraPreset)->string
+{
+    let strings = texts()
+    switch #complete preset
+    {
+    case .Front:     return strings.ui_ViewFront
+    case .Back:      return strings.ui_ViewBack
+    case .Left:      return strings.ui_ViewLeft
+    case .Right:     return strings.ui_ViewRight
+    case .Top:       return strings.ui_ViewTop
+    case .Bottom:    return strings.ui_ViewBottom
+    case .Isometric: return strings.ui_ViewIsometric
+    }
+}
+
 // Returns an exposure compensation of `stops` as the options write it.
 func exposureText(stops: f32)->String
 {
@@ -673,6 +692,7 @@ private struct LoadedModel
 {
     scene:                      Prism.Scene
     summary:                    Prism.SceneSummary
+    notices:                    Array!{String}
     debug:                      maybe *Prism.DebugDraw.Overlay
     triangleCount:              u64
     sunlight:                   f32
@@ -681,6 +701,7 @@ private struct LoadedModel
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    omittedUnrealComponents:    u32
     unrealReport:               Unreal.ImportReport
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
@@ -707,6 +728,7 @@ private impl LoadedModel
         .substituteUnrealMeshes     = unreal.substituteMeshes
         .missingUnrealMaterials     = unreal.missingMaterials
         .approximateUnrealMaterials = unreal.approximateMaterials
+        .omittedUnrealComponents    = unreal.omittedComponents
         .unrealReport               = #move unreal.report
         .unrealSkyAppearance        = unreal.skyAppearance
         .unrealColorGrade           = #move unreal.colorGrade
@@ -723,6 +745,7 @@ private impl LoadedModel
     {
         .importedAt    = Time.monotonicTicks()
         .summary       = Prism.SceneSummary.of(ref .scene)
+        .notices.add(.scene.ignoredExtensions.toSlice())
         .triangleCount = .scene.triangleCount()
         .unrealReport.placedTriangles = .triangleCount
         .sunlight      = directionalIlluminance(ref .scene)
@@ -880,10 +903,12 @@ struct ModelView
     pointCount:                 u64
     lineCount:                  u64
     skippedCount:               u64     // Curves and surfaces left out of the scene.
+    notices:                    Array!{String}     // What the importer says the scene lacks or replaces.
     missingUnrealMeshes:        u32
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    omittedUnrealComponents:    u32     // Unreal components the import could not place.
     unrealReport:               Unreal.ImportReport
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
@@ -1209,6 +1234,7 @@ impl ModelView
         .substituteUnrealMeshes     = model.substituteUnrealMeshes
         .missingUnrealMaterials     = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
+        .omittedUnrealComponents    = model.omittedUnrealComponents
         .unrealReport               = #move model.unrealReport
         .unrealSkyAppearance        = model.unrealSkyAppearance
         .unrealFog                  = model.unrealFog
@@ -1216,6 +1242,7 @@ impl ModelView
         .hasSceneLights             = model.summary.counts.lights != 0
         .sunlight                   = model.sunlight
         .summary                    = #move model.summary
+        .notices                    = #move model.notices
         .sceneStarted               = Time.monotonicMilliseconds()
         if not .summary.cameras.items.isEmpty()
         {
@@ -1297,12 +1324,14 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, shortCount(.triangleCount), shortCount(.meshCount), shortCount(.nodeCount))
-        let parts: [6] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [8] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
+                                                     {.omittedUnrealComponents, texts().ui_OmittedUnrealComponents},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
                                                      {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
-                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials}]
+                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
+                                                     {.notices.count, texts().ui_ImportNotices}]
         for part in parts where part.count
         {
             result += ", "
@@ -2096,11 +2125,7 @@ impl ModelView
         .addPageLink(page, .Light)
         .addPageLink(page, .Inspect)
         .addSwitchRow(page, .Grid)
-        if not .summary.cameras.items.isEmpty()
-        {
-            .addPageLink(page, .Camera)
-        }
-
+        .addPageLink(page, .Camera)
         if not .summary.variants.isEmpty()
         {
             .addPageLink(page, .Variant)
@@ -2577,6 +2602,19 @@ impl ModelView
             entries.addCommand(id, me)
         }
 
+        for preset in StandardViews
+        {
+            let title = Format.toString("% · %", strings.ui_Camera, standardViewLabel(preset))
+            entries.addInvocation(ModelCommands.SetPreset, [Format.toString("view: %", preset).toString()], title, .FitView, disabled: .paintedFrames == 0)
+        }
+
+        let orthographic = .camera.isOrthographic()
+        entries.addInvocation(ModelCommands.SetProjection,
+                              [orthographic ? "orthographic: false" : "orthographic: true"],
+                              Format.toString("% · %", strings.ui_Camera, orthographic ? strings.ui_Perspective : strings.ui_Orthographic),
+                              .FitView,
+                              disabled: .paintedFrames == 0)
+
         if not .summary.cameras.items.isEmpty()
         {
             for index in .summary.cameras.items.count + 1
@@ -2955,13 +2993,32 @@ impl ModelView
         return camera.name.isEmpty() ? Format.toString(texts().ui_CameraNumber, index) : camera.name
     }
 
+    // Lists the cameras of the file, then the standard views and the projection.
     mtd describeCameraOptions(page: *OptionSheet.Page)
     {
-        for index in .summary.cameras.items.count + 1
+        if not .summary.cameras.items.isEmpty()
         {
-            let id = cast(u32, index)
-            page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommand!{SceneCameraRequest}(ModelCommands.SelectCamera, {camera: id}) })
+            for index in .summary.cameras.items.count + 1
+            {
+                let id = cast(u32, index)
+                page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommand!{SceneCameraRequest}(ModelCommands.SelectCamera, {camera: id}) })
+            }
         }
+
+        let disabled = .paintedFrames == 0
+        page.addHeading(texts().ui_Views)
+        for preset in StandardViews
+        {
+            page.addAction(standardViewLabel(preset),
+                           func|view = me, preset|() { view.sendCommand!{Prism.PresetArguments}(ModelCommands.SetPreset, {view: preset}) },
+                           disabled: disabled,
+                           accented: false)
+        }
+
+        page.addToggle(texts().ui_Orthographic,
+                       .camera.isOrthographic(),
+                       func|view = me|(on) { view.sendCommand!{Prism.ProjectionArguments}(ModelCommands.SetProjection, {orthographic: on}) },
+                       disabled: disabled)
     }
 
     // Returns the one-based material variant the view shows, or zero for the scene's own materials.

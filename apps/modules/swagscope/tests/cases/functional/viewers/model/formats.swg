@@ -29,4 +29,6 @@ using Core, Gui, Viewers
     view.pointCount = 5
     view.lineCount  = 6
     Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 5 points, 6 lines, 3 curves and surfaces not shown")
+    view.omittedUnrealComponents = 2
+    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 5 points, 6 lines, 3 curves and surfaces not shown, 2 Unreal components not shown")
 }

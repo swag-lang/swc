@@ -17,10 +17,13 @@ impl ModelCommands
     const SelectCamera    = "prism.view.scene.camera.select"
     const ReadCameras     = "prism.view.scene.camera.get"
     const UnrealReport    = "scope.model.unreal.report"
+    const Notices         = "scope.model.notices"
     const ReplayAnimation = "prism.view.animation.replay"
 
     const MoveCamera            = Prism.ViewCommands.MoveCamera.name
     const SetCamera             = Prism.ViewCommands.Camera.name
+    const SetPreset             = Prism.ViewCommands.SetPreset.name
+    const SetProjection         = Prism.ViewCommands.SetProjection.name
     const SelectVariant         = Prism.ViewCommands.SetVariant.name
     const FrameTimings          = Prism.ViewCommands.Timings.name
     const ToggleProfile         = Prism.ViewCommands.ToggleProfile.name
@@ -35,7 +38,7 @@ impl ModelCommands
     const TextureSky            = "prism.view.environment.texture"
     const DisableSky            = "prism.view.environment.disable"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
+    const Parameterized = [MoveCamera, SetCamera, SetPreset, SetProjection, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant, ViewLayout]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -241,7 +244,7 @@ impl IActionUI for ModelCommands
         // A command refused here is handled all the same: the window would send it back to this view.
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera, .SelectCamera, .SelectVariant, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .MoveCamera, .SetCamera, .SetPreset, .SetProjection, .SelectCamera, .SelectVariant, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
         case .FrameTimings:                                                            catch view.showFrameTimings() { return true }
         case .ToggleProfile:                                                           view.toggleProfile(cxt.arguments)
         case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline:         catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
@@ -293,7 +296,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
 
 private func sharedCommand(id: WndId)->maybe *const Commands.Spec
 {
-    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings, Prism.ViewCommands.SetVariant]
+    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.SetPreset, Prism.ViewCommands.SetProjection, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings, Prism.ViewCommands.SetVariant]
     for ref spec in specs where spec.name == id
     {
         return spec

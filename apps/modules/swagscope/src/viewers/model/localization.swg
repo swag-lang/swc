@@ -14,6 +14,18 @@ struct Texts
     ui_PointCount:                 string = "% points"                            // Points drawn beside the triangles: their count.
     ui_LineCount:                  string = "% lines"                             // Line segments drawn beside the triangles: their count.
     ui_SkippedPrimitives:          string = "% curves and surfaces not shown"     // What the file holds that the view cannot draw: their count.
+    ui_OmittedUnrealComponents:    string = "% Unreal components not shown"    // Components of the map that could not be placed.
+    ui_ImportNotices:              string = "% import notices"                 // What the importer says the view lacks or replaces: their count.
+    ui_Views:                      string = "Views"
+    ui_ViewFront:                  string = "Front"
+    ui_ViewBack:                   string = "Back"
+    ui_ViewLeft:                   string = "Left"
+    ui_ViewRight:                  string = "Right"
+    ui_ViewTop:                    string = "Top"
+    ui_ViewBottom:                 string = "Bottom"
+    ui_ViewIsometric:              string = "Isometric"
+    ui_Orthographic:               string = "Orthographic"
+    ui_Perspective:                string = "Perspective"
     ui_MissingUnrealMeshes:        string = "% unresolved Unreal mesh references"
     ui_SubstituteUnrealMeshes:     string = "% Unreal mesh references with substitute geometry"
     ui_MissingUnrealMaterials:    string = "% unresolved Unreal material or texture references"
@@ -47,6 +59,7 @@ struct Texts
     cmd_SelectCamera:              string = "Select Camera"
     cmd_ReadCameras:               string = "List Cameras"
     cmd_UnrealReport:              string = "Unreal Import Report"
+    cmd_ImportNotices:             string = "Import Notices"
     ui_Camera:                     string = "Camera"
     ui_FreeCamera:                 string = "Free Camera"
     ui_CameraNumber:               string = "Camera %"     // Camera without a name.

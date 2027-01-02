@@ -3,10 +3,10 @@
 using Core, Viewers.Model.Unreal
 
 // Returns an editor package that places the engine cube at `place` centimeters, or nothing when it is
-// negative.
-func cubeActor(place: f32)->Array!{u8}
+// negative. `kind` names the class of the component that places it.
+func cubeActor(place: f32, kind = "StaticMeshComponent")->Array!{u8}
 {
-    const Names = ["None", "StaticMeshComponent", "/Engine/BasicShapes/Cube", "Cube", "StaticMesh", "ObjectProperty",
+    let names: [?] string = ["None", kind, "/Engine/BasicShapes/Cube", "Cube", "StaticMesh", "ObjectProperty",
                    "RelativeLocation", "StructProperty", "Vector"]
     var body: Array!{u8}
     for word in [4_u32, 0, 5, 0, 4, 0]     // StaticMesh, an object reference of four bytes.
@@ -35,7 +35,7 @@ func cubeActor(place: f32)->Array!{u8}
         bytes.addLittleEndian(field)
     }
 
-    bytes.addLittleEndian(cast(u32, Names.count))
+    bytes.addLittleEndian(cast(u32, names.count))
     let nameOffset = bytes.count
     bytes.resize(bytes.count + 16)     // Name offset, localization ID and gatherable text.
     bytes.addLittleEndian(place < 0 ? 0_u32 : 1)
@@ -48,7 +48,7 @@ func cubeActor(place: f32)->Array!{u8}
     bytes.addLittleEndian(1_u64 << 20)
 
     Math.writeLittleEndian(bytes.toSlice(), nameOffset, cast(u32, bytes.count))
-    for name in Names
+    for name in names
     {
         bytes.addLittleEndian(cast(u32, name.count + 1))
         bytes.add(cast([..] const u8, name))
@@ -138,4 +138,22 @@ func loadFirst(map: string, first: *FirstActors)->OpenedScene
     var none: FirstActors
     let smaller = loadFirst(map, ref none)
     Swag.require(none.calls == 0 and smaller.scene.nodes.count == FirstSceneActors - 1)
+}
+
+// A component the import cannot place is counted apart from the curves and surfaces left out.
+#test
+{
+    let root = Gui.Testing.tempFilePath("scope-ue-omitted-", "")
+    defer catch Directory.delete(root, recurse: true)
+    let actors = Path.combine(root, "Content", "__ExternalActors__", "Maps", "Omitted")
+    let map    = Path.combine(root, "Content", "Maps", "Omitted.umap")
+    expect Directory.create(Path.combine(root, "Content", "Maps"), recurse: true)
+    expect Directory.create(actors, recurse: true)
+    expect File.writeAllBytes(Path.combine(root, "Example.uproject"), cast([..] const u8, "{}"))
+    expect File.writeAllBytes(map, cubeActor(-1).toSlice())
+    expect File.writeAllBytes(Path.combine(actors, "1.uasset"), cubeActor(0).toSlice())
+    expect File.writeAllBytes(Path.combine(actors, "2.uasset"), cubeActor(100, "DecalComponent").toSlice())
+
+    let opened = expect load(map)
+    Swag.require(opened.omittedComponents == 1 and opened.scene.skippedPrimitives == 0)
 }

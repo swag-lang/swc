@@ -134,7 +134,7 @@ internal impl Renderer
     mtd measureDraws(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea: f32, feedback: maybe *const StreamingOcclusion)
         where ends .streamMeasures
     {
-        const Batch = 4096_u64
+        const Batch = 512_u64
         .streamMeasures.resize(items.count)
         let renderer = me
         let output   = .streamMeasures.toSlice()

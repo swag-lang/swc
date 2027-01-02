@@ -844,6 +844,7 @@ struct ModelView
     orbitPivot:                 Math.Vector3
     flyVelocity:                Math.Vector3
     navigationClock:            Time.Stopwatch
+    drawClock:                  Time.Stopwatch     // Runs from the last drawn frame.
     texture:                    Texture
     borrowedView:               bool
     borrowedFrame:              Prism.BorrowedViewFrame
@@ -1491,7 +1492,7 @@ impl ModelView
                 .requestFrame(ahead: true)
             }
 
-            discard catch .view!.drawBorrowedRequest() as error
+            let drawn = catch .view!.drawBorrowedRequest() as error
             {
                 .inFlight  = false
                 .preparing = false
@@ -1499,6 +1500,8 @@ impl ModelView
                 .reportFailure()
                 return
             }
+
+            .awaitFrame(drawn)
         }
 
         if .collectFrame()
@@ -1548,6 +1551,22 @@ impl ModelView
         }
 
         .requestFrame(.inFlight)
+    }
+
+    // Comes back soon for a requested frame that waits for the GPU, and keeps the pace of a display between two draws.
+    private mtd awaitFrame(drawn: bool)
+    {
+        const PollUs = 1_000_u64
+        const PaceUs = 16_000_u64
+        if drawn
+        {
+            .drawClock.restart()
+        }
+        else if .inFlight
+        {
+            let elapsed = .drawClock.elapsedMicroseconds()
+            .app().wakeWithin(elapsed + PollUs < PaceUs ? PaceUs - elapsed : PollUs)
+        }
     }
 
     // Takes the latest borrowed frame, or uploads a readback for offscreen use.

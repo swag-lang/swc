@@ -83,6 +83,13 @@ private struct SnapshotReplacement
     requested:   u64     // Time of the replaced request within the capture, or zero.
 }
 
+// Page counters of a frame, which its own readback delivers later.
+private struct SnapshotShadow
+{
+    frameIndex: u64
+    stats:      VirtualShadowStats
+}
+
 enum ProfileRetirementReason
 {
     StartupFailure
@@ -119,17 +126,10 @@ private const StartupNames = ["Graphics device ready", "Renderer ready"]
 #[Swag.NoCopy]
 struct ProfileSnapshot
 {
-    const MaxDurationMs      = 60_000_u32
     const HudKey             = ViewCommands.ToggleProfile.name
-    const MaxFrameBytes      = 8 * 1024 * 1024
-    const MaxStreamingFrames = 12_000_u32
-    const MaxOutputEvents    = 12_000_u32
-    const MaxReplacements    = 12_000_u32
-    const MaxStreamingSpans  = 96_000_u32
-    const MaxPipelineSpans   = 8_000_u32
+    const MinCaptureBytes    = 64_u64 * 1024 * 1024
     const HudIntervalNs      = 250_000_000_u64
     const MinWaitNs          = 500_000_u64
-    const MaxWaitSpans       = 8_192_u64
 
     // The host owns the thread handle. The lock protects the data shared with the view worker.
     thread:           Threading.Thread
@@ -142,31 +142,24 @@ struct ProfileSnapshot
     durationMs:       u32
     startNs:          u64
     stopNs:           u64
-    frameRows:        Array!{SnapshotFrame}
-    presentations:    Array!{SnapshotOutputEvent}
-    publications:     Array!{SnapshotOutputEvent}
-    takes:            Array!{SnapshotOutputEvent}
-    replacements:     Array!{SnapshotReplacement}
-    timings:          Array!{FrameStats}
-    shadowFrames:     HashTable!{u64, VirtualShadowStats}
-    streaming:        Array!{StreamingSpan}
+    frameRows:        CaptureRing!{SnapshotFrame}
+    presentations:    CaptureRing!{SnapshotOutputEvent}
+    publications:     CaptureRing!{SnapshotOutputEvent}
+    takes:            CaptureRing!{SnapshotOutputEvent}
+    replacements:     CaptureRing!{SnapshotReplacement}
+    timings:          CaptureRing!{FrameStats}
+    shadowFrames:     CaptureRing!{SnapshotShadow}
+    streaming:        CaptureRing!{StreamingSpan}
     activeWaits:      HashTable!{u64, ProfileWait}
-    waits:            Array!{StreamingSpan}
+    waits:            CaptureRing!{StreamingSpan}
     waitSession:      u64
     opening:          [OpeningMarkCount] u64
     startup:          [StartupNames.count] u64
     startupWork:      Array!{StreamingSpan}
     nextHudNs:        u64
-    pipelineSpans:    Array!{StreamingSpan}
-    skippedStreaming: u64
-    timingBytes:      u64
-    skippedStats:     u32
-
-    skippedPresentations: u64
-    skippedPublications:  u64
-    skippedTakes:         u64
-    skippedReplacements:  u64
-    retiredRequests:      [RetirementReasons.count] SnapshotRetiredRequests
+    pipelineSpans:    CaptureRing!{StreamingSpan}
+    deviceWork:       Swag.AtomicValue!{u32}     // Spans of the device that began and have not ended.
+    retiredRequests:  [RetirementReasons.count] SnapshotRetiredRequests
 }
 
 impl ProfileSnapshot
@@ -186,11 +179,6 @@ impl ProfileSnapshot
 
     mtd start(hud: *DebugDraw.Hud, durationMs: u32)->SnapshotStatus fail
     {
-        if durationMs > MaxDurationMs
-        {
-            fail BadParameterError{"A profile can last at most 60000 milliseconds"}
-        }
-
         scope
         {
             Sync.scopedLock(ref g_SnapshotMutex)
@@ -218,11 +206,10 @@ impl ProfileSnapshot
             Sync.scopedLock(ref .mutex)
             .status       = result
             .hud          = hud
-            .durationMs   = durationMs == 0 ? MaxDurationMs : durationMs
+            .durationMs   = durationMs
             .startNs      = 0
             .stopNs       = 0
-            .timingBytes  = 0
-            .skippedStats = 0
+            .shareMemory(Hardware.freeMemoryShare(MinCaptureBytes, 16))
             .wake.init()
             .show("Starting profiler")
         }
@@ -240,6 +227,25 @@ impl ProfileSnapshot
 
         return result
     }
+
+    // Divides `bytes` between the rings. Spans of streaming work are by far the most numerous of a cold load.
+    mtd shareMemory(bytes: u64)
+    {
+        Sync.scopedLock(ref .streamMutex)
+        .streaming.budget     = bytes / 2
+        .timings.budget       = bytes / 4
+        .pipelineSpans.budget = bytes / 32
+        .waits.budget         = bytes / 32
+        .frameRows.budget     = bytes / 32
+        .shadowFrames.budget  = bytes / 32
+        .presentations.budget = bytes / 32
+        .publications.budget  = bytes / 32
+        .takes.budget         = bytes / 32
+        .replacements.budget  = bytes / 32
+    }
+
+    // Returns the time at which a capture started at `start` ends on its own. Without a duration, only a stop ends it.
+    mtd const deadline(start: u64)->u64 => .durationMs ? start + cast(u64, .durationMs) * 1_000_000 : Swag.U64.Max
 
     mtd stop()->SnapshotStatus
     {
@@ -301,9 +307,9 @@ impl ProfileSnapshot
         where ends .waits
     {
         let start = Math.max(wait.start, .waitSession)
-        if .waits.count < MaxWaitSpans and end >= start + MinWaitNs
+        if end >= start + MinWaitNs
         {
-            .waits.add({wait.name, thread, start, end})
+            .waits.add({wait.name, thread, start, end}, #sizeof(StreamingSpan), end)
         }
     }
 
@@ -365,23 +371,22 @@ impl ProfileSnapshot
         Sync.scopedLock(ref .mutex)
         if .isRecording() and
            frameStart >= .startNs and
-           frameStart < .startNs + cast(u64, .durationMs) * 1_000_000 and
-           .shadowFrames.count < MaxStreamingFrames
+           frameStart < .deadline(.startNs)
         {
-            .shadowFrames[frameIndex] = stats
+            .shadowFrames.add({frameIndex, stats}, #sizeof(SnapshotShadow), frameStart)
         }
     }
 
     // Receives the monotonic time recorded when the image or borrowed offer is published.
-    mtd recordPublication(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .publications, ref .skippedPublications)
+    mtd recordPublication(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .publications)
 
     // Receives the host time at which a presenter took a CPU image or a borrowed frame.
-    mtd recordTake(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .takes, ref .skippedTakes)
+    mtd recordTake(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .takes)
 
     // Receives the same monotonic time recorded with the presenter's current frame.
-    mtd recordPresentation(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .presentations, ref .skippedPresentations)
+    mtd recordPresentation(request, ticks: u64) => .recordOutputEvent(request, ticks, ref .presentations)
 
-    private mtd recordOutputEvent(request, ticks: u64, events: *Array!{SnapshotOutputEvent}, skipped: *u64)
+    private mtd recordOutputEvent(request, ticks: u64, events: *CaptureRing!{SnapshotOutputEvent})
     {
         let session = .collecting.load()
         if not session
@@ -396,14 +401,7 @@ impl ProfileSnapshot
             return
         }
 
-        if events.count < MaxOutputEvents
-        {
-            events.add({request, time})
-        }
-        else
-        {
-            deref skipped += 1
-        }
+        events.add({request, time}, #sizeof(SnapshotOutputEvent), time)
     }
 
     // Reports whether `time` falls in the window of `session`, which is still collecting.
@@ -411,7 +409,7 @@ impl ProfileSnapshot
     {
         return .collecting.load() == session and
                time >= session and
-               time < session + cast(u64, .durationMs) * 1_000_000
+               time < .deadline(session)
     }
 
     // Records when a new host request replaces one that has not started rendering.
@@ -430,16 +428,9 @@ impl ProfileSnapshot
             return
         }
 
-        if .replacements.count < MaxReplacements
-        {
-            let original = Gpu.monotonicTicksToNanoseconds(requestedAt)
-            let requested = original >= session and original <= time ? original : 0
-            .replacements.add({request, replacement, time, requested})
-        }
-        else
-        {
-            .skippedReplacements += 1
-        }
+        let original  = Gpu.monotonicTicksToNanoseconds(requestedAt)
+        let requested = original >= session and original <= time ? original : 0
+        .replacements.add({request, replacement, time, requested}, #sizeof(SnapshotReplacement), time)
     }
 
     // Retains the serial range without growing storage when a failed view keeps receiving requests.
@@ -491,23 +482,16 @@ impl ProfileSnapshot
         let now = snapshotNow()
         Sync.scopedLock(ref .mutex)
         if not .isRecording() or stats.submitNs < .startNs or stats.submitNs > now or
-           now >= .startNs + cast(u64, .durationMs) * 1_000_000
+           now >= .deadline(.startNs)
         {
             return
         }
 
         let bytes = #sizeof(FrameStats) + stats.jobs.count * #sizeof(JobTiming) + stats.passes.count * #sizeof(PassTiming)
-        if .timingBytes + bytes > MaxFrameBytes
-        {
-            .skippedStats += 1
-            return
-        }
-
-        .timingBytes += bytes
         // The view waits for the capture before dropping the profiler that owns the names.
         var copy: FrameStats
         copy.copyFrom(stats)
-        .timings.add(#move copy)
+        .timings.add(#move copy, bytes, stats.submitNs)
     }
 
     // Called after the renderer completes a view request, before the device publishes it.
@@ -521,18 +505,15 @@ impl ProfileSnapshot
 
         let now = snapshotNow()
         Sync.scopedLock(ref .mutex)
-        if not .isRecording() or now < .startNs or now >= .startNs + cast(u64, .durationMs) * 1_000_000
+        if not .isRecording() or now < .startNs or now >= .deadline(.startNs)
         {
             return
         }
 
         .status.frames += 1
-        if .status.frames <= MaxStreamingFrames
-        {
-            let requested = Gpu.monotonicTicksToNanoseconds(requestedAt)
-            let capturedRequest = requested >= .startNs and requested <= now ? requested : 0
-            .frameRows.add({request, capturedRequest, now, images, meshes})
-        }
+        let requested = Gpu.monotonicTicksToNanoseconds(requestedAt)
+        let capturedRequest = requested >= .startNs and requested <= now ? requested : 0
+        .frameRows.add({request, capturedRequest, now, images, meshes}, #sizeof(SnapshotFrame), now)
 
         if now >= .nextHudNs
         {
@@ -554,11 +535,10 @@ impl ProfileSnapshot
         scope
         {
             Sync.scopedLock(ref .streamMutex)
-            .streaming        = {}
-            .pipelineSpans    = {}
-            .waits            = {}
-            .waitSession      = 0
-            .skippedStreaming = 0
+            .streaming     = {}
+            .pipelineSpans = {}
+            .waits         = {}
+            .waitSession   = 0
         }
 
         Sync.scopedLock(ref .mutex)
@@ -570,10 +550,6 @@ impl ProfileSnapshot
         .takes                = {}
         .replacements         = {}
         .retiredRequests      = [{}, {}]
-        .skippedPresentations = 0
-        .skippedPublications  = 0
-        .skippedTakes         = 0
-        .skippedReplacements  = 0
         .hud?.remove(.BottomRight, HudKey)
         if error.count
         {
@@ -595,13 +571,30 @@ impl Gpu.IDeviceProfile for ProfileSnapshot
     mtd impl begin(name: string, pipeline: bool)->Gpu.DeviceProfileWork
     {
         let session = .collecting.load()
-        return session ? {profile: me, session, start: snapshotNow(), name, pipeline} : {}
+        if not session
+        {
+            return {}
+        }
+
+        discard .deviceWork.add(1)
+        return {profile: me, session, start: snapshotNow(), name, pipeline}
     }
 
     mtd impl finish(work: Gpu.DeviceProfileWork, asset: string, proxyBatch: Gpu.ProxyBuildSample)
     {
         let span = ProfileWork{capture: me, session: work.session, start: work.start, name: work.name, pipeline: work.pipeline}
         span.finish(asset, proxyBatch: proxyBatch)
+        discard .deviceWork.sub(1)
+    }
+}
+
+internal impl ProfileSnapshot
+{
+    // Waits for the device work that will still report here, once the device begins no more.
+    mtd waitDeviceWork()
+    {
+        let snapshot = me
+        Swag.helpUntil(func|snapshot|()->bool => snapshot.deviceWork.load() == 0)
     }
 }
 
@@ -648,7 +641,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     {
         Sync.scopedLock(ref snapshot.mutex)
         snapshot.startNs = snapshotNow()
-        deadline         = snapshot.startNs + cast(u64, snapshot.durationMs) * 1_000_000
+        deadline         = snapshot.deadline(snapshot.startNs)
         if not snapshot.stopNs
         {
             snapshot.status.phase = .Recording
@@ -665,26 +658,31 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     }
 
     let now = snapshotNow()
-    if now < deadline
+    if deadline == Swag.U64.Max
+    {
+        snapshot.wake.wait()
+    }
+    else if now < deadline
     {
         let milliseconds = (deadline - now + 999_999) / 1_000_000
         discard try snapshot.wake.waitFor(Time.Duration.fromMilliseconds(milliseconds))
     }
 
     snapshot.collecting.store(0)
-    var timings:          Array!{FrameStats}
-    var shadowFrames:     HashTable!{u64, VirtualShadowStats}
-    var frames:           Array!{SnapshotFrame}
-    var presentations:    Array!{SnapshotOutputEvent}
-    var publications:     Array!{SnapshotOutputEvent}
-    var takes:            Array!{SnapshotOutputEvent}
-    var replacements:     Array!{SnapshotReplacement}
-    var streaming:        Array!{StreamingSpan}
-    var waits:            Array!{StreamingSpan}
+    var timings:          CaptureRing!{FrameStats}
+    var shadowStats:      HashTable!{u64, VirtualShadowStats}
+    var frames:           CaptureRing!{SnapshotFrame}
+    var presentations:    CaptureRing!{SnapshotOutputEvent}
+    var publications:     CaptureRing!{SnapshotOutputEvent}
+    var takes:            CaptureRing!{SnapshotOutputEvent}
+    var replacements:     CaptureRing!{SnapshotReplacement}
+    var streaming:        CaptureRing!{StreamingSpan}
+    var waits:            CaptureRing!{StreamingSpan}
     var opening:          [OpeningMarkCount] u64
     var startup:          [StartupNames.count] u64
     var startupWork:      Array!{StreamingSpan}
-    var skippedStreaming: u64
+    var pipelines:        CaptureRing!{StreamingSpan}
+    var completeFrom:     u64
     var origin:           u64
     var metadata:         String
     var end:              u64
@@ -693,13 +691,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     {
         Sync.scopedLock(ref snapshot.streamMutex)
         streaming = #move snapshot.streaming
-        for ref span in snapshot.pipelineSpans
-        {
-            streaming.add(#move deref span)
-        }
-
-        snapshot.pipelineSpans.clear()
-        skippedStreaming = snapshot.skippedStreaming
+        pipelines = #move snapshot.pipelineSpans
     }
 
     scope
@@ -728,32 +720,47 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
         retiredRequests = snapshot.retiredRequests
 
-        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%,\"presentation_events\":%,\"skipped_presentation_events\":%,\"publication_events\":%,\"skipped_publication_events\":%,\"take_events\":%,\"skipped_take_events\":%,\"replaced_request_events\":%,\"skipped_replaced_request_events\":%,\"startup_failed_requests\":%,\"device_lost_requests\":%}",
+        // Before this time, newer measures took the place of at least one older one.
+        for time in [streaming.completeFrom, pipelines.completeFrom, snapshot.waits.completeFrom,
+                     snapshot.timings.completeFrom, snapshot.frameRows.completeFrom, snapshot.shadowFrames.completeFrom,
+                     snapshot.presentations.completeFrom, snapshot.publications.completeFrom,
+                     snapshot.takes.completeFrom, snapshot.replacements.completeFrom]
+        {
+            completeFrom = Math.max(completeFrom, time)
+        }
+
+        completeFrom = Math.max(completeFrom, snapshot.startNs)
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"complete_from_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"overwritten_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"overwritten_streaming_spans\":%,\"presentation_events\":%,\"overwritten_presentation_events\":%,\"publication_events\":%,\"overwritten_publication_events\":%,\"take_events\":%,\"overwritten_take_events\":%,\"replaced_request_events\":%,\"overwritten_replaced_request_events\":%,\"startup_failed_requests\":%,\"device_lost_requests\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
                                    snapshot.startNs,
                                    Math.max(snapshot.startNs, end),
+                                   completeFrom,
                                    snapshot.status.frames,
                                    origin,
                                    snapshot.timings.count,
-                                   snapshot.skippedStats,
+                                   snapshot.timings.overwritten,
                                    snapshot.frameRows.count,
-                                   streaming.count,
-                                   skippedStreaming,
+                                   streaming.count + pipelines.count,
+                                   streaming.overwritten + pipelines.overwritten,
                                    snapshot.presentations.count,
-                                   snapshot.skippedPresentations,
+                                   snapshot.presentations.overwritten,
                                    snapshot.publications.count,
-                                   snapshot.skippedPublications,
+                                   snapshot.publications.overwritten,
                                    snapshot.takes.count,
-                                   snapshot.skippedTakes,
+                                   snapshot.takes.overwritten,
                                    snapshot.replacements.count,
-                                   snapshot.skippedReplacements,
+                                   snapshot.replacements.overwritten,
                                    retiredRequests[cast(u32, ProfileRetirementReason.StartupFailure)].count(),
                                    retiredRequests[cast(u32, ProfileRetirementReason.DeviceLoss)].count())
         timings       = #move snapshot.timings
         frames        = #move snapshot.frameRows
-        shadowFrames  = #move snapshot.shadowFrames
+        for shadow in snapshot.shadowFrames
+        {
+            shadowStats[shadow.frameIndex] = shadow.stats
+        }
+
         presentations = #move snapshot.presentations
         publications  = #move snapshot.publications
         takes         = #move snapshot.takes
@@ -782,6 +789,11 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         trace.addOpeningMark(stage, opening[index])
     }
 
+    if completeFrom > snapshot.startNs
+    {
+        trace.addIncompletePart(snapshot.startNs, completeFrom, timings.overwritten, streaming.overwritten + pipelines.overwritten)
+    }
+
     let requested = opening[cast(u64, OpeningStage.Requested)]
     for time, index in startup where requested and time >= requested and time <= end
     {
@@ -799,7 +811,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
     for ref timing in timings
     {
-        if let shadow = shadowFrames.tryFind(timing.frameIndex)
+        if let shadow = shadowStats.tryFind(timing.frameIndex)
         {
             trace.addTimelineFrame(timing, ref shadow.value)
         }
@@ -839,12 +851,15 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         trace.addRetiredRequests(RetirementReasons[index], range.first, range.last, range.time)
     }
 
-    for ref span in streaming
+    for spans in [ref streaming, ref pipelines]
     {
-        trace.addStreamingSpan(span)
-        if not names.contains(span.thread)
+        for ref span in deref spans
         {
-            discard names.add(span.thread, Env.Process.threadName(span.thread))
+            trace.addStreamingSpan(span)
+            if not names.contains(span.thread)
+            {
+                discard names.add(span.thread, Env.Process.threadName(span.thread))
+            }
         }
     }
 

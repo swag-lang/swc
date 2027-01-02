@@ -9,6 +9,41 @@ internal func requestComputePipeline(device: IDevice, adoption: maybe Gpu.IPipel
     return adoption ? adoption.adoptComputePipeline(desc) : try device.createComputePipeline(desc)
 }
 
+// Reports whether `device` is still building the pipelines of one of these effects, and asks for those it lacks.
+//
+// False as well when the device cannot prepare one, or failed to: the creation that follows reports why.
+internal func buildsPipelines(device: IDevice, compute: [..] const ComputePipelineDesc, graphics: [..] const PipelineDesc = [])->bool
+{
+    let service = catch cast(maybe Gpu.IPipelineReadiness, device) orelse null
+    if not service
+    {
+        return false
+    }
+
+    var pending = false
+    for desc in compute
+    {
+        pending = service.computePipelineStatus(desc) == .Pending or pending
+    }
+
+    for desc in graphics
+    {
+        pending = service.graphicsPipelineStatus(desc) == .Pending or pending
+    }
+
+    return pending
+}
+
+// Asks for the pipelines of a pass together, so that they are built side by side, and fails while one is missing on a
+// device thread that must not wait ([[Gpu.VulkanDevice.leavePipelinesToLanes]]).
+internal func requirePipelines(device: IDevice, compute: [..] const ComputePipelineDesc, graphics: [..] const PipelineDesc = []) fail
+{
+    if device is VulkanDevice as vulkan where vulkan.leavesPipelinesToLanes() and buildsPipelines(device, compute, graphics)
+    {
+        fail Gpu.PipelinePendingError{"the pipelines of a pass are still being built"}
+    }
+}
+
 impl Renderer
 {
     // Starts building common fixed pipelines on the device's background pipeline lanes.
@@ -72,6 +107,13 @@ impl Renderer
         }
 
         VirtualShadowMaps.queuePipelines(device, features)
+        if features.compute and features.storageBuffers
+        {
+            for pass in LightGrid.ClusterPassCount
+            {
+                device.prepareCompute({shaders: LightGrid.clusterShaders(pass), pushConstantBytes: cast(u32, #sizeof(Shading.LightClusterPush))})
+            }
+        }
     }
 }
 
@@ -644,7 +686,7 @@ internal impl Renderer
            .pipelineAdoption and
            index != PipelineCache.Missing and
            cache.key(index).pass() == .VisibilityResolve and
-           not .visibilityTiles.ready()
+           not .resolvesVisibility()
         {
             return false
         }
@@ -741,6 +783,13 @@ private impl Renderer
     const ComposeViewSwag = #run stageOf("composeView", [SwagCommon, SwagFullScreen, SwagCompose])
 }
 
+// A light variant of the visibility buffer that the device prepares, with the text it is asked for at each frame.
+internal struct VisibilityLightRequest
+{
+    key:     ShaderKey
+    shaders: ShaderTexts
+}
+
 internal impl Renderer
 {
     // Reports whether the resolve of `key` needs another pipeline to fill the material images of the G-buffer.
@@ -756,8 +805,7 @@ internal impl Renderer
             return resolve
         }
 
-        let light = ShaderKey.ProbesBit | ShaderKey.FilteredLightBit | ShaderKey.PunctualOnlyBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
-        key.bits          = (key.bits & ~(light | ShaderKey.GBufferNormalBit | ShaderKey.MirroredBit | ShaderKey.DoubleSidedBit)) | ShaderKey.GuidesBit
+        key.bits          = (key.bits & ~(ShaderKey.LightVariantBits | ShaderKey.GBufferNormalBit | ShaderKey.MirroredBit | ShaderKey.DoubleSidedBit)) | ShaderKey.GuidesBit
         key.storedSurface = true
         let found = .pipelines.find(key)
         return found != PipelineCache.Missing ? found : .pipelines.add(key, try .compile(key))
@@ -818,11 +866,18 @@ internal impl Renderer
                 depthTest: false, depthWrite: false, pushConstantBytes: #sizeof(Shading.VisibilityResolvePush)}
     }
 
-    // Starts the view's shared light variant while the material pipelines are prepared.
+    // Reports whether what every resolve of the visibility buffer shares is there: the classification of the pixels, and
+    // the light variant of the stored surfaces.
+    mtd const resolvesVisibility()->bool => .visibilityTiles.ready() and (not .splitVisibilityActive or .visibilityLight.isValid())
+
+    // Chooses the light variant that the view shares, and prepares it in the background.
+    //
+    // A change of the lights asks for another variant. The one before, whose bindings are the same, shades the view until
+    // the new one is there.
     mtd prepareVisibilityLight()
     {
-        let service = catch cast(maybe Gpu.IPipelinePreparation, .device) orelse null
-        if not service
+        let adoption = .pipelineAdoption
+        if not adoption
         {
             return
         }
@@ -830,18 +885,55 @@ internal impl Renderer
         var source = ShaderKey.forPass(0, .VisibilityResolve, false, false)
         source.drawPages = .viewPreparation.drawPages
         let key = .visibilityLightKey(source)
-        if .splitLightPipelines.find(key) != PipelineCache.Missing
+        let found = .splitLightPipelines.find(key)
+        if found != PipelineCache.Missing
         {
-            return
-        }
-        for requested in .requestedVisibilityLights where requested.matches(key)
-        {
+            .visibilityLight     = .splitLightPipelines.handle(found)
+            .visibilityLightHeld = key
             return
         }
 
-        let shaders = surfaceStages(key, false, .lighting, .device.features().fragmentStores, false, false, storedLighting: true)
-        service.prepareGraphics(visibilityLightDesc(ref shaders))
-        .requestedVisibilityLights.add(key)
+        var place = .requestedVisibilityLights.count
+        for requested, index in .requestedVisibilityLights where requested.key.matches(key)
+        {
+            place = index
+            break
+        }
+
+        if place == .requestedVisibilityLights.count
+        {
+            .requestedVisibilityLights.add({key, surfaceStages(key, false, .lighting, .device.features().fragmentStores, false, false, storedLighting: true)})
+        }
+
+        let pipeline = adoption.adoptGraphicsPipeline(visibilityLightDesc(ref .requestedVisibilityLights[place].shaders))
+        if pipeline.isValid()
+        {
+            discard .splitLightPipelines.add(key, pipeline)
+            .requestedVisibilityLights.removeAt(place)
+            .visibilityLight     = pipeline
+            .visibilityLightHeld = key
+        }
+        else if not standsIn(.visibilityLightHeld, key)
+        {
+            .visibilityLight = {}
+        }
+    }
+
+    // Reports whether the light variant `held` can shade a view that asks for `wanted`: they differ only by the lights
+    // they evaluate, and `held` reads nothing that the view does not bind.
+    private func standsIn(held, wanted: ShaderKey)->bool
+    {
+        let reads = ShaderKey.ProbesBit | ShaderKey.FilteredLightBit
+        if held.bits & ~wanted.bits & reads or wanted.bits & ~held.bits & ShaderKey.NoShadowMapsBit
+        {
+            return false
+        }
+
+        var first  = held
+        var second = wanted
+        first.bits  &= ~ShaderKey.LightVariantBits
+        second.bits &= ~ShaderKey.LightVariantBits
+        return first.matches(second)
     }
 
     // Creates a lighting pipeline shared by all standard visibility materials of this view.
@@ -854,6 +946,11 @@ internal impl Renderer
         if found != PipelineCache.Missing
         {
             return cache.handle(found)
+        }
+
+        if .visibilityLight.isValid() and standsIn(.visibilityLightHeld, key)
+        {
+            return .visibilityLight
         }
 
         let features = .device.features()

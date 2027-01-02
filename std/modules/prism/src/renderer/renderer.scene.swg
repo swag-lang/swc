@@ -180,6 +180,7 @@ impl Renderer
             defer .frameProfiler.endJob(starting)
             try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice(), decodedImages: bindings.decodedImages.toSlice())
         }
+        let describing = .frameProfiler.beginJob("upload scene tables", profileParent)
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
         .uploadedTextureBytes += .bakedLightVolume.bytes
@@ -247,6 +248,8 @@ impl Renderer
 
         try .marks.append(.device, scene, 0, 0, .defaultMaterial)
         try .deformation.addSkins(.device, scene)
+
+        .frameProfiler.endJob(describing)
 
         // Only explicit traced lighting selects ray queries for the probes. A blended
         // material can still request hardware visibility without changing diffuse GI
@@ -316,9 +319,17 @@ impl Renderer
             try .queueStreamedBaseMaterials(scene)
         }
 
-        .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
+        scope
+        {
+            let starting = .frameProfiler.beginJob("start mesh streaming", profileParent)
+            defer .frameProfiler.endJob(starting)
+            .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
+        }
+
         if traced
         {
+            let tracing = .frameProfiler.beginJob("upload traced scene", profileParent)
+            defer .frameProfiler.endJob(tracing)
             var deferred = false
             if let streaming = .meshStreaming
             {
@@ -329,7 +340,8 @@ impl Renderer
                 }
             }
 
-            try .rayScene.upload(.device, scene, me)
+            // A scene that streams already enters by parts: none of them has to hold its first frame.
+            try .rayScene.upload(.device, scene, me, later: deferred and .deferredPipelines != null)
             if hardware and RayTracingScene.isSupported(.device)
             {
                 if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and
@@ -795,11 +807,10 @@ internal impl Renderer
             .imageStreaming.cookGeneration = .cookGeneration
         }
 
-        if .meshStreaming
+        if let meshes = .meshStreaming
         {
             .rayScene.releaseReadyProxySources()
-            .meshStreaming.clear()
-            .meshStreaming.cookGeneration = .cookGeneration
+            .releaseMeshStreaming(meshes)
         }
 
         .imageStreaming?.localFiles.reopenAll()

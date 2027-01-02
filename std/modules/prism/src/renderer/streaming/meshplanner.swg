@@ -766,8 +766,11 @@ impl Renderer
             }
         }
 
+        let arriving = .frameProfiler.beginJob("stream mesh headers")
         planner.headers.publish(streaming, clock)
         planner.cuts.publish(streaming)
+        .frameProfiler.endJob(arriving)
+        let delivering = .frameProfiler.beginJob("stream mesh requests")
 
         let meshes = streaming
         meshes.loader.batch(func|meshes, planner, clock|()
@@ -816,6 +819,7 @@ impl Renderer
             }
         })
 
+        .frameProfiler.endJob(delivering)
         planner.headers.dispatch(streaming, unwrap planner.scheduler)
 
         if not planner.retireWork.isPending()
@@ -829,7 +833,9 @@ impl Renderer
 
         if not planner.running and not streaming.active.items.isEmpty()
         {
+            let capturing = .frameProfiler.beginJob("stream mesh capture")
             planner.capture(streaming, budget, clock)
+            .frameProfiler.endJob(capturing)
         }
 
         planner.cuts.dispatch(streaming, planner.scheduler)

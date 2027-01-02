@@ -1935,6 +1935,13 @@ impl Renderer
             return
         }
 
+        var wanted: Array!{ComputePipelineDesc}
+        for index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
+        {
+            wanted.add({shaders: instanceCullShaders(index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
+        }
+
+        try requirePipelines(.device, wanted.toSlice())
         defer #fail
         {
             for ref pipeline in .instanceCullPipelines

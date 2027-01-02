@@ -525,8 +525,10 @@ impl Renderer
                     planner.budget == budget and
                     planner.uploadBudget <= uploadBudget and
                     (planner.viewDemandOnly or not viewDemandOnly)
+        let editing = .frameProfiler.beginJob("stream image edits")
         images.discardImagePlan(planner)
         .publishImageEdits(images, planner, valid)
+        .frameProfiler.endJob(editing)
         if not valid
         {
             images.raises.clear()
@@ -548,6 +550,7 @@ impl Renderer
         images.requestsMade    = 0
         images.requestAttempts = 0
         images.requestMicros   = 0
+        let admitting = .frameProfiler.beginJob("stream image requests")
         if not planner.mapped.isEmpty()
         {
             let stream = images
@@ -564,6 +567,9 @@ impl Renderer
             planner.nextMappedTail = 0
         }
 
+        .frameProfiler.endJob(admitting)
+        let dropping = .frameProfiler.beginJob("stream image drops")
+        defer .frameProfiler.endJob(dropping)
         images.dropsPending = try .publishImageDrops(images, planner.drops.toSlice())
         return not images.dropsPending
     }

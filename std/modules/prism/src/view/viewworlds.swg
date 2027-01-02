@@ -93,6 +93,9 @@ internal impl ViewSceneWork
     // and returns why they failed, or an empty string.
     mtd apply(renderer: *Renderer, view: *View, vulkan: *VulkanDevice, swappedPipelines: *u32)->String
     {
+        // A scene enters whole: its replacement cannot stop halfway for a pipeline.
+        let later = vulkan.leavePipelinesToLanes(false)
+        defer discard vulkan.leavePipelinesToLanes(later)
         .applied = true
         var result: #returntype
         if let scene = .scene

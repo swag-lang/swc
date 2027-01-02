@@ -177,6 +177,15 @@ impl FrameTrace
         .event("Presenter took frame", "take", 3, 4, .microseconds(nanoseconds), 0, args, instant: true)
     }
 
+    // Marks the first part of the capture, where newer measures replaced older ones: a gap there is not a time
+    // without work.
+    internal mtd addIncompletePart(start, completeFrom, frames, spans: u64)
+    {
+        let args     = Format.toString("{\"replaced_frame_timings\":%,\"replaced_streaming_spans\":%}", frames, spans)
+        let duration = .microseconds(completeFrom) - .microseconds(start)
+        .event("Incomplete: older measures replaced", "capture", 3, 5, .microseconds(start), duration, args)
+    }
+
     internal mtd addPresentation(request, nanoseconds: u64)
     {
         let args = Format.toString("{\"frame_request\":%}", request)
@@ -337,6 +346,8 @@ impl FrameTrace
             result += metadata("thread_name", 3, 3, "Host publication")
             result += ",\n"
             result += metadata("thread_name", 3, 4, "Presenter take")
+            result += ",\n"
+            result += metadata("thread_name", 3, 5, "Capture")
             result += ",\n"
             result += metadata("process_name", 4, 0, "Opening")
             result += ",\n"

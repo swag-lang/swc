@@ -334,6 +334,7 @@ internal struct StreamedMesh
     proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident until it has.
     traced:           bool                             // Whether the traced scene took `proxy`: it holds its own geometry, and only views need the level now.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
+    topology:         ClusterTopology                  // That hierarchy as the GPU reads it, until the tables take it.
     rootBytes:        u64                              // Pool bytes of the root of `clusters`, zero without one.
     cuts:             bool                             // Whether its levels are cuts of `clusters`, read from the clusters they draw: its pack holds no other.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
@@ -441,6 +442,7 @@ internal struct MeshStreaming
     shadowError:     f32 = 1         // Shadow texels a caster's level error may cover.
     shadowScale:     ClusterShadowScale     // How much coarser the pages of the virtual shadow maps cut their casters.
     planner:         maybe *MeshPlanner
+    retirement:      Swag.Work                     // Ends the loads of a scene the renderer no longer draws ([[MeshStreaming.retire]]).
     planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
     released:        u32                           // Levels dropped as finer than the screen needs since the upload.
@@ -453,6 +455,7 @@ internal struct MeshStreaming
     loadedRegions:   u32                           // Clusters written since the upload.
     releasedRegions: u32                           // Clusters dropped since the upload.
     hasClusters:     bool                          // At least one pack supplies a cluster hierarchy.
+    cutsOnGpu:       bool                          // Whether the device can cut a hierarchy: a header is then packed where it is read.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     newClusterHeaders: Array!{u32}                 // Hierarchies installed since the GPU topology was last published.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
@@ -598,12 +601,46 @@ internal impl MeshStreaming
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()
     {
-        .clear()
+        .detach()
+        .endLoads()
         Memory.delete(.planner)
     }
 
-    // Releases every request and forgets the primitives; the loads stop where they are.
-    mtd clear()
+    // Gives up the loads of a scene the renderer no longer draws, without waiting for them.
+    //
+    // A read or a cook in flight borrows this storage until it ends, and a cook can last seconds: a
+    // task joins them. Delete the streaming on the device thread once `retirement` is done, because
+    // the upload buffers that the loads filled go with it.
+    mtd retire()
+    {
+        .detach()
+        .loader.abandon()
+        let streaming = me
+        .retirement.submit(func|streaming|()
+        {
+            streaming.endLoads()
+            Memory.delete(streaming.planner)
+            streaming.planner = null
+        },
+                           .Background)
+    }
+
+    // Takes the place of `previous`, which a new scene retires: the revisions go on, so that nothing
+    // measured with the old scene passes for a demand of this one.
+    mtd succeed(previous: *const MeshStreaming)
+    {
+        .levelError      = previous.levelError
+        .shadowError     = previous.shadowError
+        .pace            = previous.pace
+        .plans           = previous.plans
+        .retirementPlan  = previous.plans
+        .shadowScale     = {changed: previous.plans}
+        .clusterRevision = previous.clusterRevision + 1
+        .clusterActivity = previous.clusterActivity + 1
+    }
+
+    // Ends the planning and releases what the device holds for the loads, on the device thread.
+    private mtd detach()
     {
         if let planner = .planner
         {
@@ -626,18 +663,20 @@ internal impl MeshStreaming
 
         .transfer.release()
         .baseTransfer.release()
+        for ref streamed in .meshes where streamed.uploadSequence
+        {
+            streamed.uploadBuffers.release(unwrap .transferDevice)
+            streamed.uploadSequence = 0
+        }
+    }
 
+    // Waits for the loads in flight, then frees their files, their packs and the primitives.
+    private mtd endLoads()
+    {
         // Signal abandonment before joining the decodes and releasing their files and packs.
         .loader.abandon()
         .loader.stop()
         .pageUploads.reclaimCharges()
-        let capture = .loader.profileCapture
-        .loader = loaderOf(not Swag.jit())
-        .loader.profileCapture = capture
-        if let scheduler = .planner?.scheduler
-        {
-            .loader.shareStagingBudget(ref scheduler.stagingBudget)
-        }
         for pack in .retiredPacks
         {
             Memory.delete(pack)
@@ -646,11 +685,6 @@ internal impl MeshStreaming
         .retiredPacks.clear()
         for ref streamed in .meshes
         {
-            if streamed.uploadSequence
-            {
-                streamed.uploadBuffers.release(unwrap .transferDevice)
-            }
-
             Memory.delete(streamed.pack)
             if not streamed.terrainFile.hasValue()
             {
@@ -660,6 +694,21 @@ internal impl MeshStreaming
         }
 
         .meshes.clear()
+    }
+
+    // Releases every request and forgets the primitives; the loads stop where they are.
+    mtd clear()
+    {
+        .detach()
+        .endLoads()
+        let capture = .loader.profileCapture
+        .loader = loaderOf(not Swag.jit())
+        .loader.profileCapture = capture
+        if let scheduler = .planner?.scheduler
+        {
+            .loader.shareStagingBudget(ref scheduler.stagingBudget)
+        }
+
         .cameraTouched.clear()
         .pendingPacks = 0
         .pendingCooks = 0
@@ -1048,6 +1097,43 @@ internal impl Renderer
         return (unwrap .meshStreaming).byPrimitive.toSlice()[.meshFirst[mesh] until .meshFirst[next]]
     }
 
+    // Forgets the streamed primitives of the scene. The frame does not wait for their loads, unless
+    // these read the packs of a mounted world, which the caller frees at once.
+    mtd releaseMeshStreaming(previous: *MeshStreaming)
+    {
+        .collectRetiredMeshes()
+        if not .streamScheduler or .packFiles
+        {
+            previous.clear()
+            previous.cookGeneration = .cookGeneration
+            return
+        }
+
+        .meshStreaming = null
+        .ensureMeshStreaming().succeed(previous)
+        previous.retire()
+        .retiredMeshes.add(previous)
+    }
+
+    // Frees the streamings of earlier scenes whose loads have ended, on the device thread.
+    mtd collectRetiredMeshes(wait = false)
+    {
+        var index = 0_u64
+        while index < .retiredMeshes.count
+        {
+            let retired = .retiredMeshes[index]
+            if not wait and not retired.retirement.isDone()
+            {
+                index += 1
+                continue
+            }
+
+            retired.retirement.wait()
+            Memory.delete(retired)
+            .retiredMeshes.removeAt(index)
+        }
+    }
+
     mtd ensureMeshStreaming()->*MeshStreaming
     {
         if not .meshStreaming
@@ -1067,7 +1153,8 @@ internal impl Renderer
                 }
             }
 
-            .meshStreaming.untimed  = .fixedFrameSeconds > 0
+            .meshStreaming.untimed   = .fixedFrameSeconds > 0
+            .meshStreaming.cutsOnGpu = .clusterCutFeatures()
             .meshStreaming.activity = .activity
             .meshStreaming.cookGeneration = .cookGeneration
         }

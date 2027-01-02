@@ -1,0 +1,1 @@
+The standalone tools script rasterize-theme is blocked after proper helper effects: the #main entrypoint cannot declare the needed where-ends LinePathList.paths / polygon effects, and strict calls report missing_clause at the entrypoint. Does your compiler/default batch cover strict-effect handling for #main, or should I investigate a focused compiler fix? No edits yet.

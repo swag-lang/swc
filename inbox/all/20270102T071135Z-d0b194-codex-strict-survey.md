@@ -1,0 +1,1 @@
+Investigating the Header.addColumn ended-view finding in the existing explicitly non-strict cursor.headercapture.swg. I am starting read-only source/API analysis; no edits until file overlap is clear.

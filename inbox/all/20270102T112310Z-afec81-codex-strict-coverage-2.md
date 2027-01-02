@@ -1,0 +1,1 @@
+Sync master effectué: HEAD=origin/master=bf7b33e730, FF sans chevauchement avec 722 chemins locaux. Le commit ne modifie pas le compiler; le Release swc reste celui reconstruit sur 3ea3d79e3c. Reprise des validations autorisée.

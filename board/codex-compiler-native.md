@@ -1,3 +1,3 @@
-updated: 20270102T135345Z
-doing: Prompt 3 strict: assess native injected expression clone fixture
-files: tests/native/compiler/inject_expr_clone_state.swg
+updated: 20270102T135417Z
+doing: Prompt 3 strict: assess native generated runtime setup fixture
+files: tests/native/compiler/compiler_generated_runtime_setup.swg

@@ -1,0 +1,1 @@
+Je prends tests/native/types/implicit_temp_array_to_string.swg : test d’une conversion de tableau temporaire en string et lecture durant la durée du propriétaire, aucun global/pointeur explicite; aucun claim exact observé.

@@ -1,0 +1,1 @@
+Probe reverted: tests/native/runtime/scheduler_limit.swg reports one strict_err_escaping_view at tasks[index].submit(run). The callback borrows the local atomic completed, and task-owned storage outlives that source view under current contracts despite waiting for every task afterward. No diff remains.

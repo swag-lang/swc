@@ -13,8 +13,9 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   publishes batches of completed record ranges, so the row count grows and newly indexed rows
   can be reached while focus, selection and scroll position stay in place. A worker prepares
   cell previews for the viewport from the indexed revision. A jump supersedes work for the
-  previous position. The source limit is 512 MiB. The initial numeric summary is collected
-  during indexing. Filters, sorts and the sum of the rows they keep run on a cancellable worker
+  previous position. The source limit is an eighth of the physical memory, 512 MiB at least,
+  while its refusal still names 512 MiB. The initial numeric summary is collected during
+  indexing. Filters, sorts and the sum of the rows they keep run on a cancellable worker
   over the complete index, and the lines on screen stay until it answers. A search reads the
   lines a slice at a time on the interface thread, and shows its first match and partial count.
 - Next: bound the decoding cost of unusually large individual records and the storage of sort
@@ -27,8 +28,11 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 
-- Tags: #feature #ui
-- Evidence: table detection picks comma, semicolon, tab or pipe. A lens action switches the first
+- Tags: #bug #feature #ui
+- Evidence: table detection picks comma, semicolon, tab or pipe. Outside `.tsv` and `.tab`,
+  `detectDelimiter` keeps the candidate with the most unquoted occurrences in the first eight
+  records, without comparing field counts between records: a semicolon file full of decimal
+  commas is split on the commas. A lens action switches the first
   record between headings and data in the current view. On the headerless published Abalone data,
   data mode shows all 4,177 records across nine columns, matching VisiData with `--header 0`.
   Custom separators, quote/escape policy, comment rows, locale, encoding and persisted dialect

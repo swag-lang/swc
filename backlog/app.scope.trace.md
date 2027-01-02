@@ -14,7 +14,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 | --- | --- |
 | Perfetto | Which work occurred on these tracks in this interval, and what woke or blocked this thread? Its UI combines editable area selections, track finding and pinning, and event navigation. Its trace model exposes counters, scheduling, and flow links. [Perfetto UI](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/visualization/perfetto-ui.md#area-selections) · [PerfettoSQL trace concepts](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#core-concepts) |
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
-| Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
+| Sampling profilers | Which code path accounts for the time, and was the thread running or waiting? The per-thread timeline, a sampled call tree and the function-time distribution together locate hot code and stalls. |
 
 ### app.scope.trace.007 — Open a supported native Perfetto subset offline
 
@@ -38,7 +38,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 - Tags: #feature #ui
 - Evidence: the Perfetto bridge labels running intervals by CPU and thread name. Its projection
   leaves out thread-state, wakeup, priority, and scheduling-reason data. Perfetto shows per-CPU
-  intervals and per-thread states. A published case study uses Superluminal's thread activity to
+  intervals and per-thread states. The activity of a thread helps to
   investigate a stall behind parallel work. [Perfetto CPU scheduling](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/data-sources/cpu-scheduling.md#ui)
 - Next: add a normalized thread-state lane using recorded stable thread IDs. Prove the mapping
   on a native fixture with a runnable delay, a blocked wait, and an identified waker.
@@ -51,9 +51,9 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 - Tags: #feature #ui
 - Evidence: Scope's parent/child links come from timed spans. The Perfetto bridge does not project
-  sampling records or callsites. Superluminal examples show the per-thread timeline, call tree,
-  and function-time distribution as complementary views. [NVIDIA Kit example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows)
-  · [Perfetto stack sampling schema](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#stack-sampling-cpu-profiling)
+  sampling records or callsites. The per-thread timeline, call tree,
+  and function-time distribution are complementary views.
+  [Perfetto stack sampling schema](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#stack-sampling-cpu-profiling)
 - Next: read one symbolized Perfetto CPU sample family and build an inclusive/self call tree for
   the chosen thread and range. Retain raw addresses and module identities for unresolved frames.
 - Done when: a known hot sampled call path can be found from the interval and narrowed by thread.
@@ -66,7 +66,8 @@ lifecycle, resource policy, and standalone delivery are covered by
 - Tags: #optim #test #validate #memory
 - Evidence: `tracescale.swg` generates 250,000 non-overlapping events on eight tracks and times
   opening plus 24 CPU repaints when requested. The JSON reader buffers the file and any gzip
-  expansion before indexing, with a five-million-event limit and a 768 MiB JSON input limit.
+  expansion before indexing. The event and JSON input limits are shares of the machine memory,
+  five million events and 768 MiB at least.
   Real multi-process captures, deep stacks, and peak memory during opening remain unmeasured
   by this fixture.
   [Scale fixture](../apps/modules/swagscope/tests/cases/functional/viewers/trace/tracescale.swg)

@@ -133,6 +133,31 @@ struct ClusterUpload
     sequence: u64
 }
 
+// The time that the steps of a plan share in a frame. Each one can take half of what the steps before it left: none starves the
+// next ones, and together they never take more than the share of the frame, above their minimum.
+struct ClusterStepTime
+{
+    clock: Time.Stopwatch
+    total: u64     // Microseconds.
+}
+
+impl ClusterStepTime
+{
+    func start(frame: StreamingFrameBudget)->ClusterStepTime
+    {
+        var result = ClusterStepTime{total: frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)}
+        result.clock.start()
+        return result
+    }
+
+    // Returns the microseconds that the step about to start can take.
+    mtd const next()->u64
+    {
+        let spent = cast(u64, .clock.elapsedMicroseconds())
+        return Math.max(ClusterPlanner.MinStepMicros, (.total - Math.min(.total, spent)) / 2)
+    }
+}
+
 #[Swag.NoCopy]
 struct ClusterPlanner
 {
@@ -174,8 +199,8 @@ impl ClusterPlanner
     const CapturePages      = 8192_u64
     const SmallCapturePages = 1024_u64
 
-    // Share of the measured frame that each step of a plan can take, and the time it always gets, in microseconds. No step
-    // counts pages: how many fit in that time depends on the machine.
+    // Share of the measured frame that the steps of a plan can take together, and the time that each one always gets, in
+    // microseconds. No step counts pages: how many fit in that time depends on the machine.
     const StepShare     = 0.2
     const MinStepMicros = 750_u64
 
@@ -240,11 +265,10 @@ impl ClusterPlanner
         cluster.captureSerial = 0
     }
 
-    mtd capture(streaming: *MeshStreaming, frame: StreamingFrameBudget)
+    mtd capture(streaming: *MeshStreaming, slice: u64)
     {
         let demands = .frozenDemand.isEmpty() ? streaming.clusterDemand.toSlice() : .frozenDemand.toSlice()
         let stop = streaming.untimed ? Math.min(.captureCount, .entries.count + CapturePages) : .captureCount
-        let slice = frame.share(StepShare, MinStepMicros)
         let small = .captureCount <= SmallCapturePages
         var clock: Time.Stopwatch
         if not streaming.untimed
@@ -476,7 +500,7 @@ impl Renderer
     // Uploads the pages that the loader has read since the last frame, the most needed first. A plan can hold tens of
     // thousands of pages: one that waited for the next pass over it would leave the coarsest shapes on screen until the last
     // request had left.
-    mtd uploadReadClusters(streaming: *MeshStreaming, planner: *ClusterPlanner, spent: *u64, frame: StreamingFrameBudget, poolBudget: u64) fail
+    mtd uploadReadClusters(streaming: *MeshStreaming, planner: *ClusterPlanner, spent: *u64, slice: u64, poolBudget: u64) fail
     {
         var clock: Time.Stopwatch
         if not streaming.untimed
@@ -484,7 +508,6 @@ impl Renderer
             clock.start()
         }
 
-        let slice = frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
         let count = planner.reads.count
         var kept  = 0_u64
         var seen  = 0_u64
@@ -539,6 +562,8 @@ impl Renderer
     mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
                         frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
+        let time = ClusterStepTime.start(frame)
+
         // A trim publishes nothing: its plan retires the transfers.
         if not room
         {
@@ -552,13 +577,14 @@ impl Renderer
             published.start()
         }
 
+        let publishSlice = time.next()
         while not planner.uploads.isEmpty()
         {
             let entry = planner.uploads.front()
             let dag   = ref streaming.meshes[entry.load.mesh].clusters
             if entry.load.cluster < dag.clusters.count and dag.clusters[entry.load.cluster].uploadSequence == entry.sequence
             {
-                if published.elapsedMicroseconds() >= frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros) or
+                if published.elapsedMicroseconds() >= publishSlice or
                    not (expect cast(*VulkanDevice, .device)).streamDone(entry.sequence)
                 {
                     break
@@ -574,7 +600,7 @@ impl Renderer
         {
             let uploading = .frameProfiler.beginJob("stream cluster uploads")
             defer .frameProfiler.endJob(uploading)
-            try .uploadReadClusters(streaming, planner, spent, frame, poolBudget)
+            try .uploadReadClusters(streaming, planner, spent, time.next(), poolBudget)
         }
 
         if planner.work.isPending()
@@ -625,9 +651,10 @@ impl Renderer
             let eager = planner.kept == 0 or limit == 0 ? planner.order.count : planner.urgent
             let applying = .frameProfiler.beginJob("stream cluster plan")
             defer .frameProfiler.endJob(applying)
+            let dropSlice = time.next()
             while planner.drop != planner.order.count
             {
-                if not streaming.untimed and clock.elapsedMicroseconds() >= frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
+                if not streaming.untimed and clock.elapsedMicroseconds() >= dropSlice
                 {
                     break
                 }
@@ -657,7 +684,7 @@ impl Renderer
                 return
             }
 
-            let slice = frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)
+            let slice = cast(u64, clock.elapsedMicroseconds()) + time.next()
             if planner.raise == 0
             {
                 // The new plan orders the reads that the last one left.
@@ -764,7 +791,7 @@ impl Renderer
             planner.entries.reserve(count)
         }
 
-        planner.capture(streaming, frame)
+        planner.capture(streaming, time.next())
         if planner.entries.count != count
         {
             return

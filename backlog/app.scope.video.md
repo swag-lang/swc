@@ -172,17 +172,18 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
   On the [published Echo clip](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/echo-hereweare.mp4),
   mpv and FFprobe identify the native AAC and AVC track IDs as 1 and 2 and their authored
-  language as `eng`. Scope shows the audio viewer ordinal `Track 1` with its codec, rate and
-  channels and gives no native ID or language for either stream. Both native viewers showed
-  presentation frame 31 at 1.000 s.
+  language as `eng`. The sheet lists sound tracks by viewer ordinal with title or language, codec,
+  rate and channels, but not the native ID that `Video.TrackInfo.id` publishes, and it has no
+  per-track row for the picture.
   Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
-  stream IDs, languages, dispositions, tags, attachments and decoder warnings remain incomplete.
+  stream IDs, picture-track languages, dispositions, tags, attachments and decoder warnings remain
+  incomplete.
   Scope labels MP4's duration-derived rate as an average and lists a distinct presentation
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: show the native ID, language and title that `Reader.audioTrackInfo` and `Reader.track`
-  publish, preserving the distinction between native IDs and viewer ordinals. Use the same stream
+- Next: show the native ID and the default and forced flags that `Reader.audioTrackInfo` and
+  `Reader.track` publish, add the picture track's row, preserving the distinction between native IDs and viewer ordinals. Use the same stream
   grouping for the remaining facts and verify their ownership on files with several audio or picture
   tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
@@ -314,23 +315,12 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   chosen from the track menu and by command, and the other choices keep working after the switch.
 - Related: app.scope.video.019
 
-### app.scope.video.023 — Take the picture of the subtitle menu once the sound is ready
+### app.scope.video.023 — Verify the subtitle menu picture under load
 
 - Tags: #test #flaky #audio #video
-- Evidence: on a machine that runs four other jobs, the golden `menus.video.subtitles.fr.paper`
-  (`tests/interactions.swg:56`) failed once with 462 different pixels: the volume was still grayed out, as it is before
-  the audio track opens. The same program passes this test when it runs alone.
-- Evidence: every capture of a film now goes through `pinVideoFrame`, which waits for the index and the sound tracks.
-  It passes on an idle machine; it was not repeated under load.
-- Next: make the test wait for the audio track before it takes the picture.
+- Evidence: on a machine that ran four other jobs, the golden `menus.video.subtitles.fr.paper`
+  (`tests/cases/golden/viewers/video/interactions.swg`) failed once with the volume still grayed out,
+  as before the audio track opens. The test now pins its frame through `pinVideoFrame`, whose
+  `isVideoSettled` waits for the index and the sound track; it was not repeated under load.
+- Next: run the golden repeatedly while other jobs use every processor.
 - Done when: the test passes while other jobs use every processor.
-
-### app.scope.video.024 — Explain the intermittent failure of the picture subtitle seek test
-
-- Tags: #test #flaky #video
-- Evidence: `Subtitles stored as pictures follow a seek` (`tests/cases/functional/viewers/video/video.swg`)
-  failed once in a Linux Release run of the whole module with `subtitle cue index exceeds the cue
-  count`, on the decoding of cue 3 of `mkv/pgs/generated-pgs.mkv`. The next runs passed.
-- Next: check whether the test can read the picture track before all of its cues are indexed, and
-  wait for them if so.
-- Done when: the cause is known and the test no longer fails on a loaded machine.

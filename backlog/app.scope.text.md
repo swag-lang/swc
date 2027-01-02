@@ -50,17 +50,6 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 - Done when: a non-resident range can be selected by endpoints, copied within a documented
   clipboard bound, exported without that bound, and decoded consistently across chunk boundaries.
 
-### app.scope.text.027 — Invalidate text bookmarks after replacements with identical metadata
-
-- Tags: #bug #robustness
-- Evidence: persisted bookmarks use byte offsets. Staleness uses path, size, creation time and
-  last-write time, so replacements preserving those values can reuse an obsolete location.
-- Next: use the stable identity or replacement evidence from app.scope.viewers.005 when
-  revalidating bookmarks, respecting `ViewerPrivacy.mayPersist`.
-- Done when: a replacement with matching path and timestamps leaves the old bookmark listed as
-  stale and permits rename or clear without navigating to it.
-- Related: app.scope.viewers.003, app.scope.viewers.005
-
 ### app.scope.text.028 — Pathological long lines have no bounded rendering contract
 
 - Tags: #optim #design #memory #rendering
@@ -126,7 +115,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
   bookmarks reveal in the intended pane, split orientation and ratio are keyboard accessible,
   resident memory stays within a declared combined budget, and closing the split returns to the
   surviving logical position without reopening the file.
-- Related: app.scope.text.027, app.scope.viewers.003
+- Related: app.scope.viewers.003
 
 ### app.scope.text.046 — Resolve distant line addresses exactly and asynchronously
 

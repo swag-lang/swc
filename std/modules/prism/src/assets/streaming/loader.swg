@@ -682,13 +682,26 @@ impl Loader
     // automatic loaders. The worker starts requests queued in `action`, including when `action`
     // fails. The callback may pump, inspect delivered data and enqueue requests. It must return
     // promptly and may neither wait on a load nor call `tryBatch` recursively on this loader.
-    mtd tryBatch(action: func||() fail)->bool fail
+    //
+    // `retry` is asked after each refusal whether to try again. The workers hold a busy loader for a moment at a time, so that a
+    // short wait usually gets it.
+    mtd tryBatch(action: func||() fail, retry: maybe func||()->bool = null)->bool fail
         where ends any ReadDispatcher.batches
     {
         let dispatcher = .dispatcher
-        if not dispatcher or not .mutex.tryLock()
+        if not dispatcher
         {
             return false
+        }
+
+        while not .mutex.tryLock()
+        {
+            if not retry or not retry()
+            {
+                return false
+            }
+
+            Threading.Thread.yield()
         }
 
         .batchOwner.store(Env.Process.currentThreadId())

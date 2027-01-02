@@ -1372,7 +1372,7 @@ impl VulkanDevice
     // A window frame can wait for its swapchain image and signal its presentation semaphore.
     mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket,
                        lanes: [..] const u32 = [], weights: [..] const u64 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0),
-                       lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false,
+                       lists: [..] const (*const CommandList) = [], runs: [..] const VulkanListRun = [], operation: string = "transfer", presentTimeline: bool = false,
                        commandsEnded: bool = false, trace: SubmitTraceContext = {})->u64 fail
     {
         let queue = ref .queues[queueIndex]
@@ -1448,7 +1448,7 @@ impl VulkanDevice
                 .pSignalSemaphoreInfos    = ref signals[0]
             }
 
-            let status = .submitWithValidationContext(queue.queue, ref info, lists)
+            let status = .submitWithValidationContext(queue.queue, ref info, lists, runs)
             if status == .VK_ERROR_DEVICE_LOST
             {
                 .flightLog.record(queueIndex, submitted, lists, operation, trace, result: status)

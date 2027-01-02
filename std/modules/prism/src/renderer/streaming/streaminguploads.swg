@@ -97,13 +97,21 @@ internal impl Renderer
         let renderer = me
         if let geometry = meshes where geometry.planner
         {
-            if try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, ref budget|() fail
+            // The workers take the loader for a moment at each page, and pages come by the thousand: a frame that gave up at the
+            // first refusal would leave the meshes without detail for seconds. It tries again in the time that streaming has.
+            let waiting  = .frameProfiler.beginJob("wait for mesh loader")
+            let admitted = try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, waiting, ref budget|() fail
             {
+                renderer.frameProfiler.endJob(waiting)
                 try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
-            })
+            },
+                                                        retry: func|ref budget|()->bool => budget.clock.isRunning() and budget.hasRoom())
+            if admitted
             {
                 return
             }
+
+            .frameProfiler.endJob(waiting)
 
             if images
             {

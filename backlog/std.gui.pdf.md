@@ -52,7 +52,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   [Artifex Ghostscript color manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/GS9_Color_Management.pdf)
 - A highlight annotation without `/AP`, as ReportLab writes it, paints nothing in Scope where
   Poppler draws the yellow band.
-- Next: paint text markup annotations that carry no appearance from their `/QuadPoints` and `/C`.
+- `appendAnnotationAppearances` stops after the first 128 entries of a page's `/Annots`, links
+  included, and reports no omission: later appearances (form values, stamps) silently vanish.
+- Next: remove the 128-annotation limit with a fixture that has more, then paint text markup
+  annotations that carry no appearance from their `/QuadPoints` and `/C`.
   Add fixtures for view and print flags and non-axis-aligned appearance clips, then retain
   annotation objects and their original appearance states on save. Cover `/BS`, dashed and
   rounded borders, and the remaining annotation color forms.
@@ -218,8 +221,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 - Tags: #feature #conformance #api #pdf
 - Evidence: `Reader.loadXmpPacket` exposes the packet and `Document` preserves it when saving;
-  callers still need to parse it to get common fields.
-- Next: expose common Dublin Core values while preserving the original packet bytes and encoding.
+  callers still need to parse it to get common fields. Swag Scope has its own UTF-8 reader of
+  these fields (`readXmp` in `apps/modules/swagscope/src/mediainfo.swg`).
+- Next: move that typed reading behind the engine API and expose common Dublin Core values while
+  preserving the original packet bytes and encoding.
 - Done when: focused fixtures expose the selected fields, maintain packet round trips, and
   handle absent or malformed optional metadata explicitly.
 
@@ -451,7 +456,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   contents, author, name, date, flags and appearance presence, and every AcroForm terminal field
   with its qualified name, kind, inherited flags, saved text or state, choices and widget page.
   It also lists signature values as stored, JavaScript actions without their text, optional
-  content groups and the permission flags, decrypting strings of RC4 files, and runs no action.
+  content groups and the permission flags, decrypting strings of RC4 and AES files, and runs no action.
   Markup geometry (`/QuadPoints`, `/C`, `/IRT` replies, popups), multi-value choices, rich text,
   radio-button groups with several widgets and the `/MK` and `/DA` presentation of a widget are
   not read. PDF.js exposes these.
@@ -568,7 +573,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   can differ from Poppler's by a pixel at the edge. The CPU export path reduces opaque images that
   shrink on both axes with an area filter. The fitted and tiled viewer now filters opaque scans
   before uploading the device-sized texture, including quarter-turn placements. Eligible smooth
-  enlargements use the same source sampling phase as the CPU export. The OpenGL interpolation
+  enlargements use the same source sampling phase as the CPU export. The Vulkan interpolation
   test checks scan coverage, the enlargement phase and the replacement texture after zooming.
 - Next: compare obliquely turned images and images with one shrinking axis against Poppler, then
   choose the coverage filter for those placements. Capture masked scans separately to establish

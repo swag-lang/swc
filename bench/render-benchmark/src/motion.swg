@@ -13,6 +13,7 @@ struct MotionTimings
     gpu:    Array!{f64}     // GPU extent of each frame, in milliseconds.
     cpu:    Array!{f64}     // CPU time of the working jobs of each frame, in milliseconds.
     passes: Array!{Track}
+    jobs:   Array!{Track}     // CPU jobs, a job of another one named `parent/job`.
     last:   u64     // One more than the index of the last frame added.
 }
 
@@ -38,30 +39,54 @@ impl MotionTimings
                 first = first and stats.passes[before].name != pass.name
             }
 
-            if not first
+            if first
             {
-                continue
+                addSample(ref .passes, pass.name, stats.passMs(pass.name))
+            }
+        }
+
+        // Jobs of one name and parent count as one too, such as the culling batches.
+        var names: Array!{String}
+        var times: Array!{f64}
+        for job in stats.jobs
+        {
+            let name  = job.parent ? Format.toString("%/%", stats.jobs[job.parent - 1].name, job.name) : String.from(job.name)
+            var index = 0_u64
+            while index < names.count and names[index] != name
+            {
+                index += 1
             }
 
-            let time  = stats.passMs(pass.name)
-            var known = false
-            for ref track in .passes where track.name == pass.name
+            if index == names.count
             {
-                track.samples.add(time)
-                known = true
-                break
+                names.add(name)
+                times.add(0)
             }
 
-            if not known
-            {
-                var track = Track{name: pass.name}
-                track.samples.add(time)
-                .passes.add(#move track)
-            }
+            times[index] += job.cpuMs
+        }
+
+        for index in names.count
+        {
+            addSample(ref .jobs, names[index].toString(), times[index])
         }
     }
 
-    // Returns the lowest, median and 95th percentile time of the frames and of each pass, as JSON.
+    // Adds `time` to the track of `tracks` named `name`, created at its first sample.
+    private func addSample(tracks: *Array!{Track}, name: string, time: f64)
+    {
+        for ref track in tracks where track.name == name
+        {
+            track.samples.add(time)
+            return
+        }
+
+        var track = Track{name: name}
+        track.samples.add(time)
+        tracks.add(#move track)
+    }
+
+    // Returns the lowest, median and 95th percentile time of the frames, of each pass and of each job, as JSON.
     mtd toJson()->String
     {
         func summary(samples: *Array!{f64})->String
@@ -77,6 +102,12 @@ impl MotionTimings
 
         var result = Format.toString("{\"gpu\":%,\"cpu\":%,\"passes\":{", summary(ref .gpu), summary(ref .cpu))
         for ref track, index in .passes
+        {
+            result += Format.toString("%\"%\":%", index ? "," : "", track.name, summary(ref track.samples))
+        }
+
+        result += "},\"jobs\":{"
+        for ref track, index in .jobs
         {
             result += Format.toString("%\"%\":%", index ? "," : "", track.name, summary(ref track.samples))
         }

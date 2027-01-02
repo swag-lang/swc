@@ -103,7 +103,8 @@ internal impl VulkanValidationLog
         .received += 1
     }
 
-    mtd beginSplitSubmit(queue: VkQueue, lists: [..] const (*const CommandList))
+    // Marks the command buffers that end a split pass. Each part after the first begins a run.
+    mtd beginSplitSubmit(queue: VkQueue, lists: [..] const (*const CommandList), runs: [..] const VulkanListRun)
     {
         Sync.scopedLock(ref .mutex)
         .splitThread = Env.Process.currentThreadId()
@@ -113,9 +114,9 @@ internal impl VulkanValidationLog
             .splitEnds.setAllocator(Swag.defaultAllocator())
         }
 
-        for list, index in lists where index >= 2 and list.isResumed() and not list.isSuspended()
+        for run, index in runs where index >= 2 and lists[run.first].isResumed() and not lists[run.first].isSuspended()
         {
-            let middle = lists[index - 1]
+            let middle = lists[run.first - 1]
             if middle.isResumed() and middle.isSuspended()
             {
                 .splitEnds.add(cast(u32, index))
@@ -162,14 +163,15 @@ internal impl VulkanDevice
 {
     // The validation callback runs on the thread that calls vkQueueSubmit2. Other threads
     // and callbacks outside this call have no access to the already checked command lists.
-    mtd submitWithValidationContext(queue: VkQueue, info: *const VkSubmitInfo2, lists: [..] const (*const CommandList))->VkResult
+    mtd submitWithValidationContext(queue: VkQueue, info: *const VkSubmitInfo2, lists: [..] const (*const CommandList),
+                                    runs: [..] const VulkanListRun)->VkResult
     {
-        if not hasSplitValidationBug(.validationLog.layerVersion) or lists.count < 3 or lists.count != info.commandBufferInfoCount
+        if not hasSplitValidationBug(.validationLog.layerVersion) or runs.count < 3 or runs.count != info.commandBufferInfoCount
         {
             return .vkd.vkQueueSubmit2(queue, 1, info, cast(VkFence, 0))
         }
 
-        .validationLog.beginSplitSubmit(queue, lists)
+        .validationLog.beginSplitSubmit(queue, lists, runs)
         defer .validationLog.endSplitSubmit()
         return .vkd.vkQueueSubmit2(queue, 1, info, cast(VkFence, 0))
     }

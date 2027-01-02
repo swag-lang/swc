@@ -71,10 +71,11 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 - Tags: #feature #ui #office
 - Evidence: the reader separates visible rows from saved filtered or collapsed rows and stores
-  both hidden forms together. Database ranges and filter definitions are not parsed. [Calc AutoFilter](https://help.libreoffice.org/latest/en-US/text/scalc/guide/autofilter.html)
+  both hidden forms together. Named ranges and expressions are read only to resolve cell rules
+  (`ods/rules.swg`) and cannot be browsed; database ranges and filter definitions are not parsed. [Calc AutoFilter](https://help.libreoffice.org/latest/en-US/text/scalc/guide/autofilter.html)
   exposes filter columns and matched records, and [Calc range names](https://help.libreoffice.org/latest/en-US/text/scalc/guide/value_with_name.html)
   provide explicit sheet addresses.
-- Next: retain named and database ranges and static stored filter criteria. Reuse shared sheet
+- Next: retain database ranges and static stored filter criteria, and list the named ranges already read. Reuse shared sheet
   control commands for direct navigation and supported read-only filtering.
 - Done when: saved and temporary rows/criteria can be distinguished, supported named ranges are
   reachable, and unsupported predicates show their definition without evaluating formulas.

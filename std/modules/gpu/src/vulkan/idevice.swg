@@ -2007,12 +2007,31 @@ internal impl VulkanDevice
         defer #fail .submissionState.rollback()
         let queueIndex = .kindQueue[cast(u32, desc.queue)]
         let queue      = ref .queues[queueIndex]
+        var timings: [..] ListTiming = desc.timings
+        let timed      = timings.count != 0
+        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
+
+        // Each run of lists translates into one command buffer. Lists read and write no record
+        // while they are translated, so several runs translate in parallel, each into a command
+        // buffer of its own lane, once the lists hold enough commands to pay for the jobs.
+        var commands = 0_u64
+        for list in desc.lists
+        {
+            commands += list.commands.count
+        }
+
+        var runs: Array!{VulkanListRun}
+        let parallelWork = desc.lists.count > 1 and commands >= .parallelCommands
+        let share        = Math.max(commands / (Hardware.processorCount() * 2), Math.min(.parallelCommands, MinRunCommands))
+        planListRuns(desc.lists, parallelWork ? share : Swag.U64.Max, ref runs)
+        let inParallel = parallelWork and runs.count > 1
+
         var buffers: Array!{VkCommandBuffer}
         var lanes:   Array!{u32}
         var weights: Array!{u64}
-        buffers.reserve(desc.lists.count)
-        lanes.reserve(desc.lists.count)
-        weights.resize(desc.lists.count)
+        buffers.reserve(runs.count)
+        lanes.reserve(runs.count)
+        weights.resize(runs.count)
         defer #fail
         {
             for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
@@ -2021,35 +2040,25 @@ internal impl VulkanDevice
             }
         }
 
-        // Lists read and write no record while they are translated, so several of them translate
-        // in parallel, each into a command buffer of its own lane, once they hold enough commands
-        // to pay for the jobs.
-        var commands = 0_u64
-        for list in desc.lists
-        {
-            commands += list.commands.count
-        }
-
-        let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
-        var timings: [..] ListTiming = desc.timings
-        let timed      = timings.count != 0
-        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
-
         var encoded: VulkanDeviceStats
         if not inParallel
         {
-            for list, index in desc.lists
+            for run, index in runs
             {
-                let begin = timed ? Time.monotonicTicks() : 0
-                buffers.add(try .beginCommands(queue, count: list.commands.count, weight: ref weights[index]))
+                buffers.add(try .beginCommands(queue, count: run.commands, weight: ref weights[index]))
                 lanes.add(0)
-                var encoder = .encoder(list, queueIndex, buffers.back())
-                try .recordList(list)
-                try encoder.run()
-                addCounts(ref encoded, encoder.counts)
-                if timed
+                for listIndex in run.first until run.first + run.count
                 {
-                    timings[index] = {begin, Time.monotonicTicks()}
+                    let list  = desc.lists[listIndex]
+                    let begin = timed ? Time.monotonicTicks() : 0
+                    var encoder = .encoder(list, queueIndex, buffers.back())
+                    try .recordList(list)
+                    try encoder.run()
+                    addCounts(ref encoded, encoder.counts)
+                    if timed
+                    {
+                        timings[listIndex] = {begin, Time.monotonicTicks()}
+                    }
                 }
             }
         }
@@ -2057,43 +2066,50 @@ internal impl VulkanDevice
         {
             // Each job resets and begins the command buffer of its own lane: on some drivers,
             // resetting a buffer that held a large list costs as much as a part of its translation.
-            try .createLanes(queue, cast(u32, desc.lists.count))
-            for list, index in desc.lists
+            try .createLanes(queue, cast(u32, runs.count))
+            for list in desc.lists
             {
                 try .recordList(list)
+            }
+
+            for index in runs.count
+            {
                 lanes.add(cast(u32, index))
             }
 
-            buffers.resize(desc.lists.count)
+            buffers.resize(runs.count)
 
-            // Jobs start longest first, the number of commands standing for the cost of a list:
-            // the runners that take the last, short lists finish close together.
-            Swag.assert(desc.lists.count <= 0xFFFF, "submit at most 65535 lists at once")
+            // Jobs start longest first, the number of commands standing for the cost of a run:
+            // the runners that take the last, short runs finish close together.
+            Swag.assert(runs.count <= 0xFFFF, "submit at most 65535 command buffers at once")
             .encodeOrder.clear()
-            for list, index in desc.lists
+            for run, index in runs
             {
-                .encodeOrder.add((cast(u64, list.commands.count) << 16) | index)
+                .encodeOrder.add((run.commands << 16) | index)
             }
 
             .encodeOrder.sortReverse()
 
             var counts: Array!{VulkanDeviceStats}
-            counts.resize(desc.lists.count)
-            var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
+            counts.resize(runs.count)
+            var encoding = {device: me, queue, queueIndex, lists: desc.lists, runs: runs.toSlice(), order: .encodeOrder.toSlice(),
                             commands: buffers.toSlice(), weights: weights.toSlice(), counts: counts.toSlice(), timings: timings}
-            try parallel for |ref encoding| job in desc.lists.count
+            try parallel for |ref encoding| job in runs.count
             {
                 let index    = encoding.order[job] & 0xFFFF
-                let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
-                let count    = encoding.lists[index].commands.count
-                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index), count, ref encoding.weights[index])
+                let run      = encoding.runs[index]
+                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index), run.commands, ref encoding.weights[index])
                 encoding.commands[index] = commands
-                var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
-                try encoder.run()
-                encoding.counts[index] = encoder.counts
-                if encoding.timings.count
+                for listIndex in run.first until run.first + run.count
                 {
-                    encoding.timings[index] = {begin, Time.monotonicTicks()}
+                    let begin   = encoding.timings.count ? Time.monotonicTicks() : 0
+                    var encoder = encoding.device.encoder(encoding.lists[listIndex], encoding.queueIndex, commands)
+                    try encoder.run()
+                    addCounts(ref encoding.counts[index], encoder.counts)
+                    if encoding.timings.count
+                    {
+                        encoding.timings[listIndex] = {begin, Time.monotonicTicks()}
+                    }
                 }
             }
 
@@ -2103,7 +2119,7 @@ internal impl VulkanDevice
             }
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), weights.toSlice(), acquire, present, desc.lists,
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), weights.toSlice(), acquire, present, desc.lists, runs.toSlice(),
                                         presentTimeline: presentTimeline, trace: desc.trace)
         addCounts(ref .counters, encoded)
         .counters.stateMismatches += .submissionState.mismatches

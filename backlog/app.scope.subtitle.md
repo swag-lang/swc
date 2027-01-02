@@ -20,7 +20,8 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
   SubRip export retains cue times and plain text and reports the format and discarded-cue count.
   [Published Speech Recognition captions](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/perspectives/en/perspectives_speech-recognition.en.vtt)
 - Next: add styled preview and document-level source navigation, including comments and
-  discarded records. Link each authored voice annotation to its transcript range.
+  discarded records. The transcript names the voices of a cue above its words
+  (`Track.cueVoice`); link each one to its exact text range within the cue.
 - Done when: switching modes preserves the cue, each authored voice span can be traced to its
   text range, warnings point to the source, supported styling and placement can be previewed
   safely, and unsupported constructs remain visible.
@@ -53,7 +54,7 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
   [Published WebVTT](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/evaluating/conformance-evaluation.fr.vtt)
   [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/fix-common-errors.md)
   checks overlaps and offers line and timing checks.
-- Next: preserve the original cue order and build a read-only findings list over source and
+- Next: preserve the original cue order (`Track.cueSourceLine` is kept for WebVTT only) and build a read-only findings list over source and
   presentation order, with configurable duration, gap, line-length and characters-per-second limits.
 - Done when: each item names its rule and threshold and links to the affected cue or cue pair.
   Source-order timing problems remain visible after display sorting, and counts explain how

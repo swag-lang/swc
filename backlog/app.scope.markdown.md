@@ -12,8 +12,8 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
   heading being read from the reader's first move on while it is open, and keeps the mark through
   its filter. Choosing a heading records the place left in `Viewer.History`; Alt+arrows and the
   lens return through `Markdown.View.revealBlock`. The headings are read only when the outline
-  first opens, but that worker still reads the complete source, a rendered link is not a recorded
-  jump, and no breadcrumb names the enclosing sections.
+  first opens, but that worker still reads the complete source, and no breadcrumb names the
+  enclosing sections.
 - Next: build a bounded heading index instead of reading the whole file, then show the path of
   enclosing headings for the marked one.
 - Done when: the outline of a very large document appears without retaining its whole source,
@@ -40,8 +40,9 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 - Tags: #feature #security #ui #markdown
 - Evidence: links activate and Markdown renders local raster and SVG images and embedded raster
   images, but the viewer does not list local and remote targets, broken anchors, missing images,
-  blocked schemes, or resources outside the document directory. Embedded HTML shares the offline
-  resource policy; the viewer does not expose each resource's resolution or the reason it was blocked.
+  blocked schemes, or resources outside the document directory. A link to a missing file or section
+  is reported only once it is followed. Embedded HTML shares the offline resource policy; the
+  viewer does not expose each resource's resolution or the reason it was blocked.
 - Next: inventory every parsed target and classify resolution, availability, scheme, and trust
   without fetching remote content implicitly.
 - Done when: a resource panel links each target to source and rendered content, broken local

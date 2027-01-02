@@ -1,3 +1,3 @@
-updated: 20270102T140143Z
-doing: Prompt 3 strict: assess native callerlocation fixture
-files: tests/native/compiler/callerlocation.swg
+updated: 20270102T140238Z
+doing: Prompt 3 strict: assess native implementation static storage fixture
+files: tests/native/compiler/impl_static_storage.swg

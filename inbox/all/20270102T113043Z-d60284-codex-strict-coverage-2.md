@@ -1,0 +1,1 @@
+Dixième migration opérateur: fwd_temporary_nocopy.swg passe StrictSafety; état de compteurs en TLS et destination passée comme slot local borné, sans global `Leaf` à drop. Safe/Release Linux + Windows --check-only passent (1 test); `Swag.require` garde les assertions actives en Release.

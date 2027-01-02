@@ -81,12 +81,10 @@ controlled diagnostic. It did not turn the contact pass into a whole-frame effec
 
 ## References
 
-- Unity HDRP describes short ray marching in the depth buffer to pick up
-  geometry that shadow mapping misses. It also documents retaining contact
-  from small opaque meshes that skip the shadow map. [HDRP contact shadows](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/Override-Contact-Shadows.md)
-- Godot Forward+ requires a project setting to opt in. Its manual documents
-  the tradeoff between length, surface thickness and artifacts, and the loss
-  of unseen casters. [Godot directional contact shadows](https://docs.godotengine.org/en/latest/tutorials/3d/lights_and_shadows.html#directional-contact-shadows)
+- Short ray marching in the depth buffer picks up geometry that shadow mapping
+  misses. It also retains contact from small opaque meshes that skip the shadow
+  map. It trades length against surface thickness and artifacts, and loses
+  unseen casters.
 - Filament leaves screen-space contact shadows off by default and identifies
   large scenes as their typical use. [Filament shadow options](https://github.com/google/filament/blob/main/filament/include/filament/LightManager.h)
 - PCSS estimates the penumbra from blockers in the shadow map. This produces

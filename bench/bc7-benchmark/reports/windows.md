@@ -37,7 +37,7 @@ GPU hashes. The 64 × 64 GPU blocks also matched SoftGpu.
 
 The hardware integration test's block comparisons passed on both GPUs, but the test as a
 whole failed its zero-validation-message assertion. The Windows session identified Vulkan
-loader warnings about layer manifests and missing Steam and Epic overlay manifests. This
+loader warnings about layer manifests and missing overlay manifests of game stores. This
 failure is distinct from the block comparison and remains to be resolved with validation
 enabled. The same test passed on both adapters with `--tag Pixel.DisableVulkanValidation`,
 on revision `3d707ca1e9`.

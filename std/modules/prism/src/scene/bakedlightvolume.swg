@@ -9,7 +9,7 @@ using Core, Core.Math, Gpu
 // textures are ordered with X varying fastest, then Y and Z. The unsigned RGBA
 // indirection texel gives a brick index in RGB and its side in grid cells in alpha.
 // Each brick contains `brickSize + 1` voxels along each axis for linear filtering.
-// Coefficient bytes encode signed ratios in the UE4.26 brick convention: 0.5
+// Coefficient bytes encode signed ratios: 0.5
 // is zero, and each higher harmonic is scaled by the channel's ambient coefficient
 // and the maximum magnitude of its basis relative to the constant basis.
 struct BakedLightVolume

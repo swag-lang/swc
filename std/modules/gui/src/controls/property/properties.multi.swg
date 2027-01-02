@@ -6,9 +6,8 @@ const PropMixedText = "—"
 
 // Multi-selection support for the property grid.
 //
-// The grid can edit several instances of the same struct type at once (like the
-// property inspectors in Unity/Unreal). Every item keeps the field address in each
-// edited instance in `dataInstances` (`[0]` aliases the single-instance `data`).
+// The grid can edit several instances of the same struct type at once. Every item keeps
+// the field address in each edited instance in `dataInstances` (`[0]` aliases the single-instance `data`).
 //
 //  - Reading: a field whose value differs across the instances is "mixed"; the editor
 //    shows a neutral placeholder instead of a concrete value.

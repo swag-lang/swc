@@ -267,7 +267,7 @@ struct CulledDraws
 // within a bucket is that of the GPU's atomics.
 //
 // With [[Prism.RenderSettings.gpuOcclusion]], the frame culls in two phases against the depth of
-// what it draws first, as Nanite does (std.prism.012). The culling pass keeps only the instances
+// what it draws first (std.prism.012). The culling pass keeps only the instances
 // the view found visible in the frame before, from one visibility word per slot that persists in
 // the view's state. The depth prepass, or the G-buffer pass, draws them; a compute pass reduces
 // their depth to a pyramid ([[HzbLayout]], `shaders/hzb.swg`) of the farthest depth over each

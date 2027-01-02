@@ -4,7 +4,7 @@
 
 // Brings the lit scene color from the size of the render to that of the output.
 //
-// The temporal pass is a reconstruction in the manner of FSR 2 and TSR. Each texel of the output accumulates, over the frames of the
+// The temporal pass is a reconstruction in the manner of FSR 2. Each texel of the output accumulates, over the frames of the
 // jitter sequence, the samples of the render that land near its center, in a history of the size of the output:
 //
 // - It finds its place in the jittered render, and reads the nine texels around it. A separable Lanczos-2 filter of their jittered

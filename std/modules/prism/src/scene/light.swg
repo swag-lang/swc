@@ -53,7 +53,7 @@ struct Light
         color:           Vector3   = {1, 1, 1}     // Linear color.
         intensity:       f32       = 1             // Brightness in lux, candela or nits, by `kind`.
         range:           f32                       // Distance where a point, spot or area light ends, 0 for no end.
-        squaredRange:    bool                      // Whether the fade toward `range` is squared, as Unreal does. It is that of glTF otherwise.
+        squaredRange:    bool                      // Whether the fade toward `range` is squared. It is that of glTF otherwise.
         innerConeAngle:  Angle                     // Angle from the spot axis where the falloff starts.
         outerConeAngle:  Angle     = Angle.fromRadians(Math.ConstF32.Pi / 4)     // Angle from the spot axis where the light ends.
         radius:          f32                       // Radius in meters of a point or spot sphere, of a tube, or of a disk; 0 for a punctual light.

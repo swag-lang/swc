@@ -42,8 +42,7 @@ impl VisibilityTileFrame
     mtd const isValid()->bool => .decoded.isValid()
 }
 
-// The classification of the pixels of the visibility buffer by resolve permutation (std.prism.028),
-// as Nanite classifies its tiles by material.
+// The classification of the pixels of the visibility buffer by resolve permutation (std.prism.028).
 //
 // A compute pass after the visibility pass, and after the merge of a software-rasterized frame,
 // decodes the surface of each pixel once: the draw or bucket record, the draw record of its

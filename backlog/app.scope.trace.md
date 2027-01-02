@@ -38,9 +38,8 @@ lifecycle, resource policy, and standalone delivery are covered by
 - Tags: #feature #ui
 - Evidence: the Perfetto bridge labels running intervals by CPU and thread name. Its projection
   leaves out thread-state, wakeup, priority, and scheduling-reason data. Perfetto shows per-CPU
-  intervals and per-thread states. A Godot case study uses Superluminal's thread activity to
+  intervals and per-thread states. A published case study uses Superluminal's thread activity to
   investigate a stall behind parallel work. [Perfetto CPU scheduling](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/data-sources/cpu-scheduling.md#ui)
-  · [Godot workload investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md)
 - Next: add a normalized thread-state lane using recorded stable thread IDs. Prove the mapping
   on a native fixture with a runnable delay, a blocked wait, and an identified waker.
 - Done when: selecting a thread interval gives the recorded state and available wait and wakeup

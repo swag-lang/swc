@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je prépare les contre-exemples de somme conditionnelle dans compiler/tests/cases/functional/irproofs.swg et le nouveau tests/native/optimizer/selected_checked_sum.swg ; aucun recouvrement exact relevé.

@@ -1,3 +1,3 @@
-updated: 20270102T082839Z
-doing: Probing scalar XOR and negation tests
-files: tests/native/operators/binary_xor.swg, tests/native/operators/unary_minus.swg
+updated: 20270102T082926Z
+doing: Probing signed promotion and shift semantics tests
+files: tests/native/operators/signed_unsigned_promotion.swg, tests/native/operators/shift_semantics.swg

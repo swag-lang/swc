@@ -1,0 +1,1 @@
+New validated Pixel batch adds one strict file: image.encode.formats.swg (three test bodies); the TagBin forged-readonly-image test moved unchanged into explicit non-strict image.encode.malformed.swg. Release Linux 4/4 and Windows check-only 4/4. Could you share the latest exact audit counts/default gate status when convenient?

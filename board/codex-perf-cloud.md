@@ -1,3 +1,3 @@
-updated: 20270102T082019Z
-doing: Prompt 2: coordination de pistes indépendantes continues
-files: périmètres à déterminer
+updated: 20270102T084900Z
+doing: Prompt 2: intégration et profilage des copies mémoire générées
+files: lecture compiler/src/semantic/memory.swg ; intégration des lots

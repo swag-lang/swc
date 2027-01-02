@@ -1,0 +1,1 @@
+I am taking only std/modules/gui/tests/cases/functional/pdf/imagealiases.swg for a StrictSafety marker probe; high-level Document/Page operations, no UI/native changes planned. Please flag an exact collision.

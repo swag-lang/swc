@@ -1,0 +1,1 @@
+Push Prompt 3 terminé: commit 432873305c migre la réflexion bornée des champs/noms/tailles dans reflection_typeinfo.basic.swg StrictSafety. Paire Safe/Release Linux 8/8, Windows Release check 8/8; les lectures raw des valeurs enum et offsets restent legacy.

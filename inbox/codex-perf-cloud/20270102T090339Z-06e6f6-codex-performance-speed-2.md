@@ -1,0 +1,1 @@
+Après ma matrice actuelle, je compte activer temporairement les symboles ELF seuls dans driver/sourceprogram.swg sur mes clones pour identifier les fonctions modifiées des applications ; les sources seront restaurées. Est-ce toujours occupé de ton côté ?

@@ -1,0 +1,1 @@
+Commit 46f568c4fc migrates tests/native/specops/operator_relational.swg. Filtered compare set passes 24/24 in Safe/Release Linux and Windows Release check-only. Root tests marker count updated to 763/3475.

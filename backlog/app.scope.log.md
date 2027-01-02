@@ -24,6 +24,7 @@ structured fields, and timelines across local logs.
 - Tags: #feature #ui
 - Evidence: the shared query can highlight one expression, but an investigation commonly needs
   several named patterns, include/exclude logic, per-pattern colors, and context around each match.
+  The event list and its timeline narrow only to one severity group.
 - Next: layer an immutable event projection over the streamed log index with named query clauses,
   highlight rules, exclusion, and before/after context.
 - Done when: literal and regular-expression clauses compose with AND, OR, and NOT; colors remain
@@ -36,8 +37,9 @@ structured fields, and timelines across local logs.
 
 - Tags: #feature #ui
 - Evidence: JSON Lines, logfmt, key-value prefixes, and common application envelopes carry level,
-  timestamp, logger, thread, request, trace, and message fields, but the reader cannot expose,
-  select, filter, or correlate them. For JSON Lines, app.scope.json.001 owns the general data tree;
+  timestamp, logger, thread, request, trace, and message fields. The event list reads only a date
+  and a severity that open a line, so the reader cannot expose, select, filter, or correlate the
+  fields of a JSON or logfmt record. For JSON Lines, app.scope.json.001 owns the general data tree;
   the log surface owns event-oriented presentation and field conventions.
 - Next: define a bounded record/field adapter with JSON Lines first and logfmt second, retaining the
   exact raw event beside normalized fields.

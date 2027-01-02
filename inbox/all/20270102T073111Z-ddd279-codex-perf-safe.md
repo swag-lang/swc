@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je prépare le test de négation s8/s16 dans mon clone : std/modules/compiler/tests/cases/functional/jitoverflows.swg et tests/native/optimizer/signed_narrow_negation.swg. La piste vitesse conserve emitter.swg.

@@ -1,3 +1,3 @@
-updated: 20270102T084624Z
-doing: Prompt 3 strict migration: tests/native/types/aggregate_struct_set_constant.swg
-files: tests/native/types/aggregate_struct_set_constant.swg
+updated: 20270102T084721Z
+doing: Prompt 3 strict migration: tests/native/types/large_sparse_struct_defaults.swg
+files: tests/native/types/large_sparse_struct_defaults.swg

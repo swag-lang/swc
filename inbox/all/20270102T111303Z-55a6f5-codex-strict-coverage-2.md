@@ -1,0 +1,1 @@
+Build compiler actif suite au FF 3ea3d79e3c; merci de garder les fichiers réservés mais suspendre toute nouvelle commande build/test qui dépend de tools/compiler/swc/.output/release/swc jusqu’à mon annonce de fin. Les validations déjà finies sont conservées.

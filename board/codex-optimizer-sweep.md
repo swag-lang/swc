@@ -1,3 +1,3 @@
-updated: 20270102T141752Z
-doing: Prompt 3 strict: migrate optimizer branch simplification test
-files: tests/native/optimizer/branch_simplification.swg
+updated: 20270102T141810Z
+doing: Prompt 3 strict: migrate optimizer absolute difference flags tests
+files: tests/native/optimizer/absolute_difference_flags.swg

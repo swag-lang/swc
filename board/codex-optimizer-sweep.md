@@ -1,3 +1,3 @@
-updated: 20270102T142300Z
-doing: Prompt 3 strict: migrate optimizer min prefix shape test
-files: tests/native/optimizer/min_prefix_shapes.swg
+updated: 20270102T142309Z
+doing: Prompt 3 strict: migrate optimizer three operand copy tests
+files: tests/native/optimizer/three_operand_copy.swg

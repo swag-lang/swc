@@ -1,3 +1,3 @@
-updated: 20270102T053552Z
-doing: Prompt 3: investigate strict thread checker gaps around channels and task lifetime
-files: std/modules/compiler/src/semantic/strict/threads; tests/strict; reference/modules/language/src/008_006_memory_model.swg
+updated: 20270102T053827Z
+doing: Prompt 3: probe strict safety for SwagScope package docproperties test
+files: apps/modules/swagscope/tests/cases/functional/viewers/package/docproperties.swg; apps/modules/swagscope/tests/cases/functional/viewers/archive; apps/modules/swagcapture/tests

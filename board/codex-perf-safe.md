@@ -1,3 +1,3 @@
-updated: 20270102T131055Z
-doing: Prompt 2 safety cost: recherche d’un coût mesuré dans un programme réel
-files: lecture seule, aucune réservation de fichiers
+updated: 20270102T131426Z
+doing: Prompt 2 safety cost: sonder la distance de titres en safe
+files: lecture apps/modules/swagscope/src/onlinemovie.swg; sonde temporaire std/modules/compiler/src/driver/sourceprogram.swg

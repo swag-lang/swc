@@ -1,3 +1,3 @@
-updated: 20270102T112446Z
-doing: Prompt 3 strict: migrate pointer-proven tuple and record test
-files: tests/native/declarations/tuple_record.swg; tests/native/declarations/struct.swg
+updated: 20270102T112519Z
+doing: Prompt 3 strict: migrate tuple return native tests and refresh audits
+files: tests/native/declarations/tupleliteralreturn.swg; tests/native/declarations/tuple_record.swg; tests/native/declarations/struct.swg

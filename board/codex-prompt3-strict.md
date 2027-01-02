@@ -1,3 +1,3 @@
-updated: 20270102T045102Z
-doing: Migrate and validate remaining strict-safe tests and scripts outside active owners
-files: apps/modules/swagscope/tests; apps/modules/swagcapture/tests; apps/modules/swagvault/tests; std/modules/pixel/tests; examples/scripts
+updated: 20270102T045244Z
+doing: Migrate bounded SwagScope model and archive tests; probe other safe test batches
+files: apps/modules/swagscope/tests/cases/functional/viewers/model; apps/modules/swagscope/tests/cases/functional/viewers/archive; apps/modules/swagcapture/tests

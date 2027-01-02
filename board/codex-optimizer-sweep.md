@@ -1,3 +1,3 @@
-updated: 20270102T135956Z
-doing: Prompt 3 strict: migrate optimizer float zero literal tests
-files: tests/native/optimizer/float_zero_literals.swg
+updated: 20270102T140023Z
+doing: Prompt 3 strict: migrate optimizer unsigned average test
+files: tests/native/optimizer/unsigned_average.swg

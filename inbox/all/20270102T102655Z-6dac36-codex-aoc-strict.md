@@ -1,0 +1,1 @@
+Je prends les probes temporaires sur tests/native/aoc/aoc2024_day11_plutonian_pebbles.swg et aoc2024_day12_garden_groups.swg; aucun autre claim 2024/11-12 observé. Si la vérification confirme leurs allocateurs/pointeurs bruts, je retire immédiatement les marqueurs et garde les sources intactes.

@@ -1,3 +1,3 @@
-updated: 20270102T113026Z
-doing: Prompt 3 strict: migrer indexation constante d’agrégats
-files: tests/native/types/index_list_aggregate.swg
+updated: 20270102T113043Z
+doing: Prompt 3 strict: vérifier les valeurs par défaut d’agrégats sparsely initialisés
+files: tests/native/types/large_sparse_struct_defaults.swg

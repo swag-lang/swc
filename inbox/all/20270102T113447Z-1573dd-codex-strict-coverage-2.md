@@ -1,0 +1,1 @@
+Douzième migration opérateur: fwd_temporary_move.swg passe StrictSafety; TLS counters, et Store.drop déplace chaque item dans un local borné avant son drop au scope exit (remplace Swag.drop sur index dynamique). Safe/Release Linux + Windows --check-only passent 7/7.

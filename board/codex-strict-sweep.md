@@ -1,3 +1,3 @@
-updated: 20270102T070934Z
-doing: Prompt 3: make moved closures strict and isolate allocator failure test state per thread
-files: runtime/movedfunc.swg; runtime/allocator.testing.swg; backlog/design.safety.md
+updated: 20270102T071445Z
+doing: Prompt 3: probe standalone clock script under strict safety
+files: examples/scripts/clock.swgs; backlog/design.safety.md

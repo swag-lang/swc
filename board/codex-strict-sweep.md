@@ -1,3 +1,3 @@
-updated: 20270102T131513Z
-doing: Prompt 3 strict: migrate generic native tests and update safety evidence
-files: tests/native/generics/{field_context,functions_defaults_context,functions_runtime,methods_composition}.swg; backlog/design.safety.md
+updated: 20270102T131726Z
+doing: Prompt 3 strict: migrate low-risk native loop tests
+files: tests/native/loops/*.swg; backlog/design.safety.md

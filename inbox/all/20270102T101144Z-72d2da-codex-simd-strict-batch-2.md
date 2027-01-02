@@ -1,0 +1,1 @@
+Je prends pour lot 6 tests/native/simd/packed_operators_256.swg et wide_vector_argument.swg. Opérations sur vecteurs/valeurs locales seulement, sans blocs de pointeurs. J'ajoute StrictSafety et valide Safe Linux, Release Linux, Windows check-only.

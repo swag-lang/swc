@@ -119,7 +119,7 @@ lives in `app.scope.viewers.003`.
   `wps` choice: an anchored `rect` becomes an absolutely positioned box carrying its fill and
   opacity, outline, insets and the content of its text box, tables included, and the VML fallback is
   skipped, so the WG3 names appear once with no omission notice. Preset shapes, lines, groups,
-  connectors, up to eight charts, VML text boxes and rules are drawn, inline or anchored, with square
+  connectors, charts, VML text boxes and rules are drawn, inline or anchored, with square
   and top-and-bottom wrapping (`docx/layout/`). Tight wrapping is drawn as a rectangle and floating
   tables stay in the flow, with a notice. SmartArt, VML groups and WordArt keep an omission
   notice. EMF and WMF pictures and object previews are drawn (`docx/poi-pictures.docx`,
@@ -136,7 +136,7 @@ lives in `app.scope.viewers.003`.
 - Next: Find what moves the autofit tables of the probes left (`docx/table-margins.docx` M11, the
   `docx/table-width-gaps.docx` table G13 and an explicit `w:tblInd` with a text-width `w:tblW`) and
   compare the team charter's last row with Writer's 75 px. Compare the WG4 cover with Writer. Add tight
-  wrapping, floating tables and documents with more than eight charts.
+  wrapping and floating tables.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their
   authored text locations, and unsupported structures have a visible local notice. Both report
@@ -166,7 +166,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.006 — Preserve cached DOCX field results and content-control boundaries
 
-- Tags: #feature #validate #conformance #rendering #office
+- Tags: #bug #feature #validate #conformance #rendering #office
 - Evidence: header/footer rendering recognizes page-number field instructions. The body reader
   keeps the saved result of simple and complex fields, hides their instructions and the results of
   nested fields inside an instruction, turns the result of a `REF`, `PAGEREF` or `NOTEREF` field with
@@ -177,8 +177,8 @@ lives in `app.scope.viewers.003`.
   identify dynamic placeholders such as dates and page counts.
 - Next: compare a Word-authored table of contents, cross-reference and a disconnected linked field.
   Expose the content control's title, tag and kind beside its boundaries, keep links that span
-  paragraphs (a table of contents is one field across many), disclose field types that need a
-  value Scope does not compute, and make an unbalanced field leave later text readable.
+  paragraphs (a table of contents is one field across many), and disclose field
+  types that need a value Scope does not compute.
 - Done when: cached values remain readable, supported internal cross-references target their
   bookmarks, absent or unsupported values are explicit and field instructions remain inert, on
   the Word-authored documents.
@@ -262,7 +262,7 @@ lives in `app.scope.viewers.003`.
   margin of a bidirectional paragraph is not mirrored, and the tabs of endnotes and comments still
   advance by a fixed em space. Body margin tabs are placed at the center or right of the text width;
   Writer 24.2 draws them as ordinary tabs.
-- Next: give endnotes and comments the ruler, take the list
+- Next: replace the eight-stop maximum of the HTML engine (`HtmlTabStopLimit`), give endnotes and comments the ruler, take the list
   indent from the numbering level in place of the reader's estimate, and compare the protocol with
   Writer.
 - Done when: the protocol's five values share the saved left alignment on the real document,

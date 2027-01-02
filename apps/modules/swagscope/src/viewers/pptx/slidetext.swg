@@ -11,6 +11,18 @@ struct SlideBullet
 }
 
 // A safe reading projection of one slide or shape, including bounded raster pictures.
+// The spacing one paragraph states, waiting for the paragraph count of its body.
+private struct SlideTextSpacing
+{
+    offset:    u64     // Where the attributes of its opening tag go in the markup.
+    index:     u64
+    size:      u32     // The largest run size, or the paragraph mark's size, in hundredths of a point.
+    alignment: string = ""
+    before:    SlideSpacing
+    after:     SlideSpacing
+    line:      SlideSpacing
+}
+
 struct SlideText
 {
     html:               String
@@ -331,7 +343,9 @@ private impl RunStyle
 impl SlideText
 {
     // Reads the paragraphs of one shape, table cell or notes body. `fontScale` is the shape's autofit scale.
-    func parse(source: string, images: *Package.ImageCatalog, theme: *const SlideTheme, pageWidth: f32, readerStyle = false, fontScale = 1.0_f32)->SlideText fail
+    // With `spaced`, the markup also carries the spacing each paragraph states: no space above the first one or
+    // below the last, and percentages of the text size.
+    func parse(source: string, images: *Package.ImageCatalog, theme: *const SlideTheme, pageWidth: f32, readerStyle = false, fontScale = 1.0_f32, spaced = false)->SlideText fail
     {
         func readPictureExtent(token: *const Package.Token, width, height: *u32)
         {
@@ -380,6 +394,9 @@ impl SlideText
         var pictureDescription: String
         var pictureWidth:       u32
         var pictureHeight:      u32
+        var spacings:           Array!{SlideTextSpacing}
+        var spacing:            SlideTextSpacing
+        var spacingTarget               = 0_u32     // 1 for `spcBef`, 2 for `spcAft` and 3 for `lnSpc`.
         while scan.next(ref token)
         {
             // An empty paragraph shows neither its bullet nor its number.
@@ -431,6 +448,7 @@ impl SlideText
                     level       = 0
                     numberStart = 0
                     opened      = false
+                    spacing     = {}
                     bullet.clear()
                     numberType.clear()
                     bulletFont.clear()
@@ -442,6 +460,27 @@ impl SlideText
                     inParagraphProperties = not token.empty
                     alignment = drawingParagraphAlignment(token.attribute("algn") orelse "")
                     level     = catch StrConv.toU32(token.attribute("lvl") orelse "") orelse 0
+                }
+                else if inParagraphProperties and (token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc"))
+                {
+                    spacingTarget = token.empty ? 0 : (token.isElement("spcBef") ? 1 : (token.isElement("spcAft") ? 2 : 3))
+                }
+                else if spacingTarget and (token.isElement("spcPct") or token.isElement("spcPts"))
+                {
+                    let value = drawingSpacing(ref token)
+                    switch spacingTarget
+                    {
+                    case 1:  spacing.before = value
+                    case 2:  spacing.after = value
+                    default: spacing.line = value
+                    }
+                }
+                else if inParagraph and token.isElement("endParaRPr")
+                {
+                    if not spacing.size
+                    {
+                        spacing.size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    }
                 }
                 else if inParagraphProperties and token.isElement("buFont")
                 {
@@ -487,6 +526,7 @@ impl SlideText
                 else if inRun and token.isElement("rPr")
                 {
                     runStyle.readAttributes(ref token)
+                    spacing.size = Math.max(spacing.size, catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0)
                     result.requiresSimplified = result.requiresSimplified or runStyle.approximateLine
                     inRunProperties = not token.empty
                 }
@@ -618,7 +658,14 @@ impl SlideText
                     }
 
                     result.html += "<p"
-                    if alignment.count
+                    if spaced and (spacing.before.set or spacing.after.set or spacing.line.set)
+                    {
+                        spacing.offset    = result.html.count
+                        spacing.index     = result.bullets.count - 1
+                        spacing.alignment = alignment
+                        spacings.add(spacing)
+                    }
+                    else if alignment.count
                     {
                         result.html += " style=\"text-align:"
                         result.html += alignment
@@ -634,6 +681,10 @@ impl SlideText
                 else if token.isElement("pPr")
                 {
                     inParagraphProperties = false
+                }
+                else if token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc")
+                {
+                    spacingTarget = 0
                 }
                 else if token.isElement("r") or token.isElement("fld")
                 {
@@ -731,6 +782,54 @@ impl SlideText
         if scan.damaged
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        if not spacings.isEmpty()
+        {
+            var html: String
+            var copied = 0_u64
+            for ref entry in spacings
+            {
+                // A paragraph that states no size has the 18 points of the default text style.
+                let points = cast(f32, Math.clamp(entry.size ? entry.size : 1800_u32, 100_u32, 40000)) / 100
+                var css: String
+                if entry.alignment.count
+                {
+                    css += Format.toString("text-align:%;", entry.alignment)
+                }
+
+                if entry.before.set and entry.index and entry.before.value > 0
+                {
+                    let length = entry.before.points ? entry.before.value : entry.before.value * points
+                    css += Format.toString("padding-top:%{f4}vw;", length * 96 / 72 / pageWidth * 100)
+                }
+
+                if entry.after.set and entry.index + 1 < result.bullets.count and entry.after.value > 0
+                {
+                    let length = entry.after.points ? entry.after.value : entry.after.value * points
+                    css += Format.toString("padding-bottom:%{f4}vw;", length * 96 / 72 / pageWidth * 100)
+                }
+
+                if entry.line.set
+                {
+                    let multiple = entry.line.points ? entry.line.value / points : entry.line.value * SlideLineHeight
+                    if multiple > 0.2 and multiple < 20
+                    {
+                        css += Format.toString("line-height:%{f4};", multiple)
+                    }
+                }
+
+                html += result.html.toString()[copied until entry.offset]
+                if not css.isEmpty()
+                {
+                    html += Format.toString(" style=\"%\"", css)
+                }
+
+                copied = entry.offset
+            }
+
+            html += result.html.toString()[copied until result.html.count]
+            result.html = #move html
         }
 
         return result

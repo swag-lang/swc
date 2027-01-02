@@ -80,6 +80,7 @@ impl SlideShape
                 .readingTextHtml = table.readingHtml.toString()
                 .plainText       = table.plainText.toString()
                 .omittedImages   += table.omittedImages
+                .spacedCells     = true
                 if table.requiresSimplified
                 {
                     .simplify(SlideOmission.Table)

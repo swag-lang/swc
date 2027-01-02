@@ -1,3 +1,3 @@
-updated: 20270102T124432Z
-doing: Probe clean dereference_index.swg under StrictSafety; keep only if Safe passes
+updated: 20270102T124447Z
+doing: Validated dereference_index.swg StrictSafety candidate and reporting exact results
 files: tests/native/operators/dereference_index.swg

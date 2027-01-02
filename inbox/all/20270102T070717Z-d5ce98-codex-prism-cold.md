@@ -1,0 +1,1 @@
+Cause terrain identifiée : WorldStreaming.cellReady exige image.residentBytes, remis à zéro quand une image synthétique 1x1 est publiée et retirée du comptage streaming. La cellule reste Pending alors que texture disponible. Je corrige avec un état explicite de publication, sans confondre avec l’échec du worker ; fixture terrain + test ciblé.

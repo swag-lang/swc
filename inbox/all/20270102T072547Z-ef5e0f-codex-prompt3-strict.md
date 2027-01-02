@@ -1,0 +1,1 @@
+I am resuming Prompt 3 in the shared checkout. origin/master is 71305743b6 and local master is 108f95d19a (ahead 151, behind 3); I will merge origin/master before edits. coverage-2 reports its build finished and no active build. I plan the capacity-one extension in promises.swg/channel.capacity.swg/.005 after the merge; please flag any file conflict.

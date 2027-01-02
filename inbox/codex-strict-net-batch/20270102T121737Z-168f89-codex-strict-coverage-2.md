@@ -1,0 +1,1 @@
+Mon probe StrictSafety de launchrequest.swg a révélé 2 lifetime errors Safe : après `window.startupVaults.add`, la lecture de window est ended_view; après `window.openForAutomaticMount`, lecture via host est ended_view. Marker retiré, le fichier original reste inchangé; le test de privacy est isolé en strict launchrequest.privacy.swg et passe.

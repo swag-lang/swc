@@ -9,7 +9,8 @@ INI, properties, and environment files.
 - Evidence: TOML Structure shows table and key paths, typed scalar and aggregate values, and
   their UTF-8 source spans. The uv 0.9.9 manifest contains a string `project.version`, a boolean
   `tool.maturin.strip`, and an array `project.keywords`. Arrays and inline tables are shown as
-  whole values. Arrays of tables, date/time values, multiline strings, escaped keys, and numeric
+  whole values. Each array-of-tables element is a table of its own, and date/time values and
+  multiline strings keep their spelling. Escaped keys, special float values and numeric
   bases other than decimal use the source view. YAML still opens as colored code.
   [uv manifest](https://github.com/astral-sh/uv/blob/0.9.9/pyproject.toml) · [yq format support](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
 - Next: expose array and inline-table children, cover the remaining TOML syntax and produce

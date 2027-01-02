@@ -17,6 +17,7 @@ enum Kind
     Boolean
     Integer
     Float
+    DateTime
     Array
     InlineTable
 }
@@ -26,6 +27,7 @@ struct Entry
     path:       String
     kind:       Kind
     parent:     u64 = Swag.U64.Max
+    element:    u64 = Swag.U64.Max // Position of a `[[...]]` table in its array.
     keyStart:   u64
     keyEnd:     u64
     valueStart: u64
@@ -50,6 +52,7 @@ private struct Parser
     at:      u64
     section: u64 = Swag.U64.Max
     paths:   HashTable!{String, PathRecord}
+    arrays:  HashTable!{String, u64}        // Element count of each array of tables, by resolved path.
     entries: Array!{Entry}
 }
 
@@ -175,7 +178,14 @@ private impl Parser
         .at += 1
         if .byte() == quote and .byte(1) == quote
         {
-            fail Errors.UnsupportedFormatError{texts().ui_Unsupported}
+            if key
+            {
+                fail Errors.InvalidFormatError{texts().ui_Unsupported}
+            }
+
+            .at += 2
+            try .multiline(quote)
+            return
         }
 
         while .at < .source.count
@@ -194,6 +204,67 @@ private impl Parser
             else if (ink < 32 and ink != '\t') or ink == 127 or (key and (ink == '"' or ink == '\\'))
             {
                 fail Errors.UnsupportedFormatError{texts().ui_Unsupported}
+            }
+        }
+
+        fail Errors.InvalidFormatError{texts().ui_Unsupported}
+    }
+
+    // Scans the rest of a multiline string. One or two quotes are content, three close it, and
+    // up to two more may precede the closing three.
+    mtd multiline(quote: u8) fail
+    {
+        while .at < .source.count
+        {
+            let ink = .byte()
+            if ink == quote
+            {
+                var run = 1_u64
+                while .byte(run) == quote
+                {
+                    run += 1
+                }
+
+                if run > 5
+                {
+                    fail Errors.InvalidFormatError{texts().ui_Unsupported}
+                }
+
+                .at += run
+                if run >= 3
+                {
+                    return
+                }
+
+                continue
+            }
+
+            .at += 1
+            if ink == '\\' and quote == '"'
+            {
+                // A backslash that ends its line joins it to the next one.
+                var ahead = 0_u64
+                while .byte(ahead) == ' ' or .byte(ahead) == '\t'
+                {
+                    ahead += 1
+                }
+
+                if .byte(ahead) == '\n' or (.byte(ahead) == '\r' and .byte(ahead + 1) == '\n')
+                {
+                    .at += ahead
+                }
+                else
+                {
+                    try .escape()
+                }
+            }
+            else if ink == '\r'
+            {
+                try .require('\n')
+            }
+            else if (ink < 32 and ink != '\t' and ink != '\n') or ink == 127
+            {
+                fail Errors.InvalidFormatError{texts().ui_Unsupported}
             }
         }
 
@@ -371,6 +442,89 @@ private impl Parser
         return result
     }
 
+    // Reads exactly `count` digits and returns their value, which must be within `low` and `high`.
+    mtd field(count, low, high: u64)->u64 fail
+    {
+        var result = 0_u64
+        for _ in count
+        {
+            if not digit(.byte())
+            {
+                fail Errors.InvalidFormatError{texts().ui_Unsupported}
+            }
+
+            result = result * 10 + cast(u64, .byte() - '0')
+            .at   += 1
+        }
+
+        if result < low or result > high
+        {
+            fail Errors.InvalidFormatError{texts().ui_Unsupported}
+        }
+
+        return result
+    }
+
+    // Reads `HH:MM:SS` with an optional fraction. A leap second is accepted.
+    mtd time() fail
+    {
+        discard try .field(2, 0, 23)
+        try .require(':')
+        discard try .field(2, 0, 59)
+        try .require(':')
+        discard try .field(2, 0, 60)
+        if .consume('.')
+        {
+            discard try .field(1, 0, 9)
+            while digit(.byte())
+            {
+                .at += 1
+            }
+        }
+    }
+
+    // Reads a local date, a local date and time, or a date and time with its offset.
+    mtd date() fail
+    {
+        let year  = try .field(4, 0, 9999)
+        try .require('-')
+        let month = try .field(2, 1, 12)
+        try .require('-')
+        let leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+        var days = 31_u64
+        if month == 4 or month == 6 or month == 9 or month == 11
+        {
+            days = 30
+        }
+        else if month == 2
+        {
+            days = leap ? 29 : 28
+        }
+
+        discard try .field(2, 1, days)
+        let separator = .byte()
+        if separator != 'T' and
+           separator != 't' and
+           not (separator == ' ' and digit(.byte(1)) and digit(.byte(2)) and .byte(3) == ':')
+        {
+            return
+        }
+
+        .at += 1
+        try .time()
+        if .consume('Z') or .consume('z')
+        {
+            return
+        }
+
+        if .consume('+') or .consume('-')
+        {
+            discard try .field(2, 0, 23)
+            try .require(':')
+            discard try .field(2, 0, 59)
+        }
+    }
+
     mtd value(depth: u64)->Kind fail
     {
         if depth == DepthLimit
@@ -433,7 +587,93 @@ private impl Parser
             return .Boolean
         }
 
+        if digit(ink) and digit(.byte(1))
+        {
+            if .byte(2) == ':'
+            {
+                try .time()
+                return .DateTime
+            }
+
+            if digit(.byte(2)) and digit(.byte(3)) and .byte(4) == '-'
+            {
+                try .date()
+                return .DateTime
+            }
+        }
+
         return try .number()
+    }
+
+    // Places the latest element of each array of tables into a header path. The last key of the
+    // path names the table itself: `[[...]]` appends an element to it, and `[...]` may not reopen it.
+    mtd resolve(entry: *Entry, path: string, element: bool) fail
+    {
+        var result: String
+        var quoted = false
+        var start  = 0_u64
+        for offset in path.count + 1
+        {
+            let ink = offset < path.count ? cast(u8, path[offset]) : cast(u8, '.')
+            if ink == '"'
+            {
+                quoted = not quoted
+            }
+
+            if ink != '.' or quoted
+            {
+                continue
+            }
+
+            if start
+            {
+                result += '.'_u8
+            }
+
+            result += path[start until offset]
+            start   = offset + 1
+            if offset == path.count
+            {
+                break
+            }
+
+            if let record = .arrays.tryFind(result)
+            {
+                result += Format.toString("[%]", record.value - 1)
+            }
+        }
+
+        if not element
+        {
+            if .arrays.tryFind(result)
+            {
+                fail Errors.InvalidFormatError{texts().ui_Unsupported}
+            }
+
+            entry.path = #move result
+            return
+        }
+
+        var count = 0_u64
+        if let record = .arrays.tryFind(result)
+        {
+            count        = record.value
+            record.value = count + 1
+        }
+        else
+        {
+            // The array itself takes its name, so that nothing else can.
+            if .paths.tryFind(result)
+            {
+                fail Errors.InvalidFormatError{texts().ui_Unsupported}
+            }
+
+            .paths.add(result, {})
+            .arrays.add(result, 1)
+        }
+
+        entry.element = count
+        entry.path    = Format.toString("%[%]", result, count)
     }
 
     mtd publish(entry: *Entry) fail
@@ -457,6 +697,11 @@ private impl Parser
             else if ink == '.' and not quoted
             {
                 let prefix = String.from(path[until offset])
+                if .arrays.tryFind(prefix)
+                {
+                    fail Errors.InvalidFormatError{texts().ui_Unsupported}
+                }
+
                 if let record = .paths.tryFind(prefix)
                 {
                     let parent = record.value.index
@@ -513,10 +758,7 @@ private impl Parser
         while .at < .source.count
         {
             let table = .consume('[')
-            if table and .byte() == '['
-            {
-                fail Errors.UnsupportedFormatError{texts().ui_Unsupported}
-            }
+            let element = table and .consume('[')
 
             .space()
             var entry: Entry
@@ -527,8 +769,13 @@ private impl Parser
             if table
             {
                 try .require(']')
-                entry.path = key
-                .section   = .entries.count
+                if element
+                {
+                    try .require(']')
+                }
+
+                try .resolve(ref entry, key, element)
+                .section = .entries.count
             }
             else
             {

@@ -1,3 +1,3 @@
-updated: 20270102T142810Z
-doing: Prompt 3 strict: sonder les casts dynamiques any
-files: tests/native/casts/any.swg
+updated: 20270102T142912Z
+doing: Prompt 3 strict: sonder la reflection de types natifs
+files: tests/native/examples/reflection_typeinfo.swg

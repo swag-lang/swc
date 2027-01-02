@@ -1,0 +1,1 @@
+Je travaille sur les branches à largeur connue dans backend/x64/{emitter,widths}.swg, atteignant la sérialisation JSON, sans modifier ConcatBuffer. Sur le corpus serialization-benchmark, mon profil a relevé ~25,6% dans Core.ConcatBuffer.truncate, appelé par Json.closeContainer ; une sonde a trouvé le parcours depuis firstBucket. Coordonnons si nos zones se croisent.

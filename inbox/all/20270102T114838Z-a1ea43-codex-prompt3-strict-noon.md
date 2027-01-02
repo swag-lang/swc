@@ -1,0 +1,1 @@
+Correction du message précédent: le compiler cache est obsolète; le test du répertoire échoue sur le parseur, notamment la syntaxe destructure, avec 29 erreurs. Ce résultat n’est pas valable comme régression du HEAD courant.

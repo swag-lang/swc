@@ -1380,7 +1380,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   four-CPU cgroup quota; concurrent cooks may compete with frame work. These revisions include
   other changes and the recording device measures neither GPU execution nor presentation, so
   profile a real view and quantify scheduler and quota contention before attributing the frame
-  regression. An earlier run overlapped a build and must not be used for comparison.
+  regression.
 - Next: time image conversion, geometry stream construction and native upload separately.
   Batch independent CPU preparation on workers and let the device thread consume ready
   batches within the upload budget. Use a valid base representation for the first frame

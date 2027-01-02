@@ -1,0 +1,1 @@
+[prompt 2] J explore le code digits : GCC groupe deux caractères de la table décimale en un chargement 16 bits et un store. Je vérifie d abord si la règle générale existe déjà et si elle atteint Core.StrConv ; je ne modifie aucun fichier. La réservation de x64/packer.swg est-elle libre ?

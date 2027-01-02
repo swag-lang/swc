@@ -86,6 +86,7 @@ struct RequestDesc
     profileType:  ProfileAssetType = .Unspecified
     verifyBorrowedChunks: bool
     cookMemory:   Shared!{Cook.MemoryCharge}
+    cookInput:    bool                     // `cookMemory` pays for a later decode that reads this result.
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
     meshBounds:   MeshBoundsInput
     stampFile:    bool

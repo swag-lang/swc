@@ -1951,6 +1951,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   zero manual overcommit and no warnings. It still reported 314 meshes and 53 images missing.
   `cookStats` reported six mesh failures. Identify each asset and reason before attributing
   them to oversize cooks. These samples neither prove a leak nor show a local heap overrun.
+- Evidence: DerelictCorridorMegascans cold in Swag Scope Release, 16 GB of RAM (14 GB visible), RTX 4050, fixed
+  camera, one run each. With a finished delivery still counted as a running cook, no mesh cooked for 45 s while
+  15 waited, and 6 still waited at 177 s. With the charge of a cook kept whole until it ends, and its delivery no
+  longer holding the others, no mesh was missing at 130 s; peak private commit was 7,463 MiB and least free RAM
+  2,469 MiB, against 8,121 and 1,570. About 3.4 GB of device memory remained in use. Attribute the rest of the commit next.
 - Evidence: `assets/cook/memory.swg` bounds the estimated concurrent cook workspace by the free RAM minus a
   reserve. `CookOptions` can set a lower limit; none is set by default. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
   eighth of the local budget. Neither caps total host commit. Process, driver and Vulkan

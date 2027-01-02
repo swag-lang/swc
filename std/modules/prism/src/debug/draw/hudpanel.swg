@@ -885,7 +885,7 @@ private func hudGroundColor(ground: HudGround, style: HudStyle)->Vector4
     }
 }
 
-private func hudIconColor(icon: HudIcon)->Vector4
+internal func hudIconColor(icon: HudIcon)->Vector4
 {
     switch #complete icon
     {
@@ -1087,7 +1087,7 @@ private func hudBarHeight(style: HudStyle)->f32 => Math.max(2, Math.round(style.
 // Height of a row of a group: its text, then its bar.
 private func hudGroupRowHeight(style: HudStyle, textHeight: f32)->f32 => textHeight + style.gap * 0.75 + hudBarHeight(style) + style.gap * 1.5
 
-// Height of the groups of the log, a header and its rows each, apart by twice the row gap.
+// Height of the groups of the log, the header of those with a title and their rows, apart by twice the row gap.
 private func hudGroupsHeight(groups: [..] const HudGroup, style: HudStyle, textHeight: f32)->f32
 {
     var result: f32
@@ -1098,13 +1098,14 @@ private func hudGroupsHeight(groups: [..] const HudGroup, style: HudStyle, textH
             result += style.gap * 2
         }
 
-        result += textHeight + style.gap * 1.5 + cast(f32, group.rows.count) * hudGroupRowHeight(style, textHeight)
+        result += group.title.isEmpty() ? 0 : textHeight + style.gap * 1.5
+        result += cast(f32, group.rows.count) * hudGroupRowHeight(style, textHeight)
     }
 
     return Math.max(0, result - style.gap * 1.5)
 }
 
-// Draws each group in `bounds`: its title, time and counts, then one row and bar per kind of work.
+// Draws each group in `bounds`: its title and time when it has a title, then one row and bar per kind of work.
 private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: Rectangle, textHeight: f32)
 {
     let style  = draw.style
@@ -1125,30 +1126,22 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             break
         }
 
-        var done, total: u64
-        for ref row in group.rows
+        if not group.title.isEmpty()
         {
-            done  += row.progress.done
-            total += hudProgressTotal(row.progress)
-        }
+            let end               = group.finishedAt ? Math.min(draw.now, group.finishedAt) : draw.now
+            let seconds           = cast(f32, end - Math.min(end, group.openedAt)) / 1000
+            let headerOpacity     = hudGroupOpacity(group)
+            let title: [1] HudRun = [{String.from(group.title), .Bold}]
+            let time:  [1] HudRun = [{Format.toString("  %{f1} s", seconds)}]
+            let titleWidth        = measureHudRuns(title, size).x
+            drawHudRuns(writer, title, {bounds.x, y}, bounds.width, size, fadedInk(style.ink, headerOpacity))
+            if titleWidth < bounds.width
+            {
+                drawHudRuns(writer, time, {bounds.x + titleWidth, y}, bounds.width - titleWidth, size, fadedInk(style.faintInk, headerOpacity))
+            }
 
-        let end               = group.finishedAt ? Math.min(draw.now, group.finishedAt) : draw.now
-        let seconds           = cast(f32, end - Math.min(end, group.openedAt)) / 1000
-        let headerOpacity     = hudGroupOpacity(group)
-        let count             = Format.toString("% / %", done, total)
-        let counted           = measureText(count, {size: size, padding: 0}).x
-        let title: [1] HudRun = [{String.from(group.title), .Bold}]
-        let time:  [1] HudRun = [{Format.toString("  %{f1} s", seconds)}]
-        let headerWidth       = Math.max(0, bounds.width - counted - style.gap)
-        let titleWidth        = measureHudRuns(title, size).x
-        drawHudRuns(writer, title, {bounds.x, y}, headerWidth, size, fadedInk(style.ink, headerOpacity))
-        if titleWidth < headerWidth
-        {
-            drawHudRuns(writer, time, {bounds.x + titleWidth, y}, headerWidth - titleWidth, size, fadedInk(style.faintInk, headerOpacity))
+            y += textHeight + style.gap * 1.5
         }
-
-        writer.screenText(right - counted, y, count, {size: size, color: fadedInk(style.ink, headerOpacity), padding: 0})
-        y += textHeight + style.gap * 1.5
 
         let rowHeight = hudGroupRowHeight(style, textHeight)
         var activeRows: u32
@@ -1179,32 +1172,23 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             let rowTotal = hudProgressTotal(progress)
             let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
             let opacity  = row.opacity * (finished and not progress.failed ? 0.55_f32 : 1)
-            let amount   = Format.toString(progress.active ? " / % / %" : "% / %", progress.done, rowTotal)
+            let left     = rowTotal - progress.done - progress.failed
+            let amount   = left ? Format.toString("% left of %", left, rowTotal) : Format.toString("% done", progress.done)
             var countX   = right - measureText(amount, {size: size, padding: 0}).x
             writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
-            if progress.active
+            if progress.waiting
             {
-                let active = Format.toString("x%", progress.active)
-                countX -= measureText(active, {size: size, padding: 0}).x
-                writer.screenText(countX, y, active, {size: size, color: fadedInk(style.accent, opacity), padding: 0})
-            }
-
-            // The color of the bar tells the failed units from the others, as for those in progress.
-            if progress.failed
-            {
-                let separator = " / "
-                countX -= measureText(separator, {size: size, padding: 0}).x
-                writer.screenText(countX, y, separator, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
-                let failed = Format.toString("%", progress.failed)
-                countX -= measureText(failed, {size: size, padding: 0}).x
-                writer.screenText(countX, y, failed, {size: size, color: fadedInk(hudIconColor(.Error), opacity), padding: 0})
+                let waiting = Format.toString("% waiting  ", progress.waiting)
+                countX -= measureText(waiting, {size: size, padding: 0}).x
+                writer.screenText(countX, y, waiting, {size: size, color: fadedInk(hudIconColor(.Warning), opacity), padding: 0})
             }
 
             let labelRoom = Math.max(0, countX - bounds.x - style.gap)
             let labels: [1] HudRun = [{String.from(row.label)}]
             drawHudRuns(writer, labels, {bounds.x, y}, labelRoom, size, fadedInk(style.softInk, opacity))
 
-            // The bar reads done, then in progress, then failed, over the ground of what remains.
+            // The bar reads done, then in progress, then failed, over the ground of what remains. Only its
+            // color tells the failures, which have a warning of their own.
             let barY = y + textHeight + style.gap * 0.75
             writer.screenRoundedRect(bounds.x, barY, bounds.width, bar, bar * 0.5, fadedInk(style.track, opacity))
             if rowTotal

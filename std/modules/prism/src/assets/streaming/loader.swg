@@ -365,6 +365,7 @@ struct LoadEntry
     output:             Array!{u8}     // Data delivered by a decode.
     publication:        Cook.Publication
     cookMemory:         Shared!{Cook.MemoryCharge}
+    cookInput:          bool     // The charge pays for a later decode that reads this result.
     decodeFile:         Shared!{PrimitiveFile}
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
@@ -1221,6 +1222,7 @@ private impl Loader
         // A request waiting for its own dependencies cannot hold the only serial admission.
         entry.serialRead               = desc.serialRead and desc.size != 0 and desc.after.count == 0
         entry.cookMemory               = desc.cookMemory
+        entry.cookInput                = desc.cookInput
         entry.decodeFile               = desc.decodeFile
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
@@ -2609,9 +2611,10 @@ private impl Loader
                     entry.publication   = #move context.publication
                     // The decode has released its workspace: only the delivery and the packs it queued
                     // keep the charge, so the next cooks need not wait for a frame to publish this one.
-                    if let charge = context.cookMemory.getMutable()
+                    // The input of a later cook leaves the charge whole for that cook.
+                    if let charge = context.cookMemory.getMutable() where not entry.cookInput
                     {
-                        charge.shrink(Math.max(entry.output.capacity + context.packBytes, 1))
+                        charge.finish(entry.output.capacity + context.packBytes)
                     }
 
                     entry.cookMemory    = #move context.cookMemory

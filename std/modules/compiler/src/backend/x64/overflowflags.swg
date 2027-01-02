@@ -73,7 +73,7 @@ impl OverflowFlags
                 continue
             }
 
-            if compare.type >= .I32 and .testNegation(cast(u32, index), last, compare)
+            if .testNegation(cast(u32, index), last, compare)
             {
                 continue
             }

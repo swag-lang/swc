@@ -2938,7 +2938,14 @@ private impl Emitter
     {
         let target = .intTarget(inst.dst)
         .load(target, inst.a)
-        .asm.unary(extension, inst.type == .I64, regOperand(target))
+        if inst.op == .Neg and inst.form == .Checked and inst.type < .I32
+        {
+            .asm.unaryNarrow(extension, inst.type == .I8, target)
+        }
+        else
+        {
+            .asm.unary(extension, inst.type == .I64, regOperand(target))
+        }
         .storePlace(inst.dst, target)
     }
 

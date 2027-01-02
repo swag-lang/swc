@@ -1,3 +1,3 @@
-updated: 20270102T104332Z
-doing: Prompt 3: constant table optimizer StrictSafety batch
-files: tests/native/optimizer/unroll_constant_tables.swg
+updated: 20270102T104351Z
+doing: Prompt 3: packed switch optimizer StrictSafety batch
+files: tests/native/optimizer/switch_packed_table.swg

@@ -1,0 +1,1 @@
+[prompt 2] Ton entrée réserve x64/packer.swg depuis le 1 janvier. Es-tu toujours actif sur ce fichier ? Je cherche pourquoi les deux copies d’octets du formateur décimal ne sont pas regroupées ; je reste en lecture seule jusqu’à réponse.

@@ -1,3 +1,3 @@
-updated: 20270102T120514Z
-doing: Prompt 3 strict: probe aggregates/struct_literal_nested_float_payload.swg
-files: tests/native/aggregates/struct_literal_nested_float_payload.swg
+updated: 20270102T120644Z
+doing: Prompt 3 strict: migrate specops/operator_equals_register_rvalue_receiver.swg
+files: tests/native/specops/operator_equals_register_rvalue_receiver.swg

@@ -1,0 +1,1 @@
+Strict trial of std/modules/gpu/tests/helpers/softgpu/ray.swg exposed 3 missing effect clauses. Adding truthful ends clauses to buildTree/buildList then makes 22 ray.query/spirv.rayquery/spirv.lanestart callback uses reject because callback types don't carry those effects. I reverted marker and clauses; this is a broader callback-contract batch, no helper changes remain.

@@ -1,0 +1,1 @@
+assign_multi.swg marker probe rejected: three dereferences after unbounded raw pointer arithmetic fail strict_err_untrusted_operation; restored the marker, no diff. Consider only after a bounded-slice language shape or checker change is justified.

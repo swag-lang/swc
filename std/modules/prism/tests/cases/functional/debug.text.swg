@@ -239,9 +239,9 @@ using Core, Core.Math
     Swag.require(view.cookStats().pipelines.queued == 3 and not hud.hasGroup(PrepareGroup))
 
     reportViewShaders(log, 1, 2)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].title.isEmpty() and hud.groups[0].rows.count == 1)
-    let shaders = ref hud.groups[0].rows[0]
-    Swag.require(shaders.label == "Shaders" and shaders.progress.active == 4 and shaders.progress.done == 5 and shaders.progress.total == 12)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].title.isEmpty() and hud.groups[0].rows.count == 2)
+    Swag.require(hud.groups[0].rows[0].label == "Shaders" and hud.groups[0].rows[0].progress.active == 2)
+    Swag.require(hud.groups[0].rows[1].label == "Pipelines" and hud.groups[0].rows[1].progress.total == 9)
 
     reportViewShaders(log, 3, 0)
     Swag.require(hud.hasGroup(PrepareGroup) and view.cookStats().shaders.cooked == 3)
@@ -283,7 +283,8 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     // Each category retains its total across preparation batches until a new scene starts.
-    let labels: [ViewCookKinds] string = ["Shaders", "Lighting", "Meshes", "Textures", "Meshes", "Textures", "Shaders"]
+    let labels: [ViewCookKinds] string = ["Shaders", "Lighting", "Mesh cooks", "Texture cooks",
+                                          "Visible meshes", "Visible textures", "Pipelines"]
     for kind in ViewCook
     {
         discard resetViewCooks(ref activity)
@@ -348,9 +349,10 @@ using Core, Core.Math
     reportViewLoads(ref log, {meshVisible: 20, meshMissing: 5, meshFailed: 1, imageVisible: 8}, 3)
     Swag.require(hud.hasGroup(PrepareGroup))
 
-    // A missing mesh may be one of those that wait: the row does not add them.
-    let meshes = ref hud.groups[0].rows[0].progress
-    Swag.require(hud.groups[0].rows.count == 1 and meshes.done == 15 and meshes.waiting == 3 and meshes.total == 19)
+    let cooking = ref hud.groups[0].rows[0]
+    Swag.require(cooking.key == "meshes" and cooking.progress.done == 1 and cooking.progress.waiting == 3 and cooking.progress.total == 4)
+    let missing = ref hud.groups[0].rows[1]
+    Swag.require(missing.key == "visible-meshes" and missing.progress.done == 15 and missing.progress.total == 19)
 
     reportViewLoads(ref log, {meshVisible: 20, meshMissing: 1, meshFailed: 1, imageVisible: 8}, 0)
     Swag.require(not hud.hasGroup(PrepareGroup))
@@ -367,7 +369,7 @@ using Core, Core.Math
     observer.queue(.Queued)
     reportViewCook(log, .Shaders, .Started)
     settleViewCooks(log, true)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
     discard resetViewCooks(log)
     Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
     let ticket = observer.begin("material.Opaque", queued: true)
@@ -411,7 +413,7 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
-    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "Shaders: 2 failed")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "Pipelines: 2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
@@ -492,7 +494,7 @@ using Core, Core.Math
     Swag.require(hud.lineCount(.BottomRight) == 0 and hud.hasGroup("prepare"))
 }
 
-// What is left takes the color of a warning while some of it waits.
+// A row tells in the color of a warning how many units wait.
 #test
 {
     var hud: DebugDraw.Hud
@@ -520,7 +522,7 @@ using Core, Core.Math
         }
     }
 
-    Swag.require(Slice.equals(glyphs.toSlice(), [DebugDraw.glyphIndex('1'), DebugDraw.glyphIndex('1'), DebugDraw.glyphIndex('2')]))
+    Swag.require(glyphs.count == 8 and glyphs[0] == DebugDraw.glyphIndex('7') and glyphs[1] == DebugDraw.glyphIndex('w'))
 }
 
 // A new message waits for briefly held rows before displacing one with a fade.

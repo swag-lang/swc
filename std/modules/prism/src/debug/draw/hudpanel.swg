@@ -1172,13 +1172,20 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             let rowTotal = hudProgressTotal(progress)
             let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
             let opacity  = row.opacity * (finished and not progress.failed ? 0.55_f32 : 1)
-            // What is left takes the color of a warning while a part of it waits.
-            let left   = Format.toString("%", rowTotal - progress.done - progress.failed)
-            let amount = Format.toString(" / %", rowTotal)
-            var countX = right - measureText(amount, {size: size, padding: 0}).x
-            writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.softInk, opacity), padding: 0})
-            countX -= measureText(left, {size: size, padding: 0}).x
-            writer.screenText(countX, y, left, {size: size, color: fadedInk(progress.waiting ? hudIconColor(.Warning) : style.ink, opacity), padding: 0})
+            let left   = rowTotal - progress.done - progress.failed
+            var countX = right
+
+            // The sign tells what is missing from a count of what is done.
+            let counts: [4] struct {text: String, color: Vector4} = [
+                {left ? Format.toString("-% / %", left, rowTotal) : Format.toString("% done", progress.done), style.ink},
+                {progress.active ? Format.toString("x%  ", progress.active) : String{}, style.accent},
+                {progress.waiting ? Format.toString("% waiting  ", progress.waiting) : String{}, hudIconColor(.Warning)},
+                {progress.failed ? Format.toString("% failed  ", progress.failed) : String{}, hudIconColor(.Error)}]
+            for ref count in counts where not count.text.isEmpty()
+            {
+                countX -= measureText(count.text, {size: size, padding: 0}).x
+                writer.screenText(countX, y, count.text, {size: size, color: fadedInk(count.color, opacity), padding: 0})
+            }
 
             let labelRoom = Math.max(0, countX - bounds.x - style.gap)
             let labels: [1] HudRun = [{String.from(row.label)}]

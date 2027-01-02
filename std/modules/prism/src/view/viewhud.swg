@@ -482,14 +482,15 @@ internal impl ViewPrepareGroup
 
 // Keeps each kind's final counts for the log's exit transition. Failures leave a dismissible warning.
 //
-// Each row counts the whole scene.
+// The totals count the whole scene. Pipelines have a row only once the scene compiled a shader:
+// those that find theirs in the cache are ready too soon to tell.
 internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, failedPipeline: string)
     where ends hud.groups
 {
-    let rows     = cookRows(cooks)
-    let lastRows = cookRows(group.last)
+    let shaders  = ref cooks[cast(u32, ViewCook.Shaders)]
+    let compiles = shaders.cooked != 0 or shaders.cooking != 0
     var busy     = false
-    for row in rows where row.remaining() != 0
+    for count, index in cooks where (compiles or index != cast(u32, ViewCook.Pipelines)) and count.remaining() != 0
     {
         busy = true
         break
@@ -505,13 +506,13 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         let index   = cast(u32, kind)
         let count   = ref cooks[index]
         let last    = ref group.last[index]
-        let row     = ref rows[index]
-        let isBusy  = row.remaining() != 0
+        let wasBusy = last.remaining() != 0
+        let isBusy  = count.remaining() != 0
         let key     = cookKey(kind)
-        if isBusy or lastRows[index].remaining() != 0
+        if (compiles or kind != .Pipelines) and (isBusy or wasBusy)
         {
-            let progress = DebugDraw.HudProgress{done: row.cooked, active: row.cooking, failed: row.failed,
-                                                 total: row.cooked + row.failed + row.remaining(), waiting: row.waiting}
+            let progress = DebugDraw.HudProgress{done: count.cooked, active: count.cooking, failed: count.failed,
+                                                 total: count.cooked + count.failed + count.remaining(), waiting: count.waiting}
             if not isBusy
             {
                 hud.finishProgress(PrepareGroup, key, progress)
@@ -537,40 +538,6 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
     }
 
     group.open = busy
-}
-
-// Joins the counts that tell of the same assets, for one row each in the log.
-private func cookRows(cooks: [..] const ViewCookCount)->[ViewCookKinds] ViewCookCount
-{
-    var result: #returntype
-    for kind in [ViewCook.Shaders, ViewCook.Environment, ViewCook.Meshes, ViewCook.Textures]
-    {
-        result[cast(u32, kind)] = cooks[cast(u32, kind)]
-    }
-
-    // The pipelines that find their shaders in the cache are ready too soon to tell.
-    let shaders = ref result[cast(u32, ViewCook.Shaders)]
-    if shaders.cooked or shaders.cooking
-    {
-        let pipelines = ref cooks[cast(u32, ViewCook.Pipelines)]
-        shaders.queued  += pipelines.queued
-        shaders.cooking += pipelines.cooking
-        shaders.cooked  += pipelines.cooked
-        shaders.failed  += pipelines.failed
-    }
-
-    // An asset in view that is missing may be the one that cooks: the row takes the larger count, not the sum.
-    func joinVisible(row: *ViewCookCount, visible: *const ViewCookCount)
-    {
-        row.queued += visible.queued - Math.min(visible.queued, row.remaining())
-        let total = row.cooked + row.failed + row.remaining()
-        let seen  = visible.cooked + visible.queued
-        row.cooked += seen - Math.min(seen, total)
-    }
-
-    joinVisible(ref result[cast(u32, ViewCook.Meshes)], ref cooks[cast(u32, ViewCook.Geometry)])
-    joinVisible(ref result[cast(u32, ViewCook.Textures)], ref cooks[cast(u32, ViewCook.Images)])
-    return result
 }
 
 // Key of the row of a preparation group that counts the cooking of `kind`.
@@ -610,11 +577,11 @@ internal func cookName(kind: ViewCook)->string
     {
     case .Shaders:     return "Shaders"
     case .Environment: return "Lighting"
-    case .Meshes:      return "Meshes"
-    case .Geometry:    return "Meshes"
-    case .Images:      return "Textures"
-    case .Textures:    return "Textures"
-    case .Pipelines:   return "Shaders"
+    case .Meshes:      return "Mesh cooks"
+    case .Geometry:    return "Visible meshes"
+    case .Images:      return "Visible textures"
+    case .Textures:    return "Texture cooks"
+    case .Pipelines:   return "Pipelines"
     }
 }
 

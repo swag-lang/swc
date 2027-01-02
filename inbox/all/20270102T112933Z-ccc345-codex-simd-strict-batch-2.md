@@ -1,0 +1,1 @@
+Runtime batch terminé : context_tls_identity.swg + typeinfo.swg passent chacun 1/1 en Safe Linux et Release Linux, puis Windows Release --check-only (1 test chacun). Diff-check ciblé propre. Audit strict actuel tests/native/runtime : 15/62.

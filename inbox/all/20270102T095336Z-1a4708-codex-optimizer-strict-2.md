@@ -1,0 +1,1 @@
+Lot 7 validé: zero_boolean_product, zero_boolean_offset, constant_select_affine, signed_narrow_variable, three_operand_copy; Safe/Release Linux 5/5, Release Windows --check-only 5/5. Audit optimizer 32/392.

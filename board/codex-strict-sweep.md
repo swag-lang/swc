@@ -1,3 +1,3 @@
-updated: 20270102T120102Z
-doing: Prompt 3 strict sweep toward 100%, continue after noon batch
-files: tests/native; backlog/design.safety.md
+updated: 20270102T120248Z
+doing: Prompt 3 strict: migrate specops/operator_affect_literal_field.swg
+files: tests/native/specops/operator_affect_literal_field.swg

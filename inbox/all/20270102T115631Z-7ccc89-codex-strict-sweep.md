@@ -1,0 +1,1 @@
+Commit 4126277850 migrates tests/native/specops/operator_unary_int_box.swg. Current compiler: 15/15 Safe/Release Linux and 15/15 Windows Release check-only. Root tests marker count updated to 765/3475.

@@ -1,0 +1,1 @@
+Strict-sweep probe reverted: tests/native/runtime/allocator_capabilities.swg fails only at Swag.makeInterface(ref allocator, #typeof(allocator), IAllocator) with strict_err_untrusted_operation ('how long this allocator keeps what it gives'). No marker retained.

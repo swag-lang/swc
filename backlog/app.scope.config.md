@@ -9,7 +9,8 @@ INI, properties, and environment files.
 - Evidence: TOML Structure shows table and key paths, typed scalar and aggregate values, and
   their UTF-8 source spans. The uv 0.9.9 manifest contains a string `project.version`, a boolean
   `tool.maturin.strip`, and an array `project.keywords`. Arrays and inline tables are shown as
-  whole values. Arrays of tables, date/time values, multiline strings, escaped keys, and numeric
+  whole values. Each array-of-tables element is a table of its own, and date/time values and
+  multiline strings keep their spelling. Escaped keys, special float values and numeric
   bases other than decimal use the source view. YAML still opens as colored code.
   [uv manifest](https://github.com/astral-sh/uv/blob/0.9.9/pyproject.toml) · [yq format support](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
 - Next: expose array and inline-table children, cover the remaining TOML syntax and produce
@@ -26,13 +27,13 @@ INI, properties, and environment files.
   also filters single-line UTF-8 Java Properties keys, selects their original byte ranges,
   and copies decoded or source values. Spring Boot's Gradle wrapper URL loses its authored
   backslash only in the decoded value. Maven's logger registry accepts whitespace-separated
-  keys. Both match Java's Properties reader. Java Properties continuations, duplicate keys,
+  keys. Both match Java's Properties reader, as do continued lines. Duplicate keys,
   legacy encodings and malformed records retain the Code source view. `.cfg`, `.conf` and
   `.env` still open as code or text.
   [Flask tox configuration](https://github.com/pallets/flask/blob/3.1.0/tox.ini) ·
   [Spring Boot wrapper](https://github.com/spring-projects/spring-boot/blob/v3.5.0/gradle/wrapper/gradle-wrapper.properties) ·
   [Maven logger registry](https://github.com/apache/maven/blob/maven-3.9.11/maven-embedder/src/main/resources/META-INF/maven/slf4j-configuration.properties)
-- Next: support Java Properties continuations and explicit legacy encodings, add declared
+- Next: support explicit legacy encodings for Java Properties, add declared
   environment-file dialects, and support more INI variants. Make INI sections collapsible and
   identify the section of a repeated key in filtered results. Add presentation-only masking
   disabled by default.

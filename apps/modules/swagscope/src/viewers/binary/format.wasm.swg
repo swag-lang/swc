@@ -44,6 +44,7 @@ func wasmKindName(value: u8)->string
     case 1: return texts.wasm_Table
     case 2: return texts.wasm_Memory
     case 3: return texts.wasm_Global
+    case 4: return texts.wasm_Tag
     }
 
     return "?"
@@ -100,7 +101,7 @@ func reportWasmModule(image: *BinaryImage, report: *Report)
             report.field(name.at, name.length, texts.wasm_Custom, name.text)
 
         case 2:
-            imports = reportWasmImports(image, report, bodyAt)
+            imports = reportWasmImports(image, report, bodyAt, bodyAt + size)
 
         case 7:
             exports = reportWasmExports(image, report, bodyAt)
@@ -125,12 +126,12 @@ func reportWasmModule(image: *BinaryImage, report: *Report)
     report.summary    = Format.toString("% · % · %", texts.wasm_Module, counted, traded)
 }
 
-// Reports the import section at `at` and returns its declared entry count. Stops at the first entry
-// without a module name.
-private func reportWasmImports(image: *BinaryImage, report: *Report, at: u64)->u64
+// Reports the import section `[at, end)` and returns its declared entry count. Stops at the first
+// entry without a module name or that runs past the section, which nothing is read beyond.
+private func reportWasmImports(image: *BinaryImage, report: *Report, at, end: u64)->u64
 {
     let texts  = texts()
-    let header = wasmLeb(image, at)
+    let header = wasmLeb(image, at, end)
     if not header.valid
     {
         return 0
@@ -145,22 +146,71 @@ private func reportWasmImports(image: *BinaryImage, report: *Report, at: u64)->u
     var scan = header.next
     for _ in shown
     {
-        let module = wasmName(image, scan)
+        let module = wasmName(image, scan, end)
         if not module.length
         {
             break
         }
 
-        let field = wasmName(image, module.at + module.length)
-        let kind  = image.u8At(field.at + field.length)
+        let field = wasmName(image, module.at + module.length, end)
+        let kindAt = field.at + field.length
+        if not field.valid or kindAt >= end
+        {
+            report.note(texts.wasm_ImportCut)
+            break
+        }
+
+        let kind  = image.u8At(kindAt)
         let label = Format.toString("%.%", module.text, field.text)
-        report.field(scan, field.at + field.length - scan + 1, label, "", wasmKindName(kind))
-        scan = wasmSkipDescriptor(image, field.at + field.length + 1, kind)
+        let next  = wasmSkipDescriptor(image, kindAt + 1, end, kind)
+        if not next.valid
+        {
+            report.field(scan, kindAt - scan + 1, label, "", wasmKindName(kind))
+            report.note(texts.wasm_ImportCut)
+            break
+        }
+
+        if kind == 2
+        {
+            reportWasmMemory(image, report, label, scan, kindAt + 1, next.next)
+        }
+        else
+        {
+            report.field(scan, kindAt - scan + 1, label, "", wasmKindName(kind))
+        }
+
+        scan = next.next
     }
 
     report.listCut(shown, count)
     report.endGroup()
     return count
+}
+
+// Adds an imported memory with its limits, counted in pages. The import spans `[at, end)` and its
+// limits, already known to fit, start at `limitsAt`.
+private func reportWasmMemory(image: *BinaryImage, report: *Report, label: String, at, limitsAt, end: u64)
+{
+    let texts   = texts()
+    let flags   = image.u8At(limitsAt)
+    let minimum = wasmLeb(image, limitsAt + 1)
+    let bounded = cast(bool, flags & 1)
+    let maximum = wasmLeb(image, minimum.next)
+    let summary = bounded ? Format.toString(texts.wasm_PageRange, minimum.value, maximum.value) : Format.toString(texts.wasm_PageMinimum, minimum.value)
+
+    report.beginGroup(label, summary, wasmKindName(2), offset: at, length: end - at)
+    report.hexField(limitsAt, 1, "flags", cast(u64, flags))
+    report.field(limitsAt + 1, minimum.next - limitsAt - 1, texts.wasm_Initial, Format.toString(texts.wasm_Pages, minimum.value))
+    if bounded
+    {
+        report.field(minimum.next, maximum.next - minimum.next, texts.wasm_Maximum, Format.toString(texts.wasm_Pages, maximum.value))
+    }
+    else
+    {
+        report.derived(texts.wasm_Maximum, texts.wasm_NoMaximum)
+    }
+
+    report.endGroup()
 }
 
 // Reports the export section at `at`, each name with its kind and index, and returns its declared
@@ -201,31 +251,47 @@ private func reportWasmExports(image: *BinaryImage, report: *Report, at: u64)->u
     return count
 }
 
-// Skips the description that follows an import, which differs with what is being imported.
-private func wasmSkipDescriptor(image: *BinaryImage, at: u64, kind: u8)->u64
+// Skips the description that follows an import, which differs with what is being imported. The
+// result is invalid for a kind that is not known or a description that runs past `end`.
+private func wasmSkipDescriptor(image: *BinaryImage, at, end: u64, kind: u8)->WasmNumber
 {
+    var result: #returntype
+    result.next = at
+
     switch kind
     {
-    case 0: return wasmLeb(image, at).next
-    case 1: return wasmSkipLimits(image, at + 1)
-    case 2: return wasmSkipLimits(image, at)
-    case 3: return at + 2
+    case 0: return wasmLeb(image, at, end)
+    case 1: return wasmSkipLimits(image, at + 1, end)
+    case 2: return wasmSkipLimits(image, at, end)
+
+    case 3:
+        result.next  = at + 2
+        result.valid = at + 2 <= end
+
+    case 4: return at < end ? wasmLeb(image, at + 1, end) : result
     }
 
-    return at
+    return result
 }
 
 // Skips a limits pair, whose upper bound is only present when its flag says so.
-private func wasmSkipLimits(image: *BinaryImage, at: u64)->u64
+private func wasmSkipLimits(image: *BinaryImage, at, end: u64)->WasmNumber
 {
-    let flags   = image.u8At(at)
-    let minimum = wasmLeb(image, at + 1)
-    if not (flags & 1)
+    var result: #returntype
+    result.next = at
+    if at >= end
     {
-        return minimum.next
+        return result
     }
 
-    return wasmLeb(image, minimum.next).next
+    let flags   = image.u8At(at)
+    let minimum = wasmLeb(image, at + 1, end)
+    if not minimum.valid or not (flags & 1)
+    {
+        return minimum
+    }
+
+    return wasmLeb(image, minimum.next, end)
 }
 
 // One length-prefixed name, and where the bytes after it begin.
@@ -234,14 +300,15 @@ private struct WasmName
     text:   String
     at:     u64
     length: u64
+    valid:  bool
 }
 
-// Reads the length-prefixed name at `at`.
-private func wasmName(image: *BinaryImage, at: u64)->WasmName
+// Reads the length-prefixed name at `at`, which is invalid when it runs past `end`.
+private func wasmName(image: *BinaryImage, at: u64, end = Swag.U64.Max)->WasmName
 {
     var result: #returntype
-    let header = wasmLeb(image, at)
-    if not header.valid or header.value > 4096
+    let header = wasmLeb(image, at, end)
+    if not header.valid or header.value > 4096 or header.value > end - header.next
     {
         result.at = at
         return result
@@ -250,6 +317,7 @@ private func wasmName(image: *BinaryImage, at: u64)->WasmName
     result.at     = header.next
     result.length = header.value
     result.text   = image.fixedTextAt(header.next, header.value)
+    result.valid  = image.has(header.next, header.value)
     return result
 }
 
@@ -261,8 +329,9 @@ private struct WasmNumber
     valid: bool
 }
 
-// Reads the variable-length number at `at`, the only way a module writes a count or a size.
-private func wasmLeb(image: *BinaryImage, at: u64)->WasmNumber
+// Reads the variable-length number at `at`, the only way a module writes a count or a size. No byte
+// at or after `end` is read.
+private func wasmLeb(image: *BinaryImage, at: u64, end = Swag.U64.Max)->WasmNumber
 {
     var result: #returntype
     result.next = at
@@ -270,7 +339,7 @@ private func wasmLeb(image: *BinaryImage, at: u64)->WasmNumber
     var shift = 0_u64
     for _ in 10
     {
-        if not image.has(result.next, 1)
+        if result.next >= end or not image.has(result.next, 1)
         {
             return result
         }

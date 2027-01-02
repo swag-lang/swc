@@ -211,6 +211,13 @@ func variantFont()->Array!{u8}
     Swag.require(drawing.origin > 0 and drawing.origin < drawing.advance and drawing.advance < drawing.width)
     Swag.require(drawing.width == rows.clientRect().width - 2 * view.themeMetrics().inspector_Padding)
 
+    // The face's metrics and the ink box are drawn around the outline, inside the frame.
+    Swag.require(view.detail.glyph == 69 and view.detailsView.page.glyph.ascender > 0 and view.detailsView.page.glyph.descender < 0)
+    Swag.require(drawing.ascender > 0 and drawing.ascender < drawing.baseline and
+                 drawing.baseline < drawing.descender and drawing.descender < drawing.height)
+    Swag.require(drawing.box.width > 0 and drawing.box.y >= 0 and drawing.box.bottom() <= drawing.height)
+    Swag.require(Math.abs(drawing.box.x - drawing.origin - 30 * (drawing.advance - drawing.origin) / 993) < 0.01)
+
     // A component leads to its glyph, which names the composites it belongs to; Back returns.
     Swag.require(rows.invoke(rowIndex(view, "dotbelowar (#167)")))
     Swag.require(view.detail.glyph == 167 and view.document.shown == 'ب' and page(view).title == "dotbelowar")

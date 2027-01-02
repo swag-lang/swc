@@ -76,6 +76,8 @@ ui_Advance                 Avance
 ui_LeftBearing             Approche gauche
 ui_RightBearing            Approche droite
 ui_InkBounds               Limites de l'encre
+ui_Ascender                Ascendante %
+ui_Descender               Descendante %
 ui_ControlBounds           Limites des points
 ui_VerticalAdvance         Avance verticale
 ui_TopBearing              Approche haute

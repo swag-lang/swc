@@ -305,6 +305,7 @@ ar_Members        Membres
 ar_Linker         Répertoire d'édition de liens
 ar_LinkerDesc     quel membre définit quel symbole
 ar_LongNames      Noms longs
+ar_Name           Nom
 ar_Modified       Modifié
 ar_Mode           Mode
 ar_Owner          Propriétaire
@@ -336,6 +337,8 @@ mo_Fat            Binaire universel
 mo_FatDesc        une image par architecture
 mo_Protection     maximum %, initiale %
 mo_Slice          tranche %
+mo_Signature      Signature du code
+mo_SignatureOutside  la signature du code dépasse l'image
 
 zip_Directory     Répertoire central
 zip_DirectoryDesc ce que l'archive déclare contenir
@@ -347,6 +350,7 @@ zip_Ratio         compressé à %{#0}%% de sa taille
 zip_Encrypted     chiffré
 zip_Folder        dossier
 zip_NoDirectory   aucun répertoire central n'a été trouvé
+zip_BadEnd        les enregistrements de fin ne concordent pas avec le fichier
 
 wasm_Module       Module WebAssembly
 wasm_Custom       Section personnalisée
@@ -354,6 +358,14 @@ wasm_Function     fonction
 wasm_Table        table
 wasm_Memory       mémoire
 wasm_Global       variable globale
+wasm_Tag          tag
+wasm_Initial      Initiale
+wasm_Maximum      Maximum
+wasm_NoMaximum    aucun
+wasm_Pages        % pages
+wasm_PageRange    % / % pages
+wasm_PageMinimum  % pages, sans maximum
+wasm_ImportCut    une importation dépasse sa section ou son genre est inconnu
 wasm_Malformed    la chaîne des sections s'arrête avant la fin du module
 
 riff_Container    Conteneur RIFF

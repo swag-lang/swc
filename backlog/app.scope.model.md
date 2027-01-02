@@ -40,15 +40,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Tags: #feature #ui #3d
-- Evidence: the axis, isometric and orthographic views exist only as commands with arguments
-  (`prism.view.camera.preset` and `prism.view.camera.projection.set`), and nothing fits a selection.
+- Evidence: the standard views and the projection are named choices on the camera page of the
+  options and in the lens, without keyboard shortcuts of their own, and nothing fits a selection.
 - Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
   at the pointer. Navigation requests the depth under the pointer from the displayed Prism frame
   and applies queued pointer motion in order when the asynchronous pick completes.
   Held keys move with time-based acceleration and braking. Shift plus the arrow keys rotates
   around the active pivot. The reading line and Lens share the recenter command.
-- Next: add fit to selection, and offer the axis and isometric views and the projection as
-  named choices.
+- Next: add fit to selection, and give the standard views and the projection their shortcuts.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003
@@ -59,13 +58,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
   triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
   answer automation. The viewer lacks a node tree, selection and material facts.
-  The reading line counts the curves and surfaces left out, but `Prism.SceneSummary` does not carry
-  `Scene.ignoredExtensions`, the importer notices about material and geometry fallbacks, so neither
-  the viewer nor a command shows them outside the editor package report.
+  The importer notices are counted on the reading line and listed by `scope.model.notices` only.
 - Next: add a node tree with selection synchronized to the view, and facts for the file and the
   selection (scene totals are shown by app.scope.model.053): node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
-  formats, bounds, units, and the notices issued by the selected importer. Keep notices
-  available through the scene inspection command and the viewer.
+  formats, bounds and units, and show the text of the importer notices in the viewer.
 - Done when: selecting a node in the tree or the view highlights it in both, its facts can be
   copied, the counts match the importer on every fixture, and partial imports expose the
   notice for the omitted feature while keeping the model usable.
@@ -269,9 +265,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #bug #conformance #robustness #3d
 - Evidence: `scope.model.unreal.report` distinguishes unavailable resources, substitutions,
-  approximations and the reference pose. Unhandled scene classes are skipped. A component that
-  fails to read is also counted in `Scene.skippedPrimitives`, so the reading line announces it as a
-  curve or surface not shown.
+  approximations and the reference pose. Unhandled scene classes are skipped.
   After 1,024 details the report exposes an overflow count with no breakdown. If there are no
   meshes or water surfaces, even a map with a camera or light fails the scene admission check.
   [Scene admission and component dispatch](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)

@@ -109,7 +109,7 @@ struct DetailsView
 }
 
 // Height the outline of a glyph takes over the rows.
-const DrawingHeight = 208.0_f32
+const DrawingHeight = 256.0_f32
 
 private const DetailPitch = 26.0
 
@@ -255,6 +255,22 @@ impl DetailRows
         }
     }
 
+    // Names the face's vertical metrics at the ends of their guides, over the outline.
+    mtd paintMetricNames(painter: *Painter, x: f32)
+    {
+        let font   = .theme().createDefaultFontFs(11)
+        let colors = .themeColors()
+        let glyph  = ref .owner.page.glyph
+
+        for entry in 2
+        {
+            let text  = entry ? Format.toString(texts().ui_Descender, glyph.descender) : Format.toString(texts().ui_Ascender, glyph.ascender)
+            let line  = entry ? .drawing.descender : .drawing.ascender
+            let width = Painter.measureString(text, font).width
+            painter.drawString(x + .drawing.width - width - 6, font.opticalLineTop(line - 8), text, font, colors.faintText)
+        }
+    }
+
     // Runs the command of row `index`, if it has one.
     mtd invoke(index: u64)->bool
     {
@@ -386,6 +402,7 @@ impl IWnd for DetailRows
             if .drawing.shown
             {
                 .drawing.paint(painter, pad, 0, colors.text, colors.raised, colors.line, colors.arc)
+                .paintMetricNames(painter, pad)
             }
             else
             {

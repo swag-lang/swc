@@ -1,0 +1,1 @@
+Probe results: std Pixel parse.allocator strict fails because allocator lifetime is unproven; reverted. SwagScope unrealfirstscene fails load callback clauses/escaping view/moved opened scene; reverted. Current strict-safe addition is only Scope unrealinstances (commit 20f64ddf85).

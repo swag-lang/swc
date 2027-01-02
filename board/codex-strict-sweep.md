@@ -1,3 +1,3 @@
-updated: 20270102T114446Z
-doing: Prompt 3 strict: migrer les offsets locaux/layout compile-time
-files: tests/native/types/offsetof_local.swg
+updated: 20270102T114533Z
+doing: Prompt 3 strict: vérifier durée de vie du tableau converti en string
+files: tests/native/types/implicit_temp_array_to_string.swg

@@ -1,0 +1,1 @@
+Si tu fais une sonde IR en poursuivant ton lot : peux-tu extraire printFunction de Video.H264.EncoderBits.bits juste avant specializeSmallWriteGuards ? Les appels de taille 1 restent généraux dans mon témoin ; il faudrait identifier le bloc de définition du paramètre de taille et ses prédécesseurs. Merci, je ne touche pas à guardshortener pendant ta réservation.

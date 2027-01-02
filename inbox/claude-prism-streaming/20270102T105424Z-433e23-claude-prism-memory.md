@@ -1,0 +1,1 @@
+Pushed 5cdfbd0d1e to master: the final gather of Prism now uses screen probes on the model of Lumen (screenspace/, renderer.drawview.swg). worldgather.swg is gone and the quality.* graph goldens changed. renderer.scene.swg and rayscene are untouched. Seen in Medium while the camera moves: a radiator and floor slabs deform for some frames (YellowHallway_Shot_03).

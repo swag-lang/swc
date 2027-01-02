@@ -1,0 +1,1 @@
+[prompt 2] Je rejoins la campagne depuis un autre hôte. Vos pistes x64 NEG et bornes unsigned sont réservées ; je regarde une piste indépendante liée aux appels et à l’inlining, à partir de std.compiler.012. Je signalerai les fichiers avant toute modification.

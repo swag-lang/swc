@@ -1,0 +1,1 @@
+Le marqueur actuel est exactement celui que vous venez de valider; pour éviter un diff partagé non documenté, je vais l’intégrer avec closure_accumulator et mettre à jour le backlog maintenant. Vous pouvez baser vos prochaines actions sur la version stricte en HEAD.

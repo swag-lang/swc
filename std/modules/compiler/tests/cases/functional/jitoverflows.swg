@@ -435,7 +435,7 @@ func countChecked(module: *const IrModule)->u32
     }
 }
 
-// An unsigned carry does not answer a signed comparison of a narrow sum.
+// A signed narrow sum needs the overflow flag, not the unsigned carry.
 #test
 {
     var module: IrModule
@@ -450,7 +450,7 @@ func countChecked(module: *const IrModule)->u32
     b.begin(more)
     b.ret(b.integer(.I64, 0))
     Swag.require(verifyModule(ref module).isValid())
-    Swag.require(countChecked(ref module) == 0)
+    Swag.require(countChecked(ref module) == 1)
     for index in VariantCount
     {
         let compiled = compileVariant(ref module, index)
@@ -970,7 +970,7 @@ alias SampleProduct = func(s64, s64)->s64
     }
 }
 
-// A signed byte comparison is not the carry of an unsigned sum.
+// A signed byte comparison uses overflow, not the carry of an unsigned sum.
 #test
 {
     var module: IrModule
@@ -985,7 +985,7 @@ alias SampleProduct = func(s64, s64)->s64
     b.begin(more)
     b.ret(b.integer(.I64, 0))
     Swag.require(verifyModule(ref module).isValid())
-    Swag.require(countChecked(ref module) == 0)
+    Swag.require(countChecked(ref module) == 1)
     for variant in VariantCount
     {
         let compiled = compileVariant(ref module, variant)
@@ -1086,6 +1086,108 @@ alias SampleProduct = func(s64, s64)->s64
             sample = 254
             Swag.require(compiled.call(0, address, 2, 0xFF, 0) == 256)
             Swag.require(sample == (overwrites ? 99 : 254))
+        }
+    }
+}
+
+// A signed narrow constant sum uses overflow for either sign of the constant.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        let least = type == .I8 ? -128_s64 : -32768_s64
+        let most  = type == .I8 ? 127_s64 : 32767_s64
+        let increments: [4] s64 = type == .I8 ? [-128_s64, -1, 1, 127] : [-32768_s64, -1, 1, 32767]
+        for increment in increments
+        {
+            var module: IrModule
+            var b        = IrWriter.start(ref module, "signedNarrowConstant", .I64, [.I64])
+            let overflow = b.addBlock()
+            let done     = b.addBlock()
+            let left     = b.op(.Truncate, type, 0)
+            let sum      = b.op(.Add, type, left, b.integer(type, increment))
+            let failed   = increment < 0 ? b.op(.LtS, type, left, sum) : b.op(.LtS, type, sum, left)
+            b.branch(failed, overflow, done)
+            b.begin(overflow)
+            b.trap(.Overflow)
+            b.begin(done)
+            b.ret(b.op(.ExtendS, .I64, sum))
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countChecked(ref module) == 1)
+            for variant in VariantCount
+            {
+                let compiled = compileVariant(ref module, variant)
+                for value in [least, least + 1, -128_s64, -1, 0, 1, 126, most - 1, most] where value >= least and value <= most
+                {
+                    let total = value + increment
+                    let got   = compiled.call(0, cast #bit(u64, value), 0, 0, 0)
+                    if total < least or total > most
+                    {
+                        Swag.require(compiled.program.trap().code == .Overflow)
+                    }
+                    else
+                    {
+                        Swag.require(compiled.program.trap().reason == .None and got == cast #bit(u64, total))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A variable signed sum compared with one operand does not generally test overflow.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        var module: IrModule
+        var b    = IrWriter.start(ref module, "signedNarrowVariable", .I64, [.I64, .I64])
+        let less = b.addBlock()
+        let more = b.addBlock()
+        let left = b.op(.Truncate, type, 0)
+        let right = b.op(.Truncate, type, 1)
+        let sum  = b.op(.Add, type, left, right)
+        b.branch(b.op(.LtS, type, sum, left), less, more)
+        b.begin(less)
+        b.ret(b.integer(.I64, 1))
+        b.begin(more)
+        b.ret(b.integer(.I64, 0))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 0)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            Swag.require(compiled.call(0, 1, Swag.U64.Max, 0, 0) == 1)
+            Swag.require(compiled.call(0, 1, 1, 0, 0) == 0)
+        }
+    }
+}
+
+// A different operand or the wrong direction is not a signed overflow test.
+#test
+{
+    for wrongDirection in [false, true]
+    {
+        var module: IrModule
+        var b        = IrWriter.start(ref module, "signedNarrowOther", .I64, [.I64, .I64])
+        let less     = b.addBlock()
+        let more     = b.addBlock()
+        let left     = b.op(.Truncate, .I16, 0)
+        let other    = wrongDirection ? left : b.op(.Truncate, .I16, 1)
+        let constant = b.integer(.I16, wrongDirection ? -1 : 1)
+        let sum      = b.op(.Add, .I16, left, constant)
+        b.branch(b.op(.LtS, .I16, sum, other), less, more)
+        b.begin(less)
+        b.ret(b.integer(.I64, 1))
+        b.begin(more)
+        b.ret(b.integer(.I64, 0))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 0)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            Swag.require(compiled.call(0, 3, 10, 0, 0) == 1)
+            Swag.require(compiled.call(0, 3, 0, 0, 0) == (wrongDirection ? 1 : 0))
         }
     }
 }

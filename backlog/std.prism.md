@@ -1367,16 +1367,15 @@ window samples the scene texture directly. Headless callers can request CPU read
   device resource creation still happen during scene integration. Replacing a scene also
   joins its abandoned streaming work. These paths can still delay a frame.
 - Measured: `renderer.maskframes.swg` uses a RecordingDevice and four decoded 1024-square
-  masks, with ten alternating fresh processes on the cloud host. From b1a507d81a to
-  820b26f246, median upload fell from 21.8 to 13.2 ms, but the first render call rose from
-  75.1 to 125.1 ms and mask settlement from 21.8 to 138.1 ms. The median of each run's
-  30-frame p95 rose from 1.63 to 2.81 ms. First frames ranged from 69 to 435 ms before and
-  90 to 459 ms after. The host allowed five affinity CPUs with a four-CPU cgroup quota;
-  another session subsequently confirmed a concurrent application build. Treat these numbers
-  as exploratory and repeat them on a quiet host. Concurrent cooks may compete with frame work.
-  These revisions include other changes and the recording device measures neither GPU execution
-  nor presentation, so profile a real view and quantify scheduler and quota contention before
-  attributing the frame regression.
+  masks, with ten alternating fresh processes on the cloud host after other sessions paused
+  their builds. From b1a507d81a to 820b26f246, median upload fell from 18.6 to 16.2 ms, but
+  the first render call rose from 100.4 to 132.1 ms and mask settlement from 18.6 to 148.4 ms.
+  The median of each run's 30-frame p95 rose from 1.65 to 2.16 ms. First frames ranged from
+  68 to 764 ms before and 71 to 431 ms after. The host allowed five affinity CPUs with a
+  four-CPU cgroup quota; concurrent cooks may compete with frame work. These revisions include
+  other changes and the recording device measures neither GPU execution nor presentation, so
+  profile a real view and quantify scheduler and quota contention before attributing the frame
+  regression. An earlier run overlapped a build and must not be used for comparison.
 - Next: time image conversion, geometry stream construction and native upload separately.
   Batch independent CPU preparation on workers and let the device thread consume ready
   batches within the upload budget. Use a valid base representation for the first frame

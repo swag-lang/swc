@@ -1,3 +1,3 @@
-updated: 20270102T123321Z
-doing: Prompt 2 : essai de compaction IR avec mesure de temps et mémoire
-files: std/modules/compiler/src/ir/ir.swg ; prototype dans clone isolé
+updated: 20270102T125631Z
+doing: Prompt 2 : comptage des croissances des fonctions sémantiques
+files: sonde temporaire std/modules/compiler/src/semantic/collect.swg dans clone isolé ; aucune modification conservée

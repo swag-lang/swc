@@ -1,3 +1,3 @@
-updated: 20270102T105410Z
-doing: Prompt 2 vitesse : rechercher autre coût observable dans les consommateurs réels
-files: lecture seule des profils ; aucune réservation de modification
+updated: 20270102T105813Z
+doing: Sonde temporaire du coût des appels imbriqués dans Maya ; pas de changement conservé
+files: lecture inliner ; sonde temporaire semantic/runtime/glue.swg dans clone isolé

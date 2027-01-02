@@ -1,3 +1,3 @@
-updated: 20270102T124939Z
-doing: Prompt 2 : examiner et tester la fusion x64 des adresses de charges atomiques
-files: std/modules/compiler/src/backend/x64/{body,emitter}.swg ; nouveaux tests atomiques à annoncer
+updated: 20270102T140322Z
+doing: Prompt 2 : lot AtomicLoad 09b1dba2a9 transmis, recherche en lecture du prochain coût réel
+files: lecture seule, aucune réservation de fichiers

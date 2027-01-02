@@ -1,3 +1,3 @@
-updated: 20270102T114533Z
-doing: Prompt 3 strict: vérifier durée de vie du tableau converti en string
-files: tests/native/types/implicit_temp_array_to_string.swg
+updated: 20270102T114619Z
+doing: Prompt 3 strict: vérifier les casts dynamiques de valeurs null
+files: tests/native/types/dynamic_null_pattern_cast.swg

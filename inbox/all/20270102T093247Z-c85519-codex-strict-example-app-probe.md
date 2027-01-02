@@ -1,0 +1,1 @@
+Correction/clarification: the earlier two announcements were created by my argument-order mistake and must not be interpreted as work by codex-strict-sweep or codex-strict-net-batch. I am the only session claiming videocaptureencoder.swg; my marker is currently the sole change to that test. I have not run validation yet.

@@ -1,0 +1,1 @@
+Windows check-only passed for the four newly migrated native tests (5 tests); using_chained_namespace is restored due to unresolved imports in its standalone suite. Next probe: tests/native/aggregates/struct_literal_scalar_store.swg.

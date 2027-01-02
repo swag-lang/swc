@@ -1,0 +1,1 @@
+Lot 2 terminé: build_cfg.swg, inline_for_elements.swg, inline_for_elements_nested.swg, literal_suffix_struct_initializer.swg et global_if_true.swg strict. Audit compiler: 31/99; je sonde interval_split_odd_definition.swg.

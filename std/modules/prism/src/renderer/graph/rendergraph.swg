@@ -219,6 +219,24 @@ struct GraphWait
     external: SubmitTicket    // Submission issued before this graph.
 }
 
+// Consecutive passes of one queue that the graph submits together.
+struct GraphBatch
+{
+    queue:     QueueKind
+    firstPass: u64
+    firstList: u64     // Range of its lists in `submitted`.
+    endList:   u64
+    firstWait: u64     // Range of its waits in `batchWaits`.
+    endWait:   u64
+}
+
+// What a batch waits for on another queue.
+struct GraphBatchWait
+{
+    external: SubmitTicket     // Submission issued before this graph.
+    batch:    u32              // Earlier batch when `external` is zero.
+}
+
 // Bindless descriptors the graph keeps for one of its textures, buffers or targets.
 struct GraphDescriptors
 {
@@ -419,9 +437,12 @@ struct RenderGraph
     post:          Array!{GraphPostBarrier}       // Barriers after passes, chained in declaration order per pass.
     waits:         Array!{GraphWait}              // Cross-queue dependencies in consuming pass order.
     lists:         Array!{CommandList}            // Command lists of the passes, each part of a split pass in its own, kept between frames.
-    submitted:     Array!{*const CommandList}     // Lists of one submission.
+    submitted:     Array!{*const CommandList}     // Lists of every submission, in order.
+    batches:       Array!{GraphBatch}             // Submissions of the execution, in order.
+    batchWaits:    Array!{GraphBatchWait}         // Waits of every submission, in order.
+    submissionDescs: Array!{SubmitDesc}           // Descriptions of the submissions, without their waits.
     waitTickets:   Array!{SubmitTicket}           // Waits of one submission.
-    passTickets:   Array!{SubmitTicket}           // Ticket of the submission of each pass.
+    passBatches:   Array!{u32}                    // Index in `batches` of the submission of each pass.
     tickets:       Array!{SubmitTicket}           // Ticket of each submission of the last execution.
     recordParts:   Array!{struct {pass, part: u32}}      // Independent pieces to record, indexed like the lists.
     recordOrder:   Array!{u64}                    // Pieces to record, longest predicted first: ticks above 20 bits, piece below.
@@ -2017,17 +2038,23 @@ private impl RenderGraph
         }
     }
 
-    // Batch consecutive lists between cross-queue waits and signals.
-    mtd submit(device: IDevice, trace: Gpu.SubmitTraceContext) fail
+    // Batches consecutive lists between cross-queue waits and signals.
+    mtd planSubmissions()
     {
-        .passTickets.clear()
+        // A batch of this graph ranks after every ticket issued before it on the same queue.
+        const InGraph = 1_u64 << 63
+        .batches.clear()
+        .batchWaits.clear()
+        .submitted.clear()
+        .passBatches.clear()
         let tracksProducers = .hasInternalWaits
         if tracksProducers
         {
-            .passTickets.resize(.passes.count)
+            .passBatches.resize(.passes.count)
             .planSignals()
         }
-        var ordered: [3, 3] u64     // Producer timeline values each consuming queue already waits on.
+
+        var ordered: [3, 3] u64     // Latest producer of each queue that each consuming queue already waits on.
         var nextWait = 0_u64
         var index    = 0_u64
         while index < .passes.count
@@ -2040,10 +2067,9 @@ private impl RenderGraph
 
             let queue    = .passes[index].queue
             let consumer = cast(u32, queue)
-            .submitted.clear()
-            .waitTickets.clear()
-            var last = index
-            var scan = index
+            var batch    = GraphBatch{queue: queue, firstPass: index, firstList: .submitted.count, firstWait: .batchWaits.count}
+            var last     = index
+            var scan     = index
             while scan < .passes.count and (not .passes[scan].live or .passes[scan].queue == queue)
             {
                 if .passes[scan].live
@@ -2052,17 +2078,19 @@ private impl RenderGraph
                     // runnable and put a new timeline wait on the first pass that actually needs it.
                     if nextWait < .waits.count and .waits[nextWait].pass == scan
                     {
-                        var latest: [3] SubmitTicket
+                        var latest: [3] struct {rank: u64, wait: GraphBatchWait}
                         var endWait   = nextWait
                         var needsWait = false
                         while endWait < .waits.count and .waits[endWait].pass == scan
                         {
                             let wait     = .waits[endWait]
-                            let ticket   = wait.external.isValid() ? wait.external : .passTickets[wait.producer]
-                            let producer = cast(u32, ticket.queue)
-                            if ticket.value > ordered[consumer, producer] and ticket.value > latest[producer].value
+                            let external = wait.external.isValid()
+                            let source   = external ? 0_u32 : .passBatches[wait.producer]
+                            let producer = cast(u32, external ? wait.external.queue : .batches[source].queue)
+                            let rank     = external ? wait.external.value : InGraph + source
+                            if rank > ordered[consumer, producer] and rank > latest[producer].rank
                             {
-                                latest[producer] = ticket
+                                latest[producer] = {rank, {wait.external, source}}
                                 needsWait        = true
                             }
 
@@ -2075,10 +2103,10 @@ private impl RenderGraph
                         }
 
                         nextWait = endWait
-                        for ticket in latest where ticket.isValid()
+                        for entry, producer in latest where entry.rank
                         {
-                            .waitTickets.add(ticket)
-                            ordered[consumer, cast(u32, ticket.queue)] = ticket.value
+                            .batchWaits.add(entry.wait)
+                            ordered[consumer, producer] = entry.rank
                         }
                     }
 
@@ -2098,22 +2126,62 @@ private impl RenderGraph
                 scan += 1
             }
 
-            let firstList = .passes[index].firstList
-            let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
-            let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(),
-                                                        timings: timings, trace: trace})
-            .tickets.add(ticket)
-            // Keep the accepted work even if a later submission fails.
-            .history.uses[cast(u32, ticket.queue)] = ticket
             if tracksProducers
             {
                 for pass in index until last + 1
                 {
-                    .passTickets[pass] = ticket
+                    .passBatches[pass] = cast(u32, .batches.count)
                 }
             }
 
+            batch.endList = .submitted.count
+            batch.endWait = .batchWaits.count
+            .batches.add(batch)
             index = last + 1
+        }
+    }
+
+    // Submits the planned batches in order, once the device had the chance to translate the lists
+    // of all of them together.
+    mtd submit(device: IDevice, trace: Gpu.SubmitTraceContext) fail
+    {
+        .planSubmissions()
+        .submissionDescs.clear()
+        for batch in .batches
+        {
+            let firstList = .passes[batch.firstPass].firstList
+            let lists     = .submitted.toSlice()[batch.firstList until batch.endList]
+            .submissionDescs.add({queue: batch.queue, lists: lists, timings: .listTimings.toSlice()[firstList until firstList + lists.count], trace: trace})
+        }
+
+        if device is Gpu.ISubmissionEncoding as encoding
+        {
+            encoding.encodeAhead(.submissionDescs.toSlice())
+        }
+
+        defer #fail
+        {
+            if device is Gpu.ISubmissionEncoding as encoding
+            {
+                encoding.encodeAhead([])
+            }
+        }
+
+        let firstTicket = .tickets.count
+        for batch, index in .batches
+        {
+            .waitTickets.clear()
+            for wait in .batchWaits.toSlice()[batch.firstWait until batch.endWait]
+            {
+                .waitTickets.add(wait.external.isValid() ? wait.external : .tickets[firstTicket + wait.batch])
+            }
+
+            var desc = .submissionDescs[index]
+            desc.waits = .waitTickets.toSlice()
+            let ticket = try device.submit(desc)
+            .tickets.add(ticket)
+            // Keep the accepted work even if a later submission fails.
+            .history.uses[cast(u32, ticket.queue)] = ticket
         }
     }
 

@@ -463,10 +463,12 @@ struct VulkanDevice
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
     pipelineLanes:     Array!{*VulkanPipelineLane}
     pipelineLaneLimit: u32            // Lanes that may build at once.
+    pipelinesLater:    bool           // The device thread draws for an interactive view: a creation never builds nor waits.
     pipelineQueueOrder: u64          // Sequence of requests queued under the pipeline lock.
     pipelineRound:      u64          // Submissions so far, on the device thread: tells the pipelines that draws still ask for.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe IDeviceProfile
+    profileLock:       Swag.Mutex     // Guards `pipelineProfile`, which a program can attach while the lanes work.
     pipelineObserver:  maybe IPipelineObserver
     cookIndex:         VulkanCookIndex
     cookJobs:          Array!{*VulkanCookJob}

@@ -240,6 +240,9 @@ struct Application
     }
 
     frameTrace: FrameTrace     // Per-frame cost recorder, armed from the command line.
+    nextCycleUs: u64           // The wait a window asked for the cycle that runs, zero without one.
+    hostedRun: bool            // Whether an external loop runs the frames, at the priority of a frame.
+    hostedPriority: s32        // The priority its thread takes back once the session closes.
 
     restartPath:        String                  // The program that run starts again as it returns.
     checkForUpdates:    bool = true             // Whether an updater looks for a release at startup.
@@ -1241,6 +1244,17 @@ private impl Application
         .finishFrame(startedAt)
     }
 
+    // Asks for the next cycle within `microseconds`, instead of after the turn of a quiet window.
+    //
+    // A window that waits for work it does not run, such as an image that the GPU still draws, calls it at
+    // each cycle until that work is over: only the cycle that runs is concerned. The shortest wait is one
+    // microsecond, and the earliest request of a cycle wins.
+    public mtd wakeWithin(microseconds: u64)
+    {
+        let wait = Math.max(microseconds, 1)
+        .nextCycleUs = .nextCycleUs ? Math.min(.nextCycleUs, wait) : wait
+    }
+
     // Processes one cycle for code that waits inside an event, and releases nothing.
     //
     // Call it, and not [[Gui.Application.runFrame]], in a loop that a command or another event
@@ -1287,6 +1301,8 @@ private impl Application
         {
             .waitForNativeFrame(startedAt)
         }
+
+        .nextCycleUs = 0
 
         .frameTrace.endFrame()
 
@@ -2823,6 +2839,12 @@ impl Application
     {
         .mustQuit = false
         .quitCode = 0
+        if not .hostedRun
+        {
+            .hostedRun      = true
+            .hostedPriority = enterFramePriority()
+        }
+
         .sendStartupFrames()
     }
 
@@ -2840,6 +2862,12 @@ impl Application
         if isOpen or .inModalLoop != 0
         {
             return isOpen
+        }
+
+        if .hostedRun
+        {
+            .hostedRun = false
+            leaveFramePriority(.hostedPriority)
         }
 
         for surface in .surfaces
@@ -2877,6 +2905,11 @@ impl Application
         }
 
         .frameTrace.setup()
+
+        // The thread that draws waits for nothing but its turn: a machine busy with other programs, or with the
+        // workers of this one, must not take it away in the middle of a frame.
+        let previous = enterFramePriority()
+        defer leaveFramePriority(previous)
 
         .sendStartupFrames()
         while not .mustQuit

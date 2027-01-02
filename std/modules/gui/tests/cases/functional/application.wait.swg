@@ -21,6 +21,17 @@
     Swag.require(app.nativeFrameWaitMicroseconds(0) == 0)
 }
 
+// A window that waits for the GPU shortens the turn, and the earliest request wins.
+#test
+{
+    var app: Application
+    app.wakeWithin(4000)
+    app.wakeWithin(1000)
+    app.wakeWithin(8000)
+    Swag.require(app.nativeFrameWaitMicroseconds(0) == 1000)
+    Swag.require(app.nativeFrameWaitMicroseconds(16000) == 0)
+}
+
 // A short timer wakes before the idle interval; retiring it restores the quiet cadence.
 #test
 {

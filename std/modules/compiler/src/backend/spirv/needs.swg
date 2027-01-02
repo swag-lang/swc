@@ -291,7 +291,7 @@ private impl ValueNeeds
         {
         case .ResourceAddress:
             let kind = module.device.resources[inst.detail].kind
-            return kind == .Workgroup ? .Varies : kind == .Buffer or kind == .Image ? .Likely : .Always
+            return kind == .Workgroup ? .Varies : kind == .Buffer or kind == .CoherentBuffer or kind == .Image ? .Likely : .Always
 
         case .Compute:
             let call = deviceCallOf(inst.detail)

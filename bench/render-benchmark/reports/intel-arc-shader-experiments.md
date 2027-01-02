@@ -102,3 +102,33 @@ was timed.
 forward shader and 30% less for the two cluster rasterizers, but the forward pass takes the same time. On the estimates of
 RADV for `navi31`, the forward shader does not change, and `filterGather` and `filterGlassReflections` cost 2.1 and 2.5
 times as much. The limits stay as they are.
+
+## What the forward pass of Sponza spends
+
+Each row replaces one part of the shading by a constant, in High at 1280 x 720, over two or three alternating rounds. The
+differences add up only roughly, since each one also changes the code around it.
+
+| Removed part | Forward, lowest ms |
+|---|---:|
+| None | 14.4 to 17.6 |
+| Shared lighting of the standard surfaces | 11.8 to 12.3 |
+| Layered cloth, which lights itself | 7.9 |
+| Both | 2.4 |
+| Direct light of the cloth only | 9.6 to 10.1 |
+| Shadows of the cloth only | 12.7 |
+| The two lamps, for every surface | 12.1 |
+
+The cloth covers about a quarter of the pixels and takes nearly half of the pass.
+
+Two changes kept the image but not the time, and were not kept:
+
+- Variants of the shared lighting without lamps, or without virtual shadow maps, have a half to a third of the code. The
+  forward pass gains 2% with virtual shadow maps and 3 to 5% without, in a scene that has only a sun.
+- The masking of the cloth seen from the viewer, computed once for all the lights, and its lobe, skipped for a light behind it:
+  15.25 ms before and 15.20 after, the medians of seven rounds.
+
+## A throttled machine
+
+This laptop sometimes runs ten times slower for more than a minute, on the processor and on the GPU together, with little
+load: the same plain loop goes from 30 ms to more than 300 ms. Every pass of a frame then takes ten times as long, which looks
+like a slow start of the program measured. Time such a loop before and after each run, and drop the run when it is slow.

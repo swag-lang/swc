@@ -302,6 +302,26 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(shared.count(.MemberDecorate) == alone.count(.MemberDecorate) + 1)
 }
 
+// The number of a texture that a buffer holds is the same for every invocation only when none of them can change it meanwhile.
+#test
+{
+    let text = """
+            #[Swag.Shader.Compute]
+            func read(push: Push)
+            {
+                let number = Shader.%!{u32}(0, 2, push.source)[0]
+                let index  = Shader.globalInvocationId().x
+                let target = Shader.buffer!{F32x4}(0, 2, push.target)
+                target[index] = Shader.fetch(Shader.texture2D(0, 0, number), [0, 0])
+            }
+        """
+    Swag.require(numbersOf(ref shaders(Format.toString(text, "readBuffer")).shaders[0], .NonUniform).isEmpty())
+    for kind in ["buffer", "coherentBuffer"]
+    {
+        Swag.require(numbersOf(ref shaders(Format.toString(text, kind)).shaders[0], .NonUniform).count != 0, kind)
+    }
+}
+
 // Textures and images: the format says what can be read without being named in the capabilities.
 #test
 {

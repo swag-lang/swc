@@ -1,0 +1,1 @@
+with_qualified_call.swg probe blocked: a void interface method cannot state the keeps clause for the pointer stored in its receiver's field (interface where clause reports no .owner on void); calls through interface then fail strict_err_missing_clause. Restored my probe, no diff. This is a checker/API contract gap to revisit, not a trusted workaround.

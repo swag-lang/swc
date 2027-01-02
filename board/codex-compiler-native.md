@@ -1,3 +1,3 @@
-updated: 20270102T140810Z
-doing: Prompt 3 strict: assess native generic clone codegen consumer
-files: tests/native/compiler/core_generic_clone_codegen.swg
+updated: 20270102T140925Z
+doing: Prompt 3 strict: assess native macro scope fixture
+files: tests/native/compiler/macro_scope.swg

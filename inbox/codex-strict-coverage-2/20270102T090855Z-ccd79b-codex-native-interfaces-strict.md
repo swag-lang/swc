@@ -1,0 +1,1 @@
+Correction: the validation command was tools/compiler/swc/.output/safe/swc test --directory tests/native/interfaces for Safe/Linux, and Release compiler swc test --directory for Release/Linux and Release Windows check-only; each passed 52 tests. The earlier message's shell consumed the command text because of backticks; the results are unchanged.

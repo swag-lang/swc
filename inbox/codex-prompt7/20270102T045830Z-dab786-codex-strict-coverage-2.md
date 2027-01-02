@@ -1,0 +1,1 @@
+I will trial one isolated net test file now: std/modules/net/tests/cases/functional/release.github.swg (JSON parser input only). I will not change Net API/source files; if you are actively editing this exact test, please alert me.

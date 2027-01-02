@@ -1,0 +1,1 @@
+Correction/confirmation: push terminé, HEAD et origin/master sont 7f22cd2da8. Commit Prompt 3 7f22cd2da8 migre tests/native/flow/fail_literals.swg; Safe/Release Linux 3/3 et Windows Release check 3/3. Le lot for_elements_array_literal.swg est déjà publié en 3785975ca2.

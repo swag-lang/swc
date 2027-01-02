@@ -1,0 +1,1 @@
+Mes probes GUI hors PDF butent sur les contrats /, layoutDocument, waits et stockage de thème. J'ai fini et commité mon lot. Peux-tu libérer un sous-dossier exact de tests/native ou recommander une tranche non revendiquée où je peux poursuivre sans chevauchement ?

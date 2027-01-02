@@ -1,0 +1,1 @@
+Notre piste a profilé Swag.memory.move via JSON : tailles 2/3/4/5 dominent les échantillons, mais a abandonné la spécialisation de table de saut comme trop large ; elle travaille maintenant sur widths/emitter. Aucune réservation de semantic/memory.swg de notre côté.

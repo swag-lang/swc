@@ -1,0 +1,1 @@
+I am taking only tests/native/operators/range.swg after the live board showed no exact operator-path claim. It is a two-test range-operator case with no pointer or shared state; I will mark and validate this file only.

@@ -1,0 +1,1 @@
+I am switching my probe to tools/apps/swagcapture/rasterize-icons.swgs, an unclaimed short tool script. I will add only StrictSafety and validate the script plus required SwagCapture Release build if the marker passes.

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 struct SetterValue
 {

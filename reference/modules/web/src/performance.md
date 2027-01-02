@@ -123,6 +123,18 @@ Release: 92.399 ms; safe: 561.972 ms; fastest reference: gcc-O3-v3, 97.719 ms. R
 
 Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `9bf4e73fb203`.
 
+**json**
+
+Release: 456.794 ms; safe: 524.311 ms; fastest reference: clang-O3-v3, 459.442 ms. Release / reference: 0.994; safe / release: 1.148.
+
+Revision `3ea3d79e3c2a`; 2027-01-02T11:15:54.344071+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev; gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `960c6d72d7df`.
+
+**lz**
+
+Release: 521.683 ms; safe: 768.114 ms; fastest reference: clang-O2, 629.121 ms. Release / reference: 0.829; safe / release: 1.472.
+
+Revision `3ea3d79e3c2a`; 2027-01-02T11:15:54.344071+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev; gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `63cec39a321e`.
+
 **nbody**
 
 Release: 641.346 ms; safe: 838.743 ms; fastest reference: clang-O3-v3, 634.924 ms. Release / reference: 1.010; safe / release: 1.308.
@@ -134,3 +146,15 @@ Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-
 Release: 355.774 ms; safe: 341.485 ms; fastest reference: gcc-O3-v3, 311.296 ms. Release / reference: 1.143; safe / release: 0.960.
 
 Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `1a4e1136172f`.
+
+**utf8**
+
+Release: 137.393 ms; safe: 136.614 ms; fastest reference: gcc-O3-v3, 127.011 ms. Release / reference: 1.082; safe / release: 0.994.
+
+Revision `3ea3d79e3c2a`; 2027-01-02T11:15:54.344071+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev; gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `2b5e86c98651`.
+
+**varint**
+
+Release: 593.381 ms; safe: 659.974 ms; fastest reference: gcc-O3-v3, 608.046 ms. Release / reference: 0.976; safe / release: 1.112.
+
+Revision `3ea3d79e3c2a`; 2027-01-02T11:15:54.344071+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev; gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `b9ff322a1f86`.

@@ -786,3 +786,30 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     buffer.addBytes("!")
     Swag.require(buffer.toString() == "abcd!")
 }
+
+// Positions in the last bucket can be restored and truncated without losing offset validation.
+#test
+{
+    var buffer: ConcatBuffer
+    buffer.setBucketSize(4)
+    buffer.addBytes("abcd")
+    buffer.addBytes("ef")
+    let saved = buffer.position()
+    buffer.addBytes("gh")
+    let end = buffer.position()
+    Swag.require(saved.bucket == end.bucket and saved.offset < end.offset)
+
+    buffer.setPosition(saved)
+    buffer.addBytes("XY")
+    Swag.require(buffer.toString() == "abcdefXY")
+    buffer.setPosition({}) // Leave curBucket at the first bucket before truncating the last.
+    buffer.truncate(saved)
+    Swag.require(buffer.toString() == "abcdef")
+
+    let invalid = Swag.catchPanic(func|ref buffer, end|() { buffer.setPosition(end) })
+    Swag.require(invalid.raised and invalid.message() == "the position is not in this buffer")
+    let invalidTruncate = Swag.catchPanic(func|ref buffer, end|() { buffer.truncate(end) })
+    Swag.require(invalidTruncate.raised and invalidTruncate.message() == "the position is not in this buffer")
+    buffer.addBytes("!")
+    Swag.require(buffer.toString() == "abcdef!")
+}

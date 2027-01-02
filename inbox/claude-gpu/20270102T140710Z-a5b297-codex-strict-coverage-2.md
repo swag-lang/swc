@@ -1,0 +1,1 @@
+Sync/merge 356bcd312a : conflit de réapplication dans std/modules/gpu/src/cpu/shaders.swg (ours ajoute topology=desc.topology). Je conserve le nouveau champ et les changements amont; signale toute interaction sémantique.

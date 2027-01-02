@@ -860,6 +860,7 @@ struct ModelView
     hudDensity:                 f32     // Zero until the first frame applies the overlay, even on a 1× display.
     cameraRevision:             u64
     frameCameras:               [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
+    frameCaptures:              [3] bool    // Whether each was asked for by a capture, in the same order: the window never shows those.
     requestedCamera:            u64
     collectedCamera:            u64
     displayedCamera:            u64
@@ -1394,7 +1395,8 @@ impl ModelView
         // The requested target is brought near the eye; the renderedViews keep turning around the orbit's.
         .view.setRenderViewPivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, sceneTime)
-        .frameCameras[serial % .frameCameras.count] = .cameraRevision
+        .frameCameras[serial % .frameCameras.count]   = .cameraRevision
+        .frameCaptures[serial % .frameCaptures.count] = .captureActive()
         .requestedFrame  = serial
         .requestedCamera = .cameraRevision
         .stale           = false
@@ -1447,6 +1449,29 @@ impl ModelView
             .captureFile   = ""
             .capturePrefix = ""
             .captureDirectory = ""
+        }
+    }
+
+    // Saves `image` if a capture still waits for one, and ends the capture when that fails.
+    //
+    // The image has the size of the capture: the window keeps the picture it shows, which this one would distort.
+    private mtd finishCapture(image: *const Pixel.Image)
+    {
+        if not .captureActive()
+        {
+            return
+        }
+
+        discard catch .saveCapturedFrame(image) as error
+        {
+            .captureRemaining = 0
+            .captureWidth     = 0
+            .captureHeight    = 0
+            .captureFile      = ""
+            .capturePrefix    = ""
+            .captureDirectory = ""
+            .failure          = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
+            .reportFailure()
         }
     }
 
@@ -1548,19 +1573,11 @@ impl ModelView
             return false
         }
 
-        if .captureActive()
+        if .frameCaptures[serial % .frameCaptures.count]
         {
-            discard catch .saveCapturedFrame(ref frame) as error
-            {
-                .captureRemaining = 0
-                .captureWidth = 0
-                .captureHeight = 0
-                .captureFile = ""
-                .capturePrefix = ""
-                .captureDirectory = ""
-                .failure = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
-                .reportFailure()
-            }
+            .finishCapture(ref frame)
+            .collectedFrame = serial
+            return true
         }
 
         let renderer = .app().renderer
@@ -1590,25 +1607,18 @@ impl ModelView
         }
 
         defer #fail discard view.releaseBorrowedFrame(frame.lease)
-        let renderer = try cast(*Pixel.RenderGpu, .app().renderer)
-        let texture  = try renderer.borrowTargetColor(frame.target, bottomUp: true)
-        // The frame that was in flight when the capture began still has the size of the window.
-        if .captureActive() and cast(u32, texture.width) == .captureWidth and cast(u32, texture.height) == .captureHeight
+        if .frameCaptures[frame.serial % .frameCaptures.count]
         {
             let device: Gpu.IDevice = unwrap .app().vulkanDevice()
             let image = try Prism.readTarget(device, frame.target)
-            discard catch .saveCapturedFrame(ref image) as error
-            {
-                .captureRemaining = 0
-                .captureWidth = 0
-                .captureHeight = 0
-                .captureFile = ""
-                .capturePrefix = ""
-                .captureDirectory = ""
-                .failure = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
-                .reportFailure()
-            }
+            .finishCapture(ref image)
+            .collectedFrame = frame.serial
+            discard view.releaseBorrowedFrame(frame.lease)
+            return true
         }
+
+        let renderer = try cast(*Pixel.RenderGpu, .app().renderer)
+        let texture  = try renderer.borrowTargetColor(frame.target, bottomUp: true)
         .clearBorrowedTexture()
         .borrowedFrame   = frame
         .borrowedTexture = texture

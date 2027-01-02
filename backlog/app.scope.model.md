@@ -40,15 +40,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
 - Tags: #feature #ui #3d
-- Evidence: the axis, isometric and orthographic views exist only as commands with arguments
-  (`prism.view.camera.preset` and `prism.view.camera.projection.set`), and nothing fits a selection.
+- Evidence: the standard views and the projection are named choices on the camera page of the
+  options and in the lens, without keyboard shortcuts of their own, and nothing fits a selection.
 - Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
   at the pointer. Navigation requests the depth under the pointer from the displayed Prism frame
   and applies queued pointer motion in order when the asynchronous pick completes.
   Held keys move with time-based acceleration and braking. Shift plus the arrow keys rotates
   around the active pivot. The reading line and Lens share the recenter command.
-- Next: add fit to selection, and offer the axis and isometric views and the projection as
-  named choices.
+- Next: add fit to selection, and give the standard views and the projection their shortcuts.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003

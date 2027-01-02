@@ -287,6 +287,25 @@ func pageWording(option: OptionsPage)->PageWording
     }
 }
 
+// The standard views, in the order the options and the lens list them.
+const StandardViews: [?] Prism.CameraPreset = [.Front, .Back, .Left, .Right, .Top, .Bottom, .Isometric]
+
+// Returns how the options and the lens name the standard view `preset`.
+func standardViewLabel(preset: Prism.CameraPreset)->string
+{
+    let strings = texts()
+    switch #complete preset
+    {
+    case .Front:     return strings.ui_ViewFront
+    case .Back:      return strings.ui_ViewBack
+    case .Left:      return strings.ui_ViewLeft
+    case .Right:     return strings.ui_ViewRight
+    case .Top:       return strings.ui_ViewTop
+    case .Bottom:    return strings.ui_ViewBottom
+    case .Isometric: return strings.ui_ViewIsometric
+    }
+}
+
 // Returns an exposure compensation of `stops` as the options write it.
 func exposureText(stops: f32)->String
 {
@@ -2106,11 +2125,7 @@ impl ModelView
         .addPageLink(page, .Light)
         .addPageLink(page, .Inspect)
         .addSwitchRow(page, .Grid)
-        if not .summary.cameras.items.isEmpty()
-        {
-            .addPageLink(page, .Camera)
-        }
-
+        .addPageLink(page, .Camera)
         if not .summary.variants.isEmpty()
         {
             .addPageLink(page, .Variant)
@@ -2587,6 +2602,19 @@ impl ModelView
             entries.addCommand(id, me)
         }
 
+        for preset in StandardViews
+        {
+            let title = Format.toString("% · %", strings.ui_Camera, standardViewLabel(preset))
+            entries.addInvocation(ModelCommands.SetPreset, [Format.toString("view: %", preset).toString()], title, .FitView, disabled: .paintedFrames == 0)
+        }
+
+        let orthographic = .camera.isOrthographic()
+        entries.addInvocation(ModelCommands.SetProjection,
+                              [orthographic ? "orthographic: false" : "orthographic: true"],
+                              Format.toString("% · %", strings.ui_Camera, orthographic ? strings.ui_Perspective : strings.ui_Orthographic),
+                              .FitView,
+                              disabled: .paintedFrames == 0)
+
         if not .summary.cameras.items.isEmpty()
         {
             for index in .summary.cameras.items.count + 1
@@ -2965,13 +2993,32 @@ impl ModelView
         return camera.name.isEmpty() ? Format.toString(texts().ui_CameraNumber, index) : camera.name
     }
 
+    // Lists the cameras of the file, then the standard views and the projection.
     mtd describeCameraOptions(page: *OptionSheet.Page)
     {
-        for index in .summary.cameras.items.count + 1
+        if not .summary.cameras.items.isEmpty()
         {
-            let id = cast(u32, index)
-            page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommand!{SceneCameraRequest}(ModelCommands.SelectCamera, {camera: id}) })
+            for index in .summary.cameras.items.count + 1
+            {
+                let id = cast(u32, index)
+                page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommand!{SceneCameraRequest}(ModelCommands.SelectCamera, {camera: id}) })
+            }
         }
+
+        let disabled = .paintedFrames == 0
+        page.addHeading(texts().ui_Views)
+        for preset in StandardViews
+        {
+            page.addAction(standardViewLabel(preset),
+                           func|view = me, preset|() { view.sendCommand!{Prism.PresetArguments}(ModelCommands.SetPreset, {view: preset}) },
+                           disabled: disabled,
+                           accented: false)
+        }
+
+        page.addToggle(texts().ui_Orthographic,
+                       .camera.isOrthographic(),
+                       func|view = me|(on) { view.sendCommand!{Prism.ProjectionArguments}(ModelCommands.SetProjection, {orthographic: on}) },
+                       disabled: disabled)
     }
 
     // Returns the one-based material variant the view shows, or zero for the scene's own materials.

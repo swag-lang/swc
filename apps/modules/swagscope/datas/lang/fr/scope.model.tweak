@@ -10,6 +10,16 @@ ui_LineCount % lignes
 ui_SkippedPrimitives % courbes et surfaces non affichées
 ui_OmittedUnrealComponents % composants Unreal non affichés
 ui_ImportNotices % avis d’importation
+ui_Views Vues
+ui_ViewFront Face
+ui_ViewBack Arrière
+ui_ViewLeft Gauche
+ui_ViewRight Droite
+ui_ViewTop Dessus
+ui_ViewBottom Dessous
+ui_ViewIsometric Isométrique
+ui_Orthographic Orthographique
+ui_Perspective Perspective
 ui_MissingUnrealMeshes % références de maillage Unreal introuvables
 ui_SubstituteUnrealMeshes % références de maillage Unreal avec une géométrie de remplacement
 ui_MissingUnrealMaterials % références de matériau ou de texture Unreal non résolues

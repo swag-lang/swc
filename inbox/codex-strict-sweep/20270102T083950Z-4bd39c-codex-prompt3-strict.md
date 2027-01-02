@@ -1,0 +1,1 @@
+tuple_auto_name.swg est laissé inchangé: son test fait un cast *void -> *#decltype du tuple, bloqué sous StrictSafety. Je prends tests/native/types/index_list.swg (arrays locales, aucun cast adresse).

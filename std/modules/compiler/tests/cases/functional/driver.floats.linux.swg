@@ -32,11 +32,11 @@ private const Source = """
 {
     var work: DriverWorkspace
     work.add("m.swg", Source)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let built = work.run(Format.toString("build -f m.swg -od out -bc %", configuration))
         requirePart(built, "exit 0\n")
         let process = expect Env.runProcess(Path.combine(work.directory, "out/m"))
-        Swag.require(process.standardOutput() == (configuration == "release" ? "true false false\n" : "true false true\n"), process.standardOutput())
+        Swag.require(process.standardOutput() == "true false false\n", process.standardOutput())
     }
 }

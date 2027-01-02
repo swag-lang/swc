@@ -111,13 +111,13 @@ Add another module to the same workspace with `swc new module tools --workspace 
 
 ```text
 swc build -w hello -m hello
-swc build -w hello -m hello -bc devmode
+swc build -w hello -m hello -bc safe
 swc build -w hello -m hello -bc release
 swc build -w hello -m hello --debug
 ```
 
-`release-safe` is the default for scripts and modules. It optimizes the program and keeps runtime
-safety and static sanity checks. Choose `devmode` for faster compilation or `release` to optimize
+`safe` is the default for scripts and modules. It optimizes the program and keeps runtime
+safety and static sanity checks. Choose `safe` for faster compilation or `release` to optimize
 without runtime guards. Add `--debug` for symbols and source line mappings. Debug artifacts go in
 their own directory. `swc help build` lists every option, and `--show-config` prints their values.
 

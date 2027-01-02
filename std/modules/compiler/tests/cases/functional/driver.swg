@@ -21,8 +21,8 @@ using Core
     work.add("a.swg", "#main { Swag.print(twice(21), \"\\n\") }\n")
     work.add("b.swg", "func twice(x: s32)->s32 => x * 2\n")
     work.add("c.swg", "\n\nfunc wrong()->s32 => \"text\"\n")
-    work.require("run -f a.swg -f b.swg", "sema ok: 2 files, 29 tokens\n42\nrun ok: jit\ncommand ok: run 2 files, devmode\nexit 0\n")
-    work.require("run -d . -e interpreter", "c.swg:3:22-28: error[sema_err_cannot_cast]: return value has type 'string', but function 'wrong' returns 's32'\n    func wrong()->s32 => \"text\"\nsema error: 3 files, 38 tokens\ncommand error: run ., devmode, 1 error\nexit 5\n")
+    work.require("run -f a.swg -f b.swg", "sema ok: 2 files, 29 tokens\n42\nrun ok: jit\ncommand ok: run 2 files, safe\nexit 0\n")
+    work.require("run -d . -e interpreter", "c.swg:3:22-28: error[sema_err_cannot_cast]: return value has type 'string', but function 'wrong' returns 's32'\n    func wrong()->s32 => \"text\"\nsema error: 3 files, 38 tokens\ncommand error: run ., safe, 1 error\nexit 5\n")
 }
 
 // A test that stops is reported where it stopped, and the next ones still run.
@@ -46,7 +46,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("t.swg", "func check(isMet: bool) { Swag.assert(isMet) }\n\n#test\n{\n    var i = 4\n    i += 1\n    check(i == 4)\n}\n")
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let actual = work.run(Format.toString("test -f t.swg -bc %", configuration))
         requirePart(actual, "t.swg:1:32-38: error[")

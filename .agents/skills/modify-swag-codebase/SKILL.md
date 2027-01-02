@@ -373,9 +373,9 @@ One executable still needs libraries beside it: one whose import closure names
 The tools place the runtime files first, then launch:
 
 ```
-python tools/tool.py examples [dm] run <example>
-python tools/tool.py apps [dm] run <module>
-python tools/tool.py scripts [dm] run <script>
+python tools/tool.py examples [safe] run <example>
+python tools/tool.py apps [safe] run <module>
+python tools/tool.py scripts [safe] run <script>
 ```
 
 The same rule holds when driving a program from a helper script, a debugger, or a screenshot

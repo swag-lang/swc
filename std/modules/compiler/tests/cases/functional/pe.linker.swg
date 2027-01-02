@@ -197,7 +197,7 @@ const Consumer = """
         let source = Format.toString("use%.swg", i)
         work.add(source, Format.toString(Consumer, file))
         work.require(Format.toString("build -f provider.swg --os windows -ak % -od . -s", i ? "object" : "static-library"), "exit 0\n")
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             work.require(Format.toString("build -f % --os windows -bc % -od out -s", source, configuration), "exit 0\n")
             let bytes   = readFile(ref work, Format.toString("out/use%.exe", i))
@@ -426,7 +426,7 @@ func listCalled(file: *const PeReader)->Array!{Array!{u64}}
     for extension, i in ["lib", "obj"]
     {
         work.add("use.swg", Format.toString(Holder, extension, extension))
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             for name in ["one", "two"]
             {

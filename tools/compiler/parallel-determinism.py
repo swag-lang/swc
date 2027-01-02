@@ -108,7 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('compiler', type=Path)
     parser.add_argument('root', type=Path)
-    parser.add_argument('--build-cfg', default='devmode')
+    parser.add_argument('--build-cfg', default='safe')
     parser.add_argument('--workers', type=int, default=6)
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--compare-serial', action='store_true',

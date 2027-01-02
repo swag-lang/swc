@@ -106,7 +106,7 @@ def package(app: str, build_dir: Path, output: Path, prefix: PurePosixPath, chec
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('app', choices=APPLICATIONS)
-    parser.add_argument('--configuration', choices=('release', 'devmode'), default='release')
+    parser.add_argument('--configuration', choices=('release', 'safe'), default='release')
     parser.add_argument('--build-dir', type=Path, help='directory containing the built executable and published dependencies')
     parser.add_argument('--output', type=Path, required=True, help='new .tar.gz archive to write')
     parser.add_argument('--prefix', type=prefix_path, default=PurePosixPath('/usr/local'))

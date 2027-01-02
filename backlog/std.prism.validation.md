@@ -217,17 +217,17 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   one golden helper.
 - Related: std.prism.validation.005, std.prism.validation.008
 
-### std.prism.validation.005 — Keep the CPU-device functional tests valid and cheap in DevMode
+### std.prism.validation.005 — Keep the CPU-device functional tests valid and cheap in Safe
 
 - Tags: #test #3d
 - Evidence: `cpudevice.draw`, `cpudevice.render`, `cpudevice.resources` and `cpudevice.targets`
-  carry no tag, so the default `functional` pass runs them in DevMode, where they were never run.
+  carry no tag, so the default `functional` pass runs them in Safe, where they were never run.
   `cpudevice.render` bakes the studio environment and renders frames through the interpreter, which
   costs seconds in Release.
-- Next: run them with `-bc devmode`, measure, keep the cheap behavioral cases in `functional`, and
+- Next: run them with `-bc safe`, measure, keep the cheap behavioral cases in `functional`, and
   tag renders that only prove a golden `golden` or `stress`.
 - Done when: the `functional` pass of `prism` stays within its current duration and passes in
-  DevMode.
+  Safe.
 - Related: std.prism.validation.004
 
 ### std.prism.validation.006 — Take the CPU-versus-Vulkan oracle out of the default passes
@@ -320,7 +320,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.014 — Explain a cook lookup that misses a shared result
 
 - Tags: #bug #test #flaky #investigate #windows #3d #streaming
-- Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full devmode passes on Windows, at
+- Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full safe passes on Windows, at
   `missing.tier == 1`: a pack evicted from the local tier was not found in the shared one. The second time,
   the lookup already waited 60 seconds, so its timeout is not the cause.
 - Evidence: under load, 3147 runs of the file and 636 runs of its batch did not fail. Both failures came

@@ -189,7 +189,7 @@ stacked with `VerticalCenter` are centred as a group and both start on the left 
 
 ## Verify
 
-1. `python tools/tool.py std dm test gui --test-file dialogs.charter.swg --test-file dialogs.layout.swg`,
+1. `python tools/tool.py std safe test gui --test-file dialogs.charter.swg --test-file dialogs.layout.swg`,
    plus the test file of the dialog whose behaviour changed.
 2. Review the `dialogs.*` goldens in `std/modules/gui/tests/goldens/`, **in Encre and in
    Papier, each as a whole screen against its charter picture**, not only the diff. Check: no

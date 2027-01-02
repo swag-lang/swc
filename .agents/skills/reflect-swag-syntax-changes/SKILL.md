@@ -25,7 +25,7 @@ The reference lives in `reference/modules/language/src/` and is COMPILED AND TES
 - Follow [../write-swag-compiler-messages/SKILL.md](../write-swag-compiler-messages/SKILL.md)
   for any prose, and [../modify-swag-codebase/SKILL.md](../modify-swag-codebase/SKILL.md)
   plus [../validate-swag-changes/SKILL.md](../validate-swag-changes/SKILL.md) for validation
-  (`python tools/tool.py reference dm test` must stay green).
+  (`python tools/tool.py reference safe test` must stay green).
 
 ## Update The Lexer Of The Editor
 
@@ -39,5 +39,5 @@ python tools/tool.py std test gui -bc release --test-file richedit.swg
 
 ## Finish Cleanly
 
-A syntax change is done only when the compiler accepts the new form, `python tools/tool.py reference dm test`
+A syntax change is done only when the compiler accepts the new form, `python tools/tool.py reference safe test`
 passes with the updated documentation.

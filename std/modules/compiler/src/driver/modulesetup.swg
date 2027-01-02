@@ -191,7 +191,7 @@ impl ModuleSetup
             isSetup: true,
             target: options.os,
             hasTests: options.command == .Test and not options.isDelivery,
-            isDevmode: options.configuration != .Release,
+            isChecked: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             config: ref config,
             warnings: .isExternal ? {} : warnings.views(),
@@ -432,12 +432,7 @@ private func presetOf(options: *const Options)->Swag.Build.Config
     case .Full: backend.optimLevel = .O2
     }
 
-    if options.configuration == .DevMode
-    {
-        return result
-    }
-
-    result.errorStackTrace    = false
+    result.errorStackTrace    = options.configuration == .Safe
     backend.vectorize         = true
     backend.math.fma          = true
     backend.math.noNaN        = options.configuration == .Release

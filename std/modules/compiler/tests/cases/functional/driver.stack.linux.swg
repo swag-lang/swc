@@ -132,7 +132,7 @@ private struct Ending
         {"nothing", "known", "", 0}]
     var work: DriverWorkspace
     work.add("a.swg", Program)
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         let built = work.run(Format.toString("build -f a.swg -od % -bc % -s", config, config))
         Swag.require(built == "exit 0\n", built.toString())
@@ -163,7 +163,7 @@ private struct Ending
     const Source = "#[Swag.NoInline]\nfunc deep(n: u64)->u64 => deep(n + 1) * 3 + n\n#test {}\n#test { Swag.require(deep(1) != 0) }\n"
     var work: DriverWorkspace
     work.add("a.swg", Source)
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         let actual = work.run(Format.toString("test -f a.swg -od out -bc % --no-test-jit", config))
         requirePart(actual, "event=fail executed=2 failed=1 name=a.swg:4\n")

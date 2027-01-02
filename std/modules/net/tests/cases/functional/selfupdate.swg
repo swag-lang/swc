@@ -91,7 +91,7 @@ func servePackage(thread: *const Threading.Thread)
         release.version = "1.1.0"
         var asset: ReleaseAsset
         asset.name   = PackageName
-        asset.name   += #cfg == "devmode" ? "-devmode" : ""
+        asset.name   += #cfg == "safe" ? "-safe" : ""
         asset.name   += PackageEnd
         asset.url    = Format.toString("http://127.0.0.1:%/package", port)
         asset.size   = Package.count
@@ -160,7 +160,7 @@ func servePackage(thread: *const Threading.Thread)
         release.version = "1.1.0"
         var asset: ReleaseAsset
         asset.name = PackageName
-        asset.name += #cfg == "devmode" ? "-devmode" : ""
+        asset.name += #cfg == "safe" ? "-safe" : ""
         asset.name += PackageEnd
         release.assets.add(#move asset)
         return release

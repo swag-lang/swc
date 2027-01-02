@@ -78,8 +78,8 @@ def main():
                         help='recording compression setting (default: balanced)')
     parser.add_argument('--motion-stress', action='store_true',
                         help='animate a dense pattern across the full browser viewport')
-    parser.add_argument('--devmode-compiler', action='store_true',
-                        help='drive the Release application with the devmode compiler')
+    parser.add_argument('--safe-compiler', action='store_true',
+                        help='drive the Release application with the checked compiler')
     args = parser.parse_args()
     if args.width < 2 or args.height < 2 or args.width % 2 or args.height % 2:
         parser.error('capture dimensions must be positive even pixel counts')
@@ -174,8 +174,8 @@ def main():
                 fixture_window, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010):
             raise RuntimeError('could not raise the browser fixture window')
         command = [sys.executable, str(repo / 'tools/tool.py'), 'apps']
-        if args.devmode_compiler:
-            command.append('dm')
+        if args.safe_compiler:
+            command.append('safe')
         test_tag = 'integration.capture.web' if args.capture_mode == 'area' else 'integration.capture.fullscreen'
         command += ['test', 'swagcapture',
                    '-bc', 'release', '--test-file', 'webcapture.win32.swg',

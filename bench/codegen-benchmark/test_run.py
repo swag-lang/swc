@@ -100,7 +100,7 @@ class MeasureTests(unittest.TestCase):
     @patch.object(run, 'build', side_effect=['a', None])
     def test_rejects_missing_build(self, _build, _available):
         args = SimpleNamespace(kernels='one', runs=1, cpu=None)
-        with self.assertRaisesRegex(RuntimeError, 'one.*release-safe'):
+        with self.assertRaisesRegex(RuntimeError, 'one.*safe'):
             run.run_kernels(args, 'swc', {})
 
     @patch.object(run, 'available_tools', return_value=[])
@@ -112,7 +112,7 @@ class MeasureTests(unittest.TestCase):
         with self.assertRaises(OSError):
             run.run_kernels(args, 'swc', {}, trace)
         self.assertEqual([(e['kind'], e.get('tag')) for e in events],
-                         [('available', None), ('build', 'swag'), ('build_error', 'release-safe')])
+                         [('available', None), ('build', 'swag'), ('build_error', 'safe')])
 
 
 class TraceTests(unittest.TestCase):

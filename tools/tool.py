@@ -6,13 +6,13 @@ Use tool.py apps mcp swagscope to build and serve its native Release application
 Validation commands: tests, unittests, coverage, batches, goldens, clauses, vault.
 Host commands: swc, setup, wsl, linux-tests, package-linux.
 These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
-Use dm immediately after a workspace or validation command to select its DevMode build.
-Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
+Use safe immediately after a workspace or validation command to select the checked compiler.
+Use `tool.py tests [safe] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
 The default functional pass includes stress tests.
 Use `tests integrations --list` to list integration tags and their modules.
 Use `tests integrations --test-tag <tag>` to select a specific integration. Repeat the option to select more tags.
 Use `tool.py goldens accept` to promote reviewed pending snapshots.
-Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select another compiler.
+Set SWC_COMPILER or SWC_SAFE_COMPILER to select another compiler.
 Use --keep-going to continue independent test stages after a failure.
 """
 
@@ -30,7 +30,7 @@ import tempfile
 SOURCE_SUITES = ('lexer', 'parser', 'sema', 'jit', 'safety', 'sanity', 'native')
 WORKSPACES = ('std', 'examples', 'apps', 'reference')
 COMPILER_SUITES = (*SOURCE_SUITES, 'workspace')
-DEFAULT_BUILD_CONFIG = 'release-safe'
+DEFAULT_BUILD_CONFIG = 'safe'
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
@@ -53,9 +53,9 @@ class Stage:
     requires: list[str] = field(default_factory=list)
 
 
-def default_compiler(root, *, devmode, windows):
+def default_compiler(root, *, safe, windows):
     """Return the swc that `tool.py swc` installs in the checkout."""
-    return (root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') /
+    return (root / 'tools/compiler/swc/.output' / ('safe' if safe else 'release') /
             ('swc.exe' if windows else 'swc'))
 
 
@@ -223,7 +223,7 @@ def module_stage(compiler, source_root, workspace, action, module, options, *, c
     return Stage(workspace + ('-' + module if module else ''), [*command, '--num-cores', '0', *options])
 
 
-def compiler_stages(compiler, source_root, suite, options, *, devmode=False, windows=False):
+def compiler_stages(compiler, source_root, suite, options, *, safe=False, windows=False):
     stages = []
     for name in COMPILER_SUITES if suite is None else (suite,):
         if name == 'workspace':
@@ -303,13 +303,13 @@ def list_integrations(source_root, *, windows):
         print(f'{tag} [{mode}]: {", ".join(modules)}')
 
 
-def test_pass_stages(compiler, source_root, test_pass, options, *, devmode, windows):
+def test_pass_stages(compiler, source_root, test_pass, options, *, safe, windows):
     selected_tags = tuple(dict.fromkeys(option_values(options, ('--test-tag',))))
     if selected_tags and test_pass != 'integrations':
         raise ValueError(f'the {test_pass!r} pass selects its own test tags')
 
     if test_pass == 'functional':
-        stages = compiler_stages(compiler, source_root, None, options, devmode=devmode, windows=windows)
+        stages = compiler_stages(compiler, source_root, None, options, safe=safe, windows=windows)
         golden_workspaces = {workspace for workspace, _, tags in tagged_modules(source_root, windows=windows)
                              if 'golden' in tags}
         functional_options = [*options, '--test-tag', '!golden']
@@ -365,17 +365,17 @@ def test_pass_stages(compiler, source_root, test_pass, options, *, devmode, wind
     return stages
 
 
-def coverage_stages(compiler, source_root, options, *, devmode, windows):
+def coverage_stages(compiler, source_root, options, *, safe, windows):
     parser = argparse.ArgumentParser(prog='tool.py coverage')
     parser.add_argument('--suite', choices=('functional', 'goldens', 'parity', 'fast', 'full'), default='functional')
     parser.add_argument('--workspace', choices=('all', 'std', 'apps'), default='all')
     parser.add_argument('--module')
     parser.add_argument('--test-file', action='append', default=[])
-    parser.add_argument('--configuration', choices=('devmode', 'release'))
+    parser.add_argument('--configuration', choices=('safe', 'release'))
     parser.add_argument('--workers', type=int, default=0)
     args = parser.parse_args(options)
     suite = 'functional' if args.suite == 'fast' else args.suite
-    config = args.configuration or ('release' if suite in ('goldens', 'full') else 'devmode')
+    config = args.configuration or ('release' if suite in ('goldens', 'full') else 'safe')
     if not 0 <= args.workers <= 2**31 - 1:
         raise ValueError('--workers needs a count from 0 to 2147483647')
     if args.module and args.workspace == 'all':
@@ -386,7 +386,7 @@ def coverage_stages(compiler, source_root, options, *, devmode, windows):
     flags = ['-bc', config, '--num-cores', str(args.workers)]
     flags += [arg for file in args.test_file for arg in ('--test-file', file)]
     if suite == 'goldens' and args.workspace == 'all' and not args.test_file:
-        return test_pass_stages(compiler, source_root, 'goldens', flags, devmode=devmode, windows=windows)
+        return test_pass_stages(compiler, source_root, 'goldens', flags, safe=safe, windows=windows)
     workspaces = ('std', 'apps') if args.workspace == 'all' else (args.workspace,)
     if suite in ('goldens', 'parity'):
         tag = 'golden' if suite == 'goldens' else VULKAN_TAG
@@ -402,7 +402,7 @@ def coverage_stages(compiler, source_root, options, *, devmode, windows):
             raise ValueError(f'no tests tagged {tag!r} match the selected workspaces and files')
         return [module_stage(compiler, source_root, workspace, 'test', module, [*flags, '--test-tag', tag])
                 for workspace, module in owners]
-    if suite == 'functional' or config == 'devmode':
+    if suite == 'functional' or config == 'safe':
         flags += ['--test-tag', '!golden']
     return [module_stage(compiler, source_root, workspace, 'test', args.module, flags) for workspace in workspaces]
 
@@ -470,7 +470,7 @@ def package_vault(source_root, module, options, *, before_run=False, output=None
 
 def run_vault_integration(compiler, source_root, options, environment):
     if options:
-        raise ValueError('vault accepts only the compiler selection dm')
+        raise ValueError('vault accepts only the compiler selection safe')
     build_options = ['-bc', 'release']
     module = source_root / 'apps/modules/swagvault'
     with tempfile.TemporaryDirectory(prefix='swagvault-integration-') as scratch:
@@ -554,16 +554,16 @@ def main(arguments=None):
         return setup(root, arguments)
     if tool not in ('tests', 'unittests', 'goldens', *WORKSPACES, *COMPILER_TOOLS):
         raise ValueError(f'unknown tool {tool!r}')
-    devmode = bool(arguments and arguments[0].lower() == 'dm')
-    if devmode:
+    safe = bool(arguments and arguments[0].lower() == 'safe')
+    if safe:
         arguments.pop(0)
     if tool != 'coverage' and arguments and arguments[0] in ('-h', '--help'):
         print(__doc__)
         print('Compiler suites: ' + ', '.join(COMPILER_SUITES))
         if tool == 'docs':
-            print('Usage: tool.py docs [dm] [--workspace std|reference] [--workspace-module NAME] [swc options]')
+            print('Usage: tool.py docs [safe] [--workspace std|reference] [--workspace-module NAME] [swc options]')
         elif tool == 'scripts':
-            print('Usage: tool.py scripts [dm] [run|smoke] [name] [swc options]')
+            print('Usage: tool.py scripts [safe] [run|smoke] [name] [swc options]')
         return 0
     keep_going = '--keep-going' in arguments
     arguments = [argument for argument in arguments if argument != '--keep-going']
@@ -588,8 +588,8 @@ def main(arguments=None):
     if test_pass == 'integrations' and arguments == ['--list']:
         list_integrations(source_root, windows=windows)
         return 0
-    default = default_compiler(root, devmode=devmode, windows=windows)
-    compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
+    default = default_compiler(root, safe=safe, windows=windows)
+    compiler = Path(os.environ.get('SWC_SAFE_COMPILER' if safe else 'SWC_COMPILER', str(default))).absolute()
     coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
     if not compiler.is_file() and not coverage_help:
         advice = '; build it with `tool.py swc`' if compiler == default else ''
@@ -599,7 +599,7 @@ def main(arguments=None):
     if tool == 'vault':
         return run_vault_integration(compiler, source_root, arguments, environment)
     if tool == 'coverage':
-        stages = coverage_stages(compiler, source_root, arguments, devmode=devmode, windows=windows)
+        stages = coverage_stages(compiler, source_root, arguments, safe=safe, windows=windows)
         # A nonzero coverage result records any failed owner while still running its peers.
         if any(VULKAN_TAG in stage.command for stage in stages):
             environment = vulkan_environment(environment)
@@ -618,12 +618,12 @@ def main(arguments=None):
         action = 'run'
         stages = script_stages(compiler, source_root, arguments)
     elif test_pass:
-        stages = test_pass_stages(compiler, source_root, test_pass, arguments, devmode=devmode, windows=windows)
+        stages = test_pass_stages(compiler, source_root, test_pass, arguments, safe=safe, windows=windows)
         action = 'smoke' if test_pass == 'smoke' else 'test'
         keep_going = keep_going or test_pass in ('goldens', 'integrations')
     elif tool == 'unittests':
         suite = arguments.pop(0) if arguments and not arguments[0].startswith('-') else None
-        stages = compiler_stages(compiler, source_root, suite, arguments, devmode=devmode, windows=windows)
+        stages = compiler_stages(compiler, source_root, suite, arguments, safe=safe, windows=windows)
     else:
         action = 'test' if tool == 'reference' else 'build'
         if arguments and arguments[0] in ('build', 'test', 'run', 'smoke'):

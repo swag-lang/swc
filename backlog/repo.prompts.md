@@ -12,7 +12,7 @@ watch"; its number works too.
 | Name | Campaign | Target |
 | --- | --- | --- |
 | `watch` | [1. Continuous watch of master](#1-continuous-watch-of-master-watch) | Judge each change as it lands on master, and get its regressions fixed |
-| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `release-safe` |
+| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Lead every benchmark program, and lower the run time that safety adds in `safe` |
 | `safety` | [3. Strict safety across all Swag code](#3-strict-safety-across-all-swag-code-safety) | Migrate all Swag code to strict safety, improve the compiler as needed, and make strict the default |
 | `compile-speed` | [4. Compilation speed](#4-compilation-speed-compile-speed) | The fastest thing that does this work |
 | `compile-memory` | [5. Compiler memory](#5-compiler-memory-compile-memory) | A fraction of the resident set, at the same speed |
@@ -30,7 +30,7 @@ applications, in substance and presentation alike; a formatter pass alone comple
 
 The compiler of every campaign is `swc`, written in Swag: its module is `std/modules/compiler` and its
 program is `tools/compiler/swc`. `python tools/tool.py swc` builds it with its predecessor, in release and in
-devmode, and the other commands of `tools/tool.py` use it. Open work of the compiler is in
+safe, and the other commands of `tools/tool.py` use it. Open work of the compiler is in
 [std.compiler.md](std.compiler.md).
 
 ## Common rules
@@ -149,7 +149,7 @@ by its own agent:
 
   - speed: the quality and the run time of the generated code in release, until Swag is ahead on
     100% of the programs of the benchmark;
-  - safety cost: the run time of the same programs in release-safe, and so the time that runtime
+  - safety cost: the run time of the same programs in safe, and so the time that runtime
     safety adds to release.
 
 Choose work by its impact on real callers and by how widely the mechanism applies.
@@ -188,17 +188,17 @@ eligibility fitted to one program, counts toward the target.
 
 TARGET OF THE SAFETY COST TRACK
 
-For each program, record the time in release, the time in release-safe and their ratio. Start
+For each program, record the time in release, the time in safe and their ratio. Start
 from the largest ratios and from the checks that execute most in real consumers. Lower the
-release-safe time: prove a check once in place of at each turn, remove one that the program
+safe time: prove a check once in place of at each turn, remove one that the program
 already decides, make the remaining ones cheaper, and let loops that carry checks keep the
 optimizations of release, such as vectors, unrolling and inlining.
 
-A check is removed only when a proof shows that it cannot fail. Every fault that release-safe
+A check is removed only when a proof shows that it cannot fail. Every fault that safe
 reports today is still reported, before the effect that it protects. Each batch that removes or
 moves a check comes with tests of both halves: a case that must still trap and a case whose check
 may go. Never lower the cost by turning a guard off, by adding an attribute or #wrap to the
-measured source, or by changing what release-safe means. A faster release must not be read as a
+measured source, or by changing what safe means. A faster release must not be read as a
 lower safety cost: state both times with the ratio.
 
 CHOOSE THE NEXT GAP
@@ -266,7 +266,7 @@ EVERY OPTIMIZATION SERVES EVERY PROGRAM
 
 An optimization that only reaches benchmark programs is forbidden, whatever its gain and however
 correct its proof. Before committing an optimization, build with the compiler of before and with
-the new one, in release and in release-safe, swc itself, the applications and the examples, and
+the new one, in release and in safe, swc itself, the applications and the examples, and
 compare the code. When none of these programs changes, drop the optimization. A counter in the
 new pass, printed by a throwaway build of the compiler, names the functions that it changed.
 Then write the same computation again as another ordinary program: other names, types, sizes and
@@ -302,7 +302,7 @@ while the agents work. It gives:
 
   - the programs where Swag is ahead, out of the total, and each program where it is not, with
     its ratio to the fastest reference;
-  - the time of release-safe over release, as the geometric mean, the median and the worst
+  - the time of safe over release, as the geometric mean, the median and the worst
     programs;
   - what changed since the previous report, the batches pushed, and the revision and date of the
     complete measurement that the figures come from. Say which gains that measurement does not
@@ -311,9 +311,9 @@ while the agents work. It gives:
 UPDATE THE BENCHMARK RESULTS
 
 The published results come only from a complete measurement: every program, in release, in
-release-safe and with every reference, on one revision of origin/master and one host, in one
+safe and with every reference, on one revision of origin/master and one host, in one
 run. Never replace some rows with a later measurement or mix revisions. If
-bench/codegen-benchmark/run.py cannot time release-safe in that run, teach it first.
+bench/codegen-benchmark/run.py cannot time safe in that run, teach it first.
 
 Make a complete measurement about every five retained batches, after a gain or a loss that
 changes the global result, and at the end. Each one updates reports/results.md and
@@ -327,7 +327,7 @@ WHEN THE CAMPAIGN ENDS
 The campaign ends when a complete measurement on the combined revision of both tracks shows
 Swag ahead on 100% of the programs, and its results are published and pushed. Until then,
 both tracks keep working: a round without a gain, a hard program or a small remaining gap is not
-a reason to stop. The safety cost track then finishes its batch and records what release-safe
+a reason to stop. The safety cost track then finishes its batch and records what safe
 still adds, program by program. Only a cutoff that the owner asked for, or an external blocker
 described precisely, stops the campaign earlier, and neither completes it.
 
@@ -410,7 +410,7 @@ code after this review.
 
 CORRECTNESS REFERENCE
 
-Validate planned speed work with the devmode swc, whose guards show an invalid access that the
+Validate planned speed work with the checked swc, whose guards show an invalid access that the
 release one hides. Use a recent green run as the correctness reference. swc builds itself, so
 three generations must also be identical, with one thread and with several.
 
@@ -457,7 +457,7 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
      removed without assigning a percentage or claiming a measured speedup. At a milestone,
      review accumulated changes for hidden CPU, memory, and generated-code tradeoffs; send any
      change that needs measurement to its owning campaign.
-  4. Before retaining a speed batch, use a focused check with the devmode swc that exercises it.
+  4. Before retaining a speed batch, use a focused check with the checked swc that exercises it.
      Broader checks follow the common milestone and risk rules.
   5. Keep failed experiments out of retained batches; summarize their reason briefly so the same
      dead end is not retried.
@@ -535,13 +535,13 @@ Make swc need a fraction of what it needs today, at the same speed. Memory is wh
 modules can compile at once, and it is what makes the difference between a language you can run as
 a script and one you cannot.
 
-Measure the peak of a `core` build in devmode with six workers, and of a hello build, before choosing a
+Measure the peak of a `core` build in safe with six workers, and of a hello build, before choosing a
 reduction. Compare production compilers on equivalent real or temporary
 sources when the artifact, toolchain state and work performed support the comparison.
 
 Targets:
 
-  - core build under 250 MB in devmode.
+  - core build under 250 MB in safe.
   - Hello world under 50 MB.
   - Use at most the peak memory of a comparable production compiler on matched source builds.
   - Compile time unchanged, measured, not assumed.
@@ -576,7 +576,7 @@ THE LOOP
   4. Measure peak AND wall time on the affected workload when the batch's benefit or speed cost
      cannot be established from source. Compare with a baseline from the same measurement session.
      A memory win that costs speed is not a win here.
-  5. At a measurement milestone, compare the devmode and release swc on the affected workloads as needed
+  5. At a measurement milestone, compare the checked and release swc on the affected workloads as needed
      for a quantitative campaign claim; record peak memory and wall time together.
 
 DO NOT STOP AT THE FIRST FAILURE
@@ -1035,7 +1035,7 @@ other compilers under equivalent build settings and workloads.
 The campaign may change compiler code, application Swag code, or Swag source in modules the apps
 use. Choose work by measured bytes in the final executable, not by source-line counts, object-file
 size, or an intermediate artifact alone. Keep each app's behavior and shipped features intact.
-Do not trade away execution speed or DevMode safety: bounds checks, runtime guards, diagnostics,
+Do not trade away execution speed or safety: bounds checks, runtime guards, diagnostics,
 and other safety behavior stay enabled in their intended configurations. An optimization is kept
 only when focused correctness checks pass and measurements show no reproducible runtime slowdown
 in affected consumers. Measure compilation time as well as binary size when the change adds
@@ -1069,7 +1069,7 @@ WORK IN FOCUSED CAMPAIGNS
      sections, linked modules, static data, generated code, or compiler output dominate the bytes.
      Prefer an opportunity that benefits both Linux and Windows or more than one official app.
   2. Make one coherent change at a time. Build only the affected Release consumers and run the
-     smallest focused correctness checks, including DevMode checks whenever safety behavior is
+     smallest focused correctness checks, including Safe checks whenever safety behavior is
      touched. Compare outputs and runtime on the same inputs. Broad app and module validation is a
      milestone after several retained batches, after a risky change, and before the final report.
   3. Keep a batch only when its byte savings are durable and its runtime and safety constraints
@@ -1082,7 +1082,7 @@ WORK IN FOCUSED CAMPAIGNS
 
 Continue while the requested time budget permits and a material, credible opportunity remains.
 Honor the requested cutoff. Leave the best validated revision integrated, report exact before/after
-sizes for all three apps on both systems, runtime and DevMode evidence, compilation-time effects,
+sizes for all three apps on both systems, runtime and Safe evidence, compilation-time effects,
 other-compiler comparisons, commits, and any unmeasured platform or open opportunity. Elapsed time
 alone does not complete the campaign.
 ```
@@ -1147,7 +1147,7 @@ Who checks what
    | --- | --- | --- |
    | swc check, builds of the workspaces, core with --debug | yes | yes, release only |
    | Functional tests, release | yes | yes |
-   | Functional tests, devmode | yes | no |
+   | Functional tests, safe | yes | no |
    | Goldens, rendered on the CPU | yes | no |
    | Smoke | yes | yes, release only |
    | Vulkan integrations, on lavapipe | yes | no |
@@ -1263,7 +1263,7 @@ Shared build and test pass
         python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
         python3 tools/tool.py std build core -bc release --debug
-     B. For release, then devmode:
+     B. For release, then safe:
         python3 tools/tool.py batches -bc <configuration>
         python3 tools/tool.py unittests -bc <configuration> --keep-going
         python3 tools/tool.py examples test -bc <configuration>
@@ -1294,7 +1294,7 @@ Failure diagnosis and reruns
 
    Use the equivalent tool.py commands on Linux. Reproduce on the failing host with the
    original program configuration. If a compiler defect is suspected, switch only the focused
-   reproducer to the devmode swc, which dm selects. Keep the same -bc value to test the
+   reproducer to the checked swc, which safe selects. Keep the same -bc value to test the
    same program configuration. Compare configurations on the focused reproducer when relevant.
    Confirm the correction in each affected configuration and resume from the affected stage.
    Use assertions and runner status to validate tests. Keep test code free of prints, log
@@ -1471,7 +1471,7 @@ For each coherent batch of related checks, in this order, and do not skip step 1
   5. Never silence a false positive by narrowing the check until it stops firing. That is how a
      check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
      say so as a finding and leave the check firing on what it can prove.
-  6. Before claiming a new always-on guarantee across the tree, run the relevant DevMode,
+  6. Before claiming a new always-on guarantee across the tree, run the relevant Safe,
      configuration, and Release sequences and confirm both firing cases and clean consumers.
 
 DO NOT STOP AT THE FIRST FAILURE
@@ -1502,9 +1502,9 @@ RULES
   - A language rule must reach the same verdict in every build configuration, so never branch it on
     something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
     property of the callee and behaves like a property of the build, and it made a view visible in
-    devmode and invisible in release. Ask what actually happened to the call instead of asking
+    safe and invisible in release. Ask what actually happened to the call instead of asking
     what was requested. Run the focused cases with
-    `-bc release` and `-bc devmode` explicitly.
+    `-bc release` and `-bc safe` explicitly.
   - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
     Measure it.
   - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the

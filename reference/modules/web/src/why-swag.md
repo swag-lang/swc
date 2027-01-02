@@ -123,8 +123,8 @@ what is a choice:
 | Static sanity proofs | `#[Swag.Sanity]`, `buildCfg.sanityGuards` | yes | none |
 | Runtime guards | `#[Swag.Safety]`, `buildCfg.safetyGuards` | no | measured per guard |
 
-Three build configurations exist. `devmode` keeps the runtime guards with optimized code,
-`release-safe` keeps them too, and `release` drops them for speed.
+Three build configurations exist. `safe` keeps the runtime guards with optimized code,
+`safe` keeps them too, and `release` drops them for speed.
 
 ## Compile time is the same language
 

@@ -61,7 +61,7 @@ private const Source = """
         work.add(name, String.join(Source, hasStop ? "const HasStop = true\n" : "const HasStop = false\n"))
         for engine in ["jit", "native"]
         {
-            for configuration in ["devmode", "release"]
+            for configuration in ["safe", "release"]
             {
                 let actual = work.run(Format.toString("run -f % -od out --engine % -bc %", name, engine, configuration))
                 let bytes  = cast([..] const u8, actual)

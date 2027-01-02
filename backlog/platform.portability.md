@@ -1040,7 +1040,7 @@ products.
 ### platform.portability.110 — The native tests can stop without completing
 
 - Tags: #bug #test #flaky #investigate #concurrency #linux
-- Evidence: on the merge 2193919251, one run of `python tools/tool.py unittests native -bc release-safe -j 1`
+- Evidence: on the merge 2193919251, one run of `python tools/tool.py unittests native -bc safe -j 1`
   on a loaded host of 4 processors stopped in the tests that run in memory. The last line was `event=start`
   of `scheduler_background.swg:128`, a test that leaves at once there, and nothing followed for 15 minutes.
   About 1,200 later complete runs of the same tests, in memory and as a file, did not stop, nor did as many

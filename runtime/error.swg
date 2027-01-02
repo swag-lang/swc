@@ -1049,7 +1049,7 @@ func __printPanicReport(message: maybe string, loc: SourceCodeLocation)
     }
 
     // The panic entry captures before calling a user hook. Capturing from the hook itself stops at
-    // the panic frame on Windows and loses the application caller, which made devmode reports no
+    // the panic frame on Windows and loses the application caller, which made safe reports no
     // more useful than release reports. A direct internal call still has a local fallback.
     var fallback: [64] maybe *void = cast(maybe *void, null)
     var trace = Swag.makeSlice(ref cxt.panicStack[0], cxt.panicStackCount)

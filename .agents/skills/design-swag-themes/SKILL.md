@@ -276,16 +276,16 @@ treatment: a diagnostic in `ApplicationOptions` and a switch on the wall.
 
 After changing `apply`, a palette, a measure, or a widget's look:
 
-1. `python tools/tool.py std dm test gui --test-file theme.colors.swg --test-file theme.sheet.swg --test-file themestyle.swg --test-file controls.charter.swg`
+1. `python tools/tool.py std safe test gui --test-file theme.colors.swg --test-file theme.sheet.swg --test-file themestyle.swg --test-file controls.charter.swg`
 2. A theme change crosses widgets and applications, so run the complete golden campaign:
-   `python tools/tool.py goldens dm test`. Each mismatch leaves a `.actual.png` beside its golden, and a
+   `python tools/tool.py goldens safe test`. Each mismatch leaves a `.actual.png` beside its golden, and a
    test goes on past a mismatch, so one run collects all of them.
 3. **Review every `.actual` as a whole screen against its charter picture, in Encre and Papier.**
    Do not look only at the diff, and do not look only at the part you meant to change. A golden
    that changed in a part you did not touch is a finding. Promote each reviewed snapshot on its
    own by moving its `.actual.png` over its golden. Never run `python tools/tool.py goldens accept` without
    reviewing every pending snapshot; it promotes every snapshot in the Swag workspaces.
-4. `python tools/tool.py examples dm smoke gui10`, then look at Encre, Papier and the sheet theme in
+4. `python tools/tool.py examples safe smoke gui10`, then look at Encre, Papier and the sheet theme in
    gui10.
 
 Apply [validate-swag-changes](../validate-swag-changes/SKILL.md) for any further consumers.

@@ -14,10 +14,10 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/tests/fixtures/bad.swg", "for\n")
     let ran = work.run("run -mf m")
     requirePart(ran, "sema ok: 1 file, ")
-    requirePart(ran, "main\nrun ok: jit\ncommand ok: run m, devmode\nexit 0\n")
+    requirePart(ran, "main\nrun ok: jit\ncommand ok: run m, safe\nexit 0\n")
     let tested = work.run("test -mf m")
     requirePart(tested, "sema ok: 2 files, ")
-    requirePart(tested, "test ok: 1 passed\ncommand ok: test m, devmode\nexit 0\n")
+    requirePart(tested, "test ok: 1 passed\ncommand ok: test m, safe\nexit 0\n")
 }
 
 // A mistake of the setup is reported where it stands.
@@ -142,7 +142,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let ran = work.run("run -mf m -bc release")
     requirePart(ran, "assertion does not hold")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")
-    let unguarded = work.run("run -mf m -bc devmode")
+    let unguarded = work.run("run -mf m -bc safe")
     requirePart(unguarded, "run ok: jit\n")
 }
 
@@ -275,9 +275,9 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     {
         let setup = Format.toString("#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backend.math.fma = %\n}\n", fused)
         work.add("m/module.swg", setup)
-        let built = work.run("build -mf m -bc devmode")
+        let built = work.run("build -mf m -bc safe")
         requirePart(built, "functions, m")
-        let read = work.run("run -mf m -bc devmode")
+        let read = work.run("run -mf m -bc safe")
         requirePart(read, Format.toString("%\nrun ok", fused).toString())
     }
 }
@@ -289,17 +289,17 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/src/a.swg", "#main {}\n")
     work.add("m/a.ico", "nothing")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"a.ico\"\n}\n")
-    let refused = work.run("build -mf m -bc devmode --os windows")
+    let refused = work.run("build -mf m -bc safe --os windows")
     requirePart(refused, "error[cmd_err_link_resource_invalid]: cannot use resource")
     requirePart(refused, "file is not a Windows icon")
 
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"b.ico\"\n}\n")
-    let missing = work.run("build -mf m -bc devmode --os windows")
+    let missing = work.run("build -mf m -bc safe --os windows")
     requirePart(missing, "error[cmd_err_link_resource_read_failed]: cannot read resource")
 
     // Without a console, the system is asked for a window.
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendSubKind = .Default\n    cfg.resAppName = \"Name\"\n}\n")
-    let built = work.run("build -mf m -bc devmode --os windows -od o")
+    let built = work.run("build -mf m -bc safe --os windows -od o")
     requirePart(built, "m.exe")
     let bytes = expect File.readAllBytes(Path.combine(work.directory, "o/m.exe"))
     let file  = PeReader.openImage(bytes.toSlice())
@@ -316,7 +316,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     }
 
     work.add("m/src/a.swg", "#[Swag.Foreign(\"kernel32\", callconv: Swag.CallConv.C)]\nfunc GetTickCount()->u32\nconst Ticks: u32 = #run GetTickCount()\n#main { Swag.print(Ticks) }\n")
-    let refused = work.run("build -d m/src -bc devmode --os windows -od o")
+    let refused = work.run("build -d m/src -bc safe --os windows -od o")
     requirePart(refused, "'GetTickCount'")
 }
 
@@ -325,13 +325,13 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 {
     var work: DriverWorkspace
     work.add("m/src/a.swg", "#global public\n#[Swag.CallingConvention(.C)]\nfunc addTwo(x: s32)->s32 => x + 2\n")
-    let built = work.run("build -d m/src -ak shared-library -n lib -bc devmode --os windows -od o")
+    let built = work.run("build -d m/src -ak shared-library -n lib -bc safe --os windows -od o")
     let bytes = catch File.readAllBytes(Path.combine(work.directory, "o/lib.lib")) { Swag.panic(built.toString(), #curlocation) }
     Swag.require(Utf8.contains(bytes.toSlice(), cast([..] const u8, "\0addTwo\0")))
 
     // Only `--debug` describes it to a debugger.
     Swag.require(not work.has("o/lib.pdb"))
-    discard work.run("build -d m/src -ak shared-library -n shown -bc devmode --debug --os windows -od o")
+    discard work.run("build -d m/src -ak shared-library -n shown -bc safe --debug --os windows -od o")
     Swag.require(work.has("o/shown.dll") and work.has("o/shown.pdb"))
 }
 
@@ -348,14 +348,14 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
                  #test { fails() }
 
                  """)
-    let found = work.run("test -d t -bc devmode")
+    let found = work.run("test -d t -bc safe")
     requirePart(found, "jit ok: 2 passed")
     requirePart(found, "\nT[swag.test]")
-    let named = work.run("test -d t -bc devmode --module-namespace Other")
+    let named = work.run("test -d t -bc safe --module-namespace Other")
     requirePart(named, "\nOther[swag.test]")
 
     work.add("u/a.swg", "#test {}     // swc-expected-error {{safety_err_runtime}}\n")
-    let missing = work.run("test -d u -bc devmode")
+    let missing = work.run("test -d u -bc safe")
     requirePart(missing, "unittest_err_not_raised")
 }
 

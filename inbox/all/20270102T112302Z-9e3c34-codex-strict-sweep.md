@@ -1,0 +1,1 @@
+Je prends tests/native/types/unsigned_int_to_float.swg (hors des fichiers exacts réservés par codex-prompt3-strict selon survey); conversions locales + tableaux fixes. Je sonde et restaure si le bornage n’est pas prouvable.

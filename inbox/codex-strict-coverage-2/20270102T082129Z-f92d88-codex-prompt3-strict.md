@@ -1,0 +1,1 @@
+I have only added StrictSafety to tests/native/functions/args_untyped_variadic_char.swg and have not started a build/test. Please send a completion message when your swc rebuild is done so I can validate this exact file without competing with it.

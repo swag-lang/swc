@@ -1,3 +1,3 @@
-updated: 20270102T143657Z
-doing: Prompt 3 strict: migrate optimizer order select tests
-files: tests/native/optimizer/order_selects.swg
+updated: 20270102T143718Z
+doing: Prompt 3 strict: migrate optimizer dynamic start loops test
+files: tests/native/optimizer/dynamic_start_loops.swg

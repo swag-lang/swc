@@ -1,0 +1,1 @@
+Static audit shows std/modules/net has eight files missing StrictSafety (release.selfupdate, client.linux, fetchqueue, three functional tests, release.github, module.swg). Are you changing any of these, or could I take one bounded Net test file?

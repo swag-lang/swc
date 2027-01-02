@@ -1,3 +1,3 @@
-updated: 20270102T112400Z
-doing: Prompt 3 strict: vérifier conversion aggregate et nullable dans tests/types
-files: tests/native/types/aggregate_struct_set_constant.swg
+updated: 20270102T112456Z
+doing: Prompt 3 strict: migrer un test exemple de switches par valeur
+files: tests/native/examples/switch_nested_ranges.swg

@@ -128,6 +128,8 @@ script writes its shaders this way. Prism itself keeps its texts, because a scen
   `Core.Math`.
 - **Positions.** `.StrictPosition` is the `invariant` of GLSL. A strict transform that calls `Swag.fusedMulAdd` costs
   nothing more than the free one, and both passes over a geometry then find the same bits.
+- **Points.** `.PointSize` is the side of the square that a pipeline of points draws around a vertex. The tiles of the
+  visibility buffer are such squares: over a tile of 8 by 8 pixels, two triangles shade 80 pixels for 64.
 - **Global variables.** `groupshared var` is shared by a workgroup. `tls var`, one copy for each thread on a CPU, is
   one copy for each invocation on a GPU. The optimizer makes a local variable of it once every call is expanded, so its
   numbers are in registers. A plain `var` can only be read.

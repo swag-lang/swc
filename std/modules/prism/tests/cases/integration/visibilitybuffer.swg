@@ -52,8 +52,9 @@ func largestChannelDistance(a, b: Pixel.Color)->s32
 // Saves both frames in the temporary directory as `prism-visibility-<name>-<path>.png`.
 func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Prism.Scene, camera: Prism.OrbitCamera, name: string)->VisibilityComparison
 {
-    const Width  = 160
-    const Height = 120
+    // Neither side is a multiple of a tile: the last ones pass the edges, by more and by less than their center.
+    const Width  = 163
+    const Height = 117
     let background = Vector4{0.025, 0.025, 0.03, 1}
 
     expect renderer.upload(scene)

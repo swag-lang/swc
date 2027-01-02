@@ -273,6 +273,7 @@ enum SpvDecoration: u32
 enum SpvBuiltIn: u32
 {
     Position             = 0
+    PointSize            = 1
     PrimitiveId          = 7
     FragCoord            = 15
     FrontFacing          = 17

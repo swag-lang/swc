@@ -231,6 +231,7 @@ enum IrFieldRole: u8
     StrictPosition     // The same, with the same bits in each shader that computes it alike
     Depth              // Depth of a fragment
     PrimitiveIndex     // Number of a triangle
+    PointSize          // Side of the square of a vertex
 }
 
 // Tells whether a role is one that the two stages find by a number.

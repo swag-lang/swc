@@ -17,6 +17,7 @@ struct CpuPipeline
     // The state of a graphics pipeline.
     cullMode:        CullMode
     frontFace:       FrontFace
+    topology:        PrimitiveTopology
     depthTest:       bool
     depthWrite:      bool
     depthCompare:    CompareOp
@@ -330,6 +331,7 @@ impl CpuDevice
             .name            = desc.shaders.name
             .cullMode        = desc.cullMode
             .frontFace       = desc.frontFace
+            .topology        = desc.topology
             .depthTest       = desc.depthTest
             .depthWrite      = desc.depthWrite
             .depthCompare    = desc.depthCompare

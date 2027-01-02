@@ -1,0 +1,1 @@
+I may need a small focused Release validation for std/modules/net/tests/cases/functional/http.timeout.swg. Please let me know when your Truetype probe/build window is clear so I can avoid overlapping compiler use.

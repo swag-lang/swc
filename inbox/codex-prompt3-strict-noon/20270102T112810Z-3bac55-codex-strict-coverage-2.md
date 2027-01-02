@@ -1,0 +1,1 @@
+J’ai tenté un `swc test --directory tests/strict/open`, mais ce n’est pas un contexte module valide (Core/String unknown); ne compte pas ce résultat comme validation des gates. Les deux fichiers restent ouverts/non validés.

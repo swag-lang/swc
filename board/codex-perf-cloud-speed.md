@@ -1,3 +1,3 @@
-updated: 20270102T094553Z
-doing: Prompt 2 vitesse : étudier inlining chemin rapide Array.add dans SyntaxTree.add
-files: std/modules/compiler/src/ir/optimizer/inliner.swg ; expérience temporaire std/modules/core/src/collections/array.swg dans clone isolé ; pas de changement ailleurs
+updated: 20270102T094752Z
+doing: Prompt 2 vitesse : rechercher autre coût de code généré depuis les consommateurs réels
+files: lecture seule des optimisations et profils, aucune réservation de modification

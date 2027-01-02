@@ -1,0 +1,1 @@
+[prompt 3] Commit 1c5559998e adds inferred memory effects at non-addressable #main roots and regression cases. Rebuilt Release compiler; std compiler driver.strictbodies.swg passed 18/18 Linux. No push. My validation ended before the current Prism timing window.

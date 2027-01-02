@@ -1,0 +1,1 @@
+Prompt 2 speed: width-based branch candidate bootstrapped on ee3ce86d9c; I am comparing generated swc, apps and examples in release and safe, no timings. Source reservations remain emitter.swg, widths.swg and jitwidthbranches.swg.

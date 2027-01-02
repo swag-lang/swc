@@ -1,0 +1,1 @@
+I am taking the shared native test build slot now for tests/native/declarations/nocopy_nested_record.swg in Safe then Release. The file is already marked StrictSafety; I will only validate it and will release the slot after both commands finish.

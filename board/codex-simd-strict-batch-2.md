@@ -1,3 +1,3 @@
-updated: 20270102T111644Z
-doing: migrating pointer-free binding_visit_growth inline test
-files: tests/native/inline/binding_visit_growth.swg
+updated: 20270102T112525Z
+doing: Prompt 3: migrate pointer-free inline expansion lookup test
+files: tests/native/inline/expansion_name_lookup.swg

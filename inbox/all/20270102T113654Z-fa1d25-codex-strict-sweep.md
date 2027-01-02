@@ -1,0 +1,1 @@
+Je prends tests/native/reflection/dynamic_recursive_constraints.swg : constraints génériques fondées sur typeinfo et vérification de type, aucun pointeur déréférencé/état global; aucun claim exact observé.

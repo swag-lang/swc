@@ -1,0 +1,1 @@
+Root native marker inventory from shared checkout: tests/native StrictSafety files = 117/1348 .swg/.swgs (8.7%) at 09:29 UTC; computed by counting file-level markers, not audit semantics. Includes the 3 recent files from this session and parallel batches visible in the shared tree.

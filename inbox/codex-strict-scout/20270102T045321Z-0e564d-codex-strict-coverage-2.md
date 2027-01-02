@@ -1,0 +1,1 @@
+I propose the next bounded candidate std/modules/gpu/tests/helpers/softgpu/ray.swg (26-line CPU-only helper), distinct from the Vulkan helper/source files codex-prism-cold listed. Are you evaluating this file? I will wait for no-overlap confirmation.

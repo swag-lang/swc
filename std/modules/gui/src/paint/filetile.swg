@@ -87,7 +87,7 @@ struct Options
 
         hoverOpacity:     f32 = 1     // Strength of the hovered background, from zero to one.
         selectionOpacity: f32 = 1     // Strength of the selection ring, from zero to one.
-        imageOpacity:     f32 = 1     // Strength of the texture, from zero to one; a custom preview applies its own.
+        imageOpacity:     f32 = 1     // Strength of the texture or of what a folder holds, from zero to one, over the icon that gives way; a custom preview applies its own.
     }
 }
 
@@ -183,11 +183,18 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
 
     if content.folder
     {
-        paintFolder(host, painter, imageRect, content)
+        paintFolder(host, painter, imageRect, content, options.imageOpacity)
     }
     else
     {
         painter.fillRoundRect(imageRect, radius, radius, colors.raised)
+
+        // The icon leaves under the picture that comes in, so the cell never goes blank.
+        if options.imageOpacity < 1 and content.texture.isValid()
+        {
+            paintIcon(painter, imageRect, content.icon, fadeColor(colors.faintText, 1 - options.imageOpacity))
+        }
+
         let custom = options.previewPainter and options.previewPainter(host, painter, imageRect)
         if not custom and content.texture.isValid()
         {
@@ -199,8 +206,7 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
         }
         else if not custom
         {
-            let icon = content.icon
-            icon.paint(painter, Math.round(imageRect.horzCenter() - icon.sizeX * 0.5), Math.round(imageRect.vertCenter() - icon.sizeY * 0.5), colors.faintText)
+            paintIcon(painter, imageRect, content.icon, colors.faintText)
             if content.placeholder.count != 0
             {
                 let font = host.theme().createDefaultFontFs(metrics.fileTile_FactsFontSize)
@@ -237,6 +243,13 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
     return false
 }
 
+// Paints the icon of a cell in the middle of its image area.
+private func paintIcon(painter: *Painter, rect: Math.Rectangle, icon: Icon, ink: Color)
+{
+    let glyph = icon
+    glyph.paint(painter, Math.round(rect.horzCenter() - glyph.sizeX * 0.5), Math.round(rect.vertCenter() - glyph.sizeY * 0.5), ink)
+}
+
 // Adds a folder outline to `path`: a body with rounded corners under a tab whose end falls at
 // 45 degrees, `tab` deep and spanning `share` of the width.
 private func folderPath(path: *LinePath, rect: Math.Rectangle, tab, share, radius, tabRadius: f32)
@@ -261,7 +274,7 @@ private func folderPath(path: *LinePath, rect: Math.Rectangle, tab, share, radiu
 }
 
 // Paints a folder in the image area: its silhouette, then what it holds in a small grid.
-private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, content: *const Content)
+private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, content: *const Content, opacity: f32)
 {
     let colors  = host.themeColors()
     let metrics = host.themeMetrics()
@@ -348,12 +361,12 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
             cell = Math.Rectangle{body.x + cast(f32, slot % 2) * (halfW + gap), body.y + cast(f32, slot / 2) * (halfH + gap), halfW, halfH}
         }
 
-        painter.fillRoundRect(cell, metrics.corner_Chip, metrics.corner_Chip, ground)
+        painter.fillRoundRect(cell, metrics.corner_Chip, metrics.corner_Chip, fadeColor(ground, opacity))
         if slot >= shown
         {
             let label = Format.toString("+%", content.held - shown)
             let width = Painter.measureStringSnapped(label, mono, deviceScale: host.deviceScale())
-            let ink   = colors.softText.withAlphaF32(FolderContentsOpacity)
+            let ink   = colors.softText.withAlphaF32(FolderContentsOpacity * opacity)
             painter.drawString(Math.round(cell.horzCenter() - width * 0.5),
                                mono.opticalLineTop(cell.vertCenter()),
                                label,
@@ -362,19 +375,19 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
             continue
         }
 
-        paintFolderItem(host, painter, cell, content.inside[slot], fit, pictureInset)
+        paintFolderItem(host, painter, cell, content.inside[slot], fit, pictureInset, opacity)
     }
 }
 
 // Paints one item a folder holds in its slot.
-private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle, item: FolderItem, fit: Fit, pictureInset: f32)
+private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle, item: FolderItem, fit: Fit, pictureInset, opacity: f32)
 {
     let colors  = host.themeColors()
     let metrics = host.themeMetrics()
     let radius  = metrics.corner_Chip
     if item.texture.isValid() and not item.folder
     {
-        paintImage(host, painter, cell, item.texture, fit, radius, item.source, FolderContentsOpacity, inset: pictureInset)
+        paintImage(host, painter, cell, item.texture, fit, radius, item.source, FolderContentsOpacity * opacity, inset: pictureInset)
         return
     }
 
@@ -391,14 +404,14 @@ private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle
         let small = Math.Rectangle{Math.round(cell.horzCenter() - width * 0.5), Math.round(cell.vertCenter() - height * 0.5), width, height}
         var path: LinePath
         folderPath(ref path, small, Math.round(height * 0.16), metrics.fileTile_FolderShare + 0.05, radius * 0.5, radius * 0.5)
-        painter.fillPath(ref path, colors.fileKind_Folder.withAlphaF32(FolderContentsOpacity))
+        painter.fillPath(ref path, colors.fileKind_Folder.withAlphaF32(FolderContentsOpacity * opacity))
         return
     }
 
     if item.icon.isValid() and item.icon.sizeX <= cell.width and item.icon.sizeY <= cell.height
     {
         let glyph = item.icon
-        let ink   = colors.faintText.withAlphaF32(FolderContentsOpacity)
+        let ink   = colors.faintText.withAlphaF32(FolderContentsOpacity * opacity)
         glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5), Math.round(cell.vertCenter() - glyph.sizeY * 0.5), ink)
     }
 }

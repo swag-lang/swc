@@ -112,3 +112,53 @@ impl IWnd for FileTileStackProbe
         Swag.require(probe.painted)
     }
 }
+
+struct FileTileArrivalProbe
+{
+    using wnd: Wnd
+    picture:   Texture
+    opacity:   f32 = 1
+    folder:    bool
+}
+
+impl IWnd for FileTileArrivalProbe
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        var inside: [1] FileTile.FolderItem
+        inside[0].texture = .picture
+        var content = FileTile.Content{name: "Preview", texture: .folder ? Texture{} : .picture}
+        content.folder = .folder
+        content.held   = 1
+        content.inside = inside[0 until 1]
+        FileTile.paint(me, evt.paintContext.painter, {20, 10, 120, 90}, ref content, FileTile.Options{showCaption: false, imageOpacity: .opacity})
+    }
+}
+
+// A picture comes in over its cell, alone or among what a folder holds.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(160, 120)
+    defer host.shutdown()
+    var pixels = Image.create(32, 32, .BGR8)
+    pixels.fill(Argb.White)
+    let probe = Wnd.create!{FileTileArrivalProbe}(ref host.root, {0, 0, 160, 120})
+    probe.picture = host.app.renderer.addImage(pixels)
+    for folder in [false, true]
+    {
+        probe.folder = folder
+        var levels: [3] u8
+        for opacity, index in [0.0, 0.5, 1.0]
+        {
+            probe.opacity = opacity
+            probe.invalidate()
+            let image = host.renderSettled()
+            levels[index] = image.pixelColor(80, 60).g
+        }
+
+        Swag.require(levels[0] < levels[1] and levels[1] < levels[2])
+    }
+
+    host.app.renderer.removeTexture(ref probe.picture)
+}

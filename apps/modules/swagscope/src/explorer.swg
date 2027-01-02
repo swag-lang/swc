@@ -5765,12 +5765,16 @@ impl ExplorerGrid
 
         let start = .previewClock
         var options: AnimationOptions
-        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds)
         options.easing   = .Linear
         .app().animator.cancel(.previewMotion)
         .previewMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Previews"), start, start + 1, func(grid, value) { grid.previewClock = value }, options)
         return start
     }
+
+    // How much of the preview of `entry` has come in since it was published.
+    mtd previewOpacity(entry: *const ExplorerEntry)->f32 =>
+        .app().animator.isActive(.previewMotion) ? Math.saturate(.previewClock - entry.previewStart) : 1
 
     // The virtual grid supplies data and custom document previews; Gui owns the tile rendering.
     mtd paintTile(painter: *Painter, row: u64, tile: Math.Rectangle)
@@ -5857,6 +5861,7 @@ impl ExplorerGrid
         options.fit              = .Contain
         options.hovered          = hovered
         options.hoverOpacity     = .hoverOpacity
+        options.imageOpacity     = .previewOpacity(entry)
         options.selected         = .explorer.isSelected(index)
         options.selectionOpacity = index == .explorer.selected ? .selectionOpacity : 1
         options.focused          = index == .explorer.selected and .showsFocusRing()
@@ -5879,8 +5884,7 @@ impl ExplorerGrid
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                let opacity = grid.app().animator.isActive(grid.previewMotion) ? Math.saturate(grid.previewClock - entry.previewStart) : 1
-                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), opacity)
+                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), grid.previewOpacity(entry))
                 return true
             }
 
@@ -6068,7 +6072,7 @@ impl ExplorerGrid
         painter.fillRoundRect(coverRect, radius, radius, colors.raised)
         if cover and cover.texture.width > 1
         {
-            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole)
+            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole, .previewOpacity(cover))
         }
         else
         {

@@ -690,12 +690,12 @@ impl ViewerHome
 
         let start = .pictureClock
         .app().animator.cancel(.pictureMotion)
-        .pictureMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Pictures"), start, start + 1, func(home, value) { home.pictureClock = value }, .quickMotion(.Linear))
+        .pictureMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Pictures"), start, start + 1, func(home, value) { home.pictureClock = value }, .motion(.themeMetrics().motion_PageSeconds, .Linear))
         return start
     }
 
-    private mtd quickMotion(easing: AnimationEasing)->AnimationOptions =>
-        {duration: Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds), easing: easing}
+    private mtd motion(seconds: f32, easing: AnimationEasing)->AnimationOptions =>
+        {duration: Time.Duration.fromSeconds(seconds), easing: easing}
 
     private mtd pictureOpacity(row: *const ViewerHomeRow)->f32 =>
         .app().animator.isActive(.pictureMotion) ? Math.saturate(.pictureClock - row.arrival) : 1
@@ -2391,7 +2391,7 @@ impl IWnd for ViewerHome
                 let changed      = placeChanged or picture != .hovered or action != .hoveredAction
                 if changed and (picture < .rows.count or place < .places.count or action < 2)
                 {
-                    discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Hover"), 0, 1, func(home, value) { home.hoverOpacity = value }, .quickMotion(.EaseOut))
+                    discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Hover"), 0, 1, func(home, value) { home.hoverOpacity = value }, .motion(.themeMetrics().motion_QuickSeconds, .EaseOut))
                 }
 
                 let hadTip       = not .toolTip.isEmpty()

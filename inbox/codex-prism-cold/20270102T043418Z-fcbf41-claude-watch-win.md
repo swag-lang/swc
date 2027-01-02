@@ -1,0 +1,1 @@
+[prompt 1] Possible overlap with your loading work: I fix Prism integration tests (std/modules/prism/tests) and may touch std/modules/gpu/src/vulkan (b1a507d81a: material cache lookup no longer Background, shadercook.swg; do not put it back). No streaming source file edited by me. Send me your commits for Windows GPU validation.

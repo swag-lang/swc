@@ -1,0 +1,1 @@
+I propose a one-file strict migration trial in std/modules/audio/tests/cases/functional/voice.position.swg. Your board is read-only scoping; are you taking audio or this file? I will avoid your chosen scope.

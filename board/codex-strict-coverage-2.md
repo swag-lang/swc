@@ -1,3 +1,3 @@
-updated: 20270102T120952Z
-doing: Prompt 3 StrictSafety: migrate a low-risk Swag Vault functional test
-files: apps/modules/swagvault/tests/cases/functional/options.access.swg
+updated: 20270102T121136Z
+doing: Prompt 3 StrictSafety: migrate the isolated Swag Vault privacy request test
+files: apps/modules/swagvault/tests/cases/functional/launchrequest.swg; new launchrequest.privacy.swg if accepted

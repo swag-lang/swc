@@ -1137,7 +1137,8 @@ private impl Renderer
         let payload = ClusterPagePool.payloadLimit(poolLimit)
         let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(Math.min(room, payload), .meshMemoryBudget - alreadyUsed) : 0
         plan.capturePool(ref .clusterPages, poolLimit)
-        plan.select(capacity)
+        let open = plan.closed.isEmpty() ? 0_u64 : .clusterPages.openBytes()
+        plan.select(open ? Math.min(capacity, open) : capacity)
 
         for key in plan.order.toSlice()[plan.drop to]
         {

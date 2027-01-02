@@ -353,6 +353,17 @@ impl StreamedMesh
         let coarsest = cast(u32, .levels.count - 1)
         return .traced ? coarsest : Math.min(.proxy, coarsest)
     }
+
+    // The next finer level when its read is asked for or it fills its buffers, NoLevel otherwise.
+    mtd const arriving()->u32
+    {
+        let count = cast(u32, .levels.count)
+        let next  = Math.min(.resident, count)
+        return next and .levels[next - 1].request.isValid() ? next - 1 : NoLevel
+    }
+
+    // Finest level a plan keeps when a view that wanted it a moment ago does not ask for it ([[MeshPlanEntry.held]]).
+    mtd const held()->u32 => Math.min(.resident, .arriving())
 }
 
 internal impl StreamedMesh

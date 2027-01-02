@@ -12,7 +12,10 @@ struct StreamingScheduler
     stagingBudget:  Streaming.StagingBudget
     profileCapture: maybe *ProfileSnapshot
     memoryWork:     Swag.Work
-    heaps:          DeviceMemory
+    heaps:          DeviceMemory                       // The last finished measure.
+    committed:      [MaxDeviceMemoryHeaps] u64         // What the device had committed when it was asked for.
+    nextHeaps:      DeviceMemory                       // The measure the worker writes.
+    nextCommitted:  [MaxDeviceMemoryHeaps] u64
     nextSample:     u64
     nextService:    u64
 }
@@ -40,7 +43,8 @@ impl StreamingScheduler
         where result from me or name => .profileCapture?.beginWork(name) orelse ProfileWork{}
 
     // Heap telemetry is independent of request scheduling. Reuse the last valid sample while
-    // the driver is measuring, while the device allocator enforces its hard memory limit.
+    // the driver is measuring, with what the device has committed and released since, while the
+    // device allocator enforces its hard memory limit.
     mtd sampleMemory(device: *VulkanDevice, previous: DeviceMemory)->DeviceMemory
         where .memoryWork keeps device
     {
@@ -49,21 +53,25 @@ impl StreamingScheduler
             return device.accountHeapUsage(previous)
         }
 
-        if .memoryWork.isPending()
+        if not .memoryWork.isPending()
         {
-            return previous
+            if .nextHeaps.heapCount
+            {
+                .heaps     = .nextHeaps
+                .committed = .nextCommitted
+            }
+
+            let now = Time.monotonicMilliseconds()
+            if now >= .nextSample
+            {
+                .nextSample    = now + 100
+                .nextCommitted = device.heapCommitments()
+                let scheduler = me
+                .memoryWork.submit(func|scheduler, device|() { scheduler.nextHeaps = device.queryHeaps() }, .Background)
+            }
         }
 
-        let memory = .heaps.heapCount ? .heaps : previous
-        let now    = Time.monotonicMilliseconds()
-        if now >= .nextSample
-        {
-            .nextSample = now + 100
-            let scheduler = me
-            .memoryWork.submit(func|scheduler, device|() { scheduler.heaps = device.queryHeaps() }, .Background)
-        }
-
-        return memory
+        return .heaps.heapCount ? .heaps.since(.committed, device.heapCommitments()) : previous
     }
 }
 

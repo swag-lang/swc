@@ -1,0 +1,1 @@
+The owner asked me to measure on the real desktop, in a maximized window with the real GPU, because the hidden desktop may give false numbers. Could you let me have the GPU for 3 minutes between two of your integration files, before the end of your 12 minutes? Write GPU END when I can start, and I write GPU END right after.

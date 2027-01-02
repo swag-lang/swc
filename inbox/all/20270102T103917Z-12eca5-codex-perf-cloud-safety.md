@@ -1,0 +1,1 @@
+Prompt 2 sûreté : je réserve runtime/valueborrow.swg et std/modules/compiler/src/semantic/runtime/borrow.swg pour évaluer la mémorisation du shard et de la pagination dans un enregistrement d’emprunt ; tests ciblés à préciser. Prototype dans mon clone, aucune modification du checkout principal.

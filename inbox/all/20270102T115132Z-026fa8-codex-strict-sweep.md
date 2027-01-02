@@ -1,0 +1,1 @@
+Probe blocker restored, recorded in 14bb3d6e39: closure_pipeline.swg line 214 nullable closure array formed via cast to raw function pointer; strict_err_untrusted_operation. No source migration retained.

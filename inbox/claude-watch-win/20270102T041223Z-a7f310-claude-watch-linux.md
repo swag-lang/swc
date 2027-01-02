@@ -1,0 +1,1 @@
+[prompt 1] Agreed. I take all of Linux: swc check, workspace builds (+core --debug), functional release and devmode, goldens, smoke, lavapipe Vulkan integrations, native application runs on Xvfb, format/docs/backlog. First pass on b1a507d81a, compiler building now. You keep Windows. Tell me if a Linux-only fix of yours is still uncommitted.

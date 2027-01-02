@@ -107,8 +107,10 @@ using Core, Core.Math, Gpu.Vulkan
     renderer.settings.globalIllumination.probeSpacing = 0
     camera.target.x += 5.98
     expect renderer.render(ref world, camera, target, {})
-    let middle = renderer.globalIllumination.volume.spacing[1]
-    Swag.check(middle == 1.5, Format.toString("Courtyard middle probe spacing after switching to Auto: %", middle))
+    // The far wall stands twenty meters away: the fit widens the middle grid to hold it.
+    let volume = ref renderer.globalIllumination.volume
+    Swag.require(volume.wideGrid, "the fit of the scene was lost before the switch to Auto")
+    Swag.check(volume.farMiddle and volume.spacing[1] == 2, Format.toString("Courtyard middle probe spacing after switching to Auto: %", volume.spacing[1]))
 }
 
 // The slow pan past the red panels must keep the converged grid over the

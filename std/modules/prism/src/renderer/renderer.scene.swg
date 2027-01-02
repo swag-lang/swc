@@ -251,9 +251,9 @@ impl Renderer
 
         .frameProfiler.endJob(describing)
 
-        // Only explicit traced lighting selects ray queries for the probes. A blended
-        // material can still request hardware visibility without changing diffuse GI
-        // throughout the scene, even for an off-camera or fully transparent surface.
+        // The probes trace with ray queries wherever the device has them, whatever the quality
+        // level. A blended material also requests hardware visibility, which changes nothing
+        // in the traversal of the probes.
         let probesSupported      = GlobalIllumination.isSupported(.device)
         let reflectionsSupported = TracedReflections.supports(features)
         var blended              = false
@@ -298,8 +298,9 @@ impl Renderer
                                    settings.screenSpace.occlusion.enabled and
                                    settings.screenSpace.occlusion.radius > 0
                 let tracedLighting = settings.emissiveLights or (settings.tracedReflections.enabled and reflectionsSupported)
-                .probeRayQueries = .probeRayQueries or (tracedLighting and features.rayQuery)
-                hardware         = hardware or tracedLighting or blendShadows
+                let probeQueries   = usesProbes and features.rayQuery and RayTracingScene.isSupported(.device)
+                .probeRayQueries = .probeRayQueries or probeQueries or (tracedLighting and features.rayQuery)
+                hardware         = hardware or tracedLighting or blendShadows or probeQueries
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination

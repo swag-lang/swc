@@ -77,7 +77,7 @@ func studioSettings()->RenderSettings
     var lit = studioSettings()
     lit.globalIllumination.enabled = true
     let probes = studioDump(lit)
-    Swag.require(probes != base and probes.contains("\"probe trace\""))
+    Swag.require(probes != base and probes.contains("\"probe trace (hardware)\""))
 
     var fog = studioSettings()
     fog.screenSpace.enabled   = true

@@ -324,7 +324,10 @@ private impl RenderSettings
         .globalIllumination.enabled      = true
         .globalIllumination.raysPerProbe = advanced ? 128 : 64
         .screenSpace.diffuse.enabled     = true
-        .screenSpace.diffuse.finalGather = advanced ? .Adaptive : .Off
+
+        // The probes alone leave dark holes and blotches where walls hide them. Medium gathers too, so that the levels
+        // light a room the same way.
+        .screenSpace.diffuse.finalGather = low ? .Off : .Adaptive
         .screenSpace.diffuse.resolution  = .Half
         .screenSpace.diffuse.iterations  = low ? 16 : 32
 

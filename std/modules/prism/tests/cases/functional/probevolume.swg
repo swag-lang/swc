@@ -981,3 +981,20 @@ func unfold(p: Vector2)->Vector2
 
     Swag.require(volume.spacing[1] == 1.5)
 }
+
+// A camera that looks at a distant object keeps the middle grid fine: the grid around the focus already holds what it sees.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({}, automatic: true)
+    let building = Bounds{min: {-50, -4, -50}, max: {50, 8, 50}}
+    var focus    = ProbeFocus{{0, 2, -18}, 7, 3.5, 18}
+    focus.farOffset.z = -3
+    for _ in 7
+    {
+        volume.adapt(focus, false, building)
+        volume.follow({0, 1.6, 0}, building)
+    }
+
+    Swag.require(volume.spacing[1] == 1.5)
+}

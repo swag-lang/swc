@@ -2342,9 +2342,9 @@ func refreshPictureSubtitle(view: *Film.Panel)
     let view   = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
     var found = 0_u32
-    for ref row in view.information.rows where row.field == .Track
+    for ref row in view.information.rows where row.field == .Track and Utf8.contains(row.value.toString(), "mp4x")
     {
-        Swag.require(Utf8.contains(row.value.toString(), "mp4x") and Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
+        Swag.require(Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
         found += 1
     }
 
@@ -2378,4 +2378,41 @@ func refreshPictureSubtitle(view: *Film.Panel)
     view = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
     waitForVideoFrame(view)
     Swag.require(view.video.programNumber() == 10 and view.video.audioTrackCount() == 1)
+}
+
+// The sheet gives each declared track its native identity and flags, the picture included.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 240)
+    let result = openTestViewer(Film.viewerPlugin(), ref host.root, videoMatroskaFixturePath())
+    let view   = assume cast(*Film.Panel, result.view)
+    waitForVideoFrame(view)
+
+    var expected: Array!{String}
+    for index in view.video.trackCount()
+    {
+        let track = unwrap view.video.track(index)
+        if track.kind == .Picture or track.kind == .Sound
+        {
+            Swag.require(track.id != 0)
+            expected.add(Format.toString("ID %", track.id))
+        }
+    }
+
+    Swag.require(expected.count == 3)
+    var rows: String
+    for ref row in view.information.rows where row.field == .Track
+    {
+        rows += row.value.toString()
+        rows += "\n"
+    }
+
+    for id in expected
+    {
+        Swag.require(Utf8.contains(rows, id.toString()), rows)
+    }
+
+    Swag.require(Utf8.contains(rows, Film.texts().ui_TrackDefault), rows)
+    Swag.require(Utf8.contains(rows, "V_MPEG4/ISO/AVC"), rows)
 }

@@ -491,6 +491,31 @@ private impl Panel
     }
 }
 
+// Adds what the container declares of one track: its own identity and the flags it carries.
+private func addTrackFacts(measures: *Array!{String}, info: maybe *const TrackInfo)
+{
+    if not info
+    {
+        return
+    }
+
+    let strings = texts()
+    if info.id
+    {
+        measures.add(Format.toString(strings.ui_TrackId, info.id))
+    }
+
+    if info.isDefault
+    {
+        measures.add(String.from(strings.ui_TrackDefault))
+    }
+
+    if info.isForced
+    {
+        measures.add(String.from(strings.ui_TrackForced))
+    }
+}
+
 private func isoBmffBrandText(id: u32, quotePadding = false)->String
 {
     var brand: String
@@ -1356,6 +1381,31 @@ private impl Panel
             data.add(.Bitrate, bitrate)
         }
 
+        // The picture tracks the container declares, numbered apart from its native identities.
+        var pictureNumber = 0_u64
+        for index in .video.trackCount()
+        {
+            let track = unwrap .video.track(index)
+            if track.kind != .Picture
+            {
+                continue
+            }
+
+            pictureNumber += 1
+            var measures: Array!{String}
+            let language = knownLanguage(track.language)
+            var name     = String.from(track.title)
+            if name.isEmpty()
+            {
+                name = Format.toString(texts().ui_PictureTrackNumber, pictureNumber)
+                measures.add(language)
+            }
+
+            measures.add(String.from(track.codecId))
+            addTrackFacts(ref measures, track)
+            data.addTrack(pictureNumber, name, joinMeasures(measures.toSlice()))
+        }
+
         // One row per track: its name, then what it is in mono. An undetermined language says nothing.
         let silent = .unheardTracks()
         if audio or not silent.isEmpty()
@@ -1386,6 +1436,7 @@ private impl Panel
             measures.add(String.from(Sound.encodingText(track.sampleEncoding())))
             measures.add(Format.toString("% Hz", track.sampleRateHz()))
             measures.add(channelsText(cast(u32, track.numChannels())))
+            addTrackFacts(ref measures, .video.audioTrackInfo(index))
             data.addTrack(index + 1, name, joinMeasures(measures.toSlice()))
         }
 
@@ -1401,12 +1452,16 @@ private impl Panel
                 name = language.isEmpty() ? trackText(number) : language
             }
 
-            data.addTrack(number, name, joinMeasures([String.from(track.codecId), String.from(obstacleText(track.obstacle))]))
+            var measures: Array!{String}
+            measures.add(String.from(track.codecId))
+            measures.add(String.from(obstacleText(track.obstacle)))
+            addTrackFacts(ref measures, track)
+            data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
         // as the track menu lists them; an attached file says where it comes from.
-        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string)
+        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string, info: maybe *const TrackInfo)
         {
             var measures: Array!{String}
             let language = knownLanguage(languageTag)
@@ -1422,6 +1477,7 @@ private impl Panel
 
             measures.add(String.from(format))
             measures.add(String.from(origin))
+            addTrackFacts(ref measures, info)
             data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
 
@@ -1435,17 +1491,17 @@ private impl Panel
         {
             if let track = .video.subtitleTrack(index)
             {
-                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "")
+                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "", .video.subtitleTrackInfo(index))
             }
             else if let pictures = .video.pictureSubtitleTrack(index - .video.subtitleTrackCount())
             {
-                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "")
+                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "", .video.pictureSubtitleTrackInfo(index - .video.subtitleTrackCount()))
             }
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
-            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar)
+            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar, null)
         }
 
         .information = #move data

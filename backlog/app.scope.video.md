@@ -172,9 +172,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
   On the [published Echo clip](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/echo-hereweare.mp4),
   mpv and FFprobe identify the native AAC and AVC track IDs as 1 and 2 and their authored
-  language as `eng`. The sheet lists sound tracks by viewer ordinal with title or language, codec,
-  rate and channels, but not the native ID that `Video.TrackInfo.id` publishes, and it has no
-  per-track row for the picture.
+  language as `eng`. The sheet lists picture, sound and subtitle tracks with the native ID and the
+  default and forced flags the container declares.
   Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
   stream IDs, picture-track languages, dispositions, tags, attachments and decoder warnings remain
   incomplete.
@@ -182,10 +181,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: show the native ID and the default and forced flags that `Reader.audioTrackInfo` and
-  `Reader.track` publish, add the picture track's row, preserving the distinction between native IDs and viewer ordinals. Use the same stream
-  grouping for the remaining facts and verify their ownership on files with several audio or picture
-  tracks.
+- Next: use the stream grouping of the track rows for the remaining facts and verify their
+  ownership on files with several audio or picture tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.

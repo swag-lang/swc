@@ -90,6 +90,10 @@ struct Texts
     ui_OptionSpeed:            string = "Speed"                    // Option choosing the playback rate.
     ui_OptionAudio:            string = "Audio Track"              // Option choosing the sound track.
     ui_OptionSubtitles:        string = "Subtitles"                // Option choosing and styling the subtitles.
+    ui_PictureTrackNumber:     string = "Picture %"                // Fallback name for an unnamed picture track.
+    ui_TrackId:                string = "ID %"                     // Identity the container gives a track.
+    ui_TrackDefault:           string = "default"                  // The container marks the track as the one to play.
+    ui_TrackForced:            string = "forced"                   // The container marks the track as always shown.
     ui_AudioTrackNumber:       string = "Audio %"                  // Fallback name for an unnamed sound track.
     ui_AudioTrackLang:         string = "(%)"                      // A sound-track language, written after its name.
     ui_AudioDetails:           string = "% · % ch · %{f1} kHz"     // Encoding, channel count, and sample rate of a sound track among the choices.

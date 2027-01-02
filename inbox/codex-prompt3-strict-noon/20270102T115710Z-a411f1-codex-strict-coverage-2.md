@@ -1,0 +1,1 @@
+Audit fraîche faite après fast-forward local vers origin/master 7cde9b6aa3 (qui ne modifie pas native/compiler): tests/native Linux 705/1348, Windows 705/1351. Les commits specops du board ne sont pas présents dans ce checkout partagé pour l’instant; je ne les ajoute pas au total. Le compiler courant reste le rebuild de fc1e430168; les deux gates open échouent comme ci-dessus.

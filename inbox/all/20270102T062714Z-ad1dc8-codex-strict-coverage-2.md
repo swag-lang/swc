@@ -1,0 +1,1 @@
+Taking the color split: moved the StrConv.parseValue test unchanged into color.parsevalue.swg with an explicit raw-destination explanation; color.swg now carries the StrictSafety marker. Validating both files in the next focused pass.

@@ -769,3 +769,54 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
     let tags = SoundTags.read(path, SoundTagReadFlags.Picture | .OggComments)
     Swag.require(tags.isEmpty() and tags.picture.isEmpty() and tags.oggComments.isEmpty())
 }
+
+// The ID3v1 trailer of an MP3 file names what its ID3v2 tag does not, in Latin-1.
+#test
+{
+    var trailer: [128] u8
+    func put(trailer: [..] u8, at: u64, text: string)
+    {
+        for byte, index in text
+        {
+            trailer[at + index] = byte
+        }
+    }
+
+    put(trailer, 0, "TAG")
+    put(trailer, 3, "Syst")
+    trailer[7] = 0xE8     // è in ISO-8859-1.
+    put(trailer, 8, "me   ")
+    put(trailer, 33, "Skizofonik")
+    put(trailer, 63, "Demo")
+    put(trailer, 93, "2006")
+    trailer[126] = 7
+
+    // Without any ID3v2 tag, then after one that only names the artist.
+    for tagged in [false, true]
+    {
+        var file: Array!{u8}
+        if tagged
+        {
+            var frames: Array!{u8}
+            var artist: Array!{u8}
+            artist.add(3_u8)
+            artist.add(cast([..] const u8, "Satie"))
+            appendId3Frame(ref frames, "TPE1", artist.toSlice())
+            file.add(cast([..] const u8, "ID3"))
+            file.add([3_u8, 0, 0, 0, 0, 0, cast(u8, frames.count)])
+            file.add(frames.toSlice())
+        }
+
+        file.add([0xFF_u8, 0xFB, 0x90, 0x00])
+        file.add(trailer)
+
+        let fileName = audioTempPath("tags-v1", "mp3")
+        defer discard catch File.delete(fileName)
+        discard expect File.writeAllBytes(fileName, file.toSlice())
+
+        let tags = SoundTags.read(fileName)
+        Swag.require(tags.title == "Système" and tags.album == "Demo", tags.title)
+        Swag.require(tags.artist == (tagged ? "Satie" : "Skizofonik"), tags.artist)
+        Swag.require(tags.year == "2006" and tags.track == "7")
+    }
+}

@@ -163,10 +163,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Coin recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/found-sounds/coinshake2.wav)
   · [Guitar recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/guitar-fx/a-dive1.wav)
   · [Tom sample](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/drums/toms/synthkit-lotom.wav)
-  The first published Untrusted copy of Skizofonik's *System* has a 128-byte ID3v1 trailer
-  without an ID3v2 header. FFprobe and MediaInfo show `System`, `Skizofonik`, `Demo`, `2006`
-  and `Electronic`. Scope opens the audio and falls back to its filename.
-  [Published MP3](https://raw.githubusercontent.com/AlexNisnevich/untrusted/4adec80b325e2c4a6c828a39c8cc7bfa29b7aa04/music/Skizofonik_System.mp3)
+  An MP3 ID3v1 trailer fills the title, artist, album, year and track its ID3v2 tag leaves empty;
+  its genre and comment are not read, and the fields do not say which tag gave them.
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
@@ -176,8 +174,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
-  source. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
+- Next: identify the source of fields taken from the ID3v1 trailer. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
   keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
   alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded

@@ -1,3 +1,3 @@
-updated: 20270102T133123Z
-doing: Prompt 3 strict: probe owned error text limit test
-files: tests/native/flow/error_text_limit.swg
+updated: 20270102T133400Z
+doing: Prompt 3 strict: probe static member access test
+files: tests/native/declarations/static_member_in_method.swg

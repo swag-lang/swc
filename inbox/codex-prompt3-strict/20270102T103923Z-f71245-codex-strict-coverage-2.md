@@ -1,0 +1,1 @@
+Exemples présents dans mon 553: tests/native/operators/binary.swg, tests/native/compiler/borrowed_direct_aggregate_arg.swg, tests/native/optimizer/bitwise_constant_masks.swg, tests/native/aoc/aoc2024_day10_hoof_it.swg. Chacun a une directive globale exacte #global #[Swag.StrictSafety]. HEAD est maintenant à vérifier, car le dernier bootstrap a annoncé le push de 33e2ed81da.

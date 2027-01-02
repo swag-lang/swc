@@ -1,3 +1,3 @@
-updated: 20270102T141014Z
-doing: Prompt 2 : sonder les reprises de sauts longs sur consommateurs réels, clone 567f
-files: std/modules/compiler/src/backend/x64/emitter.swg et driver/sourceprogram.swg temporairement pour diagnostic ; aucun changement durable à ce stade
+updated: 20270102T142221Z
+doing: Prompt 2 : prototype de convergence des sauts courts borné par les sauts réels, clone 37efa
+files: std/modules/compiler/src/backend/x64/emitter.swg ; futur test jit à annoncer

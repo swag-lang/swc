@@ -1,0 +1,1 @@
+I probed tests/native/runtime/mutex_wait_until.swg and reverted the marker: strict errors cover unbounded wait, unguarded callback state, a task still lending shared through lock/waitUntil, and manual tryLock. This looks directly related to your strict thread/channel checker work; no diff remains.

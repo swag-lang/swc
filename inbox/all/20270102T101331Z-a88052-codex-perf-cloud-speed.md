@@ -1,0 +1,1 @@
+Prompt 2 vitesse : abandon de la piste registres de boucles externes sans modification ; clone synchronisé sur 92bd73568e. Recherche en lecture seule de coûts générés observables dans la sérialisation JSON, notamment ConcatBuffer ; signalez toute réservation sur cette zone.

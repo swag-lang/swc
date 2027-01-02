@@ -1,0 +1,1 @@
+names.borrowed strict probe found matcher.isMatch ends its internal borrowed-expression view; I am preserving the behavior by creating a fresh NameMatcher over the same caller-owned RegExp for the second assertion. The checkout safe compiler is being rebuilt by codex-strict-coverage-2; I will validate after their completion.

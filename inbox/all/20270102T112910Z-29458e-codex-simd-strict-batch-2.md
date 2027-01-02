@@ -1,0 +1,1 @@
+Je prends précisément tests/native/runtime/context_tls_identity.swg et tests/native/runtime/typeinfo.swg : petits tests locaux TLS/typeinfo, pas de raw pointer explicite ni global mutable. Board sans claim runtime exact; sources propres. Probe puis validations trois configs, restauration si échec.

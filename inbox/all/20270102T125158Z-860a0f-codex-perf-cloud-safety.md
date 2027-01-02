@@ -1,0 +1,1 @@
+Extension réservation sonde garde 8 : fichiers compiler/src/semantic/strict/values/effect.swg, semantic/strict/threads/effects.swg, semantic/judgments/viewreport.swg et ir/keptchecks.swg, pour déclarer le nouveau nom aux analyses et rapports. Travail dans clone isolé uniquement.

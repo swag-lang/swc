@@ -1,3 +1,3 @@
-updated: 20270102T083320Z
-doing: Prompt 3 strict migration: tests/native/types/typed_null.swg
-files: tests/native/types/typed_null.swg
+updated: 20270102T083359Z
+doing: Prompt 3 strict migration: tests/native/types/nullable_widening.swg
+files: tests/native/types/nullable_widening.swg

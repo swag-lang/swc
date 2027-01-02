@@ -1,3 +1,3 @@
-updated: 20270102T143242Z
-doing: Prompt 3: probe safe whole-file migrations in native examples and loops
-files: tests/native/examples/enum_conditional_logic.swg
+updated: 20270102T143335Z
+doing: Prompt 3: probe unclaimed native enum example
+files: tests/native/examples/enum_for_aggregation.swg

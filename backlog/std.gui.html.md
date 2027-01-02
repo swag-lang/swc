@@ -28,19 +28,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   `overflow-x: hidden` stays clipped, selection and links follow the region's scroll position,
   and its scroll gestures preserve the outer document offset.
 
-### std.gui.html.002 — Keep table row spans within their row group
-
-- Tags: #bug #conformance #rendering #html
-- Evidence: `layoutTable` places bounded positive `colspan` and `rowspan`, distributes intrinsic
-  width and height, and has functional tests for both. It flattens `thead`, `tbody` and `tfoot`
-  for placement and clamps a zero row span to one, losing the group boundary and the zero-span
-  rule. [HTML table processing model](https://html.spec.whatwg.org/multipage/tables.html#table-processing-model).
-- Next: retain row-group boundaries in placement and resolve `rowspan="0"` to the remaining
-  rows in that group while keeping numeric spans bounded.
-- Done when: fixtures cover adjacent row groups, zero and positive spans at their boundaries,
-  overflow handling, and the existing widths and heights of ordinary spans.
-- Related: std.gui.html.003
-
 ### std.gui.html.003 — Complete table sizing, spacing and borders
 
 - Tags: #feature #conformance #rendering #html
@@ -61,7 +48,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: fixed layout sizes columns from the first row and declarations, horizontal
   and vertical spacing separate borders as authored, collapsed borders resolve a shared
   edge once, and caption placement agrees with browser fixtures above and below the grid.
-- Related: std.gui.html.002, std.gui.html.014
+- Related: std.gui.html.014
 
 ### std.gui.html.004 — Complete grid line placement and track sizing
 
@@ -411,14 +398,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: the original five markers match Chromium, a nested list can select its own image,
   and a missing or disallowed URL uses the authored text fallback without changing item order.
 - Related: std.gui.html.010, std.gui.html.028
-
-### std.gui.html.043 — Keep thin borders visible at fractional positions
-
-- Tags: #bug #conformance #rendering #html
-- Evidence: some one-pixel borders disappear at fractional positions, as in the text boxes of
-  `viewer.pptx.typography.lines.paper.png`, which show only two or three of their four sides.
-- Next: snap thin borders to at least one device pixel, as browsers do.
-- Done when: a focused test covers it and that golden shows every side of its boxes.
 
 ### std.gui.html.044 — Refine the loading of host-supplied resources
 

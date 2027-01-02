@@ -28,118 +28,44 @@ func parseImageTag(text: string)->struct { alt: string, source: string, eat: u64
     return {alt: text[5 until altEnd], source: text[altEnd + 11 until sourceEnd], eat: sourceEnd + 6}
 }
 
+// Decodes the character reference starting at `start` into inline markup. CommonMark takes every
+// name of HTML5 and any number of at most seven decimal or six hexadecimal digits, each one closed
+// by its semicolon. Any other text keeps its `&`.
 func decodeEntity(source: string, start: u64)->struct { value: String, eat: u64 }
 {
     var result: #returntype
     result.value = "&"
     result.eat   = 1
-    if start >= source.count or source[start] != '&'
+
+    let entity = htmlDecodeEntity(source, start)
+    if not entity.eat or source[start + entity.eat - 1] != ';'
     {
         return result
     }
 
-    let close = Utf8.indexOf(source, ';'_rune, start + 1)
-    if close == Swag.U64.Max or close - start > 12
+    if source[start + 1] == '#'
     {
-        return result
+        // `&#1234567;` and `&#x123456;` are the longest.
+        if entity.eat > 10
+        {
+            return result
+        }
     }
 
-    let entity = source[start + 1 until close]
-    switch entity
+    result.value.clear()
+    for character in [entity.first, entity.second]
     {
-    case "amp":
-        result.value = "&"
-
-    case "lt":
-        result.value = "<<"
-
-    case "gt":
-        result.value = ">"
-
-    case "quot":
-        result.value = "\""
-
-    case "apos":
-        result.value = "'"
-
-    case "nbsp":
-        result.value = "\u00A0"
-
-    case "ndash":
-        result.value = "–"
-
-    case "mdash":
-        result.value = "—"
-
-    case "hellip":
-        result.value = "…"
-
-    case "bull":
-        result.value = "•"
-
-    case "copy":
-        result.value = "©"
-
-    case "reg":
-        result.value = "®"
-
-    case "trade":
-        result.value = "™"
-
-    default:
-        if entity.count < 2 or entity[0] != '#'
-        {
-            return result
-        }
-
-        let hexadecimal = entity.count > 2 and (entity[1] == 'x' or entity[1] == 'X')
-        let digits      = hexadecimal ? entity[2 to] : entity[1 to]
-        var number: u64
-        if hexadecimal
-        {
-            var parseErrorOutcome: Swag.Error
-            var parsed: #decltype(expect StrConv.parseX64(digits))
-            catch { parsed = try StrConv.parseX64(digits) } into parseErrorOutcome
-            let parseError = parseErrorOutcome.value()
-            if parseError != null or parsed.ovf or parsed.eat != digits.count
-            {
-                return result
-            }
-
-            number = parsed.value
-        }
-        else
-        {
-            var parseErrorOutcome: Swag.Error
-            var parsed: #decltype(expect StrConv.parseU64(digits))
-            catch { parsed = try StrConv.parseU64(digits) } into parseErrorOutcome
-            let parseError = parseErrorOutcome.value()
-            if parseError != null or parsed.ovf or parsed.eat != digits.count
-            {
-                return result
-            }
-
-            number = parsed.value
-        }
-
-        let character = cast(rune, number)
-        if not Utf8.isValidRune(character)
-        {
-            return result
-        }
-
         if character == '<'
         {
-            result.value = "<<"
+            result.value += "<<"
         }
-        else
+        else if character
         {
-            result.value.clear()
             result.value.append(character)
         }
     }
 
-    result.eat = close - start + 1
+    result.eat = entity.eat
     return result
 }
 

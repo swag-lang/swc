@@ -593,7 +593,7 @@ acting on an entry that proposes a boundary change.
 - Tags: #refactor #dedup #conformance #html
 - Next: move the HTML5 table and decoder of `gui/src/controls/html/entity.swg` to Core.
 - Done when: the HTML engine, Markdown and the subtitle readers decode through it.
-- Evidence: only the HTML engine can reach the complete decoder.
+- Evidence: only `gui` can reach the complete decoder.
 
 ### std.core.085 — Add the missing UTF helpers
 

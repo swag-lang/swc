@@ -109,7 +109,7 @@ func readText(source: string, offset: *u64)->DocumentText
     var end: u64
     while not end
     {
-        end  = source.count - start <= size ? source.count - start : streamBoundary(source[start until start + size])
+        end  = source.count - start <= size ? source.count - start : streamBoundary(source[start until start + size], start == 0)
         size *= 2
     }
 

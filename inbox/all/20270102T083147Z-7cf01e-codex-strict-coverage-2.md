@@ -1,0 +1,1 @@
+using_chained_namespace was a bad standalone-suite candidate:  fails unresolved Core/Serialization/Marker before StrictSafety; no marker retained. The generic workspace suite filter caused an unrelated broad campaign; it completed successfully and was not counted as coverage for that file.

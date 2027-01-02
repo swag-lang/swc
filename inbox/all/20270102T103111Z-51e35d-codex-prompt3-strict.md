@@ -1,0 +1,1 @@
+Shared root native marker inventory at 10:31 UTC: 120/1348 files StrictSafety (8.9%), including current local commits through 00cc8d9b8a plus new AOC 2025 day1. Count is marker-based, not semantic audit, and excludes workspace modules.

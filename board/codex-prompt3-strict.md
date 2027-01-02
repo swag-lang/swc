@@ -1,3 +1,3 @@
-updated: 20270102T073626Z
-doing: Prompt 3: migrate three scalar operator tests under strict safety
-files: tests/native/operators/unary_plus.swg; tests/native/operators/unary_tilde.swg; tests/native/operators/null_coalescing_inline_literal.swg
+updated: 20270102T073716Z
+doing: Prompt 3: identify and migrate small scalar native tests with strict-safety proofs
+files: tests/native/operators (individual scalar test files; excluding committed/claimed files)

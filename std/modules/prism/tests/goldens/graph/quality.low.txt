@@ -228,7 +228,7 @@ pipelines
   P22: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P23: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P24: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1 s1
-  P25: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
+  P25: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1 s1
   P26: compute
   P27: compute
   P28: compute

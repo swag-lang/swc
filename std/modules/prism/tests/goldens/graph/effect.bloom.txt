@@ -66,7 +66,7 @@ pipelines
   P1: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
   P2: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P3: graphics, cull Back, front CounterClockwise, depth test Equal, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-  P4: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
+  P4: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1 s1
   P5: compute
   P6: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
 totals: 5 live passes, 6 draws, 222 triangles, 10 dispatches

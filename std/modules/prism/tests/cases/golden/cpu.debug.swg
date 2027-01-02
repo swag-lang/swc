@@ -29,6 +29,7 @@ func record(image, plain: *Pixel.Image, least: u32, name: string)
     defer rig.close()
     var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let camera = orbit(ref scene, 35, 25, 1.7)

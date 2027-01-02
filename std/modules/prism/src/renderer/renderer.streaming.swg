@@ -23,6 +23,17 @@ impl Renderer
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
 
+    // Waits until the decoded images of the last upload are on the device, for a caller
+    // that draws each picture once.
+    internal mtd publishDecodedImages() fail
+    {
+        while .imageStreaming and not .imageStreaming.holdsPublishedDecodedImages()
+        {
+            discard try .serviceStreaming()
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
     // Reports whether nothing the streaming started is still on its way. This includes loads,
     // decodes, headers, pack retirements, texture preparations, transfers, proxy builds, level
     // crossfades and residency plans with changes to publish.

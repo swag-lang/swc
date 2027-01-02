@@ -13,6 +13,7 @@ private struct SceneBindings
     dataEntries:    Array!{Descriptor}
     textureBytes:   u64
     decodedImages:  Array!{maybe *DecodedImageCook}
+    needsPlaceholders: bool                  // Some images show a neutral texture until they are published.
 }
 
 // Owns the decoded pixels until the streaming loader finishes or cancels the cook.
@@ -157,7 +158,7 @@ impl Renderer
             }
         }
 
-        .releaseScene()
+        .releaseScene(keepPlaceholders: bindings.needsPlaceholders)
         defer #fail .releaseScene()
         .primitives     = #move geometry.primitives
         .meshFirst      = #move geometry.meshFirst
@@ -764,7 +765,8 @@ impl Renderer
 internal impl Renderer
 {
     // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
-    mtd releaseScene()
+    // `keepPlaceholders` keeps the neutral textures that the next scene was prepared with.
+    mtd releaseScene(keepPlaceholders = false)
     {
         .releaseVirtualTextures()
         if .device is VulkanDevice as vulkan
@@ -861,7 +863,7 @@ internal impl Renderer
             .releaseImageTexture(texture, .dataEntries[index])
         }
 
-        for ref placeholder in .imagePlaceholders
+        for ref placeholder in .imagePlaceholders where not keepPlaceholders
         {
             .device.destroyDescriptor(placeholder.entry)
             .device.destroyTexture(placeholder.texture)
@@ -1365,6 +1367,16 @@ private impl Renderer
                 source.image = image
             }
             result.decodedImages[index] = source
+            result.needsPlaceholders    = true
+        }
+
+        // Create them while the active scene is still there: a device that refuses one refuses the upload.
+        if result.needsPlaceholders
+        {
+            for kind in TexturePlaceholder
+            {
+                discard try .imagePlaceholder(kind)
+            }
         }
 
         return result

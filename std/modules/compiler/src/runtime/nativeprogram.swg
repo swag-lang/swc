@@ -364,6 +364,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         discard mergeFunctions(module, ref names, comparesPlaces)
         dropUnused(module, ref names, ref native, ref exports)
         shareWriteGuards(module, options.workers)
+        specializeSmallWriteGuards(module, options.workers)
         if options.level == .Full and not options.hasDebugInfo
         {
             splitEntries(module, isWindows, options.workers)

@@ -82,6 +82,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     still.renderer.settings = rig.renderer.settings
     let twin = painted(variant)
     expect still.renderer.upload(ref twin)
+    settleUploadedImages(still.renderer)
     var other: RenderWorld
     other.extract(ref twin)
     var authored: Pixel.Image
@@ -104,6 +105,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     defer rig.close()
     let scene = showroom()
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let own   = checkVariant(ref rig, ref scene, ref world, NoVariant, 0)
@@ -127,6 +129,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     rig.renderer.settings.emissiveLights = true
     let scene = showroom()
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     var neon = checkVariant(ref rig, ref scene, ref world, 1, 0.5, 2)

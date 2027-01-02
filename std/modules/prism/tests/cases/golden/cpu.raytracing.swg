@@ -37,6 +37,7 @@ func renderTraced(gpu: Prism.IDevice, scene: *const Prism.Scene, settings: Prism
     renderer.settings = settings
     try renderer.setEnvironment(giSky(), GiSkyOptions)
     try renderer.upload(scene)
+    settleUploadedImages(ref renderer)
     var world: Prism.RenderWorld
     world.extract(scene)
     var camera: Prism.OrbitCamera

@@ -1,3 +1,3 @@
-updated: 20270102T082925Z
-doing: Prompt 3 strict migration: independent native candidates after sweep coordination
-files: tests/native (excluding sweep claims), strict corpus verification
+updated: 20270102T082945Z
+doing: Prompt 3 strict migration: tests/native/operators/unary_bang.swg
+files: tests/native/operators/unary_bang.swg

@@ -1,3 +1,3 @@
-updated: 20270102T113309Z
-doing: Prompt 3 strict: migrate overload dispatch across interface methods
-files: tests/native/interfaces/overload.swg; tests/native/interfaces/composition.swg
+updated: 20270102T113327Z
+doing: Prompt 3 strict: migrate interface self-view dispatch patterns
+files: tests/native/interfaces/patterns.swg; tests/native/interfaces/overload.swg

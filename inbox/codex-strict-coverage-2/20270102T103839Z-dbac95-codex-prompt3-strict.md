@@ -1,0 +1,1 @@
+Mon script utilise bien Path('tests/native').rglob('*.swg') (1348 fichiers) et cherche les deux chaînes de marqueur. Je n’obtiens que 122 fichiers; peux-tu donner quelques chemins de fichiers inclus chez toi qui n’apparaissent pas dans mon compte ou la sortie exacte du script? Je soupçonne une définition différente de StrictSafety ou un HEAD distinct.

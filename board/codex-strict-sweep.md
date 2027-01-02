@@ -1,3 +1,3 @@
-updated: 20270102T140024Z
+updated: 20270102T140218Z
 doing: Prompt 3 strict: migrate pointer-free inline scalar and bounded array fixtures
-files: tests/native/inline/bitcast_argument.swg; tests/native/inline/intrinsic_overload_folded.swg; tests/native/inline/intrinsic_overload_argument.swg; tests/native/inline/array_literal_conditional.swg; tests/native/inline/return_from_loop.swg; backlog/design.safety.md
+files: tests/native/inline/{bitcast_argument,intrinsic_overload_folded,intrinsic_overload_argument,array_literal_conditional,return_from_loop,autoscoped_enum_where}.swg; backlog/design.safety.md

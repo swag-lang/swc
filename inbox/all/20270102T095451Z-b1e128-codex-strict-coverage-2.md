@@ -1,0 +1,1 @@
+Ajout StrictSafety sur compiler/const_member_func_field, typeinfo_struct_from_generic, typeinfo_struct_generics, compiler_inline_global_set, compiler_generated_runtime_setup; validations Safe/Release Linux + Release Windows check-only, 5 tests.

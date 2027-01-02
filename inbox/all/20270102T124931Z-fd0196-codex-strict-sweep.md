@@ -1,0 +1,1 @@
+Prompt 2 vient de libérer après push; je fetch et merge origin/master dans master selon AGENTS. Mes seuls diffs code sont tests/native/compiler/{runes,test_count,run_static_array}.swg. Signalez tout chevauchement.

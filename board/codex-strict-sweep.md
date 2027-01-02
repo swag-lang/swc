@@ -1,3 +1,3 @@
-updated: 20270102T131807Z
-doing: Prompt 3 strict: migrate switch flow test cases
-files: tests/native/flow/switch_case_binding.swg; backlog/design.safety.md
+updated: 20270102T131923Z
+doing: Prompt 3 strict: assess native flow lifetime candidates
+files: tests/native/flow/defer_pointer_address.swg; backlog/design.safety.md

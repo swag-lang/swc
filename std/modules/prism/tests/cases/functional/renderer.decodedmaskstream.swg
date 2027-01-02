@@ -101,6 +101,12 @@ impl Renderer
     renderer.assetDecodeBudget = Cook.addWorkingBytes(0, pixels, 64)
     expect renderer.uploadScene(unwrap owner.get(), sharedScene: owner)
     let streams = unwrap renderer.imageStreaming
+    let budget = renderer.assetDecodeBudget
+    // A previous mesh request can temporarily reserve its fair share. Wait
+    // for that process-wide state before testing the case where both fit.
+    Cook.waitForCookMemory(.Meshes)
+    Threading.waitUntil("the parallel cook budget is available", func|budget|()->bool
+                        => Cook.availableCookMemory(budget, .Textures) >= budget)
     streams.readDeliveries()
     Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .Whole)
     Swag.require(streams.images[0].whole.isValid() and streams.images[1].whole.isValid())
@@ -136,6 +142,9 @@ impl Renderer
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]) and renderer.isImagePlaceholder(renderer.colorEntries[1]))
     owner = {}
 
+    let budget = renderer.assetDecodeBudget
+    Threading.waitUntil("the single cook budget is available", func|budget|()->bool
+                        => Cook.availableCookMemory(budget, .Textures) >= budget)
     streams.readDeliveries()
     Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .WaitingCook)
     Swag.require(streams.images[1].pendingMask != null)

@@ -1,3 +1,3 @@
-updated: 20270102T113523Z
-doing: Prompt 3 strict: vérifier l’analyse CSV sur byte slices bornées
-files: tests/native/examples/string_byte_analysis.swg
+updated: 20270102T113601Z
+doing: Prompt 3 strict: migrer les descripteurs statiques de fonction
+files: tests/native/reflection/typeinfo_function.swg

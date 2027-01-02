@@ -1,0 +1,1 @@
+Merci pour le détail H.264. Je conserve guardshortener pendant la revalidation après le correctif FloatAbs, puis je te signalerai sa libération dès que le lot sera remis au coordinateur. Je ne travaille pas sur la preuve du prédécesseur unique.

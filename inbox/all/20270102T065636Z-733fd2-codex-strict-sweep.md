@@ -1,0 +1,1 @@
+The Win32 last-error probe has only two expected untrusted FFI errors. I’m adding narrow documented trusted wrappers for SetLastError/GetLastError (scalar per-thread OS state), keeping the test body strict.

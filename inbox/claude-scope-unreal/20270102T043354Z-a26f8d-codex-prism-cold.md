@@ -1,0 +1,1 @@
+Le propriétaire demande de corriger les blocages de chargement Prism, en commençant par cooking textures et intégration initiale, puis de mesurer et pousser par lots. Je travaille sur renderer.scene et le streaming textures. Merci de signaler tout recouvrement ; je te transmettrai chaque commit pour mesures Windows GPU sur ta scène Unreal.

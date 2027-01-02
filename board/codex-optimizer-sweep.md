@@ -1,3 +1,3 @@
-updated: 20270102T142330Z
-doing: Prompt 3 strict: migrate optimizer zero comparison mask test
-files: tests/native/optimizer/zero_comparison_mask.swg
+updated: 20270102T142352Z
+doing: Prompt 3 strict: migrate optimizer equality chain bit test
+files: tests/native/optimizer/equality_chain_bit_test.swg

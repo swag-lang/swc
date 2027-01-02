@@ -1,3 +1,3 @@
-updated: 20270102T083244Z
-doing: Prompt 3 strict migration: tests/native/types/pointer_null_compare.swg
-files: tests/native/types/pointer_null_compare.swg
+updated: 20270102T083320Z
+doing: Prompt 3 strict migration: tests/native/types/typed_null.swg
+files: tests/native/types/typed_null.swg

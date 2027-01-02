@@ -170,10 +170,12 @@ private impl TailMerger
     }
 
     // Returns where a jump of block `from` to block `target` leads, once the later blocks are merged.
+    //
+    // Only a jump further ahead is followed: a loop that does nothing is an empty part that jumps to itself.
     mtd const wayOf(from, target: u32)->u32
     {
         var result = target
-        while result > from and .parts[result].count == 0
+        while result > from and .parts[result].count == 0 and .parts[result].jump > result
         {
             result = .parts[result].jump
         }

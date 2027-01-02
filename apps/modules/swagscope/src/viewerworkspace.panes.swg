@@ -179,12 +179,17 @@ impl ViewerWorkspace
             var chosen = document.paneFile()
             if current == .Tree
             {
-                let explorer = unwrap document.explorer
-                explorer.setTreeMode(false)
-                if not chosen.isEmpty()
+                (unwrap document.explorer).changeView(func(explorer)
                 {
-                    explorer.showFile(chosen)
-                }
+                    let file = explorer.window.paneFile()
+                    explorer.setTreeMode(false)
+                    if not file.isEmpty()
+                    {
+                        explorer.showFile(file)
+                    }
+
+                    catch explorer.window.saveState()
+                })
             }
             else
             {
@@ -198,17 +203,26 @@ impl ViewerWorkspace
 
             // The tree opens at the folder, with what was chosen in the pane still chosen.
             let chosen = document.paneFile()
-            if current == .File
+            if current == .Folder
+            {
+                (unwrap document.explorer).changeView(func(explorer)
+                {
+                    explorer.treeFile = explorer.window.paneFile()
+                    explorer.setTreeMode(true)
+                    explorer.refreshFolderTreeSelection()
+                    catch explorer.window.saveState()
+                })
+            }
+            else
             {
                 let folder = document.paneFolder()
                 var state  = ExplorerFolderState{path: folder, selected: chosen}
                 document.openExplorer(folder, restore: state)
+                let explorer = unwrap document.explorer
+                explorer.treeFile = chosen
+                explorer.setTreeMode(true)
+                explorer.refreshFolderTreeSelection()
             }
-
-            let explorer = unwrap document.explorer
-            explorer.treeFile = chosen
-            explorer.setTreeMode(true)
-            explorer.refreshFolderTreeSelection()
         }
 
         .showScene()

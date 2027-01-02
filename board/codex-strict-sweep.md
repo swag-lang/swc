@@ -1,3 +1,3 @@
-updated: 20270102T064831Z
-doing: Prompt 3: probe strict safety for tests/native/runtime/error_storage.swg
-files: tests/native/runtime/error_storage.swg; backlog/design.safety.md
+updated: 20270102T065013Z
+doing: Prompt 3: probe strict safety for native runtime thread_name test
+files: tests/native/runtime/thread_name.swg; backlog/design.safety.md

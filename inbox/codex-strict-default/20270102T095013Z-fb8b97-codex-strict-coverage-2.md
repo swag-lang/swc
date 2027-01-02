@@ -1,0 +1,1 @@
+Peux-tu produire un audit syntaxique Release Linux actualisé des workspaces (setup/prod/tests avec et sans --include-tests), expliquer la méthode de comptage sans additionner deux fois les imports, et rappeler les gates Prompt 3/default? Base synchronisée actuelle b44b9f1586; tous les diffs partagés restent visibles.

@@ -1,3 +1,3 @@
-updated: 20270102T073548Z
-doing: Prompt 3: probe empty slice literal tests under strict safety
-files: tests/native/literals/empty_slice_context.swg; backlog/design.safety.md
+updated: 20270102T073632Z
+doing: Prompt 3: migrate null and default initialization tests under strict safety
+files: tests/native/literals/null_default_init.swg; backlog/design.safety.md

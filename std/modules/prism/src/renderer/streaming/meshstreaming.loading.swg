@@ -982,12 +982,6 @@ internal impl MeshStreaming
 
             if ready
             {
-                if let planner = .planner where planner.headers.waiting.count >= .slice(MeshHeaderQueue.FrameHeaders)
-                {
-                    planner.headers.deferred.pushBack(request)
-                    return
-                }
-
                 .readHeader(index)
             }
             else

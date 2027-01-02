@@ -91,6 +91,45 @@ impl ValueWidths
     // Returns the width of `value`, at most `limit`.
     mtd const widthAtMost(value, limit: u32)->u32 => value < .bits.count ? Math.min(limit, cast(u32, .bits[value])) : limit
 
+    // Returns the destination of a branch whose unsigned comparison is settled by a known width, or NoValue.
+    // The comparison must not contain a folded load: even an unnecessary comparison must not erase a read.
+    mtd const knownBranch(body: *const Body, branch: *const Inst)->u32
+    {
+        if .bits.isEmpty() or branch.op != .Branch or branch.form != .None or not (branch.flags & .Fused) or branch.a == branch.b
+        {
+            return NoValue
+        }
+
+        let test = ref body.insts[branch.c]
+        if test.op != .LtU and test.op != .LeU or test.form != .None or
+           test.flags & ~(InstFlags.ImmB | .Swapped | .Fused) or not (test.flags & .ImmB) or
+           test.a == NoValue or not isInteger(test.type)
+        {
+            return NoValue
+        }
+
+        let full = 8_u32 << sizeLog2(test.type)
+        let bits = .widthAtMost(test.a, full)
+        if bits >= full
+        {
+            return NoValue
+        }
+
+        let bound   = zeroExtend(test.type, test.imm)
+        let swapped = test.flags & .Swapped != .Zero
+        if bound >> bits == 0
+        {
+            // At the maximum representable value, only `value <= bound` and `bound < value` are settled.
+            if (bound + 1) >> bits != 1 or swapped != (test.op == .LtU)
+            {
+                return NoValue
+            }
+        }
+
+        let holds = (not swapped) != ((branch.flags & .Invert) != .Zero)
+        return holds ? branch.a : branch.b
+    }
+
     // Returns how many bits the result of `inst` can have.
     private mtd widthOf(body: *const Body, inst: *const Inst)->u32
     {
@@ -138,6 +177,12 @@ impl ValueWidths
         default:        return 64
         }
     }
+}
+
+impl Body
+{
+    // Returns a destination when the widths already computed for divisions settle this branch.
+    mtd const knownWidthBranch(branch: *const Inst)->u32 => .widths.knownBranch(me, branch)
 }
 
 private impl ValueWidths

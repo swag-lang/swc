@@ -767,7 +767,7 @@ impl Renderer
         }
 
         let arriving = .frameProfiler.beginJob("stream mesh headers")
-        planner.headers.publish(streaming, clock)
+        planner.headers.publish(streaming, StreamingFrameBudget.start(not streaming.untimed, .settings.targetMs(), streaming.pace))
         planner.cuts.publish(streaming)
         .frameProfiler.endJob(arriving)
         let delivering = .frameProfiler.beginJob("stream mesh requests")
@@ -781,14 +781,6 @@ impl Renderer
                 meshes.delivered.clear()
                 // Let new urgent completions overtake the notifications still in the loader.
                 meshes.loader.pumpReady(ref meshes.delivered, meshes.slice(64))
-            }
-
-            // Give older headers a turn and leave time for whole meshes and ready levels.
-            while not planner.headers.deferred.isEmpty() and
-                  planner.headers.waiting.count < meshes.slice(MeshHeaderQueue.FrameHeaders) and
-                  clock.elapsedMicroseconds() < meshes.slice(950)
-            {
-                meshes.deliver(planner.headers.deferred.popFront())
             }
 
             while planner.nextDelivery < meshes.delivered.count and clock.elapsedMicroseconds() < meshes.slice(1100)

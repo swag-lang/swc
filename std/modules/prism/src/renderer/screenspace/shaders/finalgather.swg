@@ -2,30 +2,16 @@
 #global internal
 #global namespace Shading
 
-// Traces the prepared receivers of the gather. Each lane publishes one sector of a receiver. A second pass refreshes the cells of the
-// world that the rays claimed, one claim for each lane.
+// Traces the 64 rays of each probe of the gather, one for each lane. A second pass refreshes the cells of the world that the rays
+// claimed, one claim for each lane.
 
-private const OpenReach  = 1e27_f32
-private const NoTarget   = 8_u32      // Every sector is as likely.
-private const RowLanes   = 32_u32     // Of each of the three packets.
-private const FirstCount = 8_u32      // Rays of a receiver in a packet.
+private const OpenReach = 1e27_f32
 
 // A ray of a receiver, with the light that it brings.
 private struct GatherRay
 {
-    direction:      F32x3
-    distance:       f32
-    light:          F32x3
-    inverseDensity: f32
-}
-
-// What the rays of a lane add to its sector.
-private struct GatherSum
-{
-    light:     F32x3
-    direction: F32x3
-    nearest:   f32
-    count:     u32
+    distance: f32
+    light:    F32x3
 }
 
 // What traces the rays of the gather.
@@ -37,20 +23,6 @@ private struct Gatherer!{Mode: TraceMode}
     intensity:    f32      // Of the probes.
     hasEmitters:  bool     // A pass of its own lights the surfaces of the image with the emitters.
     isSparse:     bool     // Rays seldom find the small emitters: draw them, at the receiver and at its diffuse hits.
-}
-
-private impl GatherSum
-{
-    mtd add(direction: F32x3, distance: f32, light: F32x3, inverseDensity: f32)
-    {
-        .light     += light * inverseDensity
-        .direction += direction * inverseDensity
-        .count     += 1
-        if distance > 0 and (.nearest == 0 or distance < .nearest)
-        {
-            .nearest = distance
-        }
-    }
 }
 
 private func fresnelOf(f0: F32x3, cosine: f32)->F32x3 => f0 + (1 - f0) * grazingOf(cosine)
@@ -421,38 +393,15 @@ func refreshGather!{Mode: TraceMode}(push: GatherPush)
     gatherer.refresh(claim.index, ref claim.surface, ref random)
 }
 
-// The receiver of a lane.
-//
-// Groups take the same receivers of four tiles next to each other. A tile with few receivers then leaves whole waves without work, not
-// most lanes of every wave. The last block of tiles, which is not whole, keeps the order of the lanes.
-private struct GatherLane
-{
-    tile: S32x2
-    slot: u32
-}
-
-private func gatherLane(lane: u32)->GatherLane
-{
-    let group = Swag.Shader.workgroupId().xy
-    if (group.x | 3) < Swag.Shader.workgroupCount().x
-    {
-        return {[cast(s32, (group.x & ~3_u32) + lane / 8), cast(s32, group.y)], group.x & 3}
-    }
-
-    return {cast(S32x2, group), lane / 8}
-}
-
 impl Gatherer
 {
     // Returns the light that the surface at a hit scatters, without its emission where another pass adds it.
-    private mtd scattered(surface: *const TraceSurface, at: *const GatherLane, frame, index, stream: u32, point: *const GatherPoint)->F32x3
+    private mtd scattered(surface: *const TraceSurface, probe: U32x2, frame, index, stream: u32, point: *const GatherPoint)->F32x3
     {
         // The light can come from the other side of a sheet. The caller keeps its own.
         var s = deref surface
 
-        // The stream is that of the lane before the tiles are grouped.
-        let lane     = at.slot * 8 + Swag.Shader.localInvocationId().x % 8
-        var random   = TraceRandom.of(cast(U32x2, at.tile), frame, lane * 64 + index * 2 + stream)
+        var random   = TraceRandom.of(probe, frame, index * 2 + stream)
         let emission = .hasEmitters ? splat3(0) : s.emission * .intensity
         let scatter  = s.scatter(ref random)
         return scatter * .incident(ref s, point, ref random) / Pi + emission
@@ -463,38 +412,8 @@ impl Gatherer
     // A polished metal also mirrors light toward the receiver, through one more ray. No other pass brings an emitter to the receiver
     // that way. Both rays run the same code, in a loop, since each copy of the functions that they call takes time to compile. A
     // surface is read and lit under a condition, and not after a `break`: see [[GatherPush.find]].
-    private mtd follow(view: *const ScreenView, point: *const GatherPoint, at: *const GatherLane, frame, index, target: u32)->GatherRay
+    private mtd follow(view: *const ScreenView, point: *const GatherPoint, probe: U32x2, frame, index: u32, first: F32x3)->GatherRay
     {
-        // The bits of the signs give the quadrants around the circle in the order of a Gray code.
-        let sample       = index & 7
-        let isGuided     = target < NoTarget
-        let sector       = isGuided ? target : sample
-        let quadrant     = (sector & 3) ^ ((sector & 3) >> 1)
-        let along        = cast(f32, sample)
-        let slot         = cast(f32, at.slot)
-        let layer: F32x2 = index >= 16 ? cast(F32x2, [0.25, 0.75]) : splat2(index >= 8 ? 0.5 : 0)
-        var u            = fraction(sampleNoise(at.tile, frame, 0) + cast(F32x2, [along * 0.375 + slot * 0.28125, along * 0.625 + slot * 0.0625]) + layer)
-        var density      = 1.0_f32
-        if not isGuided
-        {
-            let odds  = fetchTexel(.push.params.x, atlasRow(proposalCell(at.tile, at.slot), ProposalDensity))
-            let left  = odds[(quadrant + 3) & 3] + odds[quadrant]
-            let right = odds[(quadrant + 1) & 3] + odds[quadrant]
-            let share = clamp(left / (left + right), 0.35_f32, 0.65_f32)
-            if u.y < share
-            {
-                density = 0.5 / share
-                u.y     *= density
-            }
-            else
-            {
-                density = 0.5 / (1 - share)
-                u.y     = 0.5 + (u.y - share) * density
-            }
-        }
-
-        u = [(u.x + (sector >= 4 ? 1.0_f32 : 0.0_f32)) * 0.5, (cast(f32, quadrant) + u.y) * 0.25]
-        let first    = TangentFrame.of(point.normal).toWorld(sampleCosine(u))
         var origin   = traceOffset(point.position, point.normal, first)
         var segment  = first
         var weight   = splat3(1)
@@ -534,7 +453,7 @@ impl Gatherer
             let isLit = isMet and (isSeen or not UnlitOnly) and not s.isUnlit
             if isLit
             {
-                light += weight * .scattered(ref s, at, frame, index, bounce, point)
+                light += weight * .scattered(ref s, probe, frame, index, bounce, point)
             }
             else if isMet
             {
@@ -567,20 +486,7 @@ impl Gatherer
             origin = traceOffset(s.position, s.geometric, segment)
         }
 
-        // Among panels and bright lamps, a rare path can light a whole tile, even when it reaches the lamp through a cell. Give one
-        // sample the energy of a packet of eight rays at most, where the mean radiance is the irradiance of the probes at the receiver
-        // over Pi. Keep the hue, and leave a receiver without a guide alone.
-        if (.tracer.scene.frame().counts.w & FrameMixedEmitters) != 0 and point.light > 0
-        {
-            let peak  = Swag.max(light.x, Swag.max(light.y, light.z))
-            let limit = (8 / Pi) * point.light
-            if peak > limit
-            {
-                light *= limit / peak
-            }
-        }
-
-        return {first, distance, light, density}
+        return {distance, light}
     }
 
     // Finds the near part of a diffuse ray in the G-buffer of this frame.
@@ -685,203 +591,206 @@ impl Gatherer
     }
 }
 
-// The packets after the first one follow the distribution of the guides. A workgroup shares what they bring with the lanes of the
-// sectors that they chose.
-private groupshared var GuidedLight:     [2 * RowLanes] F32x4
-private groupshared var GuidedDirection: [2 * RowLanes] F32x4     // Distance in W.
-private groupshared var DirectLight:     [4] F32x3
-private groupshared var Ranges:          [RowLanes] f32
+// The rays of a probe, and what the lanes share to aim them and to gather their light.
+//
+// Each of the 64 directions starts with a ray over a texel of the map. The directions behind the receiver, or too close to its horizon,
+// bring nothing: three of them give their rays to one of the directions that matter most, whose texel is then cut in four.
+private const ProbeRays       = 64_u32
+private const LeastDensity    = 0.1_f32      // Under it, a direction can give its ray.
+private const MaxRayIntensity = 10.0_f32     // Most light of a ray, once the meter has exposed it.
+private const FineRay         = 256_u32      // The ray covers a quarter of its texel.
+private const NoRay           = 0xFFFF_u32
 
-// Returns the sector where the sum of the odds passes `place`.
-private func sectorAt(lower, upper: F32x4, place: f32)->u32
+private groupshared var RayDensity:    [ProbeRays] f32
+private groupshared var SortedDensity: [ProbeRays] f32
+private groupshared var SortedTexel:   [ProbeRays] u32
+private groupshared var RayLight:      [ProbeRays] F32x4     // Distance in W.
+private groupshared var RayTexel:      [ProbeRays] u32       // Texel that the ray lights, with [[FineRay]].
+private groupshared var DirectLight:   F32x3
+
+private func texelOf(index: u32)->S32x2 => [cast(s32, index & 7), cast(s32, index >> 3)]
+
+// Returns the luminance that comes from a direction, as the probes of the previous frame around the receiver saw it.
+//
+// The probe volume stands for those that are missing or off the plane of the receiver.
+private func expectedLight(push: *const GatherPush, view: *const ScreenView, point: *const GatherPoint, guide: *const ProbeGuide, texel: S32x2, direction: F32x3)->f32
 {
-    var rest = place
-    for sector in 7_u32
+    let world = Swag.max(point.light, 0) / Pi * Swag.max(1 + 3 * guide.contrast * Swag.vecDot(guide.direction, direction), 0)
+    if not push.hasHistory()
     {
-        rest -= sector < 4 ? lower[sector] : upper[sector - 4]
-        if rest < 0
-        {
-            return sector
-        }
+        return world
     }
 
-    return 7
+    let clip = view.previousClip(point.position)
+    if clip.w <= 0
+    {
+        return world
+    }
+
+    let uv = (clip.xy / clip.w + view.jitter.zw) * 0.5 + 0.5
+    if Swag.vecAny(uv < 0) or Swag.vecAny(uv >= 1)
+    {
+        return world
+    }
+
+    let grid    = GatherGrid.of(push.params.y, cast(u32, view.camera.w) - #wrap 1)
+    let base    = grid.corner(uv * view.viewport.xy)
+    let records = Sampled{push.params.w}
+    let light   = Sampled{push.history.x}
+    let extent  = records.extent()
+    let last: S32x2 = [extent.x / GatherTileProbes - 1, extent.y / GatherRecordRows - 1]
+    var sum     = 0.0_f32
+    var total   = 0.0_f32
+    for i in 4_s32
+    {
+        let offset: S32x2 = [i & 1, i >> 1]
+        let tile          = Swag.min(base.tile + offset, last)
+        let position      = records.fetch(recordCell(tile, 0))
+        if position.w <= 0 or planeWeight(point.position, point.normal, position.xyz, point.depth, GatherPlaneStrength) <= 0.1
+        {
+            continue
+        }
+
+        sum   += Swag.vecDot(light.fetch(radianceCell(tile, 0) + texel).xyz, Luminance)
+        total += 1
+    }
+
+    return (sum + (4 - total) * world) * 0.25
 }
 
-// Returns the mean of the light of a sector and of what a guide knows of it.
-//
-// Each sector covers a quadrant and half of the square of the radius. This takes the mean of the square root over that half, and that
-// of the cosine and the sine over the quadrant. Center the rays before the visibility and the history give the sectors their weights.
-private func sectorLight(push: *const GatherPush, base: S32x2, point: *const GatherPoint, index: u32, sum: *const GatherSum)->F32x3
-{
-    const Inner = 0.4714045208_f32     // The square root of two, over three.
-    const Outer = 4.0_f32 / 3 - Inner
-    let isInner         = index < 4
-    let radius          = (isInner ? Inner : Outer) * (2 / Pi)
-    let local:    F32x3 = [(index & 1) == 0 ? radius : -radius, (index & 2) == 0 ? radius : -radius, isInner ? Outer : Inner]
-    let count           = cast(f32, sum.count)
-    let rest            = TangentFrame.of(point.normal).toWorld(local) - sum.direction / count
-    let x               = fetchTexel(push.params.x, atlasRow(base, ProposalMoments)).xyz
-    let y               = fetchTexel(push.params.x, atlasRow(base, ProposalMoments + 1)).xyz
-    let z               = fetchTexel(push.params.x, atlasRow(base, ProposalMoments + 2)).xyz
-    let residual: F32x3 = [Swag.vecDot(rest, x), Swag.vecDot(rest, y), Swag.vecDot(rest, z)]
-    return (sum.light / count + residual * 0.6) * 0.125
-}
-
-// Traces the rays of the receivers. Each row of lanes traces one packet, and the first one reduces the packets in the order of their
-// samples.
-#[Swag.Shader.Compute(RowLanes, 3)]
+// Traces the rays of a probe. Each group of 64 lanes takes one.
+#[Swag.Shader.Compute(8, 8)]
 func traceGather!{Mode: TraceMode}(push: GatherPush)
 {
     let view     = screenView({push.pass.x})
     let frame    = cast(u32, view.camera.w)
-    let proposal = push.params.x
-    let local    = Swag.Shader.localInvocationId()
-    let lane     = local.x
-    let packet   = local.y
-    let index    = lane % FirstCount
-    let at       = gatherLane(lane)
-    let base     = proposalCell(at.tile, at.slot)
-    let cell     = atlasCell(at.tile, at.slot)
-    let atlas    = imageAt!{.Rgba32F}(push.history.y)
-    let receiver = fetchTexel(proposal, base)
+    let group    = Swag.Shader.workgroupId().xy
+    let lane     = Swag.Shader.localInvocationIndex()
+    let tile:    S32x2 = [cast(s32, group.x >> 2), cast(s32, group.y)]
+    let slot     = group.x & 3
+    let records  = push.params.x
+    let record   = recordCell(tile, slot)
+    let receiver = fetchTexel(records, record)
+    let isPlaced = receiver.w > 0
+    let texel    = texelOf(lane)
+    let center   = gatherTexelDirection(texel)
     var gatherer = Gatherer!{Mode}.of(ref push)
-    var sum:   GatherSum
-    var point: GatherPoint
-    var prior: F32x4
-    var packets  = 0_u32
-    var shares   = 0.0_f32     // How much of its neighbors the filter takes: see [[sharedSupport]].
-    if receiver.w == 0
+    var point:    GatherPoint
+    var expected = 0.0_f32
+    if isPlaced
     {
-        if index == 0 and packet == 0
-        {
-            Swag.Shader.store(atlas, cell, splat4(0))
-        }
-    }
-    else
-    {
-        let surface = fetchTexel(proposal, atlasRow(base, ProposalSurface))
-        let data    = fetchTexel(proposal, atlasRow(base, ProposalPixel))
+        let surface = fetchTexel(records, recordRow(record, GatherRecordSurface))
+        let data    = fetchTexel(records, recordRow(record, GatherRecordPixel))
         point = {receiver.xyz, surface.xyz, cast(S32x2, data.xy), data.z, data.w, surface.w}
+        let guide = push.field().guide(point.position, point.normal)
+        expected = expectedLight(ref push, ref view, ref point, ref guide, texel, center)
+    }
 
-        // The third row is free after the two packets of the hemisphere. Each group of eight lanes has a receiver, even when the tiles
-        // are grouped.
-        if gatherer.isSparse and packet == 2 and index == 0
-        {
-            var random = TraceRandom.of([cast(u32, at.tile.x) * 4 + at.slot, cast(u32, at.tile.y) * 4], frame, 17)
-            DirectLight[lane / FirstCount] = gatherer.tracer.emitterIrradiance(point.position, point.normal, point.normal, 4, ref random) * (gatherer.intensity / Pi)
-        }
+    RayDensity[lane] = expected
+    Swag.Shader.workgroupBarrier()
 
-        let uv       = texelCenter(point.pixel, view.viewport.xy)
-        let previous = view.previousClip(point.position)
-        let current  = uv * 2 - 1 - view.jitter.xy
-        let travel   = (previous.xy - current * previous.w) * (view.viewport.xy * 0.5)
-        let isMoving = Swag.vecLength(travel) > Swag.max(previous.w, 0)
-        let state    = push.params.w != 0 ? Sampled{push.params.w}.sample(view.nearest(), uv) : splat4(0)
-        prior = fetchTexel(proposal, atlasRow(base, ProposalHistory))
+    // The density of a direction is its cosine, scaled by its light over the mean of them all. A lack of light alone never takes the
+    // ray of a direction: what the last frame did not see must stay visible.
+    var mean = 0.0_f32
+    for i in ProbeRays
+    {
+        mean += RayDensity[i]
+    }
 
-        // The first packet still sees the eight sectors. At rest, save the others only on a receiver with a long and settled history. On
-        // screen, a probe that moves shares the rays of the eight tiles around it: one packet then does, and a second one where a surface
-        // has just appeared and has no history to share.
-        let isSettled = prior.z >= 0.75 and Swag.abs(state.z) < 0.2 and state.x >= 48 and state.w < 0.05
-        shares  = isMoving ? 1.0_f32 : smoothstep(0.05, 0.25, state.w)
-        packets = (shares > 0.5 ? state.x >= 12 : isSettled) ? 1_u32 : 2_u32
-
-        // After a cut, or where a surface has just appeared, a still probe has few rays of its own to average: it shares as a moving one
-        // does until the screen history has accumulated.
-        shares = Swag.max(shares, 1 - smoothstep(8, 32, state.x))
-        if packet < packets
-        {
-            // Another stream of random numbers chooses the sector. The eight lanes spread over the sum of the odds, with an offset that
-            // the packet shares.
-            let isGuided = prior.w > 0
-            let isDrawn  = isGuided and packet > 0
-            var target   = isGuided ? index : NoTarget
-            if isDrawn
-            {
-                let lower  = fetchTexel(proposal, atlasRow(base, ProposalProbabilities))
-                let upper  = fetchTexel(proposal, atlasRow(base, ProposalProbabilities + 1))
-                var random = TraceRandom.of([cast(u32, at.tile.x) * 4 + at.slot, cast(u32, at.tile.y) * 4 + packet], frame, 29)
-                target = sectorAt(lower, upper, (cast(f32, index) + random.next()) * 0.125)
-            }
-
-            let ray = gatherer.follow(ref view, ref point, ref at, frame, index + packet * FirstCount, target)
-            if packet != 0
-            {
-                let place = lane + (packet - 1) * RowLanes
-                GuidedLight[place]     = [ray.light.x, ray.light.y, ray.light.z, isDrawn ? cast(f32, target) : ray.inverseDensity]
-                GuidedDirection[place] = [ray.direction.x, ray.direction.y, ray.direction.z, ray.distance]
-            }
-            else
-            {
-                sum.add(ray.direction, ray.distance, ray.light, ray.inverseDensity)
-            }
-        }
+    mean /= cast(f32, ProbeRays)
+    var density = isPlaced ? Swag.max(Swag.vecDot(center, point.normal), 0) : 0.0_f32
+    if density >= LeastDensity and mean > 1e-6
+    {
+        density = Swag.max(density * expected / mean, LeastDensity)
     }
 
     Swag.Shader.workgroupBarrier()
-    let first     = lane & ~7_u32
-    let isReduced = packet == 0 and receiver.w != 0
-    if isReduced
+    RayDensity[lane] = density
+    Swag.Shader.workgroupBarrier()
+    var rank = 0_u32
+    for i in ProbeRays
     {
-        if prior.w > 0
-        {
-            for row in 1_u32 until packets
-            {
-                for i in FirstCount
-                {
-                    let place = first + i + (row - 1) * RowLanes
-                    let value = GuidedLight[place]
-                    if cast(u32, value.w) == index
-                    {
-                        let ray = GuidedDirection[place]
-                        sum.add(ray.xyz, ray.w, value.xyz, 1)
-                    }
-                }
-            }
-        }
-        else
-        {
-            for row in 1_u32 until packets
-            {
-                let place = lane + (row - 1) * RowLanes
-                let value = GuidedLight[place]
-                let ray   = GuidedDirection[place]
-                sum.add(ray.xyz, ray.w, value.xyz, value.w)
-            }
-        }
+        let other = RayDensity[i]
+        rank += other < density or (other == density and i > lane) ? 1 : 0
+    }
 
-        var light = sectorLight(ref push, base, ref point, index, ref sum)
-        if gatherer.isSparse
-        {
-            light += DirectLight[lane / FirstCount] * 0.125
-        }
+    SortedDensity[rank] = density
+    SortedTexel[rank]   = lane
 
-        var sector: F32x4 = [light.x, light.y, light.z, 0.125]
-        let count         = prior.z
-        let row           = GatherRowSectors + cast(s32, index)
-        if count > 0
-        {
-            let old = fetchTexel(push.history.x, atlasRow(cast(S32x2, prior.xy), row))
-            sector = mix(sector, old, count / (1 + count))
-        }
-
-        Swag.Shader.store(atlas, atlasRow(cell, row), sector)
-        switch index
-        {
-        case 0:  Swag.Shader.store(atlas, cell, [point.position.x, point.position.y, point.position.z, 1 + count])
-        case 1:  Swag.Shader.store(atlas, atlasRow(cell, GatherRowSurface), [point.normal.x, point.normal.y, point.normal.z, point.light])
-        case 2:  Swag.Shader.store(atlas, atlasRow(cell, GatherRowReceiver), [cast(f32, point.pixel.x), cast(f32, point.pixel.y), point.footprint, shares])
-        default: break
-        }
-
-        Ranges[lane] = sum.nearest
+    // No lane of the group uses the probes of the emitters as it aims: draw them here, for the scenes whose rays seldom find them.
+    if isPlaced and gatherer.isSparse and lane == 0
+    {
+        var random = TraceRandom.of([group.x, group.y], frame, 255)
+        DirectLight = gatherer.tracer.emitterIrradiance(point.position, point.normal, point.normal, 4, ref random) * (gatherer.intensity / Pi)
     }
 
     Swag.Shader.workgroupBarrier()
-    if isReduced and index < 2
+
+    // Three rays from the start of the order go to one direction from its end, which keeps its own ray for the first quarter.
+    var source  = SortedTexel[lane]
+    var quarter = 4_u32
+    let taken   = lane / 3
+    let kept    = ProbeRays - 1 - lane
+    if taken * 3 + 2 < ProbeRays - 1 - taken and SortedDensity[taken * 3 + 2] < LeastDensity
     {
-        let place = first + index * 4
-        Swag.Shader.store(atlas, atlasRow(cell, GatherRowHits + cast(s32, index)), [Ranges[place], Ranges[place + 1], Ranges[place + 2], Ranges[place + 3]])
+        source  = SortedTexel[ProbeRays - 1 - taken]
+        quarter = lane % 3 + 1
     }
+    else if kept * 3 + 2 < lane and SortedDensity[kept * 3 + 2] < LeastDensity
+    {
+        quarter = 0
+    }
+
+    var light: F32x4
+    var lit = NoRay
+    if isPlaced
+    {
+        // The rays of a probe keep the same place in their texels: one texel then never takes the rays of two.
+        let inside = sampleNoise([cast(s32, group.x), cast(s32, group.y)], frame, 0)
+        var at     = cast(F32x2, texelOf(source)) + inside
+        if quarter < 4
+        {
+            at = cast(F32x2, texelOf(source)) + (cast(F32x2, [cast(f32, quarter & 1), cast(f32, quarter >> 1)]) + inside) * 0.5
+        }
+
+        let direction = gatherDirection(at / cast(f32, GatherProbeTexels))
+        if Swag.vecDot(direction, point.normal) > 0
+        {
+            let ray = gatherer.follow(ref view, ref point, [group.x, group.y], frame, lane, direction)
+            light = [ray.light.x, ray.light.y, ray.light.z, ray.distance > 0 ? Swag.min(ray.distance, GatherMissDistance) : GatherMissDistance]
+            lit   = source | (quarter < 4 ? FineRay : 0)
+        }
+    }
+
+    RayLight[lane] = light
+    RayTexel[lane] = lit
+    Swag.Shader.workgroupBarrier()
+
+    // Gather the light of the rays of each texel. A bright ray brings at most the same light whatever its share of the texel.
+    let limit   = push.meter.x != 0 ? MaxRayIntensity / Swag.max(view.exposure.x * bufferAt!{F32x4}(push.meter.x)[0].y, 1e-20) : 1e30_f32
+    var sum:    F32x3
+    var total   = 0.0_f32
+    var nearest = GatherMissDistance
+    for i in ProbeRays
+    {
+        let served = RayTexel[i]
+        if served != NoRay and (served & 255) == lane
+        {
+            let share = (served & FineRay) != 0 ? 0.25_f32 : 1.0_f32
+            let ray   = RayLight[i]
+            let value = ray.xyz * share
+            sum     += value * Swag.min(1, limit / Swag.max(Swag.max(value.x, Swag.max(value.y, value.z)), 1e-8))
+            total   += share
+            nearest = Swag.min(nearest, ray.w)
+        }
+    }
+
+    var result: F32x4 = [0, 0, 0, -1]
+    if total > 0
+    {
+        sum    = sum / total + (gatherer.isSparse ? DirectLight : splat3(0))
+        result = [sum.x, sum.y, sum.z, nearest]
+    }
+
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.history.y), radianceCell(tile, slot) + texel, result)
 }

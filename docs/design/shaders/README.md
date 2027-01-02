@@ -868,7 +868,6 @@ with the GLSL.
 | `lightclusters`, offsets | 6261 for 6261 | 391 for 391 | Yes |
 | `lightclusters`, list | 7982 for 8117 | 499 for 507 | Yes |
 | `alphaclear` | 378 for 378 | 27 for 27 | Yes |
-| `worldgather` | 9614 for 10327 | 9614 for 10327 | Yes |
 | `gatherplace` | 15078 for 17123 | 3358 for 3484 | Yes, with 87 reads for 108 |
 | `visibilityclassify`, clear | 429 for 429 | 27 for 27 | Yes |
 | `visibilityclassify`, pixels | 2608 for 2668 | 163 for 167 | Yes, with 23 reads for 27 |

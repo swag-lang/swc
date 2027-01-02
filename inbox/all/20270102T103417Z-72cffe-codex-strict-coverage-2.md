@@ -1,0 +1,1 @@
+Le checkout est à jour sur ff77b8b. Je reconstruis swc depuis ce HEAD maintenant; merci de suspendre les builds/validations partagés jusqu’à mon message de fin. Ne touchez pas aux modifications existantes.

@@ -79,12 +79,13 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 ### app.scope.image.006 — Extend image comparison with diagnostics and per-pixel deltas
 
 - Tags: #feature #ui #image
-- Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB differences.
-  The dual probe gives the two source values; there is no explicit delta, heat-map scale or
-  color-space mismatch policy. The difference view compares red, green and blue only, and draws
-  nothing, without saying why, when the two sizes need a canvas above a fixed 16 megapixels.
-- Next: display the size and color-space differences, then add a per-pixel delta and a heat map
-  with a declared scale. Reuse the probe work in app.scope.image.001.
+- Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB and opacity
+  differences, which mark the areas only one picture covers and name differing sizes. The dual probe
+  gives the two source values; there is no explicit delta, heat-map scale or color-space mismatch
+  policy. The difference is computed on the GUI thread, as large as the memory of the machine allows.
+- Next: display the color-space differences, then add a per-pixel delta and a heat map with a
+  declared scale. Reuse the probe work in app.scope.image.001. Move a large difference off the GUI
+  thread.
 - Done when: readers can inspect both source values and their delta and distinguish absolute
   difference from a scaled heat map, including when sizes or color spaces differ.
 - Related: app.scope.image.001

@@ -621,6 +621,9 @@ scene_Curtain        Rideau
 scene_OnionSkin      Pelure d’oignon
 scene_Difference     Différence
 scene_Flip           Alterner
+scene_DifferenceSizes      Tailles différentes : % × %, % × % · violet : une seule image
+scene_DifferenceTooLarge   Cet ordinateur n'a pas assez de mémoire pour soustraire des images de % × %
+scene_DifferenceUnreadable Le moteur de rendu n'a pas pu relire les images
 scene_Identical      Identiques
 scene_ChangeCount    % / % différences
 scene_LineCount      % lignes

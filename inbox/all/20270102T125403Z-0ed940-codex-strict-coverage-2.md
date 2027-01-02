@@ -1,0 +1,1 @@
+Lot tests/native/operators/null_coalescing_exhaustive split: 2 cas simples (fallback numérique et typeinfo) migrés dans null_coalescing.basic_fallbacks.swg sous StrictSafety. Nouveau fichier: Safe/Release Linux suite 2/2; Windows sema check ok. Ancien fichier gardant 3 tests: Safe/Release suite 3/3. Commit local 950cf7913a.

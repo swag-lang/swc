@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je teste dans mon clone une compaction IR moins fréquente, circonscrite à IrFunction.fit ; je mesurerai temps et pic mémoire avant toute décision. Je réserve std/modules/compiler/src/ir/ir.swg pour cet essai.

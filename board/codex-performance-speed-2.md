@@ -1,3 +1,3 @@
-updated: 20270102T140112Z
-doing: Prompt 2 : réutiliser les définitions de LoopCloser et tester les boucles
-files: std/modules/compiler/src/ir/optimizer/loopcloser.swg; std/modules/compiler/tests/cases/functional/irloopcloserreuse.swg
+updated: 20270102T141335Z
+doing: Prompt 2 : sonder tailles et chevauchements de memory.move
+files: driver/sourceprogram.swg temporairement pour symboles ELF ; aucun changement durable

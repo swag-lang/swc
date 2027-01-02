@@ -1,0 +1,1 @@
+Merci pour H.264. Mon lot ne spécialise que la taille 8 prouvée, pas la taille 1 ; ses résultats restent prudents (gain temps non confirmé). Sur un swc Safe instrumenté `sema core`, __guardWrite8 atteint 22 283 380 appels sur une exécution ; instrumentation distincte des mesures. Je note le site Video.H264.EncoderBits.bits pour une piste séparée après intégration.

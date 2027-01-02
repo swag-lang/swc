@@ -2064,8 +2064,9 @@ internal impl VulkanDevice
         }
         else
         {
-            // Each job resets and begins the command buffer of its own lane: on some drivers,
-            // resetting a buffer that held a large list costs as much as a part of its translation.
+            // Each job resets, begins and ends the command buffer of its own lane: on some drivers,
+            // resetting a buffer that held a large list costs as much as a part of its translation,
+            // and ending one takes longer than submitting it.
             try .createLanes(queue, cast(u32, runs.count))
             for list in desc.lists
             {
@@ -2111,6 +2112,8 @@ internal impl VulkanDevice
                         encoding.timings[listIndex] = {begin, Time.monotonicTicks()}
                     }
                 }
+
+                try check(encoding.device.endCommands(commands, index + 1 == encoding.runs.count), "vkEndCommandBuffer")
             }
 
             for counted in counts
@@ -2120,7 +2123,7 @@ internal impl VulkanDevice
         }
 
         let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), weights.toSlice(), acquire, present, desc.lists, runs.toSlice(),
-                                        presentTimeline: presentTimeline, trace: desc.trace)
+                                        presentTimeline: presentTimeline, commandsEnded: inParallel, trace: desc.trace)
         addCounts(ref .counters, encoded)
         .counters.stateMismatches += .submissionState.mismatches
         if inParallel

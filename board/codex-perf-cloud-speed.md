@@ -1,3 +1,3 @@
-updated: 20270102T105813Z
-doing: Sonde temporaire du coût des appels imbriqués dans Maya ; pas de changement conservé
-files: lecture inliner ; sonde temporaire semantic/runtime/glue.swg dans clone isolé
+updated: 20270102T111611Z
+doing: Recherche de coûts du code généré dans Maya et swc, lecture et sondes isolées
+files: lecture seule, aucune zone de source réservée

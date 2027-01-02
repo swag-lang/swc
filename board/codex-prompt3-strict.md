@@ -1,3 +1,3 @@
-updated: 20270102T081206Z
-doing: Prompt 3: probe fixed-width byte-swap native intrinsic test under strict safety
-files: tests/native/intrinsics/byteswap.swg
+updated: 20270102T081332Z
+doing: Prompt 3: probe three scalar intrinsic tests under strict safety
+files: tests/native/intrinsics/{rotate,minmax,muladd_rounding}.swg

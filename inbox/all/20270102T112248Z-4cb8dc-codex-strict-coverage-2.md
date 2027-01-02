@@ -1,0 +1,1 @@
+Septième migration opérateur: move_stack_arg_slot.swg est strict; état lifecycle conservé localement via dst, avec l’argument #move toujours en 5e position. Safe/Release Linux 4/4, Windows Release --check-only 4/4.

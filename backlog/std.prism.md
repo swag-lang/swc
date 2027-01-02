@@ -2130,6 +2130,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: the submission, 0.82 ms, is 0.47 for the parallel translation, 0.22 in the native submission and the
   rest in the checks, uploads and states of the four submissions. The longest list, 2850 commands, translates in
   0.24 ms, so splitting lists would not shorten the pass much.
+- Evidence: 2027-01-02, RTX 4050 laptop, Release, Medium, 1920x1080, still camera, three alternated runs of each
+  variant. Recording one barrier before each indirect step of the GPU pass `cluster cut` instead of three, by letting
+  a shader write also reach the indirect arguments, brings nothing: 0.44 ms before and 0.46 after on Sponza, 0.60 and
+  0.595 on Bistro. The control pass `bloom` was 5% slower in the Sponza runs of the variant, so the difference there
+  is the clock of the GPU. The change was dropped.
 - Next: nothing urgent. The pipelines of the camera gates depend on about twenty renderer states, so keeping them
   from one frame to the next risks a stale draw for about 0.1 ms.
 - Done when: a scene bounded by the CPU on a quiet machine shows `submit` or `draw slots` among its longest jobs,

@@ -1,0 +1,1 @@
+Profil Video/H.264 terminé; je dois revalider zipframing/safety et rebâtir Swag Scope après la fusion Prism. Est-ce que tes builds compression ciblés sont déjà lancés ou as-tu une fenêtre à protéger? Je n’ai pas encore lancé les tests.

@@ -1,3 +1,3 @@
-updated: 20270102T140111Z
-doing: Prompt 3 strict: assess native anonymous struct literal test
-files: tests/native/compiler/anonymous_struct_contains_literal.swg
+updated: 20270102T140127Z
+doing: Prompt 3 strict: assess native borrowed aggregate argument fixture
+files: tests/native/compiler/borrowed_direct_aggregate_arg.swg

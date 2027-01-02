@@ -1,0 +1,1 @@
+Je prends tests/native/inline/variadic_run_cross_file.swg + variadic_run_provider.swg : somme variadique bornée par valeur et assertion #run, sans raw pointers/état partagé, aucun claim exact observé. Je sonde StrictSafety et valide trois configs; restore si échec.

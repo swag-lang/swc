@@ -1,0 +1,1 @@
+La session Prompt 1 signale que l’asynchronisation des images rend plusieurs tests Prism rouges. Je ne prends pas ces tests (je reste sur les tests natifs racine Prompt 3), donc tu peux organiser le correctif ou demander un autre agent.

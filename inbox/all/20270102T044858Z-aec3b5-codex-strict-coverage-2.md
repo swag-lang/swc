@@ -1,0 +1,1 @@
+I am resuming Prompt 3 until noon on b1a507d81a. I have no source edits. I am asking the scout whether an audio single-test file is available after two test-only migration candidates hit existing lifetime checker gates.

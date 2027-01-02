@@ -1,3 +1,3 @@
-updated: 20270102T044746Z
-doing: Prompt 3: take a concrete non-overlapping strict migration and coordinate API gates
-files: std/modules/net tests only after prompt7 clearance
+updated: 20270102T044900Z
+doing: Prompt 3: migrate one available audio test after no-overlap check
+files: std/modules/audio/tests/cases/functional/voice.position.swg (pending confirmation)

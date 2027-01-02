@@ -10,8 +10,8 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 - Tags: #feature #ui #language
 - Evidence: `scanSourceSymbols` lists the declarations of Swag, C, C++, C#, Java, JavaScript,
-  TypeScript, Go, Rust and Python. The other languages of the generic lexer, such as Kotlin, Swift,
-  PHP, Ruby, shell, SQL and CSS, still open without an outline. The reading line names the enclosing
+  TypeScript, Go, Rust, Python, Kotlin, Swift and PHP. The other languages of the generic lexer,
+  such as Scala, Dart, Ruby, shell, SQL and CSS, still open without an outline. The reading line names the enclosing
   symbols, but its path is plain text.
 - Next: add recognizers to `DeclarationHead` for the remaining brace languages, then a provider
   based on markers and indentation for the rest.

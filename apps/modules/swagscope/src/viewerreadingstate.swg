@@ -76,6 +76,11 @@ struct ViewerReadingState
     htmlLineFraction:       f32
     htmlAtStart:            bool
     traceLayout:            Viewers.Trace.SavedTrackLayout
+    worksheet:              u64  = Swag.U64.Max     // Sheet a workbook shows.
+    worksheetHidden:        bool                    // The hidden sheets of the workbook were revealed.
+    worksheetMoved:         bool                    // The sheet in view is not the one the workbook opens on.
+    #[Serialization.NoSerialize]
+    worksheetRequested: bool
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -138,6 +143,11 @@ impl ViewerReadingState
             return .fileIdentity.count != 0 and .page != 0 and .page != Swag.U64.Max
         }
 
+        if .worksheetMoved
+        {
+            return true
+        }
+
         if .viewer == "hex"
         {
             return .hexTopByte != Swag.U64.Max and (.hexTopByte != 0 or .hexCaret != 0 or .hexScrollX != 0)
@@ -189,6 +199,9 @@ impl ViewerReadingState
         .htmlAtStart         = false
         .sourceVersion       = {}
         .traceLayout         = {}
+        .worksheet           = Swag.U64.Max
+        .worksheetHidden     = false
+        .worksheetMoved      = false
         .soundSampleFrame    = Swag.U64.Max
         .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
@@ -220,6 +233,18 @@ impl ViewerReadingState
 
         case Viewers.Code.Panel as view:
             .zoom = view.zoomPercent
+
+        case Viewers.Xlsx.Panel as view where view.sheet < view.workbook.sheets.count:
+            .fileIdentity    = viewerFileIdentity(view.workbook.sourceVersion)
+            .worksheet       = view.pendingSheet < view.workbook.sheets.count ? view.pendingSheet : view.sheet
+            .worksheetHidden = view.showHidden
+            .worksheetMoved  = .worksheet != view.workbook.activeSheet
+
+            // A sheet still being read leaves the scroll positions of the one it replaces.
+            if .worksheet != view.sheet
+            {
+                .scrolls.clear()
+            }
 
         case Viewers.Html.Panel as view:
             .zoom = view.zoomPercent
@@ -453,6 +478,7 @@ impl ViewerReadingState
 
         .restoring = true
         .contentSettingsApplied = false
+        .worksheetRequested     = false
     }
 
     private mtd const restorePdf(view: *Viewers.PdfDocument.Panel)
@@ -568,6 +594,34 @@ impl ViewerReadingState
 
         case Viewers.PdfDocument.Panel as view:
             .restorePdf(view)
+
+        case Viewers.Xlsx.Panel as view where .worksheet != Swag.U64.Max:
+            // A saved sheet belongs to one revision; a live edit keeps the sheet in view.
+            if not .liveReload and not .matchesFileVersion(view.workbook.sourceVersion)
+            {
+                restoreScrolls = false
+                break
+            }
+
+            if not .worksheetRequested
+            {
+                .worksheetRequested = true
+                if .worksheetHidden
+                {
+                    view.setShowHidden(true)
+                }
+
+                view.showSheet(.worksheet)
+            }
+
+            // A large sheet is read on demand, and has no scroll range before that.
+            if view.pendingSheet == .worksheet
+            {
+                .contentSettingsApplied = false
+                return false
+            }
+
+            restoreScrolls = view.sheet == .worksheet
 
         case Viewers.Pptx.Panel as view:
             restoreScrolls = false

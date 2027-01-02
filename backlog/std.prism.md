@@ -2106,6 +2106,20 @@ window samples the scene texture directly. Headless callers can request CPU read
   avoids selecting a nonresident preferred level and matches the GPU cut, but can add CPU draw
   work; compare loaded scenes with many casters before attributing a performance gain to it.
 
+### std.prism.214 — Record only the classic levels a seeded primitive can draw
+
+- Tags: #3d #optimization
+- Evidence: 2027-01-02, Windows, Release, RTX 4050 laptop, at `f8e792d602`, with `prismbench` on the Bistro
+  exterior, `-load Streamed`, Medium, 1920x1080, default camera. The CPU takes 8 to 11 ms a frame against 6 to
+  7.5 ms for the GPU: `submit` 2.2 to 2.4, `draw slots` 1.1 to 2.3, `record` 0.55 to 0.67. The frame holds about
+  15000 commands. The G-buffer records 2247 indirect draws and its second phase 1627, of which about 1800 and
+  1230 are instanced classic draws. `prepareClusterDraws` adds a bucket for each resident level of each gated
+  primitive and mirroring, in both phases. The number of draws that stay empty is not measured.
+- Next: count the empty draws. Then bound the levels the GPU can select from the instance bounds and the camera,
+  with the functions of `lod.swg`, and record those alone.
+- Done when: the commands of the frame follow the primitives drawn rather than their levels, the images are
+  unchanged while the camera moves, and `submit` and `draw slots` are measured again on this scene.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

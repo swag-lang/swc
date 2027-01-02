@@ -930,6 +930,39 @@ private func appendAxialMark(result: *String, page: *const Page, item: *const It
     result.appendFormat("/Sh% sh\nQ\n", item.paintResourceIndex)
 }
 
+// A symbol face writes the codes of its own encoding, each on the advance the run declares.
+private func appendSymbolText(result: *String, item: *const Item) fail
+{
+    let characters = item.text.toRuneArray()
+    let positioned = characters.count == item.textAdvances.count and item.fontSize > 0
+    deref result += "[<"
+    for value, index in characters
+    {
+        let code = item.standardFont.symbolCode(value)
+        if code < 0
+        {
+            fail UnsupportedFormatError{"PDF text output cannot encode this character with the symbol font"}
+        }
+
+        appendHexByte(result, cast(u8, code))
+        if not positioned or index == characters.count - 1
+        {
+            continue
+        }
+
+        let nominal    = item.standardFont.glyphWidth(value) * item.fontSize
+        let adjustment = (nominal - item.textAdvances[index]) * 1000 / item.fontSize
+        if Math.isFinite(adjustment) and Math.abs(adjustment) >= 0.0001
+        {
+            deref result += "> "
+            appendPdfNumber(result, adjustment)
+            deref result += " <"
+        }
+    }
+
+    deref result += ">] TJ\n"
+}
+
 #[Swag.Inline]
 private func standardTextSpacing(item: *const Item, byte: u8, index: u64)->f32
 {
@@ -1202,7 +1235,11 @@ private func pageContent(page: *const Page, images: [..] const ImageObject, font
             else
             {
                 let font = item.fontIndex < page.fonts.count ? ref page.fonts[item.fontIndex] : null
-                if item.textCodes.count < 2 or
+                if item.standardFont.isSymbolic()
+                {
+                    try appendSymbolText(ref result, item)
+                }
+                else if item.textCodes.count < 2 or
                    not font or
                    not font.hasStandard or
                    not try appendPositionedStandardText(ref result, font, item)
@@ -3436,7 +3473,11 @@ private func prepareDocumentWriter(document: *const Document, borrowStreams: boo
     for font, index in fonts
     {
         writer.beginObject(fontObjects[index])
-        writer.append(Format.toString("<< /Type /Font /Subtype /Type1 /BaseFont /% /Encoding /WinAnsiEncoding >>\n", font.baseFontName()).toString())
+        // A symbol face keeps its own encoding.
+        let latin = font.isSymbolic() ? "" : " /Encoding /WinAnsiEncoding"
+        writer.append(Format.toString("<< /Type /Font /Subtype /Type1 /BaseFont /%", font.baseFontName()).toString())
+        writer.append(latin)
+        writer.append(" >>\n")
         writer.endObject()
     }
 

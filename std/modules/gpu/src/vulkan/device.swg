@@ -23,9 +23,9 @@ private func supportsVulkanIndirectCount(core: *const VkPhysicalDeviceFeatures, 
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
-// Commands a submission of several lists holds at least before its lists translate as parallel
-// jobs: below, starting the jobs costs more than they save.
-internal const ParallelEncodeCommands = 1024_u64
+// Commands that several lists hold at least before they translate as parallel jobs: two runs of the
+// shortest length. Small scenes of 500 commands a frame already gain a third of their submission.
+internal const ParallelEncodeCommands = 2 * MinRunCommands
 
 // Name of the Khronos validation layer.
 private const ValidationLayerName = "VK_LAYER_KHRONOS_validation"

@@ -124,79 +124,191 @@ private func openAttachments(reader: *Serialization.Read.Json, source: string)->
     return true
 }
 
+// The position past the run that closes the code span opened at `start`, or zero when none does.
+private func codeSpanEnd(line: string, start: u64)->u64
+{
+    let open  = markerEnd(line, start)
+    var index = open
+    while index < line.count
+    {
+        if line[index] != '`'
+        {
+            index += 1
+            continue
+        }
+
+        let end = markerEnd(line, index)
+        if end - index == open - start
+        {
+            return end
+        }
+
+        index = end
+    }
+
+    return 0
+}
+
+// The reader keeps a code span literal only when no construct opened before it can consume one of
+// its backticks. Otherwise the rest of the span would be read as prose, so it stays escaped.
+private func isLiteralSpan(line: string, start, end: u64, openers: string)->bool
+{
+    let content = line[start until end]
+    for value in openers
+    {
+        if Utf8.contains(content, value)
+        {
+            return false
+        }
+    }
+
+    // A table splits its cells without regard for backticks, which leaves the parts of a span as prose.
+    if Utf8.contains(content, '|'_rune) and (Utf8.contains(content, '<'_rune) or Utf8.contains(content, '['_rune))
+    {
+        return false
+    }
+
+    // A bare address runs up to the next space, backticks included.
+    var token = start
+    while token and not Latin1.isSpace(line[token - 1])
+    {
+        token -= 1
+    }
+
+    if Utf8.contains(line[token until start], "http")
+    {
+        return false
+    }
+
+    // A heading drops its closing hashes and identifier before reading its text.
+    return not Utf8.startsWith(Latin1.trim(line), "#") or
+           not Utf8.contains(content, '#'_rune) and not Utf8.contains(content, '{'_rune)
+}
+
 func markdownSafe(source, attachments: string, rasters: *SavedRasterBudget)->String
 {
-    // Keep literal code out of the substitution pass. The remaining source bytes take the
-    // same inert Markdown escapes as ordinary notebook prose.
+    // Code reaches the reader byte for byte, since nothing there is interpreted. The remaining
+    // source bytes take inert Markdown escapes, and a leading quote marker keeps its role.
     var reader:      Serialization.Read.Json
     let hasAttachments     = catch openAttachments(ref reader, attachments) orelse false
     var attachmentAttempts = 32_u32
     var omittedAttachment  = false
     var result:      #returntype
-    var previousEnd, fenceLength, inlineLength: u64
+    var previousEnd, fenceLength: u64
     var fenceMarker: u8
+    var mathClose:   string = ""
+
+    // What the current paragraph left open: emphasis and math openers, and an unpaired backtick.
+    var openers:  String
+    var unpaired: bool
     for line in Tokenize.splitLines(source)
     {
         let lineStart = cast(u64, line.buffer - source.buffer)
         result      += source[previousEnd until lineStart]
         previousEnd = lineStart + line.count
 
-        var trimmed = Latin1.trim(line)
-        while Utf8.startsWith(trimmed, ">")
+        let trimmed = Latin1.trim(line)
+        let length  = trimmed.count and (trimmed[0] == '`' or trimmed[0] == '~') ? markerEnd(trimmed, 0) : 0
+        if fenceLength
         {
-            trimmed = Latin1.trim(trimmed[1 to])
-        }
-
-        var literal = fenceLength != 0
-        if not trimmed.count
-        {
-            inlineLength = 0
-        }
-        else if trimmed[0] == '`' or trimmed[0] == '~'
-        {
-            let length = markerEnd(trimmed, 0)
-            if length >= 3 and not fenceLength
-            {
-                fenceMarker  = trimmed[0]
-                fenceLength  = length
-                inlineLength = 0
-                literal      = true
-            }
-            else if fenceLength and
-                    trimmed[0] == fenceMarker and
-                    length >= fenceLength and
-                    not Latin1.trim(trimmed[length to]).count
+            if length >= fenceLength and trimmed[0] == fenceMarker and not Latin1.trim(trimmed[length to]).count
             {
                 fenceLength = 0
             }
+
+            result += line
+            continue
         }
 
-        var index   = 0_u64
+        var inMath = mathClose.count != 0
+        if inMath
+        {
+            if Utf8.contains(trimmed, mathClose)
+            {
+                mathClose = ""
+            }
+        }
+        else if length >= 3
+        {
+            fenceMarker = trimmed[0]
+            fenceLength = length
+            result      += line
+            continue
+        }
+        else if Utf8.startsWith(trimmed, "$$") or Utf8.startsWith(trimmed, "\\[")
+        {
+            inMath = true
+            let close = trimmed[0] == '$' ? "$$" : "\\]"
+            if not Utf8.contains(trimmed[2 to], close)
+            {
+                mathClose = close
+            }
+        }
+
+        if not trimmed.count
+        {
+            openers.clear()
+            unpaired = false
+        }
+
+        var quoteEnd = 0_u64
+        while quoteEnd < line.count and (line[quoteEnd] == '>' or Latin1.isSpace(line[quoteEnd]))
+        {
+            quoteEnd += 1
+        }
+
+        result += line[until quoteEnd]
+        var index = quoteEnd
+        var escapedSpanEnd: u64
         var escaped = false
         while index < line.count
         {
             let value = line[index]
-            if not literal and value == '`' and (not escaped or inlineLength)
+            if value == '`' and not escaped and index >= escapedSpanEnd
             {
-                let end    = markerEnd(line, index)
-                let length = end - index
-                if not inlineLength
+                let open = markerEnd(line, index)
+                let end  = codeSpanEnd(line, index)
+                if not end
                 {
-                    inlineLength = length
+                    unpaired = true
                 }
-                else if length == inlineLength
+                else if not inMath and not unpaired and isLiteralSpan(line, index, end, openers.toString())
                 {
-                    inlineLength = 0
+                    // The cells of a split span pair their backticks differently from this line.
+                    unpaired = unpaired or Utf8.contains(line[index until end], '|'_rune)
+                    result   += line[index until end]
+                    index    = end
+                    continue
+                }
+                else
+                {
+                    unpaired       = unpaired or Utf8.contains(line[index until end], '|'_rune)
+                    escapedSpanEnd = end
                 }
 
-                result  += line[index until end]
-                index   = end
-                escaped = false
+                result += line[index until open]
+                index  = open
                 continue
             }
 
-            if not literal and not inlineLength and not escaped
+            if not escaped and index >= escapedSpanEnd
             {
+                switch value
+                {
+                case '*', '~', '^', '$':
+                    openers += value
+                case '_':
+                    if not index or not Latin1.isLetterOrDigit(line[index - 1])
+                    {
+                        openers += value
+                    }
+                case '=':
+                    if Utf8.startsWith(line[index to], "==")
+                    {
+                        openers += value
+                    }
+                }
+
                 if value == '<'
                 {
                     let control = toolbarControl(line[index to])
@@ -236,10 +348,16 @@ func markdownSafe(source, attachments: string, rasters: *SavedRasterBudget)->Str
             {
             case '<': result += "&lt;"
             case '>': result += "&gt;"
-            case '[': result += "\\["
+            // A bracket written as an entity cannot open a link, nor display math at a line start.
+            case '[': result += escaped ? "[" : "&#91;"
             case ']': result += "\\]"
             case '!': result += "\\!"
             default:  result += value
+            }
+
+            if value == '\\' and not escaped and Utf8.startsWith(line[index to], "\\(")
+            {
+                openers += ")"
             }
 
             escaped = value == '\\' and not escaped
@@ -248,6 +366,22 @@ func markdownSafe(source, attachments: string, rasters: *SavedRasterBudget)->Str
     }
 
     result += source[previousEnd to]
+
+    // A block left open would take the next cell with it, and change what is code there.
+    if fenceLength
+    {
+        result += "\n"
+        for _ in fenceLength
+        {
+            result += fenceMarker
+        }
+    }
+    else if mathClose.count
+    {
+        result += "\n"
+        result += mathClose
+    }
+
     if omittedAttachment
     {
         result += Format.toString("\n\n*%*", texts().ui_AttachmentOmitted)

@@ -217,3 +217,51 @@ private const CalibreRasterCover = """
     caption.replace("</div></body>", "</div><p>Front matter stays in XHTML.</p></body>")
     Swag.require(not Epub.isCalibreRasterCover(caption.toString()))
 }
+
+// A camera jacket recorded on its side is upright in the thumbnail and in the substitute page.
+#test
+{
+    // A little-endian TIFF header whose only entry asks for a quarter turn.
+    const Tiff = [0x49_u8, 0x49_u8, 0x2A_u8, 0x00_u8, 0x08_u8, 0x00_u8, 0x00_u8, 0x00_u8,
+                  0x01_u8, 0x00_u8,
+                  0x12_u8, 0x01_u8, 0x03_u8, 0x00_u8, 0x01_u8, 0x00_u8, 0x00_u8, 0x00_u8, 0x06_u8, 0x00_u8, 0x00_u8, 0x00_u8,
+                  0x00_u8, 0x00_u8, 0x00_u8, 0x00_u8]
+    var jacket = Image.create(40, 20, .RGB8)
+    var record: ImageMetadata
+    record.signature = 1
+    record.tag       = "Exif"
+    for byte in Tiff
+    {
+        record.value.add(byte)
+    }
+
+    jacket.metadata.add(#move record)
+    let encoded = expect jacket.encodeToBytes("jacket.jpg")
+
+    const Container = "<container><rootfiles><rootfile full-path='book.opf'/></rootfiles></container>"
+    const Manifest  = """
+
+        <package><metadata><title>Turned</title></metadata><manifest>
+        <item id='cover' href='jacket.jpg' media-type='image/jpeg' properties='cover-image'/>
+        <item id='front' href='front.xhtml' media-type='application/xhtml+xml'/></manifest>
+        <spine><itemref idref='front'/></spine></package>
+
+        """
+    let files: [5] StoredZipFile = [
+        {name: "mimetype",               bytes: cast([..] const u8, "application/epub+zip")},
+        {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+        {name: "book.opf",               bytes: cast([..] const u8, Manifest)},
+        {name: "front.xhtml",            bytes: cast([..] const u8, SvgCover)},
+        {name: "jacket.jpg",             bytes: encoded.toSlice()}]
+    let archive = storedZipBytes(files)
+    let path    = Testing.tempFilePath("scope-epub-turned-cover-", ".epub")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, archive.toSlice())
+
+    let thumbnail = expect Epub.loadThumbnail(path, 256)
+    Swag.require(thumbnail.width == 20 and thumbnail.height == 40)
+
+    let zip      = expect Archive.Zip.load(path)
+    let fallback = Epub.loadCoverFallback(path, "jacket.jpg", "Turned", ref zip)
+    Swag.require(fallback.status == .Ready and fallback.width == 20 and fallback.height == 40)
+}

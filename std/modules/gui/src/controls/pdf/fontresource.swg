@@ -583,6 +583,8 @@ internal func decodeFontResource(parser: *PdfParser, fontId: u32, name: string, 
         }
     }
 
+    applySymbolEncoding(parser, ref result, subtype, descriptor)
+
     let toUnicode = parser.dict(fontId, "ToUnicode")
     if toUnicode != InvalidNode
     {
@@ -1015,6 +1017,30 @@ private func readEncoding(parser: *PdfParser, font: *FontResource, encodingRaw: 
 
         code += 1
     }
+}
+
+// A Symbol or ZapfDingbats font without a program spells its codes with the encoding built
+// into that standard face, whatever Latin encoding it names. `/Differences` still wins.
+// With a program, or as a composite or Type3 font, the name says nothing about the codes.
+private func applySymbolEncoding(parser: *PdfParser, font: *FontResource, subtype: string, descriptor: u32)
+{
+    if not font.hasStandard or not font.standard.isSymbolic()
+    {
+        return
+    }
+
+    let embedded = descriptor != InvalidNode and
+                   (parser.dictRaw(descriptor, "FontFile") != InvalidNode or
+                    parser.dictRaw(descriptor, "FontFile2") != InvalidNode or
+                    parser.dictRaw(descriptor, "FontFile3") != InvalidNode)
+    if embedded or subtype == "Type0" or subtype == "Type3"
+    {
+        font.standard    = .Helvetica
+        font.hasStandard = false
+        return
+    }
+
+    font.baseEncoding = font.standard == .Symbol ? BaseEncoding.Symbol : .ZapfDingbats
 }
 
 private func applyBaseEncoding(font: *FontResource, name: string)

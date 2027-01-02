@@ -4733,7 +4733,102 @@ private func appendLinkBorder(parser: *PdfParser, page: *Page, annotation: u32, 
     appendPathItem(parser, page, ref path, ref state, false, true, true, 0, .Complete)
 }
 
-// Appends normal annotation appearances and supported link borders after the page content.
+// Paints a highlight annotation that carries no appearance: one quadrilateral of `/QuadPoints`
+// per marked piece of text, filled with `/C` under the `/CA` opacity and multiplied with the page
+// so that the text stays readable. Without a color the annotation is transparent.
+private func appendHighlight(parser: *PdfParser, page: *Page, annotation: u32, pageCtm: Transform2)
+{
+    if parser.name(parser.dict(annotation, "Subtype")) != "Highlight"
+    {
+        return
+    }
+
+    let quads = parser.dict(annotation, "QuadPoints")
+    let color = parser.dict(annotation, "C")
+    if quads == InvalidNode or
+       parser.nodes[quads].kind != .Array or
+       color == InvalidNode or
+       parser.nodes[color].kind != .Array
+    {
+        return
+    }
+
+    let components = parser.nodes[color].values
+    if components.count != 1 and components.count != 3 and components.count != 4
+    {
+        return
+    }
+
+    var values: [4] f32
+    for value, index in components where index < values.count
+    {
+        values[index] = cast(f32, parser.number(value, Swag.F64.NaN))
+        if not Math.isFinite(values[index])
+        {
+            return
+        }
+
+        values[index] = Math.clamp(values[index], 0, 1)
+    }
+
+    var rgb: [3] f32 = [values[0], values[0], values[0]]
+    if components.count == 3
+    {
+        rgb = [values[0], values[1], values[2]]
+    }
+    else if components.count == 4
+    {
+        for i in 3
+        {
+            rgb[i] = (1 - values[i]) * (1 - values[3])
+        }
+    }
+
+    var opacity = cast(f32, parser.number(parser.dict(annotation, "CA"), 1.0))
+    if not Math.isFinite(opacity)
+    {
+        opacity = 1
+    }
+
+    var state = GraphicsState{ctm: pageCtm, fillColor: Color.fromRgbF32(rgb[0], rgb[1], rgb[2]), fillAlpha: Math.clamp(opacity, 0, 1), blend: .Multiply}
+    let points = parser.nodes[quads].values
+    var path: LinePathList
+    for quad in points.count / 8
+    {
+        var corners: [4] Vector2
+        var valid = true
+        for i in 4
+        {
+            let x = cast(f32, parser.number(points[quad * 8 + cast(u64, i) * 2], Swag.F64.NaN))
+            let y = cast(f32, parser.number(points[quad * 8 + cast(u64, i) * 2 + 1], Swag.F64.NaN))
+            if not Math.isFinite(x) or not Math.isFinite(y)
+            {
+                valid = false
+                break
+            }
+
+            corners[i] = transformPoint(ref state, page, x, y)
+        }
+
+        if not valid
+        {
+            continue
+        }
+
+        // Writers list each quadrilateral as two rows, top then bottom, both left to right.
+        let shape = path.newPath()
+        shape.start(corners[0].x, corners[0].y)
+        shape.lineTo(corners[1].x, corners[1].y)
+        shape.lineTo(corners[3].x, corners[3].y)
+        shape.lineTo(corners[2].x, corners[2].y)
+        shape.close()
+    }
+
+    appendPathItem(parser, page, ref path, ref state, true, false, false, 0, .Complete)
+}
+
+// Appends normal annotation appearances, supported link borders and highlights without an
+// appearance after the page content.
 // The appearance Form's transformed BBox is fitted to the annotation's Rect before the
 // page crop and rotation are applied.
 private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId, resourcesId: u32, pageCtm: Transform2, decode: PageDecode) fail
@@ -4749,17 +4844,8 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         return
     }
 
-    const MaxAppearanceAnnotations = 128_u64
-    var count: u64
     for annotation in parser.nodes[annotations].values
     {
-        if count == MaxAppearanceAnnotations
-        {
-            break
-        }
-
-        count += 1
-
         if parser.hasOptionalContent and not parser.isOptionalContentVisible(parser.dict(annotation, "OC"))
         {
             continue
@@ -4812,6 +4898,7 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         if appearanceDict == InvalidNode
         {
             appendLinkBorder(parser, page, annotation, rect, pageCtm)
+            appendHighlight(parser, page, annotation, pageCtm)
             continue
         }
 

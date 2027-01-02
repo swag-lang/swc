@@ -334,3 +334,40 @@ using Core, Gui, Gui.Testing, Viewers
     host.finishAnimations()
     Swag.require(not strip.more.isLocallyVisible() and strip.overflowSheets().isEmpty())
 }
+
+// A reload and a resume bring back the worksheet in view, not the one the file was saved on.
+#test
+{
+    for fixture in ["xlsx/navigation.xlsx", "ods/navigation.ods"]
+    {
+        let fileName = scopeTestFixturePath(fixture)
+        var saved:  String
+        var chosen: u64
+        scope
+        {
+            var host: HeadlessHost
+            let window = openFramedViewerWindow(ref host, fileName, true)
+            var view   = assume cast(*Xlsx.Panel, window.currentView)
+            view.turn(view.sheet == view.visible[0] ? 1 : -1)
+            chosen = view.sheet
+            Swag.require(chosen != view.workbook.activeSheet, fixture)
+
+            window.reloadCurrentFile()
+            completeQueuedViewerFile(ref host, window)
+            view = assume cast(*Xlsx.Panel, window.currentView)
+            Swag.require(not window.readingState.restoring and view.sheet == chosen, fixture)
+
+            window.captureResume()
+            saved = saveViewerState(window)
+        }
+
+        var host: HeadlessHost
+        host.setup(960, 640)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        loadViewerState(window, saved.toSlice())
+        window.resumeFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        let view = assume cast(*Xlsx.Panel, window.currentView)
+        Swag.require(view.sheet == chosen, fixture)
+    }
+}

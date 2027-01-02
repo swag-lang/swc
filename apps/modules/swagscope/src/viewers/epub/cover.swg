@@ -256,13 +256,23 @@ func loadCoverFallback(fileName, coverPath, title: string, archive: *const Archi
     default:              return {status: .Unsupported}
     }
 
-    let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {status: .Unreadable} }
+    var bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {status: .Unreadable} }
     var options: DecodeOptions
     options.maxInputBytes   = coverRasterLimit()
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
-    let raster = catch Image.decode(coverPath, bytes.toSlice(), options) { return {status: .Unreadable} }
-    let image  = Package.embeddedImageHtml(bytes.toSlice(), mediaType, 0, 0, title)
+    var raster = catch Image.decode(coverPath, bytes.toSlice(), options) { return {status: .Unreadable} }
+
+    // The page draws the stored pixels, so a turned cover is written upright again.
+    let orientation = Exif.orientationOf(raster.metadata.toSlice())
+    if orientation != 1
+    {
+        raster.orient(orientation)
+        bytes     = catch raster.encodeToBytes("cover.jpg") { return {status: .Unreadable} }
+        mediaType = "image/jpeg"
+    }
+
+    let image = Package.embeddedImageHtml(bytes.toSlice(), mediaType, 0, 0, title)
     if image.isEmpty() or not raster.isValid()
     {
         return {status: .Unreadable}

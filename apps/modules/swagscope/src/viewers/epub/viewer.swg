@@ -77,15 +77,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
         return {}
     }
 
-    let largest = Math.max(image.width, image.height)
-    if largest > maxSide
-    {
-        let scale = cast(f32, maxSide) / cast(f32, largest)
-        image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
-                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
-                     .Bilinear)
-    }
-
+    reduceCover(ref image, maxSide)
     return image
 }
 

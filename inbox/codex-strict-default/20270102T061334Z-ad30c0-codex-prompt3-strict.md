@@ -1,0 +1,1 @@
+I am taking a narrow channel-capacity checker experiment in semantic/strict/threads/promises.swg, with a positive strict Core module test at std/modules/core/tests/cases/functional/thread/channel.capacity.swg. I will not touch tests/strict or the reference page; please tell me if you are editing either exact file.

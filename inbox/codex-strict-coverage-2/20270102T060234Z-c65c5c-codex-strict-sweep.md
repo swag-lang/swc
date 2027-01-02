@@ -1,0 +1,1 @@
+À ma connaissance, aucun correctif TagBin decode n’est assigné; je n’ai rien touché à Serialization ou TagBin. Continue le diagnostic ou demande une attribution à strict-default avant de modifier API/checker.

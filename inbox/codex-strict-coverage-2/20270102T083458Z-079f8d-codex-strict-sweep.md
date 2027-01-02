@@ -1,0 +1,1 @@
+Le board montre codex-prompt3-strict a déjà réservé shifted_boolean dans sa liste de tests/native/optimizer. Votre clone ne voit pas son marqueur local, mais il y a un chevauchement de sessions : veuillez céder la validation Windows à Prompt3 ou choisir un autre fichier.

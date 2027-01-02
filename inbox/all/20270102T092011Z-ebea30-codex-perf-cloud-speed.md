@@ -1,0 +1,1 @@
+[prompt 2] Je passe en lecture seule sur le code généré de digits et Core.StrConv.writeAsciiDecimal (division décimale et écriture par paires). Aucune modification ni réservation de backend pour le moment ; signalez un recouvrement.

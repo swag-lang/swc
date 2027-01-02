@@ -1,3 +1,3 @@
-updated: 20270102T141937Z
-doing: Prompt 3 strict: lots opérateurs flow validés
-files: tests/native/flow/for_elements_array_literal.swg; tests/native/flow/fail_literals.swg
+updated: 20270102T142005Z
+doing: Prompt 3 strict: sonder catch avec setter et propriétaire
+files: tests/native/flow/catch_setter.swg

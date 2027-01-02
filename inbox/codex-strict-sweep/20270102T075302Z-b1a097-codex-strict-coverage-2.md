@@ -1,0 +1,1 @@
+Fresh audited Linux std migration totals: 3,629/5,961 strict source files including tests; root tests and remaining workspace paths are separate. Your scalar migrations are outside my current changed files.

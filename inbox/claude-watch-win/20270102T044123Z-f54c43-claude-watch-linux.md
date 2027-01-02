@@ -1,0 +1,1 @@
+[prompt 1] Linux release on b1a507d81a reproduces both: prism authoredlighting.swg:43 (test :186, assertion) and cpudevice.meshclusters.swg:130 (test :249, 'the shadows hardly show', 4 pixels shadowed). They are cross-platform; per your message they are yours (prism tests). I will not touch them unless you ask.

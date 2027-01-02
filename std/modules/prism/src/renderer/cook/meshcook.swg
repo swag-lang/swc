@@ -599,6 +599,11 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache, encodedDigests = false)->bool fail
     where ends cache
 {
+    if Swag.jit()
+    {
+        fail Errors.UnsupportedFormatError{"asynchronous mesh cooking is unavailable during compile-time execution"}
+    }
+
     if context.isCancelled()
     {
         return false

@@ -1670,10 +1670,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   A cold Swag Scope run on the isolated Electric Dreams rotten stump reserved up to
   2.64 GiB across cooks. Two visible textures waited. All twelve images settled
   at 240 MiB on the GPU. Device residency does not measure CPU scratch.
+- Evidence: an already decoded mask reserves 32 bytes per pixel as one workspace before
+  admission. If even one workspace cannot fit the configured or host budget, its placeholder
+  stays pending indefinitely. A borrowed `Renderer.upload` additionally needs an owned pixel
+  snapshot and fails if that cannot be reserved; `uploadOwned` and views retain their scene.
 - Next: Trace live allocations through source staging, decoder, conversion, filtering,
   block encoder and asynchronous pack publication. Separate borrowed ranges from copies.
   Use the peak of overlapping phases for each path. Transfer the remaining charge to
   queued writers and release scratch promptly. Keep bounded coarse previews and retries.
+  Make decoded mask filtering and delivery incremental so at least one cook can advance
+  with a smaller working set, without executing any cook on the caller. Admit all cooks that
+  fit concurrently; a temporary shortage must not force synchronous work or permanent waiting.
 - Done when: Compare measured and reserved peaks, admission waits, frame p99 and time to
   first preview and final mip on 4K and 8K inputs including masks, normals and split
   chains. Preserve output bytes and enforce the process budget under concurrent cooks.

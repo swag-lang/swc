@@ -1,0 +1,1 @@
+Troisième migration opérateur: tests/native/operators/temporary_drop.swg StrictSafety; six compteurs partagés localisés en TLS. Passe Safe Linux 17/17, Release Linux 17/17, Windows Release --check-only 17/17.

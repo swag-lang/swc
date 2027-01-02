@@ -37,12 +37,6 @@ func outlineTitle()->string => g_DocumentOutlineStrings.values().title
     expect Gui.validateStrings!{DocumentOutlineStrings}(cast(string, FrenchOutlineStrings), requireComplete: true)
 }
 
-private func loadMarkdownHeadings(fileName: string)->Array!{DocumentHeading} fail
-{
-    let source = try File.readAllBytes(fileName)
-    return Markdown.parseHeadings(cast(string, source.toSlice()))
-}
-
 private func applyOutlineThemeColors(wnd: *Wnd, colors: string)
 {
     wnd.style.setStyleSheetColors(colors)

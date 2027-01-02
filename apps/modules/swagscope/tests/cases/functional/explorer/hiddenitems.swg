@@ -12,7 +12,7 @@ using Core, Gui
     let window   = openSearchFolder(ref host, root)
     let explorer = unwrap window.explorer
     defer host.shutdown()
-    for mode in [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+    for mode in [ExplorerMode.Details, .Small, .Medium, .Large]
     {
         explorer.setMode(mode)
         Swag.require(explorer.entries.count == 7 and explorer.shown.count == 5)

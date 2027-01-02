@@ -136,8 +136,8 @@ namespace ViewerCommands
 
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
-                   "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
-    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4]]
+                   "scope.explore.mode.3", ModeAuto]
+    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3]]
     const Boards      = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
                          "scope.explore.board.3"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
@@ -595,7 +595,6 @@ impl ViewerWindow
         .registerKeyShortcut(.Control, .D2, ViewerCommands.Modes[1])
         .registerKeyShortcut(.Control, .D3, ViewerCommands.Modes[2])
         .registerKeyShortcut(.Control, .D4, ViewerCommands.Modes[3])
-        .registerKeyShortcut(.Control, .D5, ViewerCommands.Modes[4])
     }
 
     // Answers the lens with the viewers that can show the open file, the one in use underlined, or
@@ -1991,7 +1990,7 @@ impl ViewerWindow
         case ViewerCommands.TreeMode:
             let tree = browsing and .explorer!.treeMode
             name     = tree ? texts.explore_FlatMode : texts.explore_TreeMode
-            icon     = .explorerModeIcon(tree ? .Names : .Tree)
+            icon     = tree ? .scopeIcon(.Names) : .explorerModeIcon(.Tree)
             hidden   = not browsing
             evt.help = texts.help_TreeMode
 
@@ -2126,8 +2125,8 @@ impl ViewerWindow
 
             for id, index in ViewerCommands.Modes where evt.id == id
             {
-                let names = [texts.explore_Names, texts.explore_Details, texts.explore_Small, texts.explore_Medium,
-                             texts.explore_Large, texts.explore_Auto]
+                let names = [texts.explore_Details, texts.explore_Small, texts.explore_Medium, texts.explore_Large,
+                             texts.explore_Auto]
                 name    = names[index]
                 icon    = .explorerModeIcon(ExplorerModeValues[index])
                 hidden  = not exploring
@@ -2236,7 +2235,6 @@ impl ViewerWindow
         switch #complete mode
         {
         case .Auto:    return .commandGlyph(.Grid)
-        case .Names:   return .scopeIcon(.Names)
         case .Details: return .scopeIcon(.Details)
         case .Small:   return .commandGlyph(.ZoomOut)
         case .Medium:  return .commandGlyph(.Grid)

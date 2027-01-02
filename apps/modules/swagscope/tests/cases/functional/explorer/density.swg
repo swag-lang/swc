@@ -42,7 +42,7 @@ func resizeCell(explorer: *Explorer, width: f32)
     }
 
     resizeCell(explorer, 300)
-    Swag.require(explorer.mode == .Names and explorer.modeChoice == .Auto)
+    Swag.require(explorer.mode == .Details and explorer.modeChoice == .Auto)
     Swag.require(explorer.list.isLineSelected(1) and
                  explorer.list.isLineSelected(2) and
                  explorer.selectedEntries().count == 2)
@@ -54,7 +54,7 @@ func resizeCell(explorer: *Explorer, width: f32)
     resizeCell(explorer, 300)
     Swag.require(explorer.mode == .Large and explorer.modeChoice == .Large)
     explorer.setMode(.Auto)
-    Swag.require(explorer.mode == .Names)
+    Swag.require(explorer.mode == .Details)
 }
 
 // A folder of pictures keeps tiles, smaller ones in a narrow cell.
@@ -120,7 +120,7 @@ func resizeCell(explorer: *Explorer, width: f32)
     let explorer = createDensityExplorer(ref host, ["alpha.txt", "Beta.md", "bravo.txt", "mail.txt", "map notes.txt", "Map.txt", "Été.txt"])
     defer host.shutdown()
     let window = explorer.window
-    for mode in [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+    for mode in [ExplorerMode.Details, .Small, .Medium, .Large]
     {
         explorer.setMode(mode)
         explorer.focusContent()

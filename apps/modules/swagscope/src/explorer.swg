@@ -10,8 +10,17 @@ func explorerHistoryShowsPlaces(history: *const NavigationHistory)->bool
     return history.index < history.entries.count and history.entries[history.index].isEmpty()
 }
 
-// The original values keep their serialized identities in saved folder views.
-enum ExplorerMode { Names, Details, Small, Medium, Large, Auto, Tree }
+// How the listing is shown. Saved folder views hold these numbers: none may change, and zero was a
+// list of names alone, which reads as the details.
+enum ExplorerMode
+{
+    Details = 1
+    Small
+    Medium
+    Large
+    Auto
+    Tree
+}
 
 // Whether the foot reads the room left on the volume. Tests turn it off: the room is the machine's.
 var g_ExplorerReadsFreeSpace = true
@@ -26,7 +35,7 @@ enum ExplorerArtworkSource { Online, Local }
 
 // Whether the tree lists files: by what follows it, or as the reader chose.
 enum TreeFilesChoice { Automatic, Shown, Hidden }
-const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
+const ExplorerModeValues:          [5] ExplorerMode          = [.Details, .Small, .Medium, .Large, .Auto]
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
 
@@ -230,7 +239,6 @@ struct Explorer
     lockMark:              maybe *IconButton     // Says the folder is read in private.
     storeMark:             maybe *IconButton     // Says the folder is a File Store.
     readButton:            maybe *IconButton     // Goes back to reading the document listed here.
-    detailNameWidth:       f32
     buildingColumns:       bool     // The header is being filled: it must not be filled again from inside.
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
@@ -535,11 +543,7 @@ impl Explorer
 
         result.list.listView.hookOnEvent = func|result|(source, evt)->bool
         {
-            if evt is ResizeEvent and result.mode == .Names
-            {
-                result.fitNameColumn()
-            }
-            else if evt is ResizeEvent
+            if evt is ResizeEvent
             {
                 result.fitDetailColumns()
             }
@@ -1077,7 +1081,7 @@ impl Explorer
         let musicArtwork = .showsMusicArtwork()
         .forced      = forced
         .forcedBoard = board
-        if .mode == .Names or .mode == .Details
+        if .mode == .Details
         {
             .setMode(.Medium)
         }
@@ -1091,7 +1095,7 @@ impl Explorer
     private mtd showsMusicArtwork()->bool
     {
         let board = .listingBoard()
-        return .mode == .Names or .mode == .Details or board == .Covers or board == .Album
+        return .mode == .Details or board == .Covers or board == .Album
     }
 
     private mtd refreshMusicArtwork(previous: bool)
@@ -1277,11 +1281,9 @@ impl Explorer
     mtd viewName()->string
     {
         let text = appStrings()
-        switch .mode
+        if .mode == .Details
         {
-        case .Names:   return text.explore_Names
-        case .Details: return text.explore_Details
-        default:       break
+            return text.explore_Details
         }
 
         switch .listingBoard()
@@ -3457,10 +3459,6 @@ impl Explorer
         defer .buildingColumns = false
 
         let header = .list.header
-
-        // In the list of names the name column stands for the page; its own width waits in
-        // `detailNameWidth`.
-        let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
         if keepWidths
         {
             let nameWidth = header.items.isEmpty() ? .columnWidths[0] : .ownNameWidth()
@@ -3469,7 +3467,7 @@ impl Explorer
                 .columnWidths[column] = header.itemWidthAt(cast(u32, position))
             }
 
-            .columnWidths[0] = fitted ? .detailNameWidth : nameWidth
+            .columnWidths[0] = nameWidth
         }
 
         header.clearColumns()
@@ -3481,15 +3479,7 @@ impl Explorer
             item.isClickable = explorerColumnSortable(id)
         }
 
-        if fitted
-        {
-            .fitNameColumn()
-        }
-        else
-        {
-            .fitDetailName()
-        }
-
+        .fitDetailName()
         .list.listView.invalidate()
         .requestDurations()
     }
@@ -3567,8 +3557,7 @@ impl Explorer
             .columnWidths[cast(u32, column)] = explorerColumnWidth(column)
         }
 
-        .detailNameWidth = explorerColumnWidth(.Name)
-        .columns         = {}
+        .columns = {}
         .buildColumns(keepWidths: false)
         .updateSortIndicators()
         .rememberView()
@@ -3652,22 +3641,13 @@ impl Explorer
         where result from entry =>
             entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
-    private mtd fitNameColumn()
-    {
-        let width = .list.listView.paddedClientRect().width
-        if width > 0 and .list.header.itemWidthForColumn(0) != width
-        {
-            .list.header.setItemWidthForColumn(0, width)
-        }
-    }
-
     // Chooses a view before any previews arrive, from the complete unfiltered listing and the width
     // of the cell.
     mtd resolvedMode()->ExplorerMode
     {
         if .search.active
         {
-            // Results come from several folders: a list of names alone would not tell them apart.
+            // Results come from several folders: only the details and the tiles a reader chose show them.
             return .modeChoice == .Small or .modeChoice == .Medium or .modeChoice == .Large ? .modeChoice : .Details
         }
 
@@ -3676,12 +3656,7 @@ impl Explorer
             return .modeChoice
         }
 
-        if .listing.isFileStore
-        {
-            return .Names
-        }
-
-        if .listing.isArchive
+        if .listing.isFileStore or .listing.isArchive
         {
             return .Details
         }
@@ -3779,24 +3754,6 @@ impl Explorer
         let musicArtwork = .showsMusicArtwork()
         .mode = mode
         .refreshMusicArtwork(musicArtwork)
-        let namesOnly = .list.scrollWnd.flags.has(.DisableHorizontal)
-        if mode == .Names and not namesOnly
-        {
-            .detailNameWidth   = .ownNameWidth()
-            .narrowedNameWidth = 0
-            .list.scrollWnd.updateFlags(.DisableHorizontal)
-            .fitNameColumn()
-        }
-        else if mode != .Names and namesOnly
-        {
-            // Both lines can lay the listing out, which asks for the columns again. Filled between
-            // them, the name would take the width of the page for its own.
-            .buildingColumns = true
-            .list.header.setItemWidthForColumn(0, .detailNameWidth)
-            .list.scrollWnd.updateFlags(remove: .DisableHorizontal)
-            .buildingColumns = false
-        }
-
         .refreshQuietMenus()
 
         // Archive details keep their compression readings in a dedicated column.
@@ -3817,13 +3774,13 @@ impl Explorer
                       not .showingPlaces() and
                       .listingMatchesRequest and
                       not .failure.isLocallyVisible()
-        let rows = (.mode == .Names or .mode == .Details) and not .grid.rows
+        let rows = .mode == .Details and not .grid.rows
         .list.show(visible and rows)
         .archiveHeader.show(visible and .grid.rows)
         .scroll.show(visible and not rows)
     }
 
-    mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Names and .mode != .Details
+    mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Details
 
     private mtd clearFileDrag()
     {
@@ -4586,7 +4543,7 @@ impl Explorer
         let opening = wanted != Swag.U64.Max
         if not opening
         {
-            if .mode == .Names or .mode == .Details
+            if .mode == .Details
             {
                 if .selected >= .entries.count
                 {

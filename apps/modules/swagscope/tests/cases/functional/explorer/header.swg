@@ -30,7 +30,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     var host: Testing.HeadlessHost
     let window   = headerExplorer(ref host, ["a.txt", "b.txt"])
     let explorer = unwrap window.explorer
-    let modes    = [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+    let modes    = [ExplorerMode.Details, .Small, .Medium, .Large]
     for mode in modes
     {
         explorer.setMode(mode)
@@ -51,12 +51,12 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(sheet.activateRow(text.explore_FilterByType))
 
     // The view button names the view in force and follows it.
-    for mode in [ExplorerMode.Names, .Details]
+    for mode in [ExplorerMode.Small, .Details]
     {
         let views = OptionSheet.View.create(explorer.viewButton, func|explorer|(page) { explorer.describeModeOptions(page) }, owner: explorer)
         defer views.destroy()
         views.refresh()
-        let label = mode == .Names ? text.explore_Names : text.explore_Details
+        let label = mode == .Small ? text.explore_Small : text.explore_Details
         Swag.require(views.activateRow(label))
         host.fireTimers()
         window.applyLayout()
@@ -79,7 +79,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
         {
             expect host.app.setLanguage(language)
             host.notify(.LanguageChanged)
-            for mode in [ExplorerMode.Names, .Details, .Small, .Medium, .Large]
+            for mode in [ExplorerMode.Details, .Small, .Medium, .Large]
             {
                 explorer.setMode(mode)
                 explorer.sortBy(3, true)

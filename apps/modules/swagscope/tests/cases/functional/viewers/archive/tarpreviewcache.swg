@@ -28,7 +28,7 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     let archive = expect Path.absolute(scopeTestFixturePath("gz/field-kit.tar.gz"))
     window.openExplorer(archive)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
 
     let pool = ref window.archivePreviews

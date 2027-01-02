@@ -26,7 +26,8 @@ using Core, Gui, Pixel
         completeExplorerCapture(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
         explorer.updateBreadcrumb()
-        explorer.setMode(.Names)
+        explorer.columns.set(.Modified, false)     // The dates change with each run.
+        explorer.setMode(.Details)
     }
 
     let image = host.renderSettled(ref host.surfaceWnd)
@@ -58,7 +59,8 @@ using Core, Gui, Pixel
         completeExplorerCapture(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
-        explorer.setMode(.Names)
+        explorer.columns.set(.Modified, false)     // The dates change with each run.
+        explorer.setMode(.Details)
     }
 
     let image = host.renderSettled(ref host.surfaceWnd)
@@ -89,7 +91,8 @@ using Core, Gui, Pixel
         completeExplorerCapture(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
-        explorer.setMode(.Names)
+        explorer.columns.set(.Modified, false)     // The dates change with each run.
+        explorer.setMode(.Details)
     }
 
     let image = host.renderSettled(ref host.surfaceWnd)

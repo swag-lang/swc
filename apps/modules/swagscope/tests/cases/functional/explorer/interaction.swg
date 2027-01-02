@@ -85,7 +85,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     host.setup(640, 480)
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     for name in ["Alpha.txt", "Beta.md", "Alpine.png"]
     {
         explorer.entries.add({name: name, attempted: true})
@@ -231,7 +231,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
         host.pump()
     }
 
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     window.applyLayout()
     var listRect = explorer.list.listView.surfaceRect()
     var rowPoint = Math.Point{listRect.x + 32, listRect.y + explorer.list.lineHeight() * 0.5}
@@ -260,7 +260,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(explorer.mode == .Details and explorer.selected == 0)
     assertExplorerRenderStable(ref host, window, explorer)
 
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     window.applyLayout()
     host.focus(explorer.list.listView)
     host.keyPress(.Return)
@@ -268,7 +268,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(window.currentView != null and window.currentFile == (expect Path.absolute(file)))
     window.closeFile()
     host.pump()
-    Swag.require(explorer.mode == .Names and explorer.selected == 0)
+    Swag.require(explorer.mode == .Details and explorer.selected == 0)
     assertExplorerRenderStable(ref host, window, explorer)
 
     window.closeFile()
@@ -403,7 +403,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     let explorer = unwrap workspace.primary.explorer
     completeExplorer(ref host, explorer)
 
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.list.setFocusedIndex(0)
     explorer.list.selectLine(0)
     explorer.focusContent()

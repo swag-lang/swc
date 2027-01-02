@@ -1,3 +1,3 @@
-updated: 20270102T090053Z
-doing: Probe strict migration for global_function_ptr
-files: tests/native/declarations/global_function_ptr.swg, backlog/design.safety.md
+updated: 20270102T090205Z
+doing: Probe strict migration for struct_payload_forwarding
+files: tests/native/aggregates/struct_payload_forwarding.swg, backlog/design.safety.md

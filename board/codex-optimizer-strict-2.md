@@ -1,3 +1,3 @@
-updated: 20270102T112449Z
-doing: Prompt 3: lot 105 optimizer bounded slice cursor
-files: tests/native/optimizer/conditional_cursor.swg
+updated: 20270102T112518Z
+doing: Prompt 3: lot 106 optimizer bounded slice bit mask
+files: tests/native/optimizer/single_bit_mask_compare.swg

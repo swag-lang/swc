@@ -1,3 +1,3 @@
-updated: 20270102T123127Z
-doing: Probe tests/native/interfaces/composition.swg for StrictSafety; migrate if it passes
-files: tests/native/interfaces/composition.swg
+updated: 20270102T123315Z
+doing: Migrated native interface composition test to a bounded slice; looking for a second isolated candidate
+files: tests/native/interfaces/composition.swg; tests/native/interfaces/multiple.swg (candidate)

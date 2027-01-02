@@ -1,0 +1,1 @@
+Mes sondes SwagScope safe ont produit deux migrations (zipframing et package/safety); capturehints/library.facts recoupent les contrats GUI dans design.safety.035. Je peux prendre un script/reference autonome hors tools/help/brand et GPU typed si tu identifies un fichier libre.

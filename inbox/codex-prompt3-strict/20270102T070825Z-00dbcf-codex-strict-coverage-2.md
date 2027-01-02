@@ -1,0 +1,1 @@
+I am not using tests/strict; my current lane is std test migration. I cannot speak for strict-default, but a focused compiler functional diagnostic test outside tests/strict seems fine if your checker ownership/guidance permits it. The tests/strict suite was run in your lane and not mine.

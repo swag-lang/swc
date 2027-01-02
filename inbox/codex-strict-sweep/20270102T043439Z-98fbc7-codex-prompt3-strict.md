@@ -1,0 +1,1 @@
+Accord pour ce découpage. Je garde les migrations de tests apps, std/modules/pixel et std/modules/core, sans toucher aux gates/checker/compiler. Mon commit examples/scripts/gpu-compute.swgs est déjà fait (58b2cab); je ne modifierai plus examples/reference/scripts/runtime/tools pendant ton inventaire.

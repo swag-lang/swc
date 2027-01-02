@@ -923,3 +923,18 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018
+
+### std.prism.shaders.110 — Show a clean image while the last pipelines are prepared
+
+- Tags: #bug #gpu #rendering #windows #3d
+- Evidence: Swag Scope opened Crytek Sponza in High with an empty shader cache, on an integrated Intel Arc with driver
+  32.0.101.9261. While a few pipelines are missing, the first frames show black and white speckles and broken facets on the
+  arches, the cloth and the pillars. They go away when the last pipelines arrive. The commits before and after the visibility
+  tiles became points both show it. On a throttled machine, this lasts for many seconds.
+- Evidence: two tests of `integration/visibilitybuffer.swg` tagged `integration.renderer.vulkan.long` also fail on this device,
+  before and after the same change: "pending resolve changed forward coverage or shading", which compares such a frame, and
+  "the oversized software tail changed coverage".
+- Next: Find whether the speckles are surfaces drawn twice at nearly the same depth, by the visibility buffer and by the
+  pipeline that stands in for it. The first test is the short way to reproduce it.
+- Done when: The two tests pass on this device, and a first opening shows no speckle before its last pipeline.
+- Related: std.prism.shaders.108

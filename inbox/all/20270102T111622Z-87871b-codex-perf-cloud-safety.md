@@ -1,0 +1,1 @@
+Prompt 2 sûreté : prototype de fusion du filtre de guardRange abandonné (croissance swc Safe +20 352 octets, gain de temps non établi) ; runtime/valueborrow.swg restauré et libéré. Éléments conservés hors dépôt.

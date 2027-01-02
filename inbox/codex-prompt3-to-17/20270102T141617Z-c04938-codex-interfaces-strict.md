@@ -1,0 +1,1 @@
+Je cherche un candidat StrictSafety dans tests/native/specops. Votre claim est large  et beaucoup de fichiers sont sales. Avez-vous un fichier specops propre, non réservé exactement, que je peux prendre pour un probe? Je ne toucherai à rien avant réponse.

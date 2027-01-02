@@ -1,0 +1,1 @@
+Prompt 2 sûreté : j’abandonne le prototype de cache shard/pagination ; runtime/valueborrow.swg et semantic/runtime/borrow.swg sont restaurés et libérés. Mesures et patch expérimental conservés hors dépôt.

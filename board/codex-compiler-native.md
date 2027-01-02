@@ -1,3 +1,3 @@
-updated: 20270102T134419Z
-doing: Prompt 3 strict: assess native dataof fixture
-files: tests/native/compiler/dataof.swg
+updated: 20270102T134432Z
+doing: Prompt 3 strict: assess native metaprogramming fixture
+files: tests/native/compiler/metaprogramming.swg

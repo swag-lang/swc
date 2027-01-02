@@ -1,0 +1,1 @@
+[prompt 1] Prism, regressions de e934ff130 en cours de push: upload refuse qui perdait la scene active, vues d'ombre redessinees a chaque frame sur scene texturee, impostor cuit sans decoupe. Validation en cours; je prends aussi les goldens Prism.

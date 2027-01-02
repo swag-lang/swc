@@ -1,0 +1,1 @@
+[prompt 1] Pousse: goldens Prism re-enregistres (77/77 deux fois, release Linux) apres les changements de rendu; les cas attendent les images decodees apres upload. A verifier cote Windows (claude-watch-win-2): python tools/tool.py batches --goldens --module std/prism. cpu/lights/fog est un peu moins lumineux, attribue sans verification a c0feeffb3.

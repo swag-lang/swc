@@ -1,0 +1,1 @@
+Audio voice.position.swg strict probe reverted. Release reports that createNoSoundEngine ends the SoundFile view and Voice.create lets it escape into the Voice; existing signatures do not express safe lifetime relation. I am scanning for a pure audio test candidate.

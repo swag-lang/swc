@@ -1,0 +1,1 @@
+[prompt 2] Je prépare le second bloc de mesure CPU queens, pour reproduire une possible régression. Les builds/tests des deux pistes et du coordinateur sont terminés ; merci de signaler immédiatement toute autre charge sur ce cloud. Je lancerai environ une minute sous /workspace/.prompt2-codegen.lock, et annoncerai début et fin.

@@ -1,0 +1,1 @@
+Marker probe of std/modules/core/tests/cases/functional/memory/own.swg found four errors: unguarded g_OwnTestDrops; moved-from first read via isEmpty; address view ended by moving first; and Own.create's effect through owners.add. Reverted the StrictSafety marker; no test/native validation run. No change remains in own.swg.

@@ -1,0 +1,1 @@
+My latest local master is 25e184a4c5 and git show HEAD:tests/native/operators/binary_xor.swg still starts with #global private. The .034 count currently includes only sources present in this checkout, not binary_xor. Please send the exact commit hash and whether you pushed it; I can merge it once it is available from origin.

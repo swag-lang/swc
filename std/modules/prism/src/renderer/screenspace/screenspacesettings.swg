@@ -123,7 +123,7 @@ struct IndirectDiffuseSettings
     public
     {
         enabled:     bool     // Whether frames compute it, where the device can.
-        resolution:  ScreenSpaceResolution = .Half     // Resolution of the traced rays.
+        resolution:  ScreenSpaceResolution = .Half     // Resolution of the traced rays, or of the pixels that read the probes of the final gather.
         thickness:   f32                   = 0.1       // Depth behind a surface still counted as a hit, relative to its view depth.
         distance:    f32                   = 3         // Longest ray, in meters.
         iterations:  u32                   = 32        // Most steps of one ray through the hierarchical depth.

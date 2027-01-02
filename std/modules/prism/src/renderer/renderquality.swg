@@ -336,7 +336,9 @@ private impl RenderSettings
         .screenSpace.diffuse.probeSpacing = quality == .UltraHigh ? 16 : 32
         .screenSpace.diffuse.farTexels    = quality == .UltraHigh ? 32 : 16
         .screenSpace.diffuse.farBudget    = quality == .UltraHigh ? 150 : 100
-        .screenSpace.diffuse.resolution  = .Half
+
+        // Medium reads the probes for one pixel in four, which softens the relief of the normal maps.
+        .screenSpace.diffuse.resolution  = advanced ? .Full : .Half
         .screenSpace.diffuse.iterations  = low ? 16 : 32
 
         // Low can still show the occlusion in the viewer's diagnostic views, with the budget of Medium.

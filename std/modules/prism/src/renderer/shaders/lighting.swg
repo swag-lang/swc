@@ -666,6 +666,7 @@ struct ScreenLight
 {
     reflection:        F32x4    // Light that a lobe gathers from the screen, and the share of the lobe that it covers.
     indirect:          F32x4    // Diffuse light gathered from the screen, and the share of the hemisphere that it covers.
+    mirrored:          F32x4    // Light that a wide lobe mirrors, from the final gather, times the share of the frames that have it.
     hasDiffuse:        bool
     isGathered:        bool     // The final gather computes it: its share covers the whole hemisphere.
     uncertainty:      f32      // How much the probes can support a gather whose history cannot stand alone.
@@ -825,7 +826,21 @@ impl LitSurface
             // Keep the square-root filter where probes supply direct mesh light, which can arrive through a few bright probes.
             var source = field
             source.isLinear = field.isLinear or (sky.intensity() > 0 and field.constants().schedule.z != 0)
-            probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true, sheen})
+            // The probes of the screen stand on the surfaces that the frame shows, and a pixel reads what they have for its lobe in one
+            // texel. A narrow lobe keeps the environment that the probes of the world let through.
+            let wide = not isBlended and baked.w == 0 and screen.mirrored.w > 0.1 ? smoothstep(0.25, 0.4, core.roughness) : 0.0_f32
+            if wide < 1 or hasDiffuse
+            {
+                probes = source.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true, sheen})
+            }
+
+            if wide > 0
+            {
+                probes.specular = mix(probes.specular, screen.mirrored.xyz * (Pi / screen.mirrored.w), wide)
+                probes.sky      *= 1 - wide
+                probes.coverage = mix(probes.coverage, 1.0_f32, wide)
+            }
+
             if baked.w == 0 and screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the

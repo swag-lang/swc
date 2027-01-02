@@ -3718,6 +3718,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   whole jittered transform misplaced surfaces by up to 2.5 mm, so that rays started behind their own surface. Positions now
   go through the view, and the test of `screenspace.swg` bounds the error in every phase of the jitter. A settled still view
   then changes by 0.3 code at most from frame to frame on `YellowHallway_Shot_02` and `YellowHallway_Shot_03`, in Medium.
+- Evidence: surfaces rougher than 0.4 mirrored the probes of the world, which leak around walls. On the wall beside the window
+  of `Yellow_05` in High they gave 95/81/43 where traced rays give 59/44/11. They now mirror the screen probes: four
+  directions of the lobe read the filtered light of the probes, and the diffuse light takes over between 0.7 and 0.8 of
+  roughness. The same point has 57/44/12. The spherical harmonics cannot give this light: around a grazing direction they
+  read what is under the surface.
+- Evidence: to compare with traced rays, raising `render.tracedReflections.maxRoughness` is not enough. The lighting drops
+  the traced light of rough surfaces wherever the probes cover them, so the picture does not change.
 - Remaining: wide and faint pools of light still move slowly on the floor.
 - Next: compare two sessions of the same still view with the new gather.
 - Done when: two sessions of a still view differ by no more than its own noise, at the same mean luminance.

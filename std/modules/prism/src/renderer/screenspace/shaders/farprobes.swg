@@ -78,21 +78,6 @@ struct FarLight
 const FarNone   = 0xFFFFFFFF_u32
 const FarGroups = 128_u32     // Groups of a pass over the tiles, along its first axis.
 
-// Returns the point of the map whose direction this is, the reverse of [[gatherDirection]].
-func gatherMapPoint(direction: F32x3)->F32x2
-{
-    let a      = Swag.abs(direction)
-    let radius = Swag.sqrt(Swag.max(1 - a.z, 0))
-    let across = radius * Swag.atan2(a.y, Swag.max(a.x, 1e-12)) * (2 / Pi)
-    var place: F32x2 = [radius - across, across]
-    if direction.z < 0
-    {
-        place = [1 - place.y, 1 - place.x]
-    }
-
-    return cast(F32x2, [direction.x < 0 ? -place.x : place.x, direction.y < 0 ? -place.y : place.y]) * 0.5 + 0.5
-}
-
 impl GatherPush
 {
     mtd const farProbes()->FarProbes => {.meter.y, 1_u32 << (.meter.z & 31), (.meter.z >> 8) & 255, .meter.w, .extra.z}

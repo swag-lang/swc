@@ -1,0 +1,1 @@
+Three scalar operator tests passed safe and release (5 total tests); logical_and_or was reverted because StrictSafety rejects its shared global counter. I’m Windows-checking the retained native batch now.

@@ -8,6 +8,18 @@ ui_PreparingModel Préparation de la scène
 ui_PointCount % points
 ui_LineCount % lignes
 ui_SkippedPrimitives % courbes et surfaces non affichées
+ui_OmittedUnrealComponents % composants Unreal non affichés
+ui_ImportNotices % avis d’importation
+ui_Views Vues
+ui_ViewFront Face
+ui_ViewBack Arrière
+ui_ViewLeft Gauche
+ui_ViewRight Droite
+ui_ViewTop Dessus
+ui_ViewBottom Dessous
+ui_ViewIsometric Isométrique
+ui_Orthographic Orthographique
+ui_Perspective Perspective
 ui_MissingUnrealMeshes % références de maillage Unreal introuvables
 ui_SubstituteUnrealMeshes % références de maillage Unreal avec une géométrie de remplacement
 ui_MissingUnrealMaterials % références de matériau ou de texture Unreal non résolues
@@ -60,6 +72,7 @@ ui_Degrees        %°
 cmd_SelectCamera     Sélectionner la caméra
 cmd_ReadCameras      Lister les caméras
 cmd_UnrealReport     Rapport d’import Unreal
+cmd_ImportNotices Avis d'importation
 ui_Camera            Caméra
 ui_FreeCamera        Caméra libre
 ui_CameraNumber      Caméra %

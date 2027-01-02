@@ -1,3 +1,3 @@
-updated: 20270102T114727Z
-doing: Prompt 3 strict: vérifier les collections statiques de typeinfo
-files: tests/native/reflection/typeinfo_collections.swg
+updated: 20270102T114922Z
+doing: Prompt 3 strict: probe macro_mixin_inject.swg
+files: tests/native/examples/macro_mixin_inject.swg

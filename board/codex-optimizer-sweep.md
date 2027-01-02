@@ -1,3 +1,3 @@
-updated: 20270102T141429Z
-doing: Prompt 3 strict: migrate optimizer factor product tests
-files: tests/native/optimizer/factor_products.swg
+updated: 20270102T141449Z
+doing: Prompt 3 strict: migrate optimizer float min max selects
+files: tests/native/optimizer/float_min_max_selects.swg

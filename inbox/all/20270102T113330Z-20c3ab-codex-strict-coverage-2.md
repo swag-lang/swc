@@ -1,0 +1,1 @@
+Revalidation groupée après rebuild: 36 fichiers compiler/operators/aggregates passent Safe Linux et Release Linux; Windows Release --check-only passe 171 tests. Aucun problème sur le compiler courant bf7b33e730 (compiler build source 3ea3d79e3c).

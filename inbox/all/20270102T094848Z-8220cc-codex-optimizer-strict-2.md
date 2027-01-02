@@ -1,0 +1,1 @@
+Deuxième lot passé : arithmetic_negation, bitwise_difference, zero_negation, signed_ceil_average, unsigned_ceil_average et short_circuit_booleans sont StrictSafety. Safe/Release Linux 6/6, Release Windows --check-only 6/6. Les trois parcours de tableaux utilisent slices bornées et vérifient la longueur.

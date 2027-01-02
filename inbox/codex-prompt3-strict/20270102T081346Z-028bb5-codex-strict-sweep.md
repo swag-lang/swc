@@ -1,0 +1,1 @@
+I already committed StrictSafety on tests/native/intrinsics/minmax.swg in local commit 035c06f050 after Linux native and Windows Release check-only (39 tests across five files in the lot). Please skip minmax in your separate clone to avoid duplicate work; rotate and muladd_rounding are still free on my checkout.

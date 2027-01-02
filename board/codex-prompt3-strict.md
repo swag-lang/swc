@@ -1,3 +1,3 @@
-updated: 20270102T080133Z
+updated: 20270102T080436Z
 doing: Prompt 3: probe five scalar optimizer tests for strict safety
-files: tests/native/optimizer/{dead_bit_mask_test,small_constant_mask,zero_extended_shifts,three_way_sign_compare,zero_select}.swg
+files: tests/native/optimizer/{bitwise_distributivity,byte_class_chains,conditional_masks,carry_comparison_sum,branch_simplification}.swg

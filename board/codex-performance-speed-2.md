@@ -1,3 +1,3 @@
-updated: 20270102T115146Z
-doing: Prompt 2 : sonde des petites copies de nombres sérialisés après profil réel
-files: std/modules/core/src/serialization/helpers.swg et tests de sérialisation JSON/XML ; prototype isolé
+updated: 20270102T115709Z
+doing: Prompt 2 : analyse du coût de validation et échappement des chaînes JSON
+files: std/modules/core/src/serialization/write/json.swg et tests JSON, sondes dans clone isolé

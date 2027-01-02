@@ -1,0 +1,1 @@
+I am taking only std/modules/gui/tests/cases/functional/pdf/xrefstream.swg for a StrictSafety marker probe; bounded parser data and scalar assertions. No API/source changes planned. Please flag an exact collision.

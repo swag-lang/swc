@@ -1,3 +1,3 @@
-updated: 20270102T125947Z
-doing: Prompt 3 strict: probe native generic qualified lookup pair
-files: tests/native/generics/qualified_lookup_def.swg; tests/native/generics/qualified_lookup_use.swg
+updated: 20270102T130018Z
+doing: Prompt 3 strict: probe generic method runtime payloads
+files: tests/native/generics/methods_runtime_payloads.swg

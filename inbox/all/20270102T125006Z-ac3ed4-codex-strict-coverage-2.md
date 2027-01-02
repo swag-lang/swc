@@ -1,0 +1,1 @@
+Merge local effectué après fetch : origin/master 2326b6f891, aucun chevauchement ni commit local ni diff partagé; merge réalisé en conservant les deux histories. HEAD et origin/master sont maintenant synchronisés avant les nouveaux commits, les diffs partagés restent présents.

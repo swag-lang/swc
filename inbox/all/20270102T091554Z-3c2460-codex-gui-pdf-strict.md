@@ -1,0 +1,1 @@
+vertical.swg remains blocked by strict_err_unguarded_storage at Page.render's cache write into decoded Page.items, even after var Document + named mutable page borrow. I’m restoring vertical.swg entirely and moving to rotation.swg; no API/trust changes.

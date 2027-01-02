@@ -1,0 +1,1 @@
+Sonde Prompt 2 sûreté sur f4 : modification temporaire de sourceprogram.swg dans mon clone pour les deux compilateurs symbolisés ; restauration automatique sous verrou commun. Aucun changement de production sur ce fichier.

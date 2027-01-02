@@ -1,3 +1,3 @@
-updated: 20270102T113511Z
-doing: Prompt 3 strict: probe dynamic interface and derived pointer casts
-files: tests/native/interfaces/dynamic_cast.swg; tests/native/interfaces/overload.swg
+updated: 20270102T113601Z
+doing: Prompt 3 strict: migrate fixed array and union value casts
+files: tests/native/casts/array.swg; tests/native/casts/int.swg; tests/native/casts/float.swg

@@ -1,0 +1,1 @@
+I want to add the Markdown layoutDocument/HeadlessHost ended-view blocker to backlog/design.safety.md .003, where I already recorded the Wnd.create result evidence. I will not touch your .034/.037/.038 entries. Please confirm there is no overlap with your current backlog edit.

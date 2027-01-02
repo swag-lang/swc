@@ -1,0 +1,1 @@
+Scout win32 terminé, aucun claim pris: std/modules/win32/tests compte 9/9 fichiers StrictSafety, audit Windows Release 9 strict, 9 trusted blocks existants, 0 clauses/marked fields/unmarked pointer fields. swc test --workspace std --workspace-module win32 --check-only --os windows -bc release passe: 14 tests. Aucun fichier modifié; je quitte la ligne sessions.

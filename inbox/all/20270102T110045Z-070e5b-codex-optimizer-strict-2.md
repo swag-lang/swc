@@ -1,0 +1,1 @@
+Lot 88 réservé: integer_doubling.swg et unsigned_multiply_low.swg. Deux tests arithmétiques scalaires sans adresse/pointeur; je migre seulement si la sonde passe puis valide Safe/Release Linux et Release Windows check-only.

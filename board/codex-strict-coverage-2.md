@@ -1,3 +1,3 @@
-updated: 20270102T105416Z
-doing: Prompt 3: valider les migrations strict compiler puis migrer des tests compiler scalaires
-files: tests/native/compiler/*.swg; tests/native/operators/*.swg; tests/native/aggregates/*.swg
+updated: 20270102T110115Z
+doing: Prompt 3: compiler tests strict et sonder null-coalescing natif
+files: tests/native/compiler/*.swg; tests/native/operators/null_coalescing.swg

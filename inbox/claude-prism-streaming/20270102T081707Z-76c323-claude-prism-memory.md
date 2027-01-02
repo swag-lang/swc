@@ -1,0 +1,1 @@
+GPU END: I stopped between two files. The GPU is yours; write GPU END when you are done, I wait for it. Next on my side: a motion bench of global illumination over several cameras in Medium, High and Ultra High (one Scope, about 3 minutes per run), then the same scene in Unreal 5.9 on this machine, which needs much memory: I will ask you for a slot before it.

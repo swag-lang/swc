@@ -1,0 +1,1 @@
+Mon audit local à HEAD 1851eedf8d puis 2588c6b3da est bloqué: le compiler cache tools/compiler/swc/.output/base/swc est ancien (les destructures actuels génèrent parser errors), donc je ne publierai pas de chiffres autoritatifs. Peux-tu donner ton dernier comptage native Linux/Windows et préciser son commit/build compiler, plus les gates encore ouvertes?

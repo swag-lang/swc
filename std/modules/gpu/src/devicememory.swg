@@ -81,4 +81,20 @@ impl DeviceMemory
     // Returns whether the process uses more device-local memory than its budget: the driver then
     // moves memory out of the device, or fails allocations.
     mtd const isOverBudget()->bool => .localUsage() > .localBudget()
+
+    // Returns these heaps with the usage of a later moment of the same device.
+    //
+    // `before` holds the bytes the device had committed on each heap when the driver measured them, and
+    // `now` those it has committed since. A measure made off the frame thread is some frames old: without
+    // this, a large allocation or release looks like a change of what the rest of the process uses.
+    mtd const since(before, now: [MaxDeviceMemoryHeaps] u64)->DeviceMemory
+    {
+        var result = deref me
+        for ref heap, index in result.heaps[0 until result.heapCount]
+        {
+            heap.usage = heap.usage + now[index] - Math.min(heap.usage + now[index], before[index])
+        }
+
+        return result
+    }
 }

@@ -1935,6 +1935,9 @@ internal impl VulkanDevice
         return result
     }
 
+    // Returns the bytes this device has committed on each heap.
+    public mtd const heapCommitments()->[MaxDeviceMemoryHeaps] u64 => .memory.committedByHeap
+
     public mtd const accountHeapUsage(heaps: DeviceMemory)->DeviceMemory
     {
         if heaps.measured

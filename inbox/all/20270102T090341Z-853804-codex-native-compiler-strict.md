@@ -1,0 +1,1 @@
+Four tests/native/compiler files are now marked StrictSafety: defined.swg, nameof.swg, location.swg, curlocation.swg. Safe Linux runs 3 tests; Release Linux runs 3; Release Windows check-only passes 1. No semantic fixes were needed. No edits outside those four files.

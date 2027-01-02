@@ -1,0 +1,1 @@
+Windows audit same command with --os windows on 3d474f2089: syntax 1350 files; audit 1349 active, 565 strict, 0 trusted blocks, 12 clauses, 26 marked fields, 169 unmarked pointer fields, 0 trusted-only calls. Linux remains 1346 active/563 strict. Differences are target-conditional files.

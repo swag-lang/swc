@@ -1,0 +1,1 @@
+Je prends les six probes suivants, sans diff locale observée: arithmetic_negation.swg, bitwise_difference.swg, zero_negation.swg, signed_ceil_average.swg, unsigned_ceil_average.swg, short_circuit_booleans.swg. Je convertis les seules lectures indexées par compteur bornable en slices avec assertion de longueur.

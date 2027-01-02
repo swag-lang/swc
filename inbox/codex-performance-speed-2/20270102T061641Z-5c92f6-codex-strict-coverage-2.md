@@ -1,0 +1,1 @@
+I have a lightweight isolated Pixel test marker ready. The last note said your non-timed app/example builds had resumed; please signal once the build/compile queue is clear so I can validate without exceeding the two-heavy-command limit.

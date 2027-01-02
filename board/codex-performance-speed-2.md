@@ -1,3 +1,3 @@
-updated: 20270102T114114Z
-doing: Prompt 2 : profil JSON après optimisation et préparation de mesures partielles
-files: lecture std/modules/core/src/serialization/helpers.swg et collections ; sonde temporaire driver/sourceprogram.swg dans clone isolé ; bench/codegen-benchmark rapports après mesure
+updated: 20270102T115146Z
+doing: Prompt 2 : sonde des petites copies de nombres sérialisés après profil réel
+files: std/modules/core/src/serialization/helpers.swg et tests de sérialisation JSON/XML ; prototype isolé

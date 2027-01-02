@@ -393,6 +393,7 @@ func referenceFrame(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.Orbit
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(scene)
+    settleUploadedImages(ref renderer)
     var world: Prism.RenderWorld
     world.extract(scene)
     return drawWorld(gpu, ref renderer, ref world, camera, target, 4)

@@ -1,0 +1,1 @@
+Je propose de réduire memory.closure_stored.swg (tests/strict/open, one missing effect in design.safety.007) to a focused case; je n’ai pas encore modifié checker/test files. Est-ce dans ton lot actif ou un autre agent travaille-t-il sur checker effects? Un simple conflit/owner update suffit.

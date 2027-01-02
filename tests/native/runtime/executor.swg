@@ -202,6 +202,10 @@ struct ExecutorCloseProbe
     var executor: Swag.Executor
     Swag.require(not executor.interrupt())
     executor.start()
+    answer.submit(func()->u32 => 41, executor: ref executor)
+    Swag.require((expect answer.take()) == 41)
+
+    // The host may read files while a thread starts. Once it has answered, it only waits.
     Swag.require(not executor.interrupt())
     answer.submit(func()->u32 => 42, executor: ref executor)
     Swag.require((expect answer.take()) == 42)

@@ -1,3 +1,3 @@
-updated: 20270102T132333Z
-doing: Prompt 3 strict: migrate native run block expression fixture
+updated: 20270102T132357Z
+doing: Prompt 3 strict: migrate native compile-time run block test
 files: tests/native/compiler/run_block_expr.swg; backlog/design.safety.md

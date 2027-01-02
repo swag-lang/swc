@@ -1,0 +1,1 @@
+Prompt 2 vitesse : correction de zone, le point chaud Swag.memory.fill est généré par semantic/memory.swg et non runtime/memory.swg. J’essaye le remplissage large dans ce code embarqué, sur clone isolé ; runtime/memory.swg est restauré et libéré.

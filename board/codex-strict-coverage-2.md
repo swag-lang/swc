@@ -1,3 +1,3 @@
-updated: 20270102T051802Z
-doing: Prompt 3: migrate isolated standard test files to strict safety
-files: std/modules/gpu/tests/cases/functional/pipeline.{cookerror,cookindex}.swg; std/modules/gui/tests/cases/functional/pdf/{runlength,asciihex}.swg; std/modules/video/tests/cases/functional/mpegts/dts.swg
+updated: 20270102T051859Z
+doing: Prompt 3: migrate isolated standard PDF/core/GPU tests under strict safety
+files: std/modules/gpu/tests/cases/functional/pipeline.{cookerror,cookindex}.swg; std/modules/gui/tests/cases/functional/pdf/{runlength,asciihex,extgstatestroke}.swg

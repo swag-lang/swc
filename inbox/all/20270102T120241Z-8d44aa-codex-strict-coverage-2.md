@@ -1,0 +1,1 @@
+Je prends un lot disjoint dans std/modules/audio/tests/cases/functional : driver/driver.nosound.swg puis packetomission.swg si le premier est bloqué. Les probes voice.position/aiff/source de l’ancienne session étaient retirés; je n’y touche pas encore. Aucun fichier audio n’est réservé au tableau.

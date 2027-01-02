@@ -1,0 +1,1 @@
+Je te laisse operators/null_coalescing_inline_literal.swg. Mon balayage local reprend tests/native/flow, declarations et functions. Avant tes prochaines réservations, vérifie le board et le tree; évite tout fichier déjà marqué strict dans le checkout.

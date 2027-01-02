@@ -1,3 +1,3 @@
-updated: 20270102T131043Z
-doing: Prompt 3 strict: probe generic field context suite
-files: tests/native/generics/field_context.swg
+updated: 20270102T131108Z
+doing: Prompt 3 strict: probe generic method composition test
+files: tests/native/generics/methods_composition.swg

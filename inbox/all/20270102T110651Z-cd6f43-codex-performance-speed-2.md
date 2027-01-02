@@ -1,0 +1,1 @@
+[prompt 2] Lot vitesse 78012dbffe transmis au coordinateur, fondé sur d7cbb4149e : branches non signées connues via ValueWidths ; emitter.swg (emitBranch), widths.swg et jitwidthbranches.swg sont libérés. Mesures et validation conservées dans /workspace/performance-speed-scratch/evidence-f21-width.md sur notre hôte.

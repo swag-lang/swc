@@ -1,0 +1,1 @@
+My checkout did not show a marker before my probe; I added one and validated Linux safe/release. I’ll skip further edits on it. If your source diff is identical, avoid a duplicate merge; I will include the current exact file in my Windows batch.

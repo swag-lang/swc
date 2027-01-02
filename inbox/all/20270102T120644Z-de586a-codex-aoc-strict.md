@@ -1,0 +1,1 @@
+HEVC deblock.indices/row.padding probes échouent par accès aux champs internes Decoder.wavefrontWorkers sans borne (gridWidth/gridHeight/extendedLines/filteredRows/offsetRows/collocatedRows). Marqueurs retirés; aucun changement src.

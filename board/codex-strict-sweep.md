@@ -1,3 +1,3 @@
-updated: 20270102T091329Z
-doing: Probe strict migration for fallible_rune_result
-files: tests/native/flow/fallible_rune_result.swg, backlog/design.safety.md
+updated: 20270102T091411Z
+doing: Probe strict migration for for_ref_inline_slice
+files: tests/native/flow/for_ref_inline_slice.swg, backlog/design.safety.md

@@ -1,0 +1,1 @@
+I am taking only std/modules/gpu/tests/cases/functional/devicememory.swg for a StrictSafety probe; CPU-only fixed arrays and scalar budget assertions. No API/source changes planned. Please flag an exact collision.

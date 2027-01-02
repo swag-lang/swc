@@ -112,14 +112,15 @@ func isMachO(image: *BinaryImage)->bool
 // Mach-O actually has a number for.
 private func isMachFat(image: *BinaryImage)->bool
 {
-    image.bigEndian = false
+    // The wrapper is written big endian.
+    image.bigEndian = true
+    defer image.bigEndian = false
     let magic = image.u32At(0)
     if magic != MachFatMagic and magic != MachFatMagic64
     {
         return false
     }
 
-    image.bigEndian = true
     let count = image.u32At(4)
     if not count or count > 32
     {
@@ -135,15 +136,15 @@ func reportMachO(image: *BinaryImage, report: *Report)
     where ends report.summary
     where ends report.formatName
 {
-    image.bigEndian = false
-    let magic = image.u32At(0)
-    if magic == MachFatMagic or magic == MachFatMagic64
+    if isMachFat(image)
     {
+        image.bigEndian = true
+        let magic = image.u32At(0)
         reportMachFat(image, report, magic == MachFatMagic64)
         return
     }
 
-    let summary = reportMachImage(image, report, 0, open: true)
+    let summary = reportMachImage(image, report, 0, image.fileSize, open: true)
     report.formatName = summary.wide ? "Mach-O 64" : "Mach-O 32"
     report.summary    = Format.toString("% · % · %", report.formatName, machFileTypeName(summary.kind), machCpuName(summary.cpu))
 }
@@ -198,7 +199,8 @@ private func reportMachFat(image: *BinaryImage, report: *Report, wide: bool)
 
         // Each slice is a complete image, so it is read exactly as a lone one would be — including
         // its own byte order, which the wrapper says nothing about.
-        discard reportMachImage(image, report, sliceAt, open: false)
+        let loaded = sliceAt < image.fileSize ? Math.min(size, image.fileSize - sliceAt) : 0
+        discard reportMachImage(image, report, sliceAt, loaded, open: false)
         image.bigEndian = true
         report.endGroup()
     }
@@ -210,8 +212,8 @@ private func reportMachFat(image: *BinaryImage, report: *Report, wide: bool)
     report.summary    = Format.toString("% · %", report.formatName, names)
 }
 
-// Adds one complete Mach-O image found at `at`.
-private func reportMachImage(image: *BinaryImage, report: *Report, at: u64, open: bool)->MachImageInfo
+// Adds one complete Mach-O image of `length` bytes found at `at`.
+private func reportMachImage(image: *BinaryImage, report: *Report, at, length: u64, open: bool)->MachImageInfo
 {
     var result: #returntype
 
@@ -239,13 +241,13 @@ private func reportMachImage(image: *BinaryImage, report: *Report, at: u64, open
     report.hexField(headerAt + 24, 4, "flags", cast(u64, flags), names)
     report.endGroup()
 
-    reportMachCommands(image, report, at, headerAt + (result.wide ? 32_u64 : 28), count, cmdSize, result.wide, open)
+    reportMachCommands(image, report, at, length, headerAt + (result.wide ? 32_u64 : 28), count, cmdSize, result.wide, open)
     return result
 }
 
-// Reports the load commands of the image at `imageAt`, stopping at the first truncated or
+// Reports the load commands of the image of `imageSize` bytes at `imageAt`, stopping at the first truncated or
 // undersized command, then lists the libraries those commands link against.
-private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, at, count, totalSize: u64, wide, open: bool)
+private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, imageSize, at, count, totalSize: u64, wide, open: bool)
 {
     let texts = texts()
     let shown = Math.min(count, ListLimit)
@@ -272,7 +274,7 @@ private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, a
         report.beginGroup(machCommandName(command), "", "", offset: scan, length: size)
         report.hexField(scan, 4, "cmd", cast(u64, command), machCommandName(command))
         report.sizeField(scan + 4, 4, "cmdsize", size)
-        reportMachCommandBody(image, report, imageAt, scan, size, command, wide, ref libraries)
+        reportMachCommandBody(image, report, imageAt, imageSize, scan, size, command, wide, ref libraries)
         report.endGroup()
         scan += size
     }
@@ -294,7 +296,7 @@ private func reportMachCommands(image: *BinaryImage, report: *Report, imageAt, a
 }
 
 // Adds the payload of one load command, for the commands that carry something a reader wants.
-private func reportMachCommandBody(image: *BinaryImage, report: *Report, imageAt, at, size: u64, command: u32, wide: bool, libraries: *Array!{String})
+private func reportMachCommandBody(image: *BinaryImage, report: *Report, imageAt, imageSize, at, size: u64, command: u32, wide: bool, libraries: *Array!{String})
 {
     let texts = texts()
     let kind  = command & 0x7FFFFFFF
@@ -349,6 +351,12 @@ private func reportMachCommandBody(image: *BinaryImage, report: *Report, imageAt
 
         report.field(at + offset, path.length, fieldName, path, detail)
 
+    case 0x1D:
+        if size >= 16 and image.has(at, 16)
+        {
+            reportMachSignature(image, report, imageAt, imageSize, at)
+        }
+
     case 0x1B:
         let identity = image.uuidTextAt(at + 8)
         report.field(at + 8, 16, "uuid", identity, texts.shr_BuildId)
@@ -370,6 +378,27 @@ private func reportMachCommandBody(image: *BinaryImage, report: *Report, imageAt
         report.field(at + 12, 4, "minos", minimum)
         report.field(at + 16, 4, "sdk", sdk)
     }
+}
+
+// Reports where the code signature command at `at` stores the signature. The offset counts from the
+// start of the image, and a range that leaves the image is only noted.
+private func reportMachSignature(image: *BinaryImage, report: *Report, imageAt, imageSize, at: u64)
+{
+    let texts    = texts()
+    let dataAt   = cast(u64, image.u32At(at + 8))
+    let dataSize = cast(u64, image.u32At(at + 12))
+    report.hexField(at + 8, 4, "dataoff", dataAt)
+    report.sizeField(at + 12, 4, "datasize", dataSize)
+
+    if dataAt > imageSize or dataSize > imageSize - dataAt
+    {
+        report.note(texts.mo_SignatureOutside)
+        return
+    }
+
+    let stored = displaySize(dataSize)
+    report.beginGroup(texts.mo_Signature, stored, "", offset: imageAt + dataAt, length: dataSize)
+    report.endGroup()
 }
 
 // Reports the sections that follow a segment command. Their file offsets are relative to the image

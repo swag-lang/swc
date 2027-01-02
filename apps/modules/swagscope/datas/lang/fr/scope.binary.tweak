@@ -337,6 +337,8 @@ mo_Fat            Binaire universel
 mo_FatDesc        une image par architecture
 mo_Protection     maximum %, initiale %
 mo_Slice          tranche %
+mo_Signature      Signature du code
+mo_SignatureOutside  la signature du code dépasse l'image
 
 zip_Directory     Répertoire central
 zip_DirectoryDesc ce que l'archive déclare contenir

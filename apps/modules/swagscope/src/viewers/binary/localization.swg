@@ -356,6 +356,8 @@ struct Texts
     mo_FatDesc:      string = "one image per architecture"        // Meaning of a universal binary.
     mo_Protection:   string = "maximum %, initial %"              // Page protection of one segment.
     mo_Slice:        string = "slice %"                           // Label of one architecture slice.
+    mo_Signature:    string = "Code signature"                    // Range holding the stored signature.
+    mo_SignatureOutside: string = "the code signature range leaves the image"     // Broken command.
 
     zip_Directory:     string = "Central directory"                  // Group of the archive index.
     zip_DirectoryDesc: string = "what the archive says it holds"     // Meaning of the central directory.

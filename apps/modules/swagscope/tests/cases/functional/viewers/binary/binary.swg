@@ -573,6 +573,60 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     Swag.require(findRow(ref doc.report, Binary.texts().wasm_ImportCut) != null)
 }
 
+// A code signature range counts from the start of its slice, and one that leaves the slice is noted.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.resize(0x300)
+    pokeBig(ref bytes, 0, 0xCAFEBABE, 4)
+    pokeBig(ref bytes, 4, 2, 4)
+
+    let slices = [0x100_u64, 0x200]
+    for sliceAt, index in slices
+    {
+        let entryAt = 8 + index * 20
+        pokeBig(ref bytes, entryAt, 0x01000007, 4)
+        pokeBig(ref bytes, entryAt + 8, sliceAt, 4)
+        pokeBig(ref bytes, entryAt + 12, 0x100, 4)
+
+        poke(ref bytes, sliceAt, 0xFEEDFACF, 4)
+        poke(ref bytes, sliceAt + 4, 0x01000007, 4)
+        poke(ref bytes, sliceAt + 16, 1, 4)
+        poke(ref bytes, sliceAt + 20, 16, 4)
+        poke(ref bytes, sliceAt + 32, 0x1D, 4)
+        poke(ref bytes, sliceAt + 36, 16, 4)
+        poke(ref bytes, sliceAt + 40, 0x80, 4)
+        poke(ref bytes, sliceAt + 44, index ? 0x100 : 0x20, 4)
+    }
+
+    let fileName = writeFixture("macho-signature", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .MachO)
+    let offset = unwrap findRow(ref doc.report, "dataoff")
+    Swag.require(offset.offset == 0x128 and offset.length == 4)
+    let signature = unwrap findRow(ref doc.report, Binary.texts().mo_Signature)
+    Swag.require(signature.offset == 0x180 and signature.length == 0x20)
+
+    var ranges: u64
+    var notes:  u64
+    for row in doc.report.rows
+    {
+        if row.label == Binary.texts().mo_Signature
+        {
+            ranges += 1
+        }
+
+        if row.label == Binary.texts().mo_SignatureOutside
+        {
+            notes += 1
+        }
+    }
+
+    Swag.require(ranges == 1 and notes == 1)
+}
+
 // AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
 #test
 {

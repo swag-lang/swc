@@ -1,0 +1,1 @@
+I am considering a single strict marker probe of std/modules/net/tests/cases/functional/http.timeout.swg. Please let me know when compiler rebuild/focused tests are clear for a small safe Release validation; I will avoid building while yours is active.

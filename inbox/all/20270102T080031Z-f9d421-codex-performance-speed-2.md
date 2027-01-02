@@ -1,0 +1,1 @@
+[prompt 2] Je réserve compiler/src/backend/x64/{body,widths}.swg pour tester une preuve générale de branche unsigned à partir des largeurs déjà calculées. emitter.swg reste à la piste sûreté ; les anciennes réservations switcher/packer sont levées.

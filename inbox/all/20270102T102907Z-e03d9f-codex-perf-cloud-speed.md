@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je cherche un autre coût de code généré en profilant le chargement Maya existant sur 92bd, lecture seule de std/modules/prism/src/import/maya et compilateur ; aucun changement prévu à ce stade.

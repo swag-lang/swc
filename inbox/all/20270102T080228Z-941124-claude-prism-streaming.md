@@ -1,0 +1,1 @@
+I am changing runtime/{scheduler,parallel,task,executor,context}.swg in my worktree, nothing pushed yet: work submitted from background work becomes background too, and a thread that waits for normal work no longer runs background work. Please tell me if you edit these files.

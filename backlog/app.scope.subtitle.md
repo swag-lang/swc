@@ -49,8 +49,9 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
   Inspect Cue shows the reading speed from transcript Unicode code points, with controls excluded.
   Cue 12 in the French W3C WAI conformance-evaluation track counts 88 code points over 3.780 s
   (23.28 characters/s). `Subtitle.Track` sorts cues by start time, so cue order in the file is
-  lost in the view. Readers cannot jump through gaps, duration outliers, long lines or cues above
-  a chosen reading-speed threshold.
+  lost in the view; the sheet only counts the WebVTT cues written out of order and gives the
+  source line of the first. Readers cannot jump through gaps, duration outliers, long lines or
+  cues above a chosen reading-speed threshold.
   [Published WebVTT](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/evaluating/conformance-evaluation.fr.vtt)
   [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/fix-common-errors.md)
   checks overlaps and offers line and timing checks.

@@ -246,11 +246,6 @@ impl SceneComparison
         }
 
         var line: String
-        if .mode == .Difference and (a.width != b.width or a.height != b.height)
-        {
-            line = Format.toString(appStrings().scene_DifferenceSizes, a.width, a.height, b.width, b.height)
-        }
-
         let sideBySide = .mode == .SideBySide
         let side       = sideBySide and .pointer.x >= footer.horzCenter() ? 1 : 0
         var pointA     = .pointer
@@ -271,12 +266,12 @@ impl SceneComparison
         {
             let first  = probePixel(a, bounds[0], pointA)
             let second = probePixel(b, bounds[1], pointB)
-            if not line.isEmpty()
-            {
-                line += " · "
-            }
-
-            line += Format.toString("A % % % · B % % %", first.r, first.g, first.b, second.r, second.g, second.b)
+            line = Format.toString("A % % % · B % % %", first.r, first.g, first.b, second.r, second.g, second.b)
+        }
+        else if .mode == .Difference and (a.width != b.width or a.height != b.height)
+        {
+            // Away from the pictures, the footer says why parts of the difference are marked.
+            line = Format.toString(appStrings().scene_DifferenceSizes, a.width, a.height, b.width, b.height)
         }
 
         if line.isEmpty()

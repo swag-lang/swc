@@ -1110,6 +1110,7 @@ impl IProgramDecoder for Decoder
 {
     mtd impl selectProgram(number: u32) { .options.program = number }
     mtd const impl programCount()->u32 => cast(u32, .index.latest().table.programs.count)
+    mtd const impl programNumber()->u32 => .index.latest().number
 
     mtd const impl program(index: u32)->ProgramInfo
     {

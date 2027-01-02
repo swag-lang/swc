@@ -2342,11 +2342,77 @@ func refreshPictureSubtitle(view: *Film.Panel)
     let view   = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
     var found = 0_u32
-    for ref row in view.information.rows where row.field == .Track
+    for ref row in view.information.rows where row.field == .Track and Utf8.contains(row.value.toString(), "mp4x")
     {
-        Swag.require(Utf8.contains(row.value.toString(), "mp4x") and Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
+        Swag.require(Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
         found += 1
     }
 
     Swag.require(found == 1 and view.video.audioTrackCount() == 0)
+}
+
+// A transport stream of several programs opens on its default one and reopens on the chosen one.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ts/two-programs.ts"), false)
+    var view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 10 and view.video.width() == 96 and view.video.audioTrackCount() == 1)
+    Swag.require(Utf8.contains(view.details, "Program 10"), view.details)
+
+    let strings = Film.texts()
+    host.activateOptionRowWhenShown(strings.ui_OptionProgram)
+    host.thenActivateOptionRow("Program 20")
+    view.showTracks()
+    Swag.require(host.autoHandled)
+    completeQueuedViewerFile(ref host, window)
+
+    view = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 20 and view.video.width() == 64 and view.video.audioTrackCount() == 0)
+
+    // The command goes back, and the choices of the first program come back with it.
+    view.sendCommand!{Film.ProgramOptions}(Film.FilmCommands.Program, {program: 10})
+    completeQueuedViewerFile(ref host, window)
+    view = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 10 and view.video.audioTrackCount() == 1)
+}
+
+// The sheet gives each declared track its native identity and flags, the picture included.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 240)
+    let result = openTestViewer(Film.viewerPlugin(), ref host.root, videoMatroskaFixturePath())
+    let view   = assume cast(*Film.Panel, result.view)
+    waitForVideoFrame(view)
+
+    var expected: Array!{String}
+    for index in view.video.trackCount()
+    {
+        let track = unwrap view.video.track(index)
+        if track.kind == .Picture or track.kind == .Sound
+        {
+            Swag.require(track.id != 0)
+            expected.add(Format.toString("ID %", track.id))
+        }
+    }
+
+    Swag.require(expected.count == 3)
+    var rows: String
+    for ref row in view.information.rows where row.field == .Track
+    {
+        rows += row.value.toString()
+        rows += "\n"
+    }
+
+    for id in expected
+    {
+        Swag.require(Utf8.contains(rows, id.toString()), rows)
+    }
+
+    Swag.require(Utf8.contains(rows, Film.texts().ui_TrackDefault), rows)
+    Swag.require(Utf8.contains(rows, "V_MPEG4/ISO/AVC"), rows)
 }

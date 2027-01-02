@@ -452,6 +452,7 @@ func commandHelp(id: string)->string
     case "scope.search.mode.filter":                return appStrings().help_SearchModeFilter
     case "scope.video.setSpeed":                    return appStrings().help_VideoSetSpeed
     case "scope.video.selectAudioTrack":            return appStrings().help_VideoSelectAudioTrack
+    case "scope.video.selectProgram":               return appStrings().help_VideoSelectProgram
     case "scope.video.selectSubtitle":              return appStrings().help_VideoSelectSubtitle
     case "scope.video.setVolume":                   return appStrings().help_VideoSetVolume
     case "scope.video.subtitleStyle":               return appStrings().help_VideoSubtitleStyle
@@ -482,6 +483,7 @@ func commandHelp(id: string)->string
     case "scope.video.nextChapter":                 return appStrings().help_VideoNextChapter
     case "scope.video.playbackHelp":                return appStrings().help_VideoPlaybackHelp
     case "scope.video.audioTrack":                  return appStrings().help_VideoAudioTrack
+    case "scope.video.program":                     return appStrings().help_VideoProgram
     case "scope.video.tracks":                      return appStrings().help_VideoTracks
     case "scope.video.speed":                       return appStrings().help_VideoSpeed
     case "scope.video.options":                     return appStrings().help_VideoOptions

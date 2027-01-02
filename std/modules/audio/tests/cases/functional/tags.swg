@@ -820,3 +820,100 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
         Swag.require(tags.year == "2006" and tags.track == "7")
     }
 }
+
+// Appends one RIFF chunk, with the padding byte of an odd size.
+private func appendRiffChunk(file: *Array!{u8}, id: string, body: [..] const u8)
+    where ends file.buffer
+{
+    for byte in id
+    {
+        file.add(byte)
+    }
+
+    for shift in 4_u32
+    {
+        file.add(cast(u8, (body.count >> (shift * 8)) & 0xFF))
+    }
+
+    for byte in body
+    {
+        file.add(byte)
+    }
+
+    if body.count & 1
+    {
+        file.add(0_u8)
+    }
+}
+
+// The LIST/INFO chunk of a WAVE file names the recording; a field overrunning its list is left out.
+#test
+{
+    var info: Array!{u8}
+    for byte in "INFO"
+    {
+        info.add(byte)
+    }
+
+    appendRiffChunk(ref info, "INAM", cast([..] const u8, "Café piece\0"))
+    var latin: Array!{u8}
+    for byte in [cast(u8, 'R'), 'e', 'n', 0xE9, 0]
+    {
+        latin.add(byte)
+    }
+
+    appendRiffChunk(ref info, "IART", latin.toSlice())
+    appendRiffChunk(ref info, "ICMT", cast([..] const u8, "comment"))
+    appendRiffChunk(ref info, "IPRD", cast([..] const u8, "Field notes"))
+
+    var format: Array!{u8}
+    for byte in [1_u8, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0]
+    {
+        format.add(byte)
+    }
+
+    var body: Array!{u8}
+    for byte in "WAVE"
+    {
+        body.add(byte)
+    }
+
+    appendRiffChunk(ref body, "fmt ", format.toSlice())
+    appendRiffChunk(ref body, "data", cast([..] const u8, "\0\0\0\0"))
+    appendRiffChunk(ref body, "LIST", info.toSlice())
+
+    func save(riffBody: [..] const u8)->String
+    {
+        var file: Array!{u8}
+        appendRiffChunk(ref file, "RIFF", riffBody)
+        let path = audioTempPath("info", "wav")
+        discard expect File.writeAllBytes(path, file.toSlice())
+        return path
+    }
+
+    let path = save(body.toSlice())
+    defer discard catch File.delete(path)
+    let tags = SoundTags.read(path)
+    Swag.require(tags.title == "Café piece" and tags.artist == "René" and tags.album == "Field notes")
+    Swag.require(SoundTags.read(path, SoundTagReadFlags.BroadcastWave).title == "Café piece")
+
+    // The last field states more bytes than the list holds.
+    var broken: Array!{u8}
+    for byte in "INFO"
+    {
+        broken.add(byte)
+    }
+
+    for byte in [cast(u8, 'I'), 'N', 'A', 'M', 0xFF, 0xFF, 0xFF, 0x7F, 'x']
+    {
+        broken.add(byte)
+    }
+
+    body.resize(4)
+    appendRiffChunk(ref body, "fmt ", format.toSlice())
+    appendRiffChunk(ref body, "data", cast([..] const u8, "\0\0\0\0"))
+    appendRiffChunk(ref body, "LIST", broken.toSlice())
+    let brokenPath = save(body.toSlice())
+    defer discard catch File.delete(brokenPath)
+    Swag.require(SoundTags.read(brokenPath).isEmpty())
+}

@@ -1,0 +1,1 @@
+Merci pour le listing. Plusieurs paths de ta liste sont déjà dans mon tree local et mon historique (, operators des marqueurs/signed/shift/unary), donc je ne compterai pas une seconde fois. Continue uniquement dans tests/native/types; je garde les autres dossiers indiqués, dont operators/compare actuellement.

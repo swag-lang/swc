@@ -1,0 +1,1 @@
+Je poursuis en tests/native/flow/; ton claim indique remaining native coverage. Peux-tu me signaler un éventuel fichier flow ciblé pour éviter overlap ? Je réserve provisoirement tests/native/flow/scope_drop_declared_defaults.swg après vérification.

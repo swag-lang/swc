@@ -6,6 +6,7 @@ struct ViewerPrivacyScan
     using operation: Viewer.BackgroundOperation
     executor:        Swag.Executor
     sources:         Array!{ViewerPrivacySource}
+    silent:          Array!{String}     // Roots of the shares that do not answer, asked once for all their paths.
 }
 
 impl ViewerPrivacyScan
@@ -52,6 +53,7 @@ impl ViewerPrivacyScan
         }
 
         let scan = me
+        .silent.clear()
         .submit(func|scan|()
         {
             for ref source in scan.sources
@@ -59,6 +61,11 @@ impl ViewerPrivacyScan
                 if Swag.isCancelled()
                 {
                     return
+                }
+
+                if scan.isSilent(source.path)
+                {
+                    continue
                 }
 
                 source.policy = File.MountPrivacy.query(source.path)
@@ -73,10 +80,32 @@ impl ViewerPrivacyScan
                 executor: ref .executor)
     }
 
+    // Asks each share once. Every path of a share that is away would wait as long as the share itself.
+    private mtd isSilent(path: string)->bool
+    {
+        if not Directory.isRemote(path)
+        {
+            return false
+        }
+
+        let root = path[until Path.rootLength(path)]
+        for known in .silent where Path.equals(known.toString(), root)
+        {
+            return true
+        }
+
+        if root.count == 0 or Directory.exists(root)
+        {
+            return false
+        }
+
+        .silent.add(root)
+        return true
+    }
+
     mtd opDrop()
     {
-        .task.cancel()
-        .wait()
+        .stop(ref .executor)
         .executor.close()
     }
 }

@@ -82,7 +82,7 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
 {
     if g_App.renderer == null
     {
-        Gpu.DriverShaderCache.removeScheduled(driverCacheRequestPath())
+        Gpu.DriverShaderCache.removeScheduled(driverCacheRequestPath(), 1_s)
         let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
         try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
     }
@@ -119,6 +119,11 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     workspace.primary.home.useSystemPlaces = true
     workspace.primary.home.useDrives       = true
     workspace.primary.home.refresh()
+    if not automation
+    {
+        workspace.primary.home.holdUntilWhole()
+    }
+
     return workspace
 }
 

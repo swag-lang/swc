@@ -1,0 +1,1 @@
+Another runtime result: parallel_rects.swg strict passes Safe+Release Linux and Release Windows check-only, 4 tests. task_outcome.swg probe reports 10 actual diagnostics (escaping task captures, missing wait clause, allocator/string lifetime), marker reverted. Runtime directory now 13/61 strict.

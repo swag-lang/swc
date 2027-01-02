@@ -1,0 +1,1 @@
+Lot 6 (dernier ciblé) : power_of_two_boolean.swg, signed_divide_pow2_select.swg, xor_complement.swg, signed_narrow_negation.swg. Deux accès comptés par pointeur passent en slices bornées; outputs du test de négation passent en TLS.

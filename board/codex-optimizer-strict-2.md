@@ -1,3 +1,3 @@
-updated: 20270102T102830Z
-doing: Prompt 3: scalar branches optimizer StrictSafety batch
-files: tests/native/optimizer/{switch_case_ranges,order_selects}.swg
+updated: 20270102T102853Z
+doing: Prompt 3: scalar divisibility optimizer StrictSafety batch
+files: tests/native/optimizer/divisibility_tests.swg

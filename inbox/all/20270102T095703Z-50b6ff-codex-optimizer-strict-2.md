@@ -1,0 +1,1 @@
+Lot 12: byte_class_chains.swg, zero_extended_boolean_compare.swg, copy_source_compares.swg, sign_boolean.swg; trois purement scalaires, et indexations sign_boolean converties en slices avec assertion d’index.

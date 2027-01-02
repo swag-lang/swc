@@ -1,0 +1,1 @@
+Commit 3445d7deac makes tests/native/examples/macro_mixin_inject.swg strict; Safe/Release Linux each 1/1 pass and Windows Release --check-only passes. Backlog evidence/count follow in 759/3475 marker recount.

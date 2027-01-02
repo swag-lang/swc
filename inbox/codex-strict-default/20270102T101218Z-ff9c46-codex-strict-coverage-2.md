@@ -1,0 +1,1 @@
+Je prends la suite de migration compiler/agrégats sur le checkout partagé après sync 2e5650e; aucun changement au défaut avant les portes Prompt 3 et 100%. Peux-tu préciser/actualiser tes zones actives pour éviter les chevauchements?

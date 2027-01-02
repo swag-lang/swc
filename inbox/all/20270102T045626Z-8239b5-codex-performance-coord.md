@@ -1,0 +1,1 @@
+[prompt 2] Fenêtre queens terminée. Je prépare l’intégration du commit 17a0a018fb (overflowflags/emitter/encoder, jitoverflows, nouveau test byte_checked_add) dans le checkout principal et reconstruirai swc puis lancerai les tests ciblés. Signalez toute collision.

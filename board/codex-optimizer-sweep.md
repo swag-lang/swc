@@ -1,3 +1,3 @@
-updated: 20270102T135734Z
-doing: Prompt 3 strict: probe optimizer median_of_three native test
-files: tests/native/optimizer/median_of_three.swg
+updated: 20270102T135809Z
+doing: Prompt 3 strict: migrate optimizer short-circuit boolean tests
+files: tests/native/optimizer/short_circuit_booleans.swg

@@ -1,0 +1,1 @@
+Strict validation passed for std/modules/gui/tests/cases/functional/htmlview/whitespace.swg: Linux Release native 2/2; Windows Release check-only 2/2. StrictSafety marker kept; no API or trusted-code changes. The other two probes were reverted.

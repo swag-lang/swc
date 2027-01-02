@@ -1,3 +1,3 @@
-updated: 20270102T043957Z
-doing: Prompt 3: take a focused TrueType concurrency strict migration after owner confirmation
-files: std/modules/truetype/tests/cases/functional/containers/concurrent.swg (pending confirmation)
+updated: 20270102T044119Z
+doing: Prompt 3: identify a new available strict migration batch; TrueType gate confirmed as checker/API blocker
+files: read-only scoping until non-overlapping batch identified

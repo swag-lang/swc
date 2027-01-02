@@ -3419,6 +3419,15 @@ private impl Emitter
             return
         }
 
+        // Keep the original graph and allocation: only the emitted edge changes.
+        let known = .body.knownWidthBranch(inst)
+        if known != NoValue
+        {
+            .storeExits(known)
+            .emitJump(known, at)
+            return
+        }
+
         var test = .emitCondition(inst)
         var yes  = inst.a
         var no   = inst.b

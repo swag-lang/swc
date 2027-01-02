@@ -52,8 +52,23 @@ impl Renderer
         let tables = ref .clusterTables
         if tables.revision != streaming.clusterRevision or tables.meshes.count != streaming.meshes.count
         {
-            if not try tables.appendHeaders(.device, streaming)
+            let publishing = .frameProfiler.beginJob("publish mesh hierarchies")
+            defer .frameProfiler.endJob(publishing)
+            let started = snapshotNow()
+            if try tables.appendHeaders(.device, streaming)
             {
+                var clusters = 0_u64
+                for number in streaming.newClusterHeaders
+                {
+                    clusters += streaming.meshes[number].clusters.clusters.count
+                }
+
+                streaming.headerClusterNs = cast(f64, snapshotNow() - started) / cast(f64, Math.max(clusters, 1))
+            }
+            else
+            {
+                let rebuilding = .frameProfiler.beginJob("rebuild mesh hierarchies")
+                defer .frameProfiler.endJob(rebuilding)
                 var placements: Array!{ClusterPlacement}
                 var dags:       Array!{*const MeshClusterDag}
                 for ref mesh in streaming.meshes

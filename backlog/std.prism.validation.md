@@ -330,15 +330,15 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: read the counters that the test now prints when it fails.
 - Done when: the cause is known, and the test passes in every full pass.
 
-### std.prism.validation.017 — Add Unreal editor maps to scene import coverage
+### std.prism.validation.017 — Add editor maps to scene import coverage
 
 - Tags: #test #conformance #rendering #3d
 - Evidence: focused tests exercise separate reader paths. They need a reproducible native map
   corpus that covers dependency trees and native Scope viewing. Candidate fixtures from the audit
   exercise different failure modes.
-  - [Action Roguelike UE4.25](https://github.com/TomLooman/ActionRoguelike/tree/7e16197eda3a6b73fad95fa27a3e7b3c4becf9d4/Content)
+  - [Action Roguelike 4.25](https://github.com/TomLooman/ActionRoguelike/tree/7e16197eda3a6b73fad95fa27a3e7b3c4becf9d4/Content)
     covers Blueprint placements and absent engine content.
-    [Action Roguelike UE5](https://github.com/TomLooman/ActionRoguelike/tree/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike)
+    [Action Roguelike version 5](https://github.com/TomLooman/ActionRoguelike/tree/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike)
     supplies TestLevel, the authored menu camera and AnimPerfTests with 24 reference-pose
     mannequins and no imported skins or clips.
   - [Obstacle Assault](https://github.com/Prasham-Desai/ObstacleAssault/tree/2446f986095ca1e571365ee6d36bceb9d55e6bed)
@@ -346,24 +346,24 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
     pack in Lvl_ObstacleAssault. [ExFrameWork](https://github.com/dxerr/SampleProject/tree/eda0f2b18c7657db9a9d8fc26f7539c204aa250d)
     exercises /Game references from a map under Plugins/GameFeatures.
   - [Level-Streaming](https://github.com/m-abdullahabid/Level-Streaming/tree/b1adc45e03be885e06ef23b90c8b185f3d179aec),
-    [Unreal_LevelStreaming](https://github.com/MoonHJ98/Unreal_LevelStreaming/tree/624504e05d37f46e9a328c465fbf1a9f94088d560)
+    [Classic level streaming](https://github.com/MoonHJ98/Unreal_LevelStreaming/tree/624504e05d37f46e9a328c465fbf1a9f94088d560)
     and [LSMDemo](https://github.com/Dexied/LSMDemo/tree/56e98fabc9217f08ba2576740df3f3b032a4394f)
     exercise classic sublevels, external Level Instances and 16 Landscape patches from collision.
-  - [Asian Village UE5.5](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
+  - [Asian Village 5.5](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
     exercises legacy RawMesh props, saved foliage, water, 64 collision height patches and
     Oodle-backed weights and textures. The same map with the historical PNG texture packages
     exercises the dominant-layer fallback with readable layer textures (app.scope.model.019).
-  - [Door of Heaven UE5.4](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
+  - [Door of Heaven 5.4](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
     exercises external actors, Fab meshes, high-resolution material inputs and missing engine
     content. Use the [local integration test](../apps/modules/swagscope/tests/cases/integration/viewers/model/unrealmap.swg)
     to compare project and map entry points and add actor and pixel assertions.
-- Next: record package hashes, required mounts and sidecars, source and use rights, Unreal version,
+- Next: record package hashes, required mounts and sidecars, source and use rights, editor version,
   and camera and exposure settings. Separate native Kraken, unsupported codec, optional library
   and readable source cases. Add small native fixtures for visibility holes, five-layer paint, Data Layers,
   spline water, a bound animation and a missing baked-lighting package.
 - Done when: native Scope tests check actor identities, transforms, terrain heights and paint,
   meaningful material and geometry diagnostics, and at least two displayed camera frames. Matched
-  Unreal and Scope captures use the same camera, exposure and texture inputs and are saved as
+  Source editor and Scope captures use the same camera, exposure and texture inputs and are saved as
   downloadable references. The corpus preserves original package layout and documents which larger
   files and decoder must be supplied locally.
 - Related: std.prism.import.001, app.scope.model.015, app.scope.model.016, app.scope.model.017,
@@ -655,15 +655,15 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Related: std.prism.streaming.002, std.prism.streaming.037, std.prism.streaming.070,
   std.prism.streaming.163
 
-### std.prism.validation.037 — Qualify interior and forest Unreal showcases in Prism
+### std.prism.validation.037 — Qualify interior and forest editor showcases in Prism
 
 - Tags: #test #validate #conformance #memory #gpu #rendering #3d #streaming
-- Evidence: the [UE5.3 Sponza port](https://github.com/kovanci/Sponza/tree/805c9eba72159482b9b37d3fbc6ab5d5cbda161f)
+- Evidence: the [5.3 Sponza port](https://github.com/kovanci/Sponza/tree/805c9eba72159482b9b37d3fbc6ab5d5cbda161f)
   pairs `Content/Maps/Map_Sponza.umap` with `ss.png`. Reprojection onto the imported geometry
   gives a 73.70-degree vertical FOV and aligns 113 retained landmarks to a median 0.46 pixels
   at 640 pixels wide. Use `SWAGSCOPE_TEST_UNREAL_POSE` with eye `5.989448 1.119985 -0.192446`,
   target `-3.801871 3.147584 -0.329973`, FOV `73.703557` and aspect `1.575928`.
-  The [UE5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
+  The [5.6 Castle Environment](https://github.com/thuan310/CastleEnvironment/tree/bf17edca2e2bbed91417ec07d4e0da8b399cc2b6)
   pairs saved terrain viewpoints with outdoor screenshots. Bookmark 2 aligns the river, cliffs
   and mountains in `HighresScreenshot00000.png`. The shipped `Castle.umap` has no saved castle
   or tree placements matching that image. Use only its shared landmarks.
@@ -684,13 +684,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   The calibrated 1280 × 812 High replay converged at frame 16 with all seven visible streamed
   textures settled at their requested detail. The sunlit strip and cast shadow align with
   the reference. In a paired High capture, the imported film response moves the sky sample
-  from RGB (152, 187, 241) to (174, 200, 223) against (198, 205, 212) in Unreal. The shaded
+  from RGB (152, 187, 241) to (174, 200, 223) against (198, 205, 212) in the reference. The shaded
   floor remains too bright, and a Low control shows its strong sensitivity to the authored
-  indirect sun multiplier of four. Lumen 5.3 also applies that multiplier. Compare bounce
+  indirect sun multiplier of four. The source engine also applies that multiplier. Compare bounce
   distribution and color transforms with the same multiplier and grading on both sides.
   The engine LUT is required for the authored grading comparison.
-  Compare the remaining normal, gloss and opacity differences with the saved Unreal reference.
-- Evidence: the [UE5.4 Tormented Shrine](https://github.com/2x-Helix/Tormented-Shrine/tree/775e1a1e08ab0580709b7204abba237058c27327)
+  Compare the remaining normal, gloss and opacity differences with the saved reference.
+- Evidence: the [5.4 Tormented Shrine](https://github.com/2x-Helix/Tormented-Shrine/tree/775e1a1e08ab0580709b7204abba237058c27327)
   supplies `Content/FirstPerson/Maps/FirstPersonMap.umap`, four editor bookmarks and author
   screenshots. Scope imports 115 external actors, 464 instances, 1,545,882 triangles and 37
   images after following redirects and active material attributes. The unresolved mesh,
@@ -705,10 +705,10 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   author reference has a darker, more cyan sky with clouds and a different bloom and material
   response. Use the same angle for light and shadow comparisons. Qualify foliage animation,
   wetness, moss layering and the independent water view once their source graphs cook.
-- Evidence: the [UE5.3 FreePalestine city](https://github.com/HakanAkkurt/FreePalestine/tree/f15f7064ccb5177912c1ef1a957540cf7744ea6e)
-  supplies `Content/ThirdPerson/Maps/ThirdPersonMap.umap` and eight Unreal screenshots. The
+- Evidence: the [5.3 FreePalestine city](https://github.com/HakanAkkurt/FreePalestine/tree/f15f7064ccb5177912c1ef1a957540cf7744ea6e)
+  supplies `Content/ThirdPerson/Maps/ThirdPersonMap.umap` and eight editor screenshots. The
   8,348 checked-in project files were verified against that revision. Scope reads 5,917
-  external actors and 7,205 nodes. Reading the UE5.3 cloth mesh adds 8,820 placed triangles
+  external actors and 7,205 nodes. Reading the 5.3 cloth mesh adds 8,820 placed triangles
   in its saved pose, for a total of 535,796. With 422 unresolved meshes and 66 unresolved
   materials, use the fixture to exercise World Partition and unavailable packs until all scene
   dependencies are available for a visual comparison.
@@ -722,19 +722,19 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   target `316 10 169` and vertical FOV `53` shows the incomplete ground and streets.
   All three 640-pixel captures settle their 16 visible streamed images. The largest sets
   of missing mesh packages come from Middle Eastern Town (139), MOUT Arabian (67) and
-  The Bazaar (56). The Megascans Trampled Sandy Soil instance is also absent. The project
+  The Bazaar (56). The scanned Trampled Sandy Soil instance is also absent. The project
   supplies an independent specialized-material replay at `LevelPrototyping/Meshes/SM_Cube.uasset`.
   Render it with eye `2.25 1.65 2.75`, target `0.5 0.5 0.5` and vertical FOV `42`.
-- Evidence: [SakuraDays UE5.8](https://github.com/DhruvGadia/SakuraDays/tree/e7d585acedea110f4106c6e6ae93e010c1c13863)
+- Evidence: [SakuraDays 5.8](https://github.com/DhruvGadia/SakuraDays/tree/e7d585acedea110f4106c6e6ae93e010c1c13863)
   supplies the urban comparison at `Content/SakuraDays/Maps/L_SakuraStreet.umap`. The 660 visual
   packages were retrieved from Git LFS and checked against their object hashes. Each direct
   visual `/Game` dependency of the street is present. The author captures the
   [afternoon](https://github.com/DhruvGadia/SakuraDays/blob/e7d585acedea110f4106c6e6ae93e010c1c13863/Docs/Images/PaintedSpring/Afternoon.jpg)
   and [midnight](https://github.com/DhruvGadia/SakuraDays/blob/e7d585acedea110f4106c6e6ae93e010c1c13863/Docs/Images/PaintedSpring/Midnight.jpg)
-  in Unreal at 1920 by 1080. The facade lines, lamp and road markings match the saved
+  in the source editor at 1920 by 1080. The facade lines, lamp and road markings match the saved
   `JP_Camera_MainStreet` camera. Use Prism eye `-4.5 2.25 -1.8`, target
   `5.469506 2.235551 -1.019778`, vertical FOV `46.69213` and aspect `1.777778`.
-  With UE5.8 mesh name arrays decoded, the map produces 764,629 triangles. The baseline
+  With 5.8 mesh name arrays decoded, the map produces 764,629 triangles. The baseline
   had 4 generated shader assets and 85 approximated materials. Translated surface pins
   and Custom nodes now produce 38 shader assets and 37 reported approximations. The
   remaining reports include 35 materials using the saved material collection values.
@@ -747,8 +747,8 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   The Engine cylinder originally remained unresolved. The stock cylinder substitute brings
   the map to 800,341 placed triangles and zero unresolved meshes, with WorldGridMaterial
   still unavailable. Use the saved afternoon scene for the first
-  comparison and track midnight separately because it advances the level sequence in Unreal.
-- Evidence: [BrickGI UE5.8](https://github.com/mink365/BrickGIProject/tree/4f3e2f74469b742e3111f2c60d91b3a3615d51ff)
+  comparison and track midnight separately because it advances the level sequence in the source editor.
+- Evidence: [BrickGI 5.8](https://github.com/mink365/BrickGIProject/tree/4f3e2f74469b742e3111f2c60d91b3a3615d51ff)
   provides `Content/Maps/L_OpenWorld_4K_BrickGI.umap` and the
   [VistaOverview reference](https://github.com/mink365/BrickGIProject/blob/4f3e2f74469b742e3111f2c60d91b3a3615d51ff/specs/020-pack13-openworld-hism-ism-cpu-scheduling/assets/01_OpenWorld_VistaOverview.png).
   Select `Cam_OW_01_VistaOverview` with `SWAGSCOPE_TEST_UNREAL_CAMERA`. Substituting the
@@ -757,7 +757,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   references. Medium and 1280 by 720 High Vulkan captures settle ten visible streamed meshes.
   The author uses the
   MobileBrickGI plugin, and the published reference also has different distant placements.
-- Evidence: the CC BY 4.0 [AV Environment UE5.8](https://github.com/kate-vinci/AV_Environment-UE5/tree/78c58de6946c78cbb747193fdeac8bf9ecea3969)
+- Evidence: the CC BY 4.0 [AV Environment 5.8](https://github.com/kate-vinci/AV_Environment-UE5/tree/78c58de6946c78cbb747193fdeac8bf9ecea3969)
   provides `Content/Maps/Site.umap`, the [junction reference](https://github.com/kate-vinci/AV_Environment-UE5/blob/78c58de6946c78cbb747193fdeac8bf9ecea3969/media/env_F.jpg)
   and the [track reference](https://github.com/kate-vinci/AV_Environment-UE5/blob/78c58de6946c78cbb747193fdeac8bf9ecea3969/media/env_T.jpg).
   `Sensors_F_cam1_front` and `Sensors_T_cam1_front` import the saved manual bias of
@@ -787,10 +787,10 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Related: std.prism.validation.017, std.prism.validation.036, std.prism.import.044,
   app.scope.model.048.
 
-### std.prism.validation.038 — Prove visible Unreal resources have converged before capture
+### std.prism.validation.038 — Prove visible imported resources have converged before capture
 
 - Tags: #test #robustness #rendering #3d #streaming
-- Progress: Unreal screenshot tests wait for visible texture requests to settle under the
+- Progress: editor package screenshot tests wait for visible texture requests to settle under the
   current memory budget. The Sponza Low replay settled all seven visible streamed images
   with zero coarse images. Capture logs distinguish missing, settled and coarse images.
 - Next: Delay the first visibility feedback and individual mesh and image completions. A first

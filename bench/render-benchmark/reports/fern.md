@@ -1,6 +1,6 @@
 # Beech fern cluster transitions
 
-Swag Scope Release on Windows Vulkan, using the Electric Dreams Megascans
+Swag Scope Release on Windows Vulkan, using the Electric Dreams scanned
 `SM_BeechFern_05.uasset` and a fresh cook directory for each variant. The
 source contains 670,338 triangles. Counts below are G-buffer input primitives,
 including triangles that never cover a pixel.

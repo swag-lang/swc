@@ -254,6 +254,8 @@ impl ClusterCutTables
         defer #fail .meshes.clear()
         var words:      Array!{u32}
         var placements: Array!{ClusterPlacement}
+        words.reserve(topology - .topologyWords)
+        .residencyWords.reserve(residency)
         for number in pending
         {
             let dag      = ref streaming.meshes[number].clusters
@@ -286,7 +288,8 @@ impl ClusterCutTables
         return true
     }
 
-    // Keeps the uploaded prefix on the device while reserving room for the append.
+    // Keeps the uploaded prefix on the device while reserving room for the append. The room follows the table: hierarchies arrive
+    // over many frames, and each growth copies the whole prefix.
     private func growTable(device: *VulkanDevice, current: *const ElementArray, next: *ElementArray, count, kept: u64) fail
     {
         if count <= current.count
@@ -294,7 +297,7 @@ impl ClusterCutTables
             return
         }
 
-        let capacity = count + Math.min(ElementArray.SnapshotHeadroom, count / 4)
+        let capacity = count + count / 4
         next.concurrentRead = current.concurrentRead
         try next.replace(device, capacity, [], minimumCapacity: count)
         if kept

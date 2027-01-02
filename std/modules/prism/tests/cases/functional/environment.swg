@@ -291,7 +291,7 @@ func faceToward(panorama: Pixel.Image, direction: Vector3)->f32
         }
     }
 
-    // Other axes turn the faces, here to the world of Unreal.
+    // Other axes turn the faces, here to a world whose Z axis points up.
     let turned = expect Prism.Environment.cubePanorama(images[0], {right: {1, 0, 0}, top: {0, 0, 1}, front: {0, 1, 0}})
     Swag.require(faceToward(turned, {0, 0, 1}) == 2 and faceToward(turned, {0, 1, 0}) == 4)
 

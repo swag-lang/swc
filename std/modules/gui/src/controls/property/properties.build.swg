@@ -585,7 +585,7 @@ internal impl Properties
         return item
     }
 
-    // A non-collapsible bold divider label spanning the row (Unity [Header]-style), aligned with the
+    // A non-collapsible bold divider label spanning the row, aligned with the
     // sibling fields it introduces.
     mtd addHeaderRow(text: maybe string, parentItem: maybe *PropertiesItem)->*PropertiesItem
     {

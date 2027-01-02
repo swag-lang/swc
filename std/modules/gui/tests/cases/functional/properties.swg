@@ -1585,7 +1585,7 @@ impl IPropertyNotify for PropDefaultCustom
 
 // Grid mode: the revert column is reserved on the right of every resettable row (docked, present
 // even while at default), so the value editor keeps a constant width; toggling the arrow on/off
-// never resizes it. Mirrors the Godot/Unreal revert column.
+// never resizes it.
 #test
 {
     var host: Testing.HeadlessHost

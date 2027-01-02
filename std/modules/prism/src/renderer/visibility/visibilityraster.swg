@@ -17,8 +17,7 @@ impl VisibilityRasterFrame
     mtd const isValid()->bool => .texels.isValid()
 }
 
-// Software rasterization of the small triangles of the visibility buffer (std.prism.028), as
-// Nanite rasterizes its small clusters in compute.
+// Software rasterization of the small triangles of the visibility buffer (std.prism.028), in compute.
 //
 // With [[Prism.RenderSettings.softwareRaster]], a frame through the visibility buffer keeps a
 // 64-bit texel per pixel in a storage buffer: the depth of the nearest surface, a 32-bit float,
@@ -36,7 +35,7 @@ impl VisibilityRasterFrame
 // plane of the view, the back faces of a single-sided draw and what covers no pixel center, and
 // appends the triangles with a corner outside the view or past the near plane to a list that the
 // visibility pass draws through the hardware with one indirect draw, the hardware tail, after its
-// own draws. The rest goes to one raster per cluster of the raster, as Nanite bins its clusters:
+// own draws. The rest goes to one raster per cluster of the raster:
 // a chunk of a CPU draw or of an instance, or a whole streamed cluster of the GPU
 // cut, whose chunks one group classifies together. When the boxes of pixel centers of the other
 // triangles of the cluster hold more than `smallPixels` pixels on average, their edges spanning
@@ -52,7 +51,7 @@ impl VisibilityRasterFrame
 //
 // A masked draw is rasterized apart, by a pipeline of its own over chunks of its own, so that the
 // opaque chunks pay nothing for it. Its pixels pass the alpha test of its
-// material as Nanite's programmable raster tests them: the base color alpha, times the opacity
+// material: the base color alpha, times the opacity
 // map, sampled through bindless textures at the coordinates of the pixel center and compared with
 // the cutoff, as the visibility pass tests it, with the differences of the coordinates across the
 // pixel quad as gradients, as the visibility pass's quad derivatives take them. Through nearest

@@ -131,6 +131,37 @@ struct TracedSpan
     streamed:    bool     // Whether it entered after the upload, through a proxy level of detail.
 }
 
+// The hierarchy of a primitive of the scene, built on its own before it joins the others.
+#[Swag.NoCopy]
+struct PrimitiveHierarchy
+{
+    primitive: maybe *const Primitive
+    nodes:     Array!{Gpu.BvhNode}
+    order:     Array!{u32}     // Triangles of the primitive in leaf order.
+}
+
+impl PrimitiveHierarchy
+{
+    mtd build()
+    {
+        let source = unwrap .primitive
+        var boxes: Array!{Bounds}
+        boxes.reserve(source.triangleCount())
+        for t in source.triangleCount()
+        {
+            var box: Bounds
+            for corner in 3_u32
+            {
+                box.add(source.positions[source.indices[t * 3 + corner]])
+            }
+
+            boxes.add(box)
+        }
+
+        discard Gpu.buildBvh(boxes.toSlice(), 0, ref .nodes, ref .order)
+    }
+}
+
 // The proxy level of detail of a streamed primitive, waiting for the next update of a
 // [[RayScene]].
 //
@@ -911,8 +942,50 @@ impl RayScene
             discard .tracedMaterial(renderer, material.index, material.reach)
         }
 
-        var boxes: Array!{Bounds}
-        var order: Array!{u32}
+        // The primitives whose hierarchy this call builds. The hierarchies take nearly all its time and share nothing.
+        let streams = func|renderer|(index: u64)->bool
+        {
+            let streaming = renderer.meshStreaming orelse return false
+            if index >= streaming.byPrimitive.count
+            {
+                return false
+            }
+
+            let mesh = streaming.byPrimitive[index]
+            return mesh != MeshStreaming.NotStreamed and streaming.meshes[mesh].eagerIndices != 0
+        }
+
+        let waits = func|self = me, later, defaultMaterial|(primitive: *const Primitive)->bool
+        {
+            return later and
+                   primitive.triangleCount() > RayTracingScene.FastBuildTriangleLimit and
+                   primitive.influences.isEmpty() and
+                   primitive.targets.isEmpty() and
+                   not self.emits[primitive.material < defaultMaterial ? primitive.material : defaultMaterial]
+        }
+
+        var built: Array!{PrimitiveHierarchy}
+        var index = 0_u64
+        for mesh in scene.meshes
+        {
+            for ref primitive in mesh.primitives
+            {
+                if not streams(index) and not waits(primitive)
+                {
+                    built.add({primitive: primitive})
+                }
+
+                index += 1
+            }
+        }
+
+        let hierarchies = built.toSlice()
+        parallel for |hierarchies| number in hierarchies.count
+        {
+            hierarchies[number].build()
+        }
+
+        var nextBuilt = 0_u64
         for mesh in scene.meshes
         {
             for primitive in mesh.primitives
@@ -920,27 +993,19 @@ impl RayScene
                 let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
                 // The rasterizer and ray queries share the same residency
                 // order, including for primitives decoded before upload.
-                if let streaming = renderer.meshStreaming where .primitives.count < streaming.byPrimitive.count
+                if streams(.primitives.count)
                 {
-                    let index = streaming.byPrimitive[.primitives.count]
-                    if index != MeshStreaming.NotStreamed and streaming.meshes[index].eagerIndices
-                    {
-                        .addTracedPrimitive({material: material})
-                        .deformation.add(0)
-                        .emission.add({})
-                        .errors.add(0)
-                        .spans.add({})
-                        .addVariants(cast(u32, .primitives.count - 1), primitive)
-                        continue
-                    }
+                    .addTracedPrimitive({material: material})
+                    .deformation.add(0)
+                    .emission.add({})
+                    .errors.add(0)
+                    .spans.add({})
+                    .addVariants(cast(u32, .primitives.count - 1), primitive)
+                    continue
                 }
 
                 // An emissive surface lights the scene from its first frame, with the detail of its map.
-                if later and
-                   primitive.triangleCount() > RayTracingScene.FastBuildTriangleLimit and
-                   primitive.influences.isEmpty() and
-                   primitive.targets.isEmpty() and
-                   not .emits[material]
+                if waits(primitive)
                 {
                     let proxy = Memory.new!{StagedProxy}()
                     proxy.primitive = cast(u32, .primitives.count)
@@ -958,35 +1023,26 @@ impl RayScene
                 }
 
                 let firstVertex = cast(u32, .vertices.count)
-                let streams     = GeometryStreams.build(primitive)
-                for vertex in streams.vertices
+                let geometry    = GeometryStreams.build(primitive)
+                for vertex in geometry.vertices
                 {
                     .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
                 }
 
-                // Triangles of the primitive, in object space.
                 let triangleCount = primitive.triangleCount()
-                boxes.clear()
-                for t in triangleCount
-                {
-                    var box: Bounds
-                    for corner in 3_u32
-                    {
-                        box.add(primitive.positions[primitive.indices[t * 3 + corner]])
-                    }
-
-                    boxes.add(box)
-                }
-
                 let firstTriangle = cast(u32, .triangles.count)
-                let root = Gpu.buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
-                for t in order
+                let root          = cast(u32, .blasNodes.count)
+                let hierarchy     = ref built[nextBuilt]
+                nextBuilt += 1
+                rebaseProxyData(hierarchy.nodes.toSlice(), [], root, 0, firstTriangle)
+                .blasNodes.add(hierarchy.nodes.toSlice())
+                for t in hierarchy.order
                 {
                     let i = cast(u64, t) * 3
                     .triangles.add(TracedTriangle{firstVertex + primitive.indices[i], firstVertex + primitive.indices[i + 1], firstVertex + primitive.indices[i + 2], t})
                 }
 
-                let extraOffset = appendTraceExtras(ref .vertices, streams.view(primitive.indices.toSlice()))
+                let extraOffset = appendTraceExtras(ref .vertices, geometry.view(primitive.indices.toSlice()))
                 .addTracedPrimitive({root: root, firstTriangle: firstTriangle, material: material, extraOffset: extraOffset, triangleCount: cast(u32, triangleCount)})
                 let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation

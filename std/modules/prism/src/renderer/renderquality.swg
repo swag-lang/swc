@@ -332,7 +332,7 @@ private impl RenderSettings
         // light a room the same way.
         .screenSpace.diffuse.finalGather = low ? .Off : .Adaptive
 
-        // The spacings of Unreal 5.9 in High and Epic. Its Medium has no gather: this one takes that of High.
+        // Ultra places its probes twice as close as the other levels.
         .screenSpace.diffuse.probeSpacing = quality == .UltraHigh ? 16 : 32
         .screenSpace.diffuse.farTexels    = quality == .UltraHigh ? 32 : 16
         .screenSpace.diffuse.farBudget    = quality == .UltraHigh ? 150 : 100
@@ -371,7 +371,7 @@ private impl RenderSettings
         }
     }
 
-    // The advanced levels match Unreal 5.9's High and Epic opaque reflection budgets. Low keeps the budget of Medium for the
+    // The advanced levels raise the budget of opaque reflections. Low keeps the budget of Medium for the
     // viewer's diagnostic views.
     mtd setReflectionQuality(quality: RenderQuality)
     {

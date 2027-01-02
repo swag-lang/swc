@@ -458,6 +458,7 @@ internal struct MeshStreaming
     cutsOnGpu:       bool                          // Whether the device can cut a hierarchy: a header is then packed where it is read.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     newClusterHeaders: Array!{u32}                 // Hierarchies installed since the GPU topology was last published.
+    headerClusterNs:   f64                         // Time that the last publication of hierarchies took per cluster; zero before the first.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     pace:            f64 = 1                       // How much a slow frame stretches the time slices ([[StreamingFrameBudget.paceOf]]).

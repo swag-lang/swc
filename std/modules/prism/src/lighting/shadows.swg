@@ -513,6 +513,7 @@ internal struct ShadowMaps
     staticWorld:       ChangeCursor
     staticDepth:       u64
     staticMaterials:   u64
+    staticImages:   u64
     requests:         Array!{ShadowRequest}
     admittedLocals:   HashSet!{u64}    // Identities admitted to this view's last local shadow plan.
     localPlans:       Array!{LocalShadow}             // The local lights of the frame that ask for shadows, the most important first.
@@ -579,12 +580,12 @@ internal impl ShadowMaps
 
     // A logical view owns its atlas. Keep its exact tiles only while the world
     // and its caster inputs match. Planning still checks each tile's projection.
-    mtd retainStaticWorld(world: *const RenderWorld, eligible: bool)
+    mtd retainStaticWorld(world: *const RenderWorld, eligible: bool, imageChanges = 0_u64)
     {
         let cursor = world.changeCursor()
         if not eligible or not .retainsStaticWorld or cursor.origin != .staticWorld.origin or
            cursor.serial != .staticWorld.serial or world.depthRevision != .staticDepth or
-           world.materialRevision != .staticMaterials
+           world.materialRevision != .staticMaterials or imageChanges != .staticImages
         {
             .dropsViews = true
         }
@@ -593,6 +594,7 @@ internal impl ShadowMaps
         .staticWorld        = cursor
         .staticDepth        = world.depthRevision
         .staticMaterials    = world.materialRevision
+        .staticImages       = imageChanges
     }
 
     // Creates the atlas of `settings` on `device`, again when its size changed.

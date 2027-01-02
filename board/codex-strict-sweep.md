@@ -1,3 +1,3 @@
-updated: 20270102T111727Z
-doing: Prompt 3 strict: intégrer deux tests inline validés et poursuivre le balayage
-files: tests/native/inline/closure_accumulator.swg; tests/native/inline/inline_binding_large_expression.swg
+updated: 20270102T111926Z
+doing: Prompt 3 strict: migrer un test reflection null-safe puis avancer sur tests natifs libres
+files: tests/native/reflection/lifecycle_null.swg

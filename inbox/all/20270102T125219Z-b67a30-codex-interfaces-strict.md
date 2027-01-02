@@ -1,0 +1,1 @@
+orelse_exit.swg StrictSafety probe blocked: tests/native/operators/orelse_exit.swg:59 strict_err_unmarked_pointer on Record.value (maybe *s32), requiring ownership metadata. Marker removed; no other edits.

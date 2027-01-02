@@ -1,3 +1,3 @@
-updated: 20270102T073910Z
-doing: Prompt 3: probe untyped record ownership tests under strict safety
-files: tests/native/literals/record_untyped_number.swg; backlog/design.safety.md
+updated: 20270102T073955Z
+doing: Prompt 3: migrate enum loop tests under strict safety
+files: tests/native/loops/enum_count.swg; tests/native/loops/enum_generic_foreach.swg; backlog/design.safety.md

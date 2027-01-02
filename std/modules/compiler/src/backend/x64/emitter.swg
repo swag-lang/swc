@@ -2275,8 +2275,9 @@ private impl Emitter
             .emitStop(.addSite(.Trap, cast(u8, IrTrap.Breakpoint), inst.position))
 
         case .AtomicLoad:
+            let place = .addressOf(inst.c, isLast: true)
             let target = .intTarget(inst.dst)
-            .asm.loadZero(sizeLog2(inst.type), target, Mem{base: .registerOf(inst.a, R11)})
+            .asm.loadZero(sizeLog2(inst.type), target, place)
             .storePlace(inst.dst, target)
 
         case .AtomicStore:

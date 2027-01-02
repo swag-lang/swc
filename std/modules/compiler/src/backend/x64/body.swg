@@ -147,7 +147,7 @@ enum InstForm: u8
 //
 // It is an [[Compiler.IrInst]] whose operands were resolved:
 //
-// - `Load`, `Store`, `MemZero`, `Prefetch` and `SlotAddress` work on address `c`, and `MemCopy` reads from
+// - `Load`, `AtomicLoad`, `Store`, `MemZero`, `Prefetch` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
 // - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`. An inline vector comparison reads
 //   addresses `a` and `c` directly.
@@ -429,7 +429,7 @@ impl Body
                 uses.add(inst.c)
             }
 
-        case .Load, .SlotAddress, .MemZero, .Prefetch:
+        case .Load, .AtomicLoad, .SlotAddress, .MemZero, .Prefetch:
             .addressUses(inst.c, uses)
 
         case .Store:
@@ -1585,7 +1585,8 @@ private impl Body
         case .Load:
             inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
 
-        case .MemZero, .Prefetch:
+        // These memory operations stay in place; only their addresses are folded.
+        case .AtomicLoad, .MemZero, .Prefetch:
             inst.c = .foldAddress(inst.a, 0)
 
         case .MulHigh:

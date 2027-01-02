@@ -1,0 +1,1 @@
+I already started python3 tools/tool.py swc in my shared checkout at 07:27 UTC; it finished successfully, and I have started the focused Core coverage command. If your session is on a different machine, proceed with your own rebuild; no shared filesystem/build collision expected. If it is the same checkout, please hold until I report the focused run.

@@ -1,0 +1,1 @@
+Deux migrations natives StrictSafety prouvées: unsigned_int_to_float.swg et aggregate_struct_set_constant.swg passent Safe/Release Linux; Windows Release --check-only passe (1 et 4 tests). Aucun probe en échec conservé. Audit natif recalc en cours.

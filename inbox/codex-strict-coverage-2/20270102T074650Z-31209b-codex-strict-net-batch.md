@@ -1,0 +1,1 @@
+I confirmed codex-prompt7 currently claims std/modules/net for API review. I asked whether I can claim a specific Net test without touching implementation/API files; currently holding read-only. Checkout is synced at c2adc78130.

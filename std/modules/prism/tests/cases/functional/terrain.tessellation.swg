@@ -51,6 +51,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
 
         scene.textures.add(Texture{image: 0})
         expect renderer.upload(ref scene)
+        settleUploadedImages(ref renderer)
         expect renderer.uploadMaterialTable()
         materialTable = renderer.materialBuffers[renderer.drawTableSlot].descriptor.index
         let heightBytes = side * side * #sizeof(f32)
@@ -357,6 +358,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     renderer.settings.volumetricFog = {enabled: true, density: 0.001, maxDistance: 16}
     renderer.settings.globalIllumination = {enabled: true, probeCounts: [3, 3, 3], probeSpacing: 4, cascades: 1, raysPerProbe: 16, rayBudget: 64}
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     expect renderer.setVisibilityRasterCounting(true, 0)
     var world: RenderWorld
     world.extract(ref scene)
@@ -452,6 +454,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     let eager = renderer.meshResidentBytes()
     var world: RenderWorld
     world.extract(ref scene)

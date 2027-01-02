@@ -110,6 +110,7 @@ func requireTerrainSeamShadows(reference, adaptive: *const TerrainSeamCapture)
     renderer.settings = cpuRenderSettings()
     renderer.settings.shadows = {atlasSize: 128, cascadeSize: 128, cascadeCount: 1, depthBias: 0, slopeBias: 0}
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let sun = Matrix4x4.createLookAt({}, {-0.42, -0.3, -0.85}, {0, 1, 0}).inverted()

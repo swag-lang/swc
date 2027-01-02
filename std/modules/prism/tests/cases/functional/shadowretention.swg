@@ -48,6 +48,7 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     Swag.require(not renderer.meshStreaming)
     renderer.shadows.virtual.serial = 1
     let material = renderer.primitives[0].material
@@ -113,6 +114,7 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var settings = renderer.settings
     settings.solarSky.enabled = false
     settings.shadows.atlasSize = 128
@@ -178,6 +180,7 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     defer rig.close()
     let scene = screenCube()
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(ref rig.renderer)
     var source: RenderWorld
     source.extract(ref scene)
     var spot = Light{kind: .Spot, intensity: 10, range: 6, outerConeAngle: Angle.fromDegrees(25)}
@@ -255,6 +258,7 @@ func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, r
     renderer.setMeshLevelFade(0)
     renderer.setMeshShadowLevelError(1)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 2)
     Swag.require(renderer.shadows.viewCount == 2 and retainShadows(ref renderer, ref world, camera, target))
     Swag.require(renderer.shadowTriangles == 0)

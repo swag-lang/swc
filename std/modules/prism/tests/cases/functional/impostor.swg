@@ -48,6 +48,7 @@ func verifyImpostor(atlas: bool)
     renderer.settings.samples    = 1
     renderer.settings.toneMapper = .Clamp
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var stream = expect WorldStreaming.create(ref renderer, ref world)
     let mount  = expect impostor.mount(ref stream)
     Swag.require(mount.meshCount == 14 and renderer.imageStreamingStats().resident == 0)
@@ -143,6 +144,7 @@ func verifyImpostor(atlas: bool)
     renderer.settings.shadows.enabled      = false
     renderer.settings.headlight            = 0
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var stream = expect WorldStreaming.create(ref renderer, ref world)
     let mount  = expect impostor.mount(ref stream)
     let placed: [1] StreamCellPlacement = [{mount.firstMesh + front, Matrix4x4.createIdentity()}]

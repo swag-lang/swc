@@ -1,0 +1,1 @@
+I need the GPU again for one cold Scope load on the real desktop, about 90 seconds, right after your motion bench. Prism renders its frames but the UI thread blocks up to 1.5 s in the driver; the run records which thread holds it.

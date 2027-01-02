@@ -1,0 +1,1 @@
+Prompt 3 native types: commit 24805b129f marks reference_cross_file_defs.swg + reference_cross_file_use.swg StrictSafety. Focused native passed Safe Linux and Release Linux for the pair; no checker changes included.

@@ -408,6 +408,26 @@ impl Panel
                           .GoTo,
                           ColumnHelp,
                           func(view, options) { view.revealColumn(options.columnIndex()) })
+        entries.addArgumentCommand(MoveCellCommand,
+                                   strings.cmd_MoveCell,
+                                   .GoTo,
+                                   func|view|(args)
+                                   {
+                                       var options: CellMove
+                                       let parsed = catch Commands.parse(ref options, args)
+                                       {
+                                           return
+                                       }
+                                       if parsed.isSet(ref options.direction)
+                                       {
+                                           view.moveCell(options.direction)
+                                       }
+                                   },
+                                   disabled: not .document.rowCount(),
+                                   list: false,
+                                   argumentHelp: "Use direction: Left, Right, Up or Down.",
+                                   argumentType: CellMove)
+
         .addOptionCommand(entries, "scope.table.thenByColumn", strings.cmd_ThenBy, .Sort, "Use column: with a one-based column number. Use descending: true for the reverse order.", func(view, options)
         {
             if options.column and options.column <= view.document.columns.count

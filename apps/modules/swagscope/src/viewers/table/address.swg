@@ -3,6 +3,23 @@
 
 using Core, Gui
 
+// Where the current cell moves from the one the readout names.
+enum CellDirection
+{
+    Left
+    Right
+    Up
+    Down
+}
+
+struct CellMove
+{
+    #[CommandLine.ArgParams(help: "Side of the current cell to move to.")]
+    direction: CellDirection
+}
+
+const MoveCellCommand = "scope.table.moveCell"
+
 // A place in a table as a reader types it: `12`, `12:3`, `12:price` or `:price`.
 //
 // The row counts from one, either over the lines shown or over the records of the file: the command
@@ -185,6 +202,68 @@ impl Panel
         }
 
         .revealColumn(address.column)
+    }
+
+    // Moves the current cell one step. Left and Right follow the columns as shown, Up and Down the
+    // lines, and the cell stops at the edges of the table.
+    mtd moveCell(direction: CellDirection)
+    {
+        var column = .slotOf(.currentColumn) != Swag.U32.Max ? .currentColumn : .firstShownColumn()
+        switch direction
+        {
+        case .Left, .Right:
+            var previous = Swag.U32.Max
+            var passed   = false
+            for shown in .slots where shown != RowNumberSlot
+            {
+                if direction == .Right and passed
+                {
+                    column = shown
+                    break
+                }
+
+                if shown == column
+                {
+                    if direction == .Left and previous != Swag.U32.Max
+                    {
+                        column = previous
+                        break
+                    }
+
+                    passed = true
+                }
+
+                previous = shown
+            }
+
+        case .Up:
+            if .list.focusIndex != 0 and .list.focusIndex < .lineCount()
+            {
+                .revealLine(.list.focusIndex - 1)
+            }
+
+        case .Down:
+            .revealLine(.list.focusIndex < .lineCount() ? .list.focusIndex + 1 : 0)
+        }
+
+        .revealColumn(column)
+    }
+
+    // Moves the current cell to the column under a press on the lines. The list moves the row itself.
+    mtd pressCell(surfacePos: Math.Point)
+    {
+        let view  = .list.listView
+        let local = view.surfaceToLocal(surfacePos)
+        if local.x < 0 or local.y < 0 or local.x >= view.clientRect().width or local.y >= view.clientRect().height
+        {
+            return
+        }
+
+        let slot = .list.header.columnAt(surfacePos)
+        if slot < .slots.count and .slots[slot] != RowNumberSlot
+        {
+            .sendCommand!{ColumnOptions}("scope.table.goToColumn", {column: cast(u64, .slots[slot]) + 1})
+        }
     }
 
     // Makes `column` the one the readout names, brings it into view, and shows it when it is hidden.

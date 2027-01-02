@@ -102,3 +102,50 @@ func titles(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)->
     view.sendCommandEvent("scope.table.goToColumn", ["column: 3"])
     Swag.require(view.currentColumn == 2 and view.layout.hiddenCount() == 0)
 }
+
+// The current cell moves by keyboard, command and press, and stops at the edges of the table.
+#test
+{
+    let file = Testing.tempFilePath("scope-table-cursor-", ".csv")
+    defer discard catch File.delete(file)
+    discard expect File.writeAllText(file, Prices)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, true)
+    let view   = assume cast(*Table.Panel, window.currentView)
+    view.revealLine(0)
+
+    func move(view: *Table.Panel, direction: string)
+    {
+        view.sendCommandEvent("scope.table.moveCell", ["direction:", direction])
+    }
+
+    move(view, "Right")
+    host.pump()
+    Swag.require(view.currentColumn == 1 and view.list.focusIndex == 0)
+    move(view, "Right")
+    move(view, "Right")
+    host.pump()
+    Swag.require(view.currentColumn == 2, "the cell stops at the last column")
+    move(view, "Down")
+    host.pump()
+    Swag.require(view.currentColumn == 2 and view.list.focusIndex == 1)
+    move(view, "Up")
+    move(view, "Up")
+    move(view, "Left")
+    host.pump()
+    Swag.require(view.currentColumn == 1 and view.list.focusIndex == 0)
+
+    view.list.setFocus()
+    host.keyPress(.Left)
+    Swag.require(view.currentColumn == 0)
+    host.keyPress(.Right)
+    Swag.require(view.currentColumn == 1)
+
+    let header = view.list.header
+    let slot   = view.slotOf(2)
+    let x      = header.itemViewPositionForColumn(slot) + header.itemWidthForColumn(slot) / 2
+    let y      = view.list.lineHeight() * 1.5
+    host.click(view.list.listView.localToSurface(Math.Point{x, y}))
+    host.pump()
+    Swag.require(view.currentColumn == 2 and view.list.focusIndex == 1)
+}

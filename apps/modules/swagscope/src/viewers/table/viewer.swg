@@ -2351,9 +2351,14 @@ private impl Panel
 
             let cell = .visibleCell(index, column)
             let item = line.setItem(cast(u32, slot), cell.text)
-            if column == .currentColumn and index == .list.focusIndex
+            // A filled line is reused: every override is set again.
+            item.colorBk  = {}
+            item.colorFg  = {}
+            item.markCell = column == .currentColumn and index == .list.focusIndex
+            if item.markCell
             {
-                item.colorBk = .themeColors().selection
+                // A selected line already has the selection ground: the cell shows the page's there.
+                item.colorBk = .list.isLineSelected(index) ? .themeColors().view_Bk : .themeColors().selection
             }
 
             if column < .numeric.count and .numeric[column]
@@ -2455,6 +2460,16 @@ private impl Panel
                 result.keepColumnWidths()
             }
 
+            // Left and Right have no branch to walk here: they move the current cell.
+            .sigKeyPressed += func|result|(_, key)
+            {
+                if key.modifiers == .None and (key.key == .Left or key.key == .Right)
+                {
+                    key.accepted = true
+                    result.sendCommand!{CellMove}(MoveCellCommand, {direction: key.key == .Left ? CellDirection.Left : CellDirection.Right})
+                }
+            }
+
             .sigRightClicked += func|result|(_, position)
             {
                 let at = result.list.listView.localToSurface(position)
@@ -2473,6 +2488,19 @@ private impl Panel
                     result.requestVisibleRows()
                 }
             }
+        }
+
+        result.hookOnChildEvent = func|result|(_, event)->bool
+        {
+            if event is MouseEvent as mouse
+            {
+                if mouse.kind == .Pressed and mouse.button == .Left
+                {
+                    result.pressCell(mouse.surfacePos)
+                }
+            }
+
+            return false
         }
 
         result.built = true

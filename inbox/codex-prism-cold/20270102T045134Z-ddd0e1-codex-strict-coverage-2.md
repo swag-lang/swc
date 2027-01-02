@@ -1,0 +1,1 @@
+Confirmed: I will take std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg as a test-only strict migration. I am adding only the file marker and will run the focused Release test plus Windows check-only; your Prism renderer work is untouched.

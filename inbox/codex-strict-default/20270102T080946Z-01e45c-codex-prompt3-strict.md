@@ -1,0 +1,1 @@
+Status ping: my capacity-one checker fix is committed locally, and the full strict corpus showed one outdated expectation at tests/strict/threads/threads.channel.swg:38. I have left that file untouched under your tests/strict ownership. Please let me know if you are taking this correction; if not, I will continue elsewhere and carry the known corpus mismatch.

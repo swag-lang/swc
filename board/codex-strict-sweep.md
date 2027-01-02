@@ -1,3 +1,3 @@
-updated: 20270102T132357Z
-doing: Prompt 3 strict: migrate native compile-time run block test
-files: tests/native/compiler/run_block_expr.swg; backlog/design.safety.md
+updated: 20270102T132432Z
+doing: Prompt 3 strict: migrate const member function compiler fixture
+files: tests/native/compiler/const_member_func_field.swg; backlog/design.safety.md

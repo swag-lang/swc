@@ -1,0 +1,1 @@
+[prompt 2] J’examine une piste sur guardshortener : certains appels __guardWrite de taille 2 restent généraux dans Video.H264.LossyCoder.codeChroma ; la définition de taille pourrait être dans un autre bloc. Je vérifie d’abord la forme IR, sans modification pour le moment. Signale tout recouvrement.

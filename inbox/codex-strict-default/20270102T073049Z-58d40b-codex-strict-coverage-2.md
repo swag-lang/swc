@@ -1,0 +1,1 @@
+I have a validated Pixel test migration: image.visitpixels.swg now keeps stride/index and invalid-stride coverage while writes use transformPixels bounded slices. Linux native 4/4 and Windows check-only 4/4. Are you currently editing design.safety.008? I can add one evidence bullet if that section is free.

@@ -245,6 +245,32 @@ internal impl AutoExposure
     mtd const adaptsLocally()->bool => .localStrength > 0 or .localContrast.z > 0
 }
 
+// How far the meshes of a frame may depart from their finest geometry.
+//
+// A level of detail is chosen by the size its error takes, so that a mesh loses triangles with the distance. The values
+// follow [[Prism.Renderer.setMeshLevelError]] and [[Prism.Renderer.setMeshShadowLevelError]], which take
+// precedence over them once called. The renderer shares its meshes between its views: a frame of several
+// views takes the settings of the renderer.
+struct LevelOfDetailSettings
+{
+    public
+    {
+        meshError:   f32 = 1     // Pixels of the target that the error of a drawn level may cover. Zero draws the finest level.
+        shadowError: f32 = 1     // Texels of a shadow view that the error of a caster's level may cover. Zero draws the finest resident level.
+    }
+}
+
+// How the textures of the materials are filtered.
+struct TextureSettings
+{
+    public
+    {
+        #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
+        maxAnisotropy: f32 = 16     // Most samples along a slanted surface, from one, limited by the device. Only samplers with trilinear filtering take it.
+        mipBias:       f32          // Added to the level of every material texture: one halves its size on each axis, and streaming loads that much less.
+    }
+}
+
 // How a [[Prism.Renderer]] brings a frame rendered below the size of its target up to that size
 // ([[Prism.ResolutionSettings]]).
 enum Upscaling
@@ -402,6 +428,8 @@ struct RenderSettings
         #[Gui.Properties.Category("Image")]
         targetFps:    f32 = 30               // Frames per second the renderer aims for. Adaptive resolution lowers the render scale to hold it, and streaming and shadow updates take shares of its frame time. It is not a limit, and no quality level changes it. Zero aims for none.
         resolution:   ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
+        levelOfDetail: LevelOfDetailSettings // How far meshes may depart from their finest geometry.
+        textures:     TextureSettings        // Filtering of the material textures.
         bloom:        BloomSettings          // Glow around light brighter than the display.
         autoExposure: AutoExposure           // Exposure metered from the frame, instead of `exposure`.
         colorLutIntensity: f32 = 1            // Blend with the loaded SDR color LUT, from zero to one.

@@ -174,6 +174,8 @@ struct Renderer
     probeRayQueries:                     bool
     topPending:                          bool             // The top level of the traced scene was still preparing in the last traced frame.
     defaultEntry:                        Descriptor       // Sampler table entry of `defaultSampler`.
+    mapSampler:                          MapSampler            // The sampler of material textures without a glTF sampler, for the scene uploaded last.
+    mapSamplers:                         Array!{MapSampler}    // Those of the other anisotropies used so far, which earlier materials may still read.
     decalGrid:                           ElementArray     // World-space projection lists in material paint order.
     bakedIrradianceTable:                BakedIrradianceTable
     bakedLightVolume:                    BakedLightVolumeTable
@@ -285,6 +287,8 @@ struct Renderer
     meshLevelBytes:                      u64                          // Geometry bytes of streamed levels and resident clusters.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
+    meshLevelErrorSet:                   bool                         // Whether the host set `meshLevelError`, which then ignores the settings.
+    meshShadowErrorSet:                  bool                         // Whether the host set `meshShadowError`.
     meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Geometry budget for streaming decisions, set or derived from `deviceMemory`.
     meshBudgetSet:                       bool                         // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose `meshMemoryBudget`.
     deviceMemory:                        DeviceMemory                 // The memory of the device when the last frame began.
@@ -402,8 +406,9 @@ impl Renderer
 
         result.backgroundPipeline = try device.createPipeline(backgroundDesc())
 
-        result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
+        result.defaultSampler = try device.createSampler({maxAnisotropy: DefaultAnisotropy})
         result.defaultEntry   = try device.createSamplerDescriptor(result.defaultSampler)
+        result.mapSampler     = {DefaultAnisotropy, result.defaultSampler, result.defaultEntry}
         result.clampSampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
         result.clampEntry     = try device.createSamplerDescriptor(result.clampSampler)
         if result.lighting
@@ -579,6 +584,13 @@ impl Renderer
             .device.destroyPipeline(.downsamplePipeline)
         }
 
+        for sampler in .mapSamplers
+        {
+            .device.destroyDescriptor(sampler.entry)
+            .device.destroySampler(sampler.handle)
+        }
+
+        .mapSamplers.clear()
         .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
         .device.destroyPipeline(.streamDepth)

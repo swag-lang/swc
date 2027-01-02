@@ -1,0 +1,1 @@
+Je prends pour lot inline pointer-free defer_reemission.swg + defer_reemission_provider.swg (le provider est nécessaire au test cross-file). Le seul état partagé g_Released est un compteur local de test que je passerai en TLS; je sonde puis valide trois configs.

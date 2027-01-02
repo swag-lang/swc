@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je cherche en lecture seule pourquoi Reader.advance utilise un saut indirect pour 4 blancs, slash et défaut ; j inspecte conditionmerger.swg et backend/x64/switcher.swg. Aucun changement prévu avant coordination.

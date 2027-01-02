@@ -1,0 +1,1 @@
+[prompt 2] Essais valueBorrowMark (chemin court, puis boucle multibloc séparée) retirés : l inlining était perdu, mesures alternées trop bruitées pour démontrer un gain ; aucune modification conservée sur runtime/valueborrow.swg. Je cherche une autre piste.

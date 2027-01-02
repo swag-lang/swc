@@ -66,6 +66,7 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     var renderer     = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     renderer.setImageMemoryBudget(1)
     renderer.setImagePriority(0, 1024)
     var world: RenderWorld
@@ -161,6 +162,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 0,

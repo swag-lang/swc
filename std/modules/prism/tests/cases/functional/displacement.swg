@@ -94,6 +94,7 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool, rebase
     renderer.settings.mode             = .Neutral
     renderer.settings.visibilityBuffer = visibility
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     let target = expect gpu.createTarget({width: 80, height: 64})
     defer gpu.destroyTarget(target)
     var camera = OrbitCamera{distance: 3.2, yaw: Angle.fromDegrees(yaw), sceneRadius: 2}

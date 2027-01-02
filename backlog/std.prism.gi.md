@@ -3663,3 +3663,28 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the forward pass and the new pass together take less time than the forward pass alone does, with
   no halo around leaves and trunks at rest and in motion. Otherwise record the result and close.
 - Related: std.prism.shadows.006
+
+### std.prism.gi.179 — Light the corners of a wall that a single probe sees
+
+- Tags: #bug #rendering #3d
+- Evidence: Megascans corridor of `filesamples`, Medium, global illumination on, camera `GreenHallway_Shot_01`.
+  The end wall stood past the middle grid and took its light from probes four meters apart, in a circle with black
+  corners. The middle grid now widens to two meters and holds the wall. The circle fades, but the two upper
+  corners stay dark in `Confidence`. The adaptive gather of High hides them.
+- Evidence: other probes of the cell stand in the walls or above the ceiling. Near the edges, the depth bound and the
+  fades on the facing and on the confidence take the light of the one that remains.
+- Tried and not kept: looser thresholds for these three terms, tuned on this image alone. They need the partition
+  scenes of the Vulkan integration `globalillumination.swg` to show that no light crosses a wall.
+- Done when: the corners are lit in Medium, and the partition scenes show no new leak.
+
+### std.prism.gi.180 — Explain why the traced visibility of whole walls changes between still frames
+
+- Tags: #bug #rendering #3d
+- Evidence: same scene and camera, `render.screenSpace.diffuse.finalGather` at `VisibilityError`. Between captures
+  0.5 s apart, whole walls go from seen to blocked for the rays: up to 39 % of the pixels. The grids, the geometry
+  revision and the placement count of the traced scene do not change meanwhile.
+- Evidence: starting the rays at `ScreenView.rayStart` did not stop it. Each capture changes the aspect of the view
+  for a few frames, which has not been ruled out as the cause.
+- Next: capture at the size of the window, then compare the level of the drawn clusters with the error of the proxy
+  that `Tracer.isGuarded` accepts.
+- Done when: the cause is known, and a still view gives the same visibility at each frame.

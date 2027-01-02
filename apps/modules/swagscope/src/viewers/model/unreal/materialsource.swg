@@ -519,7 +519,7 @@ private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, 
 
     if not result.approximate
     {
-        try bakeCoverage(ref result, mounts, package, object, parameters, settings)
+        try bakeStandIns(ref result, mounts, package, object, parameters, settings)
     }
     else if not result.phong.present
     {
@@ -587,25 +587,46 @@ private func replaceColorGain(color: *SurfaceValue, package: *const Package, par
     color.factor = Vector4.min(color.factor, {1, 1, 1, 1})
 }
 
-// The shader of the graph gives the exact coverage, but the shadows, the rays and the pipeline that
-// draws while it cooks read the one of the material: a wrong one there closes a clear pane.
-private func bakeCoverage(result: *SurfaceSource, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *const MaterialParameters, settings: *const SurfaceSettings) fail
+// The shader of the graph gives the exact coverage and color, but the shadows, the rays and the pipeline
+// that draws while it cooks read those of the material: a wrong coverage there closes a clear pane, and a
+// wall without its color reflects all the light that it receives.
+private func bakeStandIns(result: *SurfaceSource, mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *MaterialParameters, settings: *const SurfaceSettings) fail
 {
-    let slot = cast(u32, settings.alphaMode == .Mask ? SurfaceInput.OpacityMask : SurfaceInput.Opacity)
-    if settings.alphaMode == .Opaque or not result.values[slot].approximate
+    const Color  = cast(u32, SurfaceInput.BaseColor)
+    let coverage = cast(u32, settings.alphaMode == .Mask ? SurfaceInput.OpacityMask : SurfaceInput.Opacity)
+    let hasColor = settings.unlit or (result.shader.outputs & (1_u32 << Color)) == 0 or
+                   (result.values[Color].present and not result.values[Color].approximate)
+    let hasCoverage = settings.alphaMode == .Opaque or not result.values[coverage].approximate
+    if hasColor and hasCoverage
     {
         return
     }
 
-    var baked = catch bakeMaterial(mounts, package, object, parameters, {settings.alphaMode, settings.blend, settings.model, settings.useMaterialAttributes, settings.tangentNormal})
+    let baked = catch bakeMaterial(mounts, package, object, parameters, {settings.alphaMode, settings.blend, settings.model, settings.useMaterialAttributes, settings.tangentNormal}) orelse {{}, false}
+    try checkCancellation()
+    if not hasCoverage and baked.bake.known & (1_u32 << coverage)
     {
-        try checkCancellation()
+        result.values[coverage] = baked.bake.values[coverage]
+    }
+
+    if hasColor
+    {
         return
     }
 
-    if baked.bake.known & (1_u32 << slot)
+    if baked.bake.known & (1_u32 << Color)
     {
-        result.values[slot] = #move baked.bake.values[slot]
+        result.values[Color] = baked.bake.values[Color]
+        return
+    }
+
+    // The color depends on the place or on the paint of the surface. One of the textures that it mixes is nearer to
+    // it than white.
+    try addDefaultSamples(package, parameters)
+    let fallback = fallbackSurface(parameters)
+    if fallback.values[Color].present
+    {
+        result.values[Color] = fallback.values[Color]
     }
 }
 

@@ -2033,6 +2033,7 @@ impl ModelView
     {
         catch .resetSky(remember)
         .settings = {}
+        .restore(RestoreGather)
         .restore(RestoreShadows)
         .restore(RestoreIndirect)
         .showInspection()

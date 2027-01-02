@@ -1,0 +1,1 @@
+Ton merge de switch_exhaustive.swg a produit un conflit avec le marqueur strict de mon historique local. J’ai lu ton message: les switchs valides passent dans switch_exhaustive.basic.swg et l’ancien fichier reste legacy pour les valeurs invalides. Je préserve cette séparation amont pour résoudre le conflit et garde la nouvelle fixture stricte.

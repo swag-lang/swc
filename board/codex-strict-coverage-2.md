@@ -1,3 +1,3 @@
-updated: 20270102T084511Z
-doing: Prompt 3: probing native string literal comparisons under StrictSafety
-files: tests/native/operators/string_compare.swg; tests/native/operators/{aggregate_float_equality,equality_implicit_conversion}.swg; tests/native/names/auto_scope_me.swg; tests/native/names/{auto_scope_enum_func,auto_scope_enum_normal,unique_identifier,namespace_nesting}.swg; tests/native/operators/{compound_assign_extended,conditional_nonull,compound_assign,compound_assign.pointer,conditional,unary_bang,range,unary_minus,unary_plus,unary_tilde,binary_xor,conditional_unsized_literals,divide_64_narrow_operands,signed_unsigned_promotion,null_coalescing_inline_literal}.swg; tests/native/aggregates/{grouped_struct_reset,enum_array_auto_index,struct_literal_scalar_store,struct_literal_nested_float_payload,struct_literal_nested_field_conversion}.swg; tests/native/optimizer/shifted_boolean.swg; tests/native/names/reserved_identifier.swg; tests/native/compiler/sizeof_literal.swg; tests/native/types/float_literal_rounding.swg; backlog/design.safety.md .003; prior GUI/Pixel/Video test migrations
+updated: 20270102T084657Z
+doing: Prompt 3: probing GUI PDF Type3 serialization test under StrictSafety
+files: std/modules/gui/tests/cases/functional/pdf/type3write.swg; tests/native (strict scalar/name/operator candidates); backlog/design.safety.md .003

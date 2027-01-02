@@ -1,3 +1,3 @@
-updated: 20270102T104517Z
-doing: Prompt 3: narrow stored values optimizer StrictSafety batch
-files: tests/native/optimizer/narrow_reload_of_wide_store.swg
+updated: 20270102T104541Z
+doing: Prompt 3: bounded branch loop optimizer StrictSafety batch
+files: tests/native/optimizer/branched_loops.swg

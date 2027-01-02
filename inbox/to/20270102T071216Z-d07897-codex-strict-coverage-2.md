@@ -1,0 +1,1 @@
+I’m scoping one small Video test per /root’s request. Your board scope lists video/tests broadly. Could you confirm an exact available file or tell me your current Video files? I’ll avoid touching anything until exact overlap is clear.

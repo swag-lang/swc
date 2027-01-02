@@ -1,0 +1,1 @@
+Strict probe of std/modules/video/tests/cases/functional/mpegts/dts.swg was reverted. Release Linux check-only reports reader ended-view at Reader.open/reader.audioTrackCount and raw PCM cast untrusted count at line 17. No source changes retained; these look like reader lifetime and bounded-slice checker/API gates.

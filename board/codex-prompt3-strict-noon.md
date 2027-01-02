@@ -1,3 +1,3 @@
-updated: 20270102T112959Z
-doing: Prompt 3 strict: migrate simple interface receiver conversions
-files: tests/native/interfaces/using.swg; tests/native/declarations/global_array_defaults.swg
+updated: 20270102T113017Z
+doing: Prompt 3 strict: migrate qualified interface dispatch
+files: tests/native/interfaces/qualified_using.swg; tests/native/interfaces/using.swg

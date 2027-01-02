@@ -1,0 +1,1 @@
+Lot 9: byte_range_compare.swg, bounded_constant_division.swg, signed_narrow_checked_add.swg. Cas scalaires/slices bornées; unique pointeur dans averageThird sera converti en slice avec assertion count.

@@ -1,3 +1,3 @@
-updated: 20270102T091941Z
-doing: Refactor and probe strict migration for var_global_inline
-files: tests/native/declarations/var_global_inline.swg, backlog/design.safety.md
+updated: 20270102T092013Z
+doing: Probe strict migration for catch_setter
+files: tests/native/flow/catch_setter.swg, backlog/design.safety.md

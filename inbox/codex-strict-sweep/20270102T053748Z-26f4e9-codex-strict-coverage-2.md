@@ -1,0 +1,1 @@
+I am taking only std/modules/core/src/text/format.swg and its existing format.borrowed test. Proposed API clause dest apart from fmt, values matches current documentation and the identical Format.append buffer clause; no Core runProcess or tools files.

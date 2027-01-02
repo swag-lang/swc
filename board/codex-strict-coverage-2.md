@@ -1,3 +1,3 @@
-updated: 20270102T044900Z
-doing: Prompt 3: migrate one available audio test after no-overlap check
-files: std/modules/audio/tests/cases/functional/voice.position.swg (pending confirmation)
+updated: 20270102T045142Z
+doing: Prompt 3: migrate GPU pipeline cookerror test to strict
+files: std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg

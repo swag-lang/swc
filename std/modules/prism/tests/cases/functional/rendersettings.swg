@@ -13,6 +13,7 @@ using Core.Math
         Swag.require(settings.globalIllumination.enabled and settings.globalIllumination.rayBudget > 0)
         Swag.require(settings.screenSpace.enabled and settings.screenSpace.diffuse.enabled)
         Swag.require(settings.screenSpace.diffuse.finalGather == (quality == .Low ? FinalGatherMode.Off : .Adaptive))
+        Swag.require(settings.screenSpace.diffuse.probeSpacing == (quality == .UltraHigh ? 16_u32 : 32))
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.toneMapper == .PbrNeutral and settings.autoExposure.localStrength == 0.125)

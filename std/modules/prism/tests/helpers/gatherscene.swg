@@ -3,20 +3,24 @@
 
 using Core
 
-// The scene behind the tests of the final gather: an atlas whose probes stand on its surfaces.
+// The scene behind the tests of the final gather: probes that stand on its surfaces, with the light of their directions.
 #[Swag.NoCopy]
 struct GatherScene
 {
-    scene: ScreenScene
-    atlas: Array!{Shading.F32x4}
+    scene:   ScreenScene
+    records: Array!{Shading.F32x4}
+    light:   Array!{Shading.F32x4}
 }
 
 impl GatherScene
 {
-    const TilesX = ScreenScene.Width / 16 + 1
-    const TilesY = ScreenScene.Height / 16 + 1
-    const Width  = TilesX * 4
-    const Height = TilesY * 13
+    const Spacing = 16_u32
+    const TilesX  = ScreenScene.Width / Spacing + 1
+    const TilesY  = ScreenScene.Height / Spacing + 1
+    const Width   = TilesX * 4     // Of the records.
+    const Height  = TilesY * 3
+    const LightWidth  = TilesX * 16
+    const LightHeight = TilesY * 16
 
     func create(seed = 0_u32)->GatherScene
     {
@@ -27,7 +31,15 @@ impl GatherScene
             random.seedU32(seed)
         }
 
-        result.atlas.resize(cast(u64, Width) * Height)
+        result.records.resize(cast(u64, Width) * Height)
+        for _ in cast(u64, LightWidth) * LightHeight
+        {
+            // Some directions have no ray, and some rays reach the sky.
+            let kind     = random.nextF32()
+            let distance = kind < 0.3 ? -1.0_f32 : (kind < 0.4 ? 60000.0_f32 : random.nextF32(0, 3))
+            result.light.add([random.nextF32(), random.nextF32(), random.nextF32(), distance])
+        }
+
         for tile in TilesX * TilesY
         {
             // Some tiles have less than four probes.
@@ -56,20 +68,11 @@ impl GatherScene
         let footprint = 2 * view.spread(view.linearDepth(depth)) / (Math.abs(view.projection.y) * view.viewport.y)
         .put(tile, slot, 0, [world.x, world.y, world.z, 1])
         .put(tile, slot, 1, [normal.x, normal.y, normal.z, random.nextF32(0.9, 1.1)])
-        .put(tile, slot, 2, [cast(f32, x), cast(f32, y), footprint, tile % 3 == 0 ? 0.0_f32 : random.nextF32()])
-        for row in 3_u32 to 4
-        {
-            .put(tile, slot, row, [random.nextF32(0, 2), random.nextF32() < 0.3 ? 0.0_f32 : 1.0_f32, random.nextF32(0, 2), random.nextF32(0, 2)])
-        }
-
-        for row in 5_u32 until 13
-        {
-            .put(tile, slot, row, [random.nextF32(), random.nextF32(), random.nextF32(), random.nextF32(0.05, 0.2)])
-        }
+        .put(tile, slot, 2, [cast(f32, x), cast(f32, y), footprint, view.linearDepth(depth)])
     }
 
     private mtd put(tile, slot, row: u32, value: Shading.F32x4)
     {
-        .atlas[(tile / TilesX * 13 + row) * Width + tile % TilesX * 4 + slot] = value
+        .records[(tile / TilesX * 3 + row) * Width + tile % TilesX * 4 + slot] = value
     }
 }

@@ -1469,6 +1469,9 @@ internal impl Renderer
                              screenSettings.diffuse.enabled and
                              screenSettings.diffuse.finalGather != .Off
                 me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
+                let isMetered                = me.settings.autoExposure.enabled and me.post.meteredFrames > 0
+                me.screenSpace.meter         = isMetered ? me.post.exposure : BufferHandle{}
+                me.screenSpace.meterEntry    = isMetered ? me.post.exposureEntry : Descriptor{}
                 forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid, d.reflects, d.inputs.toSlice())
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {

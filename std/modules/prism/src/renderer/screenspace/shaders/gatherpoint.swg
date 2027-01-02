@@ -9,9 +9,10 @@ struct GatherPush
     world:   U32x4     // Nodes of the instances, instances, materials and frame constants.
     lights:  U32x4     // Emissive triangles, their alias table, punctual lights and the shift of a vertex page.
     pass:    U32x4     // View, depth, normals and probe volume.
-    params:  U32x4     // Proposals, scale, probe data and state of the history of the light.
-    extra:   U32x4     // For the placement: cache of the world gather, its frame, the age of the lighting and the depth tolerance. For the rays: reflectance, cells of the world, their frame and flags.
-    history: U32x4     // Previous atlas, then for the placement previous depth, camera cut, flags and the age of the probe volume. For the rays: the atlas that they write.
+    params:  U32x4     // Records, scale and spacing of the probes, probe data and records of the previous frame.
+    extra:   U32x4     // For the rays: reflectance, cells of the world, the frame of the cells and their flags.
+    history: U32x4     // Previous light of the probes, light that the rays write, camera cut, then the flags.
+    meter:   U32x4     // For the rays: the metered exposure of the previous frame, or zero.
 }
 
 const GatherHistoryValid = 1_u32     // The previous atlas holds the last frame's result.
@@ -38,24 +39,6 @@ struct GatherPoint
     normal:    F32x3
     pixel:     S32x2
     footprint: f32     // Size of a pixel there.
-    error:     f32     // How little the probe volume knows about it.
-    light:     f32     // Luminance of the probe volume, negative without a surface.
+    depth:     f32     // What the tolerances there are shares of, negative without a surface.
+    light:     f32     // Luminance of the irradiance of the probe volume.
 }
-
-impl GatherPoint
-{
-    mtd const place()->GatherPlace => {.position, [.normal.x, .normal.y, .normal.z, .light], .footprint}
-}
-
-// The rows of a proposal: receiver, surface, pixel data, history, density, three lighting moments and two bands of directional
-// probabilities.
-const ProposalRows          = 10_s32
-const ProposalSurface       = 1_s32
-const ProposalPixel         = 2_s32
-const ProposalHistory       = 3_s32
-const ProposalDensity       = 4_s32
-const ProposalMoments       = 5_s32
-const ProposalProbabilities = 8_s32
-
-// Returns the first texel of the proposal of a probe.
-func proposalCell(tile: S32x2, slot: u32)->S32x2 => [tile.x * GatherTileProbes + cast(s32, slot), tile.y * ProposalRows]

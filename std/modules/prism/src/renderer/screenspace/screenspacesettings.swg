@@ -104,22 +104,18 @@ impl FinalGatherMode
 
 // Gathers diffuse light from surfaces visible to the camera.
 //
-// The `High` and `UltraHigh` presets use adaptive gathering when the scene has a traced probe
-// volume. Otherwise short screen rays gather the previous frame's light or shade hits with world probes.
-// The screen trace uses `thickness`, `distance`, `iterations` and `samples`.
+// The presets from `Medium` use adaptive gathering when the scene has a traced probe volume. Otherwise short screen rays gather the
+// previous frame's light or shade hits with world probes. The screen trace uses `thickness`, `distance`, `iterations` and `samples`.
 //
-// With [[Prism.FinalGatherMode.Adaptive]], each 16 by 16 pixel tile selects up to four surface
-// probes from candidates four pixels apart. Each traces eight rays. Variation in local
-// irradiance can assign spare groups of eight to those probes, up to 32 rays per tile.
-// The directional radiance stored in the world cascades guides sampling. Software rays
-// test nearby screen surfaces before tracing missing or uncertain hits. Hardware rays
-// trace the scene directly. With punctual lights, a surface cache reuses shaded hits
-// across frames. World probes supply indirect light at the hits. After seven sweeps
-// with stable lighting, geometry and cascade placement, the volume can refresh with
-// half the configured ray budget. A change restores the full budget.
-// Where world probe support is weak, the local estimate can replace it completely. The
-// `resolution` controls reconstruction before temporal upsampling. This path can run from
-// the first frame and keeps a separate history.
+// With [[Prism.FinalGatherMode.Adaptive]], the screen has one surface probe each `probeSpacing` pixels, and up to three more in a tile
+// whose surfaces the regular ones cannot light. Each probe traces 64 rays over the directions of the world. Those that its surface
+// cannot see go to the directions that were the brightest in the previous frame. Three passes then share the light of each direction
+// between neighboring probes, and each pixel reads the four probes around it with its own normal. Software rays test nearby screen
+// surfaces before tracing missing or uncertain hits. Hardware rays trace the scene directly. A surface cache reuses shaded hits
+// across frames, and world probes supply indirect light at the hits. After seven sweeps with stable lighting, geometry and cascade
+// placement, the volume can refresh with half the configured ray budget. A change restores the full budget. The `resolution`
+// controls reconstruction before temporal upsampling. This path can run from the first frame and keeps a separate history of ten
+// frames.
 struct IndirectDiffuseSettings
 {
     public
@@ -131,6 +127,7 @@ struct IndirectDiffuseSettings
         iterations:  u32                   = 32        // Most steps of one ray through the hierarchical depth.
         samples:     u32                   = 8         // Rays of neighboring pixels each pixel reuses, from 1 to 8.
         finalGather: FinalGatherMode       = .Off      // Optional surface probes or inspection of world probe visibility.
+        probeSpacing: u32                  = 16        // Pixels between two surface probes, at least 8 and a multiple of 8.
     }
 }
 

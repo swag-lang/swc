@@ -2,227 +2,272 @@
 #global internal
 #global namespace Shading
 
-// The push constants of [[filterGather]].
+// The push constants of [[filterProbes]], [[projectProbes]] and [[filterGather]].
 struct GatherFilterPush
 {
     view:        ConstElements!{ScreenView}
     depth:       Sampled
     normals:     Sampled
-    atlas:       Sampled
+    records:     Sampled
+    source:      Sampled
     destination: Texels!{.Rgba16F}
-    scale:       u32
+    layout:      u32     // Scale of the signal, then the spacing of the probes.
 }
 
-private const FilterLanes = 32_u32
-private groupshared var FilteredSectors: [FilterLanes] F32x4
-private groupshared var FilterNeighbors: [FilterLanes] S32x2
-private groupshared var FilterSupports:  [FilterLanes] F32x4     // Offset to the neighbor, then its weight.
-private groupshared var FilterPositions: [4] F32x4
-private groupshared var FilterSurfaces:  [4] F32x4
-private groupshared var FilterReceivers: [4] F32x4
+private const FilterDepthStrength = 1000.0_f32
+private const FilterAngle         = 0.17453292_f32     // Ten degrees.
 
-// A probe next to another one.
-private struct GatherNeighbor
+// A probe of a workgroup of 64 lanes, one for each direction.
+private struct ProbeLane
 {
-    cell:    S32x2
-    support: F32x4
+    tile:  S32x2
+    slot:  u32
+    texel: S32x2
 }
 
-// Returns the probe of the tile `q` that says the most about `place`, for a share `shares` of the probes that move on screen.
-private func closestProbe(push: *const GatherFilterPush, place: *const GatherPlace, q: S32x2, isClose: bool, shares: f32)->GatherNeighbor
+private func probeLane()->ProbeLane
 {
-    var result: GatherNeighbor
-    if Swag.vecAny(q < 0) or Swag.vecAny(q >= cast(S32x2, Swag.Shader.workgroupCount().xy))
+    let group = Swag.Shader.workgroupId().xy
+    return {cast(S32x2, group >> 1), (group.x & 1) | ((group.y & 1) << 1), cast(S32x2, Swag.Shader.localInvocationId().xy)}
+}
+
+// Averages each direction of a probe with that of the probes of the four tiles next to it.
+//
+// A neighbor counts when it is as deep, and when what it sees in the direction is within ten degrees of the direction from here. Its
+// distance is that of the hit of this probe at most: light from far away cannot erase a contact shadow.
+#[Swag.Shader.Compute(8, 8)]
+func filterProbes(push: GatherFilterPush)
+{
+    let at          = probeLane()
+    let destination = push.destination.image()
+    let cell        = radianceCell(at.tile, at.slot) + at.texel
+    let record      = recordCell(at.tile, at.slot)
+    let position    = push.records.fetch(record)
+    if position.w <= 0
     {
-        return result
+        Swag.Shader.store(destination, cell, [0, 0, 0, -1])
+        return
     }
 
-    for slot in GatherTileProbes
+    let depth     = push.records.fetch(recordRow(record, GatherRecordPixel)).w
+    let direction = gatherTexelDirection(at.texel)
+    let own       = push.source.fetch(cell)
+    let tiles     = cast(S32x2, Swag.Shader.workgroupCount().xy >> 1)
+    var sum       = own.w >= 0 ? own.xyz : splat3(0)
+    var total     = own.w >= 0 ? 1.0_f32 : 0.0_f32
+    for i in 4_s32
     {
-        let cell     = atlasCell(q, cast(u32, slot))
-        let position = push.atlas.fetch(cell)
-        if position.w <= 0
+        let step          = (i & 1) * 2 - 1
+        let offset: S32x2 = [i < 2 ? step : 0, i < 2 ? 0 : step]
+        let tile          = at.tile + offset
+        if Swag.vecAny(tile < 0) or Swag.vecAny(tile >= tiles)
         {
-            break
+            continue
         }
 
-        let surface = push.atlas.fetch(atlasRow(cell, GatherRowSurface))
-        var weight  = 0.0_f32
-        if shares < 1 and isClose
+        let other  = recordCell(tile, 0)
+        let place  = push.records.fetch(other)
+        let light  = push.source.fetch(radianceCell(tile, 0) + at.texel)
+        if place.w <= 0 or light.w < 0
         {
-            weight = 0.25 * (1 - shares) * probeSupport(place, position.xyz, surface, 12)
+            continue
         }
 
-        if shares > 0
-        {
-            weight += shares * sharedSupport(place, position.xyz, surface)
-        }
+        let gap     = (push.records.fetch(recordRow(other, GatherRecordPixel)).w - depth) / depth
+        let reach   = own.w >= 0 ? Swag.min(light.w, own.w) : light.w
+        let toHit   = place.xyz + direction * reach - position.xyz
+        let cosine  = Swag.vecDot(toHit, direction) / Swag.sqrt(Swag.max(Swag.vecDot(toHit, toHit), 1e-12))
+        let angle   = Swag.sqrt(Swag.max(2 - 2 * cosine, 0))
+        let weight  = Swag.exp2(-FilterDepthStrength * gap * gap) * (1 - clamp(angle / FilterAngle, 0, 1))
+        sum   += light.xyz * weight
+        total += weight
+    }
 
-        if weight > result.support.w
+    let light = sum / Swag.max(total, 1e-6)
+    Swag.Shader.store(destination, cell, [light.x, light.y, light.z, own.w])
+}
+
+// Returns a function of the basis of the spherical harmonics, up to the second order.
+private func harmonic(index: u32, d: F32x3)->f32
+{
+    switch index
+    {
+    case 0:  return 0.28209479
+    case 1:  return 0.48860251 * d.y
+    case 2:  return 0.48860251 * d.z
+    case 3:  return 0.48860251 * d.x
+    case 4:  return 1.09254843 * d.x * d.y
+    case 5:  return 1.09254843 * d.y * d.z
+    case 6:  return 0.31539157 * (3 * d.z * d.z - 1)
+    case 7:  return 1.09254843 * d.x * d.z
+    default: return 0.54627421 * (d.x * d.x - d.y * d.y)
+    }
+}
+
+private groupshared var ProjectedLight:     [64] F32x4     // Whether a ray serves the direction in W.
+private groupshared var ProjectedDirection: [64] F32x3
+
+// Projects the light of a probe, and the directions that its rays served, on the spherical harmonics.
+#[Swag.Shader.Compute(8, 8)]
+func projectProbes(push: GatherFilterPush)
+{
+    let at    = probeLane()
+    let lane  = Swag.Shader.localInvocationIndex()
+    let light = push.source.fetch(radianceCell(at.tile, at.slot) + at.texel)
+    ProjectedLight[lane]     = light.w >= 0 ? cast(F32x4, [light.x, light.y, light.z, 1]) : splat4(0)
+    ProjectedDirection[lane] = gatherTexelDirection(at.texel)
+    Swag.Shader.workgroupBarrier()
+    if lane >= 9
+    {
+        return
+    }
+
+    var sum: F32x4
+    for i in 64_u32
+    {
+        sum += ProjectedLight[i] * harmonic(lane, ProjectedDirection[i])
+    }
+
+    let texel: S32x2 = [cast(s32, lane % 3), cast(s32, lane / 3)]
+    Swag.Shader.store(push.destination.image(), irradianceCell(at.tile, at.slot) + texel, sum)
+}
+
+// The four probes that light a pixel.
+private struct GatherProbes
+{
+    cells:    [4] S32x2     // Of their irradiance.
+    weights:  F32x4
+    fallback: F32x4
+}
+
+// Finds the probes around a pixel. Where one of the grid is out of the plane of the pixel, takes the best other probe of its tile.
+private func probesAround(push: *const GatherFilterPush, view: *const ScreenView, world, normal: F32x3, depth: f32, pixel, shifted: F32x2)->GatherProbes
+{
+    let grid  = GatherGrid.of(push.layout, cast(u32, view.camera.w))
+    let base  = grid.corner(shifted)
+    let tiles = push.records.extent()
+    let last: S32x2 = [tiles.x / GatherTileProbes - 1, tiles.y / GatherRecordRows - 1]
+    var result: GatherProbes
+    for i in 4_u32
+    {
+        let offset: S32x2 = [cast(s32, i & 1), cast(s32, i >> 1)]
+        let tile          = Swag.min(base.tile + offset, last)
+        let tent          = base.weight(offset)
+        result.cells[i] = irradianceCell(tile, 0)
+        for slot in 4_u32
         {
-            let away = position.xyz - place.position
-            result = {cell, [away.x, away.y, away.z, weight]}
+            if slot != 0 and result.weights[i] >= GatherLeastWeight
+            {
+                break
+            }
+
+            let cell     = recordCell(tile, slot)
+            let position = push.records.fetch(cell)
+            if position.w <= 0
+            {
+                // The grid can miss the surface of the other probes.
+                if slot == 0
+                {
+                    continue
+                }
+
+                break
+            }
+
+            var near = tent
+            if slot != 0
+            {
+                near = extraProbeWeight(push.records.fetch(recordRow(cell, GatherRecordPixel)).xy - pixel, cast(f32, grid.spacing))
+            }
+
+            let weight = near * planeWeight(world, normal, position.xyz, depth, GatherPlaneStrength)
+            if slot == 0 or weight > result.weights[i]
+            {
+                result.cells[i]    = irradianceCell(tile, slot)
+                result.weights[i]  = weight
+                result.fallback[i] = near * planeWeight(world, normal, position.xyz, depth, GatherFallbackStrength)
+            }
         }
     }
 
     return result
 }
 
-// Returns a sector of a probe, filtered with those of its neighbors.
-private func filteredSector(push: *const GatherFilterPush, cell: S32x2, slot, sector: u32)->F32x4
-{
-    // The cone axes lie at the centroids in cosine-squared space.
-    let hits      = GatherRowHits + cast(s32, sector >> 2)
-    let row       = GatherRowSectors + cast(s32, sector)
-    let hit       = push.atlas.fetch(atlasRow(cell, hits))[sector & 3]
-    let z2        = sector < 4 ? 2.0_f32 / 3 : 1.0_f32 / 3
-    let across    = Swag.sqrt((1 - z2) * 0.5)
-    let frame     = TangentFrame.of(FilterSurfaces[slot].xyz)
-    let direction = frame.toWorld([(sector & 1) == 0 ? across : -across, (sector & 2) == 0 ? across : -across, Swag.sqrt(z2)])
-    var sum       = push.atlas.fetch(atlasRow(cell, row))
-    var total     = 1.0_f32
-    for i in slot * 8 until slot * 8 + 8
-    {
-        let support = FilterSupports[i]
-        if support.w < 0.0025
-        {
-            continue
-        }
-
-        let other    = FilterNeighbors[i]
-        let otherHit = push.atlas.fetch(atlasRow(other, hits))[sector & 3]
-        let weight   = support.w * sectorSupport(direction, support.xyz, hit, otherHit)
-        sum   += push.atlas.fetch(atlasRow(other, row)) * weight
-        total += weight
-    }
-
-    return sum / total
-}
-
-// Returns the light of a pixel, from the probes of its tile on its plane.
-//
-// A pixel with a probe on its plane takes the whole of the gathered light, whose hits hold every bounce; the others are left to
-// the world volume. The temporal pass performs the cross-tile filter and premultiplication.
+// Returns the light of a pixel, from the four probes around it, read with its own normal.
 private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView, pixel: S32x2)->F32x4
 {
-    let depth = push.depth.fetch(pixel).x
-    if depth >= 1
+    let stored = push.depth.fetch(pixel).x
+    if stored >= 1
     {
         return splat4(0)
     }
 
-    let world  = view.worldPosition(texelCenter(pixel, view.viewport.xy), depth)
-    let normal = readGBuffer(push.normals, pixel).normal
-    var light  = splat3(0)
-    var total  = 0.0_f32
-    for i in 4_u32
-    {
-        if FilterPositions[i].w <= 0
-        {
-            break
-        }
+    let size    = view.viewport.xy
+    let world   = view.worldPosition(texelCenter(pixel, size), stored)
+    let depth   = view.reach(view.linearDepth(stored))
+    let normal  = readGBuffer(push.normals, pixel).normal
+    let spacing = cast(f32, push.layout >> 8)
 
-        let offset  = cast(F32x2, pixel) - FilterReceivers[i].xy
-        let support = planeSupport(world, normal, FilterPositions[i].xyz, FilterSurfaces[i].xyz, FilterReceivers[i].z)
-        let weight  = support / (1 + Swag.vecDot(offset, offset) / 36)
-        light += FilteredSectors[i * 8].xyz * weight
-        total += weight
+    // Move each pixel at random over the grid, as long as it stays on its plane: the frames then average the cells of the grid.
+    let noise   = sampleNoise(pixel, cast(u32, view.camera.w), 3) * 2 - 1
+    let center  = cast(F32x2, pixel)
+    var shifted = Swag.min(Swag.max(center + noise * spacing, 0.0_f32), size - 1)
+    let moved   = cast(S32x2, shifted)
+    let other   = push.depth.fetch(moved).x
+    if other >= 1 or planeWeight(world, normal, view.worldPosition(texelCenter(moved, size), other), depth, 1000000) < 0.01
+    {
+        shifted = center
     }
 
-    // Use the same interpolation weights for radiance and coverage. Fade back to the volume when no probe has meaningful support.
-    light = Swag.min(Swag.max(light / Swag.max(total, 1e-6), 0.0_f32), 65504.0_f32)
-    return [light.x, light.y, light.z, total / Swag.max(total, 0.1)]
+    let probes  = probesAround(push, view, world, normal, depth, center, shifted)
+    var weights = probes.weights
+    if Swag.vecDot(weights, splat4(1)) < GatherLeastWeight
+    {
+        weights = probes.fallback
+    }
+
+    let total = Swag.vecDot(weights, splat4(1))
+    if total < GatherLeastWeight
+    {
+        return splat4(0)
+    }
+
+    var sum: F32x4
+    for index in 9_u32
+    {
+        let texel: S32x2 = [cast(s32, index % 3), cast(s32, index / 3)]
+        var value:       F32x4
+        for i in 4_u32
+        {
+            if weights[i] > 0
+            {
+                value += push.source.fetch(probes.cells[i] + texel) * weights[i]
+            }
+        }
+
+        // The cosine of the receiver, in each order.
+        let lobe = index == 0 ? 1.0_f32 : (index < 4 ? 2.0_f32 / 3 : 0.25_f32)
+        sum += value * (lobe * harmonic(index, normal))
+    }
+
+    // Divide by the share of the cosine that the rays served. It is 16 over a whole hemisphere of 32 directions.
+    let light = Swag.min(Swag.max(sum.xyz / Swag.max(sum.w / total, 4) / total, 0.0_f32), 65504.0_f32)
+    return [light.x, light.y, light.z, 1]
 }
 
-// Filters the sectors of the probes of a tile with those of the tiles around it, then lights the pixels of the tile.
-//
-// A separate dispatch makes every tile's temporally filtered sectors visible before spatial filtering. Do not feed spatial blur
-// back into next frame's history.
-#[Swag.Shader.Compute(FilterLanes)]
+// Lights the pixels from the probes around them.
+#[Swag.Shader.Compute(8, 8)]
 func filterGather(push: GatherFilterPush)
 {
-    let view   = screenView(push.view)
-    let scale  = cast(s32, push.scale)
-    let span   = 16 / scale
-    let size   = (cast(S32x2, view.viewport.xy) + scale - 1) / scale
-    let tile   = cast(S32x2, Swag.Shader.workgroupId().xy)
-    let origin = tile * span - cast(S32x2, sampleNoise([0, 0], cast(u32, view.camera.w), 0) * cast(f32, span))
-    if Swag.vecAny(origin >= size)
+    let view  = screenView(push.view)
+    let scale = push.layout & 255
+    let size  = (cast(S32x2, view.viewport.xy) + cast(s32, scale) - 1) / cast(s32, scale)
+    let at    = cast(S32x2, Swag.Shader.globalInvocationId().xy)
+    if Swag.vecAny(at >= size)
     {
         return
     }
 
-    let lane     = Swag.Shader.localInvocationId().x
-    let slot     = lane / 8
-    let sector   = lane & 7
-    let cell     = atlasCell(tile, slot)
-    let position = push.atlas.fetch(cell)
-    if sector == 0
-    {
-        FilterPositions[slot] = position
-    }
-
-    if position.w > 0
-    {
-        let surface  = push.atlas.fetch(atlasRow(cell, GatherRowSurface))
-        let receiver = push.atlas.fetch(atlasRow(cell, GatherRowReceiver))
-        if sector == 0
-        {
-            FilterSurfaces[slot]  = surface
-            FilterReceivers[slot] = receiver
-        }
-
-        // Find the closest compatible adaptive probe in each adjacent tile once. Each sector then checks its own hit parallax. At
-        // rest, the history averages the noise: four close neighbors do, and more would blur. On screen, a move needs all eight.
-        let shares = receiver.w
-        var closest: GatherNeighbor
-        if sector < 4 or shares > 0
-        {
-            // The four tiles that share an edge, then the corners.
-            let side: S32x2 = [(sector & 1) == 0 ? 1 : -1, (sector & 2) == 0 ? 1 : -1]
-            let edge: S32x2 = [sector < 2 ? side.x : 0, sector < 2 ? 0 : side.x]
-            let place       = GatherPlace{position.xyz, surface, receiver.z}
-            closest = closestProbe(ref push, ref place, tile + (sector < 4 ? edge : side), sector < 4, shares)
-        }
-
-        FilterNeighbors[lane] = closest.cell
-        FilterSupports[lane]  = closest.support
-    }
-
-    Swag.Shader.workgroupBarrier()
-    var sum: F32x4
-    if position.w > 0
-    {
-        sum = filteredSector(ref push, cell, slot, sector)
-    }
-
-    FilteredSectors[lane] = sum
-    Swag.Shader.workgroupBarrier()
-    if sector == 0 and position.w > 0
-    {
-        var integrated: F32x4
-        for i in 8_u32
-        {
-            integrated += FilteredSectors[lane + i]
-        }
-
-        let light = integrated.xyz / Swag.max(integrated.w, 1e-6)
-        FilteredSectors[lane] = [light.x, light.y, light.z, 1]
-    }
-
-    Swag.Shader.workgroupBarrier()
-    let destination = push.destination.image()
-    var i = cast(s32, lane)
-    while i < span * span
-    {
-        let at: S32x2 = origin + cast(S32x2, [i % span, i / span])
-        i += cast(s32, FilterLanes)
-        if Swag.vecAny(at < 0) or Swag.vecAny(at >= size)
-        {
-            continue
-        }
-
-        let pixel = view.signalPixel(at, push.scale, view.signalOffset(push.scale))
-        Swag.Shader.store(destination, at, resolvePixel(ref push, ref view, pixel))
-    }
+    let pixel = view.signalPixel(at, scale, view.signalOffset(scale))
+    Swag.Shader.store(push.destination.image(), at, resolvePixel(ref push, ref view, pixel))
 }

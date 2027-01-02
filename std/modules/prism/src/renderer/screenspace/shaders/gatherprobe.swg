@@ -2,105 +2,111 @@
 #global internal
 #global namespace Shading
 
-// What the passes of the final gather share: the atlas of its probes, and how much one probe says about the place of another.
-
-// The directional atlas has one column per adaptive probe. Rows hold position and sample count, normal and luminance of the
-// probe volume, receiver data, hit distances, then eight sectors of the cosine hemisphere.
-const GatherRowSurface  = 1_s32
-const GatherRowReceiver = 2_s32
-const GatherRowHits     = 3_s32
-const GatherRowSectors  = 5_s32
-const GatherRows        = 13_s32
-const GatherTileProbes  = 4_s32
-
-// Returns the first texel of a probe of a tile.
-func atlasCell(tile: S32x2, slot: u32)->S32x2 => [tile.x * GatherTileProbes + cast(s32, slot), tile.y * GatherRows]
-
-// Returns a row of the probe whose first texel is `cell`.
-func atlasRow(cell: S32x2, row: s32)->S32x2 => [cell.x, cell.y + row]
-
-// Returns how much a probe says about a receiver, by the distance of each one to the plane of the other.
+// What the passes of the final gather share: where the records, the light and the irradiance of its probes are, the directions of their
+// texels, and how much one probe says about the place of another.
 //
-// Use the same receiver test for adaptive placement and reconstruction.
-func planeSupport(position, normal, sourcePosition, sourceNormal: F32x3, footprint: f32)->f32
+// Each tile of the screen has one probe on a regular grid, which turns with the frame, and up to three more where a surface of the tile
+// is out of the planes of the grid. A probe keeps the light of 64 directions of the world: probes of one wall then share their light
+// whatever the relief of its texture does to their normals, and each pixel reads it with its own normal.
+
+// The records have one column for each probe: position and validity, normal and luminance of the probe volume, then pixel, size of a
+// pixel and depth.
+const GatherTileProbes    = 4_s32
+const GatherRecordRows    = 3_s32
+const GatherRecordSurface = 1_s32
+const GatherRecordPixel   = 2_s32
+
+const GatherProbeTexels      = 8_s32     // Directions along each side of the map of a probe.
+const GatherIrradianceTexels = 3_s32     // Nine coefficients of spherical harmonics.
+const GatherMissDistance     = 60000.0_f32     // Of a ray that reaches the sky. A texel that no ray serves has a negative distance.
+
+// Returns the first texel of the record, of the light or of the irradiance of a probe of a tile.
+func recordCell(tile: S32x2, slot: u32)->S32x2 => [tile.x * GatherTileProbes + cast(s32, slot), tile.y * GatherRecordRows]
+
+func radianceCell(tile: S32x2, slot: u32)->S32x2 => (tile * 2 + cast(S32x2, [cast(s32, slot & 1), cast(s32, slot >> 1)])) * GatherProbeTexels
+
+func irradianceCell(tile: S32x2, slot: u32)->S32x2 => [(tile.x * GatherTileProbes + cast(s32, slot)) * GatherIrradianceTexels, tile.y * GatherIrradianceTexels]
+
+// Returns a row of the record whose first texel is `cell`.
+func recordRow(cell: S32x2, row: s32)->S32x2 => [cell.x, cell.y + row]
+
+// Returns the direction of a point of a map that gives every direction the same area.
+func gatherDirection(uv: F32x2)->F32x3
 {
-    let offset     = position - sourcePosition
-    let separation = Swag.max(Swag.abs(Swag.vecDot(normal, offset)), Swag.abs(Swag.vecDot(sourceNormal, offset)))
-    return smoothstep(0.75, 0.99, Swag.vecDot(normal, sourceNormal)) * (1 - smoothstep(0.25, 2, separation / footprint))
+    let f      = uv * 2 - 1
+    let a      = Swag.abs(f)
+    let height = 1 - a.x - a.y
+    let radius = 1 - Swag.abs(height)
+    let phi    = radius <= 0 ? 0.0_f32 : ((a.y - a.x) / radius + 1) * (Pi / 4)
+    let across = radius * Swag.sqrt(Swag.max(2 - radius * radius, 0))
+    let x      = across * Swag.cos(phi)
+    let y      = across * Swag.sin(phi)
+    let z      = 1 - radius * radius
+    return [f.x < 0 ? -x : x, f.y < 0 ? -y : y, height < 0 ? -z : z]
 }
 
-// Returns how alike the hits of two probes are in the direction of a sector.
-//
-// Adjacent receivers may be on the same plane but see opposite sides of a nearby blocker. Zero distance denotes a ray escaping
-// to the sky.
-func sectorSupport(direction, delta: F32x3, hit, otherHit: f32)->f32
+// Returns the direction of the center of a texel.
+func gatherTexelDirection(texel: S32x2)->F32x3 => gatherDirection((cast(F32x2, texel) + 0.5) / cast(f32, GatherProbeTexels))
+
+// The regular grid of the probes of a frame.
+struct GatherGrid
 {
-    if hit == 0 and otherHit == 0
+    spacing: s32       // Pixels between two probes.
+    offset:  S32x2     // Pixels that the grid moves by, toward the origin.
+}
+
+// A place between four probes of the grid.
+struct GatherCorner
+{
+    tile: S32x2     // Of the first probe.
+    f:    F32x2     // Share of the way to the last one.
+}
+
+impl GatherGrid
+{
+    func of(layout, frame: u32)->GatherGrid
     {
-        return 1
+        let spacing = cast(s32, layout >> 8)
+        return {spacing, cast(S32x2, sampleNoise([0, 0], frame, 0) * cast(f32, spacing))}
     }
 
-    // Project the neighbor's hit into this receiver's cone. Bound its distance by the nearer hit so distant light cannot erase
-    // contact.
-    let reach  = hit == 0 or otherHit == 0 ? Swag.max(hit, otherHit) : Swag.min(hit, otherHit)
-    let toHit  = direction * reach + delta
-    let cosine = Swag.vecDot(toHit, direction) / Swag.sqrt(Swag.max(Swag.vecDot(toHit, toHit), 1e-12))
-    return smoothstep(0.8660254, 1, cosine)
-}
+    mtd const origin(tile: S32x2)->S32x2 => tile * .spacing - .offset
 
-// The place of a probe, as the comparisons of two probes read it.
-struct GatherPlace
-{
-    position:  F32x3
-    surface:   F32x4     // Normal, then the luminance of the probe volume there.
-    footprint: f32
-}
+    // Returns the pixel of the probe of a tile.
+    mtd const pixel(tile, size: S32x2)->S32x2 => Swag.min(Swag.max(.origin(tile) + .spacing / 2, 0), size - 1)
 
-// Returns whether the tangent frames of two normals line up, within the cosine `cosine`.
-//
-// With nearly vertical normals the tangent frame can rotate even when the normals agree. Reject sectors that no longer line up.
-func isSameChart(normal, other: F32x3, cosine: f32)->bool
-{
-    return (Swag.abs(normal.z) < 0.999) == (Swag.abs(other.z) < 0.999) and
-           Swag.vecDot(TangentFrame.of(normal).tangent, TangentFrame.of(other).tangent) >= cosine
-}
-
-// Returns how much of its neighbors a probe that moves on screen shares.
-//
-// The relief of a texture turns the normals of two probes of one wall apart: bound the angle under which each sees the other
-// above its plane, not their distance to it.
-func sharedSupport(place: *const GatherPlace, otherPosition: F32x3, other: F32x4)->f32
-{
-    if not isSameChart(place.surface.xyz, other.xyz, 0.5)
+    mtd const corner(pixel: F32x2)->GatherCorner
     {
-        return 0
+        let place = Swag.max((pixel + cast(F32x2, .offset) - cast(f32, .spacing / 2)) / cast(f32, .spacing), 0.0_f32)
+        let tile  = Swag.floor(place)
+        return {cast(S32x2, tile), place - tile}
     }
-
-    // Give a coplanar probe two tiles away half weight. At one tile the old twelve-pixel radius all but discarded the diagonal rays.
-    const Radius = 32.0_f32
-    let delta  = (otherPosition - place.position) / place.footprint
-    let reach  = Swag.vecLength(delta)
-    let plane  = Swag.max(Swag.abs(Swag.vecDot(delta, place.surface.xyz)), Swag.abs(Swag.vecDot(delta, other.xyz)))
-    let change = Swag.abs(place.surface.w - other.w) / Swag.max(place.surface.w + other.w, 1e-4)
-    return smoothstep(0.3, 0.7, Swag.vecDot(place.surface.xyz, other.xyz)) *
-           (1 - smoothstep(0.35, 0.7, plane / Swag.max(reach, 4))) *
-           Swag.exp2(-reach * reach / (Radius * Radius)) *
-           (1 - smoothstep(0.3, 0.8, change))
 }
 
-// Returns how much a probe says about another one on the same receiver plane and tangent chart.
-func probeSupport(place: *const GatherPlace, otherPosition: F32x3, other: F32x4, radius: f32)->f32
+impl GatherCorner
 {
-    if not isSameChart(place.surface.xyz, other.xyz, 0.95)
+    mtd const weight(offset: S32x2)->f32
     {
-        return 0
+        let tent = Swag.vecSelect(offset == 1, .f, 1 - .f)
+        return tent.x * tent.y
     }
+}
 
-    let delta  = (otherPosition - place.position) / place.footprint
-    let plane  = Swag.max(Swag.abs(Swag.vecDot(delta, place.surface.xyz)), Swag.abs(Swag.vecDot(delta, other.xyz)))
-    let change = Swag.abs(place.surface.w - other.w) / Swag.max(place.surface.w + other.w, 1e-4)
-    return smoothstep(0.95, 0.999, Swag.vecDot(place.surface.xyz, other.xyz)) *
-           (1 - smoothstep(0.25, 1, plane)) *
-           Swag.exp2(-Swag.vecDot(delta, delta) / (radius * radius)) *
-           (1 - smoothstep(0.05, 0.25, change))
+// The strength of the distance to the plane of a receiver, then that of a last resort, and the least weight that lights one.
+const GatherPlaneStrength    = 10000.0_f32
+const GatherFallbackStrength = 1000.0_f32
+const GatherLeastWeight      = 0.01_f32
+
+// Returns how much a probe at `other` says about a receiver, by its distance to the plane of the receiver relative to `depth`.
+func planeWeight(position, normal, other: F32x3, depth, strength: f32)->f32
+{
+    let away = Swag.vecDot(other - position, normal) / depth
+    return Swag.exp2(-strength * away * away)
+}
+
+// Returns the weight of a probe out of the grid, `delta` pixels away.
+func extraProbeWeight(delta: F32x2, spacing: f32)->f32
+{
+    let away = Swag.abs(delta)
+    return 1 - clamp(Swag.min(away.x, away.y) / spacing, 0, 1)
 }

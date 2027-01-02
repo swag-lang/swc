@@ -1,3 +1,3 @@
-updated: 20270102T094654Z
-doing: Prompt 3: validate strict migrations after upstream sync and continue remaining candidates
-files: tests/native/{operators,using,compiler} and remaining native coverage
+updated: 20270102T101220Z
+doing: Prompt 3: valider les batches synchronisés et migrer les candidats StrictSafety compiler restants
+files: tests/native/compiler/*.swg; tests/native/aggregates/*.swg

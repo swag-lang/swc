@@ -1,3 +1,3 @@
-updated: 20270102T120644Z
-doing: Prompt 3 strict: migrate specops/operator_equals_register_rvalue_receiver.swg
-files: tests/native/specops/operator_equals_register_rvalue_receiver.swg
+updated: 20270102T120816Z
+doing: Prompt 3 strict: probe language reference memory-model examples
+files: reference/modules/language/src/008_006_memory_model.swg

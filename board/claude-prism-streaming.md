@@ -1,3 +1,3 @@
-updated: 20270102T094830Z
-doing: Prism cold load stays fluid; merging origin/master, then pushing
-files: runtime/{scheduler,task,executor,context,error}.swg, gpu/src/vulkan, gui/src/application*, prism streaming, clustercut, rayscene, debug/profile, swagscope viewers/trace
+updated: 20270102T111919Z
+doing: Prism: no freeze while streaming; pushed paced mesh hierarchies and parallel first frame, now meshes that lose detail
+files: gpu/src/vulkan, prism renderer/streaming, clustercut, renderer.scene.swg, raytracing/rayscene.swg, debug/profile, swagscope viewers/trace

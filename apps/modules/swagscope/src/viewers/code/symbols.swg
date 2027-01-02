@@ -113,7 +113,7 @@ func hasSymbols(language: SourceLanguage, swag: bool)->bool
 
     switch language
     {
-    case .C, .Cpp, .CSharp, .Java, .JavaScript, .TypeScript, .Go, .Rust, .Python: return true
+    case .C, .Cpp, .CSharp, .Java, .JavaScript, .TypeScript, .Go, .Rust, .Python, .Kotlin, .Swift, .Php: return true
     default: return false
     }
 }

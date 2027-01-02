@@ -19,6 +19,9 @@ enum SymbolFamily
     Go
     Rust
     Python
+    Kotlin
+    Swift
+    Php
 }
 
 enum SymbolTokenKind
@@ -134,6 +137,9 @@ impl DeclarationHead
         case .Go:         return .declareGo()
         case .Rust:       return .declareRust()
         case .Python:     return .declarePython()
+        case .Kotlin:     return .declareKotlin()
+        case .Swift:      return .declareSwift()
+        case .Php:        return .declarePhp()
         }
     }
 }
@@ -520,6 +526,134 @@ private impl DeclarationHead
         if .isGroup(.skipAngles(at + 1), '(') or (equals != Missing and .isFunctionValue(equals + 1))
         {
             return .functionAt(at)
+        }
+
+        return {}
+    }
+}
+
+// Kotlin, Swift and PHP name every declaration with a keyword.
+private impl DeclarationHead
+{
+    mtd declareKotlin()->Declaration
+    {
+        const Modifiers = ["public", "private", "protected", "internal", "override", "open", "abstract", "final", "suspend", "inline",
+                           "operator", "infix", "tailrec", "external", "actual", "expect", "data", "sealed", "enum", "annotation",
+                           "value", "inner", "companion", "const", "lateinit"]
+        let at = .skipModifiers(0, Modifiers)
+        if not .isWord(at)
+        {
+            return {}
+        }
+
+        switch .tokens[at].text
+        {
+        case "fun":
+            if .isWord(at + 1, "interface")
+            {
+                return .isWord(at + 2) ? .nameOf(at + 2, .Type) : Declaration{body: .Type}
+            }
+
+            // The name ends before the parameters, after the type an extension adds it to.
+            let first = .skipAngles(at + 1)
+            for index in first until .tokens.count where .isGroup(index + 1, '(') and .isWord(index)
+            {
+                var title = String.from(.text(first, index + 1))
+                title += "()"
+                return .titled(index, title, .Body)
+            }
+
+        case "class", "interface", "object":
+            if .isWord(at + 1)
+            {
+                return .nameOf(at + 1, .Type)
+            }
+
+            // A companion object goes without a name.
+            if at and .isWord(at - 1, "companion")
+            {
+                return .titled(at, "companion object", .Type)
+            }
+
+            return {body: .Type}
+
+        case "typealias":
+            return .isWord(at + 1) ? .nameOf(at + 1) : Declaration{}
+        }
+
+        return {}
+    }
+
+    mtd declareSwift()->Declaration
+    {
+        const Modifiers = ["public", "private", "fileprivate", "internal", "package", "open", "final", "static", "override", "mutating",
+                           "nonmutating", "required", "convenience", "indirect", "dynamic", "nonisolated", "isolated", "distributed"]
+
+        // `private(set)` restricts a modifier, and `class` is one before a member.
+        var at = .skipModifiers(0, Modifiers)
+        while .isGroup(at, '(') or (.isWord(at, "class") and (.isWord(at + 1, "func") or .isWord(at + 1, "var")))
+        {
+            at = .skipModifiers(at + 1, Modifiers)
+        }
+
+        if not .isWord(at)
+        {
+            return {}
+        }
+
+        switch .tokens[at].text
+        {
+        case "func":
+
+            // An operator is written with punctuation, which runs up to the parameters.
+            for index in at + 2 until .tokens.count where .isGroup(index, '(')
+            {
+                let end   = .isWord(at + 1) ? at + 2 : index
+                var title = String.from(.text(at + 1, end))
+                title += "()"
+                return .titled(at + 1, title, .Body)
+            }
+
+        case "init", "deinit", "subscript":
+            if .container == .Type
+            {
+                return .nameOf(at, .Body, .tokens[at].text == "deinit" ? "" : "()")
+            }
+
+        case "class", "struct", "enum", "protocol", "actor":
+            return .isWord(at + 1) ? .nameOf(at + 1, .Type) : Declaration{}
+
+        case "extension":
+            let end = Math.min(.find(':', at), .findWord(["where"], at), .tokens.count)
+            return .isWord(at + 1) ? .titled(at + 1, .text(at, end), .Type) : Declaration{}
+
+        case "typealias":
+            return .isWord(at + 1) ? .nameOf(at + 1) : Declaration{}
+        }
+
+        return {}
+    }
+
+    mtd declarePhp()->Declaration
+    {
+        let at = .skipModifiers(0, ["public", "private", "protected", "static", "abstract", "final", "readonly"])
+        if not .isWord(at)
+        {
+            return {}
+        }
+
+        switch .tokens[at].text
+        {
+        case "function":
+            let name = .isPunctuation(at + 1, '&') ? at + 2 : at + 1
+            return .isWord(name) and .isGroup(name + 1, '(') ? .functionAt(name) : Declaration{}
+
+        case "class", "interface", "trait", "enum":
+            let named = .isWord(at + 1) and not .isWord(at + 1, "extends") and not .isWord(at + 1, "implements")
+            return named ? .nameOf(at + 1, .Type) : Declaration{body: .Type}
+
+        case "namespace":
+            return .isWord(at + 1) ? .titled(at + 1, .text(at + 1, .tokens.count), .Space) : Declaration{body: .Space}
         }
 
         return {}

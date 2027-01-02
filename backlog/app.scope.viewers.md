@@ -93,8 +93,8 @@ are separate product capabilities.
 - Tags: #feature #ui
 - Evidence: `ViewerReadingState` keeps logical positions for PDF, EPUB, HTML, comics, hexadecimal,
   presentations and drawings, sound, MIDI and video. Text, code, Markdown, DOCX, ODT, RTF, tables,
-  notebooks and archives still use scroll pixels found by child-index paths. It records no active
-  worksheet for XLSX or ODS. No command resets saved viewer preferences.
+  notebooks, worksheets and archives still use scroll pixels found by child-index paths. No command
+  resets saved viewer preferences.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot

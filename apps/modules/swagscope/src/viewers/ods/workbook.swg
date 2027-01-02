@@ -897,6 +897,7 @@ func load(fileName: string, publish: maybe Xlsx.PublishFirstRows = null)->Xlsx.W
 
     try Package.validatePartXml(content, parts.invalidMessage, parts.tooLargeMessage)
     var result = try readWorkbook(ref parts, common, content, settings)
+    result.sourceVersion = archive.sourceVersion
     result.properties = Package.DocumentProperties.read(fileName, ref archive)
     return result
 }

@@ -623,3 +623,157 @@ func completeSymbols(host: *Testing.HeadlessHost, view: *Code.Panel)
     let outline = unwrap view.symbolOutline
     Swag.require(outline.failure == Code.texts().ui_SymbolsChanged)
 }
+
+// Kotlin ends a declaration with its line, names an extension after its receiver, and its
+// companion object has no name.
+#test
+{
+    let source = #raw """
+
+        package demo
+
+        typealias Id = Long
+
+        @Serializable
+        data class User(val id: Id, val name: String) {
+            companion object {
+                fun parse(text: String): User = User(0, "fun x()")
+            }
+
+            override fun toString(): String {
+                val render = listOf(1).map { it }
+                return name
+            }
+        }
+
+        private fun <T> List<T>.second(): T = this[1]
+
+        object Registry : Base() {
+            suspend fun load() {}
+        }
+
+        enum class Color { RED, GREEN }
+
+        fun interface Action {
+            fun run()
+        }
+
+        """
+    requireSymbols(source, .Kotlin, """
+        Id
+        User
+          companion object
+            parse()
+          toString()
+        List<T>.second()
+        Registry
+          load()
+        Color
+        Action
+          run()
+
+        """)
+}
+
+#test
+{
+    let source = #raw """
+
+        import Foundation
+
+        protocol Shape: AnyObject {
+            func area() -> Double
+        }
+
+        public final class Circle: Shape {
+            private(set) var radius: Double
+
+            init?(radius: Double) {
+                self.radius = radius
+            }
+
+            deinit {}
+
+            func area() -> Double {
+                return 3.14 * radius * radius
+            }
+
+            class func unit() -> Circle? { Circle(radius: 1) }
+
+            static func == (a: Circle, b: Circle) -> Bool { a.radius == b.radius }
+
+            subscript(index: Int) -> Double { radius }
+        }
+
+        extension Circle: CustomStringConvertible where Self: Shape {
+            var description: String { "func no()" }
+        }
+
+        struct Point<T> {}
+        enum Side { case left }
+        actor Store {}
+
+        """
+    requireSymbols(source, .Swift, """
+        Shape
+          area()
+        Circle
+          init()
+          deinit
+          area()
+          unit()
+          ==()
+          subscript()
+        extension Circle
+        Point
+        Side
+        Store
+
+        """)
+}
+
+#test
+{
+    let source = #raw """
+        <?php
+
+        namespace App\Models;
+
+        use App\Base;
+
+        interface Named { public function name(): string; }
+
+        trait Greets {
+            public function greet() { return "function no() {$this->name()}"; }
+        }
+
+        #[Attribute]
+        final class User extends Base implements Named {
+            private static function &make(array $options = []) {
+                $build = function ($x) use ($options) { return $x; };
+                return new class { public function inner() {} };
+            }
+
+            public function name(): string { return 'u'; } # function hidden()
+        }
+
+        enum Status: string { case Active = 'a'; }
+
+        function helper($a) {}
+
+        """
+    requireSymbols(source, .Php, """
+        App\\Models
+          Named
+            name()
+          Greets
+            greet()
+          User
+            make()
+              inner()
+            name()
+          Status
+          helper()
+
+        """)
+}

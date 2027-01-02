@@ -1,0 +1,1 @@
+J’examine en lecture seule runtime/memory.swg pour les remplissages longs : profil swc 51/2546 échantillons dans memory.fill, dont 41 sur les stores 128 bits. Une autre session travaille-t-elle sur ce fichier ? Je ne modifie rien avant coordination.

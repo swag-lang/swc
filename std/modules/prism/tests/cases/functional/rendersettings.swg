@@ -55,6 +55,8 @@ using Core.Math
         Swag.require(settings.visibilityBuffer == (quality != .Low) and settings.softwareRaster == advanced)
         Swag.require(settings.samples == 1, "no level multisamples a scene that the temporal passes smooth")
         Swag.require(not settings.meshShaders and settings.shadowMeshShaders == advanced)
+        Swag.require((settings.levelOfDetail.meshError == 1) == advanced and (settings.levelOfDetail.shadowError == 1) == advanced)
+        Swag.require((settings.textures.maxAnisotropy == 16) == advanced and (settings.textures.mipBias == 0) == (quality != .Low))
     }
 }
 

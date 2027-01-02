@@ -53,6 +53,48 @@ using Core, Core.Math
         Swag.require(Math.abs(demand[0] - demand[3] - 4) < 1e-4)
     }
 
+    // The settings bound the anisotropy of the scene they upload, for its samplers and its demand, and the bias asks
+    // for as many levels less at once. The errors of the levels of detail follow them until the host sets its own.
+    scope
+    {
+        var device: RecordingDevice
+        device.featureSet.maxSamplerAnisotropy = 16
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+        var world: RenderWorld
+        world.extract(ref scene)
+        let target = expect gpu.createTarget({width: 512, height: 512})
+        defer gpu.destroyTarget(target)
+        var camera: OrbitCamera
+        camera.fit(squareBounds(0))
+
+        var demand = [0_f32, 0, 0]
+        for anisotropy, index in [16_f32, 4, 16]
+        {
+            renderer.settings.textures.maxAnisotropy = anisotropy
+            expect renderer.upload(ref scene)
+            expect renderer.setVariant(ref scene, 0)
+            expect renderer.render(ref world, camera, target, {})
+            demand[index] = streamed(ref renderer, 0).demand
+            Swag.require(renderer.mapSampler.anisotropy == anisotropy)
+            Swag.require(device.sampler(renderer.mapSampler.handle.id).maxAnisotropy == anisotropy)
+        }
+
+        Swag.require(Math.abs(demand[0] - demand[2]) < 1e-4 and Math.abs(demand[0] - demand[1] - 2) < 1e-4)
+        Swag.require(renderer.mapSamplers.count == 1 and renderer.mapSampler.entry.index == renderer.defaultEntry.index)
+
+        renderer.settings.textures.mipBias         = 1
+        renderer.settings.levelOfDetail.meshError   = 2
+        renderer.settings.levelOfDetail.shadowError = 3
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(Math.abs(demand[0] - streamed(ref renderer, 0).demand - 1) < 1e-4)
+        Swag.require(renderer.meshLevelError == 2 and renderer.meshShadowError == 3)
+
+        renderer.setMeshLevelError(0)
+        expect renderer.render(ref world, camera, target, {})
+        Swag.require(renderer.meshLevelError == 0 and renderer.meshShadowError == 3)
+    }
+
     let skewed = TextureTransform{skew: 2}
     let root = Math.sqrt(2_f32)
     Swag.require(Math.abs(skewed.mipScale(1) - (root + 1)) < 1e-4)

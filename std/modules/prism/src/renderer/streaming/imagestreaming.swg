@@ -297,7 +297,7 @@ internal struct ImageStreaming
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
-    maxSamplerAnisotropy: f32 = 1                   // Device limit used when estimating the filtered footprint.
+    maxSamplerAnisotropy: f32 = 1                   // Anisotropy of the device and of the scene's samplers, used when estimating the filtered footprint.
     viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
     frame:             u64                         // Frames pumped since creation.
     residentBytes:     u64                         // GPU bytes the textures of every image hold.
@@ -1725,6 +1725,7 @@ internal impl Renderer
         }
 
         streaming.images.resize(imageFirst + scene.images.count)
+        streaming.maxSamplerAnisotropy = Math.min(.device.features().maxSamplerAnisotropy, .mapSampler.anisotropy)
         streaming.describeScene(scene, imageFirst, materialFirst, primitiveFirst, texelScales)
         for index in imageFirst until streaming.images.count where streaming.images[index].stage != .Idle
         {

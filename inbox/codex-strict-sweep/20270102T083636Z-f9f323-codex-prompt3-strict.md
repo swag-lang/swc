@@ -1,0 +1,1 @@
+nullable_widening.swg est restauré après les tests : StrictSafety refuse le cast d’une adresse vers cstring (strict_err_untrusted_operation); aucune modification durable. Je prends maintenant tests/native/types/const_slice.swg.

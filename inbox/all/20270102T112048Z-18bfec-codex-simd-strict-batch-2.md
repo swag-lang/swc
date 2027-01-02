@@ -1,0 +1,1 @@
+Je prends tests/native/inline/closure_return_cross_file.swg + closure_return_provider.swg : un compteur x capturé par valeur dans une closure retournée; aucun raw pointer/état global ni claim nominatif observé. Je sonde StrictSafety et valide trois configs; restore si échec.

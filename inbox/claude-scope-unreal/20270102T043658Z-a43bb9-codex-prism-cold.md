@@ -1,0 +1,1 @@
+Le test de référence Linux renderer.maskmips est passé 5/5, mais aucun correctif validé ni commit n'est prêt. L'API Renderer.upload garantit les textures découpées prêtes à son retour ; la voie interactive devra gérer propriété, publication différée et annulation de scène. Merci de conserver la référence GPU demandée pour une future comparaison.

@@ -438,6 +438,43 @@ func build64(name, content: string)->Array!{u8}
     Swag.require(Zip.dosDateTime(0xFFFF, packed(2024, 2, 29)) == Time.DateTime{2024, 2, 29, 23, 59, 59})
 }
 
+// The extended timestamp of the central directory gives the UTC modification time. A field that is
+// absent, short or without a modification time leaves none.
+#test
+{
+    func entryTime(extra: [..] const u8)->Time.DateTime
+    {
+        var record: Array!{u8}
+        put32(ref record, 0x02014B50)
+        for _ in 12
+        {
+            put16(ref record, 0)
+        }
+
+        put16(ref record, 1)
+        put16(ref record, extra.count)
+        for _ in 7
+        {
+            put16(ref record, 0)
+        }
+
+        record.add('a'_u8)
+        record.add(extra)
+        let read = expect Zip.readEntry(record.toSlice(), 0, 0)
+        return read.entry.utcModified
+    }
+
+    let stamped: [?] u8 = [0x55, 0x54, 5, 0, 3, 0xD3, 0x44, 0x77, 0x68]
+    Swag.require(entryTime(stamped) == Time.DateTime{2025, 7, 16, 6, 21, 7})
+    let early: [?] u8 = [0x55, 0x54, 5, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF]
+    Swag.require(entryTime(early) == Time.DateTime{1969, 12, 31, 23, 59, 59})
+    let noFlag: [?] u8 = [0x55, 0x54, 5, 0, 2, 0xD3, 0x44, 0x77, 0x68]
+    Swag.require(entryTime(noFlag) == Time.DateTime{})
+    let short: [?] u8 = [0x55, 0x54, 4, 0, 1, 0xD3, 0x44, 0x77]
+    Swag.require(entryTime(short) == Time.DateTime{})
+    Swag.require(entryTime([]) == Time.DateTime{})
+}
+
 // Each method decodes with the module that owns it, within the declared size. The bzip2, LZMA and xz payloads
 // are those that Python writes.
 #test

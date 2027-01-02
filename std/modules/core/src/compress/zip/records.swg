@@ -56,6 +56,7 @@ struct Entry
         method:             u16                    // Compression method.
         dosTime:            u16                    // MS-DOS time, see [[Core.Compress.Zip.dosDateTime]].
         dosDate:            u16                    // MS-DOS date.
+        utcModified:        Time.DateTime          // Modification in UTC from the extended timestamp field. Zero when none reads.
         creator:            u8                     // Host system that wrote the entry: 3 Unix, 19 macOS, 0 MS-DOS.
         sizes64:            bool                   // A size saturated its 32-bit field.
         directoryOffset:    u64                    // Start of the central directory, which payloads precede.
@@ -300,6 +301,7 @@ func readEntry(data: [..] const u8, at: u64, directoryOffset: u64, prefix = 0_u6
     }
 
     entry.localOffset += prefix
+    entry.utcModified  = extendedModified(data[at + 46 + nameLength until at + 46 + nameLength + extraLength])
 
     entry.nameDigest = Hash.Sha256.compute(entry.name)
     return result

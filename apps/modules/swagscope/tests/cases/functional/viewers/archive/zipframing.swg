@@ -269,3 +269,78 @@ struct FramingEdit
     Swag.require(failure.value() is Errors.InvalidFormatError)
     Swag.require(Errors.message(failure.value()) == Archive.texts().err_LocalSizes)
 }
+
+// The listing shows the extended timestamp's UTC time in the local zone, and keeps the MS-DOS fields
+// only when no such time is recorded.
+#test
+{
+    // Two empty stored members, `a` with the extended time and `b` without. Both hold 2025-07-15 23:21:06.
+    let dos:      [4] u8 = [0xA3, 0xBA, 0xEF, 0x5A]
+    let extended: [9] u8 = [0x55, 0x54, 5, 0, 1, 0xD3, 0x44, 0x77, 0x68]
+    var archive:   Array!{u8}
+    var directory: Array!{u8}
+    for name, index in ["a", "b"]
+    {
+        let offset = archive.count
+        let extra  = index ? 0_u64 : cast(u64, extended.count)
+        for value in [0x50_u8, 0x4B, 3, 4, 20, 0, 0, 0, 0, 0]
+        {
+            archive.add(value)
+        }
+
+        archive.add(dos)
+        for _ in 12
+        {
+            archive.add(0_u8)
+        }
+
+        for value in [1_u8, 0, 0, 0]
+        {
+            archive.add(value)
+        }
+
+        archive.add(cast([..] const u8, name))
+        for value in [0x50_u8, 0x4B, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0]
+        {
+            directory.add(value)
+        }
+
+        directory.add(dos)
+        for _ in 12
+        {
+            directory.add(0_u8)
+        }
+
+        for value in [1_u8, 0, cast(u8, extra), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        {
+            directory.add(value)
+        }
+
+        zipFixtureU32(ref directory, cast(u32, offset))
+        directory.add(cast([..] const u8, name))
+        if extra
+        {
+            directory.add(extended)
+        }
+    }
+
+    let directoryOffset = archive.count
+    archive.add(directory.toSlice())
+    for value in [0x50_u8, 0x4B, 5, 6, 0, 0, 0, 0, 2, 0, 2, 0]
+    {
+        archive.add(value)
+    }
+
+    zipFixtureU32(ref archive, cast(u32, directory.count))
+    zipFixtureU32(ref archive, cast(u32, directoryOffset))
+    archive.add(0_u8)
+    archive.add(0_u8)
+
+    let source = Testing.tempFilePath("scope-zip-time-", ".zip")
+    defer discard catch File.delete(source)
+    expect File.writeAllBytes(source, archive.toSlice())
+    let listed = expect Archive.Zip.load(source)
+    let utc: Time.DateTime = {2025, 7, 16, 6, 21, 7}
+    Swag.require((unwrap listed.tryFindEntry("a")).modified == utc.toLocal())
+    Swag.require((unwrap listed.tryFindEntry("b")).modified == Time.DateTime{2025, 7, 15, 23, 21, 6})
+}

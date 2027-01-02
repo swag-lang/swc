@@ -1,0 +1,1 @@
+Sonde garde 8 : j’utilise temporairement compiler/src/driver/sourceprogram.swg dans mon clone pour bâtir un pilote qui émet les symboles sans debug ; restauration immédiate, aucune modification persistante de ce fichier.

@@ -246,6 +246,7 @@ struct Explorer
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
+    viewPicture:           maybe *ExplorerViewPicture
     treeFiles:             TreeFilesChoice
     treeFile:              String     // The file last chosen in the tree.
     placesActive:          bool
@@ -3739,8 +3740,8 @@ impl Explorer
         if .listingMatchesRequest
         {
             let previous = .mode
-            let anchor   = .grid.hovered
-            let onTile   = .isThumbnailView() and anchor < .shown.count and .grid.board != .Album
+            let anchor   = .isThumbnailView() and .grid.board != .Album ? .grid.sizeAnchor() : Swag.U64.Max
+            let onTile   = anchor < .shown.count
             let top      = onTile ? .grid.tileRect(anchor).y - .grid.scrollPos.y : 0
             let item     = onTile ? .shown[anchor] : .selected
             .applyMode(.resolvedMode())
@@ -3788,8 +3789,12 @@ impl Explorer
         }
         else if mode != .Names and namesOnly
         {
+            // Both lines can lay the listing out, which asks for the columns again. Filled between
+            // them, the name would take the width of the page for its own.
+            .buildingColumns = true
             .list.header.setItemWidthForColumn(0, .detailNameWidth)
             .list.scrollWnd.updateFlags(remove: .DisableHorizontal)
+            .buildingColumns = false
         }
 
         .refreshQuietMenus()
@@ -5716,6 +5721,33 @@ impl ExplorerGrid
         .shuffleButton.setText(appStrings().explore_Shuffle)
         .playButton.show(album)
         .shuffleButton.show(album)
+    }
+
+    // Returns the row that keeps its height on screen while the tiles change size: the one under the
+    // pointer, else the chosen one when it is on screen, else the first one when nothing is chosen.
+    mtd sizeAnchor()->u64
+    {
+        if .hovered < .explorer.shown.count
+        {
+            return .hovered
+        }
+
+        let range = .visibleRange()
+        for row in range.first until range.end
+        {
+            let tile = .tileRect(row)
+            if tile.y < .scrollPos.y + .flow.pinned(.scrollPos.y).bottom or tile.y >= .scrollPos.y + .clientRect().height
+            {
+                continue
+            }
+
+            if .explorer.selected >= .explorer.entries.count or .explorer.shown[row] == .explorer.selected
+            {
+                return row
+            }
+        }
+
+        return Swag.U64.Max
     }
 
     // Returns where the tile of `row` stands in the grid.

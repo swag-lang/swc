@@ -1,0 +1,1 @@
+Correction: voice.position/voice.aiff failed because createNoSoundEngine ends views for sound/path created earlier (7 lifetime errors). Removed both markers; no diff remains. Releasing those and evaluating voice.source, whose engine→sound→voice order appears valid.

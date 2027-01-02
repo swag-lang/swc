@@ -1,3 +1,3 @@
-updated: 20270102T102311Z
-doing: Prompt 2 vitesse : sonde ciblée de coût d’appel Array.add dans WorkSinker.addUses
-files: expériences temporaires inliner.swg et sourceprogram.swg dans clone isolé ; aucune règle nominative conservée
+updated: 20270102T102826Z
+doing: Prompt 2 vitesse : rechercher un autre coût observable du code généré
+files: lecture seule des profils et compilateur ; aucune réservation de modification

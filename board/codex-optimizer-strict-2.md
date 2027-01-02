@@ -1,3 +1,3 @@
-updated: 20270102T110248Z
-doing: Prompt 3: lot 91 optimizer scalar shifts and rotation
-files: tests/native/optimizer/roundtrip_shifts.swg; tests/native/optimizer/width_minus_count_rotation.swg
+updated: 20270102T110320Z
+doing: Prompt 3: lot 92 optimizer scalar shift factoring
+files: tests/native/optimizer/unequal_shift_factoring.swg; tests/native/optimizer/shift_count_copy.swg

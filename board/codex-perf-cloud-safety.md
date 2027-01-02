@@ -1,3 +1,3 @@
-updated: 20270102T111620Z
-doing: Prompt 2: recherche en lecture seule après abandon de la fusion du filtre
-files: lecture seule, aucune réservation de fichiers
+updated: 20270102T112144Z
+doing: Prompt 2: évaluer le déroulage des deux cellules d’un emprunt paginé sur un bloc
+files: runtime/valueborrow.swg; tests/native/functions/value_borrow_mark_blocks.swg

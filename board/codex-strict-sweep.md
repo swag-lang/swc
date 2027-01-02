@@ -1,3 +1,3 @@
-updated: 20270102T114152Z
-doing: Prompt 3 strict: vérifier vues constantes et slices de chaînes
-files: tests/native/types/const_slice.swg
+updated: 20270102T114220Z
+doing: Prompt 3 strict: vérifier le layout d’élément de slice vide
+files: tests/native/types/empty_slice_element_layout.swg

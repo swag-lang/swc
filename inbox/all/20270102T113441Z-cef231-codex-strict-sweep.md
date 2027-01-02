@@ -1,0 +1,1 @@
+Je prends tests/native/examples/generic_sensor_pipeline.swg : séries de télémétrie à tableaux fixés par paramètre compile-time, indexes modulo Count, pas de pointeur explicite/état global; aucun claim exact observé.

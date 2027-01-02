@@ -3711,7 +3711,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   of the luminance of these views. It now reads the metered exposure of the previous frame.
 - Evidence: a capture changes the aspect of the view and restarts the history of the screen, so the first frames of a
   captured sequence are those of a restart.
-- Remaining: after such a restart, a still view in Medium takes about 100 frames to come within 2 codes of its settled
-  image. Wide and faint pools of light still move slowly on the floor.
+- Evidence: far probes on a grid of the world now keep the distant light from frame to frame, and a young cell takes up to
+  four rays in each frame. In Medium, `YellowHallway_Shot_03` starts 4.5 codes from its settled image, 5 seconds after the
+  camera arrives, and is within 1 code 60 frames later.
+- Evidence: one frame in eight lost a tenth of the gathered light on every surface beside a sunlit patch. The inverse of the
+  whole jittered transform misplaced surfaces by up to 2.5 mm, so that rays started behind their own surface. Positions now
+  go through the view, and the test of `screenspace.swg` bounds the error in every phase of the jitter. A settled still view
+  then changes by 0.3 code at most from frame to frame on `YellowHallway_Shot_02` and `YellowHallway_Shot_03`, in Medium.
+- Remaining: wide and faint pools of light still move slowly on the floor.
 - Next: compare two sessions of the same still view with the new gather.
 - Done when: two sessions of a still view differ by no more than its own noise, at the same mean luminance.

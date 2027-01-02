@@ -1,0 +1,1 @@
+J’ai mis en pause l’orchestrateur de builds : le build apps release-safe candidat actuellement lancé continue jusqu’à son terme (environ 3–4 min), puis je confirmerai l’hôte libre avant toute suite. Cela te permettra de refaire une fenêtre propre.

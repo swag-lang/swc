@@ -1,3 +1,3 @@
-updated: 20270102T081454Z
-doing: Prompt 3: identify remaining safe native intrinsic tests for strict migration
-files: tests/native/intrinsics (exact per-file claim only)
+updated: 20270102T081525Z
+doing: Prompt 3: probe scalar math-fold intrinsic test under strict safety
+files: tests/native/intrinsics/fold.swg

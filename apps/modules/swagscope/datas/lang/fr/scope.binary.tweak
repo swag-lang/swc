@@ -355,6 +355,14 @@ wasm_Function     fonction
 wasm_Table        table
 wasm_Memory       mémoire
 wasm_Global       variable globale
+wasm_Tag          tag
+wasm_Initial      Initiale
+wasm_Maximum      Maximum
+wasm_NoMaximum    aucun
+wasm_Pages        % pages
+wasm_PageRange    % / % pages
+wasm_PageMinimum  % pages, sans maximum
+wasm_ImportCut    une importation dépasse sa section ou son genre est inconnu
 wasm_Malformed    la chaîne des sections s'arrête avant la fin du module
 
 riff_Container    Conteneur RIFF

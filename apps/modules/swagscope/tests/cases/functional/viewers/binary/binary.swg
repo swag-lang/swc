@@ -526,6 +526,53 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     Swag.require(after.offset == followsAt and after.length == 4)
 }
 
+// Memory imports show their limits and leave the following import in place, and a descriptor cannot
+// read past its section.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add("\x00asm\x01\x00\x00\x00")
+
+    var body: Array!{u8}
+    body.add(4)
+    body.add("\x03env\x06memory\x02\x01")
+    for value in [0x80_u8, 0x01, 0x80, 0x80, 0x02]
+    {
+        body.add(value)
+    }
+
+    body.add("\x03env\x01e\x04\x00\x05")
+    body.add("\x03env\x04open\x02\x00\x02")
+    body.add("\x03env\x03cut\x02\x01\x01")
+
+    // The byte after the section would complete the last maximum.
+    bytes.add(2)
+    bytes.add(cast(u8, body.count))
+    let bodyAt = bytes.count
+    bytes.add(body.toSlice())
+    bytes.add(7)
+    bytes.add(0)
+
+    let fileName = writeFixture("wasm-memory", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Wasm)
+    let memory = unwrap findRow(ref doc.report, "env.memory")
+    Swag.require(memory.value == "128 / 32768 pages" and memory.offset == bodyAt + 1)
+    let initial = unwrap findRow(ref doc.report, Binary.texts().wasm_Initial)
+    Swag.require(initial.offset == bodyAt + 14 and initial.length == 2)
+    let maximum = unwrap findRow(ref doc.report, Binary.texts().wasm_Maximum)
+    Swag.require(maximum.offset == bodyAt + 16 and maximum.length == 3 and maximum.value == "32768 pages")
+    let tag = unwrap findRow(ref doc.report, "env.e")
+    Swag.require(tag.detail == "tag")
+    let open = unwrap findRow(ref doc.report, "env.open")
+    Swag.require(open.value == "2 pages, no maximum")
+    let cut = unwrap findRow(ref doc.report, "env.cut")
+    Swag.require(cut.value == "")
+    Swag.require(findRow(ref doc.report, Binary.texts().wasm_ImportCut) != null)
+}
+
 // AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
 #test
 {

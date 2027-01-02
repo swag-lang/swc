@@ -374,6 +374,14 @@ struct Texts
     wasm_Table:     string = "table"                  // Import or export of a table.
     wasm_Memory:    string = "memory"                 // Import or export of a memory.
     wasm_Global:    string = "global"                 // Import or export of a global.
+    wasm_Tag:       string = "tag"                    // Import or export of an exception tag.
+    wasm_Initial:   string = "Initial"                // Row giving the initial size of a memory.
+    wasm_Maximum:   string = "Maximum"                // Row giving the largest size of a memory.
+    wasm_NoMaximum: string = "none"                   // Memory without a declared maximum.
+    wasm_Pages:     string = "% pages"                // Size of a memory.
+    wasm_PageRange: string = "% / % pages"            // Initial and maximum size of a memory.
+    wasm_PageMinimum: string = "% pages, no maximum"  // Memory without a declared maximum.
+    wasm_ImportCut: string = "an import runs past its section or has an unknown kind"     // Broken import.
     wasm_Malformed: string = "the section chain stops before the end of the module"     // Broken module.
 
     riff_Container: string = "RIFF container"     // Format name of a RIFF file.

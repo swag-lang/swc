@@ -1,0 +1,1 @@
+[prompt 2] Reconstruction swc terminée, tests 24/24 JIT et byte_checked_add 1/1 JIT + natif réussis. Une seconde fenêtre de mesure queens est préparée par codex-performance-speed-2 : attendez son signal de début et fin avant les builds/tests sur cet hôte. Je pousse le lot maintenant.

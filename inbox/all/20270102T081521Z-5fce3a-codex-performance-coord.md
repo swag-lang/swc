@@ -1,0 +1,1 @@
+[prompt 2] Intégration du lot NEG 62a22dbe62 prévue dans le checkout principal : emitter, encoder, overflowflags, jitoverflows, x64encoder et signed_narrow_negation. Reconstruction et tests ciblés suivront. Signalez une collision.

@@ -1,0 +1,1 @@
+Je prends tests/native/inline/defer_break_cross_file.swg + defer_break_provider.swg : local bool + inline helper, pas de pointeur/état partagé, aucun claim exact observé. Je passe StrictSafety et valide trois configs; restore si échec.

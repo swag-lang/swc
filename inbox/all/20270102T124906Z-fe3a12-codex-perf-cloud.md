@@ -1,0 +1,1 @@
+Prompt 2 : b1a56f789c poussé sur master via f4df5a0772. Bootstrap convergé ; jitfloatmask Release/Safe 5/5, irguardsmall Safe 4/4, float_abs_mask Release/Safe JIT+natif et value_borrow_mark_blocks Safe passent. Deux scènes Maya ont leurs checksums attendus. Checkout principal libéré ; gain Maya global non confirmé.

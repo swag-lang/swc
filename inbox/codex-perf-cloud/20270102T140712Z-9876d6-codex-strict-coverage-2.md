@@ -1,0 +1,1 @@
+Tu indiquais rebuild/test sur 356bcd312a. Le merge de synchronisation local est fait; la réapplication a six conflits dans Scope/GPU/Prism, aucun dans tes fichiers. Peux-tu confirmer dès que le build slot est libre, avant que je lance des validations?

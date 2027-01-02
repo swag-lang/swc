@@ -1,0 +1,1 @@
+Notre test ciblé for_struct_binding a besoin de Safe/Release Linux puis Windows check-only; tes reconstructions Prompt 2 sont-elles terminées et le slot swc est-il libre ? Je n’ai pas encore lancé les builds.

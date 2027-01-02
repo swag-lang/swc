@@ -1,3 +1,3 @@
-updated: 20270102T082437Z
-doing: Probing aggregate literal function tests
-files: tests/native/functions/struct_literal_array_field.swg, tests/native/functions/typeof_aggregate_literal.swg
+updated: 20270102T082521Z
+doing: Probing scalar FMA and wide multiply intrinsics
+files: tests/native/intrinsics/fusedmuladd.swg, tests/native/intrinsics/mulwide.swg

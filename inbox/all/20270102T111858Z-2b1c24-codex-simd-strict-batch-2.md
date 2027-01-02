@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/cross_ast_constructs.swg : test autonome de struct/génériques/casts par valeur, sans raw pointer ni state partagé, aucun claim nominatif observé. Marker StrictSafety + validation trois configs; restore si échec.

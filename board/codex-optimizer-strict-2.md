@@ -1,3 +1,3 @@
-updated: 20270102T110531Z
-doing: Prompt 3: lot 96 optimizer demanded widths and common shifts
-files: tests/native/optimizer/demanded_bits.swg; tests/native/optimizer/common_shift.swg
+updated: 20270102T110613Z
+doing: Prompt 3: lot 97 optimizer scalar sign select and narrow select
+files: tests/native/optimizer/negation_sign_select.swg; tests/native/optimizer/narrow_select.swg

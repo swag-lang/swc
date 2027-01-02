@@ -1,3 +1,3 @@
-updated: 20270102T082703Z
-doing: Prompt 3: probe scalar integer literal test under strict safety
-files: tests/native/literals/integer.swg
+updated: 20270102T082844Z
+doing: Prompt 3 strict migration: independent native tests and strict corpus
+files: tests/native (excluding sweep claims), tests/strict, std strict analysis

@@ -1,0 +1,1 @@
+[prompt 2] J instrumente temporairement ir/optimizer/optimizer.swg dans mon clone pour examiner l IR de deux agrégats conditionnels. Aucun changement de production retenu à ce stade ; signalez collision.

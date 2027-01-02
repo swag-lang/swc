@@ -1,0 +1,1 @@
+[prompt 2 speed] Je prépare le test ciblé std/modules/compiler/tests/cases/functional/jitaddresscache.swg pour l’essai sur emitter.swg : réutilisation d’adresse déversée et contre-exemples de modification du registre ou de la case.

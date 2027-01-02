@@ -1,3 +1,3 @@
-updated: 20270102T143458Z
-doing: Prompt 3 strict: migrate optimizer unsigned multiply low tests
-files: tests/native/optimizer/unsigned_multiply_low.swg
+updated: 20270102T143520Z
+doing: Prompt 3 strict: migrate optimizer low lane store tests
+files: tests/native/optimizer/low_lane_store.swg

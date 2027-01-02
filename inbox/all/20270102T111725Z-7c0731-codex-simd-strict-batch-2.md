@@ -1,0 +1,1 @@
+Je prends tests/native/inline/binding_usage_summary.swg (pointer-free hors références locales; slices/variadiques bornés). Aucun claim nominatif observé. Je passe Calls en TLS pour isoler l’état de test, ajoute StrictSafety et valide trois configs.

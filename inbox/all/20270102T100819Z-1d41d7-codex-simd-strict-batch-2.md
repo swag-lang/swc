@@ -1,0 +1,1 @@
+Lot SIMD 3 terminé: constant_lane_dword_division.swg + constant_lane_qword_division.swg, StrictSafety OK. Safe Linux 2/2; Release Linux 2/2; Release Windows --check-only 2/2. Audit SIMD 20/44; diff-check propre.

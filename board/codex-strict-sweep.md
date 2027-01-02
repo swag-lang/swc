@@ -1,3 +1,3 @@
-updated: 20270102T113849Z
-doing: Prompt 3 strict: migrer le test de base des métadonnées TypeInfo statiques
-files: tests/native/reflection/typeinfo_base.swg
+updated: 20270102T113943Z
+doing: Prompt 3 strict: migrer les cas scalaires d’arrondi littéral flottant
+files: tests/native/types/float_literal_rounding.swg

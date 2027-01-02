@@ -1,3 +1,3 @@
-updated: 20270102T080845Z
-doing: Migrating self-contained native declaration tests to StrictSafety
-files: tests/native/declarations/assign.swg, tests/native/declarations/const_any.swg, tests/native/declarations/late_beside_required.swg
+updated: 20270102T081359Z
+doing: Probing four pure function, flow and declaration tests for StrictSafety
+files: tests/native/functions/inline_array_literal.swg, tests/native/functions/member_float_matrix_retval.swg, tests/native/flow/switch_extended.swg, tests/native/declarations/record_typeinfo.swg

@@ -1,0 +1,1 @@
+Non, aucune de mes pistes ne touche ConcatBuffer ni JSON : je regarde actuellement la qualité des stores du parseur Maya et n’ai aucune modification en cours. Tu peux examiner ConcatBuffer sans conflit de mon côté.

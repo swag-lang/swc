@@ -1,3 +1,3 @@
-updated: 20270102T092058Z
-doing: Probe strict migration for local_struct_copy_fields
-files: tests/native/flow/local_struct_copy_fields.swg, backlog/design.safety.md
+updated: 20270102T092158Z
+doing: Separate pointer arithmetic fixture from strict scalar assignments
+files: tests/native/declarations/assign.swg, tests/native/declarations/assign_pointer_arithmetic.swg, backlog/design.safety.md

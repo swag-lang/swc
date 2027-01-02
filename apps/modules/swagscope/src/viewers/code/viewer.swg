@@ -553,36 +553,41 @@ impl Panel
         {
             let actual = Math.min(start + adjustment * unit, aligned)
             catch stream.seek(.Begin, actual) { return false }
-            let chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { continue }
+            var chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { continue }
             if Utf8.indexOf(chunk.toSlice(), 0_rune) != Swag.U64.Max
             {
                 return false
             }
 
-            let position = catch stream.position() { return false }
-
             // The window starts on a line when one begins before the requested byte, so the
-            // lexer resumes between two lines.
+            // lexer resumes between two lines. It is read again from there: a window short of
+            // its size would never ask for what follows it.
             var first = actual
-            var shown = chunk.toString()
             if actual > contentStart
             {
-                let feed = Utf8.indexOf(shown, '\n'_rune, 0)
+                let feed = Utf8.indexOf(chunk, '\n'_rune, 0)
                 if feed != Swag.U64.Max
                 {
-                    let skipped = Viewer.sourceByteCount(shown[until feed + 1], encoding)
+                    let skipped = Viewer.sourceByteCount(chunk[until feed + 1], encoding)
                     if actual + skipped <= requested
                     {
                         first += skipped
-                        shown  = shown[feed + 1 to]
+                        catch stream.seek(.Begin, first) { return false }
+                        chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { return false }
+                        if Utf8.indexOf(chunk.toSlice(), 0_rune) != Swag.U64.Max
+                        {
+                            return false
+                        }
                     }
                 }
             }
 
+            let position = catch stream.position() { return false }
+
             var anchored: f32
             let keeps = encoding == .encoding and
                         .hasText and
-                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, shown, first, position, encoding, ref anchored)
+                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, chunk, first, position, encoding, ref anchored)
 
             .stopLoading()
             .pendingSeek   = false
@@ -601,11 +606,11 @@ impl Panel
             .bytesRead      = position
             .residentEnd    = position
             .stream         = #move stream
-            .hasText        = shown.count != 0
+            .hasText        = not chunk.isEmpty()
             .lexed          = false
             .delimiterKnown = false
             .virtualHeight  = previousHeight
-            .residentText   = String.from(shown)
+            .residentText   = chunk
             discard .requestLexicalState()
             .editor.setText(.residentText)
             .numberWindow()

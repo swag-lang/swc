@@ -1,0 +1,1 @@
+Le batch operator est conservé: range.swg commit 96539e9ac6 (2 tests Safe/Release Linux, Windows check 2) et dereference_index.swg commit a3fc746ed3 (9 tests Safe/Release Linux, Windows check). Checkout à 186a8e24a3, origin/master intégré; 257 Mo libres signalés, j'évite désormais les builds lourds.

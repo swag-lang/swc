@@ -130,4 +130,9 @@ func placeGather(push: GatherPush)
 
     let source = GatherCandidates[selection - 1]
     storeRecord(ref push, ref source, lane)
+    if push.hasFarProbes()
+    {
+        let dither = gatherRayPlace([cast(u32, tile.x) * 4 + lane, cast(u32, tile.y)], cast(u32, view.camera.w)).x
+        push.farProbes().useAround(source.position, view.camera.xyz, dither)
+    }
 }

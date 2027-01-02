@@ -518,26 +518,3 @@ func packDirection(n: F32x3)->u32
 }
 
 func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Shader.unpackSnorm2x16(packed))
-
-// Returns a light in one word: three mantissas of nine bits and the exponent that they share. `rounding` is from zero to one.
-func packLight(light: F32x3, rounding: f32)->u32
-{
-    let color    = clamp(light, splat3(0), splat3(65408))
-    let peak     = Swag.max(Swag.max(color.x, color.y), Swag.max(color.z, 1e-7))
-    var exponent = Swag.max(cast(s32, cast #bit (u32, peak) >> 23), 111) - 111
-    var scale    = cast #bit (f32, cast(u32, 151 - exponent) << 23)
-    if Swag.floor(peak * scale + rounding) >= 512
-    {
-        scale    *= 0.5
-        exponent += 1
-    }
-
-    let mantissa = cast(U32x3, color * scale + rounding)
-    return mantissa.x | (mantissa.y << 9) | (mantissa.z << 18) | (cast(u32, exponent) << 27)
-}
-
-func unpackLight(packed: u32)->F32x3
-{
-    let mantissa: U32x3 = [packed & 511, (packed >> 9) & 511, (packed >> 18) & 511]
-    return cast(F32x3, mantissa) * cast #bit (f32, ((packed >> 27) + 103) << 23)
-}

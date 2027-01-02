@@ -206,7 +206,8 @@ internal impl Renderer
             try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy,
                                             hardware, .rayScene.traceMaterials, .pipelineAdoption,
                                             gatherFactors: GlobalIllumination.factorTrace(ref .rayScene), gatherUnlit: .rayScene.onlyUnlitSurfaces(),
-                                            gatherEmitterFactors: GlobalIllumination.emitterFactorTrace(ref .rayScene))
+                                            gatherEmitterFactors: GlobalIllumination.emitterFactorTrace(ref .rayScene),
+                                            pixels: cast(u64, d.width) * d.height)
         }
 
         // Sharpening and output overlays run at the resolved size.

@@ -12,6 +12,7 @@ private struct GatherRay
 {
     distance: f32
     light:    F32x3
+    isBack:   bool     // It meets the back of a surface first.
 }
 
 // What traces the rays of the gather.
@@ -44,10 +45,10 @@ impl Gatherer
     }
 
     // Returns the nearest surface, and gives `light` the tint of the thin panes before it.
-    private mtd closest(origin, direction: F32x3, light: *F32x3)->TraceHit
+    private mtd closest(origin, direction: F32x3, reach: f32, light: *F32x3)->TraceHit
     {
-        .tracer.beginPanes(OpenReach)
-        let hit = .tracer.closest(origin, direction, OpenReach)
+        .tracer.beginPanes(reach)
+        let hit = .tracer.closest(origin, direction, reach)
         .tracer.isThroughPanes = false
         deref light *= .tracer.panesTransmission(hit.distance, direction)
         return hit
@@ -170,6 +171,7 @@ impl Gatherer
         // has light.
         let height   = Swag.vecDot(s.position - point.position, point.normal)
         let isCorner = .tracer.scene.frame().environment.x > 0 and
+                       point.depth > 0 and
                        Swag.abs(Swag.vecDot(s.geometric, point.normal)) < 0.5 and
                        Swag.abs(height) < 1.5 * .field.cascade(0).spacing
         return .directLight(s, true, isCorner, random)
@@ -262,8 +264,11 @@ impl Gatherer
             // The key already mixes the cell of the world and both normals. Turn the R2 step against the first rays and the grid of
             // the placement, so that their two offsets do not advance together.
             let turn = cast(F32x2, cast(U32x2, [slot.entry.x & 65535, slot.entry.x >> 16])) / 65536
+            //
+            // The passes of a frame go along parts of the sequence far from each other. A step of several places between two frames
+            // could come close to a whole number of turns.
             const Step: F32x2 = [-0.5698402910, 0.7548776662]
-            let u         = fraction(turn + Step * cast(f32, frame & 4095))
+            let u         = fraction(turn + Step * cast(f32, (frame + #wrap .push.refreshTurn() * (4096 / GatherTurns)) & 4095))
             var direction = cosineDirection(s.normal, u.x, u.y * 2 * Pi)
             if Swag.vecDot(direction, s.geometric) <= 0
             {
@@ -278,7 +283,7 @@ impl Gatherer
             var isEnded    = false
             for leg in 2_u32
             {
-                let hit = .closest(traceOffset(s.position, s.geometric, direction), direction, ref tint)
+                let hit = .closest(traceOffset(s.position, s.geometric, direction), direction, OpenReach, ref tint)
                 isEnded = not hit.isFound()
                 if isEnded
                 {
@@ -386,10 +391,15 @@ func refreshGather!{Mode: TraceMode}(push: GatherPush)
         return
     }
 
+    if push.refreshTurn() != 0 and push.lightOf(push.cell(claim.index)).count >= GatherYoung
+    {
+        return
+    }
+
     // The place in the queue follows the order of the atomic operations. The key of the surface stays the same when the queue or the
     // table change their order.
     var gatherer = Gatherer!{Mode}.of(ref push)
-    var random   = TraceRandom.of([claim.key & 65535, claim.key >> 16], push.extra.z, 5)
+    var random   = TraceRandom.of([claim.key & 65535, claim.key >> 16], push.extra.z, 5 + push.refreshTurn())
     gatherer.refresh(claim.index, ref claim.surface, ref random)
 }
 
@@ -411,14 +421,16 @@ impl Gatherer
     //
     // A polished metal also mirrors light toward the receiver, through one more ray. No other pass brings an emitter to the receiver
     // that way. Both rays run the same code, in a loop, since each copy of the functions that they call takes time to compile. A
-    // surface is read and lit under a condition, and not after a `break`: see [[GatherPush.find]].
-    private mtd follow(view: *const ScreenView, point: *const GatherPoint, probe: U32x2, frame, index: u32, first: F32x3)->GatherRay
+    // surface is read and lit under a condition, and not after a `break`: see [[GatherPush.find]]. Past the reach of `beyond`, the far
+    // probes bring the light.
+    private mtd follow(view: *const ScreenView, point: *const GatherPoint, probe: U32x2, frame, index: u32, first: F32x3, beyond: *const FarLight)->GatherRay
     {
         var origin   = traceOffset(point.position, point.normal, first)
         var segment  = first
         var weight   = splat3(1)
         var light: F32x3
         var distance = 0.0_f32
+        var isBack   = false
         for bounce in 2_u32
         {
             // The queries of the device already go through the scene fast. A walk of the depth before each of them mostly adds work on
@@ -427,21 +439,28 @@ impl Gatherer
             var isMet  = true
             let isSeen = (Mode & .TopOnly) == .None and
                          bounce == 0 and
+                         point.depth > 0 and
                          .screenHit(view, origin, first, ref s, ref distance)
             if not isSeen
             {
-                .tracer.guard = bounce == 0 ? cast(F32x4, [point.normal.x, point.normal.y, point.normal.z, 1]) : splat4(0)
-                let hit = .closest(origin, segment, ref weight)
+                .tracer.guard = bounce == 0 and point.depth > 0 ? cast(F32x4, [point.normal.x, point.normal.y, point.normal.z, 1]) : splat4(0)
+                let isShort = bounce == 0 and beyond.reach > 0
+                let hit     = .closest(origin, segment, isShort ? beyond.reach : OpenReach, ref weight)
                 .tracer.guard = splat4(0)
                 isMet         = hit.isFound()
                 if bounce == 0
                 {
-                    distance = isMet ? hit.distance : 0.0_f32
+                    distance = isMet ? hit.distance : beyond.distance
                 }
 
                 if isMet
                 {
                     s = .tracer.scene.surface!{GatherParts}(hit, segment, Swag.max(bounce == 0 ? point.footprint : 0.0_f32, 0.02 * hit.distance))
+                    isBack = bounce == 0 ? not s.isFront : isBack
+                }
+                else if isShort
+                {
+                    light += weight * beyond.light
                 }
                 else
                 {
@@ -486,7 +505,7 @@ impl Gatherer
             origin = traceOffset(s.position, s.geometric, segment)
         }
 
-        return {distance, light}
+        return {distance, light, isBack}
     }
 
     // Finds the near part of a diffuse ray in the G-buffer of this frame.
@@ -607,6 +626,7 @@ private groupshared var SortedTexel:   [ProbeRays] u32
 private groupshared var RayLight:      [ProbeRays] F32x4     // Distance in W.
 private groupshared var RayTexel:      [ProbeRays] u32       // Texel that the ray lights, with [[FineRay]].
 private groupshared var DirectLight:   F32x3
+private groupshared var FarAround:     [8] u32           // Far probes around the receiver.
 
 private func texelOf(index: u32)->S32x2 => [cast(s32, index & 7), cast(s32, index >> 3)]
 
@@ -658,7 +678,8 @@ private func expectedLight(push: *const GatherPush, view: *const ScreenView, poi
     return (sum + (4 - total) * world) * 0.25
 }
 
-// Traces the rays of a probe. Each group of 64 lanes takes one.
+// Traces the rays of a probe. Each group of 64 lanes takes one, or a tile of a far probe: the same shader serves both, since each copy
+// of what lights a hit takes time to compile.
 #[Swag.Shader.Compute(8, 8)]
 func traceGather!{Mode: TraceMode}(push: GatherPush)
 {
@@ -670,7 +691,13 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
     let slot     = group.x & 3
     let records  = push.params.x
     let record   = recordCell(tile, slot)
-    let receiver = fetchTexel(records, record)
+    let isFar    = push.isFarTrace()
+    var receiver: F32x4
+    if not isFar
+    {
+        receiver = fetchTexel(records, record)
+    }
+
     let isPlaced = receiver.w > 0
     let texel    = texelOf(lane)
     let center   = gatherTexelDirection(texel)
@@ -684,6 +711,19 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
         point = {receiver.xyz, surface.xyz, cast(S32x2, data.xy), data.z, data.w, surface.w}
         let guide = push.field().guide(point.position, point.normal)
         expected = expectedLight(ref push, ref view, ref point, ref guide, texel, center)
+    }
+
+    // The rays of a probe all start from the same place, between the same far probes.
+    let dither = gatherRayPlace(group.xy, frame).x
+    if lane < 8
+    {
+        var slot = FarNone
+        if isPlaced and push.hasFarProbes()
+        {
+            slot = push.farProbes().around(point.position, view.camera.xyz, dither, cast(s32, lane))
+        }
+
+        FarAround[lane] = slot
     }
 
     RayDensity[lane] = expected
@@ -743,28 +783,73 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
 
     var light: F32x4
     var lit = NoRay
-    if isPlaced
+    var direction: F32x3
+    var beyond:    FarLight
+    var farTile     = FarTile{slot: FarNone}
+    var isTraced   = false
+    if isFar
+    {
+        let far = push.farProbes()
+        farTile = far.tile(group.y * FarGroups + group.x, view.camera.xyz)
+        if farTile.slot != FarNone
+        {
+            let at = cast(F32x2, far.laneTexel(ref farTile, lane)) + farTile.inside * cast(f32, farTile.step)
+            direction = gatherDirection(at / cast(f32, far.texels))
+            point     = {position: farTile.position + direction * farTile.start, depth: -1}
+            isTraced  = true
+        }
+    }
+    else if isPlaced
     {
         // The rays of a probe keep the same place in their texels: one texel then never takes the rays of two.
-        let inside = sampleNoise([cast(s32, group.x), cast(s32, group.y)], frame, 0)
+        let inside = gatherRayPlace(group.xy, frame)
         var at     = cast(F32x2, texelOf(source)) + inside
         if quarter < 4
         {
             at = cast(F32x2, texelOf(source)) + (cast(F32x2, [cast(f32, quarter & 1), cast(f32, quarter >> 1)]) + inside) * 0.5
         }
 
-        let direction = gatherDirection(at / cast(f32, GatherProbeTexels))
-        if Swag.vecDot(direction, point.normal) > 0
+        direction = gatherDirection(at / cast(f32, GatherProbeTexels))
+        isTraced  = Swag.vecDot(direction, point.normal) > 0
+        if isTraced and push.hasFarProbes()
         {
-            let ray = gatherer.follow(ref view, ref point, [group.x, group.y], frame, lane, direction)
-            light = [ray.light.x, ray.light.y, ray.light.z, ray.distance > 0 ? Swag.min(ray.distance, GatherMissDistance) : GatherMissDistance]
-            lit   = source | (quarter < 4 ? FineRay : 0)
+            beyond = push.farProbes().lightFrom(FarAround, point.position, point.normal, direction, view.camera.xyz, dither)
+        }
+    }
+
+    if isTraced
+    {
+        let ray      = gatherer.follow(ref view, ref point, [group.x, group.y], frame, lane, direction, ref beyond)
+        let distance = ray.distance > 0 ? Swag.min(ray.distance, GatherMissDistance) : GatherMissDistance
+        light = [ray.light.x, ray.light.y, ray.light.z, distance]
+        lit   = source | (quarter < 4 ? FineRay : 0)
+        if isFar
+        {
+            let far   = push.farProbes()
+            let maps  = far.maps()
+            let first = far.laneTexel(ref farTile, lane)
+            let word  = packLight(ray.light, unitOf(mixBits(group.x * 64 + lane + #wrap mixBits(frame))))
+            let away  = ray.isBack ? 0.0_f32 : Swag.min(farTile.start + distance, GatherMissDistance)
+            let share = far.share(ref farTile)
+            for i in farTile.step * farTile.step
+            {
+                let texel = (first.y + i / farTile.step) * far.texels + first.x + i % farTile.step
+                maps[far.texelAt(0, farTile.slot, texel)] = word
+
+                // What a new probe holds is not a distance.
+                let mapped = far.texelAt(2, farTile.slot, texel)
+                maps[mapped] = cast #bit (u32, share >= 1 ? away : mix(cast #bit (f32, maps[mapped]), away, share))
+            }
         }
     }
 
     RayLight[lane] = light
     RayTexel[lane] = lit
     Swag.Shader.workgroupBarrier()
+    if isFar
+    {
+        return
+    }
 
     // Gather the light of the rays of each texel. A bright ray brings at most the same light whatever its share of the texel.
     let limit   = push.meter.x != 0 ? MaxRayIntensity / Swag.max(view.exposure.x * bufferAt!{F32x4}(push.meter.x)[0].y, 1e-20) : 1e30_f32

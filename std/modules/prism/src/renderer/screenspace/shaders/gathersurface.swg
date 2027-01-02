@@ -7,7 +7,8 @@
 // The first ray that meets a cell in a frame claims its refresh, which a pass of its own does once the rays are traced: it lights
 // the surface again and follows one more ray, up to [[GatherChain]] times, which adds the light of the cell that it meets. The
 // cells so exchange every further bounce, in recesses that the probes are too far apart to see. The rays only read the cells,
-// without any shadow ray: a ray that lit a cell on its way would hold back every other ray of its thread.
+// without any shadow ray: a ray that lit a cell on its way would hold back every other ray of its thread. A young cell takes several
+// rays in each frame, without which the light of a new view would drift for as many frames as its cells need rays.
 //
 // The claims follow the table: an entry that counts those of the even frames and those of the odd ones, then two entries for each
 // claim, the surface that a ray met on the cell.
@@ -17,7 +18,9 @@ const GatherClaims = 32768_u32      // Cells that a frame may refresh.
 const GatherChain  = 3_u32          // Cells that one ray may refresh,
 const GatherFew    = 12.0_f32       // past the first only those with fewer frames than this,
 const GatherRest   = 2_u32          // or without a refresh for this many frames.
-const GatherFrames = 24.0_f32       // Most frames that a cell averages.
+const GatherFrames = 240.0_f32      // Most frames that a cell averages, each with one ray: fewer leave pools of light that drift.
+const GatherYoung  = 64.0_f32       // Rays that a cell takes before it settles for one in each frame,
+const GatherTurns  = 4_u32          // with this many passes over the claims of a frame until then.
 const GatherMoved  = 4.0_f32        // The same after a placement moved,
 const GatherRelit  = 1.0_f32        // and after the lighting changed.
 
@@ -29,6 +32,7 @@ private const CellAngle   = 0.02_f32     // which double in size to keep this pa
 // Bits of [[GatherPush.extra]].
 private const CellsKept = 1_u32     // The table holds the light of the frames before.
 private const OddClaims = 2_u32
+const GatherTurnShift   = 2_u32     // The pass over the claims, in the bits above.
 
 // An entry of the table, whose words are written apart: the key of its cell, the frame of its last refresh over its count of frames
 // in the low eight bits, its mean light in one word, and the stamps of the lighting and of the placements that it was lit with.
@@ -95,16 +99,8 @@ impl GatherPush
     mtd const cell(index: u32)->U32x4  => Swag.Shader.coherentBuffer!{U32x4}(TableSet, BufferTable, .extra.y)[index]
     mtd const age(state: u32)->u32     => (.extra.z - #wrap (state >> 8)) & 0xFFFFFF
     mtd const stateOf(count: f32)->u32 => ((.extra.z & 0xFFFFFF) << 8) | cast(u32, count)
+    mtd const refreshTurn()->u32       => .extra.w >> GatherTurnShift
     mtd const areClaimsOdd()->bool     => (.extra.w & OddClaims) != 0
-
-    // Returns the stamps of the placements and of the lighting.
-    mtd const stamps()->u32
-    {
-        let constants  = .field().constants()
-        let placements = pcg(constants.schedule.y)
-        let lighting   = pcg(cast #bit (u32, constants.params.w) ^ cast #bit (u32, constants.params.z))
-        return (placements & 0xFFFF) | (lighting << 16)
-    }
 
     // Returns the size of a cell at a point of the world.
     mtd const cellSize(position: F32x3)->f32

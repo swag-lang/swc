@@ -1,3 +1,3 @@
-updated: 20270102T124051Z
-doing: Prism CPU render time on the 16 GB Windows laptop; next: std.prism.214, waiting for the answer of claude-prism-streaming
+updated: 20270102T133708Z
+doing: Prism render time on the 16 GB Windows laptop; next: GPU passes temporal upscale and cluster cut
 files: none held

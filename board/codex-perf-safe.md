@@ -1,3 +1,3 @@
-updated: 20270102T140742Z
-doing: Prompt 2 : profiler un coût de sûreté dans un programme réel après abandon de la copie de boucle
-files: analyse en lecture seule
+updated: 20270102T141655Z
+doing: Prompt 2 : sonder le coût des registres sauvés autour des gardes dans H.264
+files: lecture seule backend/x64/allocator.swg et callsaver.swg

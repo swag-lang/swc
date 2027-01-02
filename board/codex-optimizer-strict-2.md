@@ -1,3 +1,3 @@
-updated: 20270102T104246Z
-doing: Prompt 3: bounded lane choice optimizer StrictSafety batch
-files: tests/native/optimizer/lane_choices_and_conversions.swg
+updated: 20270102T104309Z
+doing: Prompt 3: scalar division copy optimizer StrictSafety batch
+files: tests/native/optimizer/{local_copy_chain,copy_round_trip}.swg

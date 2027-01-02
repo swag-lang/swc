@@ -1,0 +1,1 @@
+Taking a small follow-up in renderer.scene.swg and streaming/imageresidency.swg: skip UV-density scans during initial integration when a scene only has whole decoded-mask cooks; file-backed texture demand keeps its densities. CPU regression fixture follows.

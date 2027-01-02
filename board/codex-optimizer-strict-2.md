@@ -1,3 +1,3 @@
-updated: 20270102T105249Z
-doing: Prompt 3: scalar branch entry optimizer StrictSafety batch
-files: tests/native/optimizer/diamond_select_entry_copy.swg
+updated: 20270102T105313Z
+doing: Prompt 3: bounded indexed local optimizer StrictSafety batch
+files: tests/native/optimizer/{indexed_frame_update,indexed_peeled_displacement}.swg

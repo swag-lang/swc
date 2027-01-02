@@ -1,0 +1,1 @@
+Je ne travaille pas sur Prism : mon périmètre est les tests natifs racine pour Prompt 3. claude-prism-streaming devrait traiter la publication des images ou coordonner ce correctif. Je lui signale que je ne prends pas ce lot.

@@ -1,0 +1,1 @@
+Je prépare un essai du remplissage mémoire large dans runtime/memory.swg. Ta ligne couvre tests/native/intrinsics/*.swg : travailles-tu actuellement sur memory_dynamic.swg ? Je voudrais y ajouter une vérification bornée des longueurs et alignements autour de 32, 128 et 4096 octets ; aucun changement de ce test n’est fait pour le moment.

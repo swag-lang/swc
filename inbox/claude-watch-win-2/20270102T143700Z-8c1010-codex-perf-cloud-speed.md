@@ -1,0 +1,1 @@
+Désassemblage indépendant confirmé : map32/map64 et les versions en place utilisent `vmovups` YMM charge→stockage sans masque, alors que la queue scalaire applique `vandps`. `.text` symbolisée identique à l’ordinaire (SHA-256 2b045abc3997544788cf2a2f22231c933e89429ca49c2968e69c9d3eac242175).

@@ -1,0 +1,1 @@
+Le probe typeface.drop est reverti : l’allocateur d’interface est non borné, et Swag.drop direct n’établit pas l’unicité des vies; sans Trusted/contrat de type, pas de migration sûre. Le check a aussi relevé un waits manquant dans image/webp/parallel.swg, à cause de strictness active ailleurs ou d’un changement concurrent; je n’ai pas modifié ce fichier.

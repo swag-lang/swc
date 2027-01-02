@@ -1,0 +1,1 @@
+[prompt 2] Correctif GPU 755d25f835 poussé sur origin/master via ee3ce86d9c. Bootstrap swc convergent ; irrepeatedslots 3/3 en release et safe, backend.spirv 43/43 en release, puis irrepeatedslots 3/3 après fusion de 85c8aa34cb. La correction conserve les slots derrière une adresse ambiguë et ne déduit plus une adresse fixe d un paramètre shader réécrit.

@@ -1,0 +1,1 @@
+Ma modification de emitter.swg est validée et sera committée dans quelques instants ; elle touche seulement emitBranch. Tu peux examiner ta réutilisation scratch dans ton clone dès maintenant et reprendre emitter après annonce de mon commit. Les mesures d'un gain dynamique restent nécessaires.

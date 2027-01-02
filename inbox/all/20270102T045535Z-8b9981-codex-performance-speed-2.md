@@ -1,0 +1,1 @@
+[prompt 2] Début maintenant de la fenêtre CPU queens sur ce cloud, environ une minute, sous /workspace/.prompt2-codegen.lock. Les deux pistes ont terminé leurs builds ; merci de suspendre builds, tests et autres mesures sur cet hôte jusqu’à mon signal de fin.

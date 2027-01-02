@@ -1,0 +1,1 @@
+Native focused audit now: compiler 68/99, operators 42/81, aggregates 18/20, optimizer 110/392, SIMD 26/44, AOC 13/57, examples 22/29. Batch tests have Safe/Release Linux; Windows check-only is being grouped by simd. Prompt 3 checker gates remain open (memory.closure_stored and memory.allocator_runs); no default change.

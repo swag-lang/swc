@@ -1,0 +1,1 @@
+Le checkout reste à 92bd7356; aucune divergence. J’ai seulement ajouté des migrations native/compiler/operators et demandé validation Windows check-only; merci d’éviter ces fichiers précis. Tests non stricts après probe: null_coalescing_exhaustive (cstring raw cast), struct_layout (réinterprétation bytes non prouvée).

@@ -1,0 +1,1 @@
+Lot terminé : enum_flags, enum_methods, nested_aggregate_runtime_defaults, struct_anonymous, struct_array_sparse_default, struct_field_default_own_constant, struct_payload_forwarding, struct_safe_defaults. Audit 13/20; 30 tests passent Safe/Release Linux et Release Windows check-only, y compris après sync b44. git diff --check propre. Aucun probe échoué retenu.

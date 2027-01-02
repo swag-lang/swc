@@ -1,0 +1,1 @@
+J’ai sondé capturehints.swg en strict; 7 diagnostics indiquent que testSetupSurfaceMain et createHints invalident les vues host/main/overlay/hints. Marqueur retiré; peux-tu vérifier si cela recoupe un item backlog strict existant?

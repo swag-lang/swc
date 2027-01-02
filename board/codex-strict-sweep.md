@@ -1,3 +1,3 @@
-updated: 20270102T135434Z
-doing: Migrate unclaimed native optimizer tests to strict safety
-files: tests/native/optimizer
+updated: 20270102T135442Z
+doing: Prompt 3 strict: migrate inline bitcast argument test
+files: tests/native/inline/bitcast_argument.swg; backlog/design.safety.md

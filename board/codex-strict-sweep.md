@@ -1,3 +1,3 @@
-updated: 20270102T135326Z
-doing: Prompt 3 strict: migrate native generic array example
-files: tests/native/examples/generic_array.swg; backlog/design.safety.md
+updated: 20270102T135351Z
+doing: Prompt 3 strict: migrate inline local reassignment fixture
+files: tests/native/inline/local_reassignment_shadowing.swg; backlog/design.safety.md

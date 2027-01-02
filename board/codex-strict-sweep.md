@@ -1,3 +1,3 @@
-updated: 20270102T083727Z
-doing: Probing value-capturing generic closure test
-files: tests/native/flow/closure_capture_generic_inline.swg
+updated: 20270102T083838Z
+doing: Refactoring logical short-circuit counter into local state
+files: tests/native/operators/logical_and_or.swg

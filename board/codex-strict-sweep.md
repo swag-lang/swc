@@ -1,3 +1,3 @@
-updated: 20270102T081436Z
-doing: Probing literal foreach and destructuring layout tests
-files: tests/native/flow/for_elements_array_literal.swg, tests/native/declarations/destructuring_layout.swg
+updated: 20270102T081519Z
+doing: Probing nested record layout tests for StrictSafety
+files: tests/native/declarations/nocopy_nested_record.swg

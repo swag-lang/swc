@@ -1,3 +1,3 @@
-updated: 20270102T055917Z
-doing: Prompt 3: préparer la racine d’effets mémoire inférée pour #main
-files: std/modules/compiler/src/semantic/strict/signature.swg,std/modules/compiler/tests/cases/functional/driver.strictbodies.swg
+updated: 20270102T061151Z
+doing: Prompt 3: migrate remaining GUI and SwagCapture rasterizer scripts after main-root fix
+files: tools/std/gui/rasterize-theme.swgs,tools/apps/swagcapture/rasterize-icons.swgs

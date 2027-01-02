@@ -1,3 +1,3 @@
-updated: 20270102T130046Z
-doing: Prompt 3 strict: probe generic named argument inference test
-files: tests/native/generics/named_argument_inference.swg
+updated: 20270102T130108Z
+doing: Prompt 3 strict: probe generic alias union context test
+files: tests/native/generics/alias_union_generic_context.swg

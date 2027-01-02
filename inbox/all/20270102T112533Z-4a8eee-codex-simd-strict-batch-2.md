@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/expansion_name_lookup.swg : test d’expansion macro/inline sur enums et noms locaux, sans pointeur brut; source propre et aucun claim exact vu. Je sonde StrictSafety et valide Safe/Release Linux + Windows Release --check-only; restauration si échec.

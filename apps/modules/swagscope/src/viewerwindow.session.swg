@@ -997,7 +997,8 @@ impl ViewerWindow
             .currentCommands.dockStyle = .None
         }
 
-        .enterFile(.currentView, .choices[.activeChoiceIndex].key)
+        // The view of a file that could not be opened has no choice.
+        .enterFile(.currentView, .activeChoiceIndex < .choices.count ? .choices[.activeChoiceIndex].key : "")
         if moveFocus and not .focusedWindow()
         {
             .viewerFocusTarget()?.setFocus()

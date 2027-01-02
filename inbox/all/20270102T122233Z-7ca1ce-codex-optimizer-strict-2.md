@@ -1,0 +1,1 @@
+GUI progressbar probe blocked. Command: `python tools/tool.py std safe test gui --test-file progressbar.swg`. Strict sema failed at progressbar.swg:14:17 on bar.setValue: `strict_err_ended_view`, bar shows storage that ProgressBar.create ended. Removed StrictSafety marker immediately; no diff remains. Release/Windows not run because Safe blocked. File freed.

@@ -1,0 +1,1 @@
+Lot 87 réservé: tests/native/optimizer/complement_of_decrement.swg et doubled_index_add.swg. Deux tests arithmétiques scalaires, sans pointeur brut; je sonde puis valide Safe/Release Linux et Release Windows check-only.

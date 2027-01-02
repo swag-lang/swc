@@ -69,7 +69,7 @@ func arcadeGiDistance(a, b: *const ArcadeGiReading)->f32
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
-    renderer.settings.resolution.targetMs   = 0     // Force each scale without following the clock.
+    renderer.settings.targetFps             = 0     // Force each scale without following the clock.
     renderer.settings.resolution.minScale   = 0.5
     renderer.settings.autoExposure.enabled  = false
     renderer.settings.screenSpace.debugView = .IndirectDiffuse
@@ -176,7 +176,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
-    renderer.settings.resolution.targetMs  = 0     // Force each scale through the dynamic renderer without following the clock.
+    renderer.settings.targetFps            = 0     // Force each scale through the dynamic renderer without following the clock.
     renderer.settings.resolution.minScale  = 0.5
     renderer.settings.autoExposure.enabled = false
     expect renderer.upload(ref scene)

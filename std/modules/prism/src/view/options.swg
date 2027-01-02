@@ -301,6 +301,11 @@ impl Commands.IAdoptSettings for ViewOptions
                 fail Errors.BadParameterError{"The fog density cannot be negative"}
             }
 
+            if not Math.isFinite(next.targetFps) or next.targetFps < 0
+            {
+                fail Errors.BadParameterError{"The target frame rate cannot be negative"}
+            }
+
             if next.exposure.scale <= 0
             {
                 fail Errors.BadParameterError{"The exposure scale must be positive"}

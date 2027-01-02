@@ -186,13 +186,13 @@ internal impl Renderer
             // Enough room to filter each page even when every grant goes to
             // the densest view. Time feedback alone reacts after a spike.
             let pages = shadowBinPages(shadowBinRoom(.deviceMemory), maps.binPeak, settings.fullPagesPerFrame)
-            maps.pacePages(world.lifetime, pages, rows + allocation, .settings.resolution.targetMs)
+            maps.pacePages(world.lifetime, pages, rows + allocation, .settings.targetMs())
         }
         else
         {
             maps.fullQuota = 0
         }
-        .streamedCasterChanges(world, StreamingFrameBudget.start(maps.fullQuota != 0, .settings.resolution.targetMs))
+        .streamedCasterChanges(world, StreamingFrameBudget.start(maps.fullQuota != 0, .settings.targetMs()))
         maps.materialTime = .viewPreparation.frame.materialTime
         .movedShadowFilters(world)
 

@@ -268,8 +268,9 @@ enum Upscaling
 // target's size, as without upscaling.
 //
 // With `dynamic`, the render scale follows GPU timings between the largest render size and
-// `minScale` times it ([[Prism.DynamicResolution]]). The lower bound takes priority over
-// `targetMs` when the GPU cannot meet both. On an output resize,
+// `minScale` times it ([[Prism.DynamicResolution]]), to hold [[Prism.RenderSettings.targetFps]]. The
+// lower bound takes priority over the target when the GPU cannot meet both. A quality level sets
+// both bounds and leaves `dynamic` to the caller. On an output resize,
 // the renderer carries the previous scene pixel budget into the new bounds before using fresh
 // timings. In fixed mode, [[Prism.Renderer.setRenderScale]] selects the scale, the largest by default.
 // The scale moves by steps of [[Prism.DynamicResolution.Step]]. Across those steps the temporal
@@ -286,9 +287,9 @@ struct ResolutionSettings
     {
         maxPixels: u32       = 2560 * 1440     // Most pixels the scene renders, whatever the target's size; zero for no limit: the quality level sets it.
         maxScale:  f32       = 1               // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
-        minScale:  f32       = 0.5             // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
-        dynamic:   bool                        // Whether the render scale follows the frame time; every level but `Reference` turns it on, and `Reference` turns it off so that frames do not depend on timing.
-        targetMs:  f32       = 16.6            // Target frame time in milliseconds. High and UltraHigh aim for 30 frames per second.
+        minScale:  f32       = 1               // Share of the largest render size's width and height that adaptive resolution may lower it to, from 0 to 1. One keeps the size fixed: the quality level sets it.
+        #[Gui.Properties.Name("Adaptive Resolution")]
+        dynamic:   bool      = true            // Whether the render scale goes down to `minScale` when the GPU misses the target frame rate. No quality level changes it.
         upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
         sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
     }
@@ -298,6 +299,9 @@ impl ResolutionSettings
 {
     // Smallest render scale the renderer accepts.
     const MinScale = 0.25_f32
+
+    // Returns whether the frame time may move the render scale: `dynamic` is on, and the bounds leave it room.
+    mtd const isAdaptive()->bool => .dynamic and .clampScale(0) < .clampScale(1)
 
     // Returns `scale` clamped to what these settings allow: between `maxScale` and `minScale` times
     // it, both within 0.25 and 1. `maxPixels` does not enter: see
@@ -435,6 +439,7 @@ struct RenderSettings
         volumetricFog:      VolumetricFogSettings          // Height-shaped participating media in a camera-aligned volume, lit by the scene and its surroundings.
         tracedReflections:  TracedReflectionSettings       // Glossy reflections traced through the scene, beside the screen-space ones (std.prism.023).
         #[Gui.Properties.Category("Image")]
+        targetFps:    f32 = 30               // Frames per second the renderer aims for. Adaptive resolution lowers the render scale to hold it, and streaming and shadow updates take shares of its frame time. It is not a limit, and no quality level changes it. Zero aims for none.
         resolution:   ResolutionSettings     // Render size below the target's, and how the frame is upscaled to it.
         bloom:        BloomSettings          // Glow around light brighter than the display.
         autoExposure: AutoExposure           // Exposure metered from the frame, instead of `exposure`.
@@ -461,13 +466,21 @@ struct RenderSettings
 
 impl RenderSettings
 {
+    // Time of a frame in milliseconds at the default [[Prism.RenderSettings.targetFps]].
+    internal const DefaultTargetMs = 1000.0_f32 / 30
+
+    // Returns the time of a frame in milliseconds at [[Prism.RenderSettings.targetFps]], or zero without a target.
+    mtd const targetMs()->f32 => .targetFps > 0 and Math.isFinite(.targetFps) ? 1000 / .targetFps : 0
+
     // Sets the rendering and post-processing budgets of `quality` while preserving exposure, background and [[Prism.RenderSettings.mode]].
+    //
+    // It also preserves the frame rate and the choice to adapt to it: [[Prism.RenderSettings.targetFps]] and
+    // [[Prism.ResolutionSettings.dynamic]] mean the same at every level.
     //
     // The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame.
     // [[Prism.DynamicResolution]] starts at the largest size the target and budget allow.
     // The minimum on each axis is 50% of that size for `Low` and `High`, 60% for `Medium` and
-    // `UltraHigh`. The first two aim for 60 frames per second, the next
-    // two for 30. `Reference` stays at the largest size.
+    // `UltraHigh`. `Reference` stays at the largest size.
     //
     // Every level but `Reference` enables every technique that a scene or a device can make free
     // when it has no use for it: probe and screen-space diffuse global illumination, subtle bloom
@@ -481,11 +494,11 @@ impl RenderSettings
     // clusters of streamed shadow casters through the `shadowMeshShaders`. The temporal pass and the
     // upscaler leave no work to multisampling; a frame on a device without `DeviceFeatures.primitiveIds`,
     // `DeviceFeatures.fragmentInt64Atomics` or `DeviceFeatures.meshShaders` draws through the
-    // forward pass, the hardware rasterizer or indexed draws instead. Each selects a ray-march resolution and
-    // sample budget appropriate to its frame-time target.
+    // forward pass, the hardware rasterizer or indexed draws instead. Each selects its own ray-march
+    // resolution and sample budget.
     // `Reference` turns every effect that keeps a history, reads the clock or takes a different
     // path on the GPU off, so that a frame depends on the scene and the camera alone.
-    // It turns dynamic resolution off, since it follows the clock. The traced sun shadow
+    // It leaves adaptive resolution no room, since that follows the clock. The traced sun shadow
     // ([[Prism.TracedShadowSettings]]) belongs to no level yet, and `Reference` turns it off: its
     // single ray per pixel is not yet steady enough. `Reference` also turns the
     // `visibilityBuffer`, the `softwareRaster`, the `meshShaders` and the `shadowMeshShaders` off. A caller that wants one sets it after the preset.
@@ -507,8 +520,6 @@ impl RenderSettings
         let ultra    = quality == .UltraHigh
 
         .resolution.maxScale  = 1
-        .resolution.targetMs  = 1000.0 / (advanced ? 30.0 : 60.0)
-        .resolution.dynamic   = true
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
         .autoExposure.enabled = true
@@ -652,8 +663,6 @@ impl RenderSettings
         .resolution.maxScale  = base.resolution.maxScale
         .resolution.minScale  = 1
         .resolution.sharpness = 0
-        .resolution.targetMs  = base.resolution.targetMs
-        .resolution.dynamic   = false
         .bloom.intensity      = 0
         .autoExposure.enabled = false
         .emissiveLights       = false

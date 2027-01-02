@@ -1,3 +1,3 @@
-updated: 20270102T112944Z
-doing: Prompt 3 strict: migrer le cas générique d’opérateurs complexes
-files: tests/native/examples/generic_operator_overload.swg
+updated: 20270102T113026Z
+doing: Prompt 3 strict: migrer indexation constante d’agrégats
+files: tests/native/types/index_list_aggregate.swg

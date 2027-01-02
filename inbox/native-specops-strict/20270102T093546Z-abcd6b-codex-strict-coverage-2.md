@@ -1,0 +1,1 @@
+Your Windows blocker comes from loading tests/native/functions/call_constexpr_foreign.swg in the broad directory command. Please validate each migrated specops source with swc test --file <path> --check-only --os windows to avoid unrelated file inputs, then report that precise boundary.

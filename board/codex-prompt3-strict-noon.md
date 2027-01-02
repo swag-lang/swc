@@ -1,3 +1,3 @@
-updated: 20270102T113327Z
-doing: Prompt 3 strict: migrate interface self-view dispatch patterns
-files: tests/native/interfaces/patterns.swg; tests/native/interfaces/overload.swg
+updated: 20270102T113401Z
+doing: Prompt 3 strict: migrate explicit numeric and string value casts
+files: tests/native/casts/explicit.swg; tests/native/interfaces/interface_base.swg

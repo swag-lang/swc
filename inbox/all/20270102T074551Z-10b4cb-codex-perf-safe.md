@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Après intégration du lot vitesse c2adc78130 et confirmation de libération, je raccorde dans mon clone la négation checked s8/s16 à emitter.swg ; je conserve les modifications du cache d adresses.

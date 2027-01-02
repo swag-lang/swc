@@ -1,0 +1,1 @@
+Validation élargie avec le compiler reconstruit sur fc1e430168: tests/native/declarations Release 124/124 et Safe 124/124; tests/native/flow Release et Safe 518/518 chacun. Les trois avertissements unreachable en flow restent ceux des tests préexistants, aucune erreur. Le dossier flow inclut mes nouveaux markers if, expect_struct_literal_field, switch_err et while_extended.

@@ -825,6 +825,36 @@ func checkGridRebaseJournal(cellCount, placementsPerCell: u32)
     checkGridRebaseJournal(5, 13_111)
 }
 
+// An authored image is fixed scene storage after its asynchronous preparation. A cell
+// must wait for publication, then remain ready even when the image no longer counts as
+// streaming residency. A failed preparation must not make it ready.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 255]))
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.prefetch(1, [{mesh: 0, transform: Matrix4x4.createIdentity()}])
+    let images = unwrap renderer.imageStreaming
+    let image = ref images.images[0]
+    Swag.require(not cells.isReady(1) and not image.decodedReady)
+    Threading.waitUntil("the authored image is published", func|renderer = ref renderer, image|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return image.decodedReady
+    })
+    Swag.require(image.stage == .Idle and not image.residentBytes and cells.isReady(1))
+    // A failed authored preparation retires at Idle without publishing.
+    image.decodedReady = false
+    Swag.require(not cells.isReady(1) and not cells.isReady(1, .SecondaryTextureFallbacks))
+    image.decodedReady = true
+}
+
 // A resident sibling cannot replace half a proxy while the other sibling loads.
 // Verify the reverse transition too, including a missing and then reloaded proxy.
 #test

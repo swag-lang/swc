@@ -61,8 +61,7 @@ enum Artifact: u8
 // Names a set of choices about the generated code.
 enum BuildConfiguration: u8
 {
-    DevMode         // Checks, and a quick optimization
-    ReleaseSafe     // Checks and every optimization
+    Safe        // Checks and every optimization
     Release         // Every optimization, without checks
 }
 
@@ -94,7 +93,7 @@ struct Options
         moduleNamespace: String                          // Namespace that holds the declarations of the sources given one by one or by directory, or nothing for their name
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         workDirectory:   String                          // Directory that the setup of a module reads as `workDir`, or nothing; the compiler writes nothing there
-        configuration:   BuildConfiguration = .ReleaseSafe // Choices about the generated code
+        configuration:   BuildConfiguration = .Safe // Choices about the generated code
         hasDebugInfo:    bool                            // Let a debugger show the lines and the variables, whatever the configuration
         hasLevel:        bool                            // Take `level` instead of the choice of the configuration and of the setup
         level:           OptimizationLevel               // Work of the optimizer
@@ -156,7 +155,7 @@ impl Options
     // Returns the work of the optimizer for a program without a setup.
     mtd const optimizationLevel()->OptimizationLevel
     {
-        return .hasLevel ? .level : .configuration == .DevMode ? .Fast : .Full
+        return .hasLevel ? .level : .Full
     }
 
     // Returns whether to read the test sources and their conditional code.
@@ -314,7 +313,7 @@ private const Specs: [?] OptionSpec = [
     {"--artifact-kind",         "-ak",  .ArtifactKind,    "executable, shared-library, static-library, object, export, test", "sema, doc, test, build, run",               "Set the kind of file to write; the tests of an executable also run as a file"},
     {"--artifact-name",         "-n",   .ArtifactName,    "",                                                                 "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
     {"--module-namespace",      "",     .ModuleNamespace, "",                                                                 "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
-    {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",                                   "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code; the default is release-safe"},
+    {"--build-cfg",             "-bc",  .BuildCfg,        "safe, release",                                         "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code; the default is safe"},
     {"--debug",                 "",     .Debug,           "",                                                                 "test, build, run, suite",                   "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
     {"--arch",                  "-a",   .Arch,            "x86_64",                                                           "!clean, new, fix, info",                    "Set the processor that the program is made for"},
     {"--out-dir",               "-od",  .OutDir,          "",                                                                 "sema, doc, build, run, test, suite, clean", "Set the directory of the written files"},
@@ -995,7 +994,7 @@ private impl ArgumentReader
             }
 
             const Artifacts:      [6] Artifact = [.Executable, .SharedLibrary, .StaticLibrary, .Object, .Export, .Test]
-            const Configurations: [3] BuildConfiguration = [.DevMode, .ReleaseSafe, .Release]
+            const Configurations: [3] BuildConfiguration = [.Safe, .Release]
             const Engines:        [3] Engine   = [.Jit, .Interpreter, .Native]
             switch spec.kind
             {
@@ -1220,8 +1219,7 @@ internal func configurationName(configuration: BuildConfiguration)->string
 {
     switch configuration
     {
-    case .DevMode:     return "devmode"
-    case .ReleaseSafe: return "release-safe"
+    case .Safe:    return "safe"
     case .Release:     return "release"
     }
 }

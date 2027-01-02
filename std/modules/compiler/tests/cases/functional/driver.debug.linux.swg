@@ -9,7 +9,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("show.swg", "#main { Swag.print(\"shown\\n\") }\n")
-    for configuration in ["devmode", "release-safe", "release"]
+    for configuration in ["safe", "release"]
     {
         for option, i in ["", " --debug"]
         {

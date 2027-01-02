@@ -133,7 +133,7 @@ def main():
     parser.add_argument('--control', action='store_true',
                         help='stage the first compiler twice to measure the noise floor')
     parser.add_argument('--rounds', type=int, default=5)
-    parser.add_argument('--build-cfg', default='release', choices=('devmode', 'release', 'release-safe'))
+    parser.add_argument('--build-cfg', default='release', choices=('safe', 'release'))
     parser.add_argument('--num-cores', type=int, default=os.cpu_count() or 1)
     parser.add_argument('--output-dir', type=Path,
                         help='new directory outside the checkout for staged sources, logs and results.json')

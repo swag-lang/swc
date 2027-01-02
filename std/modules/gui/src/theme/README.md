@@ -9,8 +9,8 @@ Regenerate after changing the SVG or rasterizer, from the repository root:
 
 ```text
 swc run -f tools/std/gui/rasterize-theme.swgs --num-cores 6
-python tools/tool.py std dm test gui --test-file theme.rasters.swg --test-file theme.resources.swg
-python tools/tool.py std dm test gui -bc release --test-file theme.rasters.swg
+python tools/tool.py std safe test gui --test-file theme.rasters.swg --test-file theme.resources.swg
+python tools/tool.py std safe test gui -bc release --test-file theme.rasters.swg
 ```
 
 The fourteen default TrueType faces are embedded as three lossless Zstandard streams, one per family, to reduce
@@ -27,7 +27,7 @@ disk overrides, and the `TypeFace` input remain ordinary `.ttf` bytes.
 This is an asset-maintenance operation, not a compilation step. Normal builds include the
 checked-in PNG bytes directly. Keep the generated sizes and
 [`theme.rasters.swg`](../../tests/cases/functional/theme/theme.rasters.swg) in sync, and measure
-executable growth before expanding the set. DevMode tests compare every
+executable growth before expanding the set. Safe tests compare every
 decoded byte against the current SVG renderer and preserve the GUI goldens. Release allows one
 coverage quantization level for its different floating-point policy; neither test accepts
 displaced or resized geometry.

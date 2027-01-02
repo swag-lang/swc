@@ -572,8 +572,8 @@ impl SourceProgram
             modules: .modules.toSlice(),
             workers: .options.workers,
             hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
-            isDevmode: .options.configuration != .Release,
-            contractsFloats: .config ? .config.backend.math.fma : contractsFloats(.options.configuration),
+            isChecked: .options.configuration != .Release,
+            contractsFloats: .config ? .config.backend.math.fma : true,
             showsVariables: .options.hasDebugInfo,
             configuration: configurationName(.options.configuration),
             describesLinks: .options.exportDirectory.length != 0 or .hasLibraries(),
@@ -2232,9 +2232,6 @@ func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
     let isChecked = configuration != .Release
     return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked, isChecked}
 }
-
-// Tells whether a program without a setup rounds a product and a sum once. A setup decides for its module.
-func contractsFloats(configuration: BuildConfiguration)->bool => configuration != .DevMode
 
 // Tells why a program stopped, where it did.
 func reportStop(writer: *RecordWriter, directory: string, sources: [..] const LoweringSource, stop: ProgramStop)

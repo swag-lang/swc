@@ -91,7 +91,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Deformed instances, page demand (`measureMeshDemand`), shadow casters and picking keep the
   CPU cut; the visibility buffer takes the GPU cut since the outcome of std.prism.materials.003 that names
   cluster draws in the buffer. On lavapipe, `clustercut.swg` compares 168 views of the
-  waves under 5 residency patterns with the CPU: in devmode all 47,040 group values are
+  waves under 5 residency patterns with the CPU: in safe all 47,040 group values are
   bit-equal; in release 360 differ by at most about 1e-6 relative, because the release preset
   contracts the CPU's multiply-adds, and all 30,402 drawn clusters and the 136 mixed cuts are
   equal. `clusterdraws.swg` draws the waves close at full detail and at 1.5 units with a

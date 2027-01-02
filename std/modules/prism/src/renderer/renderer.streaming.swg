@@ -76,7 +76,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.pendingMask or image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                if image.pendingImage or image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return false
                 }
@@ -869,7 +869,7 @@ internal impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.pendingMask or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                if image.pendingImage or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return true
                 }

@@ -105,7 +105,7 @@ private const Source = """
     work.add("f.swg", Source)
     for engine in ["jit", "native"]
     {
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             let actual = work.run(Format.toString("test -f f.swg -od out --engine % -bc %", engine, configuration))
             requirePart(actual, Wanted)

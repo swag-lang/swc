@@ -33,7 +33,7 @@ class LinuxCampaignTests(unittest.TestCase):
                 (path / 'module.swg').touch()
 
     def plan(self, suite='all', **options):
-        args = Namespace(suite=suite, build_cfg='devmode', execution=None,
+        args = Namespace(suite=suite, build_cfg='safe', execution=None,
                          file_filter=None, module=None, test_file=[], test_tag=[])
         vars(args).update(options)
         return RUNNER['plan'](args, self.root, Path('/release/swc'))

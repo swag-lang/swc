@@ -25,7 +25,7 @@ struct ImageGoldenOptions
 // 'name' may contain '/' to group goldens in sub-folders.
 //
 // Golden operations are supported only in Release, where their reference output is produced.
-// DevMode tests the behavior and safety paths without comparing or generating snapshots.
+// Safe tests the behavior and safety paths without comparing or generating snapshots.
 //
 // There is no recording mode and no flag to pass. A name with no golden yet writes one and passes
 // only when the reference was recorded successfully, so a new test starts by producing its

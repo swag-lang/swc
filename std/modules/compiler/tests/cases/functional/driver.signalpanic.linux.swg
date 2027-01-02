@@ -103,7 +103,7 @@ private func outputOf(work: *DriverWorkspace, body, command, engine, configurati
     {
         for engine in ["jit", "native"]
         {
-            for configuration in ["devmode", "release"]
+            for configuration in ["safe", "release"]
             {
                 let actual = outputOf(ref work, body, "run", engine, configuration)
                 requirePart(actual, "panic: in the handler")
@@ -118,10 +118,10 @@ private func outputOf(work: *DriverWorkspace, body, command, engine, configurati
 #test
 {
     var work: DriverWorkspace
-    let tests = outputOf(ref work, "#test { handle()\n    fault() }\n#test { Swag.print(\"next\") }\n#test { handle()\n    fault() }\n", "test", "jit", "devmode")
+    let tests = outputOf(ref work, "#test { handle()\n    fault() }\n#test { Swag.print(\"next\") }\n#test { handle()\n    fault() }\n", "test", "jit", "safe")
     Swag.require(countText(tests, "panic: in the handler") == 2, tests.toString())
     Swag.require(countText(tests, "event=pass") == 1 and countText(tests, "event=fail") == 2, tests.toString())
-    let run = outputOf(ref work, "#run { handle()\n    fault() }\n#main {}\n", "run", "jit", "devmode")
+    let run = outputOf(ref work, "#run { handle()\n    fault() }\n#main {}\n", "run", "jit", "safe")
     Swag.require(countText(run, "panic: in the handler") == 1, run.toString())
 }
 

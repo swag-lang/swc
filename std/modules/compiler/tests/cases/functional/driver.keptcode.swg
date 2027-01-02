@@ -196,7 +196,7 @@ func replaced(text, from, by: string)->String
 // The machine code is also kept without the optimizer, and a damaged file is only a file with less in it.
 #test
 {
-    const Checked = "build --module app -od out -bc devmode"
+    const Checked = "build --module app -od out -bc safe"
     var work: DriverWorkspace
     work.add("compiler", "1")
     work.add("app/module.swg", "#run {}\n")

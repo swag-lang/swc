@@ -31,13 +31,13 @@ using Core
     work.add("keep", "")
     discard work.run("new script hello")
     work.add("hello.swgs", String.join(work.text("hello.swgs"), "\n#run { Swag.print(#cfg, \"\\n\") }\n"))
-    work.require("hello.swgs", "release-safe\nHello, world!\nexit 0\n")
+    work.require("hello.swgs", "safe\nHello, world!\nexit 0\n")
     work.require("-bc release hello.swgs", "release\nHello, world!\nexit 0\n")
 
     discard work.run("new module project")
     work.add("project/modules/project/src/config.swg", "#run { Swag.print(#cfg, \"\\n\") }\n")
-    work.require("run -w project -m project -s", "release-safe\nHello, world!\nexit 0\n")
-    work.require("run -w project -m project -s -bc devmode", "devmode\nHello, world!\nexit 0\n")
+    work.require("run -w project -m project -s", "safe\nHello, world!\nexit 0\n")
+    work.require("run -w project -m project -s -bc safe", "safe\nHello, world!\nexit 0\n")
 }
 
 // The arguments of `new` are checked before anything is written.

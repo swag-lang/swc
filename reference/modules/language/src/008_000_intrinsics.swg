@@ -56,7 +56,7 @@ const IntrinsicCompileTimeMinimum = Swag.min(12_s32, 7_s32)
 'Swag.assert(condition, message)' is the standard assertion for programmer invariants,
 available without importing Core. It stops execution when an enabled assertion is false.
 'Swag.SafetyWhat.Assert' controls its emission through 'Swag.Build.Config.safetyGuards' and
-'#[Swag.Safety(.Assert, true/false)]'. The 'devmode' and 'release-safe' presets enable assertions
+'#[Swag.Safety(.Assert, true/false)]'. The 'safe' preset enables assertions
 by default. Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows
 the build's policy, so the 'release' preset leaves them off by default. Local 'Swag.Safety'
 overrides apply in all modes.

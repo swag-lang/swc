@@ -1,6 +1,6 @@
 """Run the headless tests of std and application modules in parallel batches of files.
 
-Usage: tool.py batches [dm] [-bc release|devmode] [--debug] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
+Usage: tool.py batches [safe] [-bc release|safe] [--debug] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
 
 One process per module stops at the first test that panics and hides every failure after it. This
 runner splits each module into batches of files, has the compiler build and run one executable per
@@ -38,9 +38,9 @@ WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 BATCHES_PER_WORKER = 2
-# What one batch takes at its largest, by program configuration. Devmode batches that fill the memory swap, and
+# What one batch takes at its largest, by program configuration. Safe batches that fill the memory swap, and
 # the pass then takes longer than with fewer of them.
-WORKER_MEMORY = {'release': 2 * 1024 * 1024 * 1024, 'devmode': 3 * 1024 * 1024 * 1024}
+WORKER_MEMORY = {'release': 2 * 1024 * 1024 * 1024, 'safe': 3 * 1024 * 1024 * 1024}
 MAXIMUM_BATCHES_PER_WORKER = 6
 BATCH_SECONDS = 30      # What one batch should take, its build included
 BUILD_ONLY_TAG = 'batches.build-only'
@@ -367,7 +367,7 @@ def select_modules(source_root, names):
 def main(arguments=None):
     parser = argparse.ArgumentParser(prog='tool.py batches', description=__doc__.split('\n\n', 1)[1],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('-bc', '--build-cfg', choices=('release', 'devmode'))
+    parser.add_argument('-bc', '--build-cfg', choices=('release', 'safe'))
     parser.add_argument('--debug', action='store_true', help='build with debug symbols and keep each batch executable')
     parser.add_argument('--goldens', action='store_true', help='run the goldens, in Release')
     parser.add_argument('--vulkan', action='store_true', help='run the Vulkan integrations, in Release')
@@ -379,22 +379,22 @@ def main(arguments=None):
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
     parser.add_argument('--timeout', type=int, default=3600, help='seconds one batch may take, its build included')
     arguments = list(sys.argv[1:] if arguments is None else arguments)
-    devmode = arguments[:1] == ['dm']
-    args = parser.parse_args(arguments[1:] if devmode else arguments)
+    safe = arguments[:1] == ['safe']
+    args = parser.parse_args(arguments[1:] if safe else arguments)
     if args.goldens and args.vulkan or args.long and not args.vulkan:
         raise ValueError('--goldens and --vulkan are two passes, and --long needs --vulkan')
-    if args.goldens and args.build_cfg == 'devmode':
+    if args.goldens and args.build_cfg == 'safe':
         raise ValueError('--goldens needs -bc release')
-    args.build_cfg = args.build_cfg or ('release' if args.goldens or args.vulkan else 'devmode')
+    args.build_cfg = args.build_cfg or ('release' if args.goldens or args.vulkan else 'safe')
     tag = 'golden' if args.goldens else (LONG_VULKAN_TAG if args.long else VULKAN_TAG) if args.vulkan else None
     if args.workers is None:
         args.workers = default_workers(os.cpu_count() or 1, total_memory(), args.build_cfg, vulkan=args.vulkan)
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parents[2]
-    default = root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') / \
+    default = root / 'tools/compiler/swc/.output' / ('safe' if safe else 'release') / \
         ('swc.exe' if sys.platform == 'win32' else 'swc')
-    compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
+    compiler = Path(os.environ.get('SWC_SAFE_COMPILER' if safe else 'SWC_COMPILER', str(default))).absolute()
     if not compiler.is_file():
         raise ValueError(f'no compiler at {compiler}; build it with `tool.py swc`')
     logs = (args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))).absolute()
@@ -402,7 +402,7 @@ def main(arguments=None):
     begin = time.monotonic()
     costs_path = root / '.output/batch-costs.json'
     costs = read_costs(costs_path)
-    normal_pass = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
+    normal_pass = f'{tag or "functional"}-{args.build_cfg}{"-safe-swc" if safe else ""}'
     pass_name = f'{normal_pass}-debug' if args.debug else normal_pass
     # A test that needs a capability this host lacks is skipped, never reported as a failure.
     missing = {f'needs.{name}' for name, available in probe_capabilities().items() if not available}

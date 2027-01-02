@@ -98,7 +98,7 @@ described by the state it was created with; a pipeline that differs only by its 
 same, so a shader edit does not move these goldens (`GraphDumpOptions.shaders` adds the FNV-1a hash
 of the fragment source when a test wants it). A resource is named by the name the graph gives it.
 `functional/graph.dump.swg` proves the dump is deterministic in one process and moves with each
-setting. The dump tests run in the Release and DevMode configurations against the same files;
+setting. The dump tests run in the Release and Safe configurations against the same files;
 Release records and promotes, the others only compare (`assertGraph`).
 
 Cooked cluster sizes follow the program configuration, so the LOD golden leaves bytes out.

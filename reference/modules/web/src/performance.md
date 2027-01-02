@@ -22,7 +22,7 @@ differences can be affected by load. Do not mix these rows with a later run.
 
 Against the fastest displayed reference, release has the smallest time on 43 rows, ties on 1,
 and is slower on 31. These counts do not establish the campaign's repeatable-lead target.
-The geometric mean of `release-safe / release` is 1.185; its median is
+The geometric mean of `safe / release` is 1.185; its median is
 1.035. Ratios use the rounded displayed times.
 
 ## Compile time
@@ -33,7 +33,7 @@ The test builds and links one file of 4,000 independent integer-loop functions. 
 |---|---:|
 | swc release, one function changed | 0.160 |
 | swc release | 0.224 |
-| swc devmode | 0.456 |
+| swc safe | 0.456 |
 | Go `go build` | 3.591 |
 | rustc `-C opt-level=0` | 8.294 |
 | gcc `-O0` | 3.852 |
@@ -49,7 +49,7 @@ Small programs took 0.025 s (`nbody`) and 0.012 s (`mandel`) with `swc release`.
 ## Speed of generated code
 
 Each value is the best wall time in milliseconds of five whole-process runs on CPU 2, with build
-order alternating. `release-safe` enables runtime safety. GCC and Clang use `-O2` or
+order alternating. `safe` enables runtime safety. GCC and Clang use `-O2` or
 `-O3 -march=x86-64-v3`; Rust uses `-C opt-level=3`, and Go uses its default build. Swag emits
 x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchmark sources.
 
@@ -76,7 +76,7 @@ x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchm
 
 ## Safety cost
 
-The largest observed `release-safe / release` ratios are listed below. They do not isolate a particular check and are not a claim that the ratio is stable across machines.
+The largest observed `safe / release` ratios are listed below. They do not isolate a particular check and are not a claim that the ratio is stable across machines.
 
 | Program | Release (ms) | Safe (ms) | Safe / release |
 |---|---:|---:|---:|

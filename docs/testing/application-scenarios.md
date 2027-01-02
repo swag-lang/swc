@@ -16,7 +16,7 @@ family: `cases/<family>/viewers/<viewer>/`. A plan spanning several viewers stay
 | Desktop input journeys | Native window driven by simulated OS pointer and keyboard input, including hit testing, focus and shortcuts | `tests/cases/desktop/<plan>.swg`, tag `integration.desktop.input` |
 | External integration tests | Native-host, driver, hardware or external-service contracts | `tests/cases/integration/<contract>.swg`, explicit `integration.*` tag |
 | Stress tests | Large-volume, scale, concurrency and lifecycle limits | `tests/cases/stress/<subject>.swg`, `stress` or a scoped `*.stress` tag |
-| Startup smoke | The shipped executable and published resources start and stop within a budget | `python tools/tool.py apps [dm] smoke <application>` |
+| Startup smoke | The shipped executable and published resources start and stop within a budget | `python tools/tool.py apps [safe] smoke <application>` |
 
 Integration tags opt in ordinary `#test` functions; they are not another test language or assertion
 framework. Keep the test-only guard and keep journeys out of `#main`. Each journey file contains

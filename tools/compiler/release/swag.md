@@ -44,7 +44,7 @@ The program is in `hello/.output/hello/executable/release/x86_64`.
 | Path | Content |
 | --- | --- |
 | `swc` | The compiler |
-| `devmode/swc` | The same compiler with its internal checks, slower, to report a problem of the compiler |
+| `safe/swc` | The same compiler with its internal checks, slower, to report a problem of the compiler |
 | `runtime`, `std` | The runtime and the standard modules |
 | `examples` | Scripts and programs to read and run |
 | `reference` | The language reference as programs |

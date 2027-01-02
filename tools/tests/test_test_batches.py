@@ -81,7 +81,7 @@ class BatchTests(unittest.TestCase):
 
     def test_goldens_refuse_the_devmode_configuration(self):
         with self.assertRaises(ValueError):
-            test_batches.main(['--goldens', '-bc', 'devmode'])
+            test_batches.main(['--goldens', '-bc', 'safe'])
 
     def test_batches_cover_every_file_and_never_repeat_a_base_name(self):
         files = [f'{folder}/{index}.swg' for index in range(20) for folder in ('x', 'y')]
@@ -99,7 +99,7 @@ class BatchTests(unittest.TestCase):
         for module in ('cheap', 'costly'):
             self.write(f'std/modules/{module}/src/a.swg')
         costs = {'std/cheap': 5.0, 'std/costly': 100.0}
-        runner = test_batches.Runner(self.root, self.root / 'swc', 'devmode', 1, self.root, 1, costs=costs)
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'safe', 1, self.root, 1, costs=costs)
         runner.add('std', 'cheap')
         runner.add('std', 'costly')
         started = []
@@ -111,10 +111,10 @@ class BatchTests(unittest.TestCase):
         gigabyte = 1024 * 1024 * 1024
         self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release'), 8)
         self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'release'), 7)
-        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'devmode'), 5)
-        self.assertEqual(test_batches.default_workers(64, None, 'devmode'), 8)
+        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'safe'), 5)
+        self.assertEqual(test_batches.default_workers(64, None, 'safe'), 8)
         self.assertEqual(test_batches.default_workers(2, 4 * gigabyte, 'release'), 1)
-        self.assertEqual(test_batches.default_workers(4, 16 * gigabyte, 'devmode'), 2)
+        self.assertEqual(test_batches.default_workers(4, 16 * gigabyte, 'safe'), 2)
         self.assertEqual(test_batches.default_workers(4, 2 * gigabyte, 'release'), 1)
         self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release', vulkan=True), 5)
 
@@ -124,9 +124,9 @@ class BatchTests(unittest.TestCase):
             return 'PRISM_CPU_UNCHECKED' in environment
 
         self.assertFalse(unchecked('linux', 'release'))
-        self.assertTrue(unchecked('linux', 'devmode'))
+        self.assertTrue(unchecked('linux', 'safe'))
         self.assertTrue(unchecked('win32', 'release'))
-        self.assertTrue(unchecked('win32', 'devmode'))
+        self.assertTrue(unchecked('win32', 'safe'))
         self.assertFalse(unchecked('win32', 'release', checks=True))
         self.assertTrue(unchecked('linux', 'release', checks=False))
         self.assertFalse(unchecked('linux', 'release', inherited={'PRISM_CPU_UNCHECKED': '1'}))
@@ -142,7 +142,7 @@ class BatchTests(unittest.TestCase):
     def run_module(self, outputs):
         for name in 'abc':
             self.write(f'std/modules/m/src/{name}.swg')
-        runner = test_batches.Runner(self.root, self.root / 'swc', 'devmode', 1, self.root, 1)
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'safe', 1, self.root, 1)
         launches = []
 
         def launch(workspace, module, files):

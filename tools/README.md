@@ -9,8 +9,8 @@ The compiler that these commands use is `swc`, written in Swag. Build it first, 
 python3 tools/tool.py swc
 ```
 
-Run the checkout's own compiler whenever more than one worktree exists. `dm` selects the local
-DevMode compiler. Tool compiler calls detect the available
+Run the checkout's own compiler whenever more than one worktree exists. `safe` selects the local
+checked compiler. Tool compiler calls detect the available
 processor count. Pass `--num-cores` to change compiler parallelism. Workspace tests inherit this
 count for their runtime pool and application child compilers. `SWAG_RUNTIME_THREADS` overrides the
 test runtime pool. Other compiled programs manage their own runtime threads.
@@ -43,8 +43,8 @@ what Swag does in [examples/scripts](../examples/scripts), outside this director
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.
 
-For application iteration, use the default Release compiler by omitting `dm`. Reserve
-`dm` for debugging compiler problems. `-bc` and `--configuration` select the compiled
+For application iteration, use the default Release compiler by omitting `safe`. Reserve
+`safe` for debugging compiler problems. `-bc` and `--configuration` select the compiled
 program configuration independently.
 
 ## Build the compiler with its predecessor
@@ -52,7 +52,7 @@ program configuration independently.
 `swc` is written in Swag, so it needs a compiler that already exists: the base. `python tools/tool.py swc` has the
 base build the current sources, then the result build them again, until two results in a row are identical. That one
 no longer depends on the base. It is installed in `tools/compiler/swc/.output/release`, and it builds the one of
-`tools/compiler/swc/.output/devmode`. These directories are ignored by Git. When the cycle fails, the compiler that
+`tools/compiler/swc/.output/safe`. These directories are ignored by Git. When the cycle fails, the compiler that
 was there stays.
 
 | Command | Result |
@@ -93,7 +93,7 @@ A release is also what users download, for Windows and for Linux:
 | File | For |
 | --- | --- |
 | `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, the runtime, the standard modules without their tests, the examples and the reference. `tool.py swc` takes its base from it too |
-| `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>-x86_64[-devmode]` | A user of an application |
+| `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>-x86_64[-safe]` | A user of an application |
 
 Each archive has a `README.md` that tells its user what to do, and a `files.txt` that lists its files, one per line,
 so that an update can remove the files that a new version no longer has. These texts and the page of the release are in
@@ -119,15 +119,15 @@ names the last commit that the base can read. Use it when the sources cannot wai
 Workspace commands resolve the checkout compiler and forward its arguments.
 
 ```sh
-python3 tools/tool.py unittests dm sema
+python3 tools/tool.py unittests safe sema
 python3 tools/tool.py std test core
 python3 tools/tool.py apps test swagcapture
 python3 tools/tool.py examples test gui1
 python3 tools/tool.py tests functional -bc release
 ```
 
-Without `dm`, the launcher uses `tools/compiler/swc/.output/release/swc[.exe]`. `dm` uses the one of `devmode`.
-`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime.
+Without `safe`, the launcher uses `tools/compiler/swc/.output/release/swc[.exe]`. `safe` uses the one of `.output/safe`.
+`SWC_COMPILER` and `SWC_SAFE_COMPILER` can select another compiler with its runtime.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
 The default `tests` pass is `functional`. It includes the compiler input suites,
@@ -371,11 +371,11 @@ Messages older than 14 days are removed at the next write.
 ## Workspaces
 
 ```text
-python tools/tool.py std [dm] [build|test] [module] [options...]
-python tools/tool.py examples [dm] [build|run|test|smoke] [module] [options...]
-python tools/tool.py apps [dm] [build|run|test|smoke] [application] [options...]
-python tools/tool.py reference [dm] [build|test] [options...]
-python tools/tool.py scripts [dm] [run|smoke] [script] [options...]
+python tools/tool.py std [safe] [build|test] [module] [options...]
+python tools/tool.py examples [safe] [build|run|test|smoke] [module] [options...]
+python tools/tool.py apps [safe] [build|run|test|smoke] [application] [options...]
+python tools/tool.py reference [safe] [build|test] [options...]
+python tools/tool.py scripts [safe] [run|smoke] [script] [options...]
 ```
 
 Examples:
@@ -383,11 +383,11 @@ Examples:
 ```text
 python tools/tool.py examples run gui2
 python tools/tool.py apps test swagcapture --test-file files.swg
-python tools/tool.py std dm test gui --test-tag golden
+python tools/tool.py std safe test gui --test-tag golden
 python tools/tool.py scripts snake
 ```
 
-Use `-bc release` or `-bc devmode` to select a program configuration. `--debug`,
+Use `-bc release` or `-bc safe` to select a program configuration. `--debug`,
 `--test-file`, `--test-tag`, `--run-arg`, `--frames`, and other compiler options are forwarded.
 `python tools/tool.py scripts smoke` recognizes a script's imports and setup, then runs its native executable
 with the smoke frame budget, isolation arguments, and executable timeout.
@@ -488,7 +488,7 @@ For a native 1080p performance check, supply `--width 1920 --height 1080 --media
 and `--stall-ms 0 --max-missed-frames 2`. The source must itself be 1920 by 1080 and contain the
 440 Hz reference sound. The run reports fresh and repeated slots, readback and encoder work,
 queue wait, and sound losses; the missed-slot budget makes a throughput regression fail.
-Use `--devmode-compiler` to drive the same Release program with the devmode compiler.
+Use `--safe-compiler` to drive the same Release program with the checked compiler.
 Use `--capture-mode monitor --width 3200 --height 1800 --duration 60` to record the
 monitor containing the browser fixture for one minute. `--capture-mode desktop` records
 every connected screen; both modes decode the first and last frames and report DXGI work
@@ -595,7 +595,7 @@ draw hundreds of frames each and take from half a minute to several minutes ther
 them, and Windows runs them with the others.
 
 ```text
-python tools/tool.py batches -bc devmode
+python tools/tool.py batches -bc safe
 python tools/tool.py batches -bc release --module std/prism --module apps/swagscope --workers 4
 python tools/tool.py batches --goldens
 python tools/tool.py batches --vulkan --module std/prism
@@ -632,7 +632,7 @@ python tools/tool.py std test video -bc release --test-tag stress
 python tools/tool.py coverage --configuration release --suite parity
 ```
 
-`--configuration devmode|release` selects the program preset for coverage. Goldens use Release.
+`--configuration safe|release` selects the program preset for coverage. Goldens use Release.
 The compatibility alias `fast` selects `functional`. The legacy `full` suite adds goldens in Release
 for `std` and `apps`. Use `--test-tag stress` with a workspace launcher to focus its scale cases.
 
@@ -644,7 +644,7 @@ Two campaigns own what the screen looks like, and they do not overlap.
 
 **Goldens render on CPU in Release.** A PNG golden is a CPU reference: only the CPU renderer draws
 the same pixels on every machine and Release is the canonical program configuration for both
-recording and comparison. DevMode does not compare against or generate golden snapshots; use it
+recording and comparison. Safe does not compare against or generate golden snapshots; use it
 for functional behavior and safety checks. A Release mismatch leaves `<name>.actual.png` to review
 and promote with `python tools/tool.py goldens accept`.
 
@@ -711,7 +711,7 @@ On Windows, run native scenarios on the normal interactive desktop:
 ```powershell
 python tools/tool.py apps test swagscope -bc release --test-file browsemedialibrary.swg --test-tag integration.application.journey --run-timeout 60
 python tools/tool.py apps test swagscope -bc release --test-file playrecentvideo.swg --test-tag integration.application.journey --run-timeout 60
-python tools/tool.py apps test swagcapture -bc devmode --test-file drawandundo.swg --test-tag integration.desktop.input --run-timeout 60
+python tools/tool.py apps test swagcapture -bc safe --test-file drawandundo.swg --test-tag integration.desktop.input --run-timeout 60
 python tools/tool.py std test gui -bc release --test-file presentation.win32.swg --test-tag integration.host.windows --run-timeout 60
 ```
 
@@ -754,10 +754,10 @@ clean offline Windows profile, opening the viewer fixtures without placing them 
 
 | Launcher | Purpose |
 | --- | --- |
-| `python tools/tool.py unittests [dm] [suite] [options...]` | Lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
-| `python tools/tool.py build [dm] [options...]` | Build the standard library, examples, applications, and reference |
-| `python tools/tool.py tests [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
-| `python tools/tool.py vault [dm]` | Build and run the Swag Vault integration in temporary storage |
+| `python tools/tool.py unittests [safe] [suite] [options...]` | Lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
+| `python tools/tool.py build [safe] [options...]` | Build the standard library, examples, applications, and reference |
+| `python tools/tool.py tests [safe] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
+| `python tools/tool.py vault [safe]` | Build and run the Swag Vault integration in temporary storage |
 
 The former backlog, third-party-notice, and native-import audits are retired. The compiler
 workspace suite still runs its standalone inputs, but no longer performs the repository's custom
@@ -772,9 +772,9 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 
 | Launcher | Purpose |
 | --- | --- |
-| `python tools/tool.py format [dm] [options...]` | Format sources in the Swag workspaces |
-| `python tools/tool.py docs [dm] [options...]` | Regenerate the standard-library and language-reference pages in `site/` |
-| `python tools/tool.py goldens [dm] test [options...]` | Run tests tagged `golden` with the program built as Release |
+| `python tools/tool.py format [safe] [options...]` | Format sources in the Swag workspaces |
+| `python tools/tool.py docs [safe] [options...]` | Regenerate the standard-library and language-reference pages in `site/` |
+| `python tools/tool.py goldens [safe] test [options...]` | Run tests tagged `golden` with the program built as Release |
 | `python tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` in the Swag workspaces |
 | `python tools/tool.py setup` | Configure the user environment for this checkout |
 | `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |

@@ -1097,7 +1097,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pairs, with maximum errors of 18.14 and 59.62 pixels. Separate XZ origins preserve all
   horizontal pairs and bound horizontal error to 0.006 pixel. Subtracting a host vertical
   origin before rounding also preserves all vertical pairs, with 0.00002 pixel error.
-  Release and DevMode report the same CPU projection results.
+  Release and Safe report the same CPU projection results.
 - Done when: Specify which catalogs, instance tables and histories can be shared. Verify
   mirrored views, minimaps, editor picking and elevation against local references. Report memory
   per view, projected error and additional shader or upload time.

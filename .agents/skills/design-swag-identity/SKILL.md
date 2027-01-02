@@ -360,7 +360,7 @@ Console output, diagnostics and documentation prose follow
 ## Verify
 
 1. Regenerate the assets and the site: `swc run -f tools/help/brand.swgs`, then
-   `python tools/tool.py docs dm`.
+   `python tools/tool.py docs safe`.
 2. Look at a page in both palettes and at a narrow width.
 3. Look at the mark at 16, 32 and 128 pixels. If the counters close up, the crop is wrong before
    the mark is.

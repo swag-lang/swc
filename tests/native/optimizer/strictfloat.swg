@@ -1,5 +1,5 @@
 // 'Swag.StrictFloat' withdraws what the build configuration lets the optimizer assume: the results are those of
-// 'devmode' in 'release' too.
+// 'safe' in 'release' too.
 #global private
 
 #[Swag.StrictFloat, Swag.NoInline]

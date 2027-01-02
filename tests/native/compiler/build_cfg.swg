@@ -28,11 +28,11 @@ else
     #assert(not #defined(Cfg.allocatorElectricMode))
     #assert(not #defined(Cfg.allocatorFillMemory))
 }
-#assert(Cfg.registeredConfigs == "devmode|release|release-safe")
-#assert(Cfg.backend.optimLevel == (#cfg == "devmode" ? Swag.Build.BackendOptimLevel.O1 : Swag.Build.BackendOptimLevel.O2))
+#assert(Cfg.registeredConfigs == "safe|release")
+#assert(Cfg.backend.optimLevel == Swag.Build.BackendOptimLevel.O2)
 #assert(#safety(Swag.SafetyWhat.Expect) == (#cfg != "release"))
 #assert(#safety(Swag.SafetyWhat.Null) == (#cfg != "release"))
-#static if #cfg == "release-safe"
+#static if #cfg == "safe"
 {
     #assert(not Cfg.backend.math.noNaN and not Cfg.backend.math.noInf)
 }
@@ -45,14 +45,14 @@ else
 // BuildCfg fields are valid at runtime
 #test
 {
-    Swag.require(Cfg.registeredConfigs == "devmode|release|release-safe")
+    Swag.require(Cfg.registeredConfigs == "safe|release")
     Swag.require(Cfg.backendKind != Swag.Build.BackendKind.None)
     Swag.require(Cfg.moduleVersion >= 0_u32)
     Swag.require(Cfg.moduleRevision >= 0_u32)
     Swag.require(Cfg.moduleBuildNum >= 0_u32)
 }
 
-#static if #cfg == "release-safe"
+#static if #cfg == "safe"
 {
     struct GuardedLateSlot { late value: *s32 }
 

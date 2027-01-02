@@ -348,7 +348,7 @@ struct Program
 // The most the expressions and the declarations under way can weigh, which bounds the native stack.
 //
 // The parser bounds what nests inside delimiters, but neither a long chain of operators and accesses nor one of
-// declarations that need each other. A thread has 8 MB: written by the `devmode` compiler, the worst
+// declarations that need each other. A thread has 8 MB: written by the `safe` compiler, the worst
 // chain, one of calls, needs 3.6 KB for each unit, and this limit leaves a fifth of the stack free.
 const DepthLimit = 1792_u32
 

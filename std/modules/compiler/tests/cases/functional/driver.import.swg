@@ -68,7 +68,7 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
                 #main { Swag.print(f() == 12 and bigger(6) == 7 and color() == .Green ? "right\\n" : "wrong\\n") }
 
                 """)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let actual = work.run(Format.toString("run -w w -m alpha -bc %", configuration))
         requirePart(actual, "right\nrun ok: jit\nmodule ok: alpha, 3 files\nworkspace ok: w [alpha], 3 modules\n")

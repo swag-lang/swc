@@ -3,10 +3,10 @@
 Usage: tool.py swc [build|check|package|package-apps|published] [--base FILE] [--output DIR]
 
 build    The base compiler builds the current sources, then each result builds them again until two
-         results in a row are identical. That one becomes `release/swc`, and builds `devmode/swc`.
+         results in a row are identical. That one becomes `release/swc`, and builds `safe/swc`.
 check    Build, then run the tests of the compiler module with the result.
 package  Build, check, then write the files of a release: the compiler for both systems, the applications
-         for this one, in release and in devmode, and the file that pins the next base.
+         for this one, in release and in safe, and the file that pins the next base.
 package-apps  Build, then write the applications for this system, with the version of the sources. Run it
          on the other system, on the commit of the release.
 published  Once the release is public, pin it as the base and give the sources the next build number.
@@ -225,7 +225,7 @@ def build_generations(base, output, origin='-dev'):
         raise ValueError(f'{GENERATIONS} generations gave no two identical compilers in a row')
     release = program(output / 'release')
     install(compiler, release)
-    install(build(release, output / 'stage-devmode', 'devmode', origin=origin), program(output / 'devmode'))
+    install(build(release, output / 'stage-safe', 'safe', origin=origin), program(output / 'safe'))
     print(f'ready {release}', flush=True)
     return release
 
@@ -334,7 +334,7 @@ def write_entries(target, name, chosen, programs):
 def archive_jobs(directory, version, system, configuration, app, files):
     """Return the archive to write for `app`.
 
-    Installed programs look for their update by this name: `<app>-<version>-<system>-x86_64[-devmode]`, with `.zip`
+    Installed programs look for their update by this name: `<app>-<version>-<system>-x86_64[-safe]`, with `.zip`
     for Windows and `.tar.gz` for Linux. Changing it strands the versions already published.
     """
     suffix = '' if configuration == 'release' else '-' + configuration
@@ -349,12 +349,12 @@ def package_programs(compiler, output, version, system_builds):
     jobs = []
     library = library_files() if system_builds else []
     for system in {system: None for system, _ in system_builds}:
-        # `devmode/swc` finds the runtime and the modules in the folder above it.
-        checked = [(path, 'devmode/' + name) for path, name in program_files(system_builds[system, 'devmode'])]
+        # `safe/swc` finds the runtime and the modules in the folder above it.
+        checked = [(path, 'safe/' + name) for path, name in program_files(system_builds[system, 'safe'])]
         files = [*program_files(system_builds[system, 'release']), *checked, (guide('swag', version, texts), 'README.md'), *library]
         target, name, files, _ = archive_jobs(directory, version, system, 'release', 'swag', files)
         jobs.append((target, name, files, {'swc'}))
-    for configuration in ('release', 'devmode'):
+    for configuration in ('release', 'safe'):
         # An application evaluates code of its system while it compiles, so each system builds its own.
         subprocess.run([str(compiler), 'build', '--workspace', str(ROOT / 'apps'), '-bc', configuration], cwd=ROOT,
                        stdout=subprocess.DEVNULL, check=True)
@@ -382,7 +382,7 @@ def package(compiler, output, version, origin):
     pin = {'tag': tag, 'build': int(version.rsplit('.', 1)[1]), 'assets': {}}
     builds = {}
     for system in SYSTEMS:
-        for configuration in ('release', 'devmode'):
+        for configuration in ('release', 'safe'):
             place = output / f'stage-{system}-{configuration}'
             shutil.rmtree(place, ignore_errors=True)
             source = build(compiler, place, configuration, system, origin)

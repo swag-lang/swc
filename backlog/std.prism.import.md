@@ -400,7 +400,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Next: Repeat the texture replay on Windows and with eight runtime workers. Vary the SWC
   build, cooker version, simplifier, target format and decoder independently, and audit mesh
   recipe records for padding, byte order and floating point differences.
-- Evidence: CPU texture keys and packs matched across source roots, Linux Release and DevMode
+- Evidence: CPU texture keys and packs matched across source roots, Linux Release and Safe
   builds and one, two or four runtime workers. BC5/BC4 normal packs share a key across unused
   fallback formats. Several mesh recipe parameters use the bytes of native records.
 - Done when: Report the changed key component and byte differences per product. Require

@@ -729,13 +729,13 @@ private const ListSource = """
 // Nothing is left without code when the declaration of a function is what brings those of the attributes.
 #test
 {
-    for isDevmode in [false, true]
+    for isChecked in [false, true]
     {
         expectOutput("""
             #[Swag.BorrowSummary(0)]
             func same(p: *s32)->*s32 => p
             #main { var v = 3
                 Swag.print(deref same(ref v)) }
-            """, "3", {isDevmode: isDevmode})
+            """, "3", {isChecked: isChecked})
     }
 }

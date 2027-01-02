@@ -164,7 +164,7 @@ private const Source = """
         #test { Swag.require(last == 3) }
 
         """
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         var work: DriverWorkspace
         work.add("t.swg", Source)
@@ -213,11 +213,11 @@ private const Source = """
         }
 
         """)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let actual   = work.run(Format.toString("run -f t.swg -bc %", configuration))
         let bytes    = cast([..] const u8, actual)
-        let isLooked = configuration == "devmode"
+        let isLooked = configuration == "safe"
         requirePart(actual, "42 ")
         requireNoPart(actual, "sanity_err")
         Swag.require(Utf8.contains(bytes, "command ok") != isLooked, actual.toString())

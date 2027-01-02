@@ -275,7 +275,7 @@ Operating-system integrations, including native accessibility and input methods,
 - Evidence: `--light --palettes` selects the neutral Light variant of `gui10`, whose system-blue
   accent is expected. The report of a selector changing on first pointer motion needs a frame
   capture with the Encre variant selected.
-- Next: run `python tools/tool.py examples dm run gui10 --run-arg=--swagdark --run-arg=--palettes`.
+- Next: run `python tools/tool.py examples safe run gui10 --run-arg=--swagdark --run-arg=--palettes`.
   Compare the first frame and the first pointer-triggered paint for selector, caption and ground.
 - Done when: a reproducible mismatch has a regression and fix, or matching frames retire the lead.
 
@@ -400,7 +400,7 @@ Operating-system integrations, including native accessibility and input methods,
 
 - Tags: #bug #test #investigate #rendering #linux #image
 - Evidence: `theme.rasters.swg` rasterizes `theme/widgets.svg` and `theme/icons.svg` and compares
-  the result with the shipped PNG derivatives. On a Linux DevMode test build the widget rasters
+  the result with the shipped PNG derivatives. On a Linux Safe test build the widget rasters
   differ by up to 64 levels (rows 180 to 309 at scale 1) and the 20 and 28 pixel icon rasters by up
   to 8, while the 16, 24, 32, 40 and 48 pixel icon rasters match. Regenerating the 20 pixel set on
   Linux moved the search arrows of `viewer.hex.search-inspector` by 4 levels, so the shipped files
@@ -462,7 +462,7 @@ Operating-system integrations, including native accessibility and input methods,
 ### std.gui.076 — Stop the loop of `Wnd.destroyNow` in release
 
 - Tags: #bug #crash #robustness #api
-- Evidence: in release, `Wnd.destroyNow` loops for ever on a window that waits to be destroyed, where devmode asserts.
+- Evidence: in release, `Wnd.destroyNow` loops for ever on a window that waits to be destroyed, where safe asserts.
 - Next: reduce it to a test, then make both configurations report the misuse the same way.
 - Done when: a test covers the call, and no configuration loops.
 
@@ -498,7 +498,7 @@ Operating-system integrations, including native accessibility and input methods,
   send the chord through `routeUnhandledKey`, and let `hookOnEvent` call `updateShortcuts({})` when
   the `CommandEvent` arrives, then add 64 texts of 32 characters to a list. `event.id` has changed:
   it has other bytes in place of the first ones. Then copy the identifier before the dispatch.
-- Done when: this test passes in `release` and in `devmode`.
+- Done when: this test passes in `release` and in `safe`.
 
 ### std.gui.080 — Let a handler change a menu that asks for its state
 
@@ -507,7 +507,7 @@ Operating-system integrations, including native accessibility and input methods,
   that changes the menu releases the item, and the loop writes the answer in it.
 - Next: write the test. Put four items in a menu, let `hookOnEvent` call `clear` and then `addItem`
   on the menu at its first state event, and call `updateState`. It stops with `value is null` in
-  `release`, and in `devmode` the check of borrowed storage names the call of
+  `release`, and in `safe` the check of borrowed storage names the call of
   `sendComputeCommandStateEvent`. Then keep the identifier apart, and find the item again after
   each event.
 - Done when: this test passes in both configurations, and the new items also get their state.

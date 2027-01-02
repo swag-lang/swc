@@ -48,7 +48,7 @@ private func selfState()->SelfUpdateState
 // ever downloaded or replaced. A replacement that a previous run left unfinished is ended here.
 //
 // The archive is the asset named `<application>-<version>-<system>-x86_64.zip` on Windows or
-// `.tar.gz` on Linux, with `-devmode` before the extension in a `devmode` build. It holds its files
+// `.tar.gz` on Linux, with `-safe` before the extension in a `safe` build. It holds its files
 // directly or under one folder.
 //
 // ```swag

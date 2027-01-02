@@ -1,0 +1,1 @@
+I am taking only std/modules/audio/tests/cases/functional/voice.position.swg as a low-risk strict probe based on the scout survey; no audio implementation/API edits and no .008 changes planned. Please flag an exact collision.

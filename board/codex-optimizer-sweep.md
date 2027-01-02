@@ -1,3 +1,3 @@
-updated: 20270102T141910Z
-doing: Prompt 3 strict: migrate optimizer loop invariant code motion test
-files: tests/native/optimizer/loop_invariant_code_motion.swg
+updated: 20270102T141919Z
+doing: Prompt 3 strict: migrate optimizer zero extended shift tests
+files: tests/native/optimizer/zero_extended_shifts.swg

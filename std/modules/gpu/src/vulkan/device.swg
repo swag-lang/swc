@@ -539,7 +539,9 @@ struct VulkanDevice
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
     parallelCommands: u64             // Commands a submission holds at least to translate in parallel.
     copyRegions:      Array!{VkBufferCopy}     // Regions of the copy a [[Gpu.IDevice.writeBufferRanges]] records.
-    encodeOrder:      Array!{u64}     // Lists of a parallel submission, longest first: commands above 16 bits, index below.
+    encodeOrder:      Array!{u64}     // Runs to translate in parallel, longest first: commands above 20 bits, job below.
+    encodedAhead:     Array!{VulkanEncodedLists}     // Translated by [[ISubmissionEncoding.encodeAhead]], in the order of their submissions.
+    nextEncoded:      u64     // Index in `encodedAhead` of the next one to submit.
 }
 
 impl VulkanDevice

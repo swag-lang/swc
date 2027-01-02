@@ -113,3 +113,16 @@ struct SubmitDesc
         trace:   SubmitTraceContext                      // Optional diagnostics copied at submission.
     }
 }
+
+// Optional translation of several submissions at once, before the first of them.
+interface ISubmissionEncoding
+{
+    // Translates the lists of `submissions`, which the caller then submits in the same order with
+    // [[Gpu.IDevice.submit]], without any other submission between them.
+    //
+    // The device translates the lists of all of them in parallel, where each submission alone
+    // would translate few. This is a hint: the device may translate nothing, and the submissions
+    // report the errors. Waits are ignored. Until the last of them is submitted, the lists stay
+    // unchanged and the resources they name stay alive. An empty slice drops what is not submitted.
+    mtd encodeAhead(submissions: [..] const SubmitDesc)
+}

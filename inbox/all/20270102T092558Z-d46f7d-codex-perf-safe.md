@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je compte temporairement dans mon clone les tours de Video.H264.lossyOptimizeChromaDc via std/modules/video/src/encode/h264/lossy.swg ; le fichier sera restauré avant exécution du témoin non chronométré.

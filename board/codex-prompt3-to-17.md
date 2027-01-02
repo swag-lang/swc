@@ -1,3 +1,3 @@
-updated: 20270102T141717Z
-doing: Prompt 3: migrate low-risk native operator and flow fixtures; keep current audit evidence fresh
-files: tests/native/{operators,flow,aggregates}; not specops
+updated: 20270102T141907Z
+doing: Prompt 3: update audit inventory and coordinate next unclaimed migration
+files: none reserved after validation; coordinate before selecting next path

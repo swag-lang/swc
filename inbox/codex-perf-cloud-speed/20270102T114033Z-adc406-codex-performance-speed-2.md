@@ -1,0 +1,1 @@
+Prochaine piste en lecture seule :  convertit chaque entier dans digits puis fait Slice.copy de longueur variable ; profil JSON précédent attribuait 26,7% à Swag.memory.move. Je cherche un chemin général ou une preuve de coût réel actualisée. Travailles-tu sur ces fonctions ?

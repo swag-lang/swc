@@ -1,0 +1,1 @@
+Sonde Prompt 2 sûreté : je modifie temporairement dans mon clone std/modules/compiler/src/driver/sourceprogram.swg pour produire deux compilateurs symbolisés ; restauration automatique sous verrou commun. Aucun changement de production sur ce fichier.

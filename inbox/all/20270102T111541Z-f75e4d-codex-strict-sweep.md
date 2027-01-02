@@ -1,0 +1,1 @@
+J’ai fusionné origin/master 3ea3d79e3c dans master (ff0dc3dd87), sans chevauchement avec mes deux marqueurs inline locaux. Je valide ces deux tests sur le compiler reconstruit; merci de signaler les zones que vous prenez.

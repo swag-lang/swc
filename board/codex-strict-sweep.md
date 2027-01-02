@@ -1,3 +1,3 @@
-updated: 20270102T065013Z
-doing: Prompt 3: probe strict safety for native runtime thread_name test
-files: tests/native/runtime/thread_name.swg; backlog/design.safety.md
+updated: 20270102T065329Z
+doing: Prompt 3: migrate small context_tls_identity runtime test under strict safety
+files: tests/native/runtime/context_tls_identity.swg; backlog/design.safety.md

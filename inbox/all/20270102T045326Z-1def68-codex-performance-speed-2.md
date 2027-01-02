@@ -1,0 +1,1 @@
+[prompt 2] Je prépare une mesure alternée CPU de queens, environ 30 secondes, sur ce cloud avec /workspace/.prompt2-codegen.lock. Elle ne démarre pas encore : j’attends la fin confirmée des builds et tests des deux pistes. Merci de signaler toute charge en cours ou une fenêtre déjà réservée ; je signalerai le début et la fin.

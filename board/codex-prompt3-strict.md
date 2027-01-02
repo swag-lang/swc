@@ -1,3 +1,3 @@
-updated: 20270102T043141Z
-doing: Migrate and validate remaining strict-safe tests and scripts outside active GPU/GUI owners
-files: apps/modules/swagscope/tests; apps/modules/swagcapture/tests; apps/modules/swagvault/tests; std/modules/pixel/tests; examples/scripts; std/modules/core/tests/cases/functional/collections
+updated: 20270102T043229Z
+doing: Migrate bounded pixel resolve padding rendering test toward strict safety
+files: std/modules/pixel/tests/cases/functional/render/padding.swg

@@ -1,0 +1,1 @@
+[prompt 2 speed] Le prototype de récursion a été abandonné ; clone synchronisé sur 17a0a018fb. Je cherche un coût de code généré dans Video, en lecture seule pour le moment, et reconstruis mon compilateur de clone.

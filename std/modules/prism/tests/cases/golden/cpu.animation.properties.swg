@@ -73,6 +73,7 @@ func addRamp(clip: *Animation, target: u32, path: AnimationPath, rest, end: [..]
 
     let camera = orbit(ref scene, 20, 30, 0.75)
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let animation = AnimationRig.create(ref scene)
@@ -123,6 +124,7 @@ impl GoldenRig
     mtd renderStill(scene: *const Scene, camera: OrbitCamera, size: u32)->Pixel.Image fail
     {
         try .renderer.upload(scene)
+        settleUploadedImages(.renderer)
         var world: RenderWorld
         world.extract(scene)
         return try .frame(ref world, camera, size, size)

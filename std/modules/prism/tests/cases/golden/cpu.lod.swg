@@ -81,6 +81,7 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
     renderer.settings = cpuRenderSettings()
     renderer.setMeshLevelFade(0)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     let target = expect rig.gpu.createTarget({width: LodSize, height: LodSize})
     defer rig.gpu.destroyTarget(target)
 

@@ -13,6 +13,7 @@ func renderRoom(scene: *const Scene, time: f32)->Pixel.Image fail
     defer rig.close()
     rig.renderer.settings = giCaseSettings({fixture: "", golden: "", exposure: 6, environment: 0, reflections: false}, true)
     try rig.renderer.upload(scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(scene)
     let animation = AnimationRig.create(scene)

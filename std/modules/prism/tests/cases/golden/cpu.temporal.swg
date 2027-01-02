@@ -11,6 +11,7 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
     var result: #returntype
     rig.renderer.settings = settings
     expect rig.renderer.upload(scene)
+    settleUploadedImages(rig.renderer)
     var world: Prism.RenderWorld
     world.extract(scene)
     for frame in count
@@ -54,6 +55,7 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
     plain.screenSpace.enabled = false
     rig.renderer.settings     = plain
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let still = expect rig.frame(ref world, orbit(ref scene, 40, 20), 64, 64)

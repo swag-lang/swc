@@ -30,6 +30,7 @@ func spinClip()->Animation
 func renderPoses(rig: *GoldenRig, scene: *Prism.Scene, camera: Prism.OrbitCamera, times: [..] const f32, name: string)
 {
     expect rig.renderer.upload(scene)
+    settleUploadedImages(rig.renderer)
     var world: Prism.RenderWorld
     world.extract(scene)
     let animation = AnimationRig.create(scene)

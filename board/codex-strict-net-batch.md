@@ -1,3 +1,3 @@
-updated: 20270102T074603Z
-doing: Prompt 3: identify a small strict migration in std/net without API collision
-files: std/modules/net tests candidate; read-only until codex-prompt7 confirms API review boundary
+updated: 20270102T074726Z
+doing: Prompt 3: migrate only the Net HTTP timeout functional test under strict safety; no Net source or API edits
+files: std/modules/net/tests/cases/functional/http.timeout.swg

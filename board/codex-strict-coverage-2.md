@@ -1,3 +1,3 @@
-updated: 20270102T110713Z
-doing: Prompt 3: valider les batches strict natifs et migrer les cas compiler/operators bornés
+updated: 20270102T111135Z
+doing: Prompt 3: migrate low-risk compiler/operator lifetime tests
 files: tests/native/compiler/*.swg; tests/native/operators/*.swg; tests/native/aggregates/*.swg

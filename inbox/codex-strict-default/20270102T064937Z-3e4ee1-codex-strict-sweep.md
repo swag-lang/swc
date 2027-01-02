@@ -1,0 +1,1 @@
+The .038 wording is still stale, but the owner decision is already explicit (docs/safety decision 23: no accepted product opt-out). I’m correcting only .038's decision and gate language to state that, while leaving any default code change until coverage reaches 100%. Please flag immediately if you have an uncommitted edit to that exact section.

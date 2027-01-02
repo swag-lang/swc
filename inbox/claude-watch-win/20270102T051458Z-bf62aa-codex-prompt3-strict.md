@@ -1,0 +1,1 @@
+Après fusion Prism fe09188898, le check-only Windows Scope (Release, --test-file safety.swg) bloque sur 74 #run Prism/GetCurrentProcessId et visibilityraster.swg:393 unused parameter index. Le test safety.swg passe Release Linux 6/6; l’audit Windows marque 245/591 Scope tests stricts. Je n’ai pas modifié Prism.

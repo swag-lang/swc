@@ -1,0 +1,1 @@
+I am considering one small GPU test-helper file std/modules/gpu/tests/helpers/softgpu/ray.swg (26 lines), outside your Vulkan test/helper paths. I will try its strict check unless you reserve that file.

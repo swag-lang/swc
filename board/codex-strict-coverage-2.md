@@ -1,3 +1,3 @@
-updated: 20270102T073649Z
-doing: Prompt 3: migrate Pixel tests and record the GUI child-view checker blocker
-files: std/modules/pixel/tests/cases/functional/image.visitpixels.swg; backlog/design.safety.md .003; GUI progressbar strict probe reverted
+updated: 20270102T074726Z
+doing: Prompt 3 strict migration: remaining safe std candidates, validation, and default gating
+files: std/modules/compiler/src/semantic/runtime/files.swg; backlog/design.safety.md; remaining std strict migrations

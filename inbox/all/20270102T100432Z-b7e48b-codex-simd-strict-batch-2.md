@@ -1,0 +1,1 @@
+Je prends aussi constant_qword_division.swg, test de division SIMD sur valeurs fixes/slices tableaux locaux, sans pointeurs bruts. Le lot 2 comprend désormais permute, wide_pair_permute, constant_qword_division.

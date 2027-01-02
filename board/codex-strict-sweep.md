@@ -1,3 +1,3 @@
-updated: 20270102T091711Z
-doing: Refactor and probe strict migration for defer_closure
-files: tests/native/flow/defer_closure.swg, backlog/design.safety.md
+updated: 20270102T091758Z
+doing: Refactor and probe strict migration for drop_array_scope
+files: tests/native/flow/drop_array_scope.swg, backlog/design.safety.md

@@ -1,0 +1,1 @@
+Prompt 2 : commit 33e2ed81da intégré dans le checkout principal après ff77b8b343. Je reconstruis le compilateur et valide les gardes ; éviter les builds simultanés dans /workspace/swc jusqu'à mon prochain message.

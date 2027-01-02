@@ -48,6 +48,7 @@ struct Texts
     ui_GoToColumn:          string = "Go to Column %"
     cmd_GoToSourceRow:      string = "Go to Source Row…"
     cmd_GoToColumn:         string = "Go to Column…"
+    cmd_MoveCell:           string = "Move Current Cell"
     ui_FilterContains:      string = "% contains %"     // Chip of a filter: a column and the text looked for.
     ui_FilterExcludes:      string = "% without %"
     ui_FilterEmpty:         string = "% is empty"

@@ -401,6 +401,14 @@ private impl IWnd for Panel
         .fileVersion = loaded.fileVersion
         .grid.exchangeDocument(ref loaded.document)
         .grid.doc.reportFailure = func|view = me|(reason) { view.services.failed(view, reason) }
+        .grid.doc.reportChange  = func|view = me|()
+        {
+            // Nothing decoded from the former bytes stays on screen.
+            view.inspectorView.headline.clear()
+            view.inspectorView.caption.clear()
+            view.inspectorView.invalidate()
+            view.grid.invalidate()
+        }
 
         // A recognized format says in which order its numbers are written, so the values read that
         // way from the start.

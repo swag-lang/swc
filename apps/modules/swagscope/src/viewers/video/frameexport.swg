@@ -64,7 +64,7 @@ impl Panel
         .frameExportPath = path
         .frameExport.submit(func|view = me, index|()->Image fail
         {
-            let image = try decodeShownFrame(view.openFileName, index)
+            let image = try decodeShownFrame(view.openFileName, index, view.requestedProgram)
             let path  = view.frameExportPath.toString()
             if not path.count
             {

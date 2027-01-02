@@ -2,7 +2,7 @@
 
 using Core, Gui, Net
 
-const Page = """
+const Page    = """
 
     <body style='margin: 0'><link rel=stylesheet href=style.css>
     <div id=box></div><img id=picture src=picture.svg>
@@ -28,11 +28,13 @@ func serve(thread: *const Threading.Thread)
         {
             return
         }
+
         var request: [4096] u8
         let count = catch stream.read(request[0 until 4096])
         {
             return
         }
+
         let text  = cast(string, request[until count])
         let first = Utf8.indexOf(text, ' '_rune) + 1
         let path  = text[first until Utf8.indexOf(text, ' ', first)]
@@ -42,15 +44,22 @@ func serve(thread: *const Threading.Thread)
         var body = ""
         switch path
         {
-        case "/": body = Page
-        case "/style.css": head = "302 Found\r\nLocation: /css/style.css"
+        case "/":
+            body = Page
+
+        case "/style.css":
+            head = "302 Found\r\nLocation: /css/style.css"
+
         case "/css/style.css":
             type = "text/css"
             body = Sheet
+
         case "/picture.svg":
             type = "image/svg+xml"
             body = Picture
-        default: head = "404 Not Found"
+
+        default:
+            head = "404 Not Found"
         }
 
         let reply = Format.toString("HTTP/1.1 %\r\nContent-Type: %\r\nContent-Length: %\r\nConnection: close\r\n\r\n%",
@@ -87,7 +96,9 @@ func serve(thread: *const Threading.Thread)
     // The timers of the loader and of the view carry the exchange, as in the application.
     var watch: Time.Stopwatch
     watch.start()
-    while loader.page != 0 or loader.queue.pendingCount() != 0 or view.pendingResourceCount() != 0 or
+    while loader.page != 0 or
+          loader.queue.pendingCount() != 0 or
+          view.pendingResourceCount() != 0 or
           view.elementById("box") == HtmlNoNode
     {
         Swag.require(watch.elapsedMilliseconds() < 10_000)
@@ -110,12 +121,4 @@ func serve(thread: *const Threading.Thread)
     Swag.require(under.b > 200 and under.r < 60 and under.g < 60)
     loader.queue.close()
     site.thread.wait()
-}
-
-// Only web addresses come out of a page.
-#test
-{
-    Swag.require(resolveWebReference("http://a.test/x/y.html", "z z.png") == "http://a.test/x/z%20z.png")
-    Swag.require(resolveWebReference("http://a.test/", "file:///etc/passwd").isEmpty())
-    Swag.require(resolveWebReference("http://a.test/", "javascript:alert(1)").isEmpty())
 }

@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 #[Swag.NoInline]
 func failLiteralInteger() fail { fail 7 }

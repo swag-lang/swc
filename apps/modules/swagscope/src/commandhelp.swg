@@ -136,6 +136,7 @@ func commandHelp(id: string)->string
     case "scope.table.copyRowsNames":               return appStrings().help_TableCopyRowsNames
     case "scope.table.goToSourceRow":               return appStrings().help_TableGoToSourceRow
     case "scope.table.goToColumn":                  return appStrings().help_TableGoToColumn
+    case "scope.table.moveCell":                    return appStrings().help_TableMoveCell
     case "scope.table.thenByColumn":                return appStrings().help_TableThenByColumn
     case "scope.table.removeSort":                  return appStrings().help_TableRemoveSort
     case "scope.table.clearSort":                   return appStrings().help_TableClearSort
@@ -321,6 +322,7 @@ func commandHelp(id: string)->string
     case "scope.pdf.rotateClockwise":               return appStrings().help_PdfRotateClockwise
     case "scope.pdf.rotateCounterClockwise":        return appStrings().help_PdfRotateCounterClockwise
     case "scope.pdf.presentation":                  return appStrings().help_PdfPresentation
+    case "scope.pptx.presentation":                 return appStrings().help_SlideShow
     case "scope.pdf.zoomMenu":                      return appStrings().help_PdfZoomMenu
     case "scope.pdf.copyText":                      return appStrings().help_PdfCopyText
     case "scope.pdf.selectPage":                    return appStrings().help_PdfSelectPage
@@ -451,6 +453,7 @@ func commandHelp(id: string)->string
     case "scope.search.mode.filter":                return appStrings().help_SearchModeFilter
     case "scope.video.setSpeed":                    return appStrings().help_VideoSetSpeed
     case "scope.video.selectAudioTrack":            return appStrings().help_VideoSelectAudioTrack
+    case "scope.video.selectProgram":               return appStrings().help_VideoSelectProgram
     case "scope.video.selectSubtitle":              return appStrings().help_VideoSelectSubtitle
     case "scope.video.setVolume":                   return appStrings().help_VideoSetVolume
     case "scope.video.subtitleStyle":               return appStrings().help_VideoSubtitleStyle
@@ -481,6 +484,7 @@ func commandHelp(id: string)->string
     case "scope.video.nextChapter":                 return appStrings().help_VideoNextChapter
     case "scope.video.playbackHelp":                return appStrings().help_VideoPlaybackHelp
     case "scope.video.audioTrack":                  return appStrings().help_VideoAudioTrack
+    case "scope.video.program":                     return appStrings().help_VideoProgram
     case "scope.video.tracks":                      return appStrings().help_VideoTracks
     case "scope.video.speed":                       return appStrings().help_VideoSpeed
     case "scope.video.options":                     return appStrings().help_VideoOptions

@@ -724,6 +724,74 @@ func readBroadcastMetadata(stream: *File.FileStream)->BroadcastMetadata fail
         version: Math.readLittleEndian!{u16}(bytes, 346)}
 }
 
+// Reads the title, artist and album of the `LIST/INFO` chunks into the fields still empty. A list
+// larger than `TagSizeLimit`, or a field that overruns its list, is left out.
+internal func readInfoTags(stream: *File.FileStream, tags: *SoundTags) fail
+    where ends tags
+{
+    // The format states no encoding: UTF-8 when the bytes are valid, ISO-8859-1 otherwise.
+    func readText(bytes: [..] const u8)->String
+    {
+        var length = 0_u64
+        while length < bytes.count and bytes[length] != 0
+        {
+            length += 1
+        }
+
+        var text = String.from(cast(string, bytes[until length]))
+        if not Utf8.isValid(text.toString())
+        {
+            text.clear()
+            for byte in bytes[until length]
+            {
+                text += cast(rune, byte)
+            }
+        }
+
+        return String.from(Latin1.trim(text.toString()))
+    }
+
+    try stream.seek(.Begin, 0)
+    let layout = try readLayout(stream)
+    for chunk in layout.markerChunks where chunk.id == ChunkID.SND_WAV_FOURCC_LIST and chunk.size >= 4 and chunk.size <= TagSizeLimit
+    {
+        var bytes: Array!{u8}
+        bytes.resize(chunk.size)
+        if not (try stream.readExactAt(chunk.offset, bytes.toSlice())) or cast(string, bytes[until 4]) != "INFO"
+        {
+            continue
+        }
+
+        var offset = 4_u64
+        while offset + 8 <= bytes.count
+        {
+            let id   = cast(string, bytes[offset until offset + 4])
+            let size = cast(u64, Math.readLittleEndian!{u32}(bytes.toSlice(), offset + 4))
+            offset += 8
+            if size > bytes.count - offset
+            {
+                break
+            }
+
+            var field: maybe *String
+            switch id
+            {
+            case "INAM": field = ref tags.title
+            case "IART": field = ref tags.artist
+            case "IPRD": field = ref tags.album
+            }
+
+            if field and field.isEmpty()
+            {
+                deref field = readText(bytes[offset until offset + size])
+            }
+
+            // An odd-sized field has one padding byte.
+            offset += size + (size & 1)
+        }
+    }
+}
+
 // Indexes the blocks of an ADPCM `data` chunk as a streamed packet sound.
 //
 // Every block decodes to what its bytes hold, the final one included, so the duration counts

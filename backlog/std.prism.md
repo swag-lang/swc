@@ -2122,11 +2122,23 @@ window samples the scene texture directly. Headless callers can request CPU read
   primitive cannot share one indirect draw either: each has its own vertex and index buffers.
 - Outcome: `prepareClusterDraws` took 1.03 ms on that frame: preparing the cut buffers 0.27, shadow buckets and
   records 0.21, camera gates 0.15, feedback 0.08, cluster buckets 0.07, classic buckets 0.06, the rest 0.19. The
-  relocation of the gate and shadow records read the mapped upload memory back; without these reads, the
-  preparation of the buffers takes about half the time.
-- Next: lower the cost of the shadow buckets and of the camera gates, which are decided again each frame even when
-  neither the residency nor the pipelines changed. Look for other reads of mapped upload memory.
-- Done when: `submit` and `draw slots` are measured again on this scene, and what remains has a known cause.
+  relocation of the gate and shadow records read the mapped upload memory back. Without these reads it takes
+  24 us instead of 210 to 240, alternated in one process over two runs.
+- Correction: the first evidence above was taken while other programs ran on the machine. At `1bbe0a6cfa` with
+  none beside it, the same scene takes 3.8 ms of CPU still and 4.1 moving, 0.8 of it for the image readback of
+  the bench, against 6.0 ms of GPU: the GPU bounds it. `submit` takes 0.8 ms and `draw slots` 0.6 to 0.7.
+- Evidence: the submission, 0.82 ms, is 0.47 for the parallel translation, 0.22 in the native submission and the
+  rest in the checks, uploads and states of the four submissions. The longest list, 2850 commands, translates in
+  0.24 ms, so splitting lists would not shorten the pass much.
+- Evidence: 2027-01-02, RTX 4050 laptop, Release, Medium, 1920x1080, still camera, three alternated runs of each
+  variant. Recording one barrier before each indirect step of the GPU pass `cluster cut` instead of three, by letting
+  a shader write also reach the indirect arguments, brings nothing: 0.44 ms before and 0.46 after on Sponza, 0.60 and
+  0.595 on Bistro. The control pass `bloom` was 5% slower in the Sponza runs of the variant, so the difference there
+  is the clock of the GPU. The change was dropped.
+- Next: nothing urgent. The pipelines of the camera gates depend on about twenty renderer states, so keeping them
+  from one frame to the next risks a stale draw for about 0.1 ms.
+- Done when: a scene bounded by the CPU on a quiet machine shows `submit` or `draw slots` among its longest jobs,
+  and its cause is removed, or no such scene is found in `filesamples`.
 
 ## Previous entry identifiers
 

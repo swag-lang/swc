@@ -1,5 +1,5 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, ID3v1 trailers of MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, and optional Broadcast Wave fields.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, ID3v1 trailers of MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, the title, artist and album of the RIFF WAVE LIST/INFO chunk, and optional Broadcast Wave fields.
 //! Not supported: ID3v1 genres and comments, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
 //! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
@@ -97,7 +97,9 @@ impl SoundTags
                                  .disc.isEmpty() and
                                  .genre.isEmpty()
 
-    // Reads descriptive tags from MP3 ID3v2 and ID3v1, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC.
+    // Reads descriptive tags from MP3 ID3v2 and ID3v1, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC, and
+    // the title, artist and album of the `LIST/INFO` chunk of a RIFF WAVE file. That text is read as
+    // UTF-8, or as ISO-8859-1 when it is not valid UTF-8.
     //
     // A chained Ogg file gives the tags of its first recording. [[Audio.SoundLink.readTags]] reads
     // those of the others.
@@ -140,9 +142,18 @@ impl SoundTags
             return result
         }
 
-        if flags.has(.BroadcastWave) and Wav.startsWithFileMarker(head)
+        if Wav.startsWithFileMarker(head)
         {
-            result.broadcastWave = catch Wav.readBroadcastMetadata(ref file) orelse {}
+            if flags.has(.BroadcastWave)
+            {
+                result.broadcastWave = catch Wav.readBroadcastMetadata(ref file) orelse {}
+            }
+
+            catch Wav.readInfoTags(ref file, ref result)
+            {
+                return result
+            }
+
             return result
         }
 

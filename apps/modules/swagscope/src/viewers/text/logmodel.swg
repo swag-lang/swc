@@ -49,6 +49,7 @@ struct LogPrefix
     severityStart: u64
     severityEnd:   u64
     messageStart:  u64
+    messageEnd:    u64     // End of the message in its line.
     date:          Time.DateTime     // Meaningful when `calendar` names a kind of date. A yearless date has no year.
     timestamped:   bool     // Whether the line opens with a date, even one without a time of day.
 }
@@ -57,11 +58,19 @@ impl LogPrefix
 {
     mtd const isRecognized()->bool => .timestamped or .severity != .Unknown
 
-    // Reads a date, a severity, or both. A record keeps `calendar` at `None` when its date has no
+    // Reads a date, a severity, or both, from the start of a line or from the top-level fields of
+    // a JSON record that holds the line. A record keeps `calendar` at `None` when its date has no
     // time of day or does not exist, so nothing downstream has to invent a position in time.
     func parse(line: string)->LogPrefix
     {
         var result: #returntype
+        result.messageEnd = line.count
+        if line.count and line[0] == '{'
+        {
+            result.parseRecord(line)
+            return result
+        }
+
         var at = result.parseAlert(line)
         if not at
         {
@@ -126,6 +135,21 @@ private
         return value
     }
 
+    // The levels Bunyan and Pino write as numbers.
+    func numericSeverityOf(token: string)->LogSeverity
+    {
+        switch token
+        {
+        case "10":  return .Trace
+        case "20":  return .Debug
+        case "30":  return .Info
+        case "40":  return .Warning
+        case "50":  return .Error
+        case "60":  return .Fatal
+        default:    return .Unknown
+        }
+    }
+
     func severityOf(token: string)->LogSeverity
     {
         const LongestName = 8_u64
@@ -148,8 +172,166 @@ private
     }
 }
 
+// Where the value of a JSON member stands in its line, quotes excluded.
+private struct LogField
+{
+    start, end: u64
+    text:       bool     // Whether the value is a string.
+    found:      bool
+}
+
 private impl LogPrefix
 {
+    // Reads the level, time and message members of a one-line JSON record, such as those of
+    // Bunyan, Pino and structured loggers. The members are read up to where the line stops being
+    // well formed, so the truncated heading of a long record still gives the fields it holds.
+    // Values keep their source spelling, escape sequences included.
+    mtd parseRecord(line: string)
+    {
+        func skipSpaces(line: string, start: u64)->u64
+        {
+            var at = start
+            while at < line.count and (line[at] == ' ' or line[at] == '\t')
+            {
+                at += 1
+            }
+
+            return at
+        }
+
+        // Returns the closing quote of the string opened at `quote`, or the end of the line.
+        func closingQuote(line: string, quote: u64)->u64
+        {
+            var at = quote + 1
+            while at < line.count and line[at] != '"'
+            {
+                at += line[at] == '\\' ? 2_u64 : 1_u64
+            }
+
+            return Math.min(at, line.count)
+        }
+
+        var level, time, message: LogField
+        var at = skipSpaces(line, 1)
+        while at < line.count and line[at] == '"'
+        {
+            let keyEnd = closingQuote(line, at)
+            if keyEnd == line.count
+            {
+                break
+            }
+
+            let key = line[at + 1 until keyEnd]
+            at = skipSpaces(line, keyEnd + 1)
+            if at >= line.count or line[at] != ':'
+            {
+                break
+            }
+
+            at = skipSpaces(line, at + 1)
+            if at >= line.count
+            {
+                break
+            }
+
+            var value = LogField{start: at, found: true}
+            if line[at] == '"'
+            {
+                let end = closingQuote(line, at)
+                value = {start: at + 1, end: end, text: true, found: true}
+                at    = Math.min(end + 1, line.count)
+            }
+            else
+            {
+                var depth = 0_u64
+                while at < line.count and (depth or (line[at] != ',' and line[at] != '}'))
+                {
+                    if line[at] == '"'
+                    {
+                        at = closingQuote(line, at)
+                    }
+                    else if line[at] == '{' or line[at] == '['
+                    {
+                        depth += 1
+                    }
+                    else if (line[at] == '}' or line[at] == ']') and depth
+                    {
+                        depth -= 1
+                    }
+
+                    at = Math.min(at + 1, line.count)
+                }
+
+                value.end = at
+            }
+
+            switch key
+            {
+            case "level", "severity", "lvl", "log.level": if not level.found { level = value }
+            case "time", "timestamp", "ts", "@timestamp": if not time.found { time = value }
+            case "msg", "message":                        if not message.found { message = value }
+            }
+
+            at = skipSpaces(line, at)
+            if at >= line.count or line[at] != ','
+            {
+                break
+            }
+
+            at = skipSpaces(line, at + 1)
+        }
+
+        if level.found
+        {
+            let word = line[level.start until level.end]
+            .severity = level.text ? severityOf(word) : numericSeverityOf(word)
+            if .severity != .Unknown
+            {
+                .severityStart = level.start
+                .severityEnd   = level.end
+            }
+        }
+
+        if time.found
+        {
+            let word = line[time.start until time.end]
+            .timestamped = time.text ? .parseTimestamp(word) != 0 : .readEpoch(word)
+        }
+
+        if message.found and message.text
+        {
+            .messageStart = message.start
+            .messageEnd   = message.end
+        }
+    }
+
+    // Reads a numeric time since 1970, in seconds or, from thirteen digits, in milliseconds.
+    mtd readEpoch(word: string)->bool
+    {
+        const MillisecondDigits = 13_u64     // Seconds reach this width in the year 33658.
+        var whole = 0_u64
+        while whole < word.count and Latin1.isDigit(word[whole])
+        {
+            whole += 1
+        }
+
+        if not whole or whole > MillisecondDigits + 1 or (whole != word.count and word[whole] != '.')
+        {
+            return false
+        }
+
+        var milliseconds = catch StrConv.toU64(word[until whole]) orelse 0
+        if whole < MillisecondDigits
+        {
+            milliseconds *= 1000
+        }
+
+        let origin = Time.Timestamp.fromDateTime({year: 1970, month: 1, day: 1}).ticks
+        .date = Time.Timestamp.fromTicks(origin + milliseconds * Time.TicksPerMillisecond).toDateTime()
+        .calendar = .Dated
+        return true
+    }
+
     // Reads `HH:MM:SS` with `separator` between its numbers and returns its end, or zero.
     mtd parseClock(line: string, start: u64, separator: u8)->u64
     {

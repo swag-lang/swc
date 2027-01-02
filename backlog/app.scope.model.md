@@ -973,3 +973,23 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   for a decal that fades where its surface turns away.
 - Next: add one small package fixture by rule to the `unreal*` tests of the model viewer.
 - Done when: breaking any of these rules fails a functional test.
+
+### app.scope.model.055 — Run a render setting typed with its arguments in the Lens
+
+- Tags: #bug #test #3d
+- Evidence: in `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`), the
+  test of the renderer option commands fails on Linux with lavapipe. After
+  `window.lens.open(">prism.view.render.set render.globalIllumination.enabled: false")`, and also with
+  `quality: Low`, `chosenEntry()` is null and `runChosen` changes nothing. The same command line without
+  arguments has a chosen entry, and the same call through `runMcpCommand` applies the setting.
+- Next: find whether the Lens or the test is wrong, from how `Gui.Lens.ArgumentResolution` reads the line.
+- Done when: the test passes.
+
+### app.scope.model.056 — Keep the Vulkan tests of the viewer independent of the load of the machine
+
+- Tags: #test #flaky
+- Evidence: on Linux with lavapipe and other builds running on four cores, 2027-01-02, two tests of
+  `viewers/model/viewer.swg` each failed once: the reading line was not yet visible right after the model opened,
+  and "the avocado to show its textured materials" passed its 60 seconds. Both passed in the other runs.
+- Next: wait for the reading line and measure how long the avocado needs on a loaded machine.
+- Done when: the file passes repeatedly with the four cores busy.

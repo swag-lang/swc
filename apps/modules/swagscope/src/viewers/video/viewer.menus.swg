@@ -730,6 +730,12 @@ impl Panel
     // Describes the available sound track and subtitle choices.
     mtd describeTracks(page: *OptionSheet.Page)
     {
+        if .playablePrograms().count > 1
+        {
+            let icon = .theme().icon(.Rows, themeRowIconSize(.themeMetrics()))
+            page.addLink(texts().ui_OptionProgram, programTitle(.video.programNumber()), func|view = me|(programs) { view.describePrograms(programs) }, icon)
+        }
+
         if .video.audioTrackCount() > 1 and .audio
         {
             let current = audioTrackName(.audioTrackIndex, .audio)
@@ -738,6 +744,20 @@ impl Panel
         }
 
         .describeSubtitles(page)
+    }
+
+    mtd describePrograms(page: *OptionSheet.Page)
+    {
+        for program in .playablePrograms()
+        {
+            page.addChoice(programTitle(program.number),
+                           program.number == .video.programNumber(),
+                           func|view = me, number = program.number|()
+                           {
+                               view.sendCommand!{ProgramOptions}(FilmCommands.Program, {program: number})
+                           },
+                           detail: Format.toString(texts().ui_ProgramSounds, program.soundTrackCount))
+        }
     }
 
     mtd describeSpeeds(page: *OptionSheet.Page)

@@ -146,6 +146,7 @@ struct LoadedTrack
     overlapGroups: Array!{CueOverlapGroup}
     duration:      f64     // When the last cue ends, in seconds.
     estimates:     Array!{CueEstimate}     // One for each cue of a track too long to be measured.
+    disorder:      CueDisorder
 }
 
 impl LoadedTrack
@@ -157,6 +158,7 @@ impl LoadedTrack
         result.track         = track
         result.overlapGroups = collectCueOverlapGroups(track)
         result.duration      = track.durationInSeconds()
+        result.disorder      = findCueDisorder(track)
         result.estimate(advances)
         return #move result
     }
@@ -193,6 +195,47 @@ struct CueMatch
     cue:    u64 = Swag.U64.Max
     offset: u64
     length: u64
+}
+
+// Cues written out of order: each starts before the cue written just above it in the source.
+struct CueDisorder
+{
+    count:     u64
+    firstLine: u64     // Source line of the first such cue.
+}
+
+// The track orders its cues by start, so the order of the source is read back from the lines it
+// retains, which only a WebVTT file has.
+private func findCueDisorder(track: *const Subtitle.Track)->CueDisorder
+{
+    var result: CueDisorder
+    var written: Array!{struct { line: u64, start: f64 }}
+    for index in track.cueCount()
+    {
+        let line = track.cueSourceLine(index)
+        if not line
+        {
+            return result
+        }
+
+        written.add({line, track.cueStartTime(index)})
+    }
+
+    Slice.sort(written.toSlice(), func(a, b)->s32 => a.line < b.line ? -1 : 1)
+    for index in 1 until written.count
+    {
+        if written[index].start < written[index - 1].start
+        {
+            if not result.count
+            {
+                result.firstLine = written[index].line
+            }
+
+            result.count += 1
+        }
+    }
+
+    return result
 }
 
 // A connected run of subtitle cues whose time ranges overlap.
@@ -2049,6 +2092,11 @@ impl Panel
             data.add(.Timing, group: true)
             data.add(.Overlaps, Format.toString("%", overlaps))
             data.add(.ShortestCue, Format.toString("%{f2} s", shortest))
+            let disorder = ref .loaded.disorder
+            if disorder.count
+            {
+                data.addText(texts().ui_OutOfOrderCues, Format.toString(texts().ui_OutOfOrderCuesValue, disorder.count, disorder.firstLine))
+            }
         }
 
         data.describe(sheet)

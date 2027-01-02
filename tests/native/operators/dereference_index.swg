@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 #[Swag.Strict]
 alias IndexStrictU8 = u8

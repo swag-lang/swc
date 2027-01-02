@@ -657,3 +657,21 @@ func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: 
     sheet.wrapCue(1, 90, ref row)
     Swag.require(row.lines.count == 2)
 }
+
+// A WebVTT cue that starts before the one written above it is reported with its source line,
+// though the list shows the cues by start time.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-cues-disorder-", ".vtt")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst\n\n00:00:09.000 --> 00:00:10.000\nLast in time\n\n00:00:05.000 --> 00:00:06.000\nWritten late\n")
+
+    var host: Testing.HeadlessHost
+    host.setup(820, 520)
+    var result      = openCaptions(ref host, fileName)
+    let view        = assume cast(*Captions.Panel, result.view)
+    let information = InfoSheet.create(ref host.root)
+    view.describeInformation(information)
+    Swag.require(view.track!.cueContent(1) == "Written late")
+    Swag.require(Utf8.contains(information.text(), "Cues Written Out of Order\n1 · first at line 9"), information.text())
+}

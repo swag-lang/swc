@@ -433,7 +433,7 @@ impl Panel
         {
             if not view.previewReader.isOpen()
             {
-                view.previewReader = try Reader.open(view.openFileName, pictureOnly: true)
+                view.previewReader = try Reader.open(view.openFileName, pictureOnly: true, program: view.video.programNumber())
             }
 
             // The pointer may have moved on while this waited its turn: serve the place it is at,

@@ -14,6 +14,7 @@ ui_FormatFloat   Flottant
 ui_ByteOrder     Ordre des octets
 ui_ZoomMenu Zoom…
 ui_Empty         Ce fichier est vide.
+ui_FileChanged   Le fichier a changé sur le disque. Il est rechargé une fois le changement stabilisé.
 ui_AccessibleRow Ligne à l’adresse %
 ui_AccessibleByte Octet à l’adresse %
 ui_AccessibleCaret Curseur à l’adresse %
@@ -103,6 +104,7 @@ ui_AnalysisDetails      Détails
 ui_AnalysisEncoding     Encodage
 ui_AnalysisText         Texte
 err_AnalysisShortRead   Le fichier se termine avant la plage d’analyse
+err_AnalysisChanged Le fichier a changé pendant son analyse
 
 ui_CopyBytes     Copier les octets
 ui_CopyText      Copier le texte

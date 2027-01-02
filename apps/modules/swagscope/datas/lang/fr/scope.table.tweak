@@ -47,6 +47,7 @@ ui_SourceRowHidden  Ligne source % · exclue par un filtre
 ui_GoToColumn       Aller à la colonne %
 cmd_GoToSourceRow   Aller à la ligne source…
 cmd_GoToColumn      Aller à la colonne…
+cmd_MoveCell        Déplacer la cellule courante
 ui_FilterContains   % contient %
 ui_FilterExcludes   % sans %
 ui_FilterEmpty      % est vide

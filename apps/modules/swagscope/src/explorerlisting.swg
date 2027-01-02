@@ -76,6 +76,7 @@ struct ExplorerEntry
     attempted:     bool
     timed:         bool                    // The Details column read the duration, found or not.
     onlinePending: bool
+    awaitingPool:  bool     // A busy archive pool refused the preview, which is asked for again.
 }
 
 struct ExplorerFileStoreBreadcrumb

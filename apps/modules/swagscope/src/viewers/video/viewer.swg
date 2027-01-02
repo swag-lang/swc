@@ -224,6 +224,7 @@ struct Panel
     // Opening and decoding run on the same persistent worker, preserving codec allocator and
     // thread affinity. `openState` holds one of the `Open` states.
     openFileName:         String
+    requestedProgram:     u32              // Program of a multiplexed stream chosen for this file, zero for the default.
     pendingVideo:         Reader
     fileVersion:          File.Version     // Handed to the GUI with the opened reader.
     openFailure:          Viewer.FailureDiagnostic
@@ -487,6 +488,31 @@ private impl Panel
         // attached subtitle file comes from, so it is written again in the new language.
         .informationReady = false
         .refreshInformation()
+    }
+}
+
+// Adds what the container declares of one track: its own identity and the flags it carries.
+private func addTrackFacts(measures: *Array!{String}, info: maybe *const TrackInfo)
+{
+    if not info
+    {
+        return
+    }
+
+    let strings = texts()
+    if info.id
+    {
+        measures.add(Format.toString(strings.ui_TrackId, info.id))
+    }
+
+    if info.isDefault
+    {
+        measures.add(String.from(strings.ui_TrackDefault))
+    }
+
+    if info.isForced
+    {
+        measures.add(String.from(strings.ui_TrackForced))
     }
 }
 
@@ -1355,6 +1381,31 @@ private impl Panel
             data.add(.Bitrate, bitrate)
         }
 
+        // The picture tracks the container declares, numbered apart from its native identities.
+        var pictureNumber = 0_u64
+        for index in .video.trackCount()
+        {
+            let track = unwrap .video.track(index)
+            if track.kind != .Picture
+            {
+                continue
+            }
+
+            pictureNumber += 1
+            var measures: Array!{String}
+            let language = knownLanguage(track.language)
+            var name     = String.from(track.title)
+            if name.isEmpty()
+            {
+                name = Format.toString(texts().ui_PictureTrackNumber, pictureNumber)
+                measures.add(language)
+            }
+
+            measures.add(String.from(track.codecId))
+            addTrackFacts(ref measures, track)
+            data.addTrack(pictureNumber, name, joinMeasures(measures.toSlice()))
+        }
+
         // One row per track: its name, then what it is in mono. An undetermined language says nothing.
         let silent = .unheardTracks()
         if audio or not silent.isEmpty()
@@ -1385,6 +1436,7 @@ private impl Panel
             measures.add(String.from(Sound.encodingText(track.sampleEncoding())))
             measures.add(Format.toString("% Hz", track.sampleRateHz()))
             measures.add(channelsText(cast(u32, track.numChannels())))
+            addTrackFacts(ref measures, .video.audioTrackInfo(index))
             data.addTrack(index + 1, name, joinMeasures(measures.toSlice()))
         }
 
@@ -1400,12 +1452,16 @@ private impl Panel
                 name = language.isEmpty() ? trackText(number) : language
             }
 
-            data.addTrack(number, name, joinMeasures([String.from(track.codecId), String.from(obstacleText(track.obstacle))]))
+            var measures: Array!{String}
+            measures.add(String.from(track.codecId))
+            measures.add(String.from(obstacleText(track.obstacle)))
+            addTrackFacts(ref measures, track)
+            data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
         // as the track menu lists them; an attached file says where it comes from.
-        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string)
+        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string, info: maybe *const TrackInfo)
         {
             var measures: Array!{String}
             let language = knownLanguage(languageTag)
@@ -1421,6 +1477,7 @@ private impl Panel
 
             measures.add(String.from(format))
             measures.add(String.from(origin))
+            addTrackFacts(ref measures, info)
             data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
 
@@ -1434,17 +1491,17 @@ private impl Panel
         {
             if let track = .video.subtitleTrack(index)
             {
-                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "")
+                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "", .video.subtitleTrackInfo(index))
             }
             else if let pictures = .video.pictureSubtitleTrack(index - .video.subtitleTrackCount())
             {
-                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "")
+                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "", .video.pictureSubtitleTrackInfo(index - .video.subtitleTrackCount()))
             }
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
-            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar)
+            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar, null)
         }
 
         .information = #move data
@@ -1495,7 +1552,13 @@ private impl Panel
         }
 
         let rate = .video.frameRate().framesPerSecond()
-        return Format.toString("% × % · %{f2} fps", .video.width(), .video.height(), rate)
+        var result = Format.toString("% × % · %{f2} fps", .video.width(), .video.height(), rate)
+        if .playablePrograms().count > 1
+        {
+            result = Format.toString("% · %", result, programTitle(.video.programNumber()))
+        }
+
+        return result
     }
 
     // Publishes the reader opened by the background worker and starts picture production.
@@ -1753,6 +1816,11 @@ private impl Panel
 
             entries.add(strings.cmd_Speed, .PlaybackSpeed, func|view = me|() { view.showChoices(view.optionsButton, func|view|(page) { view.describeSpeeds(page) }) }, bindId: "scope.video.speed")
             entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.video.options")
+            if .playablePrograms().count > 1
+            {
+                entries.add(strings.cmd_Program, .Rows, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describePrograms(page) }) }, bindId: "scope.video.program")
+            }
+
             .describeChapterCommands(entries)
             return
         }
@@ -1789,6 +1857,7 @@ private impl Panel
         entries.add(strings.cmd_PlaybackHelp, .Information, func|view = me|() { view.showPlaybackHelp() }, bindId: "scope.video.playbackHelp")
         entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, disabled: not .audio or .video.audioTrackCount() < 2, bindId: "scope.video.audioTrack")
         entries.add(strings.cmd_Tracks, .AudioTracks, func|view = me|() { view.showTracks() }, disabled: not .tracksButton.isEnabled(), bindId: "scope.video.tracks")
+        entries.add(strings.cmd_Program, .Rows, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describePrograms(page) }) }, disabled: .playablePrograms().count < 2, bindId: "scope.video.program")
         entries.add(strings.cmd_Speed, .PlaybackSpeed, func|view = me|() { view.showChoices(view.optionsButton, func|view|(page) { view.describeSpeeds(page) }) }, bindId: "scope.video.speed")
         entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.video.options")
     }
@@ -2011,6 +2080,7 @@ private impl Panel
 
         result.refreshTransport()
         result.openFileName = host.fileName()
+        result.requestedProgram = chosenProgram(result.openFileName)
 
         // The sound device comes online while the file opens, so the first picture does not
         // wait for it; see [[Sound.warmEngine]].
@@ -2040,13 +2110,30 @@ private impl Panel
     }
 }
 
+// Opens the chosen program, and the default one when the file no longer gives its pictures.
+private func openChosenProgram(fileName: string, program: u32)->Reader fail
+{
+    if program
+    {
+        var chosen = catch Reader.open(fileName, program: program) orelse {}
+        if chosen.width() and chosen.height()
+        {
+            return #move chosen
+        }
+
+        chosen.close()
+    }
+
+    return try Reader.open(fileName)
+}
+
 // Opens the container and keeps its run-ahead queue full on the same persistent thread, until the
 // view cancels it.
 //
 // Keeping both phases on one runtime context avoids moving codec allocations between thread caches.
 private func openViewerReader(view: *Panel)->bool
 {
-    var video = catch Reader.open(view.openFileName) as e
+    var video = catch openChosenProgram(view.openFileName, view.requestedProgram) as e
     {
         view.openFailure = Viewer.FailureDiagnostic.fromError(e)
         Atomic.exchange(ref view.openState, OpenFailed)

@@ -984,6 +984,9 @@ impl ModelView
             }, samplePresentedFrame: func|owner = result|(x, y, expected)->Prism.ViewPick
             {
                 return owner.pickPresentedFrame(x, y, expected)
+            }, cleaned: func|owner = result|()
+            {
+                owner.cleanViewerRendering()
             }, summary: ref .summary, players: ref .commandPlayers, acceptPlayers: func|owner = result|(players) fail
             {
                 try owner.adoptCommandPlayers(players)
@@ -2086,6 +2089,15 @@ impl ModelView
         .restore(RestoreIndirect)
         .showInspection()
         .gridChanged(remember)
+    }
+
+    // Puts the viewer's own rendering settings back for a clean render, which keeps the grid.
+    private mtd cleanViewerRendering()
+    {
+        let grid = .settings.gridVisible
+        .resetRendering(remember: false)
+        .settings.gridVisible = grid
+        .gridChanged(false)
     }
 
     // Opens the rendering, inspection and playback options.

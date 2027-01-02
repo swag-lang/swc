@@ -13,6 +13,8 @@ struct Texts
     ui_First:            string = "First Slide"
     ui_Last:             string = "Last Slide"
     ui_ShowSlides:       string = "Show Slides"
+    ui_SlideShow:        string = "Slide Show"
+    ui_LeaveSlideShow:   string = "Leave Slide Show"
     ui_ReadText:         string = "Read Slide Text"
     ui_TextMode:         string = "text view"
     ui_Simplified:       string = "simplified layout"

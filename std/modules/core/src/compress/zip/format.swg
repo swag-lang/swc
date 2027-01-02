@@ -78,6 +78,41 @@ func zip64Extra(extra: [..] const u8)->[..] const u8 fail
     return extra[until 0]
 }
 
+// Reads the modification time of the extended timestamp field, 0x5455: a byte of flags, whose
+// bit 0 announces it, then the signed Unix seconds. An absent or malformed field reads as none,
+// because the MS-DOS fields remain.
+func extendedModified(extra: [..] const u8)->Time.DateTime
+{
+    var at: u64
+    while at <= extra.count and 4 <= extra.count - at
+    {
+        let kind   = Math.make16(extra[at + 1], extra[at])
+        let length = cast(u64, Math.make16(extra[at + 3], extra[at + 2]))
+        at += 4
+        if length > extra.count - at
+        {
+            break
+        }
+
+        if kind == 0x5455
+        {
+            if length < 5 or not (extra[at] & 1)
+            {
+                break
+            }
+
+            let seconds = cast(s32, Math.make32(extra[at + 4], extra[at + 3], extra[at + 2], extra[at + 1]))
+            let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
+            let ticks   = cast(s64, epoch.ticks) + cast(s64, seconds) * cast(s64, Time.TicksPerSecond)
+            return Time.Timestamp.fromTicks(cast(u64, ticks)).toDateTime()
+        }
+
+        at += length
+    }
+
+    return {}
+}
+
 // Replaces each saturated directory field with its required ZIP64 value, stored in this order.
 func applyZip64(extra: [..] const u8, entry: *Entry, disk: *u64) fail
 {

@@ -110,24 +110,6 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   Compare the same package against `dpkg-deb --info` and `dpkg-deb --contents`.
 - Related: app.scope.archive.001, app.scope.archive.005
 
-### app.scope.archive.009 — Use recorded UTC modification times in ZIP listings
-
-- Tags: #bug #conformance #i18n #archive
-- Evidence: the official curl 8.15.0 source ZIP records a DOS modification time of
-  `2025-07-15 23:21:06` and an extended UTC modification time of `2025-07-16 06:21:07Z` in
-  its central directory. For `.gitattributes` and the root directory, Info-ZIP shows
-  `2025-07-16 08:21:07` in Europe/Paris. Scope reads the DOS fields and lists both entries
-  under July 15. All 4,159 central-directory records contain the extended time.
-  [curl 8.15.0 source ZIP](https://codeload.github.com/curl/curl/zip/refs/tags/curl-8_15_0) ·
-  [Info-ZIP zipinfo](https://manpages.debian.org/bookworm/unzip/zipinfo.1.en.html)
-- Next: read a valid modification value from the central-directory `0x5455` UTC
-  field, apply the local time zone for display, and keep DOS as the fallback when
-  that value is unavailable. Preserve stored seconds in member information.
-- Done when: the listing date, modification sort and exact member information
-  agree with the extended time in the selected zone. An absent or malformed
-  extra field leaves the DOS date usable.
-- Related: app.scope.archive.004
-
 ### app.scope.archive.010 — Browse Alpine APK v2 control and data sections
 
 - Tags: #feature #conformance #archive
@@ -228,17 +210,6 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   when present, an SCC item, a PE icon and a file inside a disk image in their standard viewers.
   The breadcrumb and Back follow the same nested route, including across tabs. Reading does
   not require an extraction step. Export and external opening follow each source's capabilities.
-
-### app.scope.archive.015 — A thumbnail refused by a busy archive pool keeps its failure
-
-- Tags: #bug #robustness #memory #concurrency #ui #archive
-- Evidence: one GZIP member reserves at least three quarters of the decode work a window shares (768 MiB
-  of 1 GiB at the floor of the memory-scaled limits), so two previews
-  prepared together are enough to refuse the second one. The information sheet now tries again, but
-  an Explorer thumbnail records `ThumbnailFailure.Limit` and shows "limit reached" until the folder is
-  listed again.
-- Next: use `ExplorerPreview.poolBusy` in the Explorer to requeue the entry when a preview releases its work.
-- Done when: a folder view over several GZIP members shows every thumbnail, whatever the order of the workers.
 
 ### app.scope.archive.016 — Walk MP4 and Matroska with the Audio readers
 

@@ -621,7 +621,7 @@ scene_Curtain        Rideau
 scene_OnionSkin      Pelure d’oignon
 scene_Difference     Différence
 scene_Flip           Alterner
-scene_DifferenceSizes      Tailles différentes : % × %, % × % · violet : une seule image
+scene_DifferenceSizes      Tailles différentes : % × %, % × %
 scene_DifferenceTooLarge   Cet ordinateur n'a pas assez de mémoire pour soustraire des images de % × %
 scene_DifferenceUnreadable Le moteur de rendu n'a pas pu relire les images
 scene_Identical      Identiques
@@ -897,6 +897,7 @@ help_TableCopyRows  Copier les lignes sélectionnées dans le presse-papiers.
 help_TableCopyRowsNames  Copier les lignes sélectionnées avec les noms de colonnes dans le presse-papiers.
 help_TableGoToSourceRow  Aller à une ligne par son numéro dans le fichier, quel que soit l’ordre affiché.
 help_TableGoToColumn  Amener une colonne du tableau à l’écran.
+help_TableMoveCell  Déplacer la cellule courante d’un pas à gauche, à droite, en haut ou en bas.
 help_TableThenByColumn  Départager par une autre colonne les lignes que le tri laisse égales.
 help_TableRemoveSort  Retirer une colonne du tri.
 help_TableClearSort  Afficher les lignes dans l’ordre du fichier.
@@ -1101,6 +1102,7 @@ help_PdfCoverPage  Laisser la première page seule quand les pages sont affiché
 help_PdfRotateClockwise  Faire pivoter les pages d’un quart de tour vers la droite, sans modifier le fichier.
 help_PdfRotateCounterClockwise  Faire pivoter les pages d’un quart de tour vers la gauche, sans modifier le fichier.
 help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
+help_SlideShow  Afficher les diapositives en plein écran, une à la fois.
 help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.
 help_PdfSelectPage  Sélectionner tout le texte de la page courante.
@@ -1236,6 +1238,7 @@ help_SearchModeSearch  Chercher le texte en gardant toutes les lignes, avec les 
 help_SearchModeFilter  Ne garder que les lignes qui correspondent au texte.
 help_VideoSetSpeed  Régler la vitesse de lecture de la vidéo.
 help_VideoSelectAudioTrack  Choisir la piste audio à lire.
+help_VideoSelectProgram  Choisir le programme du flux à regarder.
 help_VideoSelectSubtitle  Choisir les sous-titres à afficher.
 help_VideoSetVolume  Régler le volume de la vidéo.
 help_VideoSubtitleStyle  Choisir l’apparence des sous-titres et leur délai.
@@ -1266,6 +1269,7 @@ help_VideoPreviousChapter  Revenir au début du chapitre, ou au précédent.
 help_VideoNextChapter  Passer au début du chapitre qui suit.
 help_VideoPlaybackHelp  Afficher les touches qui commandent la lecture.
 help_VideoAudioTrack  Ouvrir la liste des pistes audio.
+help_VideoProgram  Ouvrir la liste des programmes du flux.
 help_VideoTracks  Ouvrir la liste des pistes audio et des sous-titres.
 help_VideoSpeed  Ouvrir la liste des vitesses de lecture.
 help_VideoOptions  Ouvrir les options de lecture.

@@ -6,16 +6,15 @@ This backlog covers structural reading of JSON, JSON Lines and related input dia
 
 - Tags: #feature #memory #ui
 - Evidence: the Code viewer can fold strict UTF-8 JSON, jump from a row to its source and copy
-  literal values and JSON Pointers for inputs up to 1 MiB and 8,192 values. Existing text search
-  does not address the tree. Repeated keys remain separate rows with the same pointer. Invalid
-  and larger documents remain readable as source, and JSON Lines has no structural view.
-  jless searches the tree, and jq exposes streamed paths and errors for large inputs.
+  literal values and JSON Pointers for inputs up to 1 MiB and 8,192 values. The tree filters
+  names and scalar values and reveals a row by pointer, reporting missing and repeated ones.
+  Invalid and larger documents remain readable as source, and JSON Lines has no structural view.
+  jq exposes streamed paths and errors for large inputs.
   [MDN CSS Grid data](https://github.com/mdn/browser-compat-data/blob/main/css/properties/grid.json),
   [jless](https://github.com/PaulJuliusMartinez/jless#readme), [jq](https://jqlang.org/manual/v1.8/).
-- Next: make the tree filter keys and values and accept a JSON Pointer to reveal a row. Report
-  ambiguous pointers, then page the index for large JSON and independently framed JSON Lines.
+- Next: page the index for large JSON and independently framed JSON Lines.
 - Done when: path jumps and search preserve the exact source ranges and distinguish repeated
-  keys. Malformed input publishes safe partial results with precise damage, and large arrays
+  keys in large documents. Malformed input publishes safe partial results with precise damage, and large arrays
   and JSON Lines remain pageable.
 - Related: app.scope.text.004, app.scope.viewers.004, app.scope.viewers.006
 

@@ -96,6 +96,7 @@ struct ListItem
         column:     u32        // Zero-based column index.
         horzAlign = StringHorzAlignment.Left     // Cell content alignment.
         mono:       bool       // Whether the cell is a measure — a date, a size — set in the fixed-width face.
+        markCell:   bool       // Whether `colorBk` also covers the ground of a selected row, as a cell cursor does.
 
         keys: bool     // Whether the cell is a keyboard shortcut, drawn as key caps.
 
@@ -1496,7 +1497,7 @@ private impl ListView
             }
 
             // Cell background override.
-            if item.colorBk.a and not isSelected
+            if item.colorBk.a and (item.markCell or not isSelected)
             {
                 var rectPos = layout.cell
                 rectPos.width += metrics.header_Separator * 0.5

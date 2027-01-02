@@ -45,18 +45,20 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 - Done when: dragging navigates the whole file, markers remain proportional on huge inputs,
   visible-window position is clear, and disabling the overview removes its indexing cost.
 
-### app.scope.code.005 — Highlighting cannot reconstruct context after a distant seek
+### app.scope.code.005 — Restored highlighting context stops at line-level lexical state
 
 - Tags: #bug #test #rendering
-- Evidence: an appended chunk inherits the preceding resident line's lexical state. A distant
-  seek starts a fresh window without that state, so a comment or literal whose opening delimiter
-  precedes the window can be mistaken for code. Interpolation expressions and conditional
-  preprocessor branches also need language context beyond delimiter matching.
-- Next: recover bounded checkpoints of lexical state at known byte offsets and test seeks into
-  comments and multiline literals. Extend the lexical conformance corpus where a dialect needs
-  more context, including tagged raw strings and embedded languages.
-- Done when: distant seeks restore the same style spans as a sequential read without synchronous
-  full-file passes, and the documented lexical limits match the conformance tests.
+- Evidence: after a distant seek a background scan restores the state the line lexers carry, from
+  the nearest recorded checkpoint, and the window is colored again when it arrives. Until then a
+  first visit shows the window as if it opened in plain code. A line longer than the resident
+  window is scanned in pieces, and a window starting inside such a line follows only the part
+  before it, so a line comment cut there loses its color. Interpolation expressions, conditional
+  preprocessor branches, tagged raw strings and embedded languages are beyond the lexers
+  themselves.
+- Next: extend the lexical conformance corpus where a dialect needs more context, including tagged
+  raw strings and embedded languages, and let a lexer resume inside a line.
+- Done when: distant seeks give the same style spans as a sequential read in those cases, and the
+  documented lexical limits match the conformance tests.
 
 ### app.scope.code.006 — Source code has no indentation guides or sticky scope
 

@@ -132,6 +132,10 @@ struct ViewCommands
         // variant commands need it and `summary`.
         variantChanged: maybe func||()->CameraChange
 
+        // Called when [[Prism.ViewCommands.CleanRender]] cleaned every rendered view, so that a host
+        // with rendering settings of its own puts them back too.
+        cleaned: maybe func||()
+
     }
 }
 
@@ -315,9 +319,16 @@ impl ViewCommands
                  let allSelected = try provider.view.cleanRender(request)
                  if let options = provider.options where allSelected
                  {
+                     // Every rendering setting, as the view took them: a preset governs only some.
+                     options.options.render = HighQualitySettings
                      options.options.select(.High)
                      options.options.hud.visible = false
                      options.apply()
+                 }
+
+                 if let cleaned = provider.cleaned where allSelected
+                 {
+                     cleaned()
                  }
 
                  let change = provider.cameraChanged()

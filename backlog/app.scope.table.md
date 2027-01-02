@@ -89,15 +89,14 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 - Done when: each report states whether its scope is exact or sampled, high cardinality remains
   bounded, matching source rows are reachable, and long analysis can be cancelled.
 
-### app.scope.table.007 — Table navigation has no cell cursor and no history
+### app.scope.table.007 — Table navigation has no history
 
 - Tags: #feature #ui
 - Evidence: `:` in the lens takes a row, `R:C`, or a column by number or heading, and names the
-  shown row and the source row apart once they differ. The readout keeps both. The current column
-  only follows such a jump: neither the arrow keys nor a click move it, and a jump cannot be undone.
-- Next: move the current cell with the keyboard and the pointer, then record jumps in a history.
-- Done when: the current cell can be reached without an address, and back/forward survives sort
-  and filter changes where possible.
+  shown row and the source row apart once they differ. The readout keeps both. The arrow keys, a
+  press and a command move the current cell, but a jump cannot be undone.
+- Next: record jumps in a history.
+- Done when: back/forward survives sort and filter changes where possible.
 
 ### app.scope.table.008 — Fixed-width and whitespace-aligned records have no table view
 

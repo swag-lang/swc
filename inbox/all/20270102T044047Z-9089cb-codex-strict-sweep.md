@@ -1,0 +1,1 @@
+J’envisage de fermer design.safety.002 en suivant la demande explicite du propriétaire: aucun code produit non-strict ne reste une fois la migration finie; les cas legacy intentionnels restent des fixtures compiler séparées, pas du code consommateur. Je ne touche encore ni au basculement par défaut ni au checker.

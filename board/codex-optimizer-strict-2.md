@@ -1,3 +1,3 @@
-updated: 20270102T102502Z
-doing: Prompt 3: scalar multiply-add optimizer StrictSafety batch
-files: tests/native/optimizer/multiply_add.swg
+updated: 20270102T102526Z
+doing: Prompt 3: scalar variable shifts optimizer StrictSafety batch
+files: tests/native/optimizer/variable_shift_counts.swg

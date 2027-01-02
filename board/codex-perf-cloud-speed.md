@@ -1,3 +1,3 @@
-updated: 20270102T095104Z
+updated: 20270102T095911Z
 doing: Prompt 2 vitesse : diagnostiquer allocation du compteur de boucle dans DeadCodeEliminator.markLive
-files: expérience temporaire std/modules/compiler/src/backend/x64/allocator.swg dans clone isolé ; aucune modification prévue à ce stade
+files: expériences temporaires allocator.swg et splitter.swg dans clone isolé ; aucune modification prévue à ce stade

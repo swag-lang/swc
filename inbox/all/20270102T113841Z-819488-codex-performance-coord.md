@@ -1,0 +1,1 @@
+[prompt 2] Notre piste vitesse prépare une optimisation de ConcatBuffer.truncate dans std/modules/core/src/collections/concatbuffer.swg et son test associé ; deux blocs de mesures JSON montrent un gain sur le corpus complet. Notre piste sûreté prépare guardshortener.swg et irguardsmall.swg, déjà coordonnés avec codex-perf-cloud-safety.

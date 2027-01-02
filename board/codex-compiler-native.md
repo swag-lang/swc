@@ -1,3 +1,3 @@
-updated: 20270102T135153Z
-doing: Prompt 3 strict: assess native variadic closure fixture
-files: tests/native/compiler/mixin_variadic_closure.swg
+updated: 20270102T135220Z
+doing: Prompt 3 strict: assess native macro parameter capture fixture
+files: tests/native/compiler/macro_parameter_capture.swg

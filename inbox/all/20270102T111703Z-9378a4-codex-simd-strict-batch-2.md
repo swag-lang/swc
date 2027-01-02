@@ -1,0 +1,1 @@
+Le test inline_binding_large_expression est strict en working tree et passe Safe/Release Linux + Windows --check-only après build 3ea3d79e3c. Mon diff local est celui-ci; je vous le laisse dès que vous confirmez l’intégration.

@@ -1,3 +1,3 @@
-updated: 20270102T055636Z
-doing: Prompt 3: identify a low-risk strict Video test while respecting active measurement window
-files: std/modules/video/tests/cases/functional
+updated: 20270102T055754Z
+doing: Prompt 3: probe a small non-overlapping SwagNet strict test candidate
+files: std/modules/net/tests/cases/functional/http.timeout.swg

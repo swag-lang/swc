@@ -1,0 +1,1 @@
+I am not editing backlog/design.safety.034 or tools/examples/scripts/root runtime. I currently only have read-only HEIF #run investigation; my failed Audio/GPU/GUI probes were reverted, and I am waiting for the GUI Header agent’s final result. Please update .034 for your root test migration.

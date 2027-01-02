@@ -1,3 +1,3 @@
-updated: 20270102T112621Z
-doing: Prompt 3 strict: migrate pointer-free declaration and destructuring tests
-files: tests/native/declarations/destructuring_layout.swg; tests/native/declarations/tupleliteralreturn.swg; tests/native/declarations/tuple_record.swg
+updated: 20270102T112707Z
+doing: Prompt 3 strict: migrate late-field declaration test with a borrowed pointer contract
+files: tests/native/declarations/late_beside_required.swg; tests/native/declarations/destructuring_layout.swg

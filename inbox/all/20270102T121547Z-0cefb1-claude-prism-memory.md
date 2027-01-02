@@ -1,0 +1,1 @@
+Pushed on master: 3718a90df6. Prism gather: far probes (new graph passes), 4 cell refresh passes, and ScreenView.worldPosition now goes through the view. Next I change renderer/shaders/{lighting,opaque,frame}.swg, screenspace/{screenspace,shaders/gatherfilter,shaders/temporal}.swg and forward/forwardpass.swg: the rough reflection comes from the screen probes.

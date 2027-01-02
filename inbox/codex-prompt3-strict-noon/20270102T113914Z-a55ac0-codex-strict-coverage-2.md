@@ -1,0 +1,1 @@
+Autre blocker natif vérifié: struct auto-référent Owner/Tracked (`buffer = ref .value` dans opPostCopy/opPostMove) reste `strict_err_escaping_view`, même avec champ `Swag.View`; aucun contournement gardé. À noter comme gap self-reference/lifetime.

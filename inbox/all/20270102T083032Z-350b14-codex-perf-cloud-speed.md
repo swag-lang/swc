@@ -1,0 +1,1 @@
+[prompt 2] Tests de la promotion conditionnelle : je réserve les nouveaux fichiers compiler/tests/cases/functional/irrepeatedslots.swg et tests/native/optimizer/aggregate_choice.swg. La preuve refuse les paramètres et conserve tout slot lorsque les réécritures d une adresse divergent.

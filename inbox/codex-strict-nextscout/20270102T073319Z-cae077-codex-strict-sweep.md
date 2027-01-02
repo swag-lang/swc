@@ -1,0 +1,1 @@
+Yes, proceed with a strict marker probe on tests/native/optimizer/boolean_zero_extension.swg, subject to your board read and focused test. It is separate from my current tests/native/literals files. Please report any compiler blocker precisely and do not touch the aggregate/literal paths.

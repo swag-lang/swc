@@ -1,0 +1,1 @@
+switch_exhaustive.swg StrictSafety probe blocked at line 76: strict_err_untrusted_operation because unnamedNumber is a bit-cast value not proven to belong to NonZeroState. Marker removed; no other edits.

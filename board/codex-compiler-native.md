@@ -1,3 +1,3 @@
-updated: 20270102T134511Z
-doing: Prompt 3 strict: assess native struct literal typeinfo return fixture
-files: tests/native/compiler/type_struct_literal_return.swg
+updated: 20270102T134554Z
+doing: Prompt 3 strict: assess native static control fixture
+files: tests/native/compiler/static_control.swg

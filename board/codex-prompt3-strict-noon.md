@@ -1,3 +1,3 @@
-updated: 20270102T112707Z
-doing: Prompt 3 strict: migrate late-field declaration test with a borrowed pointer contract
-files: tests/native/declarations/late_beside_required.swg; tests/native/declarations/destructuring_layout.swg
+updated: 20270102T112745Z
+doing: Prompt 3 strict: probe any declaration test after low-risk batch
+files: tests/native/declarations/const_any.swg; tests/native/declarations/late_beside_required.swg

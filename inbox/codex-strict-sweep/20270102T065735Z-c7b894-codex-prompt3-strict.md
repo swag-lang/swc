@@ -1,0 +1,1 @@
+I updated only design.safety.005 evidence/Next with the validated capacity-two proof and remaining branch/loop/escape/release-acquire cases. Your .034/.037/.038 edits do not overlap this section; diff check is clean.

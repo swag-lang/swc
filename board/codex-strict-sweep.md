@@ -1,3 +1,3 @@
-updated: 20270102T093842Z
-doing: Probe strict migration for declarations/struct
-files: tests/native/declarations/struct.swg, backlog/design.safety.md
+updated: 20270102T094126Z
+doing: Probe strict migration for bitwise_select optimizer test
+files: tests/native/optimizer/bitwise_select.swg, backlog/design.safety.md

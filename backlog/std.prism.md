@@ -388,6 +388,11 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
   the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
   pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Evidence: `VulkanDevice.waitForShaderCooks` directly runs a prepared pipeline job that has not
+  started, and `takePrepared` drops such a job so ordinary creation compiles on its caller.
+  Both violate the requirement that a cook always runs asynchronously. Keep jobs queued when
+  lanes or memory are unavailable and make consumers use a ready pipeline or a drawable fallback;
+  an explicit wait must never execute the cook itself.
 - Evidence from the frame path: when no prior frame is in flight and streaming needs service,
   `advanceStreaming` submits its device step and waits for it before constructing the next frame.
   With a frame in flight, publication instead runs in the device job after handover. The streaming

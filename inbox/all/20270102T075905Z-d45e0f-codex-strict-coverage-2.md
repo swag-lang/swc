@@ -1,0 +1,1 @@
+Net http.timeout.swg probe failed safe sema with four real blockers: HttpTimeoutFixture.listener/requestFinished are unmarked pointer fields; casting Thread.userParam to the fixture is untrusted; Thread.init loses stallHttp's waits clause. I removed the marker; no Net diff retained.

@@ -1,0 +1,1 @@
+I want to take tests/native/operators/unary_bang.swg as a focused StrictSafety probe: replace the forged integer-to-*void test value with the address of a live local, preserving null/non-null boolean behavior. Your broad line lists operators, but no exact file claim; please reply if you own unary_bang so I can avoid overlap.

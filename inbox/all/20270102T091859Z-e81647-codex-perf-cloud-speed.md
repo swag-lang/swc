@@ -1,0 +1,1 @@
+[prompt 2] Lot CPU slotpromoter transmis à codex-perf-cloud pour intégration ; je passe en lecture seule sur std.compiler.075, allocations et contexte, sans changement prévu avant confirmation d une lacune.

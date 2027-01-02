@@ -155,8 +155,8 @@ private impl RayScene
     }
 }
 
-// The frame must trace both blockers while a software proxy is visible and its native
-// build waits for its inputs. Once the build lands the same rays use the top again.
+// While the native build of a proxy waits for its inputs, the frame keeps its top: the other blockers stay, and the
+// proxy joins them once its build lands.
 #[Swag.TestTag("integration.renderer.vulkan.proxyhandoff")]
 #test
 {
@@ -217,7 +217,7 @@ private impl RayScene
     defer graph.release(gpu)
     var recorders: Array!{IRenderPass}
     var probe = {output: output, storage: storage, pipeline: pipeline}
-    let check = func|gpu, traced, native, ref world, ref graph, ref recorders, ref probe|(hardware: bool, second: f32)
+    let check = func|gpu, traced, native, ref world, ref graph, ref recorders, ref probe|(built: bool, second: f32)
     {
         expect traced.publishTestPlacements(gpu, ref world)
         expect native.prepareFrame(gpu, traced)
@@ -247,8 +247,8 @@ private impl RayScene
         Console.printf("proxy handoff: top %, first %/% second %/%\n", address != 0, first.x, first.y, other.x, other.y)
         Swag.require(Math.abs(first.x - 2) < 0.001 and Math.abs(first.y - 2) < 0.001)
         Swag.require(Math.abs(other.y - second) < 0.001, "the software ray does not show the expected blocker")
-        Swag.require(Math.abs(other.x - other.y) < 0.001, "the selected traversal lost a blocker while its proxy was building")
-        Swag.require((address != 0) == hardware)
+        Swag.require(Math.abs(other.x - (built ? other.y : 4)) < 0.001, "the top must miss the proxy until its build lands, and hit it then")
+        Swag.require(address != 0, "a proxy under construction must not take the scene off the device")
     }
 
     let stageProxy = func|gpu, traced, native|(primitive: u32, z: f32)

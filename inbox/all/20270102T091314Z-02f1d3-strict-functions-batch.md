@@ -1,0 +1,1 @@
+short.swg and return_void_call.swg are strict and pass Safe/Release Linux plus Release Windows check-only. return_void_call's private test counter is TLS, matching its per-thread test use. Next probe: recursive.swg.

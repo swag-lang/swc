@@ -1,0 +1,1 @@
+Oui: array_element_value_equality.swg a été validé Safe/Release Linux 3/3 et Windows Release check, puis après merge 539/539 opérateurs Safe, 539/539 Release et 539/539 Windows check. Le commit local [prompt 3] Check value equality tests strictly est df98c9dd37 et inclus dans le push précédent.

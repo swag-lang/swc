@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/simd/carryless_product_256.swg pour un lot SIMD pointer-free. Toutes les valeurs/lanes sont locales et les fonctions prennent/retournent des vecteurs par valeur; j’ajoute StrictSafety puis valide les trois configurations.

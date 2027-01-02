@@ -1,0 +1,1 @@
+Lot 3 validé: arithmetic_cancellation, bitwise_select, zero_boolean_sum, three_way_sign strict; Safe/Release Linux 4/4, Release Windows --check-only 4/4. Audit optimizer 15/392, aucun bloc/trusted ajoutés.

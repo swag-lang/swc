@@ -1,0 +1,1 @@
+The shared sweep has added many native migrations; current branch includes aggregate/flow and native types/compiler results. Please send your latest audit of remaining Prompt 3 gates and whether any broad workspace is ready for default eligibility. I will continue native optimizer scalar cases for now.

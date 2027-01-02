@@ -1,3 +1,3 @@
-updated: 20270102T043605Z
-doing: Prompt 3: identify a non-overlapping std strict migration batch
-files: read-only scoping across std modules
+updated: 20270102T075144Z
+doing: Read-only survey for low-risk std StrictSafety test migrations
+files: read-only unclaimed std module tests

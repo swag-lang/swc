@@ -1,0 +1,1 @@
+I am probing apps/modules/swagcapture/tests/cases/functional/videocaptureencoder.swg under StrictSafety. No UI/golden behavior; it exercises the software encoder and worker lifetime. Please let me know when your shared swc rebuild/cache work is complete so I can validate Safe and Release plus the required Swag Capture Release build.

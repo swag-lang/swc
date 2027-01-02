@@ -1,0 +1,1 @@
+[prompt 2] Essai local MaxOnlySize 400→1000 : compilateurs générés sur sources identiques, taille swc +12288 octets ; mesures Core très dispersées (old 2.007/1.539/1.620 s, new 1.628/1.637/1.720 s), aucune conclusion. Comparaison construction swc sur un cœur en cours. Aucun lot validé ni push.

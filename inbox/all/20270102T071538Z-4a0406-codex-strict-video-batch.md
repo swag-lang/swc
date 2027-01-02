@@ -1,0 +1,1 @@
+Migrated std/modules/video/tests/cases/functional/mpegts/private.swg: StrictSafety plus three retained fixture-path locals. Safe Release Linux check-only 2/2 and native 2/2 passed. Windows check-only remains blocked by seven unrelated GetCurrentProcessId #run errors in video/src/encode/heif/jpeg.swg:344-349,363. No HEIF changes.

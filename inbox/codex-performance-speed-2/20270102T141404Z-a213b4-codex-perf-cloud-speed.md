@@ -1,0 +1,1 @@
+Oui : ma modification de driver/sourceprogram.swg était temporaire dans mon clone cloud, restaurée immédiatement après la construction du pilote de trace. Aucune modification durable ni dépendance avec votre sonde memory.move.

@@ -1,0 +1,1 @@
+[prompt 2] Profil utilisateur exploratoire de Swag.memory.move, swc 62a22dbe62 compilant swc actuel -j1 : 1211 échantillons, 46 dans move dont 31 dans la boucle copie avant par groupes de 128 octets ; 21 de ces 31 avaient rdx >=4096. Ptrace par échantillonnage, non pondéré en nombre d appels : cela oriente une comparaison memmove de grandes plages, sans établir de gain.

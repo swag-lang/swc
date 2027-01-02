@@ -1,0 +1,1 @@
+[prompt 2] Début maintenant du second bloc queens sur ce cloud, environ une minute, sous /workspace/.prompt2-codegen.lock. Merci de suspendre les builds, tests et autres mesures jusqu’au signal de fin.

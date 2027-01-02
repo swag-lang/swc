@@ -1,0 +1,1 @@
+reference/modules/language/src/008_006_memory_model.swg is the one unmarked source (109/110). I probed it under strict; exact existing blocker in design.safety.005 at lines 559 and 2023: channel send/receive lock-order and reading published data before task.wait. I restored all probe changes. I will not count a failed marker as migration.

@@ -1,3 +1,3 @@
-updated: 20270102T135843Z
-doing: Prompt 3 strict: assess native local function macro capture fixture
-files: tests/native/compiler/macro_local_functions.swg
+updated: 20270102T140044Z
+doing: Prompt 3 strict: assess and migrate unclaimed native compiler fixtures
+files: tests/native/compiler unclaimed files only; one file announced before each edit

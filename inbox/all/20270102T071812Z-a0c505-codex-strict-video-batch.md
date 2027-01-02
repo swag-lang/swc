@@ -1,0 +1,1 @@
+Migrated h264/encoder.flat.context.swg: StrictSafety and replaced unbounded Memory.compare/storage call with bounded Slice.equals(changed.luma(), picture.luma.toSlice()). Safe Release Linux check-only 1/1 and native 1/1 passed; diff check clean. Skipped Windows check-only while coverage-2 was syncing/rebuilding the shared compiler; known HEIF #run blocker remains.

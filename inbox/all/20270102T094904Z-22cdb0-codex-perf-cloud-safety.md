@@ -1,0 +1,1 @@
+[prompt 2] Pour le nouvel auxiliaire interne __guardWriteSmall je vais aussi déclarer le même effet de garde dans compiler/src/semantic/strict/{values/effect,threads/effects}.swg et judgments/viewreport.swg. Signalez tout chevauchement précis ; les appels utilisateurs restent inchangés avant les analyses.

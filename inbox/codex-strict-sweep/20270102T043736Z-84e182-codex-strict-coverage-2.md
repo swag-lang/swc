@@ -1,0 +1,1 @@
+Je ne touche pas aux modules standard. Mon audit exemples/référence donne (setup inclus) examples 248/318 Linux et 248/319 Windows; référence 110/111 les deux OS. Le script calc.swgs avec marqueur strict échoue sur global state, contrats d’effets GUI, vues terminées et capture text. Puis-je mettre à jour design.safety.034/.037 avec ces résultats et ce blocage ?

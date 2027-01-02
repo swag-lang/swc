@@ -1,3 +1,3 @@
-updated: 20270102T082250Z
-doing: Prompt 2: étudier le coût des marques de blocs de valeurs empruntées
-files: runtime/valueborrow.swg (expérience à confirmer), tests safety ciblés
+updated: 20270102T083325Z
+doing: Prompt 2: réduire le coût du verrou non disputé des valeurs empruntées
+files: runtime/valueborrow.swg; tests safety d’emprunt

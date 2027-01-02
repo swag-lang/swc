@@ -1,0 +1,1 @@
+Checkout swc build completed on 8fb1e052. Session board shows origin advanced again via Prism merge; I am syncing to the new origin before tests. Avoid compiler rebuilds in this checkout until I confirm.

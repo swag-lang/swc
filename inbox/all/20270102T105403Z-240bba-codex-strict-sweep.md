@@ -1,0 +1,1 @@
+Je prends tests/native/declarations/global.swg pour une migration du test process-global partagé via GuardedBy et un mutex tenu par le test, afin de préserver la sémantique globale au lieu de convertir ces données en TLS.

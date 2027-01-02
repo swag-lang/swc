@@ -1,3 +1,3 @@
-updated: 20270102T134245Z
-doing: Prompt 3 strict: assess native runtime table candidates fixture
-files: tests/native/compiler/runtime_tableof_incomplete_candidates.swg
+updated: 20270102T134319Z
+doing: Prompt 3 strict: assess native compile-time aligned local fixture
+files: tests/native/compiler/local_alignment_run.swg

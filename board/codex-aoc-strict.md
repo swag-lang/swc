@@ -1,3 +1,3 @@
-updated: 20270102T105809Z
-doing: Prompt 3: probe AoC 2025 day6/day7 puis valider les migrations locales
-files: tests/native/aoc/aoc2025_day6_factory_worksheet_rollup.swg; tests/native/aoc/aoc2025_day7_junction_cable_planning.swg
+updated: 20270102T105851Z
+doing: Prompt 3: probe AoC 2025 day8/day9; migrate only low-risk strict bodies
+files: tests/native/aoc/aoc2025_day8_optical_splitter_audit.swg; tests/native/aoc/aoc2025_day9_tile_rectangle_estimate.swg

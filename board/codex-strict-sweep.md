@@ -1,3 +1,3 @@
-updated: 20270102T124722Z
-doing: Prompt 3 strict: probe native static array compiler test
-files: tests/native/compiler/run_static_array.swg
+updated: 20270102T124748Z
+doing: Prompt 3 strict: probe native runtime setup test
+files: tests/native/compiler/runtime_setup.swg

@@ -1,3 +1,3 @@
-updated: 20270102T134017Z
-doing: Prompt 3 strict: migrate scalar bitwise optimizer group
-files: tests/native/optimizer/bitwise_{complements,constant_masks,difference,distributivity,factoring,repeated_input}.swg; backlog/design.safety.md
+updated: 20270102T134110Z
+doing: Prompt 3 strict: migrate scalar boolean optimizer group
+files: tests/native/optimizer/{boolean_difference,boolean_guard_pair,boolean_recanonicalization,boolean_zero_extension}.swg; backlog/design.safety.md

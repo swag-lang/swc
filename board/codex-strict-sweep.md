@@ -1,3 +1,3 @@
-updated: 20270102T085932Z
-doing: Probe strict migration for global_array_defaults
-files: tests/native/declarations/global_array_defaults.swg, backlog/design.safety.md
+updated: 20270102T090017Z
+doing: Probe strict migration for global_compile_time_init
+files: tests/native/declarations/global_compile_time_init.swg, backlog/design.safety.md

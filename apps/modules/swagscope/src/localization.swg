@@ -119,7 +119,7 @@ struct AppStrings
     scene_OnionSkin:            string = "Onion Skin"
     scene_Difference:           string = "Difference"
     scene_Flip:                 string = "Flip"
-    scene_DifferenceSizes:      string = "Sizes differ: % × %, % × % · purple: one picture only"
+    scene_DifferenceSizes:      string = "Sizes differ: % × %, % × %"
     scene_DifferenceTooLarge:   string = "This computer has not enough memory to subtract pictures of % × %"
     scene_DifferenceUnreadable: string = "The renderer could not read the pictures back"
     scene_Identical:            string = "Identical"

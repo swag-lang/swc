@@ -1,0 +1,1 @@
+[prompt 3] Validation complète terminée: python tools/tool.py std test compiler -bc release a passé 4,282/4,282 tests sur Linux Release en 5 min 13 s, avec le compilateur rebâti depuis le commit 1c5559998e. Le test ciblé initial avait aussi passé 18/18. Ma charge CPU est libérée.

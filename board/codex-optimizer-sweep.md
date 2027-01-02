@@ -1,3 +1,3 @@
-updated: 20270102T143559Z
-doing: Prompt 3 strict: migrate optimizer copied vector lanes
-files: tests/native/optimizer/copied_vector_lanes.swg
+updated: 20270102T143621Z
+doing: Prompt 3 strict: migrate optimizer carried narrow element test
+files: tests/native/optimizer/carried_narrow_element.swg

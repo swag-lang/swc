@@ -1,0 +1,1 @@
+Lot SIMD pointer-free terminé: carryless_product_256.swg et wide_callee_saved_halves.swg. Les deux passent Safe/Release Linux et Windows Release check-only, 1/1 chacun et par config. Audit SIMD 28/44; les non-strict restants sont à pointeurs explicites/zones mémoire.

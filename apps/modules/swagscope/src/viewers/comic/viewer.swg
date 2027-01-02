@@ -46,16 +46,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     var image = try Image.decode(entry.path, bytes.toSlice(), {useDisplayColors: true})
-    image.orient(Exif.orientationOf(image.metadata.toSlice()))
-    let largest = Math.max(image.width, image.height)
-    if largest > maxSide
-    {
-        let scale = cast(f32, maxSide) / cast(f32, largest)
-        image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
-                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
-                     .Bilinear)
-    }
-
+    reduceCover(ref image, maxSide)
     return image
 }
 

@@ -12,6 +12,8 @@ enum BaseEncoding
     Standard
     WinAnsi
     MacRoman
+    Symbol
+    ZapfDingbats
 }
 
 // Characters MacRomanEncoding places at codes 0x80 through 0xFF.
@@ -43,5 +45,11 @@ func encodingRune(encoding: BaseEncoding, code: u8)->rune
 
     case .Standard:
         return TrueType.standardEncodingRune(code)
+
+    case .Symbol:
+        return StandardFont.Symbol.symbolRune(code)
+
+    case .ZapfDingbats:
+        return StandardFont.ZapfDingbats.symbolRune(code)
     }
 }

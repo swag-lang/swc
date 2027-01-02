@@ -56,8 +56,8 @@ using Core, Gui, Pixel, Viewers
     Swag.require(Utf8.contains(rendered, "Use `Shift-Enter` or the “Run” button.") and
                  Utf8.contains(rendered, "Then “Stop” and “Restart”."))
     Swag.require(not Utf8.contains(rendered, "unused") and not Utf8.contains(rendered, "<img "))
-    Swag.require(Utf8.contains(rendered, "``&lt;button&gt;&lt;i class='fa-play'&gt;&lt;/i&gt;&lt;/button&gt;``") and
-                 Utf8.contains(rendered, "~~~html\n&lt;button&gt;&lt;i class='fa-stop'&gt;&lt;/i&gt;&lt;/button&gt;\n~~~"))
+    Swag.require(Utf8.contains(rendered, "``<button><i class='fa-play'></i></button>``") and
+                 Utf8.contains(rendered, "~~~html\n<button><i class='fa-stop'></i></button>\n~~~"))
     Swag.require(Utf8.contains(rendered, "&lt;i class='fa-playful'&gt;") and
                  Utf8.contains(rendered, "&lt;i class='fa-repeat'&gt;"))
 }
@@ -393,4 +393,25 @@ func windowCount(wnd: *Wnd)->u64
     var errorOutcome: Swag.Error
     discard catch Notebook.parseNotebook("{\"cells\": [\"unfinished\"]") into errorOutcome
     Swag.require(errorOutcome.value() != null)
+}
+
+// Code reaches the reader byte for byte and a quote stays a quote, while prose stays inert, even
+// where a backtick cannot be paired the way it looks.
+#test
+{
+    const Input = #raw """
+
+        {"nbformat":4,"cells":[
+        {"cell_type":"markdown","source":"Read `a[0] -> !x` first.\n\n> A quoted <b>note</b>, see [there](https://example.org)\n\n```c\nif (a[0] > 1) p->x = !y;\n```\n\n[start](x) of a line"},
+        {"cell_type":"markdown","source":"An unpaired ` mark\nthen `<img src=1>` here.\n\n*open `<img src=2>*` span\n\n| `a | <img src=3>` |\n\n> ```\n> <img src=4>\n\n$$\n```\n$$\n<img src=5>\n\n~~~\nunended"}
+        ]}
+        """
+    let document = expect Notebook.parseNotebook(Input)
+    let reading  = Notebook.renderMarkdown(ref document)
+    let rendered = reading.toString()
+    Swag.require(Utf8.contains(rendered, "Read `a[0] -> !x` first.") and
+                 Utf8.contains(rendered, "if (a[0] > 1) p->x = !y;"), rendered)
+    Swag.require(Utf8.contains(rendered, "\n> A quoted &lt;b&gt;note&lt;/b&gt;, see &#91;there\\](https://example.org)") and
+                 Utf8.contains(rendered, "&#91;start\\](x) of a line"), rendered)
+    Swag.require(not Utf8.contains(rendered, "<img") and Utf8.contains(rendered, "unended\n~~~"), rendered)
 }

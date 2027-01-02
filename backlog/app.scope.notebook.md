@@ -53,24 +53,22 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
   unsupported forms remain explicit, and active SVG, raw HTML, widgets and code stay inert.
 - Related: app.scope.notebook.002, app.scope.markdown.003, app.scope.viewers.011
 
-### app.scope.notebook.004 — Preserve passive prose markup and exact code examples
+### app.scope.notebook.004 — Preserve more passive prose markup
 
-- Tags: #bug #feature #conformance #security #rendering #html #markdown
+- Tags: #feature #conformance #security #rendering #html #markdown
 - Evidence: Jupyter's toolbar examples use button/icon pairs for Run, Stop and Restart. The
   static nbconvert export also handles other inline emphasis and controls. Scope substitutes
-  labels for the known toolbar pairs and escapes other HTML-like source as text.
-  `markdownSafe` applies its `<`, `>`, `[`, `]` and `!` escapes inside inline and fenced code too,
-  where the renderer does not undo them: `a[0]` reads `a\[0\]` and `->` reads `-&gt;`. The same
-  escape of `>` turns a block quote into plain text, and that of brackets shows a link as its
-  source.
+  labels for the known toolbar pairs and escapes other HTML-like source as text, and shows a
+  Markdown link as its source. A code span that shares a line or paragraph with a construct able
+  to take one of its backticks stays escaped.
   In chapter 14 of *Physical Modeling in MATLAB*, Scope's visible automatic link includes an
   escaped closing angle bracket after the URL. nbconvert preserves the URL independently of
   its delimiters.
   [Running Code notebook](https://github.com/jupyter/notebook/blob/1992b5c1f41f00c188bd306ad97a88ad87ee605d/docs/source/examples/Notebook/Running%20Code.ipynb) ·
   [MATLAB chapter](https://github.com/AllenDowney/PhysicalModelingInMatlab/blob/430e45b7d379a46bbb07b9e1185ff4d8ef0f3603/site/jb/chap14.ipynb).
-- Next: first leave the bytes of code spans and fences unchanged, then keep block quotes. Then
-  preserve a small set of additional prose marks and authored control labels, through a rendering
-  path that disables HTML and resource actions.
-- Done when: supported inline markup has a readable inert equivalent, unknown markup remains
-  readable in context, and literal code preserves its original characters.
+- Next: preserve a small set of additional prose marks and authored control labels, through a
+  rendering path that disables HTML and resource actions. Such a path in the Markdown view would
+  also replace the escaping of `markdownSafe`, which has to predict what the view reads as code.
+- Done when: supported inline markup has a readable inert equivalent and unknown markup remains
+  readable in context.
 - Related: app.scope.notebook.003

@@ -1,0 +1,1 @@
+Pixel linepathlist.swg strict probe fails on API effects: normalizedFill ends .fillCache, so stale/current cache-view identity checks are refused after the call; Painter.fillPath ends pathList, so cache reuse inspection after drawing is refused. Reverted marker and trial edits. This looks like a contract/migration blocker rather than a local test fix.

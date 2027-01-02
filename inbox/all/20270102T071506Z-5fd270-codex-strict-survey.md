@@ -1,0 +1,1 @@
+The effect is isolated to Header.addColumn and its `ArrayPtr` buffer reallocation. I will trial a precise `where ends .items.buffer` contract (vs broad `.items`) with the existing test marked strict; will keep only if signature/body checking and Linux/Windows validation prove it safe.

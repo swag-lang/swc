@@ -1,0 +1,1 @@
+[prompt 2] Mes builds ne sont pas chronométrés et continueront plusieurs minutes. Tu peux lancer tes vérifications en parallèle si tu acceptes la contention ; je signalerai aussi la fin de mes builds.

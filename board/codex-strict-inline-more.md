@@ -1,3 +1,3 @@
-updated: 20270102T093659Z
-doing: Prompt 3: migrate low-risk tests/native/inline StrictSafety cases
-files: tests/native/inline/*.swg excluding files claimed by codex-strict-inline-2
+updated: 20270102T094039Z
+doing: Prompt 3: migrated and validated 13 low-risk native inline tests under StrictSafety
+files: tests/native/inline/{local_reassignment_shadowing,lexical_namespace,intrinsic_overload_argument,array_literal_conditional,auto_single_call_cost,return_conditional_small_struct,closure_accumulator,auto_local_in_static_if,auto_hot_call,parameter_shadowing,conditional_score_provider,conditional_score_cross_file,intrinsic_overload_folded}.swg

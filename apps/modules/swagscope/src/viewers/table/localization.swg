@@ -24,6 +24,8 @@ struct Texts
     ui_Empty:               string = "% empty"            // Count of empty cells of a column.
     ui_Inconsistent:        string = "% inconsistent"     // Count of non-empty values that contradict the inferred column kind.
     ui_MoreColumns:         string = "% more columns"     // Columns the information sheet does not profile.
+    ui_Profiling:           string = "Profiling columns"  // Shown while a worker counts what the columns hold.
+    ui_ProfileFailed:       string = "Columns could not be profiled"
     ui_CopyRows:            string = "Copy Rows"          // Lens command copying the selected rows, or the focused one, as tab-separated text.
     ui_CopyRowsNames:       string = "Copy Rows with Column Names"     // The same, after a line of column names.
     ui_CopyColumn:          string = "Copy Column %"      // Lens command copying the values of the column the table is sorted on.

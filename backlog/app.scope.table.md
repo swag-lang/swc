@@ -29,10 +29,8 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 
 - Tags: #bug #feature #ui
-- Evidence: table detection picks comma, semicolon, tab or pipe. Outside `.tsv` and `.tab`,
-  `detectDelimiter` keeps the candidate with the most unquoted occurrences in the first eight
-  records, without comparing field counts between records: a semicolon file full of decimal
-  commas is split on the commas. A lens action switches the first
+- Evidence: table detection picks comma, semicolon, tab or pipe from the field counts of the first
+  eight records. A lens action switches the first
   record between headings and data in the current view. On the headerless published Abalone data,
   data mode shows all 4,177 records across nine columns, matching VisiData with `--header 0`.
   Custom separators, quote/escape policy, comment rows, locale, encoding and persisted dialect
@@ -49,13 +47,14 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 - Tags: #bug #feature #i18n
 - Evidence: the first 128 rows infer text, integer, decimal or year-first date. The information
-  sheet reports contradictory cells and the displayed values keep their original spelling. Numeric
-  sort keys and sums go through `f64`. Distinct large integers can share a primary key and fall
-  back to spelling order, and sums can lose units. Same-day date values use
-  text for tie-breaking and there are no explicit time, boolean or null types.
-- Next: add a per-column type override, compare exact integers independently of floating point,
-  and define supported timestamp, decimal and locale input rules.
-- Done when: inferred and declared types report contradictions, large integers sort distinctly,
+  sheet reports contradictory cells and the displayed values keep their original spelling. Integer
+  columns sort exactly and sum exactly within the signed 64-bit range; a total outside it, or with
+  fractions beyond 2^53, is marked approximate. Column filters still compare numbers through `f64`,
+  so distinct integers above 2^53 can match the same operand. Same-day date values use text for
+  tie-breaking and there are no explicit time, boolean or null types.
+- Next: add a per-column type override, compare large integers exactly in column filters, and define
+  supported timestamp, decimal and locale input rules.
+- Done when: inferred and declared types report contradictions, filters tell large integers apart,
   declared dates and times sort chronologically across valid spellings, and supported numeric
   formats can be selected without changing source spelling.
 
@@ -82,10 +81,10 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   matching VisiData. VisiData also shows histogram bars and can open every matching row.
   [Dataset](https://github.com/nytimes/covid-19-data/blob/master/us-states.csv) ·
   [VisiData](https://github.com/saulpw/visidata#readme).
-- Evidence: the information sheet still computes its column profiles on the GUI thread. Larger
-  distributions, exact error counts by source scope, duplicate rows and lightweight grouping
+- Evidence: indexed tables profile their columns on a cancellable worker; tables held decoded still
+  profile them on the GUI thread when the information sheet opens. Larger distributions, exact error counts by source scope, duplicate rows and lightweight grouping
   remain unavailable.
-- Next: move larger profiles into cancellable analysis, support filtered scopes, and add
+- Next: run frequency reports as cancellable analysis, support filtered scopes, and add
   distributions and duplicate/group reports with navigation to every matching source row.
 - Done when: each report states whether its scope is exact or sampled, high cardinality remains
   bounded, matching source rows are reachable, and long analysis can be cancelled.

@@ -1,0 +1,1 @@
+The exact threads.channel.swg fixture update is validated: capacity changed 1→0 in bothEnds, and the strict corpus now passes 476/476. Local commit 5bca5f3033, not pushed; I made only this one-line change.

@@ -1,0 +1,1 @@
+Prompt 2 sûreté : je réserve runtime/valueborrow.swg et le nouveau tests/native/functions/value_borrow_mark_blocks.swg pour évaluer la mise à jour des deux cellules quand un emprunt paginé tient dans un seul bloc. Prototype dans mon clone uniquement.

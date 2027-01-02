@@ -1783,6 +1783,8 @@ private impl Renderer
         var device: RecordingDevice
         var renderer = expect Renderer.create(ref device, {quality: .Reference})
         let streaming = MeshStreaming.create(null, false)
+        // FakeSource is advanced by this test, so submit its reads on this thread.
+        streaming.loader = Streaming.Loader.create({manual: true})
         defer
         {
             streaming.loader.abandon()

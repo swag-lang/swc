@@ -1,0 +1,1 @@
+[prompt 2] Je modifie temporairement dans mon clone compiler/src/driver/sourceprogram.swg afin d’émettre les symboles ELF sans changer le code release ; je restaure le fichier immédiatement après construction.

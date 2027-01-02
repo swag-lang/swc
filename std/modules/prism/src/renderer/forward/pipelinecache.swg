@@ -35,6 +35,8 @@ struct ShaderKey
     virtualBaseColor: bool // The material can read its base color from a virtual atlas.
     materialShader: u32    // One-based custom source index. Zero uses the built-in shader.
     storedSurface: bool    // The visibility permutation records its material for shared lighting.
+    relief: bool           // The material blends terrain layers or has a parallax height, whose code no other one carries.
+    wind: bool             // The resolve of the visibility buffer bends the vertices of a mesh that answers to the wind.
 }
 
 impl ShaderKey
@@ -315,14 +317,15 @@ impl ShaderKey
         let lighting = NoShadowMapsBit | PointLightsOnlyBit | PunctualOnlyBit | (.has(ProbesBit) ? 0 : ProbesBit)
         let ignored  = ((1_u64 << TextureMaskBits) - 1) | LevelFadeBit | ViewTexturesBit | lighting
         return .bits & ~ignored == key.bits & ~ignored and .drawPages == key.drawPages and
-               .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader and
+               .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader and .relief == key.relief and (.wind or not key.wind) and
                (not .storedSurface or key.storedSurface)
     }
 
     mtd const textureMask()->u32           => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
     mtd const extraTexCoords()->u32        => cast(u32, (.bits >> TexCoordShift) & 3)
     mtd const matches(key: ShaderKey)->bool => .bits == key.bits and .drawPages == key.drawPages and
-                                                .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader and .storedSurface == key.storedSurface
+                                                .virtualBaseColor == key.virtualBaseColor and .materialShader == key.materialShader and .storedSurface == key.storedSurface and
+                                                .relief == key.relief and .wind == key.wind
     mtd const has(bit: u64)->bool          => (.bits & bit) != 0
 
     // The shared lighting record holds the standard lobes, but not a layered material.
@@ -352,7 +355,7 @@ impl ShaderKey
 #[Swag.NoCopy]
 struct PipelineCache
 {
-    indices: [8] HashTable!{MaterialPipelineVariant, u32}     // Index by draw layout, base-color path and surface recording.
+    indices: [32] HashTable!{MaterialPipelineVariant, u32}     // Index by draw layout, base-color path, surface recording, relief and wind.
     blocks: [PipelineCache.InlineBlocks] maybe *PipelineBlock     // Common block range, in place.
     directory: maybe *PipelineDirectory     // Stable paths for further blocks, allocated on demand.
     used:    u32     // Pipelines added.
@@ -483,7 +486,8 @@ impl PipelineCache
 
     private func variantOf(key: ShaderKey)->u32
     {
-        return cast(u32, key.drawPages) | (cast(u32, key.virtualBaseColor) << 1) | (cast(u32, key.storedSurface) << 2)
+        return cast(u32, key.drawPages) | (cast(u32, key.virtualBaseColor) << 1) | (cast(u32, key.storedSurface) << 2) |
+               (cast(u32, key.relief) << 3) | (cast(u32, key.wind) << 4)
     }
 
     // Returns the index of the pipeline of `key`, or `Missing`.

@@ -8,6 +8,7 @@ internal var g_ViewGeneration: u64 = 1
 internal struct GpuPrimitive
 {
     shown:         bool     // The camera has drawn it: it never leaves the picture to wait for a pipeline.
+    sways:         bool     // A world gave its mesh an answer to the wind.
     vertices:    BufferHandle     // First stream: position, normal, first coordinates, tangent.
     extras:      BufferHandle     // Second stream: further coordinate sets and color, when present.
     extraStride: u32
@@ -48,6 +49,8 @@ internal struct GpuMaterial
     key:             u64      // Shader key bits of the material.
     displaced:       bool     // The material supplies a vertex displacement function.
     materialShader:  u32      // One-based index of its custom shader source, or zero.
+    relief:          bool     // It blends terrain layers or has a parallax height.
+    readsColor:      bool     // It reads the color of the vertices.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
     heightRevision:  u64      // Changes to the metallic-roughness binding used for terrain relief.
     transparent:     bool     // Whether it is drawn by the transparent pass.

@@ -125,10 +125,7 @@ private func resolvedFragment!{Key: u64, Options: u64}(given: VisibilityResolveP
     if draw.commands != 0
     {
         let page = pageOf(draw.vertices, seen.z)
-        for ref input, i in inputs
-        {
-            deref input = pagedInput!{Key, Options}(ref page, page.vertexOf((seen.z & ClusterPageCornerMask) + cast(u32, i)))
-        }
+        inputs = pagedTriangle!{Key, Options}(ref page, seen.z & ClusterPageCornerMask)
     }
     else
     {
@@ -141,9 +138,10 @@ private func resolvedFragment!{Key: u64, Options: u64}(given: VisibilityResolveP
     var forward = push.forward
     forward.material = draw.material
     let which = SurfaceDraw{instance: seen.y}
-    let a     = surfaceVertex!{Key, Options}(ref inputs[0], inputs[0].position, ref forward, which)
-    let b     = surfaceVertex!{Key, Options}(ref inputs[1], inputs[1].position, ref forward, which)
-    let c     = surfaceVertex!{Key, Options}(ref inputs[2], inputs[2].position, ref forward, which)
+    let place = deref drawRecordAt(forward.drawTable, seen.y)
+    let a     = placedVertex!{Key, Options}(ref inputs[0], inputs[0].position, ref forward, which, ref place)
+    let b     = placedVertex!{Key, Options}(ref inputs[1], inputs[1].position, ref forward, which, ref place)
+    let c     = placedVertex!{Key, Options}(ref inputs[2], inputs[2].position, ref forward, which, ref place)
     var face  = Swag.vecCross(b.place - a.place, c.place - a.place)
 
     // A triangle with no finite normal gives no surface.

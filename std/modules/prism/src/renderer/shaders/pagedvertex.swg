@@ -12,6 +12,40 @@ struct PagedPush
 // Returns vertex `vertex` of a page as the vertex buffers of a mesh give it.
 func pagedInput!{Key: u64, Options: u64}(page: *const ClusterPageView, vertex: u32)->SurfaceInput!{Key, Options}
 {
+    let extras = pagedExtraHead!{Key, Options}(page)
+    return pagedInputWith!{Key, Options}(page, ref extras, vertex)
+}
+
+// Returns the three vertices of the triangle that starts at a corner of a page, which share the heads of its streams.
+func pagedTriangle!{Key: u64, Options: u64}(page: *const ClusterPageView, corner: u32)->[3] SurfaceInput!{Key, Options}
+{
+    let extras = pagedExtraHead!{Key, Options}(page)
+    var result: #returntype
+    for ref input, i in result
+    {
+        deref input = pagedInputWith!{Key, Options}(page, ref extras, page.vertexOf(corner + cast(u32, i)))
+    }
+
+    return result
+}
+
+// Returns the head of the second stream, empty for a surface that reads nothing of it.
+private func pagedExtraHead!{Key: u64, Options: u64}(page: *const ClusterPageView)->ClusterPageExtraHead
+{
+    #static if not SurfaceOptions{Options}.isBare({Key}) and (SurfaceKey{Key}.extraSets() != 0 or SurfaceKey{Key}.has(SurfaceKey.VertexColor))
+    {
+        return deref page.extraHead()
+    }
+    else
+    {
+        discard page
+        return {}
+    }
+}
+
+private func pagedInputWith!{Key: u64, Options: u64}(page: *const ClusterPageView, extras: *const ClusterPageExtraHead, vertex: u32)->SurfaceInput!{Key, Options}
+{
+    discard extras
     var result: #returntype
     #static if SurfaceOptions{Options}.isBare({Key})
     {
@@ -27,7 +61,7 @@ func pagedInput!{Key: u64, Options: u64}(page: *const ClusterPageView, vertex: u
 
         #static if SurfaceKey{Key}.extraSets() != 0 or SurfaceKey{Key}.has(SurfaceKey.VertexColor)
         {
-            var extra = page.extraOf(vertex)
+            var extra = page.extraOf(vertex, extras)
             #static if SurfaceKey{Key}.extraSets() != 0
             {
                 for set in cast(u32, SurfaceKey{Key}.extraSets())

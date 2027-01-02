@@ -48,14 +48,17 @@ struct ClusterPageVertex
 }
 
 // A page: the words of its chunk, and its first one there.
+//
+// The view keeps the head, which every vertex needs: a device can pay for each read of a buffer that the pixels choose.
 struct ClusterPageView
 {
     words: [*] const u32
     page:  u32
+    top:   ClusterPageHead
 }
 
 // Returns the page of a corner address of a chunk, by the descriptor of the chunk.
-func pageOf(chunk, address: u32)->ClusterPageView => {bufferAt!{u32}(chunk), (address >> ClusterPageCornerBits) << ClusterPageUnitBits}
+func pageOf(chunk, address: u32)->ClusterPageView => ClusterPageView.at(bufferAt!{u32}(chunk), (address >> ClusterPageCornerBits) << ClusterPageUnitBits)
 
 // Returns the address of the first corner of the page that starts at a word of its chunk.
 func cornerAddressOf(page: u32)->u32 => (page >> ClusterPageUnitBits) << ClusterPageCornerBits
@@ -75,7 +78,10 @@ impl ClusterPageView
 
     const ColorField        = 6_u32           // First field of the color in the second stream, after those of three sets.
 
-    mtd const head()->*const ClusterPageHead => recordAt!{ClusterPageHead}(.words, .page)
+    // Returns the page that starts at word `page` of a chunk.
+    func at(words: [*] const u32, page: u32)->ClusterPageView => {words, page, deref recordAt!{ClusterPageHead}(words, page)}
+
+    mtd const head()->*const ClusterPageHead => ref .top
 
     // Returns the head of the second stream.
     mtd const extraHead()->*const ClusterPageExtraHead => recordAt!{ClusterPageExtraHead}(.words, .page + .head().extraStart)
@@ -208,10 +214,9 @@ impl ClusterPageView
                 tangent ? cast #bit (f32, normal ? fields.y : fields.x) : 1]
     }
 
-    // Returns what reads the second stream of a vertex.
-    mtd const extraOf(vertex: u32)->ClusterPageExtra
+    // Returns what reads the second stream of a vertex, whose head is `head`.
+    mtd const extraOf(vertex: u32, head: *const ClusterPageExtraHead)->ClusterPageExtra
     {
-        let head = .extraHead()
         return {deref me, head, (.page + .head().extraStart + cast(u32, #sizeof(ClusterPageExtraHead) / 4)) * 32 + vertex * (head.colorBits >> 20)}
     }
 }

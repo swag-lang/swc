@@ -329,3 +329,26 @@ internal impl RenderWorld
         return {box.center, box.extent + Vector3{reach, reach, reach}}
     }
 }
+
+internal impl Renderer
+{
+    // Marks the primitives of the meshes that answer to the wind in `world`: their resolve carries the code that bends the vertices, which
+    // every other surface does without. A mark stays, since another world can give no answer to the same mesh.
+    //
+    // It runs with [[applyWorldMaterials]], before the preparation of the draws chooses the pipelines.
+    mtd applyWorldWind(world: *const RenderWorld)
+    {
+        if not world.windMeshes
+        {
+            return
+        }
+
+        for wind, mesh in world.meshWind where Shading.windReachOf(vectorOf(wind)) > 0 and mesh + 1 < .meshFirst.count
+        {
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1]
+            {
+                .primitives[primitive].sways = true
+            }
+        }
+    }
+}

@@ -961,10 +961,13 @@ private impl Renderer
             {
                 gpu.materialShader = .registerMaterialShader(source)
                 gpu.displaced = hasMaterialDisplacement(source)
+                gpu.readsColor = Utf8.contains(source, "vertexColor")
             }
         }
 
         .thinShadows = .thinShadows or gpu.filtersLight
+        gpu.readsColor = gpu.readsColor or material.vertexColorChannels != .None or material.terrain.layers[0] != NoMaterial
+        gpu.relief     = material.parallaxDepthUv != 0 or material.terrain.layers[0] != NoMaterial
         var record = Shading.MaterialConstants.from(material)
         for entry, layer in material.terrain.layers where entry != NoMaterial
         {

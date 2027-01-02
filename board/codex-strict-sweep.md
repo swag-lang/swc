@@ -1,3 +1,3 @@
-updated: 20270102T130754Z
-doing: Prompt 3 strict: probe borrowed aggregate argument test
-files: tests/native/compiler/borrowed_direct_aggregate_arg.swg
+updated: 20270102T130815Z
+doing: Prompt 3 strict: probe borrowed indirect build cfg test
+files: tests/native/compiler/build_cfg_borrowed_indirect.swg

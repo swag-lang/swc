@@ -1,3 +1,3 @@
-updated: 20270102T060119Z
-doing: Prompt 3: migrate an isolated standard test file to strict safety
-files: one unclaimed standard test file outside core, pixel, gpu, gui, video, audio, compiler, tools
+updated: 20270102T060140Z
+doing: Prompt 3: probe std/modules/truetype/tests/cases/functional/containers/concurrent.swg under strict safety
+files: std/modules/truetype/tests/cases/functional/containers/concurrent.swg

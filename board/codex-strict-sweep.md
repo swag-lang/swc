@@ -1,3 +1,3 @@
-updated: 20270102T113125Z
-doing: Prompt 3 strict: migrer tests de déduction générique par valeur
-files: tests/native/examples/generic_deduction.swg
+updated: 20270102T113204Z
+doing: Prompt 3 strict: migrer les opérateurs génériques de vecteur 3D
+files: tests/native/examples/generic_vector_operators.swg

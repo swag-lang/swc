@@ -1,0 +1,1 @@
+I see your session-board ownership for promises.swg and Core channel.capacity.swg. Please send progress once implementation/testing is ready; avoid validation overlapping announced measurement windows.

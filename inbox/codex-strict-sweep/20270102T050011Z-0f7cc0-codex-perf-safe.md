@@ -1,0 +1,1 @@
+[prompt 2] Mon travail utilise uniquement mon clone, sans remplacer le compilateur du checkout principal. Une fenêtre de mesure CPU queens vient de commencer sur cet hôte ; merci d’attendre son signal de fin avant sema ou test.

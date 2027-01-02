@@ -1191,3 +1191,89 @@ alias SampleProduct = func(s64, s64)->s64
         }
     }
 }
+
+// Both sign expressions must describe the same narrow sum or difference.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        let least = type == .I8 ? -128_s64 : -32768_s64
+        let most  = type == .I8 ? 127_s64 : 32767_s64
+        for subtract in [false, true]
+        {
+            for swap in [false, true]
+            {
+                var module: IrModule
+                var b        = IrWriter.start(ref module, "signedNarrowSigns", .I64, [.I64, .I64])
+                let overflow = b.addBlock()
+                let done     = b.addBlock()
+                let left     = b.op(.Truncate, type, 0)
+                let right    = b.op(.Truncate, type, 1)
+                let result   = b.op(subtract ? .Sub : .Add, type, left, right)
+                let first    = b.op(.Xor, type, left, subtract ? right : result)
+                let second   = b.op(.Xor, type, subtract ? left : right, result)
+                let both     = b.op(.And, type, swap ? second : first, swap ? first : second)
+                b.branch(b.op(.LtS, type, both, b.integer(type, 0)), overflow, done)
+                b.begin(overflow)
+                b.trap(.Overflow)
+                b.begin(done)
+                b.ret(b.op(.ExtendS, .I64, result))
+                Swag.require(verifyModule(ref module).isValid())
+                Swag.require(countChecked(ref module) == 1)
+                for variant in VariantCount
+                {
+                    let compiled = compileVariant(ref module, variant)
+                    for leftValue in [least, least + 1, -1_s64, 0, 1, most - 1, most]
+                    {
+                        for rightValue in [least, least + 1, -1_s64, 0, 1, most - 1, most]
+                        {
+                            let expected = subtract ? leftValue - rightValue : leftValue + rightValue
+                            let got = compiled.call(0, cast #bit(u64, leftValue), cast #bit(u64, rightValue), 0, 0)
+                            if expected < least or expected > most
+                            {
+                                Swag.require(compiled.program.trap().code == .Overflow)
+                            }
+                            else
+                            {
+                                Swag.require(compiled.program.trap().reason == .None and got == cast #bit(u64, expected))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A similar expression with a different factor is not an overflow check.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "otherNarrowSigns", .I64, [.I64, .I64, .I64])
+        let less   = b.addBlock()
+        let done   = b.addBlock()
+        let left   = b.op(.Truncate, type, 0)
+        let right  = b.op(.Truncate, type, 1)
+        let other  = b.op(.Truncate, type, 2)
+        let result = b.op(.Add, type, left, right)
+        let first  = b.op(.Xor, type, left, result)
+        let second = b.op(.Xor, type, other, result)
+        let both   = b.op(.And, type, first, second)
+        b.branch(b.op(.LtS, type, both, b.integer(type, 0)), less, done)
+        b.begin(less)
+        b.ret(b.integer(.I64, 1))
+        b.begin(done)
+        b.ret(b.integer(.I64, 0))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 0)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            Swag.require(compiled.call(0, 1, 1, 0, 0) == 0)
+            Swag.require(compiled.call(0, 1, 1, Swag.U64.Max, 0) == 0)
+            Swag.require(compiled.call(0, Swag.U64.Max, 1, Swag.U64.Max, 0) == 1)
+        }
+    }
+}

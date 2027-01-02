@@ -96,6 +96,10 @@ class RecordsTests(unittest.TestCase):
         record['cpu_model'] = 'CPU <test>'
         database = {'format': 1, 'measurements': [record]}
         section = update.markdown_section(database, 'updates.json')
+        self.assertIn('**nbody**', section)
+        self.assertIn('Release / reference:', section)
+        self.assertIn('CPU <test>', section)
+        self.assertNotIn('| Program |', section)
         old = 'historic complete run\n'
         rendered = update.replace_markdown_section(old, section)
         self.assertTrue(rendered.startswith(old))

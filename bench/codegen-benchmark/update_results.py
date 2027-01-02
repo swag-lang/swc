@@ -165,10 +165,10 @@ def cells(record):
 
 HEADERS = ('Program', 'Release ms', 'Safe ms', 'Fastest reference', 'Reference ms',
            'Release / reference', 'Safe / release', 'Revision', 'UTC', 'Host / CPU', 'Tools', 'Record')
-NOTE = ('Each row is a separate, complete comparison for that program, with its own revision, host and tools. '
+NOTE = ('Each program update is a separate, complete comparison, with its own revision, host and tools. '
         'It does not replace the historical complete run or its aggregates. Times are the best of the recorded runs '
         'after an excluded warmup; close ratios need repeated measurements. Full configuration, hashes, outputs '
-        'and all warmup and timing samples are kept in the measurement database. Do not compare rows across runs.')
+        'and all warmup and timing samples are kept in the measurement database. Do not compare programs across runs.')
 
 
 def markdown_section(database, link):
@@ -176,9 +176,13 @@ def markdown_section(database, link):
     rows = ['## Individual program updates', '', f'{NOTE} [Measurement database]({link}).', '']
     if not records:
         return '\n'.join(rows + ['No individual updates have been imported yet.'])
-    rows.extend(['| ' + ' | '.join(HEADERS) + ' |', '| ' + ' | '.join(['---'] * len(HEADERS)) + ' |'])
     for record in records:
-        rows.append('| ' + ' | '.join(str(x).replace('|', '\\|').replace('\n', ' ') for x in cells(record)) + ' |')
+        name, release, safe, fastest, reference, relative, safety, revision, date, host, tools, identity = cells(record)
+        rows.extend([f'**{name}**', '',
+                     f'Release: {release} ms; safe: {safe} ms; fastest reference: {fastest}, {reference} ms. '
+                     f'Release / reference: {relative}; safe / release: {safety}.', '',
+                     f'Revision `{revision}`; {date}; {host}; {tools}; record `{identity}`.', ''])
+    rows.pop()
     return '\n'.join(rows)
 
 
@@ -188,10 +192,15 @@ def html_section(database):
             '<p>' + html.escape(NOTE) + ' <a href="' + PUBLIC_DATABASE + '">Measurement database</a>.</p>']
     if not records:
         return '\n'.join(rows + ['<p>No individual updates have been imported yet.</p></details>', END])
-    rows.append('<section><table><thead><tr>' + ''.join('<th>' + html.escape(h) + '</th>' for h in HEADERS) + '</tr></thead><tbody>')
+    rows.append('<section><table><thead><tr>' + ''.join('<th>' + html.escape(h) + '</th>' for h in HEADERS[:7]) + '</tr></thead><tbody>')
     for record in records:
-        rows.append('<tr>' + ''.join('<td>' + html.escape(str(x)) + '</td>' for x in cells(record)) + '</tr>')
-    rows.extend(['</tbody></table></section></details>', END])
+        rows.append('<tr>' + ''.join('<td>' + html.escape(str(x)) + '</td>' for x in cells(record)[:7]) + '</tr>')
+    rows.extend(['</tbody></table></section>', '<p>Provenance for each row:</p>', '<ul>'])
+    for record in records:
+        name, _, _, _, _, _, _, revision, date, host, tools, identity = cells(record)
+        details = f'{name}: revision {revision}; {date}; {host}; {tools}; record {identity}.'
+        rows.append('<li>' + html.escape(details) + '</li>')
+    rows.extend(['</ul></details>', END])
     return '\n'.join(rows)
 
 

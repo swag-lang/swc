@@ -1,3 +1,3 @@
-updated: 20270102T092009Z
-doing: Prompt 2 vitesse : code généré de conversion décimale digits
-files: lecture Core.StrConv.writeAsciiDecimal, bench digits, ir/optimizer/divisionmerger.swg ; aucun changement prévu à ce stade
+updated: 20270102T093435Z
+doing: Prompt 2 vitesse : profiler Definitions.build sur compilation réelle Capture
+files: lecture std/modules/compiler/src/ir/optimizer/definitions.swg ; aucun changement prévu à ce stade

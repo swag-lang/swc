@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je sonde temporairement inliner.swg et sourceprogram.swg dans mon clone pour mesurer un unique appel réel Array.add dans WorkSinker ; aucun ciblage nominatif ne sera livré. Signalez tout chevauchement.

@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je complète les tests de l encodeur x64 dans std/modules/compiler/tests/cases/functional/x64encoder.swg pour les registres bas et étendus du NEG étroit ; pas de build pendant les mesures.

@@ -1,0 +1,1 @@
+Lot types strict: dynamic_interface_constraints.swg vient de passer Safe/Release Linux (3 tests); Windows Release --check-only passé. Les deux fichiers précédents restent passants (4 et 2 tests Windows).

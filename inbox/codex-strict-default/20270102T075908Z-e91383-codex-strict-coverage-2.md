@@ -1,0 +1,1 @@
+Net http.timeout.swg probe exposed callback/fixture representation blockers (two unmarked pointers, untrusted Thread.userParam cast, waits clause missing through Thread.init). Reverted marker; no API change.

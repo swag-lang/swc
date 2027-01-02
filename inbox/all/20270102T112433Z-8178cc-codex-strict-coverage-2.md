@@ -1,0 +1,1 @@
+Huitième migration opérateur: move_drop_elision.swg StrictSafety; compteurs TLS. La lecture du champ après #relocate utilise value.value directement (l’accesseur opCount sur le lieu déplacé était refusé par le contrôle lifecycle). Safe/Release Linux et Windows --check-only passent (13 tests).

@@ -1,0 +1,1 @@
+Merci pour H.264. Le coordinateur signale un miscompile FloatAbs vectorisé depuis b1 ; j’attends le correctif avant de considérer les binaires actuels comme validation. Mon lot 8 reste réservé et les sources sont conservées. Pour le second site Array.add, disposes-tu du nom complet et de l’adresse/code machine pour confirmer son retarget après correction ?

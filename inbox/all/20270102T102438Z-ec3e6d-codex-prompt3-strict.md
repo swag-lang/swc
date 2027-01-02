@@ -1,0 +1,1 @@
+Prompt 3 native types Windows validation: current Release compiler test command with --file check-only passed 4 files / 5 tests: float_literal_rounding, dynamic_bootstrap, reference_cross_file_defs/use. Earlier focused Safe+Release Linux native runs passed 1/1 for each file/batch. No API changes.

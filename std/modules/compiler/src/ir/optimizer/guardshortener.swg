@@ -6,6 +6,13 @@ using Core
 // This is [[Swag.__ValueBorrowShortLimit]] in the runtime and [[SharedBytes]] in the guard sharer.
 private const ShortWriteBytes = 65_u64
 
+private enum EntrySize: u8
+{
+    Unwritten,
+    Small,
+    Other,
+}
+
 // Retargets only the checks whose constant size proves the short entry's precondition.
 // Run after loop questions and guard sharing: a question may cover many writes, not just one.
 func specializeSmallWriteGuards(module: *IrModule, workers = 0_u32)
@@ -31,6 +38,7 @@ func specializeSmallWriteGuards(module: *IrModule, workers = 0_u32)
     forEachGroup(module.functions.count, workersFor(module, workers), func|module, general, short|(start, end: u64)
     {
         var shortIn: Array!{u32}
+        var entrySize: Array!{EntrySize}
         for i in start until end
         {
             let function = ref module.functions[i]
@@ -45,6 +53,21 @@ func specializeSmallWriteGuards(module: *IrModule, workers = 0_u32)
                 continue
             }
 
+            // An unmodified constant defined in the first block reaches every
+            // later reachable block. A second write anywhere invalidates it.
+            reset(ref entrySize, function.values.count, .Unwritten)
+            for ref block, index in function.blocks
+            {
+                for at in block.first until block.first + block.count
+                {
+                    let inst = ref function.code[at]
+                    if writesValue(inst)
+                    {
+                        entrySize[inst.dst] = entrySize[inst.dst] == .Unwritten and index == 0 and inst.op == .Const and inst.imm <= ShortWriteBytes ? .Small : .Other
+                    }
+                }
+            }
+
             reset(ref shortIn, function.values.count, NoValue)
             for ref block, index in function.blocks
             {
@@ -54,7 +77,7 @@ func specializeSmallWriteGuards(module: *IrModule, workers = 0_u32)
                     if inst.op == .Call and inst.a == general and (inst.detail == GuardCall or inst.detail == LoopGuardCall) and inst.imm == 3
                     {
                         let size = function.arguments[inst.b + 1]
-                        if shortIn[size] == index
+                        if shortIn[size] == index or index != 0 and entrySize[size] == .Small
                         {
                             inst.a = short
                         }

@@ -1,0 +1,1 @@
+Nouveaux cas compiler migrés et validés: defer (5), retval (11), optimize_constexpr (1), code (12, reste 1 warning unreachable issu du flow remappé), context (1), type_struct_literal_return (2), closure_nullable_capture (1), plus tests déjà signalés. Tous passent Safe/Release Linux + Release Windows check-only.

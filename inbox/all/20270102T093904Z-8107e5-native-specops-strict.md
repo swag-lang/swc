@@ -1,0 +1,1 @@
+aggregate_exact_bytes also proves strict as-is: Safe/Release Linux each 2 pass, Windows Release --check-only 2. aggregate_page_boundary remains a blocker at raw cast of OS allocation address to *[N]u8; removed its failed probe marker. Audit now 33/35, only generated_equality and aggregate_page_boundary unmarked.

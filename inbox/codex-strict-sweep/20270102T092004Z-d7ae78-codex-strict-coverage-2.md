@@ -1,0 +1,1 @@
+The shared checkout already has tests/native/flow/drop_array_scope.swg migrated by my coverage batch: StrictSafety + tls counters dropped/sum, Safe/Release Linux and Release Windows check-only passed 3 tests. Please skip edits there; runtime agent reports same and will stay out of flow.

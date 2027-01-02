@@ -482,6 +482,220 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     return dataAt
 }
 
+// GNU long names stop at their delimiter inside the names member, and BSD names come before the
+// payload they are counted in.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add("!<arch>\n")
+    discard appendArFixture(ref bytes, "//", "first_long_member_name.o/\nsecond_long_member_name.o/\nunterminated")
+    discard appendArFixture(ref bytes, "/0", "aaaa")
+    discard appendArFixture(ref bytes, "/26", "bbbb")
+    discard appendArFixture(ref bytes, "/53", "cccc")
+    discard appendArFixture(ref bytes, "/9999", "dddd")
+
+    var object: Array!{u8}
+    object.add("bsd.o\0\0\0")
+    object.resize(8 + 60)
+    poke(ref object, 8, 0x8664, 2)
+    poke(ref object, 10, 1, 2)
+    let bsdAt     = appendArFixture(ref bytes, "#1/8", object.toSlice())
+    let overAt    = appendArFixture(ref bytes, "#1/99", "eeee")
+    let followsAt = appendArFixture(ref bytes, "after.o/", "ffff")
+
+    let fileName = writeFixture("archive-names", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Archive)
+    Swag.require(findRow(ref doc.report, "first_long_member_name.o") != null)
+    Swag.require(findRow(ref doc.report, "second_long_member_name.o") != null)
+    Swag.require(findRow(ref doc.report, "/53") != null)
+    Swag.require(findRow(ref doc.report, "/9999") != null)
+
+    let bsd = unwrap findRow(ref doc.report, "bsd.o")
+    Swag.require(bsd.offset == bsdAt + 8 and bsd.length == 60)
+    let name = unwrap findRow(ref doc.report, Binary.texts().ar_Name)
+    Swag.require(name.offset == bsdAt and name.length == 8 and name.value == "bsd.o")
+    let machine = unwrap findRow(ref doc.report, "Machine")
+    Swag.require(machine.offset == bsdAt + 8)
+
+    let over  = unwrap findRow(ref doc.report, "#1/99")
+    let after = unwrap findRow(ref doc.report, "after.o")
+    Swag.require(over.offset == overAt and over.length == 4)
+    Swag.require(after.offset == followsAt and after.length == 4)
+}
+
+// Memory imports show their limits and leave the following import in place, and a descriptor cannot
+// read past its section.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add("\x00asm\x01\x00\x00\x00")
+
+    var body: Array!{u8}
+    body.add(4)
+    body.add("\x03env\x06memory\x02\x01")
+    for value in [0x80_u8, 0x01, 0x80, 0x80, 0x02]
+    {
+        body.add(value)
+    }
+
+    body.add("\x03env\x01e\x04\x00\x05")
+    body.add("\x03env\x04open\x02\x00\x02")
+    body.add("\x03env\x03cut\x02\x01\x01")
+
+    // The byte after the section would complete the last maximum.
+    bytes.add(2)
+    bytes.add(cast(u8, body.count))
+    let bodyAt = bytes.count
+    bytes.add(body.toSlice())
+    bytes.add(7)
+    bytes.add(0)
+
+    let fileName = writeFixture("wasm-memory", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Wasm)
+    let memory = unwrap findRow(ref doc.report, "env.memory")
+    Swag.require(memory.value == "128 / 32768 pages" and memory.offset == bodyAt + 1)
+    let initial = unwrap findRow(ref doc.report, Binary.texts().wasm_Initial)
+    Swag.require(initial.offset == bodyAt + 14 and initial.length == 2)
+    let maximum = unwrap findRow(ref doc.report, Binary.texts().wasm_Maximum)
+    Swag.require(maximum.offset == bodyAt + 16 and maximum.length == 3 and maximum.value == "32768 pages")
+    let tag = unwrap findRow(ref doc.report, "env.e")
+    Swag.require(tag.detail == "tag")
+    let open = unwrap findRow(ref doc.report, "env.open")
+    Swag.require(open.value == "2 pages, no maximum")
+    let cut = unwrap findRow(ref doc.report, "env.cut")
+    Swag.require(cut.value == "")
+    Swag.require(findRow(ref doc.report, Binary.texts().wasm_ImportCut) != null)
+}
+
+// A code signature range counts from the start of its slice, and one that leaves the slice is noted.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.resize(0x300)
+    pokeBig(ref bytes, 0, 0xCAFEBABE, 4)
+    pokeBig(ref bytes, 4, 2, 4)
+
+    let slices = [0x100_u64, 0x200]
+    for sliceAt, index in slices
+    {
+        let entryAt = 8 + index * 20
+        pokeBig(ref bytes, entryAt, 0x01000007, 4)
+        pokeBig(ref bytes, entryAt + 8, sliceAt, 4)
+        pokeBig(ref bytes, entryAt + 12, 0x100, 4)
+
+        poke(ref bytes, sliceAt, 0xFEEDFACF, 4)
+        poke(ref bytes, sliceAt + 4, 0x01000007, 4)
+        poke(ref bytes, sliceAt + 16, 1, 4)
+        poke(ref bytes, sliceAt + 20, 16, 4)
+        poke(ref bytes, sliceAt + 32, 0x1D, 4)
+        poke(ref bytes, sliceAt + 36, 16, 4)
+        poke(ref bytes, sliceAt + 40, 0x80, 4)
+        poke(ref bytes, sliceAt + 44, index ? 0x100 : 0x20, 4)
+    }
+
+    let fileName = writeFixture("macho-signature", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .MachO)
+    let offset = unwrap findRow(ref doc.report, "dataoff")
+    Swag.require(offset.offset == 0x128 and offset.length == 4)
+    let signature = unwrap findRow(ref doc.report, Binary.texts().mo_Signature)
+    Swag.require(signature.offset == 0x180 and signature.length == 0x20)
+
+    var ranges: u64
+    var notes:  u64
+    for row in doc.report.rows
+    {
+        if row.label == Binary.texts().mo_Signature
+        {
+            ranges += 1
+        }
+
+        if row.label == Binary.texts().mo_SignatureOutside
+        {
+            notes += 1
+        }
+    }
+
+    Swag.require(ranges == 1 and notes == 1)
+}
+
+// A ZIP64 archive is reported with the sizes and counts of its ZIP64 records, and an impossible
+// DOS date is not shown as a date.
+#test
+{
+    let entryAt  = 64_u64
+    let extraAt  = entryAt + 46 + 5
+    let recordAt = extraAt + 28
+    let locator  = recordAt + 56
+    let endAt    = locator + 20
+
+    var bytes: Array!{u8}
+    bytes.resize(endAt + 22)
+    pokeText(ref bytes, 0, "PK\x03\x04")
+
+    poke(ref bytes, entryAt, 0x02014B50, 4)
+    poke(ref bytes, entryAt + 14, 0xFFFF, 2)     // Month 15.
+    poke(ref bytes, entryAt + 20, 0xFFFF_FFFF, 4)
+    poke(ref bytes, entryAt + 24, 0xFFFF_FFFF, 4)
+    poke(ref bytes, entryAt + 28, 5, 2)
+    poke(ref bytes, entryAt + 30, 28, 2)
+    poke(ref bytes, entryAt + 42, 0xFFFF_FFFF, 4)
+    pokeText(ref bytes, entryAt + 46, "a.bin")
+    poke(ref bytes, extraAt, 1, 2)
+    poke(ref bytes, extraAt + 2, 24, 2)
+    poke(ref bytes, extraAt + 4, 0x2_0000_0000, 8)     // Uncompressed.
+    poke(ref bytes, extraAt + 12, 0x1_0000_0000, 8)    // Compressed.
+    poke(ref bytes, extraAt + 20, 0, 8)                // Local offset.
+
+    poke(ref bytes, recordAt, 0x06064B50, 4)
+    poke(ref bytes, recordAt + 4, 44, 8)
+    poke(ref bytes, recordAt + 24, 1, 8)
+    poke(ref bytes, recordAt + 32, 1, 8)
+    poke(ref bytes, recordAt + 40, recordAt - entryAt, 8)
+    poke(ref bytes, recordAt + 48, entryAt, 8)
+
+    poke(ref bytes, locator, 0x07064B50, 4)
+    poke(ref bytes, locator + 8, recordAt, 8)
+    poke(ref bytes, locator + 16, 1, 4)
+
+    poke(ref bytes, endAt, 0x06054B50, 4)
+    poke(ref bytes, endAt + 8, 0xFFFF, 2)
+    poke(ref bytes, endAt + 10, 0xFFFF, 2)
+    poke(ref bytes, endAt + 12, 0xFFFF_FFFF, 4)
+    poke(ref bytes, endAt + 16, 0xFFFF_FFFF, 4)
+
+    let fileName = writeFixture("zip64", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Zip)
+    Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 entry"))
+    Swag.require(rowValue(ref doc.report, "TotalEntries") == "1")
+    Swag.require(rowValue(ref doc.report, "UncompressedSize") == "0x0000000200000000 (8589934592)")
+    Swag.require(rowValue(ref doc.report, "CompressedSize") == "0x0000000100000000 (4294967296)")
+    let size = unwrap findRow(ref doc.report, "UncompressedSize")
+    Swag.require(size.offset == extraAt + 4 and size.length == 8)
+    let directory = unwrap findRow(ref doc.report, "DirectoryOffset")
+    Swag.require(directory.offset == recordAt + 48)
+    Swag.require(rowValue(ref doc.report, "Modified") == Binary.texts().ui_NotDate)
+
+    // Without its ZIP64 locator, the saturated record is reported as damaged.
+    poke(ref bytes, locator, 0, 4)
+    let damagedName = writeFixture("zip64-damaged", bytes.toSlice())
+    defer discard catch File.delete(damagedName)
+    var damaged: Binary.Document
+    Swag.require(damaged.open(damagedName) and damaged.kind == .Zip)
+    Swag.require(findRow(ref damaged.report, Binary.texts().zip_BadEnd) != null)
+}
+
 // AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
 #test
 {

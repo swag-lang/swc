@@ -336,3 +336,57 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
         Swag.require(state.shortcut.isEmpty() == not Slice.contains([Picture.PictureCommands.Histogram, Picture.PictureCommands.FitWidth], id), id)
     }
 }
+
+// The keyboard walks the probe pixel by pixel, clamped to the picture, and the view follows it.
+#test
+{
+    defer resetInspection()
+    let file = writeSample()
+    defer expect File.delete(file)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, false)
+    defer host.shutdown()
+    let view = assume cast(*Picture.Panel, window.currentView)
+    view.setFocus()
+    view.sendCommandEvent(Picture.PictureCommands.MoveProbe, ["x: -100", "y: -100"])
+    Swag.require(view.probedColorText() == "#FFFFFF")
+
+    host.keyPress(.Right, .Control)
+    Swag.require(view.probedColorText() == "#FF0000")
+    view.sendCommandEvent(Picture.PictureCommands.CopyProbe)
+    Swag.require(Clipboard.getString() == "x 1, y 0 · #FF0000")
+    host.keyPress(.Down, .Control)
+    Swag.require(view.probedColorText() == "#646464")
+    view.sendCommandEvent(Picture.PictureCommands.MoveProbe, ["x: 100", "y: 100"])
+    view.sendCommandEvent(Picture.PictureCommands.CopyProbe)
+    Swag.require(Clipboard.getString() == "x 3, y 1 · #646464")
+
+    // Mirrored, a step to the right on screen goes to the left in the picture.
+    view.mirrorHorizontally()
+    host.finishAnimations()
+    host.keyPress(.Right, .Control)
+    view.sendCommandEvent(Picture.PictureCommands.CopyProbe)
+    Swag.require(Utf8.startsWith(Clipboard.getString(), "x 2, y 1"))
+    view.mirrorHorizontally()
+    host.finishAnimations()
+}
+
+// Far zoomed in, the view pans to keep the probed pixel in sight.
+#test
+{
+    defer resetInspection()
+    let file = Testing.tempFilePath("scope-probe-wide-", ".png")
+    defer expect File.delete(file)
+    expect Image.create(100, 4, .RGBA8).save(file)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, false)
+    defer host.shutdown()
+    let view = assume cast(*Picture.Panel, window.currentView)
+    view.imageView.setZoom(40)
+    view.sendCommandEvent(Picture.PictureCommands.MoveProbe, ["x: -1000"])
+    let left = view.imageView.panOffset.x
+    view.sendCommandEvent(Picture.PictureCommands.MoveProbe, ["x: 1000"])
+    Swag.require(view.imageView.panOffset.x < left)
+    view.sendCommandEvent(Picture.PictureCommands.CopyProbe)
+    Swag.require(Utf8.startsWith(Clipboard.getString(), "x 99,"))
+}

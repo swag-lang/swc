@@ -319,6 +319,7 @@ internal struct Reader
     bookmarkReferences:       Array!{String}
     hyperlinkOpen:            bool
     fieldDepth:               u32
+    unendedFields:            Array!{u64}     // Where the fields that reach neither a separator nor an end begin.
     fieldInstruction:         [8] String
     fieldResult:              [8] bool     // The field has passed its separator, so the runs are its saved result.
     fieldLink:                [8] bool     // The saved result is a link to the field's bookmark.
@@ -2243,6 +2244,52 @@ private impl Reader
         return false
     }
 
+    // Finds the complex fields of `source` that are still in their instruction when it ends.
+    internal func findUnendedFields(source: string)->Array!{u64}
+    {
+        var open:      Array!{u64}
+        var separated: Array!{bool}
+        var scan = Package.Scanner.create(source)
+        var token: Package.Token
+        for
+        {
+            scan.skipToTag("fldChar")
+            if not scan.next(ref token)
+            {
+                break
+            }
+
+            if token.kind != .Start or not token.isElement("fldChar")
+            {
+                continue
+            }
+
+            let kind = token.attribute("fldCharType") orelse ""
+            if kind == "begin"
+            {
+                open.add(token.nameStart)
+                separated.add(false)
+            }
+            else if kind == "separate" and not separated.isEmpty()
+            {
+                separated[separated.count - 1] = true
+            }
+            else if kind == "end" and not open.isEmpty()
+            {
+                discard open.popBack()
+                discard separated.popBack()
+            }
+        }
+
+        var result: #returntype
+        for offset, index in open where not separated[index]
+        {
+            result.add(offset)
+        }
+
+        return result
+    }
+
     mtd startField(instruction: string, result: bool)
     {
         if .fieldDepth >= 8
@@ -4066,7 +4113,17 @@ private impl Reader
             let kind = token.attribute("fldCharType") orelse ""
             if kind == "begin"
             {
-                .startField("", false)
+                // Nothing would close the instruction of such a field, which would hide all the text after it.
+                if .unendedFields.contains(.sourceBase + token.nameStart)
+                {
+                    .document.fieldsSimplified = true
+                    .finishRun()
+                    .paragraph += texts().ui_FieldNoResult
+                }
+                else
+                {
+                    .startField("", false)
+                }
             }
             else if kind == "separate" and .fieldDepth and .fieldDepth <= 8
             {

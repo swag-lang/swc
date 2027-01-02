@@ -193,7 +193,8 @@ private struct SlideTableCell
     column:     u64
     rowSpan:    u64
     columnSpan: u64
-    body:       String
+    body:       String     // The markup on the slide canvas.
+    readingBody: String    // The same without canvas-relative paragraph spacing, for the text view.
     fill:       String
     borders:    SlideTableBorders
     insets:     [4] f32     // Left, right, top and bottom padding in slide pixels.
@@ -794,7 +795,7 @@ private func renderCells(result: *String,
 
             style.appendPaint(result, cell.row, cell.column, rows, columns, cell.fill.toString())
             deref result += "\">"
-            deref result += cell.body
+            deref result += pageWidth <= 0 ? cell.readingBody : cell.body
             deref result += "</td>"
             next         += 1
         }
@@ -1344,6 +1345,17 @@ impl SlideTable
                     }
 
                     result.requiresSimplified = result.requiresSimplified or cellText.requiresSimplified
+
+                    // The canvas spaces the paragraphs of a cell as the slide does; the text view keeps its own rhythm.
+                    var canvasText = cellText.html
+                    if pageWidth > 0 and
+                       (Utf8.contains(cellSource, "spcBef") or Utf8.contains(cellSource, "spcAft") or Utf8.contains(cellSource, "lnSpc"))
+                    {
+                        let catalog = images orelse ref fallbackImages
+                        let spaced  = try SlideText.parse(cellSource, catalog, theme, pageWidth, spaced: true)
+                        canvasText = spaced.html
+                    }
+
                     var cellPlainText = cellText.plainText
                     cellPlainText.trim()
                     let fill = try cellFill(cellSource, theme)
@@ -1417,7 +1429,8 @@ impl SlideTable
                             stray.column     = cellStartColumn
                             stray.rowSpan    = 1
                             stray.columnSpan = 1
-                            stray.body       = image.isEmpty() ? cellText.html.toString() : image
+                            stray.body       = image.isEmpty() ? canvasText.toString() : image
+                            stray.readingBody = image.isEmpty() ? cellText.html.toString() : image
                             stray.insets     = cellInsets
                             cells.add(stray)
                         }
@@ -1452,16 +1465,20 @@ impl SlideTable
                         record.fontSize   = firstFontSize(cellSource)
                         if image.isEmpty()
                         {
-                            record.body = cellText.html
+                            record.body        = canvasText
+                            record.readingBody = cellText.html
                         }
                         else if cellPlainText.isEmpty()
                         {
-                            record.body = image
+                            record.body        = image
+                            record.readingBody = image
                         }
                         else
                         {
-                            record.body = cellText.html
+                            record.body = canvasText
                             record.body += image
+                            record.readingBody = cellText.html
+                            record.readingBody += image
                         }
 
                         cells.add(record)

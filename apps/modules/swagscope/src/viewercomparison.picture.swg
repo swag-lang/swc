@@ -172,6 +172,12 @@ impl SceneComparison
             {
                 painter.drawTexture(.pictureBounds(body, difference, difference), difference)
             }
+            else if not .diffError.isEmpty()
+            {
+                painter.drawStringCenter(body.horzCenter(), body.vertCenter(), .diffError,
+                                         .theme().createDefaultFontFs(14),
+                                         Color.fromArgb(Argb.White).withAlphaF32(0.7))
+            }
 
         case .Flip:
             let side = .shownRight ? 1 : 0
@@ -239,6 +245,12 @@ impl SceneComparison
             return
         }
 
+        var line: String
+        if .mode == .Difference and (a.width != b.width or a.height != b.height)
+        {
+            line = Format.toString(appStrings().scene_DifferenceSizes, a.width, a.height, b.width, b.height)
+        }
+
         let sideBySide = .mode == .SideBySide
         let side       = sideBySide and .pointer.x >= footer.horzCenter() ? 1 : 0
         var pointA     = .pointer
@@ -255,22 +267,28 @@ impl SceneComparison
             }
         }
 
-        if not bounds[0].contains(pointA) or not bounds[1].contains(pointB)
+        if bounds[0].contains(pointA) and bounds[1].contains(pointB)
+        {
+            let first  = probePixel(a, bounds[0], pointA)
+            let second = probePixel(b, bounds[1], pointB)
+            if not line.isEmpty()
+            {
+                line += " · "
+            }
+
+            line += Format.toString("A % % % · B % % %", first.r, first.g, first.b, second.r, second.g, second.b)
+        }
+
+        if line.isEmpty()
         {
             return
         }
 
-        let first  = probePixel(a, bounds[0], pointA)
-        let second = probePixel(b, bounds[1], pointB)
-        let font   = .theme().createDefaultFontFs(12)
-        let inset  = .themeMetrics().floating_Inset
-        let leftX  = footer.x + inset
+        let font  = .theme().createDefaultFontFs(12)
+        let inset = .themeMetrics().floating_Inset
+        let leftX = footer.x + inset
         painter.pushClippingRect({leftX, footer.y, Math.max(0, .modeButton.position.x - inset - leftX), footer.height})
-        painter.drawString(leftX,
-                           font.opticalLineTop(footer.vertCenter()),
-                           Format.toString("A % % % · B % % %", first.r, first.g, first.b, second.r, second.g, second.b),
-                           font,
-                           .themeColors().softText)
+        painter.drawString(leftX, font.opticalLineTop(footer.vertCenter()), line, font, .themeColors().softText)
         painter.popClippingRect()
     }
 
@@ -286,7 +304,7 @@ impl SceneComparison
             }
         }
 
-        if .diffTexture.isValid() and
+        if (.diffTexture.isValid() or not .diffError.isEmpty()) and
            .diffSources == sources and
            .diffFrames == frames and
            .diffAligned == .pixelAligned
@@ -294,18 +312,31 @@ impl SceneComparison
             return .diffTexture
         }
 
+        let renderer = .app().renderer
+        renderer.removeTexture(ref .diffTexture)
+        .diffError.clear()
+        .diffSources = sources
+        .diffFrames  = frames
+        .diffAligned = .pixelAligned
+
+        // The two sources are read back, then the difference lives both as an image and as a texture.
         let width  = Math.max(sources[0].width, sources[1].width)
         let height = Math.max(sources[0].height, sources[1].height)
-        if cast(u64, width) * cast(u64, height) > 16 * 1024 * 1024
+        let pixels = cast(u64, sources[0].width) * cast(u64, sources[0].height) +
+                     cast(u64, sources[1].width) * cast(u64, sources[1].height) +
+                     2 * cast(u64, width) * cast(u64, height)
+        let budget = .diffBudget ? .diffBudget : Hardware.memoryShare(256 * 1024 * 1024)
+        if pixels * 4 > budget
         {
+            .diffError = Format.toString(appStrings().scene_DifferenceTooLarge, width, height)
             return {}
         }
 
-        let renderer = .app().renderer
-        let left     = renderer.readTexturePixels(sources[0], .RGBA8)
-        let right    = renderer.readTexturePixels(sources[1], .RGBA8)
+        let left  = renderer.readTexturePixels(sources[0], .RGBA8)
+        let right = renderer.readTexturePixels(sources[1], .RGBA8)
         if left.isEmpty() or right.isEmpty()
         {
+            .diffError = appStrings().scene_DifferenceUnreadable
             return {}
         }
 
@@ -321,18 +352,20 @@ impl SceneComparison
                 let a     = pictureSample(sources[0], left.toSlice(), sampleA, point)
                 let b     = pictureSample(sources[1], right.toSlice(), sampleB, point)
                 let index = (cast(u64, y) * cast(u64, width) + cast(u64, x)) * 4
-                image.pixels[index]     = amplifiedDifference(a.r, b.r)
-                image.pixels[index + 1] = amplifiedDifference(a.g, b.g)
-                image.pixels[index + 2] = amplifiedDifference(a.b, b.b)
+                let color = sampleA.contains(point) != sampleB.contains(point) ? OneSideOnly : differenceColor(a, b)
+                image.pixels[index]     = color.r
+                image.pixels[index + 1] = color.g
+                image.pixels[index + 2] = color.b
                 image.pixels[index + 3] = 255
             }
         }
 
-        renderer.removeTexture(ref .diffTexture)
         .diffTexture = renderer.addImage(image)
-        .diffSources = sources
-        .diffFrames  = frames
-        .diffAligned = .pixelAligned
+        if not .diffTexture.isValid()
+        {
+            .diffError = Format.toString(appStrings().scene_DifferenceTooLarge, width, height)
+        }
+
         return .diffTexture
     }
 
@@ -422,8 +455,26 @@ impl SceneComparison
     }
 }
 
+// Marks the parts of the difference that only one of the two pictures covers.
+private const OneSideOnly = Color{r: 96, g: 0, b: 96, a: 255}
+
 private func amplifiedDifference(a, b: u8)->u8 =>
     cast(u8, Math.min(Math.abs(cast(s32, a) - cast(s32, b)) * 4, 255))
+
+// A difference in opacity lifts all three channels, so it shows even where the colors agree. The color
+// of a fully transparent pixel is not seen, and does not count.
+private func differenceColor(a, b: Color)->Color
+{
+    if a.a == 0 and b.a == 0
+    {
+        return {}
+    }
+
+    let alpha = amplifiedDifference(a.a, b.a)
+    return Color{r: Math.max(amplifiedDifference(a.r, b.r), alpha),
+                 g: Math.max(amplifiedDifference(a.g, b.g), alpha),
+                 b: Math.max(amplifiedDifference(a.b, b.b), alpha)}
+}
 
 private func probePixel(image: *const Image, bounds: Math.Rectangle, point: Math.Point)->Color
 {

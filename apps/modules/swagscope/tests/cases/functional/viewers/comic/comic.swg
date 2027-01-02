@@ -417,3 +417,125 @@ struct Gate
     Swag.require(Utf8.contains(text, "Title\nThe Potion of Flight") and Utf8.contains(text, "Author\nDavid Revoy"), text)
     Swag.require(Utf8.contains(text, "Series\nPepper & Carrot") and Utf8.contains(text, "Published\n2014"), text)
 }
+
+// The `__MACOSX` tree and the `._` members of a ZIP made on macOS are neither pages nor the cover.
+#test
+{
+    let page     = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let resource = cast([..] const u8, "Mac OS X resource fork")
+    let bytes    = storedZipBytes([{name: "__MACOSX/._01.png", bytes: resource}, {name: "__MACOSX/01.png", bytes: resource}, {name: "._01.png", bytes: resource},
+                                   {name: "chapter/._02.png", bytes: resource}, {name: "chapter/01.png", bytes: page.toSlice()}, {name: "chapter/02.png", bytes: page.toSlice()}])
+    let fileName = Gui.Testing.tempFilePath("scope-comic-macos-", ".cbz")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    let book = expect Comic.Book.load(fileName)
+    Swag.require(book.pages.count == 2)
+    Swag.require(book.archive.entries[book.pages[0]].path == "chapter/01.png")
+    Swag.require(book.archive.entries[book.pages[1]].path == "chapter/02.png")
+}
+
+// One member of a RAR5 book built by a test. A member that is not stored keeps the first
+// compression method, with a version Scope does not decode.
+private struct RarMember
+{
+    name:    string
+    bytes:   [..] const u8
+    decoded: bool = true
+}
+
+private func appendRarBlock(archive: *Array!{u8}, header: [..] const u8, data: [..] const u8)
+{
+    Swag.require(header.count < 128)
+    var sized: Array!{u8}
+    sized.add(cast(u8, header.count))
+    sized.add(header)
+    var crc = Hash.Crc32.compute(sized.toSlice())
+    for _ in 4
+    {
+        archive.add(cast(u8, crc & 0xFF))
+        crc >>= 8
+    }
+
+    archive.add(sized.toSlice())
+    archive.add(data)
+}
+
+// Writes a RAR5 archive whose members carry a CRC-32. Sizes and names stay below 16 KiB and 64 bytes.
+private func rarBytes(members: [..] const RarMember)->Array!{u8}
+{
+    var result: Array!{u8}
+    result.add(cast([..] const u8, "Rar!\x1a\x07\x01\x00"))
+    appendRarBlock(ref result, [1_u8, 0, 0], [])
+    for member in members
+    {
+        Swag.require(member.bytes.count < 16384 and member.name.count < 64)
+        let size = [cast(u8, (member.bytes.count & 0x7F) | 0x80), cast(u8, member.bytes.count >> 7)]
+        var header: Array!{u8}
+        header.add([2_u8, 2])
+        header.add(size)
+        header.add(4_u8)
+        header.add(size)
+        header.add(0_u8)
+        var crc = Hash.Crc32.compute(member.bytes)
+        for _ in 4
+        {
+            header.add(cast(u8, crc & 0xFF))
+            crc >>= 8
+        }
+
+        // The compression word: stored, or method 3 of version 1.
+        if member.decoded
+        {
+            header.add(0_u8)
+        }
+        else
+        {
+            header.add([0x81_u8, 0x03])
+        }
+
+        header.add(0_u8)
+        header.add(cast(u8, member.name.count))
+        header.add(cast([..] const u8, member.name))
+        appendRarBlock(ref result, header.toSlice(), member.bytes)
+    }
+
+    appendRarBlock(ref result, [5_u8, 0, 0], [])
+    return result
+}
+
+// A `.cbr` opens its stored RAR5 pages like any comic, gives Explorer its cover and page count,
+// and names the page whose compression Scope does not decode.
+#test
+{
+    let page     = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let bytes    = rarBytes([{name: "__MACOSX/._2.png", bytes: page.toSlice()}, {name: "10.png", bytes: page.toSlice(), decoded: false},
+                             {name: "2.png", bytes: page.toSlice()}])
+    let fileName = Gui.Testing.tempFilePath("scope-comic-rar-", ".cbr")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    let book = expect Comic.Book.load(fileName)
+    Swag.require(book.pages.count == 2)
+    Swag.require(book.archive.entries[book.pages[0]].path == "2.png")
+    Swag.require((expect Archive.Zip.loadEntry(fileName, ref book.archive.entries[book.pages[0]])).toSlice() == page.toSlice())
+
+    let plugin = Comic.viewerPlugin()
+    let cover  = expect plugin.thumbnail!(fileName, 64)
+    Swag.require(cover.isValid() and Math.max(cover.width, cover.height) <= 64)
+
+    var entry = Swagscope.ExplorerEntry{name: "book.cbr", path: fileName, size: bytes.count}
+    Swag.require(Swagscope.probeEntry(ref entry) and entry.pages == 2)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "comic")
+    let view = assume cast(*Comic.Panel, window.currentView)
+    Swag.require(view.activePage == 0 and not view.status.isVisible())
+
+    Swag.drainWork()
+    view.turn(1)
+    completeQueuedViewerFile(ref host, window)
+    let error = expect cast(*ViewerErrorView, window.currentView)
+    Swag.require(Utf8.contains(error.reasonLabel.text(), Archive.texts().err_ForeignMethod), error.reasonLabel.text())
+}

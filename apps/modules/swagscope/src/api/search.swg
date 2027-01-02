@@ -173,7 +173,8 @@ func createNameMatcher(query: string, options: SearchOptions)->Text.NameMatcher 
                                        {
                                            matchCase: options.matchCase,
                                            wholeWord: options.wholeWord,
-                                           regularExpression: options.regularExpression},
+                                           regularExpression: options.regularExpression,
+                                           comparisonType: .UnicodeNoCase},
                                        options.expression)
 }
 
@@ -187,7 +188,8 @@ func createNameFilter(query: string, options: SearchOptions, wildcards = false)-
                                       {
                                           matchCase: options.matchCase,
                                           wholeWord: options.wholeWord,
-                                          regularExpression: options.regularExpression},
+                                          regularExpression: options.regularExpression,
+                                          comparisonType: .UnicodeNoCase},
                                       wildcards)
 }
 

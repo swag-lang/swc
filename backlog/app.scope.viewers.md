@@ -369,16 +369,15 @@ Record each fixture's exact variant, licence, source or generation method and ch
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
 app.scope.viewers.011 into any reader work.
 
-### app.scope.viewers.023 — Open flat and template OpenDocument files
+### app.scope.viewers.023 — Open flat OpenDocument text, spreadsheets and presentations
 
 - Tags: #feature #conformance #office
-- Evidence: the ODF readers claim `.odt`, `.ods`, `.odp`, `.odg` and `.fodg`. Flat `.fodt`, `.fods` and
-  `.fodp` files and `.ott`, `.ots`, `.otp` and `.otg` templates hold the same content, but no reader
-  claims them. Draw already reads the flat form.
-- Next: accept the template media types and suffixes in each reader, then share Draw's flat XML
-  loading with the text, spreadsheet and presentation readers.
-- Done when: a flat and a template fixture of each family open in the reader of their packaged form,
-  with the same limits and with macros and external resources inert.
+- Evidence: the ODF readers claim the packaged documents and templates, and `.fodg`. Flat `.fodt`,
+  `.fods` and `.fodp` files hold the same content, but no reader claims them. Draw already reads the
+  flat form.
+- Next: share Draw's flat XML loading with the text, spreadsheet and presentation readers.
+- Done when: a flat fixture of each family opens in the reader of its packaged form, with the same
+  limits and with macros and external resources inert.
 
 ### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
 
@@ -527,7 +526,7 @@ app.scope.viewers.011 into any reader work.
 | ZIP family | `.zip` `.jar` `.apk` `.vsix` | tree, stored/Deflate previews, bounded nested preview routes and cancellable per-entry ZIP verification with local header and data descriptor checks | member provenance, shared sibling/history budget and encrypted variants | [app.scope.viewers.020](app.scope.viewers.md), [app.scope.archive.002](app.scope.archive.md) |
 | TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.tar.bz2` `.tbz2` `.tar.xz` `.txz` `.deb` | listed and previewable through Archive, with CRC-32 validation of concatenated GZIP members; `.deb` lists its outer members only | repeated TAR.GZ member access and streaming of large compressed TAR | [app.scope.archive.003](app.scope.archive.md), [app.scope.archive.001](app.scope.archive.md) |
 | Other archives | `.7z` `.rar` `.cab` `.cpio` `.iso` standalone `.zst` `.bz2` `.xz` | listed and previewable through Archive: 7z (LZMA, LZMA2, Deflate, bzip2, BCJ and delta filters), stored RAR4 and independent compressed RAR5 members, CAB (stored, MSZIP, LZX), ISO 9660 (Joliet, Rock Ridge), cpio, bare compressed streams; `.msi` stays binary identification | compressed RAR4, solid/multi-volume/encrypted RAR5, 7z PPMd/BCJ2/AES, Quantum CAB, El Torito, UDF | [app.scope.archive.012](app.scope.archive.md), [app.scope.archive.013](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
-| TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, character map, glyph details with baseline and advance guides, and Unicode coverage | specimen metric guides, shaping inspection | [app.scope.font.006](app.scope.font.md), [app.scope.font.007](app.scope.font.md) |
+| TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, character map, glyph details with metric guides, and Unicode coverage | specimen metric guides, shaping inspection | [app.scope.font.006](app.scope.font.md), [app.scope.font.007](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 specimen and routing | WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
 | Databases | `.sqlite` `.db` | SQLite header facts and bounded schema object catalogue with source offsets | catalogue overflow/UTF-16, DDL and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |

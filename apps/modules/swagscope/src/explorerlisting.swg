@@ -354,7 +354,7 @@ private const ProbeCodeExtensions     = [".swg", ".swgs", ".c", ".cpp", ".h", ".
 private const ProbeImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".webp", ".qoi", ".ico", ".icns"]
 private const ProbeMarkdownExtensions = [".md", ".markdown"]
 private const ProbeFontExtensions     = [".ttf", ".otf"]
-private const ProbeOfficeExtensions   = [".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".odt", ".ods", ".odp", ".odg"]
+private const ProbeOfficeExtensions   = [".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".odt", ".ods", ".odp", ".odg", ".ott", ".ots", ".otp", ".otg"]
 private const ProbeTableExtensions    = [".csv", ".tsv", ".tab"]
 private const ProbeArchiveExtensions  = [".tar", ".7z", ".rar", ".cab", ".iso", ".cpio", ".deb"]
 
@@ -424,7 +424,7 @@ private func probeSizeLimit(name: string)->u64
         return ProbeWholeLimit
     }
 
-    let probed = probeKind(extension, [".mp3", ".flac", ".pdf", ".zip", ".cbz", ".mid", ".midi", ".ipynb"]) or
+    let probed = probeKind(extension, [".mp3", ".flac", ".pdf", ".zip", ".cbz", ".cbr", ".mid", ".midi", ".ipynb"]) or
                  probeKind(extension, ProbeImageExtensions) or
                  probeKind(extension, ProbeMarkdownExtensions) or
                  probeKind(extension, ProbeCodeExtensions) or
@@ -543,13 +543,15 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
-    if extension == ".cbz"
+    if extension == ".cbz" or extension == ".cbr"
     {
         // A comic is as long as the pictures it holds; its directory says so without decoding one.
         catch
         {
             let zip = try Viewers.Archive.Zip.load(entry.path)
-            for ref member in zip.entries where not member.isDirectory and probeImageExtension(entryExtension(member.path) orelse "")
+            for ref member in zip.entries where not member.isDirectory and
+                                                not Viewers.Comic.isMacMetadata(member.path) and
+                                                probeImageExtension(entryExtension(member.path) orelse "")
             {
                 entry.pages += 1
             }

@@ -36,7 +36,7 @@ private struct FoundAllocation
 const NoParent = Swag.U32.Max
 
 private const SnapshotMagic      = 0x5844494647415753_u64
-private const SnapshotRevision   = 5_u32
+private const SnapshotRevision   = 6_u32
 private const SnapshotBlockBytes = 256 * 1024_u64
 
 // Records which optional parts a snapshot carries, as stored in its header.
@@ -63,6 +63,24 @@ private const UnmeasuredAttributes: File.FileAttributes = .Directory |
                                                           .RecallOnOpen |
                                                           .RecallOnDataAccess |
                                                           .Device
+
+// Returns the form under which names and queries are compared: Unicode lower case.
+private func foldIndexName(name: string)->String
+{
+    // Most names are ASCII, where folding in place costs no conversion to runes. A name that is
+    // not valid UTF-8 keeps its other bytes, which a conversion would replace.
+    for byte in cast([..] const u8, name) where byte >= 0x80
+    {
+        if Utf8.isValid(cast([..] const u8, name))
+        {
+            return String.toLower(name, .Unicode)
+        }
+
+        break
+    }
+
+    return String.toLower(name)
+}
 
 // Returns whether `attributes` describe a directory that a scan enters.
 private func isScannable(attributes: File.FileAttributes)->bool => attributes.has(.Directory) and not attributes.has(.ReparsePoint)
@@ -1163,7 +1181,7 @@ impl Index
         return result
     }
 
-    // Finds names containing the query, ignoring Latin case. Results are entry identifiers.
+    // Finds names containing the query, ignoring letter case. Results are entry identifiers.
     //
     // The limit bounds returned identifiers. Set `countAll` to false to stop at the limit.
     // When supplied, `accept` can exclude a matching entry by its identifier before it is counted.
@@ -1171,7 +1189,7 @@ impl Index
         where ends results
     {
         results.clear()
-        let folded = String.toLower(query)
+        let folded = foldIndexName(query)
         var matches: u64
         for ref item, id in .entries
         {
@@ -1522,7 +1540,7 @@ impl Index
     {
         let offset = .names.count
         .names.add(cast([..] const u8, name))
-        let lower        = String.toLower(name)
+        let lower        = foldIndexName(name)
         let foldedOffset = .folded.count
         .folded.add(cast([..] const u8, lower.toString()))
         .entries.add({foldedOffset: foldedOffset,

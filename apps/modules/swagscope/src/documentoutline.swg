@@ -414,7 +414,7 @@ impl DocumentOutline
     // Creates the rows of the next headings, and leaves the others to the next step.
     private mtd listHeadings()
     {
-        let filter = assume Text.NameFilter.create(.filter)
+        let filter = assume Text.NameFilter.create(.filter, {comparisonType: .UnicodeNoCase})
         let end    = .rows.count + RowStep
         while .listed < .headings.count and .rows.count < end
         {

@@ -211,6 +211,105 @@ internal func displayMathEnd(line, delimiter: string)->u64
     return Swag.U64.Max
 }
 
+// A blank line, a heading or a fence cannot be part of a TeX expression, so display math that has
+// not closed by then never will: its opener stays literal and the document resumes there.
+internal func endsUnclosedMath(line: string)->bool
+{
+    let trimmed = Latin1.trim(line)
+    return not trimmed.count or parseHeading(line).level != 0 or parseFence(line).found
+}
+
+// Reports whether a line maps a key, as the first entry of a YAML front matter does.
+private func isMetadataEntry(line: string)->bool
+{
+    if not line.count or line[0] == ' ' or line[0] == '\t'
+    {
+        return false
+    }
+
+    let colon = Utf8.indexOf(line, ':'_rune, 0)
+    if colon == Swag.U64.Max or colon == 0
+    {
+        return false
+    }
+
+    if colon + 1 < line.count and line[colon + 1] != ' ' and line[colon + 1] != '\t'
+    {
+        return false
+    }
+
+    if line[0] == '"' or line[0] == '\''
+    {
+        return true
+    }
+
+    for index in colon
+    {
+        let value = line[index]
+        if value < 0x80 and not Latin1.isLetterOrDigit(value) and value != '_' and value != '-' and value != '.'
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Recognizes a front matter at the head of a document. `---` is also a thematic break, so the
+// envelope needs a key right after its opener, comments apart, or no content at all.
+//
+// `opens` stays true while the lines read so far can still begin one, and `close` is the index of
+// the closing line, zero until it is there. A front matter that never closes is ordinary Markdown.
+internal func scanFrontMatter(lines: [..] const string)->struct { opens: bool, close: u64 }
+{
+    if not lines.count or Latin1.trim(lines[0]) != "---"
+    {
+        return {opens: false, close: 0}
+    }
+
+    var hasEntry = false
+    for index in 1 until lines.count
+    {
+        let trimmed = Latin1.trim(lines[index])
+        if trimmed == "---" or trimmed == "..."
+        {
+            let opens = hasEntry or index == 1
+            return {opens: opens, close: opens ? index : 0}
+        }
+
+        if hasEntry
+        {
+            continue
+        }
+
+        if not trimmed.count
+        {
+            // A blank line right after the opener leaves a thematic break.
+            if index == 1
+            {
+                return {opens: false, close: 0}
+            }
+
+            continue
+        }
+
+        if trimmed[0] == '#'
+        {
+            continue
+        }
+
+        if not isMetadataEntry(lines[index])
+        {
+            // The last line may be the beginning of a key that the next read completes.
+            return {opens: index + 1 == lines.count, close: 0}
+        }
+
+        hasEntry = true
+    }
+
+    return {opens: true, close: 0}
+}
+
 internal func parseBlocks(source: string, headingsOnly = false, inheritedReferences: maybe [..] const Reference = null, frontmatter = true)->Array!{Block}
 {
     var result:     #returntype
@@ -231,22 +330,24 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
         }
     }
 
-    if frontmatter and lines.count and Latin1.trim(lines[0]) == "---"
+    var metadataClose = 0_u64
+    if frontmatter
+    {
+        metadataClose = scanFrontMatter(lines.toSlice()).close
+    }
+
+    if metadataClose
     {
         var metadata: String
         index = 1
-        while index < lines.count and Latin1.trim(lines[index]) != "---"
+        while index < metadataClose
         {
             metadata += richText(lines[index])
             metadata += "\n"
             index    += 1
         }
 
-        if index < lines.count
-        {
-            index += 1
-        }
-
+        index += 1
         if not headingsOnly
         {
             appendBlock(ref result, .Metadata, #move metadata)
@@ -391,6 +492,11 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
 
                 if index < lines.count
                 {
+                    if endsUnclosedMath(lines[index])
+                    {
+                        break
+                    }
+
                     line = Latin1.trim(lines[index])
                 }
             }
@@ -407,7 +513,8 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             else
             {
                 let offset = cast(u64, raw.buffer - source.buffer)
-                appendBlock(ref result, .Code, richText(source[offset to]))
+                let end    = index < lines.count ? cast(u64, lines[index].buffer - source.buffer) : source.count
+                appendBlock(ref result, .Code, richText(source[offset until end]))
             }
 
             continue

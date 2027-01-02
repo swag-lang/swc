@@ -26,7 +26,7 @@ struct Texts
     ui_PropCopyKey:     string = "Copy Property Key"
     ui_PropCopyValue:   string = "Copy Decoded Property Value"
     ui_PropCopySource:  string = "Copy Source Property Value"
-    ui_PropUnsupported: string = "Inspect UTF-8 Java Properties with unique keys and one record per line. The source remains available in Code."
+    ui_PropUnsupported: string = "Inspect UTF-8 Java Properties with unique keys. The source remains available in Code."
     ui_PropByteLimit:   string = "The Java Properties outline supports files up to 1 MiB."
     ui_PropRowLimit:    string = "This Java Properties file exceeds the outline limit."
     ui_PropChanged:     string = "The Java Properties file changed. Reopen it to inspect the current source."

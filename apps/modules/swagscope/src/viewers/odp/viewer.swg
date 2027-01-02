@@ -16,7 +16,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = func(host) { Pptx.createPresentationViewer(host, ref load) }
         .smokeFixture = "odp/sample.odp"
         .thumbnail    = ref loadThumbnail
-        .addSelectors(".odp")
+        .addSelectors(".odp;.otp")
     }
 
     return result

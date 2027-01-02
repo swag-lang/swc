@@ -3,10 +3,8 @@
 
 using Core, Pixel
 
-private const ChartSourceLimit = 1024 * 1024_u64
 private const ChartPointLimit  = 512_u64
 private const ChartSeriesLimit = 16_u64
-private const ChartFrameLimit  = 8_u64
 
 enum ChartFamily
 {
@@ -854,11 +852,6 @@ impl SlideChart
             {
                 model.axes.backPtr().title += token.text
             }
-
-            if scan.offset > ChartSourceLimit
-            {
-                fail Errors.OverflowError{texts().err_TooLarge}
-            }
         }
 
         if scan.damaged
@@ -1122,6 +1115,8 @@ impl SlideChart
     }
 }
 
+// Reads the charts a slide or a document body refers to. Their sources share the memory budget of document
+// markup. A chart that does not fit in what is left of it is not returned, and its frame names it.
 func chartsForSlide(source: string, parts: *const Package.PartReader, path: string, theme: *const SlideTheme)->Array!{SlideChart} fail
 {
     let relationships = try parts.relationships(path)
@@ -1158,11 +1153,6 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
         {
             chartIds.add(id)
         }
-
-        if chartIds.count > ChartFrameLimit
-        {
-            fail Errors.OverflowError{texts().err_TooLarge}
-        }
     }
 
     if scan.damaged
@@ -1170,17 +1160,19 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
         fail Errors.InvalidFormatError{texts().err_Invalid}
     }
 
-    var sourceBytes = 0_u64
+    var budget = Package.documentMarkupLimit()
     for id in chartIds
     {
         for relation in relationships where relation.id.toString() == id.toString() and Utf8.endsWith(relation.kind.toString(), "/chart")
         {
-            let source = try parts.text(relation.path, required: false, limit: ChartSourceLimit)
-            sourceBytes += source.count
-            if sourceBytes > 4 * ChartSourceLimit
+            let entry = parts.tryFindEntry(relation.path)
+            if entry and entry.uncompressedSize > budget
             {
-                fail Errors.OverflowError{texts().err_TooLarge}
+                break
             }
+
+            let source = try parts.text(relation.path, required: false, limit: budget)
+            budget -= source.count
 
             let chart = try SlideChart.parse(source, id.toString(), theme)
             if chart.supported

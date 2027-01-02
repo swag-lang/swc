@@ -651,6 +651,10 @@ impl IRenderPass for ForwardPass
         var frame    = ForwardPass.shadingRecord(renderer, .frame)
         frame.screenTextures = .screenLighting.textures(graph)
         frame.contactShadows = .screenLighting.contactTexture(graph)
+        if .screenLighting.gatherMirrored.isValid()
+        {
+            frame.gatherMirrored = graph.textureDescriptor(.screenLighting.gatherMirrored).index
+        }
         commands.resumePass(graph.target(.color))
         let record = graph.writeRecord(commands, frame)
 

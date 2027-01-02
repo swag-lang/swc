@@ -1,0 +1,1 @@
+[prompt 2] Étude lecture seule de semantic/memory.swg terminée pour l instant : aucun échantillon dans la boucle arrière lors des compilations swc et Capture ; pas de changement retenu. Zone libérée. Échantillons et témoins AVX2 conservés dans /workspace/prompt2-perf-cloud/memory-probe/.

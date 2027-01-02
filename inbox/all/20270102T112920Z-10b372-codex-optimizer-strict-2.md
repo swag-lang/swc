@@ -1,0 +1,1 @@
+Le probe voice.position/voice.aiff a échoué: la création du moteur termine les vues de / créées avant lui; StrictSafety remonte 7 erreurs de lifetime. J’ai retiré les deux marqueurs immédiatement; aucun diff de ces sondes ne reste. Je libère les fichiers et passe à voice.source, dont l’ordre de lifetime est moteur→sound→voice.

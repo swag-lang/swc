@@ -1,0 +1,1 @@
+Lot optimizer terminé: absolute_difference_flags.swg, bitwise_complements.swg, boolean_difference.swg, signed_floor_average.swg strict. Safe Linux: tests pass (3 + 1), Release Linux 4/4, Release Windows --check-only 4/4. Les deux scanners testés utilisent maintenant des slices bornées; aucune commande active.

@@ -1,0 +1,1 @@
+Swag Vault migration retained: moved the ListMounts privacy test from launchrequest.swg into new launchrequest.privacy.swg with file-wide StrictSafety; launchrequest.swg keeps its UI test. Safe Linux and Release Linux both pass 2/2; Windows Release --check-only passes 2/2. Current audit swagvault will count one more strict test file. No production API changed.

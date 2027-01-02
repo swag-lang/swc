@@ -282,6 +282,24 @@ func placeDisc(push: DiscPush)->DiscVarying
 }
 
 /**
+A pipeline can also draw a square around each vertex instead of a triangle for three of them.
+Its side, in pixels, is the field 'Swag.Shader.PointSize' of what the vertex shader returns. Use it to
+shade blocks of pixels: two triangles shade twice the pixels beside their common side.
+*/
+
+struct BlockVarying
+{
+    #[Swag.Shader.Position]
+    position: #simd [4] f32
+
+    #[Swag.Shader.PointSize]
+    side: f32
+}
+
+#[Swag.Shader.Vertex]
+func placeBlock()->BlockVarying => {position: [0, 0, 0, 1], side: 8}
+
+/**
 A number or a vector that a fragment returns is its first color. A structure gives several
 colors, and a 'Swag.Shader.Depth' field gives the depth of the fragment.
 
@@ -328,6 +346,7 @@ func placeMesh(#[Swag.Shader.StageInput] vertex: MeshVertex)->DiscVarying
 #test
 {
     Swag.require(Swag.Shader.of(placeDisc).stage == .Vertex)
+    Swag.require(Swag.Shader.of(placeBlock).stage == .Vertex)
     Swag.require(Swag.Shader.of(paintDisc).stage == .Fragment)
     Swag.require(Swag.Shader.of(placeMesh).constantSize == 0)
 }

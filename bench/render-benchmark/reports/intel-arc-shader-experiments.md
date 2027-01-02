@@ -78,3 +78,27 @@ uncovered pixels.
 The output-pass medians sit within 0.008 ms of each other. The benchmark gives no detectable
 output-pass penalty for drawing the procedural sky in this case. It isolates the background
 sample while the solar lighting and environment setup are common to both paths.
+
+## A square for each tile of the visibility buffer
+
+The pixels that the visibility buffer resolves are drawn by tiles of 8 by 8 pixels. Two triangles cover a tile, and the
+fragments of the quads on their common side run twice. A point of 8 pixels covers the same tile with one primitive.
+
+Crytek Sponza ran at 1280 x 720 in High, with GI and screen-space lighting, on driver 32.0.101.9261. Each row has the
+fragment invocations for each pixel of the view, then the lowest and the middle pass median of four alternating pairs
+of runs, on a machine that was also compiling.
+
+| Pass | Triangles | Squares | Triangles, ms | Squares, ms |
+|---|---:|---:|---:|---:|
+| Visibility surface | 1.43 | 1.11 | 3.63 / 6.50 | 3.27 / 4.13 |
+| Forward | 1.35 | 1.07 | 24.8 / 33.8 | 19.9 / 24.7 |
+
+The invocations do not depend on the machine: every device shades a fifth fewer fragments in both passes. No other device
+was timed.
+
+## No loop written turn by turn
+
+`swc` writes the turns of a short loop one after the other. Without it, the Intel driver makes 15% less code for the
+forward shader and 30% less for the two cluster rasterizers, but the forward pass takes the same time. On the estimates of
+RADV for `navi31`, the forward shader does not change, and `filterGather` and `filterGlassReflections` cost 2.1 and 2.5
+times as much. The limits stay as they are.

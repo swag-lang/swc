@@ -30,6 +30,7 @@ struct ScreenLightingInputs
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
     gatherState:      GraphResource     // Temporal state of the final gather, when it supplies diffuse light.
+    gatherMirrored:   GraphResource     // Light that the surfaces mirror in a wide lobe, from the final gather.
     contactShadows:   GraphResource     // Visibility for one selected scene directional light.
     contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
     tracedShadow:     bool              // Whether `contactShadows` is the traced shadow, which replaces the light's shadow map.
@@ -1034,7 +1035,7 @@ impl ScreenSpaceLighting
 
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
-    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: struct {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: struct {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: struct {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: struct {current: GraphResource, previous: GraphResource} = {{}, {}}, mirrored: GraphResource = {}, mirroredHistory: struct {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
         where ends dispatches
         where ends graph
     {
@@ -1091,6 +1092,19 @@ impl ScreenSpaceLighting
         if hitDistance.isValid()
         {
             graph.read(pass, hitDistance)
+        }
+
+        if mirrored.isValid()
+        {
+            dispatch.bind(#offsetof(Shading.TemporalPush.mirrored), mirrored, .Texture)
+            dispatch.bind(#offsetof(Shading.TemporalPush.mirroredOutput), mirroredHistory.current, .Storage)
+            graph.read(pass, mirrored)
+            graph.write(pass, mirroredHistory.current)
+            if valid and graph.isHistoryValid(mirroredHistory.previous)
+            {
+                dispatch.bind(#offsetof(Shading.TemporalPush.previousMirrored), mirroredHistory.previous, .Texture)
+                graph.read(pass, mirroredHistory.previous)
+            }
         }
 
         if valid
@@ -1241,6 +1255,7 @@ impl ScreenSpaceLighting
             let gathered = .declareGather(graph, settings, width, height, viewTextures)
             result.diffuse     = gathered.radiance
             result.gatherState = gathered.state
+            result.gatherMirrored = gathered.mirrored
         }
         else if previousLit.isValid() and screenDiffuse
         {
@@ -1647,7 +1662,7 @@ private impl ScreenSpaceLighting
     // The diagnostic pass evaluates each receiver directly. The adaptive passes place the probes of the jittered tiles, including the
     // partial ones on both edges, trace their rays, share their light between neighbors, then light the pixels. See gatherprobe.swg.
     // The shading pass reads the filtered radiance and its temporal state together.
-    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, viewTextures: [..] const GraphResource)->struct {radiance: GraphResource, state: GraphResource}
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, viewTextures: [..] const GraphResource)->struct {radiance: GraphResource, state: GraphResource, mirrored: GraphResource}
     {
         let mode      = settings.diffuse.finalGather
         let verify    = mode != .Adaptive
@@ -1690,7 +1705,7 @@ private impl ScreenSpaceLighting
             dispatch.bind(#offsetof(Shading.GatherPush.params) + 4, raw, .Storage)
             .dispatches.add(dispatch)
             .diagnostics = raw
-            return {{}, {}}
+            return {{}, {}, {}}
         }
 
         let state = graph.createReprojectedHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
@@ -1824,7 +1839,7 @@ private impl ScreenSpaceLighting
         // Share the light between neighbors. Each pass widens the reach of the one before, and the last one leaves the light that aims
         // the rays of the next frame.
         const FilterPasses = 3_u32
-        let filterConstants: [7] u32 = [.viewDescriptor.index, 0, 0, 0, 0, 0, layout]
+        let filterConstants: [9] u32 = [.viewDescriptor.index, 0, 0, 0, 0, 0, layout, 0, 0]
         for i in FilterPasses
         {
             let next       = i + 1 == FilterPasses ? atlas.current : graph.createTexture("screen probe filtered light", lightDesc)
@@ -1857,7 +1872,11 @@ private impl ScreenSpaceLighting
         .readGBuffer(graph, resolvePass)
         graph.read(resolvePass, records.current)
         graph.read(resolvePass, irradiance)
+        graph.read(resolvePass, light)
         graph.write(resolvePass, raw)
+        let rawMirrored = graph.createTexture("screen probe mirrored light", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let mirrored    = graph.createReprojectedHistory("gather mirrored history", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        graph.write(resolvePass, rawMirrored)
         var resolve = ScreenDispatch.of(.gatherFilterPipeline, filterConstants, width, height)
         resolve.groupsX = (size.width + 7) / 8
         resolve.groupsY = (size.height + 7) / 8
@@ -1866,6 +1885,8 @@ private impl ScreenSpaceLighting
         resolve.bind(#offsetof(Shading.GatherFilterPush.records), records.current, .Texture)
         resolve.bind(#offsetof(Shading.GatherFilterPush.source), irradiance, .Texture)
         resolve.bind(#offsetof(Shading.GatherFilterPush.destination), raw, .Storage)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.mirrored), rawMirrored, .Storage)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.radiance), light, .Texture)
         .dispatches.add(resolve)
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
@@ -1882,8 +1903,10 @@ private impl ScreenSpaceLighting
                                         .previousDepth,
                                         .previousDepthValid,
                                         ref .dispatches,
-                                        state)
-        return {radiance, state.current}
+                                        state,
+                                        rawMirrored,
+                                        mirrored)
+        return {radiance, state.current, mirrored.current}
     }
 
     // Declares the passes of the far probes, between the placement that asks for them and the rays that read them: the choice of those

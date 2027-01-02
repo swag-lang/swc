@@ -98,7 +98,7 @@ struct ScreenDispatch
     pipeline:     PipelineHandle
     constants:    [32] u32
     pushType:     maybe typeinfo     // Type of the push constants, to check what `bind` fills.
-    bindings:     [12] ScreenBinding
+    bindings:     [16] ScreenBinding
     bindingCount: u32
     groupsX:      u32
     groupsY:      u32
@@ -125,7 +125,7 @@ impl ScreenDispatch
     // A field that has the type of a resource, such as [[Shading.Sampled]], only takes a descriptor of this kind.
     mtd bind(offset: u64, resource: GraphResource, kind: ScreenBindingKind, index: u32 = 0)
     {
-        Swag.assert(.bindingCount < 12)
+        Swag.require(.bindingCount < .bindings.count, "a pass has more resources than its dispatch can bind")
         Swag.assert(takesBinding(.pushType, offset, kind), "the field of the shader has the type of another resource")
         .bindings[.bindingCount] = {cast(u32, offset / 4), resource, kind, index}
         .bindingCount += 1

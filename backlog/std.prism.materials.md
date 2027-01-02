@@ -938,7 +938,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   the triangle, and the permutation with the face. It then marks the permutation in a mask per
   tile of 8 by 8 pixels, and lists each tile once per permutation of its mask in the indirect
   draw arguments of that permutation. Each resolve permutation draws, with one `drawIndirect`,
-  two triangles per tile of its list (`shaders/visibilitytiles.vert`) instead of one triangle over
+  a square per tile of its list (`shaders/visibilitytiles.swg`) instead of one triangle over
   the view, and reads the decoded pixel. A pixel is thus decoded once, and read only by the
   resolves of the permutations present in its tile. The frame adds 16 bytes per pixel, a mask word
   per 32 permutations per tile, a list of every tile per permutation, and 16 bytes of arguments

@@ -1,6 +1,6 @@
 # graph/quality.medium
-graph: 70 resources, 61 passes (61 live, 0 dropped)
-  transient: 24 resources, 24 placed, 1265152 bytes alone, peak 782848, taken 783616
+graph: 73 resources, 61 passes (61 live, 0 dropped)
+  transient: 25 resources, 25 placed, 1338880 bytes alone, peak 817408, taken 818176
 resources
   scene color target 96x96 Rgba16Float s1 sampled, transient
   display target 96x96 Rgba8 s1, imported
@@ -59,6 +59,9 @@ resources
   screen probe filtered light texture 64x64 Rgba16Float storage, transient
   screen probe filtered light#2 texture 64x64 Rgba16Float storage, transient
   screen probe irradiance texture 48x12 Rgba16Float storage, transient
+  screen probe mirrored light texture 96x96 Rgba16Float storage, transient
+  gather mirrored history texture 96x96 Rgba16Float storage, history
+  gather mirrored history#2 texture 96x96 Rgba16Float storage, history previous
   gather history texture 96x96 Rgba16Float storage, history
   gather history#2 texture 96x96 Rgba16Float storage, history previous
   upscaled scene texture 96x96 Rgba16Float storage, history
@@ -338,17 +341,17 @@ passes
     push constants 1, bytes 128, sizes 128
     P34: 1 dispatches
   pass 50 "screen probe interpolation" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, screen probe records:Sampled, screen probe irradiance:Sampled, adaptive final gather:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, screen probe records:Sampled, screen probe irradiance:Sampled, screen probe history:Sampled, adaptive final gather:StorageWrite, screen probe mirrored light:StorageWrite
     dispatches 1 (groups 144), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P35: 1 dispatches
   pass 51 "gather history" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, adaptive final gather:Sampled, signal guide:Sampled, gather history#2:Sampled, linear depth#2:Sampled, gather history length#2:Sampled, camera cut:Sampled, gather history:StorageWrite, gather history length:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, adaptive final gather:Sampled, signal guide:Sampled, screen probe mirrored light:Sampled, gather mirrored history:StorageWrite, gather mirrored history#2:Sampled, gather history#2:Sampled, linear depth#2:Sampled, gather history length#2:Sampled, camera cut:Sampled, gather history:StorageWrite, gather history length:StorageWrite
     dispatches 1 (groups 72), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P36: 1 dispatches
   pass 52 "forward" Graphics, queue Graphics, split 3
-    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, g-buffer:Sampled, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, shadow atlas:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, reflections:Sampled, gather history:Sampled, gather history length:Sampled, scene color:ColorTarget
+    uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:Sampled, g-buffer:Sampled, visibility decoded:StorageRead, visibility tile lists:StorageRead, visibility tile draws:IndirectArgument, visibility tile draws:StorageRead, shadow atlas:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, reflections:Sampled, gather history:Sampled, gather history length:Sampled, gather mirrored history:Sampled, scene color:ColorTarget
     pass into scene color, keep color, keep depth
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 192, sizes 96

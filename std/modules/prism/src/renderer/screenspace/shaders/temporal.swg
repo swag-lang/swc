@@ -26,6 +26,9 @@ struct TemporalPush
     clipGamma:           f32         // Deviations of the neighborhood the history may stay from its mean.
     probeAge:            u32         // Frames since the cascades were initialized.
     editAge:             u32         // Frames since the last edit of the lighting, the largest value while it is animated.
+    mirrored:            Sampled     // Light that the surfaces mirror, which follows the history of the gather, if any.
+    previousMirrored:    Sampled     // Its previous image.
+    mirroredOutput:      Texels!{.Rgba16F}     // Its current image.
 }
 
 const TemporalHistoryValid = 1_u32     // The previous image holds the last frame's result.
@@ -64,6 +67,7 @@ private groupshared var TileRoughness:    [BroadTileCells] f32
 private groupshared var IsTileTraced:     u32     // Whether a signal texel of the tile traces reflections.
 private groupshared var GatherTileValues: [GatherTileCells] F32x4
 private groupshared var GatherTileGuides: [GatherTileCells] F32x4
+private groupshared var GatherTileMirrors: [GatherTileCells] F32x4
 
 private func tileValues!{Signal: TemporalSignal}()->[*] F32x4
 {
@@ -138,9 +142,10 @@ private alias HistoryState = F32x4
 // The history of a surface.
 private struct SurfaceHistory
 {
-    value:   F32x4
-    state:   HistoryState
-    support: f32     // Share of the bilinear footprint that lies on the surface.
+    value:    F32x4
+    state:    HistoryState
+    support:  f32     // Share of the bilinear footprint that lies on the surface.
+    mirrored: F32x4
 }
 
 // Returns the history at `uv` of a surface at linear depth `depth`.
@@ -152,7 +157,8 @@ private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, 
     let tolerance = push.depthTolerance * view.reach(depth)
     if Swag.vecAll(errors <= tolerance)
     {
-        return {push.history.sample(view.linear(), uv), push.previousLength.sample(view.linear(), uv), 1}
+        return {push.history.sample(view.linear(), uv), push.previousLength.sample(view.linear(), uv), 1,
+                push.previousMirrored.exists() ? push.previousMirrored.sample(view.linear(), uv) : splat4(0)}
     }
 
     let size     = push.previousDepth.extent()
@@ -174,9 +180,14 @@ private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, 
         result.support += weight
         result.value   += push.history.fetch(tap) * weight
         result.state   += push.previousLength.fetch(tap) * weight
+        if push.previousMirrored.exists()
+        {
+            result.mirrored += push.previousMirrored.fetch(tap) * weight
+        }
     }
 
     let share = 1 / Swag.max(result.support, 1e-5)
+    result.mirrored *= share
     result.value *= share
     result.state *= share
     return result
@@ -489,6 +500,7 @@ private func loadTile!{Signal: TemporalSignal}(push: *const TemporalPush, view: 
         if Signal == .Gather
         {
             value = gatherNeighborhood(push, view, cell, ref guide, value)
+            GatherTileMirrors[slot] = push.mirrored.exists() ? push.mirrored.fetch(cell) : splat4(0)
         }
 
         values[slot] = toSpace!{Signal}(value)
@@ -524,6 +536,7 @@ private struct Neighborhood
     momentTotal: f32     // Their weight in the moments.
     litTexels:   f32     // How many of them the moments come from.
     reactive:    f32     // Share of the moments from reflections of a changing texture.
+    mirrored:    F32x4   // Mean of the light that the surfaces mirror.
 }
 
 // Reconstructs the signal at a texel, and measures its moments in the same neighborhood.
@@ -632,6 +645,11 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
 
             result.momentTotal += moment
             result.total       += weight
+            if Signal == .Gather
+            {
+                result.mirrored += GatherTileMirrors[place] * weight
+            }
+
             result.low         = Swag.min(result.low, value)
             result.high        = Swag.max(result.high, value)
             squares            += moment * moment
@@ -645,6 +663,7 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
     result.deviation  = Swag.sqrt(Swag.max(m2 / moments - result.mean * result.mean, 0.0_f32))
     result.litTexels  = result.momentTotal * result.momentTotal / Swag.max(squares, 1e-12)
     result.reactive   = changing / Swag.max(result.momentTotal, 1e-6)
+    result.mirrored   *= 1 / Swag.max(result.total, 1e-12)
     return result
 }
 
@@ -883,6 +902,11 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     {
         Swag.Shader.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
         storeState!{Signal}(push, p, splat4(0))
+        if Signal == .Gather and push.mirroredOutput.descriptor != 0
+        {
+            Swag.Shader.store(push.mirroredOutput.image(), p, splat4(0))
+        }
+
         return
     }
 
@@ -941,6 +965,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
 
     let initialSignal = Signal == .Reflections ? reflectionState(around.reactive, 0) : 0.0_f32
     var result = TemporalResult{current, [length, initialSignal, 0, 0]}
+    var mirrored = around.mirrored
     if isValid and Swag.vecAll(previous >= 0) and Swag.vecAll(previous < 1)
     {
         var history = surfaceHistory(push, ref view, previous, Swag.exp2(motion.z))
@@ -965,7 +990,8 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
             var value = toSpace!{Signal}(history.value)
             if not isSampled
             {
-                result = {value * trust, [Swag.max(history.state.x, 0), 0, 0, 0]}
+                result   = {value * trust, [Swag.max(history.state.x, 0), 0, 0, 0]}
+                mirrored = history.mirrored
             }
             else
             {
@@ -984,6 +1010,9 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
                 if Signal == .Gather
                 {
                     result = blendGather(push, current, rectified.value, history.state, ref rectified)
+
+                    // What a wide lobe mirrors moves little with the eye: it keeps the frames of the light of its surface.
+                    mirrored = history.mirrored.w > 0 ? mix(history.mirrored, mirrored, 1 / Swag.max(result.state.x, 1)) : mirrored
                 }
                 else if Signal == .Reflections
                 {
@@ -1006,6 +1035,10 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
 
     Swag.Shader.store(destination, p, value)
     storeState!{Signal}(push, p, result.state)
+    if Signal == .Gather and push.mirroredOutput.descriptor != 0
+    {
+        Swag.Shader.store(push.mirroredOutput.image(), p, mirrored)
+    }
 }
 
 // Accumulates an occlusion, or the light of screen-space rays.

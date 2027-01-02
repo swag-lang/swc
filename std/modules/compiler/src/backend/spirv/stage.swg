@@ -93,6 +93,9 @@ impl SpirvStage
             words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.Position)])
             words.decorate(id, .Invariant)
 
+        case .PointSize:
+            words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.PointSize)])
+
         case .Depth:
             words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.FragDepth)])
             .hasDepth = true

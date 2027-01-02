@@ -1825,6 +1825,11 @@ internal impl Renderer
                     graph.read(shaded, .gatherState)
                 }
 
+                if .gatherMirrored.isValid()
+                {
+                    graph.read(shaded, .gatherMirrored)
+                }
+
                 if .contactShadows.isValid()
                 {
                     graph.read(shaded, .contactShadows)

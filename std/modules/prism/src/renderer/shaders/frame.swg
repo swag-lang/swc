@@ -46,6 +46,7 @@ struct FrameConstants
     shaderMaps:              u32       // Additional texture and sampler descriptors.
     previousMaterialTime:    f32       // Time used to place the last displayed vertices.
     materialTime:            f32       // Host-supplied scene animation time in seconds.
+    gatherMirrored:          u32       // Light that the surfaces mirror in a wide lobe, from the final gather, zero for none.
 }
 
 // The push constants of a forward draw. The constants of the variants come after them.

@@ -40,6 +40,10 @@ func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
             let corner = 1 - smoothstep(12, 56, Swag.max(room.x, room.y))
             result.cornerUncertainty = corner * short * recent
             result.needsDiffuse = result.uncertainty > 0 or result.indirect.w < 0.998     // A half float rounds a full history below one.
+            if frame.gatherMirrored != 0
+            {
+                result.mirrored = sampleTexture(frame.gatherMirrored, maps.w, uv)
+            }
         }
     }
 

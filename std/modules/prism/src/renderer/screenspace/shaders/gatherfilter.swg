@@ -12,6 +12,8 @@ struct GatherFilterPush
     source:      Sampled
     destination: Texels!{.Rgba16F}
     layout:      u32     // Scale of the signal, then the spacing of the probes.
+    mirrored:    Texels!{.Rgba16F}     // Light that the surfaces mirror, when [[filterGather]] computes it.
+    radiance:    Sampled                // Filtered light of each direction of the probes, for the mirrored light.
 }
 
 private const FilterDepthStrength = 1000.0_f32
@@ -136,6 +138,7 @@ func projectProbes(push: GatherFilterPush)
 private struct GatherProbes
 {
     cells:    [4] S32x2     // Of their irradiance.
+    maps:     [4] S32x2     // Of their light.
     weights:  F32x4
     fallback: F32x4
 }
@@ -154,6 +157,7 @@ private func probesAround(push: *const GatherFilterPush, view: *const ScreenView
         let tile          = Swag.min(base.tile + offset, last)
         let tent          = base.weight(offset)
         result.cells[i] = irradianceCell(tile, 0)
+        result.maps[i]  = radianceCell(tile, 0)
         for slot in 4_u32
         {
             if slot != 0 and result.weights[i] >= GatherLeastWeight
@@ -184,6 +188,7 @@ private func probesAround(push: *const GatherFilterPush, view: *const ScreenView
             if slot == 0 or weight > result.weights[i]
             {
                 result.cells[i]    = irradianceCell(tile, slot)
+                result.maps[i]     = radianceCell(tile, slot)
                 result.weights[i]  = weight
                 result.fallback[i] = near * planeWeight(world, normal, position.xyz, depth, GatherFallbackStrength)
             }
@@ -193,19 +198,98 @@ private func probesAround(push: *const GatherFilterPush, view: *const ScreenView
     return result
 }
 
-// Returns the light of a pixel, from the four probes around it, read with its own normal.
-private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView, pixel: S32x2)->F32x4
+// The light that a pixel receives and the light that it mirrors, each with its support in W.
+private struct PixelLight
+{
+    diffuse:  F32x4
+    mirrored: F32x4
+}
+
+private const MirrorSamples   = 4_u32
+private const MirrorRoughness = 0.28_f32     // Below it, a lobe is narrower than two texels of the map of a probe.
+private const DiffuseRoughness: F32x2 = [0.7, 0.8]     // Between them, the mirrored light becomes the received one.
+
+// Returns the light that a surface mirrors: the mean of what its probes have in directions of its lobe.
+//
+// The harmonics cannot give it: around a grazing direction they read what is under the surface. Strong lights are compressed before the
+// mean, as one of them in few samples would flicker. `received` stands for a lobe as wide as the hemisphere.
+private func mirroredLight(push: *const GatherFilterPush, view: *const ScreenView, surface: *const GBufferSample, pixel: S32x2, world: F32x3,
+                           probes: *const GatherProbes, weights: F32x4, received: F32x3)->F32x3
+{
+    let share = clamp((surface.roughness - DiffuseRoughness.x) / (DiffuseRoughness.y - DiffuseRoughness.x), 0.0_f32, 1.0_f32)
+    if share == 1
+    {
+        return received
+    }
+
+    let normal    = surface.normal
+    let toward    = normalize(view.towardCamera(world))
+    let basis     = TangentFrame.of(normal)
+    var local     = basis.toLocal(toward)
+    local.z       = Swag.max(local.z, 0.01)     // The normal of a map can face away from the view.
+    local         = normalize(local)
+    let roughness = Swag.max(surface.roughness, MirrorRoughness)
+    var sum:   F32x3
+    var total: f32
+    for i in MirrorSamples
+    {
+        let half      = sampleVisibleNormal(local, roughness * roughness, sampleNoise(pixel, cast(u32, view.camera.w) * MirrorSamples, i))
+        let direction = reflect(-local, half)
+        if direction.z <= 0
+        {
+            continue
+        }
+
+        let point = gatherMapPoint(basis.toWorld(direction)) * cast(f32, GatherProbeTexels)
+        let texel = Swag.min(Swag.max(cast(S32x2, point), 0), GatherProbeTexels - 1)
+        var light:  F32x3
+        var served: f32
+        for probe in 4_u32
+        {
+            if weights[probe] > 0
+            {
+                let value = push.radiance.fetch(probes.maps[probe] + texel)
+                if value.w >= 0
+                {
+                    // An infinite light would give no number, which the history would keep.
+                    light  += Swag.min(Swag.max(value.xyz, 0.0_f32), 65504.0_f32) * weights[probe]
+                    served += weights[probe]
+                }
+            }
+        }
+
+        if served > 0
+        {
+            light /= served
+            sum   += light / (1 + Swag.vecDot(light, Luminance) * view.exposure.x)
+            total += 1
+        }
+    }
+
+    if total == 0
+    {
+        return received
+    }
+
+    let mean = sum / total
+    let back = mean / Swag.max(1 - Swag.vecDot(mean, Luminance) * view.exposure.x, 1e-4)
+    return mix(back, received, share)
+}
+
+// Returns the light of a pixel, from the four probes around it, read with its own normal and over the lobe that it mirrors.
+private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView, pixel: S32x2)->PixelLight
 {
     let stored = push.depth.fetch(pixel).x
     if stored >= 1
     {
-        return splat4(0)
+        return {}
     }
 
     let size    = view.viewport.xy
     let world   = view.worldPosition(texelCenter(pixel, size), stored)
     let depth   = view.reach(view.linearDepth(stored))
-    let normal  = readGBuffer(push.normals, pixel).normal
+    let surface = readGBuffer(push.normals, pixel)
+    let normal  = surface.normal
     let spacing = cast(f32, push.layout >> 8)
 
     // Move each pixel at random over the grid, as long as it stays on its plane: the frames then average the cells of the grid.
@@ -229,7 +313,7 @@ private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView
     let total = Swag.vecDot(weights, splat4(1))
     if total < GatherLeastWeight
     {
-        return splat4(0)
+        return {}
     }
 
     var sum: F32x4
@@ -252,7 +336,14 @@ private func resolvePixel(push: *const GatherFilterPush, view: *const ScreenView
 
     // Divide by the share of the cosine that the rays served. It is 16 over a whole hemisphere of 32 directions.
     let light = Swag.min(Swag.max(sum.xyz / Swag.max(sum.w / total, 4) / total, 0.0_f32), 65504.0_f32)
-    return [light.x, light.y, light.z, 1]
+
+    if push.mirrored.descriptor == 0
+    {
+        return {diffuse: [light.x, light.y, light.z, 1]}
+    }
+
+    let gloss = Swag.min(Swag.max(mirroredLight(push, view, ref surface, pixel, world, ref probes, weights, light), 0.0_f32), 65504.0_f32)
+    return {[light.x, light.y, light.z, 1], [gloss.x, gloss.y, gloss.z, 1]}
 }
 
 // Lights the pixels from the probes around them.
@@ -269,5 +360,10 @@ func filterGather(push: GatherFilterPush)
     }
 
     let pixel = view.signalPixel(at, scale, view.signalOffset(scale))
-    Swag.Shader.store(push.destination.image(), at, resolvePixel(ref push, ref view, pixel))
+    let light = resolvePixel(ref push, ref view, pixel)
+    Swag.Shader.store(push.destination.image(), at, light.diffuse)
+    if push.mirrored.descriptor != 0
+    {
+        Swag.Shader.store(push.mirrored.image(), at, light.mirrored)
+    }
 }

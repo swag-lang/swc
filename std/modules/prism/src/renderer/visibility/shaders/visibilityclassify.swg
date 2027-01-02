@@ -58,7 +58,7 @@ private const CountForward  = 1_u32
 private const CountRejected = 2_u32
 private const CountWords    = 3_u32
 
-// Empties the permutation masks of the tiles, and sets the indirect draw of each permutation: six vertices, no tile yet.
+// Empties the permutation masks of the tiles, and sets the indirect draw of each permutation: one point, no tile yet.
 //
 // When the frame counts, it also empties the counters.
 #[Swag.Shader.Compute(VisibilityTileInvocations)]
@@ -77,7 +77,7 @@ func clearVisibilityTiles(push: VisibilityTilePush)
 
     if word < push.groups
     {
-        writableAt!{U32x4}(push.arguments)[word] = [6, 0, 0, 0]
+        writableAt!{U32x4}(push.arguments)[word] = [1, 0, 0, 0]
     }
 }
 

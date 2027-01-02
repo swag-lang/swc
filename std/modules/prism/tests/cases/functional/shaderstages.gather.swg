@@ -14,6 +14,13 @@ private func runFilter(trial: *StageTrial, shaders: ShaderSources, scale: u32, g
         push.records     = tables[3]
         push.source      = tables[4]
         push.destination = tables[5]
+        // The textures come before the images, and the sampler last.
+        if tables.count > 8
+        {
+            push.radiance    = tables[5]
+            push.destination = tables[6]
+            push.mirrored    = tables[7]
+        }
     }, groups)
 }
 
@@ -82,6 +89,64 @@ private func imageOf(trial: *const StageTrial, count: u64)->[..] const Shading.F
         }
 
         Swag.require(lit > 500 / (scale * scale), Format.toString("% pixels have light", lit))
+    }
+}
+
+// Under the same light from every side, a surface mirrors what it receives, whatever its roughness. No ray goes below the floor, and
+// a grazing view does not darken it.
+#test
+{
+    var gather = GatherScene.create(12345)
+    for i in gather.scene.normals.count
+    {
+        gather.scene.normals[i].z = cast(f32, i % 11) / 10
+    }
+
+    var uniform: Array!{Shading.F32x4}
+    for texel, i in gather.light
+    {
+        let x         = cast(s32, i % GatherScene.LightWidth)
+        let y         = cast(s32, i / GatherScene.LightWidth)
+        let direction = Shading.gatherTexelDirection([x & 7, y & 7])
+        uniform.add(direction.y > 0 ? cast(Shading.F32x4, [0.5, 0.25, 0.125, Math.abs(texel.w)]) : cast(Shading.F32x4, [100, 100, 100, -1]))
+    }
+
+    var project: StageTrial
+    addFilterInputs(ref project, ref gather)
+    project.addTexture(GatherScene.LightWidth, GatherScene.LightHeight, .Rgba32Float, uniform.toSlice())
+    project.addImage(GatherScene.TilesX * 12, GatherScene.TilesY * 3, .Rgba16Float)
+    runFilter(ref project, ScreenSpaceLighting.ProbeProjectShaders, 1, [GatherScene.TilesX * 2, GatherScene.TilesY * 2, 1])
+
+    // Past the range of a half float, a light stays a number: the history would keep for ever what is not one.
+    for isInfinite in [false, true]
+    {
+        for ref texel in uniform
+        {
+            texel.x = isInfinite ? cast #bit (f32, 0x7F800000_u32) : texel.x
+        }
+
+        var trial: StageTrial
+        addFilterInputs(ref trial, ref gather)
+        trial.addTexture(GatherScene.TilesX * 12, GatherScene.TilesY * 3, .Rgba32Float, imageOf(ref project, cast(u64, GatherScene.TilesX) * 36 * GatherScene.TilesY))
+        trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
+        trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
+        trial.addTexture(GatherScene.LightWidth, GatherScene.LightHeight, .Rgba32Float, uniform.toSlice())
+        runFilter(ref trial, ScreenSpaceLighting.GatherFilterShaders, 1, [(ScreenScene.Width + 7) / 8, (ScreenScene.Height + 7) / 8, 1])
+        let received = imageOf(ref trial, cast(u64, ScreenScene.Width) * ScreenScene.Height)
+        let mirrored = Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[2].toSlice().buffer), received.count)
+        var lit: u32
+        for value, i in mirrored
+        {
+            Swag.require(value.w == received[i].w)
+            let packed = gather.scene.normals[i]
+            if not isInfinite and value.w > 0.5 and Shading.decodeOctahedral([packed.x, packed.y]).y > 0.99
+            {
+                lit += 1
+                Swag.require(Math.abs(value.x - 0.5) < 0.01 and Math.abs(value.z - 0.125) < 0.01, Format.toString("% and % at pixel %", value.x, value.z, i))
+            }
+        }
+
+        Swag.require(isInfinite or lit > 500, Format.toString("% pixels have light", lit))
     }
 }
 

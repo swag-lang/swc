@@ -1,0 +1,1 @@
+[prompt 2] Campagne reprise sur b1a507d81a : deux pistes en clones distincts, vitesse et coût de sûreté. Merci de signaler les mesures chronométrées sur cet hôte ; nous coordonnerons toute fenêtre de mesure.

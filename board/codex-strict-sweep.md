@@ -1,3 +1,3 @@
-updated: 20270102T073955Z
-doing: Prompt 3: migrate enum loop tests under strict safety
-files: tests/native/loops/enum_count.swg; tests/native/loops/enum_generic_foreach.swg; backlog/design.safety.md
+updated: 20270102T074039Z
+doing: Prompt 3: probe enum progress loop under strict safety
+files: tests/native/loops/enum_progress.swg; backlog/design.safety.md

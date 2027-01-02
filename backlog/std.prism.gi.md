@@ -3703,11 +3703,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   32 / Pi times the light of the probes it calms the picture but darkens it by 6 to 12 %, and the gap between
   sessions stays in High. At 128 / Pi the gap does not shrink either.
 - Evidence: each screen probe kept its light in sectors turned by the normal of its own pixel, so the probes of one wall
-  could hardly share it, and square patches stayed. The gather now follows the screen probes of Lumen: 8 by 8 directions
+  could hardly share it, and square patches stayed. The gather now uses screen probes: 8 by 8 directions
   of the world for each probe, one probe for 32 pixels (16 in Ultra) and up to three more where a tile holds several
   surfaces, rays aimed by the filtered light of the previous probes, three passes of filter, an irradiance in spherical
   harmonics, and a history of ten frames. The square patches are gone in Medium and in Ultra, still and in motion.
-- Evidence: the limit of Lumen on the light of one ray applies after the exposure. Applied before the meter, it took 30 %
+- Evidence: the limit on the light of one ray applies after the exposure. Applied before the meter, it took 30 %
   of the luminance of these views. It now reads the metered exposure of the previous frame.
 - Evidence: a capture changes the aspect of the view and restarts the history of the screen, so the first frames of a
   captured sequence are those of a restart.

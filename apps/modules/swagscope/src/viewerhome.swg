@@ -13,6 +13,8 @@ struct ViewerHomeRow
     framing:      ThumbnailFraming
     attempted:    bool     // Whether the source was checked for a preview.
     cacheChecked: bool     // Whether the preview was looked for in the local cache.
+    posters:      bool     // Whether the settings, and the folder of the file, let it show a poster found online.
+    upright:      bool     // Whether the picture stands in the frame of a poster, like in the Explorer.
 
     // Only a viewer that decodes a picture of its file, or a text a reader can recognise, gives
     // the home a preview; a sample of the bytes of anything else says nothing about the file, so
@@ -342,6 +344,8 @@ struct ViewerHomeLayout
     heroText:    Math.Rectangle     // Words of the card, beside its picture.
     recentLabel: Math.Rectangle     // Section label of the tiles.
     tile:        Math.Point         // Size of the picture of one tile.
+    lineTops:    [ViewerHome.MaxTiles] f32     // Top of each line of tiles, from `tilesTop`.
+    lineHeights: [ViewerHome.MaxTiles] f32     // Height of the tallest picture of each line.
     tilesTop:    f32
     columns:     u64 = 1
     places:      Math.Rectangle     // The list of the places: beside the reading, or under it.
@@ -667,6 +671,7 @@ impl ViewerHome
         .stopTimer(ref .holdTimer)
         .refreshButtons()
         .layoutChildren()
+        .layoutRemoveButton()
         .invalidate()
     }
 
@@ -728,6 +733,20 @@ impl ViewerHome
                 .glyph  = me.theme().fileGlyph(file, false, 32)
             }
 
+            // Home follows the folder of the file: one set to local pictures shows no poster here either,
+            // and one whose tiles were given a shape keeps it. Nothing here waits for the picture, so
+            // that its arrival moves nothing.
+            let view = window.privacy.keptFolderView(Path.directoryName(file) orelse "")
+            row.posters = .window.onlineMovies and (view == null or view.artwork == .Online)
+            if view and view.forced
+            {
+                row.upright = view.board == .Posters
+            }
+            else
+            {
+                row.upright = row.posters and Viewers.Film.g_MovieDetectionSettings.nameMatches(file)
+            }
+
             var plugin: u64
             if window.index.namePlugin(file, ref plugin)
             {
@@ -744,7 +763,7 @@ impl ViewerHome
             {
                 row.texture      = old.texture
                 row.framing      = old.framing
-                row.attempted    = old.attempted
+                row.attempted    = old.attempted and old.posters == row.posters
                 row.cacheChecked = old.cacheChecked
                 old.texture      = {}
             }
@@ -1098,7 +1117,22 @@ impl ViewerHome
             result.tile = {tileWidth, Math.round(tileWidth * 0.75)}
             let tiles     = .rows.count - 1
             let tileRows  = (tiles + result.columns - 1) / result.columns
-            let tilesSpan = tiles ? cast(f32, tileRows) * (result.tile.y + FileTile.captionHeight(me)) + cast(f32, tileRows - 1) * TileGap : 0
+
+            // A line is as tall as its tallest picture, and the others stand on the same foot, so the
+            // names of a line stay level.
+            var tilesSpan = 0.0
+            for line in tileRows
+            {
+                result.lineTops[line] = tilesSpan
+                result.lineHeights[line] = result.tile.y
+                for index in 1 + line * result.columns until Math.min(1 + (line + 1) * result.columns, .rows.count)
+                {
+                    result.lineHeights[line] = Math.max(result.lineHeights[line], .tileHeight(index, ref result))
+                }
+
+                tilesSpan += result.lineHeights[line] + FileTile.captionHeight(me) + (line + 1 < tileRows ? TileGap : 0)
+            }
+
             reading = LabelHeight + LabelGap + HeroHeight + (tiles ? SectionGap + LabelHeight + LabelGap + tilesSpan : 0)
         }
 
@@ -1134,8 +1168,9 @@ impl ViewerHome
 
         result.column    = {start, top, main, reading}
         result.heroLabel = {start, top, main, LabelHeight}
-        result.hero      = {start, top + LabelHeight + LabelGap, HeroWidth, HeroHeight}
-        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - HeroWidth - HeroGap, 0), HeroHeight}
+        let heroWidth: f32 = .rows[0].upright ? cast(f32, Math.round(HeroHeight / ExplorerGrid.PosterAspect)) : HeroWidth
+        result.hero      = {start, top + LabelHeight + LabelGap, heroWidth, HeroHeight}
+        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - heroWidth - HeroGap, 0), HeroHeight}
         if .rows.count > 1
         {
             result.recentLabel = {start, result.hero.bottom() + SectionGap, main, LabelHeight}
@@ -1160,11 +1195,16 @@ impl ViewerHome
             return place.hero
         }
 
-        let tile = index - 1
+        let tile   = index - 1
+        let line   = tile / place.columns
+        let height = .tileHeight(index, ref place)
         return {place.column.x + cast(f32, tile % place.columns) * (place.tile.x + TileGap),
-                place.tilesTop + cast(f32, tile / place.columns) * (place.tile.y + FileTile.captionHeight(me) + TileGap),
-                place.tile.x, place.tile.y}
+                place.tilesTop + place.lineTops[line] + place.lineHeights[line] - height,
+                place.tile.x, height}
     }
+
+    private mtd const tileHeight(index: u64, place: *const ViewerHomeLayout)->f32 =>
+        .rows[index].upright ? Math.round(place.tile.x * cast(f32, ExplorerGrid.PosterAspect)) : place.tile.y
 
     // Returns what the pointer can take of row `index`: the whole card, or a tile with its caption.
     mtd rowRect(index: u64)->Math.Rectangle
@@ -1456,6 +1496,13 @@ impl ViewerHome
             return
         }
 
+        // The pointer may already rest on a row of a page that does not show yet.
+        if .holding
+        {
+            .removeButton.hide()
+            return
+        }
+
         let place = .hoveredPlace < .places.count ? ref .places[.hoveredPlace] : null
         .toolTip = place and not place.available ? appStrings().home_Unavailable : ""
         if place and place.pinned
@@ -1564,10 +1611,11 @@ impl ViewerHome
 
     private mtd startPreview(index: u64, cachedOnly: bool)
     {
-        .preview.path       = .rows[index].file
-        .preview.recentFile = true
-        .preview.cachedOnly = cachedOnly
-        .preview.settings   = ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        .preview.path        = .rows[index].file
+        .preview.recentFile  = true
+        .preview.cachedOnly  = cachedOnly
+        .preview.settings    = ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        .preview.foundPoster = .rows[index].posters
         if not .previewExecutor.isStarted()
         {
             .previewExecutor.start(.Background)
@@ -1833,7 +1881,7 @@ impl ViewerHome
         content.icon    = row.glyph
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(.HomeHero)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .HomeHero)
         options.hovered        = .hovered == 0
         options.selected       = .rowTargets[0].hasFocus() or (.chosen == 0 and .hasFocus())
         options.focused        = .rowTargets[0].showsFocusRing()
@@ -1892,7 +1940,7 @@ impl ViewerHome
         content.detail  = detail
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(.Grid)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .Grid)
         options.hovered        = index == .hovered or index == .nameRow
         options.selected       = .rowTargets[index].hasFocus() or (index == .chosen and .hasFocus())
         options.focused        = .rowTargets[index].showsFocusRing()

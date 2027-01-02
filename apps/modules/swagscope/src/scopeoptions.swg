@@ -35,6 +35,7 @@ impl ViewerWindow
         owner.onlineMovies = movies
         owner.onlineMusic  = music
         owner.explorer?.refreshMediaOptions()
+        owner.home.refresh()
         if let scene = .workspace?.scene()
         {
             for view in scene.views where view.document and view.document != owner
@@ -42,6 +43,7 @@ impl ViewerWindow
                 view.document.onlineMovies = movies
                 view.document.onlineMusic  = music
                 view.document.explorer?.refreshMediaOptions()
+                view.document.home.refresh()
             }
         }
     }

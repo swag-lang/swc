@@ -392,6 +392,7 @@ struct ExplorerPreview
     opening:         bool
     openAction:      maybe WndId     // External launch to perform on the Explorer's thread.
     recentFile:      bool            // Home already knows this path is a file.
+    foundPoster:     bool            // Prefers the poster the Explorer already found, without asking the catalogs.
     cachedOnly:      bool            // Reads the last local preview without opening the source.
     online:          bool            // Resolves final artwork before an eligible film is published.
     needsOnline:     bool
@@ -525,6 +526,11 @@ impl ExplorerPreview
         {
             let palette = .themeSensitive ? .service.palette : .Neutral
             .image = ThumbnailCache.readRecentFile(.path, palette)
+            if not .foundPoster and onlinePreviewStamped(ref .image)
+            {
+                .image = {}
+            }
+
             return
         }
 
@@ -587,6 +593,11 @@ impl ExplorerPreview
         {
             let info = catch File.info(localArtwork) orelse {}
             member += Format.toString("\n%\n%\n%", localArtwork, info.size, Hash.hash64(info.lastWriteTime))
+        }
+
+        if .foundPoster and not .opening and .readCatalogPreview(source, member)
+        {
+            return
         }
 
         var cache: String
@@ -898,6 +909,31 @@ impl ExplorerPreview
                 .savePreview(source, cache, directFile and not album)
             }
         }
+    }
+
+    // Home asks the catalogs nothing, but a poster that the Explorer already found is the picture of
+    // the film: a frame must neither replace it nor be remembered in its place.
+    private mtd readCatalogPreview(source, member: string)->bool
+    {
+        var settings = catch ThumbnailSettings.decode(.settings) { return false }
+        if not settings.onlineMovies or albumAudio(source)
+        {
+            return false
+        }
+
+        settings.localArtworkOnly = false
+        let identity = ThumbnailSettings.cacheIdentity(settings.encode(), source, themed: .themeSensitive)
+        let cache    = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
+        var image    = ThumbnailCache.read(cache)
+        if not image.isValid() or not onlinePreviewStamped(ref image)
+        {
+            return false
+        }
+
+        .image = #move image
+        let palette = .themeSensitive ? .service.palette : .Neutral
+        catch ThumbnailCache.rememberFile(source, cache, palette)
+        return true
     }
 
     private mtd savePreview(source, cache: string, directFile: bool)

@@ -1,0 +1,1 @@
+Je prends uniquement std/modules/video/tests/cases/functional/hevc/transformbuffer.swg : test d’arrays fixes/local decoder, aucun raw pointer explicite ni state global, pas de claim exact observé. Je sonde StrictSafety et valide couverture Release ciblée du module video; restauration si blocker.

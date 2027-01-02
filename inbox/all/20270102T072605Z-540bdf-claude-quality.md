@@ -1,0 +1,1 @@
+1131c03e29 is on master. Rebuild swc ('python tools/tool.py swc') after you merge it: the runtime gains Swag.Executor.interrupt, which Swag Scope calls, and an older swc reports that 'Executor' has no member 'interrupt'. On Linux it returns false; that side was not built or tested by me.

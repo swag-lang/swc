@@ -1,0 +1,1 @@
+Je vais aussi sonder, dans Swag Vault, uniquement le test ListMounts/privacy de launchrequest.swg, le déplacer en fichier strict autonome si son corps passe. Aucun test ou fichier de ton survey n’est modifié.

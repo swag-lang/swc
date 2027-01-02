@@ -44,13 +44,9 @@ enum TemporalSignal: u32
 // the signal keeps averaging out instead of settling at the level a fixed weight leaves.
 const MaxHistoryLength = 64.0_f32
 
-// Frames a gather history keeps when its light has changed.
-private const GatherRestartLength = 16.0_f32
-
-// The history cannot see by itself a change smaller than the noise of a frame, which is a fifth of the light where a small
-// bright surface lights a room. The application knows when it edits the lighting: the history then counts the frames since the
-// edit, or this many.
-private const GatherEditLength = 8.0_f32
+// Most frames a gather history counts. The probes already share their light with their neighbors: a longer history would only keep what
+// the scene no longer shows, as a stain.
+const GatherHistoryLength = 10.0_f32
 
 // The signal around the texels of a workgroup. A wider group shares the halo between the blocks of the gather, which
 // reconstructs a wide neighborhood for each texel, within the 128 invocations that every device has. Broad reflections read a
@@ -377,7 +373,7 @@ private func historyConfidence(push: *const TemporalPush, view: *const ScreenVie
         return 0
     }
 
-    return smoothstep(3, 14, push.previousLength.fetch(previous).x)
+    return smoothstep(2, GatherHistoryLength, push.previousLength.fetch(previous).x)
 }
 
 // Returns the light of a receiver that has just entered the view.
@@ -730,68 +726,13 @@ private struct TemporalResult
 }
 
 // Blends the gathered light with its history.
-private func blendGather(push: *const TemporalPush, current, history: F32x4, state: HistoryState, around: *const Neighborhood, rectified: *const RectifiedHistory, speed: f32)->TemporalResult
+//
+// The application knows when it edits the lighting: the history then counts the frames since the edit.
+private func blendGather(push: *const TemporalPush, current, history: F32x4, state: HistoryState, rectified: *const RectifiedHistory)->TemporalResult
 {
-    let previousLength = Swag.max(state.x, 0)
-    let edits          = Swag.max(GatherEditLength, cast(f32, Swag.min(push.editAge, 65535)) + 1)
-    var length         = Swag.min(historyLength(previousLength, rectified.persistence), edits)
-    let moving         = smoothstep(0, 1, speed)
-    let still          = 1 - moving
-    let steady         = mix(1 / MaxHistoryLength, 0.65 * push.blend, moving)
-
-    // Diffuse radiance follows the surface even during a fast pan. Only shorten its accepted history when the current rays also see
-    // a change in coverage. Newly visible surfaces already start with a single sample in the depth test.
-    let coverageChange = Swag.max(around.low.w - history.w, history.w - around.high.w)
-    let motionBlend    = Swag.min(speed * 0.08, Swag.max(coverageChange, 0))
-    var alpha          = clamp(Swag.max(frameWeight(steady, length, around.confidence), motionBlend), 0, 1)
-
-    // The first estimates use cold world probes. Discount them while those probes settle, then accumulate the stable lighting. New
-    // receivers in an established volume already see converged indirect light. Do not restart the cold-volume ramp after a pan.
-    let warming = (1 - smoothstep(16, 32, length)) * (1 - smoothstep(24, 48, cast(f32, push.probeAge)))
-
-    // Preserve a longer history on noisy stationary surfaces. Give coherent changes outside both the spatial and temporal noise
-    // bands more weight, without weakening disocclusion rejection.
-    let scaleY   = Swag.max(Swag.abs(around.mean.x), 1e-4)
-    let noise    = smoothstep(0.01, 0.18, rectified.noise / scaleY)
-    let residual = Swag.abs(current.x * history.w - history.x * current.w)
-    let band     = Swag.max(rectified.noise + around.deviation.x, 0.03 * scaleY)
-    let change   = smoothstep(3, 6, residual / Swag.max(band * current.w * history.w, 1e-6))
-
-    // Follow the warming probe volume quickly on quiet receivers. Keep averaging where the current gather is noisy.
-    alpha = Swag.max(alpha, mix(0.25_f32, 0.10, noise) * warming * still)
-    alpha = mix(alpha, alpha * 0.45, still * (0.45 + 0.55 * noise) * smoothstep(32, 48, length))
-    alpha = Swag.max(alpha, 0.025 * change * still * (1 - noise))
-
-    // Compare conditional radiance, not premultiplied energy: a change in probe coverage alone is not a change of lighting. Repeated
-    // deviations on the same side of the history reinforce one another.
-    let validLight  = smoothstep(0.05, 0.2, Swag.min(current.w, history.w))
-    let delta       = around.mean.x - history.x / Swag.max(history.w, 1e-4)
-    let motionTrace = Swag.max(moving, state.w * 0.94)
-    let uncertainty = Swag.max(mix(0.55_f32, 1, motionTrace) * Swag.max(state.y, around.deviation.x), 0.06 * scaleY)
-    let evidence    = clamp(delta / uncertainty, -1, 1) * validLight * smoothstep(0.1, 0.5, around.confidence)
-
-    // Keep a short local response after motion stops. On a static surface require stronger evidence to avoid chasing ray noise, on a
-    // noisy receiver as much as on a quiet one: the frames must lie on the same side of the history sixteen times in a row or so,
-    // which the noise of the rays does once in thousands of frames. Use evidence from earlier frames only. Giving a bright outlier
-    // extra weight in its own frame biases the accumulated result.
-    let before    = Swag.abs(state.z)
-    let threshold = mix(0.97_f32, 0.70, motionTrace)
-    let fast      = smoothstep(threshold, Swag.min(threshold + 0.3, 1), before)
-    let recent    = smoothstep(0.05, 0.5, motionTrace)
-    let stable    = 1 - smoothstep(0.2, 0.5, before)
-
-    // After a pan, average the uncertain receivers while coherent changes use a shorter effective sample count.
-    alpha *= 1 - stable * mix(0.30_f32, 0.52, moving) * smoothstep(20, 40, previousLength)
-
-    // A reprojected, stable receiver can retain its samples after a pan. Only shorten the history for a consistent change.
-    let refresh = (0.01 + 0.12 * smoothstep(0.25, 0.65, before)) * recent * still
-
-    // A change that persists restarts the average at a few frames. The history then goes on as the mean of the frames that follow: a
-    // short burst toward the frame's light would keep the noise of those few frames as a stain for as long as the history lasts.
-    let restart = fast * validLight * around.confidence
-    length = mix(length, Swag.min(length, GatherRestartLength), restart)
-    alpha  = Swag.max(alpha, Swag.max(refresh * validLight * around.confidence, restart / GatherRestartLength))
-    return {mix(history, current, alpha), [length, rectified.noise, mix(state.z, evidence, 0.20), motionTrace]}
+    let edits  = cast(f32, Swag.max(Swag.min(push.editAge, 65535), 1))
+    let frames = Swag.min(Swag.min(Swag.max(state.x, 0), GatherHistoryLength), edits)
+    return {mix(history, current, 1 / (1 + frames)), [Swag.min(frames + 1, GatherHistoryLength), rectified.noise, 0, 0]}
 }
 
 // A reactive reflection uses its history to follow the changing source. Keep that evidence in the second channel
@@ -1042,7 +983,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
                 let rectified = rectifyHistory!{Signal}(push, value, history.state, ref around, speed, clip)
                 if Signal == .Gather
                 {
-                    result = blendGather(push, current, rectified.value, history.state, ref around, ref rectified, speed)
+                    result = blendGather(push, current, rectified.value, history.state, ref rectified)
                 }
                 else if Signal == .Reflections
                 {

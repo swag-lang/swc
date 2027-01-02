@@ -3702,6 +3702,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Tried and not kept: the limit on the light of one ray, which the gather has for mixed emitters, in every scene. At
   32 / Pi times the light of the probes it calms the picture but darkens it by 6 to 12 %, and the gap between
   sessions stays in High. At 128 / Pi the gap does not shrink either.
-- Next: send more rays toward the small bright surfaces that the gather already found, with their density, so that no
-  light is lost.
+- Evidence: each screen probe kept its light in sectors turned by the normal of its own pixel, so the probes of one wall
+  could hardly share it, and square patches stayed. The gather now follows the screen probes of Lumen: 8 by 8 directions
+  of the world for each probe, one probe for 32 pixels (16 in Ultra) and up to three more where a tile holds several
+  surfaces, rays aimed by the filtered light of the previous probes, three passes of filter, an irradiance in spherical
+  harmonics, and a history of ten frames. The square patches are gone in Medium and in Ultra, still and in motion.
+- Evidence: the limit of Lumen on the light of one ray applies after the exposure. Applied before the meter, it took 30 %
+  of the luminance of these views. It now reads the metered exposure of the previous frame.
+- Evidence: a capture changes the aspect of the view and restarts the history of the screen, so the first frames of a
+  captured sequence are those of a restart.
+- Remaining: after such a restart, a still view in Medium takes about 100 frames to come within 2 codes of its settled
+  image. Wide and faint pools of light still move slowly on the floor.
+- Next: compare two sessions of the same still view with the new gather.
 - Done when: two sessions of a still view differ by no more than its own noise, at the same mean luminance.

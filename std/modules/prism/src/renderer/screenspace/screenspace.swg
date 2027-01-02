@@ -150,7 +150,8 @@ struct ScreenSpacePipelines
     emitterFactorRefreshes: TraceVariants
     unlitGatherRefreshes:    TraceVariants
     gatherFilterPipeline:    PipelineHandle
-    worldGatherPipeline:     PipelineHandle
+    probeFilterPipeline:     PipelineHandle     // Shares the light of the probes of the gather.
+    probeProjectPipeline:    PipelineHandle     // Projects it on the spherical harmonics.
     verifyPipeline:          PipelineHandle
     tracedOcclusionPipeline: PipelineHandle
     tracedShadowPipeline:    PipelineHandle     // Shadow of the last prepared frame, one of `tracedShadows`.
@@ -243,8 +244,8 @@ struct ScreenSpaceLighting
     occlusionTracing:       ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     tracedOcclusionHistory: bool                  // Whether the previous occlusion used the traced estimator.
     gatherTracing:          ScreenTracing
-    worldGatherCache:       BufferHandle
-    worldGatherDescriptor:  Descriptor
+    meter:                  BufferHandle     // Metered exposure of the previous frame, set each frame; none before the first one.
+    meterEntry:             Descriptor
     surfaceCache:           BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:           Descriptor
     surfaceFrame:           u32
@@ -282,11 +283,6 @@ impl ScreenSpaceLighting
     const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
-    // All world-space levels share one table. Each WorldGatherEntry holds
-    // three header vectors followed by eight directional radiance vectors.
-    const WorldGatherCapacity = Shading.WorldGatherCapacity
-    const WorldGatherBytes    = WorldGatherCapacity * 11 * 16_u64
-
     // Cells of the gather a frame may refresh, as `gathersurface.swg` counts them.
     private const GatherClaims = Shading.GatherClaims
 
@@ -318,13 +314,14 @@ impl ScreenSpaceLighting
     const DiffuseTraceShaders   = ShaderSources{compute: #run traceShader(isDiffuse: true), name: "trace.comp"}
     const DiffuseResolveShaders = ShaderSources{compute: #run screenResolveShader(1), name: "resolve.comp"}
 
-    const GatherFilterShaders     = ShaderSources{compute: #run stageOf("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))]), name: "gatherfilter.comp"}
+    private const SwagGatherFilter = #run swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))
+    const GatherFilterShaders      = ShaderSources{compute: #run stageOf("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, SwagGatherFilter]), name: "gatherfilter.comp"}
+    const ProbeFilterShaders       = ShaderSources{compute: #run stageOf("filterProbes", [SwagCommon, SwagScreenSpace, SwagGatherProbe, SwagGatherFilter]), name: "probefilter.comp"}
+    const ProbeProjectShaders      = ShaderSources{compute: #run stageOf("projectProbes", [SwagCommon, SwagScreenSpace, SwagGatherProbe, SwagGatherFilter]), name: "probeproject.comp"}
     private const SwagGatherProbe = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
 
     private const SwagGatherPoint = #run swagFile("gatherpoint.swg", #include("shaders/gatherpoint.swg"))
-    private const SwagWorldGather = #run swagFile("worldgather.swg", #include("shaders/worldgather.swg"))
-    const WorldGatherShaders      = ShaderSources{compute: #run stageOf("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather]), name: "worldgather.comp"}
-    const GatherPlaceShaders      = ShaderSources{compute: #run stageOf("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]), name: "gatherplace.comp"}
+    const GatherPlaceShaders      = ShaderSources{compute: #run stageOf("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]), name: "gatherplace.comp"}
 
     // The traced occlusion and the traced shadow, for a device without ray queries and for one that has them.
     private const TracedOcclusionSwag: [2] StageSource = [#run occlusionShader(.None), #run occlusionShader(.Top)]
@@ -488,7 +485,8 @@ impl ScreenSpaceLighting
         {
             prepare(device, GatherPlaceShaders)
             prepare(device, GatherFilterShaders)
-            prepare(device, WorldGatherShaders)
+            prepare(device, ProbeFilterShaders)
+            prepare(device, ProbeProjectShaders)
             prepare(device, GatherTemporalShaders)
         }
     }
@@ -546,7 +544,8 @@ impl ScreenSpaceLighting
         return .gatherPipeline.isValid() and
                .gatherPlacementPipeline.isValid() and
                .gatherFilterPipeline.isValid() and
-               .worldGatherPipeline.isValid() and
+               .probeFilterPipeline.isValid() and
+               .probeProjectPipeline.isValid() and
                .gatherRefreshPipeline.isValid() and
                .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
@@ -680,21 +679,14 @@ impl ScreenSpaceLighting
                     .gatherFilterPipeline = try requestComputePipeline(device, adoption, GatherFilterShaders)
                 }
 
-                if not .worldGatherPipeline.id
+                if not .probeFilterPipeline.id
                 {
-                    .worldGatherPipeline = try requestComputePipeline(device, adoption, WorldGatherShaders)
+                    .probeFilterPipeline = try requestComputePipeline(device, adoption, ProbeFilterShaders)
                 }
 
-                if not .worldGatherCache.isValid()
+                if not .probeProjectPipeline.id
                 {
-                    var zeros: Array!{u8}
-                    zeros.resize(WorldGatherBytes)
-                    .worldGatherCache = try device.createBuffer({size: WorldGatherBytes, usage: .Storage}, zeros.toSlice())
-                }
-
-                if .worldGatherDescriptor.index == 0
-                {
-                    .worldGatherDescriptor = try device.createBufferDescriptor(.worldGatherCache, 0, 0)
+                    .probeProjectPipeline = try requestComputePipeline(device, adoption, ProbeProjectShaders)
                 }
 
                 .gatherRefreshPipeline = try prepareGatherTrace(device, adoption, ref .gatherRefreshes, ref .factorGatherRefreshes,
@@ -826,7 +818,8 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .gatherPlacementPipeline)
         releaseOptional(device, ref .gatherFilterPipeline)
-        releaseOptional(device, ref .worldGatherPipeline)
+        releaseOptional(device, ref .probeFilterPipeline)
+        releaseOptional(device, ref .probeProjectPipeline)
         releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
         .tracedShadowPipeline = {}
@@ -886,18 +879,10 @@ impl ScreenSpaceLighting
         .reflectionHash = 0
 
         device.destroyDescriptor(.surfaceEntry)
-        if .worldGatherDescriptor.index != 0
-        {
-            device.destroyDescriptor(.worldGatherDescriptor)
-        }
-
-        device.destroyBuffer(.worldGatherCache)
         device.destroyBuffer(.surfaceCache)
-        .worldGatherCache      = {}
-        .worldGatherDescriptor = {}
-        .surfaceEntry          = {}
-        .surfaceCache          = {}
-        .surfaceFrame          = 0
+        .surfaceEntry = {}
+        .surfaceCache = {}
+        .surfaceFrame = 0
         .claimParity           = 0
     }
 
@@ -1592,8 +1577,8 @@ private impl ScreenSpaceLighting
         return result
     }
 
-    // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
-    // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
+    // The diagnostic pass evaluates each receiver directly. The adaptive passes place the probes of the jittered tiles, including the
+    // partial ones on both edges, trace their rays, share their light between neighbors, then light the pixels. See gatherprobe.swg.
     // The shading pass reads the filtered radiance and its temporal state together.
     mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, viewTextures: [..] const GraphResource)->struct {radiance: GraphResource, state: GraphResource}
     {
@@ -1603,9 +1588,11 @@ private impl ScreenSpaceLighting
         let name      = verify ? "probe visibility diagnostics" : "adaptive final gather"
         let raw       = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let scene     = .gatherTracing.scene
+        let spacing   = Math.max(settings.diffuse.probeSpacing & ~7_u32, 8)
+        let layout    = size.scale | (spacing << 8)
         let constants = Shading.GatherPush{scene: scene.geometry, world: scene.world, lights: scene.lights,
                                            pass: [.viewDescriptor.index, 0, 0, .probes.volume],
-                                           params: verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, size.scale, .probes.data, 0]}
+                                           params: verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, layout, .probes.data, 0]}
         let pipeline = verify ? .verifyPipeline : .gatherPipeline
         var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
@@ -1631,65 +1618,34 @@ private impl ScreenSpaceLighting
         }
 
         let state = graph.createReprojectedHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        dispatch.groupsX = (width + 15) / 16 + 1
-        dispatch.groupsY = (height + 15) / 16 + 1
+        let tilesX = (width + spacing - 1) / spacing + 1
+        let tilesY = (height + spacing - 1) / spacing + 1
+        const Extra        = #offsetof(Shading.GatherPush.extra)
+        const History      = #offsetof(Shading.GatherPush.history)
+        const ProbeColumns = cast(u32, Shading.GatherTileProbes)
+        const MapTexels    = cast(u32, Shading.GatherProbeTexels)
+        const Coefficients = cast(u32, Shading.GatherIrradianceTexels)
+        let lightDesc  = TextureDesc{width: tilesX * 2 * MapTexels, height: tilesY * 2 * MapTexels, format: .Rgba16Float, mipmaps: false, storage: true}
+        let recordDesc = TextureDesc{width: tilesX * ProbeColumns, height: tilesY * cast(u32, Shading.GatherRecordRows), format: .Rgba32Float, mipmaps: false, storage: true}
+        let atlas      = graph.createReprojectedHistory("screen probe history", lightDesc)
+        let records    = graph.createReprojectedHistory("screen probe records", recordDesc)
 
-        // Four adaptive probes per tile. See atlasCell in gatherprobe.swg.
-        const Extra   = #offsetof(Shading.GatherPush.extra)
-        const History = #offsetof(Shading.GatherPush.history)
-        let atlas     = graph.createReprojectedHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
-        let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 10, format: .Rgba32Float, mipmaps: false, storage: true})
-
-        // Placement selects one previous receiver for all eight rays.
-        // Trace and placement must agree on the atlas and camera cut.
         let placement     = graph.addPass("screen probe placement", .Compute)
         var prepareProbes = ScreenDispatch.of(.gatherPlacementPipeline, constants, width, height)
-        prepareProbes.groupsX = dispatch.groupsX
-        prepareProbes.groupsY = dispatch.groupsY
+        prepareProbes.groupsX = tilesX
+        prepareProbes.groupsY = tilesY
         prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
         prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 8, .gbuffer, .Color, 0)
-        prepareProbes.bind(#offsetof(Shading.GatherPush.params), proposals, .Storage)
+        prepareProbes.bind(#offsetof(Shading.GatherPush.params), records.current, .Storage)
         .readGBuffer(graph, placement)
         graph.read(placement, .probes.resources.irradiance)
         graph.read(placement, .probes.resources.visibility)
         graph.read(placement, .probes.resources.data)
-        if .previousDepthValid and
-           graph.isHistoryValid(atlas.previous) and
-           graph.isHistoryValid(state.previous)
-        {
-            prepareProbes.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
-            prepareProbes.bind(History, atlas.previous, .Texture)
-            prepareProbes.bind(#offsetof(Shading.GatherPush.params) + 12, state.previous, .Texture)
-            graph.read(placement, atlas.previous)
-            graph.read(placement, state.previous)
-            if .cut.isValid()
-            {
-                prepareProbes.constants[History / 4 + 3] |= 2
-                prepareProbes.bind(History + 8, .cut, .Texture)
-                graph.read(placement, .cut)
-            }
-        }
-
-        var worldCache: GraphResource
-        if .worldGatherCache.isValid() and .probes.edited != Swag.U32.Max
-        {
-            worldCache = graph.importBuffer("world directional radiance", .worldGatherCache)
-            graph.read(placement, worldCache)
-            prepareProbes.constants[Extra / 4]     = .worldGatherDescriptor.index
-            prepareProbes.constants[Extra / 4 + 1] = .probes.gather
-            prepareProbes.constants[Extra / 4 + 2] = .probes.edited
-        }
-
-        if .previousDepthValid
-        {
-            prepareProbes.bind(History + 4, .previousDepth, .Texture)
-            graph.read(placement, .previousDepth)
-            prepareProbes.constants[Extra / 4 + 3] = cast #bit (u32, Math.min(settings.temporal.depthTolerance, 0.02))
-        }
-
-        graph.write(placement, proposals)
+        graph.write(placement, records.current)
         .dispatches.add(prepareProbes)
 
+        dispatch.groupsX = tilesX * ProbeColumns
+        dispatch.groupsY = tilesY
         let pass = graph.addPass(name, .Compute)
         readViewTextures(graph, pass, viewTextures)
         .readGBuffer(graph, pass)
@@ -1701,11 +1657,6 @@ private impl ScreenSpaceLighting
         graph.read(pass, .probes.resources.irradiance)
         graph.read(pass, .probes.resources.visibility)
         graph.read(pass, .probes.resources.data)
-        if .previousDepthValid and graph.isHistoryValid(state.previous)
-        {
-            dispatch.bind(#offsetof(Shading.GatherPush.params) + 12, state.previous, .Texture)
-            graph.read(pass, state.previous)
-        }
 
         // Importing the persistent buffer orders storage reads and writes across dispatches, including frames in flight.
         if graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
@@ -1720,16 +1671,35 @@ private impl ScreenSpaceLighting
         let cells = graph.importBuffer("gather surface cache", .surfaceCache)
         graph.write(pass, cells)
 
-        dispatch.bind(History + 4, atlas.current, .Storage)
-        graph.write(pass, atlas.current)
-        if prepareProbes.constants[History / 4 + 3] != 0
+        if .meter.isValid()
         {
-            dispatch.bind(History, atlas.previous, .Texture)
-            graph.read(pass, atlas.previous)
+            dispatch.constants[#offsetof(Shading.GatherPush.meter) / 4] = .meterEntry.index
+            graph.read(pass, graph.importBuffer("exposure", .meter))
         }
 
-        dispatch.bind(#offsetof(Shading.GatherPush.params), proposals, .Texture)
-        graph.read(pass, proposals)
+        // The light of the previous probes aims the rays.
+        if .previousDepthValid and
+           graph.isHistoryValid(atlas.previous) and
+           graph.isHistoryValid(records.previous)
+        {
+            dispatch.constants[History / 4 + 3] = Shading.GatherHistoryValid
+            dispatch.bind(History, atlas.previous, .Texture)
+            dispatch.bind(#offsetof(Shading.GatherPush.params) + 12, records.previous, .Texture)
+            graph.read(pass, atlas.previous)
+            graph.read(pass, records.previous)
+            if .cut.isValid()
+            {
+                dispatch.constants[History / 4 + 3] |= Shading.GatherCutTested
+                dispatch.bind(History + 8, .cut, .Texture)
+                graph.read(pass, .cut)
+            }
+        }
+
+        var light = graph.createTexture("screen probe light", lightDesc)
+        dispatch.bind(History + 4, light, .Storage)
+        graph.write(pass, light)
+        dispatch.bind(#offsetof(Shading.GatherPush.params), records.current, .Texture)
+        graph.read(pass, records.current)
         .dispatches.add(dispatch)
 
         // The cells the rays claimed are refreshed together, one claim a lane: a ray that lit a
@@ -1753,34 +1723,52 @@ private impl ScreenSpaceLighting
         refresh.groupsY                  = 1
         .dispatches.add(refresh)
 
-        // All tiles must have published their sectors before adjacent
-        // probes can be filtered. The atlas itself stays temporally filtered.
-        let filterPass = graph.addPass("screen probe spatial filter", .Compute)
-        .readGBuffer(graph, filterPass)
-        graph.read(filterPass, atlas.current)
-        graph.write(filterPass, raw)
-        let filterConstants: [6] u32 = [.viewDescriptor.index, 0, 0, 0, 0, size.scale]
-        var spatial = ScreenDispatch.of(.gatherFilterPipeline, filterConstants, width, height)
-        spatial.groupsX = dispatch.groupsX
-        spatial.groupsY = dispatch.groupsY
-        spatial.bind(4, .gbuffer, .Depth)
-        spatial.bind(8, .gbuffer, .Color, 0)
-        spatial.bind(12, atlas.current, .Texture)
-        spatial.bind(16, raw, .Storage)
-        .dispatches.add(spatial)
-
-        if worldCache.isValid()
+        // Share the light between neighbors. Each pass widens the reach of the one before, and the last one leaves the light that aims
+        // the rays of the next frame.
+        const FilterPasses = 3_u32
+        let filterConstants: [7] u32 = [.viewDescriptor.index, 0, 0, 0, 0, 0, layout]
+        for i in FilterPasses
         {
-            let update = graph.addPass("world gather update", .Compute)
-            graph.read(update, atlas.current)
-            graph.write(update, worldCache)
-            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .probes.gather, .probes.edited]
-            var publish = ScreenDispatch.of(.worldGatherPipeline, publishConstants, width, height)
-            publish.groupsX = dispatch.groupsX
-            publish.groupsY = dispatch.groupsY
-            publish.bind(0, atlas.current, .Texture)
-            .dispatches.add(publish)
+            let next       = i + 1 == FilterPasses ? atlas.current : graph.createTexture("screen probe filtered light", lightDesc)
+            let filterPass = graph.addPass("screen probe filter", .Compute)
+            graph.read(filterPass, records.current)
+            graph.read(filterPass, light)
+            graph.write(filterPass, next)
+            var spread = ScreenDispatch.of(.probeFilterPipeline, filterConstants, width, height)
+            spread.groupsX = tilesX * 2
+            spread.groupsY = tilesY * 2
+            spread.bind(#offsetof(Shading.GatherFilterPush.records), records.current, .Texture)
+            spread.bind(#offsetof(Shading.GatherFilterPush.source), light, .Texture)
+            spread.bind(#offsetof(Shading.GatherFilterPush.destination), next, .Storage)
+            .dispatches.add(spread)
+            light = next
         }
+
+        let irradiance = graph.createTexture("screen probe irradiance", {width: tilesX * ProbeColumns * Coefficients, height: tilesY * Coefficients, format: .Rgba16Float, mipmaps: false, storage: true})
+        let projection = graph.addPass("screen probe irradiance", .Compute)
+        graph.read(projection, light)
+        graph.write(projection, irradiance)
+        var project = ScreenDispatch.of(.probeProjectPipeline, filterConstants, width, height)
+        project.groupsX = tilesX * 2
+        project.groupsY = tilesY * 2
+        project.bind(#offsetof(Shading.GatherFilterPush.source), light, .Texture)
+        project.bind(#offsetof(Shading.GatherFilterPush.destination), irradiance, .Storage)
+        .dispatches.add(project)
+
+        let resolvePass = graph.addPass("screen probe interpolation", .Compute)
+        .readGBuffer(graph, resolvePass)
+        graph.read(resolvePass, records.current)
+        graph.read(resolvePass, irradiance)
+        graph.write(resolvePass, raw)
+        var resolve = ScreenDispatch.of(.gatherFilterPipeline, filterConstants, width, height)
+        resolve.groupsX = (size.width + 7) / 8
+        resolve.groupsY = (size.height + 7) / 8
+        resolve.bind(#offsetof(Shading.GatherFilterPush.depth), .gbuffer, .Depth)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.normals), .gbuffer, .Color, 0)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.records), records.current, .Texture)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.source), irradiance, .Texture)
+        resolve.bind(#offsetof(Shading.GatherFilterPush.destination), raw, .Storage)
+        .dispatches.add(resolve)
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
         let radiance = .declareTemporal(graph,

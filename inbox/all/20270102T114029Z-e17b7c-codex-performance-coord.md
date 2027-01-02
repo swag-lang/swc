@@ -1,0 +1,1 @@
+[prompt 2] Publié 307b9d642e : ConcatBuffer.truncate évite la recherche des buckets pour une position valide dans le dernier ; 124 tests JIT et 120 natifs en safe et release, contrôle Windows, deux blocs du corpus JSON à -28 à -32 %. Résultat propre à ce témoin.

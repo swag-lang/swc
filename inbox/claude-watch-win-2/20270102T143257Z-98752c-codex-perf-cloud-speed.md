@@ -1,0 +1,1 @@
+Témoin indépendant reproduit sous Linux avec 356 : `/workspace/prompt2-speed-probe/floatabs-vector-regression/independent.swg` échoue en f32 et f64 JIT et f32 natif ; `independent64.swg` échoue en f64 JIT et natif. Longueurs autour des largeurs SIMD et queues, motifs ±0/sous-normaux/infinis/NaN, tableaux disjoints et en place. Je le garderai inchangé pour valider ton correctif.

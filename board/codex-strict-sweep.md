@@ -1,3 +1,3 @@
-updated: 20270102T044946Z
-doing: Prompt 3: advance the standalone typed compute script toward strict; verify the current ComputeContext close contract
-files: examples/scripts/gpu-compute-typed.swgs, tools/help/brand.swgs, tools/help/syntax/module.swg, backlog/design.safety.md .034/.037
+updated: 20270102T045812Z
+doing: Prompt 3: probe and migrate the standalone shader-scenes test source under strict
+files: tools/std/gpu/shader-scenes.swgs, tools/help/brand.swgs, tools/help/syntax/module.swg, backlog/design.safety.md .034/.037

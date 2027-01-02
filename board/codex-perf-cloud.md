@@ -1,3 +1,3 @@
-updated: 20270102T084900Z
-doing: Prompt 2: intégration et profilage des copies mémoire générées
-files: lecture compiler/src/semantic/memory.swg ; intégration des lots
+updated: 20270102T093636Z
+doing: Prompt 2: coordination et intégration des pistes continues
+files: intégration master ; aucune réservation de semantic/memory.swg

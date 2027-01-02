@@ -1,3 +1,3 @@
-updated: 20270102T111429Z
-doing: Prompt 2 : préparer actualisation partielle et sonde de recherche ConcatBuffer
-files: std/modules/core/src/collections/concatbuffer.swg et tests collections/concatbuffer.swg (sonde puis essai éventuel, clone isolé); bench/codegen-benchmark rapports après mesure
+updated: 20270102T114114Z
+doing: Prompt 2 : profil JSON après optimisation et préparation de mesures partielles
+files: lecture std/modules/core/src/serialization/helpers.swg et collections ; sonde temporaire driver/sourceprogram.swg dans clone isolé ; bench/codegen-benchmark rapports après mesure

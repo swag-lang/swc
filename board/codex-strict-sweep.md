@@ -1,3 +1,3 @@
-updated: 20270102T125845Z
-doing: Prompt 3 strict: probe native bool pointer-like cast test
-files: tests/native/types/cast_bool_pointerlike.swg
+updated: 20270102T125909Z
+doing: Prompt 3 strict: probe native temporary array string conversion
+files: tests/native/types/cast_temp_array_to_string.swg

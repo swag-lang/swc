@@ -176,12 +176,10 @@ struct AllocatorRegion
 
 // One entry of the cache of freed header-path blocks.
 //
-// 'stamp' orders the entries by age, and 'freedAt' is the monotonic tick of the free, which the idle purge
-// compares with its delay.
+// 'freedAt' is the monotonic tick of the free, which the idle purge compares with its delay.
 struct AllocatorCachedBlock
 {
     using region: AllocatorRegion
-    stamp:        u64
     freedAt:      u64
     next:         maybe *AllocatorCachedBlock
     prev:         maybe *AllocatorCachedBlock
@@ -396,12 +394,14 @@ struct Allocator
     // Recently freed header-path blocks, kept committed for reuse inside a budget. A
     // decoder that frees and reallocates an image-sized buffer per call would otherwise
     // pay a release, a reserve, and a fault per touched page on every cycle. The index
-    // lives here rather than in the blocks, so searching it never touches cold memory.
+    // lives here rather than in the blocks, so searching it never touches cold memory. The list
+    // goes from the last freed block to the first, so the next one to evict is always its end:
+    // a cache of thousands of blocks is not searched at each free.
     cachedBlocks:     maybe *AllocatorCachedBlock
+    cachedBlocksEnd:  maybe *AllocatorCachedBlock
     cachedBlockSpare: maybe *AllocatorCachedBlock
     cachedBlockBytes: u64
     cachedBlockCount: u64
-    cachedBlockStamp: u64
 
     // Full pages that received a remote free, pushed by the freeing thread and taken back by
     // their owners' slow paths. A lock-free stack of pages: page metadata outlives every heap.
@@ -1855,6 +1855,10 @@ impl Allocator
         {
             entry.next.prev = entry.prev
         }
+        else
+        {
+            .cachedBlocksEnd = entry.prev
+        }
 
         .cachedBlockBytes -= entry.committed
         atomicSubU64(ref .cachedBlockCount, 1)
@@ -1900,7 +1904,7 @@ impl Allocator
             let heap = .ownThreadHeap()
             if heap and heap.frontCount < AllocatorBlockFrontCount
             {
-                heap.front[heap.frontCount] = {region, stamp: 0, freedAt: __hostMonotonicTicks()}
+                heap.front[heap.frontCount] = {region, freedAt: __hostMonotonicTicks()}
                 heap.frontCount += 1
                 return
             }
@@ -1922,18 +1926,7 @@ impl Allocator
         var count = atomicGet(ref .cachedBlockCount)
         while count != 0 and .cachedBlockBytes + committed > budget
         {
-            var oldest = unwrap .cachedBlocks
-            var scan = oldest.next
-            while scan
-            {
-                if scan.stamp < oldest.stamp
-                {
-                    oldest = scan
-                }
-
-                scan = scan.next
-            }
-
+            let oldest = unwrap .cachedBlocksEnd
             let evictedRegion = oldest.region
             .removeCachedBlock(oldest)
             .osFree(evictedRegion)
@@ -1961,9 +1954,7 @@ impl Allocator
             block = cast(*AllocatorCachedBlock, created)
         }
 
-        .cachedBlockStamp += 1
         block.region  = region
-        block.stamp   = .cachedBlockStamp
         block.freedAt = now
         block.prev    = null
         block.next    = .cachedBlocks
@@ -1971,6 +1962,10 @@ impl Allocator
         if head
         {
             head.prev = block
+        }
+        else
+        {
+            .cachedBlocksEnd = block
         }
 
         .cachedBlocks = block
@@ -2036,6 +2031,7 @@ impl Allocator
         }
 
         .cachedBlocks = null
+        .cachedBlocksEnd = null
         .cachedBlockSpare = null
         .cachedBlockBytes = 0
         Swag.atomicStore(ref .cachedBlockCount, 0)

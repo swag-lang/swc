@@ -226,6 +226,7 @@ private impl SceneReader
 
         try applySequenceCollections(ref .result.scene, ref .sequenceCollections,
                                      .materialLibrary.collectionUses.toSlice(), ref .result.report)
+        .lighting.settleLayerSkies()
         if .lighting.skyLights > 1
         {
             removeAmbiguousSkyTracks(ref .result.scene, ref .result.report)
@@ -689,6 +690,14 @@ private impl SceneReader
                     .result.report.add(package.name(object.nameIndex), .Lighting, .Unavailable, Errors.message(error))
                 }
             }
+            else if kind == "DataLayerInstanceWithAsset"
+            {
+                let layer = try readDataLayer(package, object)
+                if not layer.active
+                {
+                    .lighting.idleLayers.add(layer.asset)
+                }
+            }
             else if kind == "UsdStageActor"
             {
                 catch .placeUsdStage(package, object, ref nodeIndices, rootNode) as error
@@ -704,8 +713,24 @@ private impl SceneReader
                     kind == "PostProcessVolume" or
                     (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")
             {
+                var skyLayers: Array!{String}
+                let skyCube      = .lighting.skyCube
+                let skyIntensity = .lighting.skyIntensity
+                let skyLights    = .lighting.skyLights
                 if kind == "SkyLightComponent"
                 {
+                    if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
+                    {
+                        skyLayers = catch readDataLayers(package, package.exports[cast(u64, object.outer - 1)], (try package.readSoftPackagePaths()).toSlice()) orelse {}
+                    }
+
+                    if not skyLayers.isEmpty()
+                    {
+                        .lighting.skyCube      = {}
+                        .lighting.skyIntensity = -1
+                        .lighting.skyLights    = 0
+                    }
+
                     catch .lighting.readSkyCube(ref .mounts, package, object) as error
                     {
                         try checkCancellation()
@@ -714,6 +739,11 @@ private impl SceneReader
                 }
 
                 try .lighting.readSceneLighting(ref .result.scene, package, object, kind)
+                if not skyLayers.isEmpty()
+                {
+                    .lighting.deferSky(skyLayers, skyCube, skyIntensity, skyLights)
+                }
+
                 if kind == "PostProcessVolume"
                 {
                     let brush = try package.objectReference(object, "BrushComponent")

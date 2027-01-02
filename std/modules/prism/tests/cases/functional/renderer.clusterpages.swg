@@ -430,3 +430,79 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
         Swag.require(ClusterPage.widened(bytes.toSlice()).isEmpty())
     }
 }
+
+// A pool over its limit closes the chunks that have to go, and keeps the same ones closed: no page enters them
+// again, so they empty as their pages leave, and the pool fits. It takes them back if the limit rises first.
+#test
+{
+    const PageBytes = 64 * 1024_u64
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+
+    // Three chunks, for 4, 8 and 16 pages.
+    const Guard = cast(u64, ClusterPagePool.SpareWords) * 4
+    var places: Array!{ClusterPagePlace}
+    for pages in [4_u64, 8, 16]
+    {
+        for page in pages
+        {
+            places.add(expect pool.reserve(gpu, PageBytes, page ? 0 : pages * PageBytes + Guard))
+        }
+    }
+
+    Swag.require(pool.chunks.count == 3 and places.back().chunk == 2)
+    Swag.require(not pool.fit(pool.committedBytes) and pool.openBytes() == pool.committedBytes)
+
+    // The chunk of 8 pages is the smallest that is enough alone.
+    let limit = pool.committedBytes - 6 * PageBytes
+    Swag.require(pool.fit(limit) and pool.chunks[1].closed and not pool.chunks[0].closed and not pool.chunks[2].closed)
+    Swag.require(not pool.hasRoom(PageBytes, limit))
+
+    // A limit that comes back opens it again.
+    Swag.require(not pool.fit(pool.committedBytes) and not pool.chunks[1].closed)
+    Swag.require(pool.fit(limit))
+
+    // Two pages leave the large chunk. What a plan moves goes there, never where it came from.
+    for index in [12_u64, 13]
+    {
+        pool.release(gpu, places[index])
+    }
+
+    Swag.require(pool.hasRoom(2 * PageBytes, limit) and not pool.hasRoom(2 * PageBytes + 4, limit))
+    for index in 4 until 12
+    {
+        pool.release(gpu, places[index])
+        discard pool.fit(limit)
+        let moved = expect pool.reserve(gpu, PageBytes, 0)
+        Swag.require(moved.chunk == (index < 6 ? 2_u32 : ClusterPagePool.NoChunk))
+        Swag.require(index == 11 or pool.chunks[1].closed)
+    }
+
+    Swag.require(pool.committedBytes <= limit and not pool.chunks[1].words.isValid())
+    Swag.require(not pool.fit(limit) and not pool.chunks[1].closed)
+}
+
+// When no chunk is enough alone, the largest goes first, and a limit that fits none closes them all.
+#test
+{
+    const PageBytes = 64 * 1024_u64
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+
+    for pages in [2_u64, 4, 8]
+    {
+        for page in pages
+        {
+            discard expect pool.reserve(gpu, PageBytes, page ? 0 : pages * PageBytes + cast(u64, ClusterPagePool.SpareWords) * 4)
+        }
+    }
+
+    Swag.require(pool.fit(pool.chunks[0].bytes + 4) and pool.chunks[2].closed and pool.chunks[1].closed and not pool.chunks[0].closed)
+    Swag.require(pool.fit(4) and pool.openBytes() == 0)
+}

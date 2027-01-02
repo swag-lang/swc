@@ -34,7 +34,9 @@ impl ViewerWorkspace
             .driverCacheNotice.cache = device.slowDriverCache()
         }
 
-        if .driverCacheNotice.cache.isValid()
+        // The request still waits: another window of Scope holds the cache, and the reader already asked.
+        .driverCacheNotice.scheduled = File.exists(.driverCacheRequest())
+        if .canClearDriverCache()
         {
             .driverCacheNotice.timer = .addTimer(DriverCacheNoticeDelay)
         }
@@ -49,6 +51,8 @@ impl ViewerWorkspace
         toast.show(strings.ui_SlowDriverCache, displaySize(.driverCacheNotice.cache.size), .Warning, strings.ui_ClearDriverCache)
     }
 
+    private mtd driverCacheRequest()->String => .driverCacheNotice.requestPath.isEmpty() ? driverCacheRequestPath() : .driverCacheNotice.requestPath
+
     mtd canClearDriverCache()->bool => .driverCacheNotice.cache.isValid() and not .driverCacheNotice.scheduled
 
     // Has the cache removed at the next start, before the driver opens it again.
@@ -60,7 +64,7 @@ impl ViewerWorkspace
             return
         }
 
-        let request = notice.requestPath.isEmpty() ? driverCacheRequestPath() : notice.requestPath
+        let request = .driverCacheRequest()
         catch notice.cache.scheduleRemoval(request) as error
         {
             notice.toast?.show(appStrings().ui_DriverCacheFailed, Errors.message(error), .Failure)

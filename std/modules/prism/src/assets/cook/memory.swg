@@ -37,7 +37,7 @@ private struct ProcessCookMemory
     changed:  Condition
     revision: AtomicValue!{u64}
     used:     u64
-    idle:     u64     // Share of `used` that holds the sources of cooks that wait for a workspace.
+    idle:     u64     // Share of `used` that no running cook holds: the sources of waiting cooks, and finished deliveries.
     limits:   Array!{u64}
     usedBy:   [MemoryUses] u64     // Share of `used` of each kind of work.
     waitedAt: [MemoryUses] u64     // When each kind was last refused memory, in milliseconds; zero for never.
@@ -87,7 +87,7 @@ func soloCookBudget(sample: Swag.WorkPressure)->u64
 // The free memory already lacks what the active cooks have allocated, so their charges join it,
 // or they would count twice and stop every other cook. Only half of them do: a cook may have
 // been admitted without having allocated its whole estimate yet. A source that waits for its
-// workspace is allocated for sure.
+// workspace is allocated for sure, and so is a finished delivery.
 private func updateCookHeadroom()
 {
     let now = monotonicMilliseconds()
@@ -197,6 +197,9 @@ func reserveProcessCookMemory(bytes, limit: u64, use = MemoryUse.Other)->Shared!
 }
 
 // Whether a running cook of the process holds memory, whose release changes the version below.
+//
+// A finished delivery does not count: it can wait for device memory for as long as the program runs,
+// and the cooks that would wait for it would then never start.
 func holdsProcessCookMemory()->bool
 {
     Sync.scopedLock(ref processMemory.mutex)
@@ -223,7 +226,7 @@ struct MemoryCharge
     bytes:        u64
     processLimit: u64
     use:          MemoryUse
-    idle:         bool     // The charge holds the source of a cook that waits for its workspace.
+    idle:         bool     // The charge holds the source of a cook that waits for its workspace, or a finished delivery.
 }
 
 impl MemoryCharge
@@ -241,22 +244,19 @@ impl MemoryCharge
         processMemory.idle = idle ? processMemory.idle + .bytes : processMemory.idle - .bytes
     }
 
-    // Called by the sole owner when the workspace has been released and only
-    // finished buffers will keep this charge through publication.
-    mtd shrink(bytes: u64)
+    // Called by the cook when it has released its workspace: only the finished buffers, `bytes` of
+    // them, keep this charge through publication.
+    mtd finish(bytes: u64)
     {
-        if not bytes or bytes >= .bytes
-        {
-            return
-        }
-
-        let released = .bytes - bytes
-        .bytes = bytes
+        .setIdle(true)
+        let released = .bytes - Math.min(Math.max(bytes, 1), .bytes)
+        .bytes -= released
         .cache?.releaseCookMemory(released)
         if .processLimit
         {
             Sync.scopedLock(ref processMemory.mutex)
             processMemory.used -= released
+            processMemory.idle -= released
             processMemory.usedBy[cast(u64, .use)] -= released
             discard processMemory.revision.add(1)
             processMemory.changed.wakeAll()

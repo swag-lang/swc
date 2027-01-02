@@ -13,6 +13,13 @@ func completeHomeFolders(host: *Testing.HeadlessHost, home: *ViewerHome)
             host.pump()
         }
 
-        return not home.folders.started
+        for volume in home.folders.volumes where volume.started
+        {
+            volume.task.wait()
+            host.pump()
+            break
+        }
+
+        return not home.folders.isBusy()
     })
 }

@@ -56,6 +56,7 @@ struct ViewerHomePlace
     group:            ViewerHomePlaceGroup
     available:        bool = true     // Stays true until a probe reports failure.
     checked:          bool            // Whether a probe has answered for this place.
+    shown:            bool            // Whether the reader has seen it in the list.
 }
 
 impl ViewerHomePlace
@@ -102,8 +103,9 @@ impl ViewerHomePlace
     }
 }
 
-// Probes an immutable history snapshot away from the GUI thread, including when the shared
-// worker pool is busy. An unavailable network location must not delay the first frame.
+// Finds the places away from the GUI thread, including when the shared worker pool is busy, then
+// asks each drive once whether it is there ([[ViewerHomeVolume]]). An unavailable network location
+// must not delay the first frame.
 struct ViewerHomeFolders
 {
     using operation:  Viewer.BackgroundOperation
@@ -117,8 +119,8 @@ struct ViewerHomeFolders
     found:            Array!{ViewerHomePlace}     // Candidates in display order, owned by the GUI thread.
     generation:       u64
     discovering:      bool
-    nextProbe:        u64
-    available:        bool
+    volumes:          Array!{*ViewerHomeVolume}     // The drives of the places and of the files, each with its worker.
+    exists:           func(string)->bool = ref Directory.exists     // Replaced by a test that simulates a drive.
     useSystemPlaces:  bool
     useDrives:        bool
     allPlaces:        bool
@@ -159,7 +161,6 @@ impl ViewerHomeFolders
         .discoveredDrives.clear()
         .discoveredSystem.clear()
         .discovering = true
-        .nextProbe   = 0
         if not .executor.isStarted()
         {
             .executor.start(.Background)
@@ -268,24 +269,16 @@ impl ViewerHomeFolders
             {
                 place.available = old.available
                 place.checked   = old.checked
+                place.shown     = old.shown
                 break
             }
-        }
-    }
 
-    // Publish the candidates before checking their paths. Each result gets its own GUI event.
-    mtd probeNext(home: *ViewerHome)
-        where .owner keeps home
-        where .task keeps home
-    {
-        if .nextProbe >= .found.count
-        {
-            return
+            if not place.checked and .isAway(place.folder)
+            {
+                place.available = false
+                place.checked   = true
+            }
         }
-
-        let load  = me
-        let place = ref .found[.nextProbe]
-        .submit(func|load, place|() { load.available = Directory.exists(place.folder) }, home, executor: ref .executor)
     }
 
     private mtd collectDrives()
@@ -510,6 +503,9 @@ struct ViewerHome
     retiring:         bool
     scrollY:          f32     // How far the page is scrolled down.
     checkingPhase:    f32     // Position in the cycle of the spinners of the places not answered yet.
+    holding:          bool     // Whether the page waits to be whole before it shows.
+    holdTimer:        maybe *Timer     // Ends the wait, started by the first frame.
+    painted:          bool     // Whether the reader has seen the places as they are listed.
 }
 
 impl ViewerHome
@@ -549,6 +545,7 @@ impl ViewerHome
     const TitleSize          = 22_u32
     const FontSize           = 14_u32
     const MonoSize           = 12_u32
+    const HoldLimit: Time.Duration = 300_ms     // Longest time the first page stays empty.
 
     func create(parent: *Wnd, window: *ViewerWindow, explorer: maybe *Explorer = null)->*ViewerHome
     {
@@ -632,6 +629,44 @@ impl ViewerHome
     mtd setMessage(message: string)
     {
         .message = message
+        .invalidate()
+    }
+
+    // Keeps the page empty until the places and the saved pictures of the files are there, so that it
+    // shows at once rather than in pieces. A drive that does not answer delays it by [[HoldLimit]] at most.
+    mtd holdUntilWhole()
+    {
+        .holding = true
+        .refreshButtons()
+        .layoutChildren()
+    }
+
+    private mtd isWhole()->bool
+    {
+        if not .folders.isSettled() or (.preview.started and .preview.cachedOnly)
+        {
+            return false
+        }
+
+        for ref row in .rows where not row.cacheChecked
+        {
+            return false
+        }
+
+        return true
+    }
+
+    private mtd endHold(force = false)
+    {
+        if not .holding or not (force or .isWhole())
+        {
+            return
+        }
+
+        .holding = false
+        .stopTimer(ref .holdTimer)
+        .refreshButtons()
+        .layoutChildren()
         .invalidate()
     }
 
@@ -788,15 +823,35 @@ impl ViewerHome
                 history.systemPlaces = .folders.system
             }
         }
-        else
+
+        .folders.checkVolumes(me)
+        .publishPlaces()
+        .endHold()
+    }
+
+    private mtd finishVolume(volume: *ViewerHomeVolume)
+    {
+        if .isLeaving()
         {
-            .folders.found[.folders.nextProbe].available = .folders.available
-            .folders.found[.folders.nextProbe].checked   = true
-            .folders.nextProbe += 1
+            volume.wait()
+            return
         }
 
-        .folders.probeNext(me)
+        let wasAway = volume.answered and not volume.available
+        .folders.finishVolume(volume, me)
+
+        // A drive that comes back has the pictures its files could not give.
+        if wasAway and volume.available
+        {
+            for ref row in .rows where not row.texture.isValid() and .folders.volumeOf(row.file) == volume
+            {
+                row.attempted = false
+            }
+        }
+
         .publishPlaces()
+        .requestPreview()
+        .endHold()
     }
 
     private mtd publishPlaces()
@@ -821,11 +876,27 @@ impl ViewerHome
             }
         }
 
+        if .painted
+        {
+            .painted = false
+            for ref place in .places
+            {
+                for ref candidate in .folders.found where candidate.sameEntry(place)
+                {
+                    candidate.shown = true
+                    break
+                }
+            }
+        }
+
+        // A folder already read on the page keeps its row when its drive turns out to be away: the
+        // page does not move under the eye.
         var recent = 0_u64
         .places.clear()
         for ref candidate in .folders.found
         {
-            if not candidate.available and (candidate.group == .Recent or (not .explorer and candidate.group == .Folders))
+            let stays = candidate.shown and .folders.isAway(candidate.folder)
+            if not candidate.available and not stays and (candidate.group == .Recent or (not .explorer and candidate.group == .Folders))
             {
                 continue
             }
@@ -942,12 +1013,12 @@ impl ViewerHome
         .clearButton.setQuietText(texts.home_Clear)
         .removeButton.toolTip = texts.home_RemoveRecent
 
-        let history = not .rows.isEmpty()
+        let history = not .rows.isEmpty() and not .holding
         .resumeButton.show(history)
-        .restartButton.show(point != null)
+        .restartButton.show(history and point != null)
         .clearButton.show(history)
-        .openButton.show()
-        .exploreButton.show()
+        .openButton.show(not .holding)
+        .exploreButton.show(not .holding)
     }
 
     // Reports whether this home is the invitation of a hole in a tiled scene: a quiet sentence
@@ -1333,17 +1404,17 @@ impl ViewerHome
         let height  = metrics.btnPush_Height
         for target, index in .rowTargets
         {
-            target.show(not vacant and index < .rows.count)
+            target.show(not vacant and not .holding and index < .rows.count)
         }
 
         for target in .actionTargets
         {
-            target.show(place.rowActions)
+            target.show(place.rowActions and not .holding)
         }
 
         for target, index in .placeTargets
         {
-            target.show(not vacant and index < .places.count)
+            target.show(not vacant and not .holding and index < .places.count)
         }
 
         if vacant
@@ -1468,10 +1539,22 @@ impl ViewerHome
             }
         }
 
+        // A file waits for the answer of its drive, and is not looked for on a drive that is away.
+        if .folders.started
+        {
+            return
+        }
+
         for ref row, index in .rows where not row.attempted
         {
+            let volume = .folders.volumeOf(row.file)
+            if volume and volume.isAwaited()
+            {
+                continue
+            }
+
             row.attempted = true
-            if row.previewable
+            if row.previewable and not .folders.isAway(row.file)
             {
                 .startPreview(index, cachedOnly: false)
                 return
@@ -1501,11 +1584,23 @@ impl ViewerHome
     {
         .retiring = true
         .folders.task.cancel()
+        for volume in .folders.volumes
+        {
+            volume.task.cancel()
+        }
+
         .preview.task.cancel()
     }
 
-    mtd hasPendingWork()->bool => (.folders.started and not .folders.isDone()) or
-                                  (.preview.started and not .preview.isDone())
+    mtd hasPendingWork()->bool
+    {
+        for volume in .folders.volumes where volume.started and not volume.isDone()
+        {
+            return true
+        }
+
+        return (.folders.started and not .folders.isDone()) or (.preview.started and not .preview.isDone())
+    }
 
     // Reports whether every row's picture was asked for and arrived, or failed.
     mtd previewsSettled()->bool
@@ -1997,6 +2092,12 @@ impl IWnd for ViewerHome
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .holdTimer and evt.timer == .holdTimer
+        {
+            .endHold(force: true)
+            return
+        }
+
         if evt.timer != .nameTimer
         {
             return
@@ -2057,6 +2158,12 @@ impl IWnd for ViewerHome
             return
         }
 
+        for volume in .folders.volumes where volume.claim(evt)
+        {
+            .finishVolume(volume)
+            return
+        }
+
         if not .preview.claim(evt)
         {
             evt.accepted = false
@@ -2100,15 +2207,15 @@ impl IWnd for ViewerHome
 
         .preview.image = {}
         .requestPreview()
+        .endHold()
         .invalidate()
     }
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .cancelForRetirement()
-        .folders.wait()
-        .folders.executor.close()
-        .preview.wait()
+        .folders.close()
+        .preview.stop(ref .previewExecutor)
         .previewExecutor.close()
         for ref row in .rows where row.texture.isValid()
         {
@@ -2118,6 +2225,17 @@ impl IWnd for ViewerHome
 
     mtd impl onPaint(evt: *PaintEvent)
     {
+        if .holding
+        {
+            if not .holdTimer
+            {
+                .holdTimer = .addTimer(HoldLimit)
+            }
+
+            return
+        }
+
+        .painted = true
         let painter = evt.paintContext.painter
         let place   = .layout()
         painter.setAntialiased(true)

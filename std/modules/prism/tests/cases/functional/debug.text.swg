@@ -227,7 +227,8 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
-// The log shows the shaders that compile. The pipelines whose shaders come from the cache have no line.
+// The log shows the shaders that compile, and the pipelines that wait for them. Without a compilation,
+// the pipelines find their shaders in the cache and have no line.
 #test
 {
     var hud:  DebugDraw.Hud
@@ -238,11 +239,14 @@ using Core, Core.Math
     Swag.require(view.cookStats().pipelines.queued == 3 and not hud.hasGroup(PrepareGroup))
 
     reportViewShaders(log, 1, 2)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
-    Swag.require(hud.groups[0].rows[0].label == "Compiling shaders" and hud.groups[0].rows[0].progress.active == 2)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].title.isEmpty() and hud.groups[0].rows.count == 2)
+    Swag.require(hud.groups[0].rows[0].label == "Shaders" and hud.groups[0].rows[0].progress.active == 2)
+    Swag.require(hud.groups[0].rows[1].label == "Pipelines" and hud.groups[0].rows[1].progress.total == 9)
 
     reportViewShaders(log, 3, 0)
-    Swag.require(not hud.hasGroup(PrepareGroup) and view.cookStats().shaders.cooked == 3)
+    Swag.require(hud.hasGroup(PrepareGroup) and view.cookStats().shaders.cooked == 3)
+    reportViewPipelines(log, {cooked: 9})
+    Swag.require(not hud.hasGroup(PrepareGroup))
 }
 
 // Completed categories keep their final counts while other kinds continue cooking.
@@ -279,8 +283,8 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     // Each category retains its total across preparation batches until a new scene starts.
-    let labels: [ViewCookKinds] string = ["Compiling shaders", "Baking lighting environment", "Cooking meshes", "Cooking textures",
-                                          "Streaming meshes", "Streaming textures", "Compiling shaders"]
+    let labels: [ViewCookKinds] string = ["Shaders", "Lighting", "Mesh cooks", "Texture cooks",
+                                          "Visible meshes", "Visible textures", "Pipelines"]
     for kind in ViewCook
     {
         discard resetViewCooks(ref activity)
@@ -308,9 +312,7 @@ using Core, Core.Math
     reportViewCook(ref activity, .Textures, .Started)
 
     settleViewCooks(ref activity, false)
-    Swag.require(lines.isEmpty() and
-                 hud.groups.count == 1 and
-                 hud.groups[0].title == "Preparing scene")
+    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title.isEmpty())
     reportViewCook(ref activity, .Textures, .Finished)
     settleViewCooks(ref activity, false)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
@@ -331,23 +333,28 @@ using Core, Core.Math
     Swag.require(group.rows.isEmpty())
 }
 
-// Only running reads and decodes open streaming rows. Neither waiting
-// dependencies nor retained results keep the progress group alive.
+// The log keeps a row for what the view still misses and for the cooks that wait for memory, even
+// while nothing runs, and its totals count the whole scene.
 #test
 {
     var hud: DebugDraw.Hud
     var log: ViewActivityLog
     log.hud = ref hud
-    reportViewLoads(ref log, {queued: 16}, {waiting: 113, ready: 500})
+    reportViewLoads(ref log, {meshVisible: 20, imageVisible: 8}, 0)
     Swag.require(not hud.hasGroup(PrepareGroup))
-    reportViewLoads(ref log, {reading: 2, queued: 3}, {})
-    let row = ref hud.groups[0].rows[0]
-    Swag.require(row.progress.active == 2 and row.progress.total == 5)
-    reportViewLoads(ref log, {decoding: 1, completed: 1, queued: 3}, {})
-    Swag.require(hud.groups[0].rows[0].progress.done == 1)
-    reportViewLoads(ref log, {completed: 2, queued: 3}, {decoding: 1})
-    Swag.require(hud.groups[0].rows.count == 2 and hud.groups[0].rows[1].progress.active == 1)
-    reportViewLoads(ref log, {queued: 3}, {waiting: 113, completed: 1})
+
+    reportViewCook(ref log, .Meshes, .Started)
+    reportViewCook(ref log, .Meshes, .Finished)
+    Swag.require(not hud.hasGroup(PrepareGroup))
+    reportViewLoads(ref log, {meshVisible: 20, meshMissing: 5, meshFailed: 1, imageVisible: 8}, 3)
+    Swag.require(hud.hasGroup(PrepareGroup))
+
+    let cooking = ref hud.groups[0].rows[0]
+    Swag.require(cooking.key == "meshes" and cooking.progress.done == 1 and cooking.progress.waiting == 3 and cooking.progress.total == 4)
+    let missing = ref hud.groups[0].rows[1]
+    Swag.require(missing.key == "visible-meshes" and missing.progress.done == 15 and missing.progress.total == 19)
+
+    reportViewLoads(ref log, {meshVisible: 20, meshMissing: 1, meshFailed: 1, imageVisible: 8}, 0)
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
 
@@ -362,13 +369,13 @@ using Core, Core.Math
     observer.queue(.Queued)
     reportViewCook(log, .Shaders, .Started)
     settleViewCooks(log, true)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
     discard resetViewCooks(log)
     Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
     let ticket = observer.begin("material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
     reportViewCook(log, .Shaders, .Finished)
-    Swag.require(not hud.hasGroup(PrepareGroup))
+    Swag.require(hud.hasGroup(PrepareGroup))
     observer.finish(ticket, true)
     Swag.require(not hud.hasGroup(PrepareGroup))
 
@@ -406,7 +413,7 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.warningCount() == 1)
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
-    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "Compiling shaders: 2 failed")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "Pipelines: 2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
@@ -487,12 +494,12 @@ using Core, Core.Math
     Swag.require(hud.lineCount(.BottomRight) == 0 and hud.hasGroup("prepare"))
 }
 
-// The active count is an accented prefix even when another cook has failed.
+// A row tells in the color of a warning how many units wait.
 #test
 {
     var hud: DebugDraw.Hud
     hud.openGroup("prepare", "Preparing scene")
-    hud.setProgress("prepare", "textures", "Cooking textures", {done: 120, active: 1, failed: 2, total: 234})
+    hud.setProgress("prepare", "textures", "Cooking textures", {done: 120, active: 1, failed: 2, total: 234, waiting: 7})
     hud.groups[0].advance(Time.monotonicMilliseconds() - DebugDraw.HudLogFadeMs)
     let emitter: DebugDraw.IEmitter = ref hud
     var frame:   DebugDraw.Frame
@@ -501,7 +508,7 @@ using Core, Core.Math
     let context = OverlayContext{width: 640, height: 360, outputWidth: 640, outputHeight: 360}
     emitter.emit(ref context, ref writer)
 
-    let accent = DebugDraw.packColor(hud.style.accent)
+    let accent = DebugDraw.packColor(DebugDraw.hudIconColor(.Warning))
     var glyphs: Array!{u32}
     for index in frame.blockCount()
     {
@@ -515,7 +522,7 @@ using Core, Core.Math
         }
     }
 
-    Swag.require(Slice.equals(glyphs.toSlice(), [DebugDraw.glyphIndex('x'), DebugDraw.glyphIndex('1')]))
+    Swag.require(glyphs.count == 8 and glyphs[0] == DebugDraw.glyphIndex('7') and glyphs[1] == DebugDraw.glyphIndex('w'))
 }
 
 // A new message waits for briefly held rows before displacing one with a fade.

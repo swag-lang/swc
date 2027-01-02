@@ -863,6 +863,10 @@ impl VulkanDevice
                 .memory.free(block.data.allocation)
             }
 
+            // The last collection below trims idle staging: it must not find these again.
+            .streamChunks.clear()
+            .streamStagingBytes = 0
+
             .collectImagePreparations(true)
             .destroyEverything()
             .imageExecutor.close()

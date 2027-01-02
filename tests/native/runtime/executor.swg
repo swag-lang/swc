@@ -194,3 +194,21 @@ struct ExecutorCloseProbe
     closer.wait()
     Swag.require(not executor.isStarted())
 }
+
+// Interrupting a thread that is in no file operation changes nothing, whether it waits for work or never started.
+#test
+{
+    var answer:   Swag.Task!{u32}
+    var executor: Swag.Executor
+    Swag.require(not executor.interrupt())
+    executor.start()
+    answer.submit(func()->u32 => 41, executor: ref executor)
+    Swag.require((expect answer.take()) == 41)
+
+    // The host may read files while a thread starts. Once it has answered, it only waits.
+    Swag.require(not executor.interrupt())
+    answer.submit(func()->u32 => 42, executor: ref executor)
+    Swag.require((expect answer.take()) == 42)
+    executor.close()
+    Swag.require(not executor.interrupt())
+}

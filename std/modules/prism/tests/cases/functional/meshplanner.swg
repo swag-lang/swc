@@ -864,3 +864,41 @@ enum ClassicPolicyEdit
     Swag.require(meshes[0].proxy > meshes[2].proxy, "the heaviest proxies are not the first to move")
     Swag.require(meshes[7].proxy == 0, "a proxy the traced scene holds moved")
 }
+
+// A level on its way survives the plans where the view that wanted it a moment ago does not ask for it, as a
+// resident one does, and leaves once nothing has asked for it for long enough.
+#test
+{
+    let levels = [MeshPlanLevel{bytes: 100}, {bytes: 10, error: 1}]
+    var meshes = [MeshPlanEntry{levels: levels, count: 2, stage: .Levels, proxy: 1, resident: 1, drawn: 1, shadow: 4, priority: 1}]
+    let active = [0_u32]
+
+    for budget in [1000_u64, 115]
+    {
+        var scratch: MeshPlanScratch
+        meshes[0].recentLevels = {}
+        meshes[0].arriving     = NoLevel
+        meshes[0].recentLevels.update(0)
+
+        // Nothing is on its way yet: the pause asks for nothing.
+        meshes[0].shadow = 0
+        discard scratch.planMeshes!{MeshPlanEntry}(meshes, active, budget, 0, 1, 1)
+        Swag.require(meshes[0].target == 1)
+
+        meshes[0].arriving = 0
+        for _ in MeshStreaming.RetainedPlans - 1
+        {
+            discard scratch.planMeshes!{MeshPlanEntry}(meshes, active, budget, 0, 1, 1)
+            Swag.require(meshes[0].target == 0)
+        }
+
+        discard scratch.planMeshes!{MeshPlanEntry}(meshes, active, budget, 0, 1, 1)
+        Swag.require(meshes[0].target == 1)
+    }
+
+    // The budget still decides: it does not fit here.
+    meshes[0].recentLevels.update(0)
+    var scratch: MeshPlanScratch
+    discard scratch.planMeshes!{MeshPlanEntry}(meshes, active, 90, 0, 1, 1)
+    Swag.require(meshes[0].target == 1)
+}

@@ -138,6 +138,27 @@ impl BackgroundOperation
         .started = false
     }
 
+    // Cancels the work and blocks until the worker has released the operation.
+    //
+    // `executor` runs this work alone. A file operation that holds it, such as a path on a drive that
+    // does not answer, is abandoned rather than waited for.
+    mtd stop(executor: *Swag.Executor)
+    {
+        if not .started
+        {
+            return
+        }
+
+        .task.cancel()
+        while not .task.isDone()
+        {
+            discard executor.interrupt()
+            Threading.Thread.sleep(1_ms)
+        }
+
+        .wait()
+    }
+
     // Reports whether the owner still waits for the operation, which is what a viewer reports as
     // loading.
     mtd const isPending()->bool => .owner != null

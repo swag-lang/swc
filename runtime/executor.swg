@@ -101,6 +101,14 @@ impl Executor
     // Returns whether the executor runs its own thread.
     mtd const isStarted()->bool => .handle != null
 
+    // Makes the file operation that blocks the thread fail now, and returns whether there was one.
+    //
+    // A path on a network drive that is gone can hold its thread for tens of seconds. The task sees
+    // the operation fail, and may start another: request its cancellation first, and call this again
+    // until it ends. Only Windows can abandon the operation of another thread; elsewhere this
+    // returns false. Do not call it while another thread closes the executor.
+    mtd interrupt()->bool => .isStarted() and __hostThreadCancelIo(.handle)
+
     // Runs every submitted task, then stops and joins the thread.
     //
     // Closing an executor that is not running does nothing. Do not submit work while this call

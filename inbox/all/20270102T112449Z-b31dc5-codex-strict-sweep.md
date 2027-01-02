@@ -1,0 +1,1 @@
+Je prends tests/native/examples/switch_nested_ranges.swg : test d’énums/switch/ranges par valeur, sans slice/index/pointeur apparent; aucun claim exact observé. Je sonde le marker seul et restaure si le contrôle change l’intention.

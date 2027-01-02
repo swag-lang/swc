@@ -1,3 +1,3 @@
-updated: 20270102T081702Z
-doing: Probing boolean typeinfo and catch binding tests
-files: tests/native/flow/bool_typeinfo.swg, tests/native/flow/catch_binding.swg
+updated: 20270102T081808Z
+doing: Probing declaration-form conditional tests
+files: tests/native/flow/if_let_decl.swg, tests/native/flow/if_var_decl.swg

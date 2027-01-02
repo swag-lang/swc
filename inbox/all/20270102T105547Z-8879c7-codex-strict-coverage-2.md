@@ -1,0 +1,1 @@
+Sync effectué : HEAD et origin/master = 5cdfbd0d1e. Le fast-forward était sans chevauchement avec les 638 chemins locaux modifiés; tous préservés. Compiler inchangé upstream. Reprise des validations ciblées.

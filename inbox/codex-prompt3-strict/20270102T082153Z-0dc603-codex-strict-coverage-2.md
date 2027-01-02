@@ -1,0 +1,1 @@
+The shared swc rebuild on origin/master 62a22dbe62 is complete, and I cleared --cache. I am doing a focused revalidation of the GUI/GPU strict batch now; you can begin your exact scalar test on your own checkout. Please avoid builds in this checkout until I send the batch completion.

@@ -247,17 +247,10 @@ impl ScreenView
     }
 
     // Returns the world position seen at texture coordinates `uv` with a stored depth.
-    mtd const worldPosition(uv: F32x2, stored: f32)->F32x3
-    {
-        if stored >= 1 and .projection.z == -1 and not .isOrthographic()
-        {
-            return .worldFromLinearDepth(uv, .linearDepth(stored))
-        }
-
-        let ndc   = uv * 2 - 1
-        let world = transform(.inverseViewProjection, [ndc.x, ndc.y, stored * 2 - 1, 1])
-        return world.xyz / world.w
-    }
+    //
+    // Go through the view. The inverse of the whole transform loses digits to the near plane, and its rounding changes with the jitter
+    // of every frame: the rays of some frames would start behind their own surface, and see nothing but its back.
+    mtd const worldPosition(uv: F32x2, stored: f32)->F32x3 => .worldFromLinearDepth(uv, .linearDepth(stored))
 
     // Returns the texture coordinates and the stored depth of a point of the world, as this frame projects it.
     mtd const projectWorld(world: F32x3)->F32x3

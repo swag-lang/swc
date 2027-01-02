@@ -177,7 +177,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   and `Electronic`. Scope opens the audio and falls back to its filename.
   [Published MP3](https://raw.githubusercontent.com/AlexNisnevich/untrusted/4adec80b325e2c4a6c828a39c8cc7bfa29b7aa04/music/Skizofonik_System.mp3)
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
-  original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
+  original ID3v2 frames, the FLAC vendor string, MP4 tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
   Sound plays `.m4a`, `.m4b`, and the default track of `.mka`. It also
   opens `.mkv` and `.webm` when their picture codec is unavailable, reports that codec,

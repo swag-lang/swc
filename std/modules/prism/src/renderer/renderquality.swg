@@ -310,6 +310,8 @@ private impl RenderSettings
             .screenSpace.diffuse.enabled      = false
             .screenSpace.diffuse.finalGather  = .Off
             .screenSpace.diffuse.probeSpacing = base.screenSpace.diffuse.probeSpacing
+            .screenSpace.diffuse.farTexels    = base.screenSpace.diffuse.farTexels
+            .screenSpace.diffuse.farBudget    = base.screenSpace.diffuse.farBudget
             .screenSpace.diffuse.resolution   = base.screenSpace.diffuse.resolution
             .screenSpace.diffuse.iterations   = base.screenSpace.diffuse.iterations
             .screenSpace.diffuse.samples      = base.screenSpace.diffuse.samples
@@ -332,6 +334,8 @@ private impl RenderSettings
 
         // Ultra places its probes twice as close as the other levels.
         .screenSpace.diffuse.probeSpacing = quality == .UltraHigh ? 16 : 32
+        .screenSpace.diffuse.farTexels    = quality == .UltraHigh ? 32 : 16
+        .screenSpace.diffuse.farBudget    = quality == .UltraHigh ? 150 : 100
         .screenSpace.diffuse.resolution  = .Half
         .screenSpace.diffuse.iterations  = low ? 16 : 32
 

@@ -52,10 +52,11 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   [IPython 9.11.0 documentation package](https://deb.debian.org/debian/pool/main/i/ipython/python-ipython-doc_9.11.0-4_all.deb).
   [CSS table width algorithms](https://www.w3.org/TR/CSS22/tables.html#width-layout).
 - Evidence: definite pixel widths on cells contribute to intrinsic sizing. Percentage
-  widths and HTML `width` hints on cells still do not size the column. Table layout is
-  still automatic, caption placement is always above the rows, and cell borders meet
-  without `border-spacing` or collapsed-border conflict resolution.
-- Next: apply percentage and presentational cell widths, support `table-layout: fixed`,
+  widths and HTML `width` hints on cells still do not size the column. `table-layout: fixed`
+  takes column widths from `col` and `colgroup` only, not from the first row, caption placement
+  is always above the rows, and cell borders meet without `border-spacing` or collapsed-border
+  conflict resolution.
+- Next: apply percentage and presentational cell widths, size fixed columns from the first row,
   and add separated and collapsed border geometry plus `caption-side`.
 - Done when: fixed layout sizes columns from the first row and declarations, horizontal
   and vertical spacing separate borders as authored, collapsed borders resolve a shared
@@ -199,8 +200,9 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Evidence: the remaining attributes legacy documents style themselves with — cell dimensions,
   `valign`, `bgcolor`, `border`, `cellpadding`, `cellspacing`,
   `hspace`, `vspace`, `nowrap`, and `<font color size face>` — are stored and never consulted,
-  and the legacy elements `<center>`, `<font>`, `<big>`, `<strike>`, `<tt>` are unknown tags
-  that default to unstyled inline. Saved mail, old manuals and tool-generated HTML from the
+  and the legacy elements `<center>`, `<font>`, `<big>`, `<strike>`, `<tt>` are recognized tags
+  with no default style (only `align`, and `width`/`height` on pictures and columns, are
+  mapped, in `applyUserAgent`). Saved mail, old manuals and tool-generated HTML from the
   attribute era lose the presentation carried by those unsupported features.
 - Next: map the listed legacy attributes and element defaults into computed style and protect the
   result with an attribute-era fixture.
@@ -224,9 +226,9 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 ### std.gui.html.016 — Extend CSS-wide resets past the inherited text subset
 
 - Tags: #feature #conformance #html
-- Evidence: `applyWideKeyword` handles `inherit`, `initial` and `unset` for selected text
-  properties. The tests cover inherited link color and unset color. Background, layout and other
-  properties have no shared default/copy handling, and `all`, `revert` and `revert-layer` lack
+- Evidence: `applyWideKeyword` handles `inherit`, `initial` and `unset` for the text properties
+  and a few others (background repeat, box shadow, grid areas and rows). The tests cover
+  inherited link color and unset color. Background, layout and other properties have no shared default/copy handling, and `all`, `revert` and `revert-layer` lack
   cascade semantics. [CSS Cascading and Inheritance](https://www.w3.org/TR/css-cascade-5/#defaulting-keywords).
 - Next: centralize per-property initial and inheritance metadata and make origin and layer
   fallback explicit in the cascade before implementing the revert variants.
@@ -282,10 +284,11 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   Latin letters, and faces stay cached for the life of the process.
   [CSS Fonts font resources](https://www.w3.org/TR/css-fonts-4/#font-resources).
   [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: decode WOFF2 in the font reader, then split runs at `unicode-range` boundaries.
+- Next: decode WOFF2 in the font reader (std.truetype.002), stop skipping `woff2` sources in
+  `fontfaces.swg`, then split runs at `unicode-range` boundaries.
 - Done when: the Rust Book navigation icons draw from the bundled font, and a family split into
   Latin and Cyrillic files draws each script from its own file.
-- Related: std.gui.html.010
+- Related: std.gui.html.010, std.truetype.002
 
 ### std.gui.html.028 — Complete layered CSS imports and diagnostics
 
@@ -434,10 +437,11 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 ### std.gui.html.045 — Let HTML forms be filled and submitted
 
 - Tags: #feature #ui #api #html
-- Evidence: `form`, `input`, `select`, `textarea` and `button` are parsed, but no control takes
-  input and nothing is submitted, so a web page offers no search and no sign-in.
-- Next: show text fields, checkboxes, radio buttons, lists and buttons with their state and
-  keyboard focus, then hand the host the method, URL and encoded fields of a submission.
+- Evidence: fields, checkboxes, radio buttons, lists and buttons are drawn with their authored
+  state, but no control takes input or keyboard focus and nothing is submitted, so a web page
+  offers no search and no sign-in.
+- Next: give those controls editing, choice and keyboard focus, then hand the host the method,
+  URL and encoded fields of a submission.
 - Done when: a search form and a sign-in form of a local server work by keyboard and pointer, and
   the view still opens no connection.
 - Related: std.gui.html.036

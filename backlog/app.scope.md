@@ -254,32 +254,16 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   Scope runs fully offline once models are installed.
 - Related: std.neural.014, std.net.013, app.scope.audio.014
 
-### app.scope.043 — Make the reported video test stable
+### app.scope.043 — Confirm the load-dependent tests hold under load
 
-- Tags: #bug #crash #test #flaky #investigate #video
-- Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
-- Evidence: `tests/cases/functional/viewers/video/video.swg:2225` panics at line 2252, `subtitle cue index exceeds the cue
-  count`, in 1 run of 24 under load. The track that it decodes holds fewer than its 4 cues. `matroska.swg` publishes the
-  picture subtitles several times, and `publishedPictureSubtitles` gives the seek window first.
-- Evidence: waiting for 4 cues before the assertions is not enough: 2 runs of 30 still failed. Reproduce it with two runs
-  at a time and no pinning to a processor; pinned, 40 runs of 40 passed with that wait.
-- Evidence: `golden/viewers/video/video.swg:209` and `:217` differed from their images, both in the same 3 of these 30 runs.
-  The cause is unknown.
-- Evidence: two tests of `explorer.swg`, near lines 238 and 485, look at the home page just after `window.closeFile()`.
-  `completeViewerClosing` after it is the likely correction; no failure was counted.
-- Evidence: in the compiler module, the time test `semantic.scale.swg:86` failed once under a load of 10, then passed 6 times.
-- Evidence: two other tests failed once each in a full run on Linux, and not when they ran again:
-  - `source.linux.swg:247` of `screen`, 3 runs of 40 with one compiler and 4 of 40 with another: the count of shared segments
-    is not back after 100 ms. A name space of its own for the segments does not change it.
-  - `comic.swg:279` of `swagscope`, line 312, about 2 runs of 100 with two compilers, three at a time. While a page waits for the retirement of a
-    picture, `isLoading` of `comic/viewer.swg` is false, and the test can look too early. Supposed.
-- Evidence: the player was not at fault. It asks the reader for the track again each time, and releases replaced tracks
-  only while no worker reads one; the test kept a track across a seek, which `releaseReplacedTracks` does not allow.
-  The test now waits for the whole index first. The other captures pin the frame and wait for the sound, and the two
-  `explorer.swg` tests finish closing the viewer.
-- Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
-  the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.
-- Done when: the tests pass repeatedly under load.
+- Tags: #bug #test #flaky #investigate #video
+- Evidence: the corrections of the subtitle cue, capture and `explorer.swg` home page tests are written: they wait for the
+  whole index, pin the frame, wait for the sound and finish closing the viewer. They were not repeated under load since.
+- Evidence: `semantic.scale.swg:86` of the compiler module (a time test) failed once under a load of 10, then passed 6 times.
+- Evidence: `source.linux.swg:247` of `screen` failed in 3 runs of 40 with one compiler and 4 of 40 with another: the count
+  of shared segments is not back after 100 ms. A name space of its own for the segments does not change it.
+- Next: run `video.swg` and its goldens thirty times, two runs at a time, without pinning a processor.
+- Done when: these tests pass repeatedly under load.
 
 ### app.scope.044 — Click in a pane again in the test of the replaced video
 
@@ -290,14 +274,17 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Next: see what covers or moves that target, and whether a person has the same trouble.
 - Done when: the test passes with the pane design.
 
-### app.scope.045 — Filter accented text the same way everywhere
+### app.scope.045 — Fold letters outside Latin-1 in every name filter
 
 - Tags: #bug #dedup #ui #i18n
-- Next: use `Text.NameMatcher` in the command list, file index query, trace tracks, XLSX filter
-  picker and recent files.
-- Done when: a test finds an accented capital from its lowercase form in each filter.
-- Evidence: two sites fold Latin-1 only and three use a raw search; inferred from the flags, not
-  tested.
+- Evidence: the Explorer filter and search below, the document outline, disk usage, table, trace event and XLSX search and
+  the file index use the default `.Latin1NoCase` (or `String.toLower`) folding, so `č` does not find `Č`, nor a Cyrillic
+  or Greek lowercase letter its capital. Recent files, trace tracks, the XLSX filter picker and document search use
+  `.UnicodeNoCase`, and the command list also folds accents. Inferred from the flags, not tested.
+- Next: pass `comparisonType: .UnicodeNoCase` from `createNameFilter` and `createNameMatcher` (`api/search.swg`) and the
+  other `NameFilter` callers, and fold `Core.FileIndex` names and queries, including `fileindexquery.swg` terms, with
+  Unicode case mapping.
+- Done when: a test finds `Č` and a Cyrillic capital from their lowercase forms in each filter and in the file index.
 
 ### app.scope.046 — Reuse shared file identity, caches and naming
 
@@ -307,7 +294,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   through `PartReader`.
 - Done when: those helpers exist once.
 - Evidence: size and time are compared by hand, three numbering schemes exist, and
-  `package/docproperties.swg` reads a part without removing its BOM.
+  `viewers/package/docproperties.swg` reads a part without removing its BOM.
 
 ### app.scope.047 — Keep the home folder test independent of the drives of the machine
 

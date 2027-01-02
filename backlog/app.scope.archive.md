@@ -13,14 +13,15 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   xz readers, plus 7z, RAR, CAB, ISO 9660 and cpio listings (see app.scope.archive.005, .012 and .013).
   For the Libarchive 3.8.1 release TAR.GZ, Scope and GNU tar agree on 1,510 Version 7 member
   paths, modes and decoded sizes, and the 11,023-byte README payload. `.tar.zst`, `.tar.bz2` and
-  `.tar.xz` support a 64 MiB input and 128 MiB expanded TAR; a bare `.zst`, `.bz2` or `.xz`
+  `.tar.xz` decode the whole stream, up to an input and an expanded TAR that scale with memory
+  (at least 64 MiB and 128 MiB); a bare `.zst`, `.bz2` or `.xz`
   shows its one decoded payload. On the RustDesk 1.4.0 Arch package, Scope and GNU tar agree on 124
   records and the 449-byte `.PKGINFO` payload. Compressed TAR members carry their own decoded
   size and the enclosing compression method.
   [RustDesk 1.4.0 release](https://github.com/rustdesk/rustdesk/releases/tag/1.4.0) ·
   [Libarchive 3.8.1 release TAR.GZ](https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz) ·
   [Libarchive formats](https://github.com/libarchive/libarchive#supported-formats)
-- Next: use streaming filters so compressed TAR files above the 64 MiB input and 128 MiB output
+- Next: use streaming filters so compressed TAR files above these input and output
   limits can be browsed without decoding the whole stream into memory. Track whole-archive
   integrity checking in app.scope.archive.002.
 - Done when: the new formats share entry provenance and the resource budget for nested previews
@@ -47,8 +48,8 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 - Tags: #optim #dedup #memory #archive
 - Evidence: Scope verifies each GZIP member through Core, and TAR records may cross GZIP
-  boundaries. Explorer retains one expanded and indexed TAR.GZ revision up to 16 MiB under
-  the shared preview budget. Larger archives and the embedded Archive panel can inflate the
+  boundaries. Explorer retains one expanded and indexed TAR.GZ revision, up to a memory-scaled
+  limit of at least 16 MiB, under the shared preview budget. Larger archives and the embedded Archive panel can inflate the
   whole stream again when opening another entry.
 - Next: use Core's incremental output for a bounded TAR spool or indexed replay shared by
   Explorer and the embedded Archive panel. Tie cached data and source coordinates to the revision.
@@ -91,23 +92,6 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   explicitly identified in the listing.
 - Related: app.scope.archive.001, app.scope.archive.002
 
-### app.scope.archive.007 — Preserve extended TAR member modification dates
-
-- Tags: #feature #conformance #archive
-- Evidence: the PCRE2 10.46 release TAR.GZ records octal Unix seconds for files and
-  directories. GNU tar and Scope can inspect these times through the member listing
-  and information sheet. Scope leaves the date unknown when the field uses GNU
-  base-256 or a PAX `mtime` override is present.
-  [PCRE2 10.46 release TAR.GZ](https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.46/pcre2-10.46.tar.gz) ·
-  [GNU tar archive format](https://www.gnu.org/software/tar/manual/html_node/Standard.html)
-- Next: read signed GNU base-256 seconds and PAX decimal `mtime`. Define the
-  available precision, handling of out-of-range dates, and precedence of global
-  and per-member PAX values.
-- Done when: the effective date is available in Details and member information
-  for representable timestamps, missing and invalid dates remain unknown, and
-  selected member dates and file content agree with an independent reader.
-- Related: app.scope.archive.004
-
 ### app.scope.archive.008 — Browse nested Debian package contents in place
 
 - Tags: #feature #conformance #ui #archive
@@ -142,7 +126,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Done when: the listing date, modification sort and exact member information
   agree with the extended time in the selected zone. An absent or malformed
   extra field leaves the DOS date usable.
-- Related: app.scope.archive.004, app.scope.archive.007
+- Related: app.scope.archive.004
 
 ### app.scope.archive.010 — Browse Alpine APK v2 control and data sections
 
@@ -193,8 +177,8 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Tags: #feature #conformance #security #archive
 - Evidence: Archive lists and reads stored RAR4 and RAR5 members. Independent, unencrypted,
   single-volume RAR5 members with method 1–5, algorithm version 0 and a recorded CRC-32 use the
-  bounded LZ77/Huffman decoder. Packed and decoded members are capped at 256 MiB and the
-  dictionary at 64 MiB. The decoder applies delta, x86 E8/E8E9 and ARM filters. Fixtures
+  bounded LZ77/Huffman decoder. Packed and decoded members are capped by a memory-scaled limit
+  (at least 256 MiB) and the dictionary at 64 MiB. The decoder applies delta, x86 E8/E8E9 and ARM filters. Fixtures
   verified with UNRAR compare repeated text, x86, delta and ARM output byte for byte, and cover
   rejection of a bad member CRC, solid compression and encrypted member data.
   [RAR 5.0 archive format](https://www.rarlab.com/technote.htm)
@@ -248,7 +232,8 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 ### app.scope.archive.015 — A thumbnail refused by a busy archive pool keeps its failure
 
 - Tags: #bug #robustness #memory #concurrency #ui #archive
-- Evidence: one GZIP member reserves 768 MiB of the 1 GiB of decode work a window shares, so two previews
+- Evidence: one GZIP member reserves at least three quarters of the decode work a window shares (768 MiB
+  of 1 GiB at the floor of the memory-scaled limits), so two previews
   prepared together are enough to refuse the second one. The information sheet now tries again, but
   an Explorer thumbnail records `ThumbnailFailure.Limit` and shows "limit reached" until the folder is
   listed again.

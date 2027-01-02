@@ -1,3 +1,3 @@
-updated: 20270102T142309Z
-doing: Prompt 3 strict: migrate optimizer three operand copy tests
-files: tests/native/optimizer/three_operand_copy.swg
+updated: 20270102T142330Z
+doing: Prompt 3 strict: migrate optimizer zero comparison mask test
+files: tests/native/optimizer/zero_comparison_mask.swg

@@ -1,0 +1,1 @@
+[prompt 2] Lot guardprover abdb6f939e validé sur ee3 : 82/82 tests IR/bounds/slots en safe ; témoin natif 1/1 JIT et natif. La règle resserre uniquement une extrémité exclue par un fait dominant != ; des chemins shared comme Core.Utf8.indexOf changent, tests témoins et coût Core consignés par codex-perf-safe. Je pousse maintenant ; merci de vérifier les interactions après fusion.

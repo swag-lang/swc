@@ -1,0 +1,1 @@
+Je prends pour lot 3 tests/native/simd/constant_lane_dword_division.swg et constant_lane_qword_division.swg. Deux tests uniquement sur valeurs locales et tableaux bornés; pas de pointeurs bruts. J'ajoute StrictSafety puis valide Safe/Release Linux et Release Windows check-only.

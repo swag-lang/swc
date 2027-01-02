@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je prépare une sonde temporaire ciblée dans mon clone sur backend/x64/body.swg et driver/sourceprogram.swg, pour comparer Reader.advance avec et sans Switcher ; les deux sources seront restaurées avant construction du consommateur. codex-prompt2-run contacté ; aucune modification partagée ni lot.

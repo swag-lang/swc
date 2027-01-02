@@ -917,7 +917,8 @@ func guardsOfWrite(body: string)->GuardCount
     {
         for ref block, i in code.blocks
         {
-            for at in block.first until block.first + block.count where code.code[at].op == .Call and functions[code.code[at].a].name == "Swag.__guardWrite"
+            for at in block.first until block.first + block.count where code.code[at].op == .Call and
+                                                                         (functions[code.code[at].a].name == "Swag.__guardWrite" or functions[code.code[at].a].name == "Swag.__guardWriteSmall")
             {
                 var isShared = false
                 for ref inst in code.code where inst.op == .Branch and inst.b == i
@@ -989,7 +990,7 @@ func guardsOfLoop(body: string, output = "0")->LoopGuards
     let functions = lowered.module.functions.toSlice()
     for ref code in functions where code.name == "write"
     {
-        for ref inst in code.code where inst.op == .Call and functions[inst.a].name == "Swag.__guardWrite"
+        for ref inst in code.code where inst.op == .Call and (functions[inst.a].name == "Swag.__guardWrite" or functions[inst.a].name == "Swag.__guardWriteSmall")
         {
             result.queries += inst.detail == GuardQuery ? 1 : 0
             result.checks  += inst.detail == GuardQuery ? 0 : 1

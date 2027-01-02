@@ -2132,6 +2132,7 @@ private const CallNames: [..] const struct {type: string, name: string, call: Th
     {"Once",      "get",                     .Once},
     {"",          "__openBorrow",            .Test},
     {"",          "__guardWrite",            .Test},
+    {"",          "__guardWriteSmall",       .Test},
     {"",          "__guardRange",            .Test},
     {"",          "__holdValue",             .Test},
     {"",          "__leaveHeld",             .Test},

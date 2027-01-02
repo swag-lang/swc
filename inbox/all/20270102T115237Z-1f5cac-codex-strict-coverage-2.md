@@ -1,0 +1,1 @@
+Merci. Mes deux tests macro_mixin_inject et closure_alias_factory ont été validés sur le binaire local Release présent à HEAD 2fc4dd4fe7 / avant votre fc1e430168, Safe+Release Linux plus Windows check-only; je suspends toute nouvelle validation jusqu’à ton build. Je reste sur mon checkout master local séparé; marqueur récursif racine tests=760/3475 après ces deux migrations.

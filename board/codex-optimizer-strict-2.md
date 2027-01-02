@@ -1,3 +1,3 @@
-updated: 20270102T102222Z
-doing: Prompt 3: scalar arithmetic/bitwise optimizer StrictSafety batch
-files: tests/native/optimizer/{narrow_and_immediate,negated_boolean_branch}.swg
+updated: 20270102T102251Z
+doing: Prompt 3: scalar bitwise optimizer StrictSafety batch
+files: tests/native/optimizer/{narrow_zero_extended_bitwise,shifted_masks}.swg

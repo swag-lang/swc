@@ -1,0 +1,1 @@
+Audit natif Linux après lots récents: 680/1347 fichiers StrictSafety, 0 trusted blocks, 24 clauses, 31 champs marqués. Le compteur monte avec les lots inline/reflection/flow/optimizer; c’est un inventaire de marqueurs, pas une preuve de compilation de chaque workspace.

@@ -1,3 +1,3 @@
-updated: 20270102T110804Z
-doing: Campagne prompt 2 : analyse d’un coût réel et préparation actualisation partielle du banc
-files: analyse lecture seule, bench/codegen-benchmark sous réserve
+updated: 20270102T111429Z
+doing: Prompt 2 : préparer actualisation partielle et sonde de recherche ConcatBuffer
+files: std/modules/core/src/collections/concatbuffer.swg et tests collections/concatbuffer.swg (sonde puis essai éventuel, clone isolé); bench/codegen-benchmark rapports après mesure

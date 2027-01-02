@@ -1,3 +1,3 @@
-updated: 20270102T094451Z
-doing: Prompt 2: spécialisation tardive des gardes de petites écritures
-files: runtime/valueborrow.swg; compiler/src/{semantic/runtime/borrow.swg,runtime/nativeprogram.swg,ir/keptchecks.swg,ir/optimizer/guardshortener.swg}; tests compiler/irguardsmall et native/borrow_short_guard (nouveaux)
+updated: 20270102T103507Z
+doing: Prompt 2: recherche en lecture seule du prochain coût de sûreté pendant la revue de la garde courte
+files: lecture seule, aucune réservation de fichiers

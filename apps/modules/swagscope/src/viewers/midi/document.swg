@@ -28,6 +28,14 @@ private struct Recording
     isKept:   bool     // Cleared for a score that is not to be played.
 }
 
+// What ended a note.
+enum NoteEnding
+{
+    Released        // A note-off, or a note-on of velocity zero.
+    Retriggered     // Another note-on of the same channel and key, with no release between.
+    Unreleased      // The end of the track: the file never released the note.
+}
+
 // One sounding note, from its note-on tick to its note-off tick.
 struct Note
 {
@@ -37,6 +45,7 @@ struct Note
     channel:   u8
     key:       u8
     velocity:  u8
+    ending:    NoteEnding
 }
 
 impl Note
@@ -117,6 +126,12 @@ struct Document
     durationTicks:   u64
     durationSeconds: f64
     longestNote:     u64     // Length in ticks of the longest note.
+
+    // What the note pairing had to decide: a release with no sounding note is dropped, and a note
+    // the file does not release is ended at its retrigger or at the end of its track.
+    unmatchedNoteOffs: u64
+    retriggeredNotes:  u64
+    unreleasedNotes:   u64
     minKey:          u8 = 127
     maxKey:          u8
 }
@@ -480,16 +495,19 @@ private func readText(bytes: [..] const u8, at, length: u64)->String
 }
 
 // Ends the note an `active` slot holds, as a one-based index into the notes, and frees the slot.
-private func closeNote(document: *Document, active: *u64, tick: u64)
+// Returns false when the slot holds none.
+private func closeNote(document: *Document, active: *u64, tick: u64, ending: NoteEnding)->bool
 {
     if not deref active
     {
-        return
+        return false
     }
 
     let note = ref document.notes[deref active - 1]
     note.endTick = Math.max(tick, note.startTick + 1)
+    note.ending  = ending
     deref active = 0
+    return true
 }
 
 // Parses the events of one track chunk, adding its notes, tempos, and time and key signatures to
@@ -582,11 +600,18 @@ private func parseTrack(document: *Document, recording: *Recording, bytes: [..] 
                 let index   = cast(u64, channel) * 128 + key
                 if kind == 0x8 or data2 == 0
                 {
-                    closeNote(document, ref active[index], tick)
+                    if not closeNote(document, ref active[index], tick, .Released)
+                    {
+                        document.unmatchedNoteOffs += 1
+                    }
                 }
                 else
                 {
-                    closeNote(document, ref active[index], tick)
+                    if closeNote(document, ref active[index], tick, .Retriggered)
+                    {
+                        document.retriggeredNotes += 1
+                    }
+
                     if document.notes.count >= NoteLimit
                     {
                         fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyNotes)}
@@ -664,7 +689,10 @@ private func parseTrack(document: *Document, recording: *Recording, bytes: [..] 
     track.lastTick = tick
     for ref slot in active
     {
-        closeNote(document, slot, tick)
+        if closeNote(document, slot, tick, .Unreleased)
+        {
+            document.unreleasedNotes += 1
+        }
     }
 
     if trackIndex == 0 and not track.name.isEmpty()

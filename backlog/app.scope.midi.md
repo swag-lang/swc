@@ -177,12 +177,13 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 - Tags: #feature #test #ui #audio
 - Evidence: `parseTrack` has one active note slot per channel and pitch. A repeated note-on closes
-  that slot, an unmatched note-off is dropped, and track end closes surviving notes. The roll
-  does not show these recovery decisions or distinguish key release from pedal-held sounding time.
+  that slot, an unmatched note-off is dropped, and track end closes surviving notes. Each note
+  records which of these ended it, and the information sheet counts the three cases, but the roll
+  does not locate them or distinguish key release from pedal-held sounding time.
   [pretty_midi](https://github.com/craffel/pretty-midi/blob/main/pretty_midi/pretty_midi.py) makes
   the sustain threshold an explicit piano-roll setting.
-- Next: retain the event pair and termination reason for each displayed note, and test the
-  overlapping/retriggered note, missing note-off, zero-velocity note-on and sustain cases.
+- Next: retain the event pair of each displayed note, mark inferred ends in the roll, and model and
+  test the sustain cases.
 - Done when: the roll can distinguish key-down and sounding duration; inferred ends and unmatched
   events appear as navigable findings; and playback, event inspection and excerpt export share a
   documented pairing policy.

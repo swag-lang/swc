@@ -517,6 +517,22 @@ impl Panel
         data.add(.Meter, .roll.document.meterChangesText())
         data.add(.KeySignature, .roll.document.keyChangesText())
 
+        // The events the notes could not be paired from as written, only when there are any.
+        func addFinding(data: *MediaInfoData, label: string, count: u64)
+        {
+            if count
+            {
+                var row = MediaInfoRow{field: .Custom}
+                row.name  = label
+                row.value = Format.toString("%", count)
+                data.rows.add(#move row)
+            }
+        }
+
+        addFinding(ref data, texts().ui_UnmatchedNoteOffs, .roll.document.unmatchedNoteOffs)
+        addFinding(ref data, texts().ui_RetriggeredNotes, .roll.document.retriggeredNotes)
+        addFinding(ref data, texts().ui_UnreleasedNotes, .roll.document.unreleasedNotes)
+
         // Each lane of the roll: its track, its channel, the instrument the track selects and the
         // notes the lane draws. The tenth channel is the drum kit whatever its program says.
         if .roll.lanes.count

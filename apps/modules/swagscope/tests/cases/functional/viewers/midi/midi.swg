@@ -570,3 +570,44 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
 
     Swag.require(document.barAtTick(5999) == 3)
 }
+
+// The pairing records what ended each note, and the information sheet counts what it had to infer.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(cast([..] const u8, "MThd"))
+    bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
+
+    // C4 is retriggered then released, D4 is released twice, and E4 is never released.
+    appendMidiTrack(ref bytes, [0_u8, 0x90, 60, 100,
+                                10, 0x90, 60, 100,
+                                10, 0x80, 60, 0,
+                                0, 0x90, 62, 100,
+                                10, 0x90, 62, 0,
+                                0, 0x80, 62, 0,
+                                0, 0x90, 64, 100,
+                                10, 0xFF, 0x2F, 0])
+    let fileName = Gui.Testing.tempFilePath("scope-midi-pairing-", ".mid")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    let document = expect Midi.loadDocument(fileName)
+    Swag.require(document.notes.count == 4)
+    Swag.require(document.unmatchedNoteOffs == 1 and document.retriggeredNotes == 1 and document.unreleasedNotes == 1)
+    const Endings: [4] Midi.NoteEnding = [.Retriggered, .Released, .Released, .Unreleased]
+    for note, index in document.notes
+    {
+        Swag.require(note.ending == Endings[index])
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
+    let view   = assume cast(*Midi.Panel, result.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    let sheet = InfoSheet.create(ref host.root)
+    view.describeInformation(sheet)
+    let text = sheet.text()
+    Swag.require(Utf8.contains(text, "Unmatched note-offs\n1"), text)
+    Swag.require(Utf8.contains(text, "Unreleased notes\n1"), text)
+}

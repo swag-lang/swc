@@ -229,6 +229,7 @@ namespace Swag
         errorIndex:          u32                      // Number of error stack levels in use
         traceIndex:          u32                      // Number of traces in the array
         hasError:            u32                      // Nonzero while an error is raised
+        background:          bool                     // The work running on this context is background work, and so is what it submits
         errorCaptures:       maybe *ErrorCapture      // Live lexical owners of caught errors
         runtimeTlsIdPlusOne: u64                      // Process TLS slot shared by dynamically loaded Swag modules
         panicStack:          [64] maybe *void         // Native call stack captured before entering a panic hook

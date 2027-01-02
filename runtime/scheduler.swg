@@ -33,7 +33,8 @@ struct WorkNode
     next:       maybe *WorkNode           // Next node in the scheduler's ready stack.
     previous:   maybe *WorkNode           // Previous ready node; permits a joined target to be removed in constant time.
     state:      AtomicValue!{u32}         // One of the work states below.
-    background: bool                      // Uses the background FIFO and its shared admission budget.
+    background: bool                      // Waits in the background list and runs below normal priority.
+    nested:     bool                      // Part of background work already running, which goes before new background work.
     shard:      u32                       // Ready list holding the node while it is queued as normal work.
 }
 
@@ -96,7 +97,7 @@ struct Scheduler
     queued:            AtomicValue!{u32}        // Normal nodes in the ready lists.
     sleeping:          AtomicValue!{u32}        // Workers parked, or about to park, on `ready`.
     backgroundQueued:  AtomicValue!{u32}        // Nodes in the background list.
-    backgroundHead:    maybe *WorkNode          // Background work, oldest first.
+    backgroundHead:    maybe *WorkNode          // Nested background work, newest first, then the other, oldest first.
     backgroundTail:    maybe *WorkNode
     backgroundRunning: u32     // Claimed background nodes, guarded by the mutex.
     backgroundBudget:  BackgroundBudget
@@ -374,7 +375,16 @@ internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
     let background = accounted and node.background
     if entry
     {
+        // A thread that helps can hold work of the other priority: each unit runs at its own.
+        let context = Swag.getContext()
+        let changes = accounted and context.background != background
+        let previous = changes ? enterPriority(background) : ThreadPriority{}
         runEntry(entry, node)
+        if changes
+        {
+            leavePriority(previous)
+        }
+
         releaseWorkAllocatorThreadCache()
     }
 
@@ -408,6 +418,49 @@ internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
     {
         sched.finished.wakeAll()
     }
+}
+
+// What a thread gets back once the work of another priority ends.
+struct ThreadPriority
+{
+    host:       s32      // Host priority to restore when the work lowered it.
+    background: bool     // Whether the thread ran background work.
+}
+
+// Gives the calling thread the priority of background or of normal work, and returns what to restore.
+internal func enterPriority(background: bool)->ThreadPriority
+{
+    let context = Swag.getContext()
+    var previous: ThreadPriority
+    previous.background = context.background
+    context.background  = background
+    if background
+    {
+        previous.host = __hostThreadEnterBackground()
+    }
+    else
+    {
+        // Zero is the normal priority of every host.
+        __hostThreadLeaveBackground(0)
+    }
+
+    return previous
+}
+
+// Restores the priority that [[enterPriority]] replaced.
+internal func leavePriority(previous: ThreadPriority)
+{
+    let context = Swag.getContext()
+    if previous.background and not context.background
+    {
+        discard __hostThreadEnterBackground()
+    }
+    else
+    {
+        __hostThreadLeaveBackground(previous.host)
+    }
+
+    context.background = previous.background
 }
 
 // Runs the entry of a node with the default allocator, then gives back to the thread the one that it had.
@@ -670,7 +723,7 @@ internal func requestWork(node: *WorkNode)
 // scans unrelated queued work. A targeted join bypasses admission: the caller must be able to run
 // its own dependency even while every background slot is held by an ancestor. Its body still
 // counts until it returns.
-private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = null)->maybe *WorkNode
+private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = null, takeBackground = true)->maybe *WorkNode
 {
     if let node = target
     {
@@ -716,7 +769,7 @@ private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = nul
         return node
     }
 
-    if sched.backgroundQueued.load() != 0
+    if takeBackground and sched.backgroundQueued.load() != 0
     {
         if let node = popBackground(sched)
         {
@@ -765,7 +818,25 @@ private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = nul
     return null
 }
 
-// Claims the oldest background node when the admission budget has room and normal work has had
+// Returns whether one more background unit may start. The caller holds the mutex.
+//
+// A part of the workers stays free for normal work, which therefore never waits for the end of a long background
+// unit. New background work also needs room in the budget, which counts the memory of its whole body. Nested work
+// belongs to a body already counted: it only needs a worker.
+private func admitsBackground(sched: *Scheduler, node: *const WorkNode)->bool
+{
+    let workers  = sched.count.load()
+    let reserved = Swag.max(workers / 4, 1)
+    let room     = workers > reserved ? workers - reserved : 1_u32
+    if sched.backgroundRunning >= room
+    {
+        return false
+    }
+
+    return node.nested or sched.backgroundRunning < sched.backgroundBudget.limit
+}
+
+// Claims the first background node when the admission budget has room and normal work has had
 // its bounded turn.
 private func popBackground(sched: *Scheduler)->maybe *WorkNode
 {
@@ -788,14 +859,13 @@ private func popBackground(sched: *Scheduler)->maybe *WorkNode
         }
     }
 
-    if sched.backgroundRunning >= sched.backgroundBudget.limit or
-       (sched.queued.load() != 0 and sched.normalStreak.load() < 8)
+    let node = sched.backgroundHead
+    if not node or node.state.load() != WorkStateQueued or not admitsBackground(sched, node)
     {
         return null
     }
 
-    let node = sched.backgroundHead
-    if not node or node.state.load() != WorkStateQueued
+    if sched.queued.load() != 0 and sched.normalStreak.load() < 8
     {
         return null
     }
@@ -808,10 +878,15 @@ private func popBackground(sched: *Scheduler)->maybe *WorkNode
 }
 
 // Runs one ready node if there is one, and returns whether it ran anything.
+//
+// A thread outside the pool that waits for normal work leaves background work to the workers: one long unit would
+// hold it well past what it waits for. A worker takes both, since a pool whose every thread waits must still advance.
 internal func runPendingWork()->bool
 {
     let sched = schedulerInstance()
-    let node  = popWork(sched, homeShard(sched))
+    let home  = homeShard(sched)
+    let helps = home + 1 < sched.shardCount or Swag.getContext().background
+    let node  = popWork(sched, home, takeBackground: helps)
     if not node
     {
         return false
@@ -876,7 +951,7 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
             // when no task finishes; submission and completion still wake them immediately.
             if sched.backgroundHead
             {
-                if sched.backgroundRunning >= sched.backgroundBudget.limit
+                if not admitsBackground(sched, sched.backgroundHead)
                 {
                     discard sched.ready.waitFor(ref sched.mutex, 250)
                 }
@@ -918,9 +993,14 @@ private func homeShardOf(sched: *Scheduler, worker: *Worker)->u32
 //
 // The node and everything its entry reads must stay alive until the work is observed finished.
 // With no worker thread the work runs here, so a submitted unit always completes.
-internal func submitWork(node: *WorkNode, background = false)
+//
+// Work submitted by background work is background work too, whether it asks for it or not: otherwise one
+// background body would spread over the whole pool at normal priority.
+internal func submitWork(node: *WorkNode, asked = false)
 {
-    let sched = activeScheduler()
+    let sched      = activeScheduler()
+    let background = asked or Swag.getContext().background
+    node.nested     = background and not asked
     node.next       = null
     node.previous   = null
     node.background = background
@@ -947,17 +1027,36 @@ internal func submitWork(node: *WorkNode, background = false)
     }
 
     sched.mutex.lock()
-    node.previous = sched.backgroundTail
-    if sched.backgroundTail
+    if node.nested
     {
-        sched.backgroundTail.next = node
+        // What is already running ends before new work starts, which also gives its memory back sooner.
+        node.next = sched.backgroundHead
+        if sched.backgroundHead
+        {
+            sched.backgroundHead.previous = node
+        }
+        else
+        {
+            sched.backgroundTail = node
+        }
+
+        sched.backgroundHead = node
     }
     else
     {
-        sched.backgroundHead = node
+        node.previous = sched.backgroundTail
+        if sched.backgroundTail
+        {
+            sched.backgroundTail.next = node
+        }
+        else
+        {
+            sched.backgroundHead = node
+        }
+
+        sched.backgroundTail = node
     }
 
-    sched.backgroundTail = node
     discard sched.backgroundQueued.add(1)
     sched.ready.wake()
     sched.mutex.unlock()
@@ -1119,7 +1218,8 @@ private func parkWorkObserver(node: *WorkNode, cancellable: bool)->bool
 //
 // The calling thread works instead of sleeping while it waits, which is how a thread waiting for a
 // graph of many small units helps the pool finish it. It takes any ready unit, not only the ones
-// `done` depends on, so it must not hold a lock such a unit may need. When nothing is ready it
+// `done` depends on, so it must not hold a lock such a unit may need. A thread outside the pool leaves
+// background units to the workers, unless it runs background work itself. When nothing is ready it
 // parks until a unit finishes. `done` must only read state that finishing work publishes.
 public func helpUntil(done: func||()->bool)
 {

@@ -1,0 +1,1 @@
+Prompt 2 speed: preparing width-based unsigned branch proof in std/modules/compiler/src/backend/x64/widths.swg and focused compiler tests; emitter.swg remains reserved by safety_cost until its NEG lot is transmitted.

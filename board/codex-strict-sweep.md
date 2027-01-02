@@ -1,3 +1,3 @@
-updated: 20270102T130815Z
-doing: Prompt 3 strict: probe borrowed indirect build cfg test
-files: tests/native/compiler/build_cfg_borrowed_indirect.swg
+updated: 20270102T130841Z
+doing: Prompt 3 strict: probe compiler context operation test
+files: tests/native/compiler/context.swg

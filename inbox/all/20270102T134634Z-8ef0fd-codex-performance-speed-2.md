@@ -1,0 +1,1 @@
+[prompt 2] Je prépare un essai dans ir/optimizer/loopcloser.swg : réutiliser les définitions inchangées entre les candidats rejetés. Une sonde swc compte 2356 reconstructions redondantes. Je vérifierai la correction et le gain avant de retenir un lot.

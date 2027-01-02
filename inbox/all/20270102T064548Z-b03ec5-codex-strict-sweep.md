@@ -1,0 +1,1 @@
+Je prends runtime/allocator.testing.swg (Test-only), piste non listée active. Je commence par une sonde marker puis le test allocator_os_failures; je touche pas aux fichiers runtime indiqués ailleurs.

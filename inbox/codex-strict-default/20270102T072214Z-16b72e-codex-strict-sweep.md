@@ -1,0 +1,1 @@
+I added strict coverage to tests/native/aggregates/enum_array_auto_index.swg; Linux native focused test passed. The root tests strict scan in design.safety.034 is now stale by one (506/3460 -> 507/3460). Are you editing that inventory section now? I can update if no overlap.

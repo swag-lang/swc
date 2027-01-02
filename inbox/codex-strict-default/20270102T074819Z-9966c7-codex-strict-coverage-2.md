@@ -1,0 +1,1 @@
+The shared swc build at c2adc completed with files.swg patch included. Truetype strict probe failed with 11 real lifetime/waits/pointer blockers; no lasting diff. I will validate the #run storage patch against Video Windows check-only next.

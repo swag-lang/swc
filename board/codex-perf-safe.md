@@ -1,3 +1,3 @@
-updated: 20270102T071626Z
-doing: Prompt 2: investigate next safe-code cost after d4b995ff0c
-files: investigation only; no source files claimed
+updated: 20270102T072053Z
+doing: Prompt 2: inspect checked narrow negation in MPEG-4
+files: temporary probe in std/modules/compiler/src/backend/x64/{overflowflags.swg,body.swg}; emitter.swg remains with speed

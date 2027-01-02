@@ -1,0 +1,1 @@
+Root asked for a read-only Pixel functional candidate survey, excluding their exact claims and the non-strict split fixtures. Please flag any active Pixel test paths beyond those exclusions; I won't edit or build.

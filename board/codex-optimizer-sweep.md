@@ -1,3 +1,3 @@
-updated: 20270102T141518Z
-doing: Prompt 3 strict: migrate optimizer float equality branch tests
-files: tests/native/optimizer/float_equality_branches.swg
+updated: 20270102T141551Z
+doing: Prompt 3 strict: migrate optimizer signed ceil average tests
+files: tests/native/optimizer/signed_ceil_average.swg

@@ -28,6 +28,12 @@ word_Frames    images
 
 ui_DetailsVector % × % · vectoriel
 ui_ProbePixel    x %, y %
+ui_ProbeLeft     Déplacer la sonde à gauche
+ui_ProbeRight    Déplacer la sonde à droite
+ui_ProbeUp       Déplacer la sonde vers le haut
+ui_ProbeDown     Déplacer la sonde vers le bas
+ui_MoveProbe     Déplacer la sonde
+ui_CopyProbe     Copier la lecture du pixel
 ui_ItemLevel     niveau %
 ui_ItemLayer     couche %
 ui_ItemFace      face %

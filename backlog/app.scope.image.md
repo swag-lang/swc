@@ -13,14 +13,14 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 
 - Tags: #feature #ui #image
 - Evidence: `ImageView.pixelAt` maps pointer positions to decoded picture pixels through pan,
-  zoom and the temporary transform. Ctrl+Shift+C copies the last probe's straight 8-bit color
-  as hex. Source channel depth, palette index, keyboard stepping, copying coordinates with the
-  values and distance/angle measurements are unavailable.
-- Next: let the keyboard move a probe one pixel at a time at high zoom and copy its reading, then
-  add a non-destructive line/rectangle measurement overlay.
+  zoom and the temporary transform. The keyboard moves the probe one pixel at a time, the view
+  following it, and copies its color or its whole reading. The picture itself does not mark the
+  probed pixel. Source channel depth, palette index and distance/angle measurements are unavailable.
+- Next: mark the probed pixel on the picture, then add a non-destructive line/rectangle
+  measurement overlay.
 - Done when: stored and converted channel values are distinguished, alpha and out-of-bounds states
-  are explicit, keyboard movement reaches individual pixels at high zoom, and distance/size can be
-  reported in pixels and physical units when resolution metadata exists.
+  are explicit, and distance/size can be reported in pixels and physical units when resolution
+  metadata exists.
 
 ### app.scope.image.002 — Image analysis lacks advanced scopes and palette inspection
 

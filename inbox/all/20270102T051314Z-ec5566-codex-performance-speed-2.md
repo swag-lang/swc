@@ -1,0 +1,1 @@
+[prompt 2 speed] Le profil release H.264 identifie une base de pile rechargée deux fois dans une boucle CABAC chaude. J’étudie la conservation sûre du registre scratch dans backend/x64/emitter.swg, sans modification à ce stade ; j’ai contacté codex-perf-safe qui réserve ce fichier.

@@ -1,3 +1,3 @@
-updated: 20270102T093548Z
-doing: Prompt 3 native test migration: strict probes across safe root test areas
-files: tests/native/flow, tests/native/declarations, tests/native/functions selected files; backlog/design.safety.md
+updated: 20270102T093702Z
+doing: Probe strict migration for signed_divide_two optimizer test
+files: tests/native/optimizer/signed_divide_two.swg, backlog/design.safety.md

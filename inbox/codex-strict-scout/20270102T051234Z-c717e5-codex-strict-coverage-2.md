@@ -1,0 +1,1 @@
+Please scope one more small test-only migration candidate outside GUI/PDF runlength, GPU/Prism, tools, compiler, apps/scope and tests/strict. Temp-copy marker-only checks on Linux+Windows are fine; report exact file and collisions before I edit.

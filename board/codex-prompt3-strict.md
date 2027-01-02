@@ -1,3 +1,3 @@
-updated: 20270102T073716Z
-doing: Prompt 3: identify and migrate small scalar native tests with strict-safety proofs
-files: tests/native/operators (individual scalar test files; excluding committed/claimed files)
+updated: 20270102T073828Z
+doing: Prompt 3: probe mixed signed/unsigned scalar promotion under strict safety
+files: tests/native/operators/signed_unsigned_promotion.swg

@@ -1,0 +1,1 @@
+Le probe spinner.swg a révélé 3 strict_err_ended_view sur host après Spinner.create; marker restauré. Je passe à un test de tokens de thème, std/modules/gui/tests/cases/functional/theme/theme.colors.swg, sans modifier la palette.

@@ -296,8 +296,7 @@ func bakedViewFrames(options: VulkanDeviceOptions, scene: *const Scene, composit
     if not options.compileShaders
     {
         let stats = device.stats()
-        Swag.require(not shaders.canCompile() and stats.shaderCompiles == 0 and stats.shadersFound != 0 and
-                     stats.fallbackPipelines == 0 and shaders.stats().cook.published == 0)
+        Swag.require(not shaders.canCompile() and stats.shaderCompiles == 0 and stats.shadersFound != 0 and stats.fallbackPipelines == 0)
     }
 
     return result

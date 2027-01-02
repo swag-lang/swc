@@ -119,8 +119,12 @@ func settledCasterImage(renderer: *Renderer, world: *RenderWorld, camera: OrbitC
             blocked.wait()
         }
 
+        // The camera holds a surface whose first level is on its way: the placeholder frame is that
+        // of a texture nothing asks for, which draws the neutral texel.
+        renderer.setImagePriority(0, 0)
         renderer.setImageStreamingActive(0, true)
         let placeholder = settledCasterImage(ref renderer, ref world, camera, target)
+        renderer.setImagePriority(0, 1)
         Swag.require(renderer.imageStreamingStats().drawable == 0 and placeholder.drawn > 0 and placeholder.cached > 0)
 
         gate.signal()

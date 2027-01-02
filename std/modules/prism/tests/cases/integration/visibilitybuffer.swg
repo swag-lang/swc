@@ -259,6 +259,8 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
                 Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
             }
 
+            device.waitForShaderCooks()
+            device.publishCompletedPipelines()
             expect renderer.render(ref world, camera, target, clear)
             let captured = expect Prism.readTarget(gpu, target)
             Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)

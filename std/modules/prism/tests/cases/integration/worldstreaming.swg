@@ -113,6 +113,15 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
     Threading.waitUntil("the wall occludes every hidden instance while the image is refused", occludes)
 
+    // A surface enters the picture with its textures, and an occluded one never asks for them:
+    // the hidden instances are let in without theirs, so the camera can count what it culls.
+    for ref state in renderer.materials
+    {
+        state.texturesReady = true
+    }
+
+    expect renderer.renderViews(ref world, views)
+
     Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances)
     Swag.require(sideState.occlusion.usable and sideState.occlusion.hidden == 0)
     Swag.require(not hasImageDemand(images, 0) and streamed(ref renderer, 0).residentBytes == 0)

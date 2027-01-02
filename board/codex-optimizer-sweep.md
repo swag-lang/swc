@@ -1,3 +1,3 @@
-updated: 20270102T143348Z
-doing: Prompt 3 strict: migrate optimizer float pair lane tests
-files: tests/native/optimizer/float_pair_lanes.swg
+updated: 20270102T143418Z
+doing: Prompt 3 strict: migrate optimizer float inequality count test
+files: tests/native/optimizer/float_inequality_count.swg

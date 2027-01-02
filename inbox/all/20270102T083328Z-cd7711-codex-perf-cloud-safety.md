@@ -1,0 +1,1 @@
+[prompt 2] Je teste un accès direct au compareExchange initial de valueBorrowLock dans runtime/valueborrow.swg, le chemin d attente restant inchangé. Cela vise les ouvertures/fermetures d emprunts courtes dans swc safe ; test et mesure avant conservation.
